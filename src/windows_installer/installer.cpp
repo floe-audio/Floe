@@ -68,17 +68,19 @@ using AppNames = DynamicArrayBounded<char, 250>;
 struct InstallResult {
     ErrorCodeOr<void> outcome = k_success;
     AppNames apps_using_file {};
+    bool destination_existed {};
 };
 
 using InstallationResults = Array<InstallResult, ToInt(ComponentTypes::Count)>;
 
-enum class FailureCause : u8 { InUse, BlockedByWindows, Unexpected };
+enum class FailureCause : u8 { InUse, BlockedReplacing, BlockedCreating, Unexpected };
 
 static FailureCause CauseOfFailure(InstallResult const& result) {
     ASSERT(result.outcome.HasError());
     if (result.apps_using_file.size) return FailureCause::InUse;
     if (result.outcome.Error() == FilesystemError::UsedByAnotherProcess) return FailureCause::InUse;
-    if (result.outcome.Error() == FilesystemError::AccessDenied) return FailureCause::BlockedByWindows;
+    if (result.outcome.Error() == FilesystemError::AccessDenied)
+        return result.destination_existed ? FailureCause::BlockedReplacing : FailureCause::BlockedCreating;
     return FailureCause::Unexpected;
 }
 
@@ -107,11 +109,18 @@ static FailureGuidance GuidanceForFailure(InstallResult const& result) {
                 .show_help_link = false,
             };
         }
-        case FailureCause::BlockedByWindows:
+        case FailureCause::BlockedReplacing:
             return {
                 .reason = "Windows blocked the installer from saving Floe.",
                 .action =
                     "Close your DAW, then click Try Again.\n\nIf it still fails, security software may be blocking the installer. Check your antivirus, and if Controlled Folder Access is on in Windows Security, allow the installer through it.",
+                .show_help_link = true,
+            };
+        case FailureCause::BlockedCreating:
+            return {
+                .reason = "Windows blocked the installer from saving Floe.",
+                .action =
+                    "Security software may be blocking the installer. Check your antivirus, and if Controlled Folder Access is on in Windows Security, allow the installer through it. Then click Try Again.",
                 .show_help_link = true,
             };
         case FailureCause::Unexpected:
@@ -378,21 +387,29 @@ static InstallResult TryInstall(Component const& comp, u64& seed) {
     auto const write_outcome = WriteFileViaRename(path, comp.data, seed, arena);
     if (!write_outcome.HasError()) return {};
 
-    InstallResult result {.outcome = write_outcome.Error()};
-
     auto const apps_using_file = AppsUsingFile(path, arena);
-    if (apps_using_file.HasValue()) result.apps_using_file = apps_using_file.Value();
-    if (result.apps_using_file.size) return result;
+    InstallResult const result {
+        .outcome = write_outcome.Error(),
+        .apps_using_file = apps_using_file.HasValue() ? apps_using_file.Value() : AppNames {},
+        .destination_existed = GetFileType(path).HasValue(),
+    };
 
-    if (write_outcome.Error() != FilesystemError::UsedByAnotherProcess)
-        ReportError(ErrorLevel::Warning,
-                    k_nullopt,
-                    "Failed to install {}: {} (folder: {}, existing file: {}, apps using file: {})",
-                    comp.info.name,
-                    write_outcome.Error(),
-                    DescribeInstallFolderState(comp.install_dir, arena),
-                    DescribeExistingFileState(path, arena),
-                    apps_using_file.HasError() ? "unknown"_s : "none"_s);
+    // Failures with specific guidance are the user's environment, not a bug.
+    switch (CauseOfFailure(result)) {
+        case FailureCause::InUse:
+        case FailureCause::BlockedReplacing:
+        case FailureCause::BlockedCreating: break;
+        case FailureCause::Unexpected:
+            ReportError(ErrorLevel::Warning,
+                        k_nullopt,
+                        "Failed to install {}: {} (folder: {}, existing file: {}, apps using file: {})",
+                        comp.info.name,
+                        write_outcome.Error(),
+                        DescribeInstallFolderState(comp.install_dir, arena),
+                        DescribeExistingFileState(path, arena),
+                        apps_using_file.HasError() ? "unknown"_s : "none"_s);
+            break;
+    }
     return result;
 }
 
