@@ -306,7 +306,7 @@ export default function Home() {
 
                             <div className={styles.highlightItem}>
                                 <h3>Built on a proven foundation</h3>
-                                <p>Floe builds on the architecture of FrozenPlain's Mirage, refined through years of professional use and shaped by direct feedback from composers working in film and television.</p>
+                                <p>Floe's code has been in continuous development since 2018, when it began life as FrozenPlain's Mirage. It has been refined ever since through years of professional use and direct feedback from composers working in film and television.</p>
                             </div>
 
                         </div>
