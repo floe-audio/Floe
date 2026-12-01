@@ -224,6 +224,10 @@ const config = {
                                 to: "/blog",
                             },
                             {
+                                label: "RSS",
+                                href: "pathname:///blog/rss.xml",
+                            },
+                            {
                                 label: "GitHub",
                                 href: "https://github.com/floe-audio/Floe",
                             },
