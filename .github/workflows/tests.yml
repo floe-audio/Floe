@@ -10,16 +10,36 @@ on:
       - main
       - develop
       - build-revamp
+    paths: &code_paths
+      - "src/**"
+      - "third_party_libs/**"
+      - "test_files/**"
+      - "build_resources/**"
+      - "nix/**"
+      - "build.zig"
+      - "build.zig.zon"
+      - "build.zig.zon.nix"
+      - "flake.nix"
+      - "flake.lock"
+      - "version.txt"
+      - "valgrind.supp"
+      - ".clang-format"
+      - ".clang-tidy"
+      - "REUSE.toml"
+      - "LICENSES/**"
+      - ".github/workflows/tests.yml"
   pull_request:
     branches:
       - main
       - develop
+    paths: *code_paths
 
 env:
   SENTRY_DSN: ${{ secrets.SENTRY_DSN_DEVELOPMENT }}
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   # Specify a relative path for reproducible builds (no absolute paths in binaries).
   ZIG_GLOBAL_CACHE_DIR: .zig-cache-global
+  CI_STEP: ${{ github.event_name == 'pull_request' && 'script:ci-basic' || 'script:ci' }}
 
 jobs:
   mac:
@@ -36,7 +56,7 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@main
       - uses: DeterminateSystems/flakehub-cache-action@main
 
-      - run: nix develop --command zig build script:ci
+      - run: nix develop --command zig build "$CI_STEP"
 
       - name: Upload logs
         if: "!cancelled()"
@@ -58,7 +78,7 @@ jobs:
             ~/Library/Logs/DiagnosticReports/*
             /Library/Logs/DiagnosticReports/*
 
-      - if: "!cancelled()"
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         name: Upload test results
         uses: codecov/codecov-action@v5
         with:
@@ -102,9 +122,9 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@main
       - uses: DeterminateSystems/flakehub-cache-action@main
 
-      - run: nix develop --command zig build script:ci
+      - run: nix develop --command zig build "$CI_STEP"
 
-      - if: "!cancelled()"
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         name: Upload coverage reports
         uses: codecov/codecov-action@v5
         with:
@@ -116,7 +136,7 @@ jobs:
 
       # "Codecov automatically scans for files matching the *junit.xml pattern". We are expecting files
       # like these in the floe-cache directory.
-      - if: "!cancelled()"
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         name: Upload test results
         uses: codecov/codecov-action@v5
         with:
@@ -155,9 +175,9 @@ jobs:
           choco install sentry-cli -y --no-progress
           sentry-cli --version
 
-      - run: zig build script:ci
+      - run: zig build $env:CI_STEP
 
-      - if: "!cancelled()"
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         name: Upload test results
         uses: codecov/codecov-action@v5
         with:

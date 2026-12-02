@@ -7,6 +7,13 @@ on:
   push:
     branches:
       - develop
+    paths:
+      - "src/**"
+      - "third_party_libs/**"
+      - "build.zig"
+      - "build.zig.zon"
+      - "flake.lock"
+      - ".github/workflows/benchmarks.yml"
 
 env:
   ZIG_GLOBAL_CACHE_DIR: .zig-cache-global
