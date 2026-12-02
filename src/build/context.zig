@@ -186,7 +186,10 @@ pub const TargetConfig = struct {
                     constants.min_windows_version,
                 ) catch @panic("invalid win ver")),
                 .MIN_MACOS_VERSION = constants.min_macos_version,
-                .SENTRY_DSN = ctx.b.graph.env_map.get("SENTRY_DSN"),
+                .SENTRY_DSN = blk: {
+                    const dsn = ctx.b.graph.env_map.get("SENTRY_DSN") orelse break :blk null;
+                    break :blk if (dsn.len == 0) null else dsn;
+                },
             }),
             .module_options = .{
                 .target = resolved_target,
