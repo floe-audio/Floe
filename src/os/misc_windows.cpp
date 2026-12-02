@@ -345,9 +345,10 @@ bool IsValidMemoryAddressWindows(void* addr) {
 
 // Walks the stack using the unwind data that the x64 ABI requires every non-leaf function to carry, so it
 // works through host and system code that was built without frame pointers.
-StacktraceStack GetInterruptedStackTraceWindows(PEXCEPTION_POINTERS exception_info) {
-    StacktraceStack result;
-
+//
+// Frames are appended to the result as they are found so that if the walk itself faults, the frames found so
+// far are still available.
+static void AppendInterruptedStackTraceWindows(PEXCEPTION_POINTERS exception_info, StacktraceStack& result) {
     // Unwinding mutates the context, and we hand the OS's one back untouched when we continue the search.
     CONTEXT context = *exception_info->ContextRecord;
 
@@ -385,10 +386,14 @@ StacktraceStack GetInterruptedStackTraceWindows(PEXCEPTION_POINTERS exception_in
 #else
 #error "Unsupported architecture on Windows"
 #endif
-
-    return result;
 }
 
+struct CrashBeingHandled {
+    String message;
+    StacktraceStack* stacktrace;
+};
+
+static thread_local CrashBeingHandled g_unreported_crash {};
 static void* g_exception_handler = nullptr;
 static Atomic<CrashHookFunction> g_crash_hook {};
 static CountedInitFlag g_crash_hook_init_flag {};
@@ -401,18 +406,32 @@ void BeginCrashDetection(CrashHookFunction hook) {
     CountedInit(g_crash_hook_init_flag, [hook]() {
         g_crash_hook.Store(hook, StoreMemoryOrder::Release);
         g_exception_handler = AddVectoredExceptionHandler(1, [](PEXCEPTION_POINTERS exception_info) -> LONG {
-            g_in_crash_handler = true;
-            DEFER { g_in_crash_handler = false; };
-
             auto const msg = ExceptionCodeString(exception_info->ExceptionRecord->ExceptionCode);
 
             // Some exceptions are expected and should be ignored; for example Lua will trigger exceptions.
             if (!msg.size) return EXCEPTION_CONTINUE_SEARCH;
 
-            if (auto hook = g_crash_hook.Load(LoadMemoryOrder::Acquire)) {
-                auto const stacktrace = GetInterruptedStackTraceWindows(exception_info);
-                hook(msg, stacktrace);
+            auto const hook = g_crash_hook.Load(LoadMemoryOrder::Acquire);
+            if (!hook) return EXCEPTION_CONTINUE_SEARCH;
+
+            // Handling a crash can itself fault: walking the stack reads unwind data that might be on the
+            // same unreadable page that caused the crash. Walking again would only fault again, so we report
+            // what the interrupted walk had found and leave it there.
+            if (g_in_crash_handler) {
+                auto const unreported_crash = Exchange(g_unreported_crash, {});
+                if (unreported_crash.stacktrace) hook(unreported_crash.message, *unreported_crash.stacktrace);
+                return EXCEPTION_CONTINUE_SEARCH;
             }
+
+            g_in_crash_handler = true;
+            DEFER { g_in_crash_handler = false; };
+
+            StacktraceStack stacktrace;
+            g_unreported_crash = {.message = msg, .stacktrace = &stacktrace};
+            AppendInterruptedStackTraceWindows(exception_info, stacktrace);
+
+            // If it's been cleared, a fault during the walk already reported this crash.
+            if (Exchange(g_unreported_crash, {}).stacktrace) hook(msg, stacktrace);
 
             return EXCEPTION_CONTINUE_SEARCH;
         });
@@ -715,7 +734,9 @@ __attribute__((noinline)) static StacktraceStack UnwindCurrentContextForTest(uin
     RtlCaptureContext(&context);
 
     EXCEPTION_POINTERS exception_info {.ExceptionRecord = nullptr, .ContextRecord = &context};
-    return GetInterruptedStackTraceWindows(&exception_info);
+    StacktraceStack result;
+    AppendInterruptedStackTraceWindows(&exception_info, result);
+    return result;
 }
 
 __attribute__((noinline)) static StacktraceStack
