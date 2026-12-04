@@ -25,16 +25,7 @@ function HeroSection() {
             <div className="container">
                 <div className={styles.heroContent}>
                     <div className={styles.logoContainer}>
-                        <img
-                            alt="Floe logo"
-                            src="/images/logo-light-mode.svg"
-                            className={styles.heroLogo}
-                        />
-                        <img
-                            alt="Floe logo"
-                            src="/images/logo-dark-mode.svg"
-                            className={clsx(styles.heroLogo, styles.heroLogoDark)}
-                        />
+                        <img alt="Floe logo" src="/images/logo-dark-mode.svg" className={styles.heroLogo} />
                     </div>
                     <Heading as="h1" className={styles.heroTitle}>
                         Sample library platform

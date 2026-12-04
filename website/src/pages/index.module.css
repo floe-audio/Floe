@@ -50,18 +50,6 @@
   width: auto;
 }
 
-.heroLogoDark {
-  display: none;
-}
-
-[data-theme='dark'] .heroLogo:not(.heroLogoDark) {
-  display: none;
-}
-
-[data-theme='dark'] .heroLogoDark {
-  display: inline-block;
-}
-
 .heroTitle {
   font-size: 2.5rem;
   font-weight: 700;
