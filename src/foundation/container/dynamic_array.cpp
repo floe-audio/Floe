@@ -696,6 +696,54 @@ TEST_CASE(TestDynamicArrayAssignNonTrivial) {
     return k_success;
 }
 
+TEST_CASE(TestDynamicArrayUnmanaged) {
+    LeakDetectingAllocator a;
+
+    SUBCASE("grow and shrink") {
+        DynamicArrayUnmanaged<char> arr {};
+        REQUIRE(dyn::AppendSpanUnmanaged(arr, a, "bc"_s));
+        REQUIRE(dyn::AppendUnmanaged(arr, a, 'd'));
+        REQUIRE(dyn::PrependUnmanaged(arr, a, 'a'));
+        REQUIRE(arr == "abcd"_s);
+        REQUIRE(dyn::InsertSpanUnmanaged(arr, a, 2, "xx"_s));
+        REQUIRE(arr == "abxxcd"_s);
+        REQUIRE(dyn::ReplaceUnmanaged(arr, a, "xx"_s, "yyy"_s) == 1);
+        REQUIRE(arr == "abyyycd"_s);
+        REQUIRE(FromNullTerminated(dyn::NullTerminatedUnmanaged(arr, a)) == "abyyycd"_s);
+
+        dyn::Remove(arr, 2, 3);
+        dyn::Pop(arr);
+        REQUIRE(arr == "abc"_s);
+
+        REQUIRE(dyn::AssignUnmanaged(arr, a, "hello"_s));
+        REQUIRE(arr == "hello"_s);
+        REQUIRE(dyn::ResizeUnmanaged(arr, a, 2));
+        REQUIRE(arr == "he"_s);
+
+        DynamicArrayUnmanaged<char> moved {Move(arr)};
+        REQUIRE(moved == "he"_s);
+        REQUIRE(arr.size == 0);
+        REQUIRE(arr.Capacity() == 0);
+
+        moved.ClearAndFree(a);
+        REQUIRE(moved.size == 0);
+    }
+
+    SUBCASE("non-trivial items") {
+        LifetimeChecked::g_num_dead_uses = 0;
+        DynamicArrayUnmanaged<LifetimeChecked> arr {};
+        for (auto _ : ::Range(20))
+            REQUIRE(dyn::EmplaceUnmanaged(arr, a));
+        REQUIRE(dyn::InsertRepeatedUnmanaged(arr, a, 5, 10, LifetimeChecked {}));
+        REQUIRE(arr.size == 30);
+        dyn::Pop(arr, 3);
+        arr.ClearAndFree(a);
+        CHECK_EQ(LifetimeChecked::g_num_dead_uses, 0u);
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterDynamicArrayTests) {
     REGISTER_TEST(TestDynamicArrayAssignNonTrivial);
     REGISTER_TEST(TestDynamicArrayChar);
@@ -705,4 +753,5 @@ TEST_REGISTRATION(RegisterDynamicArrayTests) {
     REGISTER_TEST(TestDynamicArrayBoundedBasics);
     REGISTER_TEST(TestDynamicArrayClone);
     REGISTER_TEST(TestDynamicArrayString);
+    REGISTER_TEST(TestDynamicArrayUnmanaged);
 }

@@ -12,19 +12,24 @@
 
 namespace dyn {
 
+// Satisfied by unmanaged arrays too: functions taking this never grow the array.
 template <typename ContainerType>
-concept DynArray = requires(ContainerType a, ContainerType const b) {
+concept DynArrayNoAlloc = requires(ContainerType a) {
     { a.size } -> Convertible<usize>;
     { a.data } -> Convertible<typename ContainerType::ValueType*>;
     { a.Items() } -> Same<Span<typename ContainerType::ValueType>>;
-    { a.Reserve((usize)0) } -> Same<bool>;
     a.ResizeWithoutCtorDtor((usize)0);
 };
 
-template <DynArray DynType>
+template <typename ContainerType>
+concept DynArray = DynArrayNoAlloc<ContainerType> && requires(ContainerType a) {
+    { a.Reserve((usize)0) } -> Same<bool>;
+};
+
+template <DynArrayNoAlloc DynType>
 using SpanFor = Span<typename DynType::ValueType const>;
 
-template <DynArray DynType>
+template <DynArrayNoAlloc DynType>
 using MutableSpanFor = Span<typename DynType::ValueType>;
 
 template <typename Type>
@@ -86,7 +91,7 @@ PUBLIC constexpr bool Resize(DynArray auto& array, usize new_size) {
     return true;
 }
 
-PUBLIC constexpr void Pop(DynArray auto& array, usize num_to_pop_from_end = 1) {
+PUBLIC constexpr void Pop(DynArrayNoAlloc auto& array, usize num_to_pop_from_end = 1) {
     ASSERT(array.size >= num_to_pop_from_end);
     if (num_to_pop_from_end == 0) return;
     auto const new_size = array.size - num_to_pop_from_end;
@@ -94,7 +99,7 @@ PUBLIC constexpr void Pop(DynArray auto& array, usize num_to_pop_from_end = 1) {
     array.ResizeWithoutCtorDtor(new_size);
 }
 
-PUBLIC constexpr void Clear(DynArray auto& array) {
+PUBLIC constexpr void Clear(DynArrayNoAlloc auto& array) {
     if (!array.size) return;
     CallDestructors(array.Items());
     array.ResizeWithoutCtorDtor(0);
@@ -165,7 +170,7 @@ PUBLIC constexpr bool Append(DynType& array, ArgumentType&& value) {
     return true;
 }
 
-template <DynArray DynType, typename ArgumentType = DynType::ValueType>
+template <DynArrayNoAlloc DynType, typename ArgumentType = DynType::ValueType>
 PUBLIC constexpr void AppendAssumeCapacity(DynType& array, ArgumentType&& value) {
     PLACEMENT_NEW(array.data + array.size) DynType::ValueType(Forward<ArgumentType>(value));
     array.ResizeWithoutCtorDtor(array.size + 1);
@@ -180,7 +185,7 @@ PUBLIC constexpr bool AppendSpan(DynType& array, SpanFor<DynType> new_items) {
     return true;
 }
 
-template <DynArray DynType>
+template <DynArrayNoAlloc DynType>
 PUBLIC constexpr bool AppendSpanAssumeCapacity(DynType& array, SpanFor<DynType> new_items) {
     auto write_ptr = array.data + array.size;
     for (auto const new_items_index : Range(new_items.size))
@@ -238,7 +243,7 @@ PUBLIC bool PrependSpan(DynType& array, SpanFor<DynType> items) {
     return dyn::InsertSpan(array, 0, items);
 }
 
-PUBLIC constexpr void Remove(DynArray auto& array, usize index, usize count = 1) {
+PUBLIC constexpr void Remove(DynArrayNoAlloc auto& array, usize index, usize count = 1) {
     using Type = typename RemoveReference<decltype(array)>::ValueType;
 
     if (count == 0) return;
@@ -257,7 +262,7 @@ PUBLIC constexpr void Remove(DynArray auto& array, usize index, usize count = 1)
     array.ResizeWithoutCtorDtor(array.size - count);
 }
 
-PUBLIC constexpr void RemoveSwapLast(DynArray auto& array, usize index) {
+PUBLIC constexpr void RemoveSwapLast(DynArrayNoAlloc auto& array, usize index) {
     using Type = typename RemoveReference<decltype(array)>::ValueType;
 
     if (index >= array.size) return;
@@ -269,7 +274,7 @@ PUBLIC constexpr void RemoveSwapLast(DynArray auto& array, usize index) {
     array.ResizeWithoutCtorDtor(array.size - 1);
 }
 
-template <DynArray DynType, typename ArgumentType = DynType::ValueType>
+template <DynArrayNoAlloc DynType, typename ArgumentType = DynType::ValueType>
 PUBLIC constexpr usize RemoveValue(DynType& array, ArgumentType const& value) {
     usize num_removed = 0;
     for (usize i = 0; i < array.size;)
@@ -282,7 +287,7 @@ PUBLIC constexpr usize RemoveValue(DynType& array, ArgumentType const& value) {
     return num_removed;
 }
 
-PUBLIC constexpr usize RemoveValueIf(DynArray auto& array, auto&& should_remove_element) {
+PUBLIC constexpr usize RemoveValueIf(DynArrayNoAlloc auto& array, auto&& should_remove_element) {
     usize num_removed = 0;
     for (usize i = 0; i < array.size;) {
         if (should_remove_element(array.data[i])) {
@@ -295,7 +300,7 @@ PUBLIC constexpr usize RemoveValueIf(DynArray auto& array, auto&& should_remove_
     return num_removed;
 }
 
-template <DynArray DynType, typename ArgumentType = DynType::ValueType>
+template <DynArrayNoAlloc DynType, typename ArgumentType = DynType::ValueType>
 PUBLIC constexpr usize RemoveValueSwapLast(DynType& array, ArgumentType const& value) {
     usize num_removed = 0;
     for (usize i = 0; i < array.size;)
@@ -308,7 +313,7 @@ PUBLIC constexpr usize RemoveValueSwapLast(DynType& array, ArgumentType const& v
     return num_removed;
 }
 
-PUBLIC constexpr usize RemoveValueIfSwapLast(DynArray auto& array, auto&& should_remove_element) {
+PUBLIC constexpr usize RemoveValueIfSwapLast(DynArrayNoAlloc auto& array, auto&& should_remove_element) {
     usize num_removed = 0;
     for (usize i = 0; i < array.size;) {
         if (should_remove_element(array.data[i])) {
@@ -371,7 +376,7 @@ PUBLIC DynType::ValueType* NullTerminated(DynType& array) {
     return array.data;
 }
 
-template <DynArray DynType>
+template <DynArrayNoAlloc DynType>
 requires(CharacterType<typename DynType::ValueType>)
 PUBLIC constexpr void TrimWhitespace(DynType& array) {
     auto trimmed = WhitespaceStripped(array.Items());
@@ -635,3 +640,229 @@ struct DynamicArrayBounded {
     Conditional<TriviallyCopyable<Type> && DefaultConstructible<Type>, TrivialStorage, Storage> data {};
     usize size {};
 };
+
+// Like DynamicArray but doesn't store the allocator: pass it to the dyn::XUnmanaged functions instead. Never
+// frees or destroys anything on its own, so it suits arena-owned data. All allocations must use the same
+// allocator.
+template <typename Type>
+requires(!Const<Type>)
+struct DynamicArrayUnmanaged {
+    NON_COPYABLE(DynamicArrayUnmanaged);
+    DEFINE_CONTIGUOUS_CONTAINER_METHODS(Type, data, size)
+
+    using ValueType = Type;
+
+    constexpr DynamicArrayUnmanaged() = default;
+
+    constexpr DynamicArrayUnmanaged(DynamicArrayUnmanaged&& other) {
+        items = other.items;
+        capacity_bytes = other.capacity_bytes;
+        other.items = {};
+        other.capacity_bytes = {};
+    }
+
+    constexpr bool Reserve(Allocator& allocator, usize new_capacity) {
+        auto const current_capacity = Capacity();
+        if (new_capacity <= current_capacity) return true;
+        new_capacity = Max<usize>(4, current_capacity + (current_capacity / 2), new_capacity);
+
+        auto mem = allocator.Reallocate<Type>(new_capacity, AllocatedSpan(), size, true);
+        ASSERT(mem.data != nullptr);
+        if (mem.data == nullptr) return false;
+
+        items = {CheckedPointerCast<Type*>(mem.data), items.size};
+        capacity_bytes = mem.size;
+        return true;
+    }
+
+    constexpr void ResizeWithoutCtorDtor(usize new_size) {
+        ASSERT(new_size <= Capacity());
+        items = {items.data, new_size};
+    }
+
+    constexpr void ClearAndFree(Allocator& allocator) {
+        dyn::Clear(*this);
+        if (capacity_bytes) allocator.Free(AllocatedSpan());
+        items = {};
+        capacity_bytes = {};
+    }
+
+    constexpr usize Capacity() const { return capacity_bytes / sizeof(Type); }
+    constexpr Span<u8> AllocatedSpan() const { return {(u8*)items.data, capacity_bytes}; }
+
+    union {
+        Span<Type> items {};
+        struct {
+            Type* data;
+            usize size;
+        };
+    };
+    usize capacity_bytes {};
+};
+
+namespace dyn {
+
+// Pairs an unmanaged array with an allocator so it satisfies DynArray and the regular dyn functions work on
+// it.
+template <typename Type>
+struct UnmanagedWithAllocator {
+    DEFINE_CONTIGUOUS_CONTAINER_METHODS(Type, data, size)
+
+    using ValueType = Type;
+
+    constexpr bool Reserve(usize new_capacity) { return array.Reserve(allocator, new_capacity); }
+    constexpr void ResizeWithoutCtorDtor(usize new_size) { array.ResizeWithoutCtorDtor(new_size); }
+    constexpr usize Capacity() const { return array.Capacity(); }
+
+    DynamicArrayUnmanaged<Type>& array;
+    Allocator& allocator;
+    Type*& data {array.data};
+    usize& size {array.size};
+};
+
+template <typename Type>
+PUBLIC constexpr UnmanagedWithAllocator<Type> WithAllocator(DynamicArrayUnmanaged<Type>& array,
+                                                            Allocator& allocator) {
+    return {.array = array, .allocator = allocator};
+}
+
+template <typename Type>
+PUBLIC constexpr bool MakeUninitialisedGapUnmanaged(DynamicArrayUnmanaged<Type>& array,
+                                                    Allocator& allocator,
+                                                    usize pos,
+                                                    usize count) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::MakeUninitialisedGap(view, pos, count);
+}
+
+template <typename Type>
+PUBLIC constexpr bool
+MakeUninitialisedGapAtEndUnmanaged(DynamicArrayUnmanaged<Type>& array, Allocator& allocator, usize count) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::MakeUninitialisedGapAtEnd(view, count);
+}
+
+template <typename Type>
+PUBLIC constexpr bool
+ResizeUnmanaged(DynamicArrayUnmanaged<Type>& array, Allocator& allocator, usize new_size) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::Resize(view, new_size);
+}
+
+template <typename Type>
+PUBLIC constexpr bool AssignAssumingAlreadyEmptyUnmanaged(DynamicArrayUnmanaged<Type>& array,
+                                                          Allocator& allocator,
+                                                          Span<Type const> new_items) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::AssignAssumingAlreadyEmpty(view, new_items);
+}
+
+template <typename Type>
+PUBLIC constexpr bool
+AssignUnmanaged(DynamicArrayUnmanaged<Type>& array, Allocator& allocator, Span<Type const> new_items) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::Assign(view, new_items);
+}
+
+template <typename Type, class... Args>
+PUBLIC constexpr bool AssignRepeatedUnmanaged(DynamicArrayUnmanaged<Type>& array,
+                                              Allocator& allocator,
+                                              usize count,
+                                              Args&&... args) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::AssignRepeated(view, count, Forward<Args>(args)...);
+}
+
+template <typename Type>
+PUBLIC constexpr bool
+MoveAssignUnmanaged(DynamicArrayUnmanaged<Type>& array, Allocator& allocator, Span<Type> new_items) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::MoveAssign(view, new_items);
+}
+
+template <typename Type, typename ArgumentType = Type>
+PUBLIC constexpr bool
+AppendUnmanaged(DynamicArrayUnmanaged<Type>& array, Allocator& allocator, ArgumentType&& value) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::Append(view, Forward<ArgumentType>(value));
+}
+
+template <typename Type>
+PUBLIC constexpr bool
+AppendSpanUnmanaged(DynamicArrayUnmanaged<Type>& array, Allocator& allocator, Span<Type const> new_items) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::AppendSpan(view, new_items);
+}
+
+template <typename Type, typename ArgumentType = Type>
+PUBLIC constexpr bool AppendIfNotAlreadyThereUnmanaged(DynamicArrayUnmanaged<Type>& array,
+                                                       Allocator& allocator,
+                                                       ArgumentType&& value) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::AppendIfNotAlreadyThere(view, Forward<ArgumentType>(value));
+}
+
+template <typename Type, class... Args>
+PUBLIC constexpr bool
+EmplaceUnmanaged(DynamicArrayUnmanaged<Type>& array, Allocator& allocator, Args&&... args) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::Emplace(view, Forward<Args>(args)...);
+}
+
+template <typename Type, typename ArgumentType = Type>
+PUBLIC constexpr bool
+InsertUnmanaged(DynamicArrayUnmanaged<Type>& array, Allocator& allocator, usize pos, ArgumentType&& value) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::Insert(view, pos, Forward<ArgumentType>(value));
+}
+
+template <typename Type>
+PUBLIC constexpr bool InsertSpanUnmanaged(DynamicArrayUnmanaged<Type>& array,
+                                          Allocator& allocator,
+                                          usize pos,
+                                          Span<Type const> items) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::InsertSpan(view, pos, items);
+}
+
+template <typename Type>
+PUBLIC constexpr bool InsertRepeatedUnmanaged(DynamicArrayUnmanaged<Type>& array,
+                                              Allocator& allocator,
+                                              usize pos,
+                                              usize count,
+                                              Type const& value) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::InsertRepeated(view, pos, count, value);
+}
+
+template <typename Type, typename ArgumentType = Type>
+PUBLIC constexpr bool
+PrependUnmanaged(DynamicArrayUnmanaged<Type>& array, Allocator& allocator, ArgumentType&& value) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::Prepend(view, Forward<ArgumentType>(value));
+}
+
+template <typename Type>
+PUBLIC constexpr bool
+PrependSpanUnmanaged(DynamicArrayUnmanaged<Type>& array, Allocator& allocator, Span<Type const> items) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::PrependSpan(view, items);
+}
+
+template <typename Type>
+PUBLIC constexpr usize
+ReplaceUnmanaged(DynamicArrayUnmanaged<Type>& array,
+                 Allocator& allocator,
+                 ContiguousContainerSimilarTo<Span<Type>> auto const& search_span,
+                 ContiguousContainerSimilarTo<Span<Type>> auto const& replacement_span) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::Replace(view, search_span, replacement_span);
+}
+
+template <Integral Type>
+PUBLIC Type* NullTerminatedUnmanaged(DynamicArrayUnmanaged<Type>& array, Allocator& allocator) {
+    auto view = WithAllocator(array, allocator);
+    return dyn::NullTerminated(view);
+}
+
+} // namespace dyn
