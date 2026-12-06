@@ -44,6 +44,7 @@ struct PresetFolder {
     // private
     usize preset_array_capacity {};
     Optional<u64> delete_after_version {};
+    bool awaiting_rescan {}; // Server thread only.
 };
 
 struct PresetServer {

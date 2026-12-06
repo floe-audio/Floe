@@ -1337,13 +1337,10 @@ static void ServerThread(PresetServer& server) {
             }
         }
 
-        DynamicArray<PresetFolder*> maybe_remove_folders {scratch_arena};
-
         // Mark rescan for any requested.
         for (auto scan_folder : rescan_folders) {
-            for (auto& f : server.folders)
-                if (f->scan_folder == scan_folder->path)
-                    dyn::AppendIfNotAlreadyThere(maybe_remove_folders, f);
+            for (auto f : server.folders)
+                if (f->scan_folder == scan_folder->path) f->awaiting_rescan = true;
 
             scan_folder->scanned = false; // Force a rescan.
         }
@@ -1365,20 +1362,11 @@ static void ServerThread(PresetServer& server) {
             }
         }
 
-        // After a rescan, if any folders have not been replaced as part of the rescan we can consider them
-        // non-existent and remove them.
-        for (auto maybe_remove_folder : maybe_remove_folders) {
-            Optional<usize> i {};
-            for (auto [index, active_f] : Enumerate(server.folders)) {
-                if (maybe_remove_folder == active_f) {
-                    i = index;
-                    break;
-                }
-            }
-            if (!i) continue; // It's already been removed/replaced.
-
-            RemoveFolderAndPublish(server, *i, scratch_arena);
-        }
+        // Scanning never updates a folder in place: each folder it finds becomes a new, unmarked object that
+        // replaces the old one. So any folder still marked wasn't found and no longer exists. Iterate
+        // backwards because removal shifts later elements.
+        for (usize index = server.folders.size; index-- > 0;)
+            if (server.folders[index]->awaiting_rescan) RemoveFolderAndPublish(server, index, scratch_arena);
 
         // At the end of the tick, check if we can set is_scanning to false.
         bool wake_is_scanning = false;
