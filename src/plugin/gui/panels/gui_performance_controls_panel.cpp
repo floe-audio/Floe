@@ -250,16 +250,16 @@ static void ProfileRow(GuiBuilder& builder,
                    SourceLocationHash(),
                    true)
             .button_fired) {
-        auto cloned_name = Malloc::Instance().Clone(name);
+        auto& arena = BeginConfirmationDialog(context.confirmation_dialog_state);
+        auto cloned_name = arena.Clone(name);
 
-        dyn::AssignFitInCapacity(context.confirmation_dialog_state.title, "Overwrite Profile"_s);
-        fmt::Assign(
-            context.confirmation_dialog_state.body_text,
+        context.confirmation_dialog_state.title = "Overwrite Profile"_s;
+        context.confirmation_dialog_state.body_text = fmt::Format(
+            arena,
             "Are you sure you want to overwrite the profile '{}' with the current settings? This can't be undone.",
             name);
         context.confirmation_dialog_state.callback =
             [&prefs = context.prefs, &engine = context.engine, cloned_name](ConfirmationDialogResult result) {
-                DEFER { Malloc::Instance().Free(cloned_name.ToByteSpan()); };
                 if (result == ConfirmationDialogResult::Ok) {
                     auto profile = CaptureCurrentPerformanceProfile(engine.processor);
                     dyn::AssignFitInCapacity(profile.name, cloned_name);
@@ -292,15 +292,16 @@ static void ProfileRow(GuiBuilder& builder,
                    SourceLocationHash(),
                    true)
             .button_fired) {
-        auto cloned_name = Malloc::Instance().Clone(name);
+        auto& arena = BeginConfirmationDialog(context.confirmation_dialog_state);
+        auto cloned_name = arena.Clone(name);
 
-        dyn::AssignFitInCapacity(context.confirmation_dialog_state.title, "Delete Profile"_s);
-        fmt::Assign(context.confirmation_dialog_state.body_text,
-                    "Are you sure you want to delete the profile '{}'? This can't be undone.",
-                    name);
+        context.confirmation_dialog_state.title = "Delete Profile"_s;
+        context.confirmation_dialog_state.body_text =
+            fmt::Format(arena,
+                        "Are you sure you want to delete the profile '{}'? This can't be undone.",
+                        name);
         context.confirmation_dialog_state.callback = [&prefs = context.prefs,
                                                       cloned_name](ConfirmationDialogResult result) {
-            DEFER { Malloc::Instance().Free(cloned_name.ToByteSpan()); };
             if (result == ConfirmationDialogResult::Ok) perf_profile::DeleteProfile(prefs, cloned_name);
         };
         builder.imgui.OpenModalViewport(context.confirmation_dialog_state.k_id);

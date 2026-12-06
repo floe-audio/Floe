@@ -13,11 +13,12 @@ void UninstallSampleLibrary(imgui::Context& imgui,
     auto const library_path =
         lib.file_format_specifics.tag == sample_lib::FileFormat::Lua ? path::Directory(lib.path) : lib.path;
     if (library_path) {
-        auto cloned_path = Malloc::Instance().Clone(*library_path);
+        auto& arena = BeginConfirmationDialog(confirmation_dialog_state);
+        auto cloned_path = arena.Clone(*library_path);
 
-        dyn::AssignFitInCapacity(confirmation_dialog_state.title, "Delete Library");
-        fmt::Assign(
-            confirmation_dialog_state.body_text,
+        confirmation_dialog_state.title = "Delete Library"_s;
+        confirmation_dialog_state.body_text = fmt::Format(
+            arena,
             "Are you sure you want to delete the library '{}'?\n\nThis will send the library {} to the {}. You can restore it from there if needed.",
             lib.name,
             lib.file_format_specifics.tag == sample_lib::FileFormat::Lua ? "folder and all its contents"
@@ -27,7 +28,6 @@ void UninstallSampleLibrary(imgui::Context& imgui,
         confirmation_dialog_state.callback = [&error_notifications = error_notifications,
                                               &gui_notifications = notifications,
                                               cloned_path](ConfirmationDialogResult result) {
-            DEFER { Malloc::Instance().Free(cloned_path.ToByteSpan()); };
             if (result == ConfirmationDialogResult::Ok) {
                 ArenaAllocatorWithInlineStorage<Kb(1)> scratch_arena {Malloc::Instance()};
                 auto const outcome = TrashFileOrDirectory(cloned_path, scratch_arena);

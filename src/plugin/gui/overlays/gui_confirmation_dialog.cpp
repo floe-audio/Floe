@@ -13,6 +13,14 @@ static void RunAndClearCallback(ConfirmationDialogState& state, ConfirmationDial
     callback(result);
 }
 
+ArenaAllocator& BeginConfirmationDialog(ConfirmationDialogState& state) {
+    state.title = {};
+    state.body_text = {};
+    state.callback = nullptr;
+    state.arena.ResetCursorAndConsolidateRegions();
+    return state.arena;
+}
+
 static void ConfirmationDialogContent(GuiBuilder& builder, ConfirmationDialogState& state) {
     auto const panel = DoBox(builder,
                              {

@@ -406,11 +406,12 @@ void PresetFolderRightClickMenu(GuiBuilder& builder,
                     "This folder contains one or more preset banks as subfolders. Please delete them first."_s;
             }
         } else if (auto const folder_path = FolderPath(folder, builder.arena)) {
-            auto cloned_path = Malloc::Instance().Clone(*folder_path);
+            auto& arena = BeginConfirmationDialog(context.confirmation_dialog_state);
+            auto cloned_path = arena.Clone(*folder_path);
 
-            dyn::AssignFitInCapacity(context.confirmation_dialog_state.title, "Delete Preset Folder");
-            fmt::Assign(
-                context.confirmation_dialog_state.body_text,
+            context.confirmation_dialog_state.title = "Delete Preset Folder"_s;
+            context.confirmation_dialog_state.body_text = fmt::Format(
+                arena,
                 "Are you sure you want to delete the preset folder '{}'?\n\nThis will move the folder and all its contents to the {}. You can restore it from there if needed.",
                 path::Filename(*folder_path),
                 TRASH_NAME);
@@ -420,7 +421,6 @@ void PresetFolderRightClickMenu(GuiBuilder& builder,
                                                           &gui_notifications = context.notifications,
                                                           &preset_server = context.preset_server,
                                                           cloned_path](ConfirmationDialogResult result) {
-                DEFER { Malloc::Instance().Free(cloned_path.ToByteSpan()); };
                 if (result == ConfirmationDialogResult::Ok) {
                     ArenaAllocatorWithInlineStorage<Kb(1)> scratch_arena {Malloc::Instance()};
                     auto const outcome = TrashFileOrDirectory(cloned_path, scratch_arena);
