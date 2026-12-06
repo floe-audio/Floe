@@ -1106,7 +1106,11 @@ ErrorCodeOr<void> Init(AppWindow& window) {
 void Deinit(AppWindow& window) {
     Trace(ModuleName::Gui);
 
-    native::DeinitNativeState(window);
+    // Deinit can seemingly run twice: FLOE-F4.
+    if (window.native_state) {
+        native::DeinitNativeState(window);
+        window.native_state = nullptr;
+    }
 
     // puglUnrealize can synchronously dispatch events, so it must happen before clearing GUI state.
     if (window.view) {
