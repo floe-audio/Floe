@@ -323,7 +323,7 @@ ReadMdataFile(ArenaAllocator& arena, ArenaAllocator& scratch_arena, Reader& read
         u32 max_rr_pos = 0;
         bool discard_inst = false;
 
-        inst->regions = arena.AllocateExactSizeUninitialised<Region>(CheckedCast<usize>(i.total_num_regions));
+        dyn::ResizeUnmanaged(inst->regions, arena, CheckedCast<usize>(i.total_num_regions));
         usize regions_span_index = 0;
         for (auto [group_index, group_info] : Enumerate(i.Groups())) {
             ASSERT_EQ(group_index, (usize)group_info.index);
@@ -506,7 +506,7 @@ ReadMdata(Reader& reader, String filepath, ArenaAllocator& result_arena, ArenaAl
     // were automatically made to overlap. We recreate that old behaviour here, taking into account that now
     // velocity feathering is a per-region setting.
     for (auto [key, inst_ptr, _] : library->insts_by_id) {
-        auto inst = *inst_ptr;
+        auto& inst = *inst_ptr;
 
         // With MDATA, the velocity feathering feature was instrument-wide rather then per-region so we can
         // just check that first.

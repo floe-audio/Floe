@@ -2065,14 +2065,7 @@ static int AddRegion(lua_State* lua) {
     auto instrument = LuaCheckUserdata<Instrument>(lua, 1, UserdataTypes::Instrument);
     luaL_checktype(lua, 2, LUA_TTABLE);
 
-    auto dyn_array = DynamicArray<Region>::FromOwnedSpan(instrument->regions,
-                                                         instrument->regions_allocated_capacity,
-                                                         ctx.result_arena);
-    dyn::Resize(dyn_array, dyn_array.size + 1);
-    instrument->regions_allocated_capacity = dyn_array.Capacity();
-    auto [span, cap] = dyn_array.ToOwnedSpanUnchangedCapacity();
-    instrument->regions = span;
-    instrument->regions_allocated_capacity = cap;
+    dyn::ResizeUnmanaged(instrument->regions, ctx.result_arena, instrument->regions.size + 1);
     auto& region = Last(instrument->regions);
 
     InterpretTable(ctx, 2, region);
@@ -2091,15 +2084,9 @@ static int AddNamedKeyRange(lua_State* lua) {
     auto instrument = LuaCheckUserdata<Instrument>(lua, 1, UserdataTypes::Instrument);
     luaL_checktype(lua, 2, LUA_TTABLE);
 
-    auto dyn_array =
-        DynamicArray<NamedKeyRange>::FromOwnedSpan(instrument->named_key_ranges,
-                                                   instrument->named_key_ranges_allocated_capacity,
-                                                   ctx.result_arena);
-    dyn::Resize(dyn_array, dyn_array.size + 1);
-    instrument->named_key_ranges_allocated_capacity = dyn_array.Capacity();
-    auto [span, cap] = dyn_array.ToOwnedSpanUnchangedCapacity();
-    instrument->named_key_ranges = span;
-    instrument->named_key_ranges_allocated_capacity = cap;
+    dyn::ResizeUnmanaged(instrument->named_key_ranges,
+                         ctx.result_arena,
+                         instrument->named_key_ranges.size + 1);
     auto& named_key_range = Last(instrument->named_key_ranges);
 
     InterpretTable(ctx, 2, named_key_range);
@@ -2481,7 +2468,7 @@ LibraryPtrOrError ReadLua(Reader& reader,
         }
 
         for (auto const [key, inst_ptr, _] : library->insts_by_id) {
-            auto const& inst = *inst_ptr;
+            auto& inst = *inst_ptr;
             struct RegionRef {
                 Region* data;
                 RegionRef* next;

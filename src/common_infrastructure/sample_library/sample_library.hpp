@@ -178,10 +178,8 @@ struct Instrument {
     Optional<String> description {};
     TagsBitset tags {};
     LibraryPath audio_file_path_for_waveform {};
-    Span<Region> regions {};
-    usize regions_allocated_capacity {}; // private
-    Span<NamedKeyRange> named_key_ranges {};
-    usize named_key_ranges_allocated_capacity {}; // private
+    DynamicArrayUnmanaged<Region> regions {};
+    DynamicArrayUnmanaged<NamedKeyRange> named_key_ranges {};
 
     // IMPROVE: add options to always or never use Floe's volume envelope
 
