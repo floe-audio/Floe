@@ -95,10 +95,8 @@ void DrawParameterTextInput(imgui::Context const& imgui,
     Rect const background_r {.xywh {r.CentreX() - (w / 2), text_pos.y, w, font->font_size}};
     auto const rounding = WwToPixels(k_corner_rounding);
 
-    auto const back_col =
-        options.dark_mode ? LiveCol(UiColMap::KnobTextInputBack) : ToU32(Col {.c = Col::Background2});
-    auto const border_col =
-        options.dark_mode ? LiveCol(UiColMap::KnobTextInputBorder) : ToU32(Col {.c = Col::Overlay1});
+    auto const back_col = ToU32(Col {.c = Col::Background2, .dark_mode = options.dark_mode});
+    auto const border_col = ToU32(Col {.c = Col::Overlay1, .dark_mode = options.dark_mode});
     auto const selection_col = options.dark_mode ? LiveCol(UiColMap::TextInputSelection)
                                                  : ToU32(Col {.c = Col::Highlight, .alpha = 128});
     auto const cursor_col =
@@ -152,6 +150,41 @@ void DrawTextInput(imgui::Context& imgui,
     }
 }
 
+struct KnobColours {
+    Col inner_arc;
+    Col inner_arc_greyed_out;
+    Col inner_arc_hover;
+    Col line_hover;
+    Col outer_arc_empty;
+    Col outer_arc_overload;
+};
+
+static constexpr KnobColours k_top_bottom_panel_knob_colours {
+    .inner_arc = {.c = Col::Overlay1, .dark_mode = true},
+    .inner_arc_greyed_out = {.c = Col::Subtext1, .dark_mode = true, .alpha = 49},
+    .inner_arc_hover = {.c = Col::Subtext0, .dark_mode = true},
+    .line_hover = {.c = Col::Overlay1, .dark_mode = true},
+    .outer_arc_empty = {.c = Col::Subtext1, .dark_mode = true, .alpha = 49},
+    .outer_arc_overload = {.c = Col::Text, .dark_mode = true, .alpha = 79},
+};
+
+static constexpr KnobColours k_mid_panel_knob_colours {
+    .inner_arc = {.c = Col::White, .alpha = 168},
+    .inner_arc_greyed_out = {.c = Col::White, .alpha = 40},
+    .inner_arc_hover = {.c = Col::White, .alpha = 205},
+    .line_hover = {.c = Col::White},
+    .outer_arc_empty = {.c = Col::White, .alpha = 30},
+    .outer_arc_overload = {.c = Col::White, .alpha = 53},
+};
+
+static KnobColours const& KnobColoursForStyle(GuiStyleSystem style_system) {
+    switch (style_system) {
+        case GuiStyleSystem::MidPanel: return k_mid_panel_knob_colours;
+        case GuiStyleSystem::TopBottomPanels: return k_top_bottom_panel_knob_colours;
+        case GuiStyleSystem::Overlay: Panic("overlay style not supported yet");
+    }
+}
+
 // The width is filled by the knob. The height is not actually used.
 void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnobOptions const& options) {
     auto const c = f32x2 {r.CentreX(), r.y + (r.w / 2)};
@@ -165,36 +198,25 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
     ASSERT(outer_arc_percent >= 0 && outer_arc_percent <= 1);
     ASSERT(angle >= start_radians && angle <= end_radians);
 
-    auto const mid_panel_colours = ({
-        bool m;
-        switch (options.style_system) {
-            case GuiStyleSystem::MidPanel: m = true; break;
-            case GuiStyleSystem::TopBottomPanels: m = false; break;
-            case GuiStyleSystem::Overlay: Panic("overlay style not supported yet");
-        }
-        m;
-    });
+    auto const& colours = KnobColoursForStyle(options.style_system);
 
-    auto inner_arc_col = LiveCol(mid_panel_colours ? UiColMap::KnobMidInnerArc : UiColMap::KnobInnerArc);
+    auto inner_arc_col = ToU32(colours.inner_arc);
     auto bright_arc_col = options.highlight_col;
     if (options.greyed_out) {
         bright_arc_col = WithAlphaU8(bright_arc_col, 105);
-        inner_arc_col =
-            LiveCol(mid_panel_colours ? UiColMap::KnobMidInnerArcGreyedOut : UiColMap::KnobInnerArcGreyedOut);
+        inner_arc_col = ToU32(colours.inner_arc_greyed_out);
     }
     auto line_col = options.line_col;
     if (!options.is_fake && !options.greyed_out &&
         (imgui.IsHot(id) || imgui.IsActive(id, MouseButton::Left))) {
-        inner_arc_col =
-            LiveCol(mid_panel_colours ? UiColMap::KnobMidInnerArcHover : UiColMap::KnobInnerArcHover);
-        line_col = LiveCol(mid_panel_colours ? UiColMap::KnobMidLineHover : UiColMap::KnobLineHover);
+        inner_arc_col = ToU32(colours.inner_arc_hover);
+        line_col = ToU32(colours.line_hover);
     }
 
     // outer arc
     auto const outer_arc_thickness = WwToPixels(2.6f);
     auto const outer_arc_radius_mid = r.w * 0.5f;
-    auto const empty_outer_arc_col =
-        LiveCol(mid_panel_colours ? UiColMap::KnobMidOuterArcEmpty : UiColMap::KnobOuterArcEmpty);
+    auto const empty_outer_arc_col = ToU32(colours.outer_arc_empty);
     if (!options.overload_position) {
         imgui.draw_list->PathArcTo(c,
                                    outer_arc_radius_mid - (outer_arc_thickness / 2),
@@ -225,10 +247,7 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
                                        overload_radians_end,
                                        end_radians,
                                        32);
-            imgui.draw_list->PathStroke(LiveCol(mid_panel_colours ? UiColMap::KnobMidOuterArcOverload
-                                                                  : UiColMap::KnobOuterArcOverload),
-                                        false,
-                                        gain_thickness);
+            imgui.draw_list->PathStroke(ToU32(colours.outer_arc_overload), false, gain_thickness);
         }
     }
 
@@ -303,7 +322,8 @@ void DrawVerticalSlider(imgui::Context& imgui,
         !options.is_fake && (imgui.IsHot(id) || imgui.IsActive(id, MouseButton::Left));
 
     // Thin channel background (centred within the full rect)
-    auto const channel_col = LiveCol(mid_panel_colours ? UiColMap::SliderMidChannel : UiColMap::KnobInnerArc);
+    auto const channel_col = mid_panel_colours ? LiveCol(UiColMap::SliderMidChannel)
+                                               : ToU32(k_top_bottom_panel_knob_colours.inner_arc);
     auto const channel_width = WwToPixels(4.0f);
     auto const channel_x = r.x + ((r.w - channel_width) / 2);
     Rect const channel_r {.x = channel_x, .y = r.y, .w = channel_width, .h = r.h};
@@ -377,7 +397,8 @@ void DrawVerticalSlider(imgui::Context& imgui,
 
         auto handle_col = options.line_col;
         if (is_interacting)
-            handle_col = LiveCol(mid_panel_colours ? UiColMap::KnobMidLineHover : UiColMap::KnobLineHover);
+            handle_col = ToU32(mid_panel_colours ? k_mid_panel_knob_colours.line_hover
+                                                 : k_top_bottom_panel_knob_colours.line_hover);
 
         // Handle drop shadow
         auto const handle_rounding = WwToPixels(1.0f);

@@ -1,22 +1,6 @@
 // Copyright 2018-2026 Sam Windell
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-X("Controls", KnobInnerArc, Overlay1, 255, true)
-X("Controls", KnobInnerArcGreyedOut, Subtext1, 49, true)
-X("Controls", KnobInnerArcHover, Subtext0, 255, true)
-X("Controls", KnobLine, Text, 255, true)
-X("Controls", KnobLineHover, Overlay1, 255, true)
-X("Controls", KnobMidInnerArc, White, 168, true)
-X("Controls", KnobMidInnerArcGreyedOut, White, 40, true)
-X("Controls", KnobMidInnerArcHover, White, 205, true)
-X("Controls", KnobMidLine, White, 182, true)
-X("Controls", KnobMidLineHover, White, 255, true)
-X("Controls", KnobMidOuterArcEmpty, White, 30, true)
-X("Controls", KnobMidOuterArcOverload, White, 53, true)
-X("Controls", KnobOuterArcEmpty, Subtext1, 49, true)
-X("Controls", KnobOuterArcOverload, Text, 79, true)
-X("Controls", KnobTextInputBack, Background2, 255, true)
-X("Controls", KnobTextInputBorder, Overlay1, 255, true)
 X("Controls", SliderMidChannel, Black, 80, true)
 X("Controls", SliderMidHandleShadow, Black, 60, true)
 X("Controls", TextInputCursor, Text, 255, true)
