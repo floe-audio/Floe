@@ -763,7 +763,6 @@ struct Context {
 
     // Is the rectangle visible at all on the GUI - useful for efficiency purposes.
     bool IsRectVisible(Rect r) const;
-    Rect GetCurrentClipRect() const { return current_scissor_rect; }
 
     void PushRectToCurrentScissorStack(Rect const& r);
     void PopRectFromCurrentScissorStack();
@@ -816,7 +815,7 @@ struct Context {
     void UpdateExclusiveFocusViewport();
     bool IsBlockedByExclusiveFocus(Viewport const* v) const;
     Viewport* FindOrCreateViewport(Id id);
-    void OnScissorChanged() const;
+    void ApplyCurrentClipToDrawList() const;
 
     struct ActiveItem {
         Id id = k_null_id;
@@ -886,9 +885,9 @@ struct Context {
     DynamicArray<Viewport*> open_modals {Malloc::Instance()};
     Id modal_just_opened = k_null_id;
 
-    DynamicArray<DynamicArray<Rect>> scissor_stacks {Malloc::Instance()};
-    Rect current_scissor_rect = {};
-    bool scissor_rect_is_active = false;
+    // Each entry is already intersected with every entry below it, back to the nearest nullopt. A nullopt
+    // entry starts an unclipped scope that ignores everything below it (used by root viewports).
+    DynamicArray<Optional<Rect>> clip_stack {Malloc::Instance()};
 
     // Name → window-space rect registry. Populated by callers wanting a way to look up the rect of a box,
     // viewport, or any other element from elsewhere in the frame. Cleared at the start of every frame; keys

@@ -537,16 +537,9 @@ static ScrollbarResult Scrollbar(Context& im,
     };
 }
 
-static Rect CalculateScissorStack(DynamicArray<Rect>& s) {
-    Rect r = s[0];
-    for (usize i = 1; i < s.size; ++i)
-        Rect::Intersection(r, s[i]);
-    return r;
-}
-
-void Context::OnScissorChanged() const {
-    if (scissor_rect_is_active)
-        draw_list->SetClipRect(current_scissor_rect.pos, current_scissor_rect.Max());
+void Context::ApplyCurrentClipToDrawList() const {
+    if (auto const& clip = Last(clip_stack))
+        draw_list->SetClipRect(clip->pos, clip->Max());
     else
         draw_list->SetClipRectFullscreen();
 }
@@ -676,14 +669,18 @@ Id Context::MakeId(uintptr i) const {
 
 Context::Context(ArenaAllocator& scratch) : scratch_arena(scratch) {
     dyn::Append(id_stack, 0u);
-    PushScissorStack();
+    clip_stack.Reserve(32);
+    dyn::Append(clip_stack, k_nullopt);
     viewports.Reserve(64);
     stb_textedit_initialize_state(&stb_state, true);
     dyn::Resize(textedit_text, Kb(4));
     textedit_text_utf8.Reserve(Kb(4));
 }
 
-bool Context::IsRectVisible(Rect r) const { return Rect::DoRectsIntersect(r, current_scissor_rect); }
+bool Context::IsRectVisible(Rect r) const {
+    auto const& clip = Last(clip_stack);
+    return !clip || Rect::DoRectsIntersect(r, *clip);
+}
 
 // Hot
 bool Context::IsHot(Id id) const { return hot_item == id; }
@@ -1200,7 +1197,7 @@ Rect Context::RegisterAndConvertRect(Rect r) {
 
 bool Context::RegisterRectForMouseTracking(Rect r_in_window_coords, bool check_intersection) {
     if (IsBlockedByExclusiveFocus(curr_viewport)) return false;
-    if (check_intersection && !Rect::DoRectsIntersect(r_in_window_coords, GetCurrentClipRect())) return false;
+    if (check_intersection && !IsRectVisible(r_in_window_coords)) return false;
 
     dyn::Append(GuiIo().out.mouse_tracked_rects,
                 {
@@ -2329,42 +2326,32 @@ bool Context::ScrollViewportToShowRectangle(Rect r) {
     return scrolled;
 }
 
-void Context::PushScissorStack() { dyn::Append(scissor_stacks, DynamicArray<Rect>(Malloc::Instance())); }
+void Context::PushScissorStack() { dyn::Append(clip_stack, k_nullopt); }
 
 void Context::PopScissorStack() {
-    ASSERT(scissor_stacks.size > 1); // needs to always be at least one
-    dyn::Pop(scissor_stacks);
-
-    DynamicArray<Rect>& current_stack = Last(scissor_stacks);
-    if (current_stack.size != 0) {
-        current_scissor_rect = CalculateScissorStack(current_stack);
-        scissor_rect_is_active = true;
-        OnScissorChanged();
-    } else {
-        scissor_rect_is_active = false;
-        OnScissorChanged();
-    }
+    ASSERT(clip_stack.size > 1);
+    ASSERT(!Last(clip_stack), "unbalanced: rects still pushed to this scissor stack");
+    dyn::Pop(clip_stack);
+    ApplyCurrentClipToDrawList();
 }
 
 void Context::PushRectToCurrentScissorStack(Rect const& new_r) {
-    auto& current_stack = Last(scissor_stacks);
-    dyn::Append(current_stack, new_r);
-    current_scissor_rect = CalculateScissorStack(current_stack);
-    scissor_rect_is_active = true;
-    OnScissorChanged();
+    auto const clip = ({
+        auto r = new_r;
+        if (auto const& outer = Last(clip_stack)) {
+            r = *outer;
+            Rect::Intersection(r, new_r);
+        }
+        r;
+    });
+    dyn::Append(clip_stack, clip);
+    ApplyCurrentClipToDrawList();
 }
 
 void Context::PopRectFromCurrentScissorStack() {
-    auto& current_stack = Last(scissor_stacks);
-    dyn::Pop(current_stack);
-    if (current_stack.size != 0) {
-        current_scissor_rect = CalculateScissorStack(current_stack);
-        scissor_rect_is_active = true;
-        OnScissorChanged();
-    } else {
-        scissor_rect_is_active = false;
-        OnScissorChanged();
-    }
+    ASSERT(Last(clip_stack), "unbalanced: no rect pushed to this scissor stack");
+    dyn::Pop(clip_stack);
+    ApplyCurrentClipToDrawList();
 }
 
 void Context::SetImguiTextEditState(String new_text, bool multiline) {
