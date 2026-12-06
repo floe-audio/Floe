@@ -1554,11 +1554,11 @@ static bool ClapInit(const struct clap_plugin* plugin) {
         if (StartsWithSpan(host_name, "clap-validator"_s))
             g_plugin_host.Store(PluginHost::ClapValidator, StoreMemoryOrder::Relaxed);
 
-        auto const is_testing_host = StartsWithCaseInsensitiveAscii(host_name, "clap-validator"_s) ||
-                                     StartsWithCaseInsensitiveAscii(host_name, "vstvalidator"_s) ||
-                                     ContainsSpan(host_name, "CLAP-as-AUv2"_s) ||
-                                     ContainsSpan(host_name, "CLAP-as-VST3"_s);
-        if (is_testing_host) SetPanicResponse(PanicResponse::Abort);
+        // Set by our validator test steps so that a panic fails the test run.
+        {
+            ArenaAllocatorWithInlineStorage<64> env_arena {PageAllocator::Instance()};
+            if (GetEnvironmentVariable("FLOE_PANIC_ABORT", env_arena)) SetPanicResponse(PanicResponse::Abort);
+        }
 
         if (floe.initialised) return true;
 

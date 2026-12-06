@@ -3415,6 +3415,7 @@ fn doTarget(
                 );
                 run_tests.addFileArg(vst3_validator.getEmittedBin());
                 vst3.addToRunStepArgs(run_tests);
+                run_tests.setEnvironmentVariable("FLOE_PANIC_ABORT", "1");
                 run_tests.expectExitCode(0);
 
                 top_level_steps.test_vst3_validator.dependOn(&run_tests.step);
@@ -3447,6 +3448,7 @@ fn doTarget(
                         addPluginvalCommand(run, cfg.target, options.use_system_pluginval);
 
                         run.addArgs(&.{ "--validate", installed_au_path });
+                        run.setEnvironmentVariable("FLOE_PANIC_ABORT", "1");
 
                         run.step.dependOn(au.install_step);
                         run.expectExitCode(0);
@@ -3464,6 +3466,7 @@ fn doTarget(
                             constants.floe_au_subtype,
                             constants.floe_au_manufacturer_code,
                         });
+                        run_auval.setEnvironmentVariable("FLOE_PANIC_ABORT", "1");
                         run_auval.step.dependOn(au.install_step);
                         run_auval.expectExitCode(0);
 
@@ -3762,6 +3765,7 @@ fn doTarget(
             "--invert-filter",
         });
         p.addToRunStepArgs(run);
+        run.setEnvironmentVariable("FLOE_PANIC_ABORT", "1");
         run.expectExitCode(0);
 
         top_level_steps.clap_val.dependOn(&run.step);
@@ -3785,6 +3789,7 @@ fn doTarget(
 
         run.addArg("--validate");
         p.addToRunStepArgs(run);
+        run.setEnvironmentVariable("FLOE_PANIC_ABORT", "1");
         run.expectExitCode(0);
 
         top_level_steps.pluginval.dependOn(&run.step);
