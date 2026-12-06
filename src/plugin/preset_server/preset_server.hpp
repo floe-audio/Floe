@@ -33,7 +33,7 @@ struct PresetFolder {
 
     String scan_folder {};
     String folder {}; // subpath of scan_folder, if any
-    Span<Preset> presets {};
+    DynamicArrayUnmanaged<Preset> presets {};
     Set<sample_lib::LibraryId, NoHash> used_libraries {};
     TagsBitset used_tags {};
 
@@ -42,7 +42,6 @@ struct PresetFolder {
     u64 all_presets_hash {}; // Hash of all presets in this folder.
 
     // private
-    usize preset_array_capacity {};
     Optional<u64> delete_after_version {};
     bool awaiting_rescan {}; // Server thread only.
 };

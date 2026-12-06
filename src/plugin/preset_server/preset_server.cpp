@@ -323,10 +323,6 @@ static void AddPresetToFolder(PresetFolder& folder,
                               u64 file_hash,
                               u64 full_path_hash,
                               PresetFormat file_format) {
-    auto presets = DynamicArray<PresetFolder::Preset>::FromOwnedSpan(folder.presets,
-                                                                     folder.preset_array_capacity,
-                                                                     folder.arena);
-
     auto used_libraries =
         OrderedSet<sample_lib::LibraryId, NoHash, sample_lib::LibraryIdLessThanSet>::Create(folder.arena,
                                                                                             k_num_layers + 1);
@@ -347,31 +343,29 @@ static void AddPresetToFolder(PresetFolder& folder,
 
     ASSERT(state.extras.preset_uuid);
 
-    dyn::Append(presets,
-                PresetFolder::Preset {
-                    .name = folder.arena.Clone(path::FilenameWithoutExtension(entry.subpath)),
-                    .metadata {
-                        .tags = ({
-                            folder.used_tags |= state.metadata.tags;
-                            state.metadata.tags;
-                        }),
-                        .author = folder.arena.Clone(state.metadata.author),
-                        .description = folder.arena.Clone(state.metadata.description),
-                    },
-                    .author_hash = Hash(state.metadata.author),
-                    .used_libraries = used_libraries,
-                    .file_hash = file_hash,
-                    .preset_uuid = state.extras.preset_uuid,
-                    .full_path_hash = full_path_hash,
-                    .file_extension = file_format == PresetFormat::Mirage
-                                          ? (String)folder.arena.Clone(path::Extension(entry.subpath))
-                                          : ""_s,
-                    .file_format = file_format,
-                });
-
-    auto const [items, cap] = presets.ToOwnedSpanUnchangedCapacity();
-    folder.presets = items;
-    folder.preset_array_capacity = cap;
+    dyn::AppendUnmanaged(
+        folder.presets,
+        folder.arena,
+        PresetFolder::Preset {
+            .name = folder.arena.Clone(path::FilenameWithoutExtension(entry.subpath)),
+            .metadata {
+                .tags = ({
+                    folder.used_tags |= state.metadata.tags;
+                    state.metadata.tags;
+                }),
+                .author = folder.arena.Clone(state.metadata.author),
+                .description = folder.arena.Clone(state.metadata.description),
+            },
+            .author_hash = Hash(state.metadata.author),
+            .used_libraries = used_libraries,
+            .file_hash = file_hash,
+            .preset_uuid = state.extras.preset_uuid,
+            .full_path_hash = full_path_hash,
+            .file_extension = file_format == PresetFormat::Mirage
+                                  ? (String)folder.arena.Clone(path::Extension(entry.subpath))
+                                  : ""_s,
+            .file_format = file_format,
+        });
 }
 
 constexpr usize k_max_nested_folders = 10;
