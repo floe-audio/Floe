@@ -11,7 +11,6 @@
 #include "gui/elements/gui_element_drawing.hpp"
 #include "gui/elements/gui_modal.hpp"
 #include "gui/elements/gui_param_elements.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 #include "processor/processor.hpp"
 
 static bool IconButton(GuiBuilder& builder,

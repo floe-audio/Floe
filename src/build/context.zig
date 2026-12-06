@@ -104,7 +104,6 @@ pub const TopLevelSteps = struct {
     generate_manual: *std.Build.Step,
     website_promote: *std.Build.Step,
     website_upload_assets: *std.Build.Step,
-    remove_unused_gui_defs: *std.Build.Step,
     update_copyright_years: *std.Build.Step,
     gen_doc_screenshots: *std.Build.Step,
     zon2nix: *std.Build.Step,

@@ -10,17 +10,14 @@
 #include "gui/core/gui_prefs.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_element_drawing.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 
 static ColSet MidIconButtonColours(bool greyed_out, bool is_on = false) {
-    if (greyed_out) {
-        auto const dimmed = LiveColStruct(UiColMap::MidIconDimmed);
-        return {.base = dimmed, .hot = dimmed, .active = dimmed};
-    }
+    if (greyed_out)
+        return {.base = k_mid_icon_dimmed_col, .hot = k_mid_icon_dimmed_col, .active = k_mid_icon_dimmed_col};
     return {
-        .base = is_on ? LiveColStruct(UiColMap::MidTextOn) : LiveColStruct(UiColMap::MidIcon),
-        .hot = LiveColStruct(UiColMap::MidTextHot),
-        .active = LiveColStruct(UiColMap::MidTextOn),
+        .base = is_on ? k_mid_text_on_col : k_mid_icon_col,
+        .hot = k_mid_text_hot_col,
+        .active = k_mid_text_on_col,
     };
 }
 
@@ -28,7 +25,7 @@ Box DoMidPanelPrevNextRow(GuiBuilder& builder, Optional<Box> parent, f32 width, 
     return DoBox(builder,
                  {
                      .parent = parent,
-                     .background_fill_colours = LiveColStruct(UiColMap::MidDarkSurface),
+                     .background_fill_colours = k_mid_dark_surface_col,
                      .round_background_corners = round_corners,
                      .corner_rounding = k_corner_rounding,
                      .layout {
@@ -220,34 +217,38 @@ void DoExperimentalModeIndicatorIfNeeded(GuiBuilder& builder,
           });
 }
 
+static constexpr Col k_tab_background_hot_col {.c = Col::White, .alpha = 25};
+static constexpr Col k_tab_background_selected_col {.c = Col::Highlight200, .alpha = 40};
+static constexpr Col k_tab_text_col {.c = Col::White, .alpha = 150};
+static constexpr Col k_tab_text_hot_col {.c = Col::White, .alpha = 220};
+
 Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions const& options, u64 id_extra) {
-    auto const btn =
-        DoBox(builder,
-              {
-                  .parent = parent,
-                  .id_extra = id_extra,
-                  .background_fill_colours =
-                      options.is_selected ? Colours {LiveColStruct(UiColMap::MidTabBackgroundActive)}
-                                          : Colours {ColSet {
-                                                .base = Col {.c = Col::None},
-                                                .hot = LiveColStruct(UiColMap::MidTabBackgroundHot),
-                                                .active = LiveColStruct(UiColMap::MidTabBackgroundActive),
-                                            }},
-                  .round_background_corners = 0b1111,
-                  .corner_rounding = 4.0f,
-                  .layout {
-                      .size = {options.width, layout::k_hug_contents},
-                      .contents_padding = options.width == layout::k_hug_contents ? Margins {.lr = 8, .tb = 4}
-                                                                                  : Margins {.tb = 4},
-                      .contents_gap = 4,
-                      .contents_direction = layout::Direction::Row,
-                      .contents_align = layout::Alignment::Middle,
-                      .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                  },
-                  .tooltip = options.tooltip,
-                  .tooltip_footer = options.tooltip_footer,
-                  .button_behaviour = imgui::ButtonConfig {},
-              });
+    auto const btn = DoBox(
+        builder,
+        {
+            .parent = parent,
+            .id_extra = id_extra,
+            .background_fill_colours = options.is_selected ? Colours {k_tab_background_selected_col}
+                                                           : Colours {ColSet {
+                                                                 .base = Col {.c = Col::None},
+                                                                 .hot = k_tab_background_hot_col,
+                                                                 .active = k_tab_background_selected_col,
+                                                             }},
+            .round_background_corners = 0b1111,
+            .corner_rounding = 4.0f,
+            .layout {
+                .size = {options.width, layout::k_hug_contents},
+                .contents_padding =
+                    options.width == layout::k_hug_contents ? Margins {.lr = 8, .tb = 4} : Margins {.tb = 4},
+                .contents_gap = 4,
+                .contents_direction = layout::Direction::Row,
+                .contents_align = layout::Alignment::Middle,
+                .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
+            },
+            .tooltip = options.tooltip,
+            .tooltip_footer = options.tooltip_footer,
+            .button_behaviour = imgui::ButtonConfig {},
+        });
 
     DoBox(builder,
           {
@@ -255,11 +256,11 @@ Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions c
               .text = text,
               .size_from_text = true,
               .font = FontType::Heading3,
-              .text_colours = options.is_selected ? Colours {LiveColStruct(UiColMap::MidTabTextActive)}
+              .text_colours = options.is_selected ? Colours {k_mid_text_on_col}
                                                   : Colours {ColSet {
-                                                        .base = LiveColStruct(UiColMap::MidTabText),
-                                                        .hot = LiveColStruct(UiColMap::MidTabTextHot),
-                                                        .active = LiveColStruct(UiColMap::MidTabTextActive),
+                                                        .base = k_tab_text_col,
+                                                        .hot = k_tab_text_hot_col,
+                                                        .active = k_mid_text_on_col,
                                                     }},
               .text_justification = TextJustification::Centred,
               .parent_dictates_hot_and_active = true,
@@ -276,8 +277,7 @@ Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions c
                                    });
         if (auto const r = BoxRect(builder, dot_box)) {
             auto const window_r = builder.imgui.ViewportRectToWindowRect(*r);
-            auto const col =
-                options.is_selected ? LiveCol(UiColMap::MidTabTextActive) : LiveCol(UiColMap::MidTabText);
+            auto const col = ToU32(options.is_selected ? k_mid_text_on_col : k_tab_text_col);
             builder.imgui.draw_list->AddCircleFilled(window_r.Centre(), WwToPixels(2.0f), col);
         }
     }
@@ -286,7 +286,7 @@ Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions c
 }
 
 Box DoToggleIcon(GuiBuilder& builder, Box parent, ToggleIconOptions const& options) {
-    auto on_colour = options.on_colour ? *options.on_colour : LiveColStruct(UiColMap::MidTextOn);
+    auto on_colour = options.on_colour ? *options.on_colour : k_mid_text_on_col;
     if (options.greyed_out) on_colour.alpha = 150;
 
     return DoBox(

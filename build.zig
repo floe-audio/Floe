@@ -597,7 +597,6 @@ pub fn build(b: *std.Build) void {
         .generate_manual = b.step(generate_manual_step_name, "Generate a PDF user manual (Floe or a sample library) from the docs (options after --, see website/scripts/generate-manual.mjs)"),
         .website_promote = b.step("script:website-promote-beta-to-stable", "Promote the 'beta' documentation to be the latest stable version"),
         .website_upload_assets = b.step("script:website-upload-assets", "Upload new website images/videos to assets.floe.audio and update the asset manifest (needs FLOE_ASSETS_* keys in the environment or .env)"),
-        .remove_unused_gui_defs = b.step("script:remove-unused-gui-defs", "Remove unused size/colour-map entries from def files"),
         .update_copyright_years = b.step("script:update-copyright-years", "Update copyright years in source files based on git history"),
         .gen_doc_screenshots = b.step(gen_doc_screenshots_step_name, "Regenerate website screenshot PNGs by running floe-standalone for each known GUI area"),
         .zon2nix = b.step("script:zon2nix", "Regenerate build.zig.zon.nix from build.zig.zon"),
@@ -677,7 +676,6 @@ pub fn build(b: *std.Build) void {
         addRunScript(exe, top_level_steps.ci, "ci");
         addRunScript(exe, top_level_steps.ci_basic, "ci-basic");
         addRunScript(exe, top_level_steps.website_promote, "website-promote-beta-to-stable");
-        addRunScript(exe, top_level_steps.remove_unused_gui_defs, "remove-unused-gui-defs");
         addRunScript(exe, top_level_steps.update_copyright_years, "update-copyright-years");
     }
 
@@ -1796,7 +1794,6 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "gui_framework/gui_builder.cpp",
             "gui_framework/gui_frame.cpp",
             "gui_framework/gui_imgui.cpp",
-            "gui_framework/gui_live_edit.cpp",
             "gui_framework/image.cpp",
             "gui_framework/layout.cpp",
             "gui_framework/renderer.cpp",
@@ -1935,7 +1932,6 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
     lib.addIncludePath(ctx.dep_bimg.path("include"));
     lib.addIncludePath(ctx.dep_bgfx.path("include"));
     lib.addObject(deps.stb_image);
-    lib.addIncludePath(ctx.b.path("src/plugin/gui/live_edit_defs"));
     lib.linkLibrary(deps.vitfx);
     applyUniversalSettings(ctx, lib);
 

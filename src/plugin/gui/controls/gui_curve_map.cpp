@@ -7,11 +7,11 @@
 
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
+#include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_element_drawing.hpp"
 #include "gui/elements/gui_modal.hpp"
 #include "gui/elements/gui_param_elements.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 
 static void
 DrawCurvedSegment(DrawList& graphics, f32x2 p0, f32x2 p1, float curve_value, int num_samples = 14) {
@@ -65,13 +65,13 @@ void DoCurveMap(GuiState& g,
     auto const popup_avoid_r = rect.Expanded(grabber_radius);
 
     auto& draw_list = *imgui.draw_list;
-    draw_list.AddRectFilled(rect, LiveCol(UiColMap::EnvelopeBack), WwToPixels(k_corner_rounding));
+    draw_list.AddRectFilled(rect, ToU32(k_graph_back_col), WwToPixels(k_corner_rounding));
 
     auto const working = CurveMap::CreateWorkingPoints(curve_map.points);
 
     {
         draw_list.PathClear();
-        DEFER { draw_list.PathStroke(LiveCol(UiColMap::CurveMapLine), false, CurveLineThickness(1.0f)); };
+        DEFER { draw_list.PathStroke(ToU32(k_graph_highlight_col), false, CurveLineThickness(1.0f)); };
         for (auto const i : Range(working.size - 1)) {
             auto const& p0 = working[i];
             auto const& p1 = working[i + 1];
@@ -83,8 +83,8 @@ void DoCurveMap(GuiState& g,
         }
     }
 
-    auto const point_color = LiveCol(UiColMap::CurveMapPoint);
-    auto const point_hover_color = LiveCol(UiColMap::CurveMapPointHover);
+    auto const point_color = ToU32(k_graph_highlight_col);
+    auto const point_hover_color = ToU32(k_graph_point_hover_col);
 
     imgui.PushId((uintptr)&curve_map);
     DEFER { imgui.PopId(); };
@@ -359,7 +359,7 @@ void DoCurveMap(GuiState& g,
                 }
 
                 if (imgui.IsHotOrActive(imgui_id, MouseButton::Left)) {
-                    draw_list.AddRectFilled(curve_shaper_rect, LiveCol(UiColMap::CurveMapLineHover));
+                    draw_list.AddRectFilled(curve_shaper_rect, ToU32({.c = Col::Highlight200, .alpha = 21}));
                     GuiIo().out.wants.cursor_type = CursorType::VerticalArrows;
                 }
             }

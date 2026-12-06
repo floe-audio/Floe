@@ -12,12 +12,11 @@
 #include "gui_framework/fonts.hpp"
 #include "gui_framework/gui_builder.hpp"
 #include "gui_framework/gui_imgui.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 
 void DrawDropShadow(imgui::Context const& imgui, Rect r, DropShadowOptions const& options) {
     imgui.draw_list->AddDropShadow(r.Min(),
                                    r.Max(),
-                                   ChangeAlpha(LiveCol(UiColMap::ViewportDropShadow), options.opacity),
+                                   ChangeAlpha(ToU32({.c = Col::Black, .alpha = 99}), options.opacity),
                                    WwToPixels(options.blur_radius_ww),
                                    options.rounding.ValueOr(WwToPixels(k_corner_rounding)));
 }
@@ -97,11 +96,9 @@ void DrawParameterTextInput(imgui::Context const& imgui,
 
     auto const back_col = ToU32(Col {.c = Col::Background2, .dark_mode = options.dark_mode});
     auto const border_col = ToU32(Col {.c = Col::Overlay1, .dark_mode = options.dark_mode});
-    auto const selection_col = options.dark_mode ? LiveCol(UiColMap::TextInputSelection)
-                                                 : ToU32(Col {.c = Col::Highlight, .alpha = 128});
-    auto const cursor_col =
-        options.dark_mode ? LiveCol(UiColMap::TextInputCursor) : ToU32(Col {.c = Col::Text});
-    auto const text_col = options.dark_mode ? LiveCol(UiColMap::MidText) : ToU32(Col {.c = Col::Text});
+    auto const selection_col = ToU32(Col {.c = Col::Highlight, .alpha = (u8)(options.dark_mode ? 73 : 128)});
+    auto const cursor_col = ToU32(Col {.c = Col::Text, .dark_mode = options.dark_mode});
+    auto const text_col = options.dark_mode ? ToU32(k_mid_text_col) : ToU32(Col {.c = Col::Text});
 
     imgui.draw_list->AddRectFilled(background_r, back_col, rounding);
     if (options.draw_border) imgui.draw_list->AddRect(background_r, border_col, rounding);
@@ -293,7 +290,7 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
 
     // voice blips: thin radial ticks across the outer arc, same colour as waveform voice markers
     if (!options.is_fake) {
-        auto const blip_col = LiveCol(UiColMap::WaveformLoopVoiceMarkers);
+        auto const blip_col = ToU32(k_voice_marker_col);
         auto const blip_arc_radius = outer_arc_radius_mid - (outer_arc_thickness / 2);
         auto const blip_half_length = outer_arc_thickness / 2;
         for (auto const blip : options.voice_blips_01) {
@@ -322,7 +319,7 @@ void DrawVerticalSlider(imgui::Context& imgui,
         !options.is_fake && (imgui.IsHot(id) || imgui.IsActive(id, MouseButton::Left));
 
     // Thin channel background (centred within the full rect)
-    auto const channel_col = mid_panel_colours ? LiveCol(UiColMap::SliderMidChannel)
+    auto const channel_col = mid_panel_colours ? ToU32({.c = Col::Black, .alpha = 80})
                                                : ToU32(k_top_bottom_panel_knob_colours.inner_arc);
     auto const channel_width = WwToPixels(4.0f);
     auto const channel_x = r.x + ((r.w - channel_width) / 2);
@@ -373,7 +370,7 @@ void DrawVerticalSlider(imgui::Context& imgui,
     // before the handle so they pass underneath it. Pixel-snapped filled rects rather than AddLine so that
     // anti-aliasing doesn't feather them past the channel edges.
     if (!options.is_fake) {
-        auto const blip_col = LiveCol(UiColMap::WaveformLoopVoiceMarkers);
+        auto const blip_col = ToU32(k_voice_marker_col);
         auto const blip_thickness = Max(1.0f, Round(WwToPixels(1.0f)));
         auto const blip_left = Round(channel_r.x);
         auto const blip_right = Round(channel_r.Right());
@@ -403,7 +400,7 @@ void DrawVerticalSlider(imgui::Context& imgui,
         // Handle drop shadow
         auto const handle_rounding = WwToPixels(1.0f);
         auto const shadow_offset = WwToPixels(1.0f);
-        auto const shadow_col = LiveCol(UiColMap::SliderMidHandleShadow);
+        auto const shadow_col = ToU32({.c = Col::Black, .alpha = 60});
         Rect const shadow_r {
             .x = handle_r.x,
             .y = handle_r.y + shadow_offset,
@@ -425,6 +422,12 @@ void DrawVerticalSlider(imgui::Context& imgui,
                                  WwToPixels(1.0f));
     }
 }
+
+static constexpr Col k_meter_back_col {.c = Col::Black, .alpha = 56};
+static constexpr Col k_meter_good_col {.c = Col::LimeGreen, .alpha = 201};
+static constexpr Col k_meter_warning_col {.c = Col::Yellow};
+static constexpr Col k_meter_overload_col {.c = Col::Red};
+static constexpr Col k_meter_clipping_col {.c = Col::Error};
 
 void DrawPeakMeter(imgui::Context& imgui,
                    Rect r,
@@ -468,7 +471,7 @@ void DrawPeakMeter(imgui::Context& imgui,
     // Background channels. The region above 0dB gets a subtly brighter background to hint at the overload
     // range. The two regions are drawn adjacent (not overlaid) so the translucent background isn't
     // double-blended.
-    auto const back_col = LiveCol(UiColMap::PeakMeterBack);
+    auto const back_col = ToU32(k_meter_back_col);
     if (options.show_warning_zones) {
         // The region above 0dB gets a subtly brighter background to hint at the overload range. The two
         // regions are drawn adjacent (not overlaid) so the translucent background isn't double-blended.
@@ -511,8 +514,7 @@ void DrawPeakMeter(imgui::Context& imgui,
     if (options.show_db_markers) {
         auto draw_marker = [&](f32 db, bool bold) {
             auto const y = (s32)((1 - MapTo01(db, k_min_db, k_max_db)) * (f32)total_h);
-            auto const col =
-                bold ? LiveCol(UiColMap::PeakMeterMarkersBold) : LiveCol(UiColMap::PeakMeterMarkers);
+            auto const col = ToU32({.c = Col::White, .alpha = (u8)(bold ? 84 : 36)});
             imgui.draw_list->AddLine(f32x2 {origin_x, origin_y + y},
                                      f32x2 {origin_x + (marker_w - marker_pad), origin_y + y},
                                      col,
@@ -569,8 +571,8 @@ void DrawPeakMeter(imgui::Context& imgui,
         auto const x1 = origin_x + (f32)(cx + chan_w);
 
         if (!options.show_warning_zones) {
-            auto col = LiveCol(UiColMap::PeakMeterHighlightBottom);
-            if (did_clip) col = LiveCol(UiColMap::PeakMeterClipping);
+            auto col = ToU32(k_meter_good_col);
+            if (did_clip) col = ToU32(k_meter_clipping_col);
             imgui.draw_list->AddRectFilled(f32x2 {x0, origin_y + ly},
                                            f32x2 {x1, origin_y + (f32)total_h},
                                            col,
@@ -581,16 +583,16 @@ void DrawPeakMeter(imgui::Context& imgui,
 
         // Top segment (above 0dB line).
         if (ly < top_seg_y) {
-            auto col = LiveCol(UiColMap::PeakMeterHighlightTop);
-            if (did_clip) col = LiveCol(UiColMap::PeakMeterClipping);
+            auto col = ToU32(k_meter_overload_col);
+            if (did_clip) col = ToU32(k_meter_clipping_col);
             s32 const bottom = Min(total_h, top_seg_y);
             imgui.draw_list->AddRectFilled(f32x2 {x0, origin_y + ly}, f32x2 {x1, origin_y + bottom}, col);
         }
 
         // Middle segment (0dB to -12dB).
         if (ly < mid_seg_y && total_h > top_seg_y) {
-            auto col = LiveCol(UiColMap::PeakMeterHighlightMiddle);
-            if (did_clip) col = LiveCol(UiColMap::PeakMeterClipping);
+            auto col = ToU32(k_meter_warning_col);
+            if (did_clip) col = ToU32(k_meter_clipping_col);
             s32 const top = Max(ly, top_seg_y);
             s32 const bottom = Min(total_h, mid_seg_y);
             imgui.draw_list->AddRectFilled(f32x2 {x0, origin_y + top}, f32x2 {x1, origin_y + bottom}, col);
@@ -598,8 +600,8 @@ void DrawPeakMeter(imgui::Context& imgui,
 
         // Bottom segment (below -12dB).
         if (total_h > mid_seg_y) {
-            auto col = LiveCol(UiColMap::PeakMeterHighlightBottom);
-            if (did_clip) col = LiveCol(UiColMap::PeakMeterClipping);
+            auto col = ToU32(k_meter_good_col);
+            if (did_clip) col = ToU32(k_meter_clipping_col);
             s32 const top = Max(ly, mid_seg_y);
             imgui.draw_list->AddRectFilled(f32x2 {x0, origin_y + top},
                                            f32x2 {x1, origin_y + total_h},
@@ -621,14 +623,14 @@ void DrawPeakMeter(imgui::Context& imgui,
             auto const hold_y = total_h - (s32)(hold_01 * (f32)total_h);
             auto const y = Clamp((f32)hold_y, 0.0f, (f32)total_h - hold_line_h);
 
-            auto col = LiveCol(UiColMap::PeakMeterHighlightBottom);
+            auto col = ToU32(k_meter_good_col);
             if (options.show_warning_zones) {
                 if (hold_y < top_seg_y)
-                    col = LiveCol(UiColMap::PeakMeterHighlightTop);
+                    col = ToU32(k_meter_overload_col);
                 else if (hold_y < mid_seg_y)
-                    col = LiveCol(UiColMap::PeakMeterHighlightMiddle);
+                    col = ToU32(k_meter_warning_col);
             }
-            if (did_clip) col = LiveCol(UiColMap::PeakMeterClipping);
+            if (did_clip) col = ToU32(k_meter_clipping_col);
 
             auto const cx = chan_xs[chan_index];
             imgui.draw_list->AddRectFilled(f32x2 {origin_x + (f32)cx, origin_y + y},
@@ -641,8 +643,7 @@ void DrawPeakMeter(imgui::Context& imgui,
         auto const marker_y =
             (s32)((1 - MapTo01(Clamp(*options.marker_db, k_min_db, k_max_db), k_min_db, k_max_db)) *
                   (f32)total_h);
-        auto const col =
-            options.marker_col ? options.marker_col : LiveCol(UiColMap::PeakMeterHighlightMiddle);
+        auto const col = options.marker_col ? options.marker_col : ToU32(k_meter_warning_col);
         imgui.draw_list->AddLine(f32x2 {origin_x + (f32)chan_xs[0], origin_y + (f32)marker_y},
                                  f32x2 {origin_x + (f32)(chan_xs[1] + chan_w), origin_y + (f32)marker_y},
                                  col,
@@ -672,7 +673,7 @@ void DrawGainReductionMeter(imgui::Context& imgui, Rect r, DrawGainReductionMete
 
     imgui.draw_list->AddRectFilled(f32x2 {bar_x0, origin_y},
                                    f32x2 {bar_x1, origin_y + (f32)total_h},
-                                   LiveCol(UiColMap::PeakMeterBack),
+                                   ToU32(k_meter_back_col),
                                    rounding);
 
     auto const reduction_y =
@@ -709,22 +710,22 @@ void DrawLoudnessMeter(imgui::Context& imgui, Rect r, DrawLoudnessMeterOptions c
         return origin_y +
                (f32)(s32)((1 - MapTo01(clamp_lufs(lufs), options.min_lufs, options.max_lufs)) * (f32)total_h);
     };
-    auto const good_col = LiveCol(UiColMap::LoudnessMeterGood);
+    auto const good_col = ToU32(k_meter_good_col);
     auto const col_for_lufs = [&](f32 lufs) {
         if (lufs < options.target_min_lufs)
             return LerpColours(good_col,
-                               LiveCol(UiColMap::LoudnessMeterQuiet),
+                               ToU32({.c = Col::SkyBlue}),
                                Clamp01((options.target_min_lufs - lufs) / options.fade_lu));
         if (lufs > options.target_max_lufs)
             return LerpColours(good_col,
-                               LiveCol(UiColMap::LoudnessMeterHot),
+                               ToU32(k_meter_overload_col),
                                Clamp01((lufs - options.target_max_lufs) / options.fade_lu));
         return good_col;
     };
 
     imgui.draw_list->AddRectFilled(f32x2 {bar_x0, origin_y},
                                    f32x2 {bar_x1, origin_y + (f32)total_h},
-                                   LiveCol(UiColMap::PeakMeterBack),
+                                   ToU32(k_meter_back_col),
                                    rounding);
 
     // The fill colour is piecewise-linear in LUFS, so a vertical gradient between each pair of breakpoints
@@ -759,7 +760,7 @@ void DrawLoudnessMeter(imgui::Context& imgui, Rect r, DrawLoudnessMeterOptions c
         auto const marker_y = y_for_lufs(options.momentary_lufs);
         imgui.draw_list->AddLine(f32x2 {bar_x0, marker_y},
                                  f32x2 {bar_x1, marker_y},
-                                 LiveCol(UiColMap::LoudnessMeterMomentaryMarker),
+                                 ToU32({.c = Col::White, .alpha = 200}),
                                  WwToPixels(1.0f));
     }
 }
@@ -826,13 +827,13 @@ static void DrawScrollbar(imgui::Context const& imgui,
 
 void DrawMidPanelScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars) {
     ScrollbarColours const colours {
-        .channel = LiveCol(UiColMap::ScrollbarBack),
-        .handle = LiveCol(UiColMap::ScrollbarHandle),
-        .handle_viewport_hovered = LiveCol(UiColMap::ScrollbarHandleViewportHover),
-        .handle_hot = LiveCol(UiColMap::ScrollbarHandleHover),
-        .arrow = LiveCol(UiColMap::ScrollbarHandle),
-        .arrow_hot = LiveCol(UiColMap::ScrollbarHandleHover),
-        .button_back_hot = LiveCol(UiColMap::ScrollbarButtonHover),
+        .channel = ToU32({.c = Col::Black, .alpha = 60}),
+        .handle = ToU32({.c = Col::White, .alpha = 70}),
+        .handle_viewport_hovered = ToU32({.c = Col::White, .alpha = 90}),
+        .handle_hot = ToU32({.c = Col::White, .alpha = 130}),
+        .arrow = ToU32({.c = Col::White, .alpha = 70}),
+        .arrow_hot = ToU32({.c = Col::White, .alpha = 130}),
+        .button_back_hot = ToU32({.c = Col::White, .alpha = 30}),
     };
     for (auto const bar_index : Range(bars.size))
         if (auto const& b = bars[bar_index]) DrawScrollbar(imgui, *b, bar_index, colours);

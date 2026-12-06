@@ -18,7 +18,6 @@
 #include "gui/panels/gui_legacy_params_panel.hpp"
 #include "gui/panels/gui_macros.hpp"
 #include "gui_framework/gui_frame.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 #include "processing_utils/filters.hpp"
 #include "processor/param.hpp"
 #include "processor/processor.hpp"
@@ -664,11 +663,11 @@ Box DoMenuParameter(GuiState& g,
             .parent = row,
             .text = options.override_button_text.size ? options.override_button_text
                                                       : ParamMenuText(param.info.index, param.LinearValue()),
-            .text_colours = options.greyed_out ? Colours {LiveColStruct(UiColMap::MidTextDimmed)}
+            .text_colours = options.greyed_out ? Colours {k_mid_text_dimmed_col}
                                                : Colours {ColSet {
-                                                     .base = LiveColStruct(UiColMap::MidText),
-                                                     .hot = LiveColStruct(UiColMap::MidTextHot),
-                                                     .active = LiveColStruct(UiColMap::MidTextHot),
+                                                     .base = k_mid_text_col,
+                                                     .hot = k_mid_text_hot_col,
+                                                     .active = k_mid_text_hot_col,
                                                  }},
             .text_justification = TextJustification::CentredLeft,
             .text_overflow = options.allow_text_overflow ? TextOverflowType::AllowOverflow
@@ -789,8 +788,8 @@ Box DoMenuParameter(GuiState& g,
               {
                   .parent = container,
                   .text = options.override_label.size ? options.override_label : param.info.gui_label,
-                  .text_colours = options.greyed_out ? Colours {LiveColStruct(UiColMap::MidTextDimmed)}
-                                                     : Colours {LiveColStruct(UiColMap::MidText)},
+                  .text_colours =
+                      options.greyed_out ? Colours {k_mid_text_dimmed_col} : Colours {k_mid_text_col},
                   .text_justification = TextJustification::Centred,
                   .text_overflow = TextOverflowType::ShowDotsOnRight,
                   .layout {
@@ -1065,8 +1064,7 @@ Box DoKnobParameter(GuiState& g,
         auto const label_colours = [&]() -> Colours {
             switch (options.style_system) {
                 case GuiStyleSystem::MidPanel: {
-                    return options.greyed_out ? Colours {LiveColStruct(UiColMap::MidTextDimmed)}
-                                              : Colours {LiveColStruct(UiColMap::MidText)};
+                    return options.greyed_out ? Colours {k_mid_text_dimmed_col} : Colours {k_mid_text_col};
                 }
                 case GuiStyleSystem::TopBottomPanels:
                 case GuiStyleSystem::Overlay: {
@@ -1280,8 +1278,8 @@ Box DoButtonParameter(GuiState& g,
 
     // Text label.
     auto const label_colours = ({
-        auto const base = LiveColStruct(options.greyed_out ? UiColMap::MidTextDimmed : UiColMap::MidText);
-        auto const hot = interactive ? LiveColStruct(UiColMap::MidTextHot) : base;
+        auto const base = options.greyed_out ? k_mid_text_dimmed_col : k_mid_text_col;
+        auto const hot = interactive ? k_mid_text_hot_col : base;
         Colours {ColSet {.base = base, .hot = hot, .active = hot}};
     });
     DoBox(g.builder,
@@ -1312,11 +1310,16 @@ Box DoButtonParameter(GuiState& g,
     return container;
 }
 
+static constexpr Col k_mute_button_on_col {.c = Col::Cyan, .alpha = 179};
+static constexpr Col k_solo_button_on_col {.c = Col::Amber, .alpha = 223};
+static constexpr Col k_mute_solo_text_on_col {.c = Col::Black};
+static constexpr Col k_mute_solo_text_on_hot_col {.c = Col::Black, .alpha = 127};
+static constexpr Col k_mute_solo_divider_col {.c = Col::White, .alpha = 25};
+
 static void
 DoMuteSoloButton(GuiState& g, Box parent, DescribedParamValue const& param, bool is_solo, bool vertical) {
     auto const state = param.BoolValue();
-    auto const on_back_col =
-        is_solo ? LiveColStruct(UiColMap::SoloButtonBackOn) : LiveColStruct(UiColMap::MuteButtonBackOn);
+    auto const on_back_col = is_solo ? k_solo_button_on_col : k_mute_button_on_col;
 
     Corners const corners = vertical ? (is_solo ? (Corners)0b0011 : (Corners)0b1100)
                                      : (is_solo ? (Corners)0b0110 : (Corners)0b1001);
@@ -1330,14 +1333,14 @@ DoMuteSoloButton(GuiState& g, Box parent, DescribedParamValue const& param, bool
             .font = FontType::Icons,
             .font_size = 10,
             .text_colours = state ? Colours {ColSet {
-                                        .base = LiveColStruct(UiColMap::MuteSoloButtonTextOn),
-                                        .hot = LiveColStruct(UiColMap::MuteSoloButtonTextOnHot),
-                                        .active = LiveColStruct(UiColMap::MuteSoloButtonTextOnHot),
+                                        .base = k_mute_solo_text_on_col,
+                                        .hot = k_mute_solo_text_on_hot_col,
+                                        .active = k_mute_solo_text_on_hot_col,
                                     }}
                                   : Colours {ColSet {
                                         .base = Col {.c = Col::White, .dark_mode = true, .alpha = 170},
-                                        .hot = LiveColStruct(UiColMap::MidTextHot),
-                                        .active = LiveColStruct(UiColMap::MidTextHot),
+                                        .hot = k_mid_text_hot_col,
+                                        .active = k_mid_text_hot_col,
                                     }},
             .text_justification = TextJustification::Centred,
             .background_fill_colours = state ? Colours {on_back_col} : Colours {Col {.c = Col::None}},
@@ -1383,18 +1386,18 @@ void DoMuteSoloButtons(GuiState& g,
     if (auto const r = BoxRect(g.builder, container)) {
         auto const window_r = g.imgui.ViewportRectToWindowRect(*r);
         auto const rounding = WwToPixels(k_corner_rounding);
-        g.imgui.draw_list->AddRectFilled(window_r, LiveCol(UiColMap::MidDarkSurface), rounding);
+        g.imgui.draw_list->AddRectFilled(window_r, ToU32(k_mid_dark_surface_col), rounding);
 
         // Divider line between the two buttons
         if (vertical)
             g.imgui.draw_list->AddLine({window_r.x, window_r.Centre().y},
                                        {window_r.Right(), window_r.Centre().y},
-                                       LiveCol(UiColMap::MuteSoloButtonDivider),
+                                       ToU32(k_mute_solo_divider_col),
                                        HairlineThickness());
         else
             g.imgui.draw_list->AddLine({window_r.Centre().x, window_r.y},
                                        {window_r.Centre().x, window_r.Bottom()},
-                                       LiveCol(UiColMap::MuteSoloButtonDivider),
+                                       ToU32(k_mute_solo_divider_col),
                                        HairlineThickness());
     }
 
@@ -1443,8 +1446,7 @@ Box DoIntParameter(GuiState& g,
               {
                   .parent = row,
                   .text = display_string,
-                  .text_colours = Colours {options.greyed_out ? LiveColStruct(UiColMap::MidTextDimmed)
-                                                              : LiveColStruct(UiColMap::MidText)},
+                  .text_colours = Colours {options.greyed_out ? k_mid_text_dimmed_col : k_mid_text_col},
                   .text_justification = TextJustification::CentredLeft,
                   .text_overflow = TextOverflowType::AllowOverflow,
                   .layout {
@@ -1561,8 +1563,8 @@ Box DoIntParameter(GuiState& g,
               {
                   .parent = container,
                   .text = options.override_label.size ? options.override_label : param.info.gui_label,
-                  .text_colours = options.greyed_out ? Colours {LiveColStruct(UiColMap::MidTextDimmed)}
-                                                     : Colours {LiveColStruct(UiColMap::MidText)},
+                  .text_colours =
+                      options.greyed_out ? Colours {k_mid_text_dimmed_col} : Colours {k_mid_text_col},
                   .text_justification = TextJustification::Centred,
                   .text_overflow = TextOverflowType::ShowDotsOnRight,
                   .layout {
@@ -1605,8 +1607,7 @@ Box DoPercentDraggerParameter(GuiState& g,
         {
             .parent = row,
             .text = display_string,
-            .text_colours = Colours {options.greyed_out ? LiveColStruct(UiColMap::MidTextDimmed)
-                                                        : LiveColStruct(UiColMap::MidText)},
+            .text_colours = Colours {options.greyed_out ? k_mid_text_dimmed_col : k_mid_text_col},
             .text_justification = TextJustification::CentredLeft,
             .text_overflow = TextOverflowType::AllowOverflow,
             .layout {
@@ -1702,8 +1703,8 @@ Box DoPercentDraggerParameter(GuiState& g,
               {
                   .parent = container,
                   .text = options.override_label.size ? options.override_label : param.info.gui_label,
-                  .text_colours = options.greyed_out ? Colours {LiveColStruct(UiColMap::MidTextDimmed)}
-                                                     : Colours {LiveColStruct(UiColMap::MidText)},
+                  .text_colours =
+                      options.greyed_out ? Colours {k_mid_text_dimmed_col} : Colours {k_mid_text_col},
                   .text_justification = TextJustification::Centred,
                   .text_overflow = TextOverflowType::ShowDotsOnRight,
                   .layout {

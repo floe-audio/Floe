@@ -11,7 +11,6 @@
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_element_drawing.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 #include "processor/processor.hpp"
 
 // One cycle of the tone is drawn, so sample rate reduction can only show as the number of held steps across
@@ -134,7 +133,7 @@ void DoBitCrushDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
                 });
     }
 
-    imgui.draw_list->AddRectFilled(window_r, LiveCol(UiColMap::EqBack), WwToPixels(k_corner_rounding));
+    imgui.draw_list->AddRectFilled(window_r, ToU32(k_graph_back_col), WwToPixels(k_corner_rounding));
 
     // Snapping to pixel centres gives every flat run the same subpixel offset, so they're all equally
     // crisp rather than each blurred by a different amount.
@@ -146,7 +145,7 @@ void DoBitCrushDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     // The grid is the truncation the signal is being snapped to: rows are the quantiser's output levels,
     // columns are the sample-and-hold boundaries. Each axis only draws once its lines would land more than a
     // pixel or two apart, so the grid fades away exactly where that axis stops doing anything visible.
-    auto const grid_col = LiveCol(UiColMap::EqGrid);
+    auto const grid_col = ToU32(k_graph_grid_col);
     if (resolution > 0.0f) {
         auto const level_spacing_px = (half_h / k_full_scale_amplitude) / resolution;
         if (level_spacing_px >= k_min_grid_line_spacing_px) {
@@ -177,7 +176,7 @@ void DoBitCrushDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
 
     imgui.draw_list->AddLine(f32x2 {window_r.x, zero_y},
                              f32x2 {window_r.Right(), zero_y},
-                             LiveCol(UiColMap::EqGridZero),
+                             ToU32(k_graph_grid_zero_col),
                              HairlineThickness());
 
     // Below the grid's own visibility threshold, holding each sample flat draws a near-single-pixel
@@ -222,7 +221,7 @@ void DoBitCrushDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     // a y, so its quad is the run's rectangle; a smooth segment's quad is a thin diagonal sliver. Either
     // way, filling between each pair and the zero line traces the same shape the polyline below draws.
     ASSERT(points.size >= 2);
-    auto const area_col = LiveCol(UiColMap::EqArea);
+    auto const area_col = ToU32(k_graph_area_col);
     for (auto const point_index : Range(points.size - 1)) {
         auto const p0 = points[point_index];
         auto const p1 = points[point_index + 1];
@@ -235,7 +234,7 @@ void DoBitCrushDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
         imgui.draw_list->AddConvexPolyFilled(verts, area_col, false);
     }
     imgui.draw_list->AddPolyline(points,
-                                 LiveCol(greyed_out ? UiColMap::EqLineGreyedOut : UiColMap::EqLine),
+                                 ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_graph_highlight_col),
                                  false,
                                  CurveLineThickness(1.5f),
                                  true);

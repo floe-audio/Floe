@@ -8,7 +8,6 @@
 #include "gui_framework/colours.hpp"
 #include "gui_framework/gui_builder.hpp"
 #include "gui_framework/gui_imgui.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 #include "processing_utils/peak_meter.hpp"
 
 // Drawing functions always need window coordinates, not viewport coordinates.
@@ -26,7 +25,7 @@ inline f32 CurveLineThickness(f32 base_pixels) { return Max(base_pixels, WwToPix
 
 struct VoiceMarkerLineOptions {
     f32 opacity = 1;
-    u32 col = LiveCol(UiColMap::WaveformLoopVoiceMarkers);
+    u32 col = ToU32(k_voice_marker_col);
 };
 void DrawVoiceMarkerLine(imgui::Context const& imgui,
                          f32x2 pos,

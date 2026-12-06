@@ -15,7 +15,6 @@
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_element_drawing.hpp"
 #include "gui/elements/gui_param_elements.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 #include "processor/layer_processor.hpp"
 #include "processor/sample_processing.hpp"
 
@@ -220,6 +219,35 @@ static void DrawSpreadRegionRect(DrawList& draw_list,
     draw_list.AddRectFilled(f32x2 {left, window_r.y}, f32x2 {right, window_r.Bottom()}, col);
 }
 
+struct WaveformMarkerColours {
+    Col normal;
+    Col hover;
+    Col text;
+};
+
+static constexpr WaveformMarkerColours k_loop_point_colours {
+    .normal = {.c = Col::Highlight200},
+    .hover = {.c = Col::Highlight50},
+    .text = {.c = Col::Black, .alpha = 248},
+};
+static constexpr Col k_builtin_loop_point_col {.c = Col::White, .alpha = 90};
+
+static constexpr WaveformMarkerColours k_sample_offset_colours {
+    .normal = {.c = Col::Highlight200},
+    .hover = {.c = Col::White, .alpha = 237},
+    .text = {.c = Col::Black},
+};
+
+static constexpr WaveformMarkerColours k_crossfade_colours {
+    .normal = {.c = Col::White, .alpha = 90},
+    .hover = {.c = Col::White, .alpha = 238},
+    .text = {.c = Col::Black, .alpha = 237},
+};
+static constexpr Col k_crossfade_inactive_col {.c = Col::White, .alpha = 38};
+
+static constexpr Col k_region_overlay_col {.c = Col::Highlight200, .alpha = 29};
+static constexpr Col k_region_overlay_hover_col {.c = Col::Highlight200, .alpha = 38};
+
 static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayModeFeatures const& features) {
     if (layer.instrument_id.tag == InstrumentType::WaveformSynth) return;
 
@@ -304,10 +332,9 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
     auto const loop_region_id = g.imgui.MakeId("region");
 
     auto draw_handle = [&](Rect r, imgui::Id id, HandleType type, bool inactive) {
-        auto back_col = LiveCol(!single_builtin_loop ? UiColMap::WaveformLoopHandle
-                                                     : UiColMap::WaveformLoopHandleInactive);
-        auto back_hover_col = LiveCol(UiColMap::WaveformLoopHandleHover);
-        auto text_col = LiveCol(UiColMap::WaveformLoopHandleText);
+        auto back_col = ToU32(!single_builtin_loop ? k_loop_point_colours.normal : k_builtin_loop_point_col);
+        auto back_hover_col = ToU32(k_loop_point_colours.hover);
+        auto text_col = ToU32(k_loop_point_colours.text);
 
         String text {};
         HandleDirection handle_direction {HandleDirection::Left};
@@ -325,9 +352,9 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
             case HandleType::Offset: {
                 text = ICON_FA_CARET_RIGHT;
                 handle_direction = HandleDirection::Left;
-                back_col = LiveCol(UiColMap::WaveformOffsetHandle);
-                back_hover_col = LiveCol(UiColMap::WaveformOffsetHandleHover);
-                text_col = LiveCol(UiColMap::WaveformOffsetHandleText);
+                back_col = ToU32(k_sample_offset_colours.normal);
+                back_hover_col = ToU32(k_sample_offset_colours.hover);
+                text_col = ToU32(k_sample_offset_colours.text);
                 break;
             }
             case HandleType::Xfade: {
@@ -335,10 +362,9 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                 handle_direction = mode.value.mode == sample_lib::LoopMode::Standard
                                        ? (reverse ? HandleDirection::Left : HandleDirection::Right)
                                        : HandleDirection::Right;
-                back_col = inactive ? LiveCol(UiColMap::WaveformXfadeHandleInactive)
-                                    : LiveCol(UiColMap::WaveformXfadeHandle);
-                back_hover_col = LiveCol(UiColMap::WaveformXfadeHandleHover);
-                text_col = LiveCol(UiColMap::WaveformXfadeHandleText);
+                back_col = ToU32(inactive ? k_crossfade_inactive_col : k_crossfade_colours.normal);
+                back_hover_col = ToU32(k_crossfade_colours.hover);
+                text_col = ToU32(k_crossfade_colours.text);
                 break;
             }
         }
@@ -835,12 +861,12 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
         auto const adj_sample_offset =
             AdjustedLayerParamLinear(g, layer.index, LayerParamIndex::SampleOffset);
         g.imgui.draw_list->AddRectFilled(g.imgui.ViewportRectToWindowRect(r.WithW(r.w * adj_sample_offset)),
-                                         LiveCol(UiColMap::WaveformSampleOffset));
+                                         ToU32({.c = Col::Black, .alpha = 46}));
         g.imgui.draw_list->AddRectFilled(f32x2 {sample_offset_r.Right() - line_thickness, sample_offset_r.y},
                                          sample_offset_r.Max(),
-                                         g.imgui.IsHotOrActive(offs_imgui_id, MouseButton::Left)
-                                             ? LiveCol(UiColMap::WaveformOffsetHandleHover)
-                                             : LiveCol(UiColMap::WaveformOffsetHandle));
+                                         ToU32(g.imgui.IsHotOrActive(offs_imgui_id, MouseButton::Left)
+                                                   ? k_sample_offset_colours.hover
+                                                   : k_sample_offset_colours.normal));
 
         OverlayMacroDestinationRegion(g, g.imgui.ViewportRectToWindowRect(grabber), param_id);
     }
@@ -854,23 +880,24 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                 adj_left_line.WithPos(adj_left_line.TopRight() - f32x2 {adj_loop_xfade_size, 0});
 
         if (draw_xfade && adj_loop_xfade_size > 0.01f) {
+            auto const xfade_slope_col = ToU32(k_crossfade_colours.normal);
             if (mode.value.mode == sample_lib::LoopMode::Standard) {
                 g.imgui.draw_list->AddLine(adj_xfade_line.Min(),
                                            adj_end_line.BottomLeft(),
-                                           LiveCol(UiColMap::WaveformXFade),
+                                           xfade_slope_col,
                                            line_thickness);
                 g.imgui.draw_list->AddLine(other_xfade_line.BottomLeft(),
                                            adj_start_line.TopLeft(),
-                                           LiveCol(UiColMap::WaveformXFade),
+                                           xfade_slope_col,
                                            line_thickness);
             } else {
                 g.imgui.draw_list->AddLine(other_xfade_line.BottomLeft(),
                                            adj_left_line.TopLeft(),
-                                           LiveCol(UiColMap::WaveformXFade),
+                                           xfade_slope_col,
                                            line_thickness);
                 g.imgui.draw_list->AddLine(adj_right_line.TopRight(),
                                            adj_xfade_line.BottomLeft(),
-                                           LiveCol(UiColMap::WaveformXFade),
+                                           xfade_slope_col,
                                            line_thickness);
             }
         }
@@ -883,22 +910,18 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                                            adj_xfade_line.TopLeft(),
                                            adj_end_line.BottomRight(),
                                            adj_start_line.BottomLeft()};
-                g.imgui.draw_list->AddConvexPolyFilled(points,
-                                                       LiveCol(UiColMap::WaveformRegionOverlay),
-                                                       true);
+                g.imgui.draw_list->AddConvexPolyFilled(points, ToU32(k_region_overlay_col), true);
             } else {
                 auto const points = Array {other_xfade_line.BottomLeft(),
                                            adj_left_line.TopLeft(),
                                            adj_right_line.TopLeft(),
                                            adj_xfade_line.BottomRight()};
-                g.imgui.draw_list->AddConvexPolyFilled(points,
-                                                       LiveCol(UiColMap::WaveformRegionOverlay),
-                                                       true);
+                g.imgui.draw_list->AddConvexPolyFilled(points, ToU32(k_region_overlay_col), true);
             }
         } else {
-            g.imgui.draw_list->AddRectFilled(adj_loop_region_r,
-                                             region_active ? LiveCol(UiColMap::WaveformRegionOverlayHover)
-                                                           : LiveCol(UiColMap::WaveformRegionOverlay));
+            g.imgui.draw_list->AddRectFilled(
+                adj_loop_region_r,
+                ToU32(region_active ? k_region_overlay_hover_col : k_region_overlay_col));
         }
 
         struct LineAndId {
@@ -909,18 +932,18 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                  LineAndId {start_line, start_id},
                  LineAndId {end_line, end_id},
              }) {
-            g.imgui.draw_list->AddRectFilled(
-                line,
-                LiveCol(g.imgui.IsHotOrActive(id, MouseButton::Left) ? UiColMap::WaveformLoopHandleHover
-                        : !single_builtin_loop                       ? UiColMap::WaveformLoopHandle
-                                                                     : UiColMap::WaveformLoopHandleInactive));
+            g.imgui.draw_list->AddRectFilled(line,
+                                             ToU32(g.imgui.IsHotOrActive(id, MouseButton::Left)
+                                                       ? k_loop_point_colours.hover
+                                                   : !single_builtin_loop ? k_loop_point_colours.normal
+                                                                          : k_builtin_loop_point_col));
         }
 
         if (draw_xfade && loop_xfade_size > 0.01f) {
             g.imgui.draw_list->AddRectFilled(xfade_line,
-                                             g.imgui.IsHotOrActive(xfade_id, MouseButton::Left)
-                                                 ? LiveCol(UiColMap::WaveformXfadeHandleHover)
-                                                 : LiveCol(UiColMap::WaveformXfadeHandle));
+                                             ToU32(g.imgui.IsHotOrActive(xfade_id, MouseButton::Left)
+                                                       ? k_crossfade_colours.hover
+                                                       : k_crossfade_colours.normal));
         }
 
         draw_handle(start_handle, start_id, HandleType::LoopStart, false);
@@ -951,6 +974,10 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
     }
 }
 
+static constexpr Col k_waveform_col {.c = Col::Highlight200};
+static constexpr Col k_waveform_outside_loop_col {.c = Col::Highlight200, .alpha = 153};
+static constexpr Col k_waveform_before_offset_col {.c = Col::Highlight200, .alpha = 20};
+
 void DoWaveformElement(GuiState& g,
                        LayerProcessor& layer,
                        Rect viewport_r,
@@ -968,13 +995,13 @@ void DoWaveformElement(GuiState& g,
     });
 
     g.imgui.draw_list->AddRectFilled(window_r,
-                                     LiveCol(UiColMap::WaveformLoopBack),
+                                     ToU32({.c = Col::Black, .alpha = 47}),
                                      WwToPixels(k_corner_rounding));
 
     if (g.engine.sample_lib_server_async_channel.instrument_loading_percents[(usize)layer.index].Load(
             LoadMemoryOrder::Relaxed) != -1) {
         g.imgui.draw_list->AddTextInRect(window_r,
-                                         LiveCol(UiColMap::WaveformLoadingText),
+                                         ToU32({.c = Col::White, .alpha = 185}),
                                          "Loading…",
                                          {
                                              .justification = TextJustification::Centred,
@@ -1049,14 +1076,13 @@ void DoWaveformElement(GuiState& g,
                         ActualLoopBehaviour(layer.instrument, loop_mode, layer.VolumeEnvelopeIsOn(params))
                             .value.editable;
 
-                    g.imgui.draw_list->AddImage(tex.Value(),
-                                                window_r.Min() + f32x2 {offset * viewport_r.w, 0},
-                                                window_r.Max(),
-                                                whole_section_uv.lo,
-                                                whole_section_uv.hi,
-                                                (!loop_points_editable)
-                                                    ? LiveCol(UiColMap::WaveformLoopWaveformLoop)
-                                                    : LiveCol(UiColMap::WaveformLoopWaveform));
+                    g.imgui.draw_list->AddImage(
+                        tex.Value(),
+                        window_r.Min() + f32x2 {offset * viewport_r.w, 0},
+                        window_r.Max(),
+                        whole_section_uv.lo,
+                        whole_section_uv.hi,
+                        ToU32(loop_points_editable ? k_waveform_outside_loop_col : k_waveform_col));
 
                     // Loop region highlight (shown in standard and granular speed, but only
                     // editable/draggable in standard).
@@ -1072,7 +1098,7 @@ void DoWaveformElement(GuiState& g,
                             window_r.Max() - f32x2 {window_r.w * (reverse ? loop_end : (1.0f - loop_end)), 0},
                             loop_section_uv.lo,
                             loop_section_uv.hi,
-                            LiveCol(UiColMap::WaveformLoopWaveformLoop));
+                            ToU32(k_waveform_col));
                     }
 
                     if (offset != 0) {
@@ -1086,7 +1112,7 @@ void DoWaveformElement(GuiState& g,
                                                         f32x2 {viewport_r.w * (1.0f - offset), 0},
                                                     offset_section_uv.lo,
                                                     offset_section_uv.hi,
-                                                    LiveCol(UiColMap::WaveformLoopWaveformOffset));
+                                                    ToU32(k_waveform_before_offset_col));
                     }
 
                 } else if (features.has_play_mode) {
@@ -1097,7 +1123,7 @@ void DoWaveformElement(GuiState& g,
                                                 window_r.Max(),
                                                 whole_section_uv.lo,
                                                 whole_section_uv.hi,
-                                                LiveCol(UiColMap::WaveformLoopWaveformLoop));
+                                                ToU32(k_waveform_col));
 
                     if (offset != 0) {
                         Range const offset_section_uv {
@@ -1110,7 +1136,7 @@ void DoWaveformElement(GuiState& g,
                                                         f32x2 {viewport_r.w * (1.0f - offset), 0},
                                                     offset_section_uv.lo,
                                                     offset_section_uv.hi,
-                                                    LiveCol(UiColMap::WaveformLoopWaveformOffset));
+                                                    ToU32(k_waveform_before_offset_col));
                     }
 
                 } else {
@@ -1121,14 +1147,14 @@ void DoWaveformElement(GuiState& g,
                                                 window_r.Max(),
                                                 {reverse ? 1.0f : 0.0f, 0},
                                                 {reverse ? 0.0f : 1.0f, 1},
-                                                LiveCol(UiColMap::WaveformLoopWaveformLoop));
+                                                ToU32(k_waveform_col));
                 }
             }
 
             if (is_multisample && debounce.locked) {
                 DrawHatchPattern(*g.imgui.draw_list,
                                  window_r,
-                                 LiveCol(UiColMap::WaveformMultisampleHatch),
+                                 ToU32({.c = Col::Black, .alpha = 56}),
                                  WwToPixels(5.5f),
                                  WwToPixels(1.0f));
             }
@@ -1169,10 +1195,8 @@ void DoWaveformElement(GuiState& g,
 
                 g.fonts.Push(g.fonts.atlas[ToInt(FontType::Icons)]);
                 DEFER { g.fonts.Pop(); };
-                auto icon_col = FromU32(LiveCol(UiColMap::WaveformMultisampleBadgeText));
-                icon_col.a = (u8)(icon_col.a * 0.6f);
                 g.imgui.draw_list->AddTextInRect(icon_r,
-                                                 ToU32(icon_col),
+                                                 ToU32({.c = Col::White, .alpha = 58}),
                                                  ICON_FA_EYE,
                                                  {
                                                      .justification = TextJustification::Centred,
@@ -1188,7 +1212,7 @@ void DoWaveformElement(GuiState& g,
                     (*inst)->audio_datas.size) {
                     auto const num_frames = (*inst)->audio_datas[0]->num_frames;
                     if (num_frames > 0) {
-                        auto const slice_col = LiveCol(UiColMap::WaveformSliceMarker);
+                        auto const slice_col = ToU32({.c = Col::White, .alpha = 64});
                         for (auto const& slice : regions[0].slices) {
                             if (slice.start_frame == 0 || slice.start_frame >= num_frames) continue;
                             f32 pos = (f32)slice.start_frame / (f32)num_frames;
@@ -1236,7 +1260,7 @@ void DoWaveformElement(GuiState& g,
                                         {},
                                         {
                                             .opacity = voice_intensity * muted_opacity * grain_envelope,
-                                            .col = LiveCol(UiColMap::WaveformLoopGrainMarkers),
+                                            .col = ToU32({.c = Col::Lilac, .alpha = 133}),
                                         });
                 }
                 GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
@@ -1256,7 +1280,7 @@ void DoWaveformElement(GuiState& g,
             auto const grain_pos = adj_projected(LayerParamIndex::GranularPosition);
             auto const reverse = params.BoolValue(layer.index, LayerParamIndex::Reverse);
             auto const grain_spread = adj_projected(LayerParamIndex::GranularSpread);
-            auto const col = LiveCol(UiColMap::WaveformRegionOverlay);
+            auto const col = ToU32(k_region_overlay_col);
 
             f32 const fp_start = grain_pos;
             f32 const fp_end = Min(grain_pos + grain_spread, 1.0f);

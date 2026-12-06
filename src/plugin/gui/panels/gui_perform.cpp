@@ -25,7 +25,6 @@
 #include "gui/panels/gui_preset_browser.hpp"
 #include "gui_framework/gui_builder.hpp"
 #include "gui_framework/gui_frame.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 #include "gui_framework/layout.hpp"
 #include "preset_server/preset_server.hpp"
 #include "processor/layer_processor.hpp"

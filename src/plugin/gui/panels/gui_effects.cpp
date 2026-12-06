@@ -27,7 +27,6 @@
 #include "gui_framework/colours.hpp"
 #include "gui_framework/gui_builder.hpp"
 #include "gui_framework/gui_imgui.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 #include "processor/effect.hpp"
 #include "processor/effect_limiter.hpp"
 
@@ -84,9 +83,9 @@ static void PrepareRackForEffectScreenshot(GuiState& g) {
 }
 
 struct FXColours {
-    UiColMap back;
-    UiColMap highlight;
-    UiColMap button;
+    Col back;
+    Col highlight;
+    Col button;
 };
 
 // Copy/paste a single effect. `type` is the effect the menu belongs to.
@@ -305,21 +304,28 @@ static void DoFxRackContextMenuPopup(GuiState& g) {
                   });
 }
 
-static FXColours GetFxColMap(EffectType type) {
-    using enum UiColMap;
+static constexpr FXColours FxColoursFromHue(Col::Id hue, u8 back_alpha, u8 button_alpha) {
+    return {
+        .back = {.c = hue, .alpha = back_alpha},
+        .highlight = {.c = hue},
+        .button = {.c = hue, .alpha = button_alpha},
+    };
+}
+
+static FXColours FxColoursForType(EffectType type) {
     switch (type) {
-        case EffectType::Distortion: return {DistortionBack, DistortionHighlight, DistortionButton};
-        case EffectType::BitCrush: return {BitCrushBack, BitCrushHighlight, BitCrushButton};
-        case EffectType::Compressor: return {CompressorBack, CompressorHighlight, CompressorButton};
-        case EffectType::FilterEffect: return {FilterBack, FilterHighlight, FilterButton};
-        case EffectType::StereoWiden: return {StereoBack, StereoHighlight, StereoButton};
-        case EffectType::Chorus: return {ChorusBack, ChorusHighlight, ChorusButton};
-        case EffectType::Reverb: return {ReverbBack, ReverbHighlight, ReverbButton};
-        case EffectType::Delay: return {DelayBack, DelayHighlight, DelayButton};
-        case EffectType::ConvolutionReverb: return {ConvolutionBack, ConvolutionHighlight, ConvolutionButton};
-        case EffectType::Phaser: return {PhaserBack, PhaserHighlight, PhaserButton};
-        case EffectType::Eq: return {FxEqBack, FxEqHighlight, FxEqButton};
-        case EffectType::Limiter: return {LimiterBack, LimiterHighlight, LimiterButton};
+        case EffectType::Distortion: return FxColoursFromHue(Col::LimeGreen, 50, 207);
+        case EffectType::BitCrush: return FxColoursFromHue(Col::YellowGreen, 68, 206);
+        case EffectType::Compressor: return FxColoursFromHue(Col::Orchid, 56, 226);
+        case EffectType::FilterEffect: return FxColoursFromHue(Col::HotPink, 61, 205);
+        case EffectType::StereoWiden: return FxColoursFromHue(Col::Amber, 60, 223);
+        case EffectType::Chorus: return FxColoursFromHue(Col::Lilac, 93, 238);
+        case EffectType::Reverb: return FxColoursFromHue(Col::Coral, 74, 184);
+        case EffectType::Delay: return FxColoursFromHue(Col::SkyBlue, 88, 255);
+        case EffectType::ConvolutionReverb: return FxColoursFromHue(Col::Mint, 49, 165);
+        case EffectType::Phaser: return FxColoursFromHue(Col::Cyan, 72, 179);
+        case EffectType::Eq: return FxColoursFromHue(Col::Violet, 61, 205);
+        case EffectType::Limiter: return FxColoursFromHue(Col::Crimson, 56, 226);
         case EffectType::Count: PanicIfReached();
     }
     return {};
@@ -335,7 +341,7 @@ static void DoKnobJoiningLine(GuiState& g, Box knob1, Box knob2) {
             auto const y = wr1.CentreY() - (thickness / 2) - WwToPixels(7.4f);
             g.imgui.draw_list->AddLine({wr1.Right() + pad, y},
                                        {wr2.x - pad, y},
-                                       LiveCol(UiColMap::FXKnobJoiningLine),
+                                       ToU32({.c = Col::White, .alpha = 37}),
                                        thickness);
         }
     }
@@ -349,11 +355,11 @@ static String EffectRackHeadingName(EffectType type) {
 }
 
 static Box DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool at_rack_top_left, bool bypassed) {
-    auto const cols = GetFxColMap(fx.type);
+    auto const cols = FxColoursForType(fx.type);
     auto const name = EffectRackHeadingName(fx.type);
 
     auto const back_col = ({
-        auto col = LiveColStruct(cols.back);
+        auto col = cols.back;
         if (bypassed) col.alpha = (u8)((f32)col.alpha * 0.4f);
         col;
     });
@@ -381,9 +387,9 @@ static Box DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool at_rack_top
               .size_from_text_preserve_height = true,
               .text_colours =
                   ColSet {
-                      .base = LiveColStruct(UiColMap::MidText),
-                      .hot = LiveColStruct(UiColMap::MidText),
-                      .active = LiveColStruct(UiColMap::MidText),
+                      .base = k_mid_text_col,
+                      .hot = k_mid_text_col,
+                      .active = k_mid_text_col,
                   },
               .text_justification = TextJustification::CentredLeft,
               .parent_dictates_hot_and_active = true,
@@ -455,11 +461,11 @@ static void DoImpulseResponseSelectorRow(GuiState& g, GuiFrameContext const& fra
         {
             .parent = btn_row,
             .text = ir_name,
-            .text_colours = greyed_out ? Colours {LiveColStruct(UiColMap::MidTextDimmed)}
+            .text_colours = greyed_out ? Colours {k_mid_text_dimmed_col}
                                        : Colours {ColSet {
-                                             .base = LiveColStruct(UiColMap::MidText),
-                                             .hot = LiveColStruct(UiColMap::MidTextHot),
-                                             .active = LiveColStruct(UiColMap::MidTextOn),
+                                             .base = k_mid_text_col,
+                                             .hot = k_mid_text_hot_col,
+                                             .active = k_mid_text_on_col,
                                          }},
             .text_justification = TextJustification::CentredLeft,
             .text_overflow = TextOverflowType::ShowDotsOnRight,
@@ -580,8 +586,7 @@ static void DoImpulseResponseSelector(GuiState& g,
           {
               .parent = selector_row,
               .text = "Impulse"_s,
-              .text_colours = greyed_out ? Colours {LiveColStruct(UiColMap::MidTextDimmed)}
-                                         : Colours {LiveColStruct(UiColMap::MidText)},
+              .text_colours = greyed_out ? Colours {k_mid_text_dimmed_col} : Colours {k_mid_text_col},
               .text_justification = TextJustification::Centred,
               .layout {
                   .size = {layout::k_fill_parent, k_font_body_size},
@@ -622,7 +627,7 @@ struct SwitchboardCardOptions {
 
 static void DrawSwitchboardCard(GuiState& g, Rect card_r, SwitchboardCardOptions const& options) {
     auto& draw_list = *g.imgui.draw_list;
-    auto const cols = GetFxColMap(options.type);
+    auto const cols = FxColoursForType(options.type);
     auto const rounding = WwToPixels(k_corner_rounding);
 
     draw_list.AddRectFilled(card_r,
@@ -654,7 +659,7 @@ static void DrawSwitchboardCard(GuiState& g, Rect card_r, SwitchboardCardOptions
             .xywh = {card_r.x + WwToPixels(6.0f), card_r.y + (card_r.h * 0.25f), light_w, card_r.h * 0.5f}};
         draw_list.AddRectFilled(
             light_r,
-            lit ? LiveCol(cols.button)
+            lit ? ToU32(cols.button)
             : options.in_rack
                 ? ToU32(Col {.c = Col::White,
                              .alpha = (options.body_hot || options.light_hot) ? (u8)130 : (u8)75})
@@ -667,7 +672,7 @@ static void DrawSwitchboardCard(GuiState& g, Rect card_r, SwitchboardCardOptions
     auto const text_r =
         card_r.CutLeft(SwitchboardCardLightRect(card_r).w).CutRight(SwitchboardCardIconRect(card_r).w);
     draw_list.AddTextInRect(text_r,
-                            lit               ? LiveCol(UiColMap::MidText)
+                            lit               ? ToU32(k_mid_text_col)
                             : options.in_rack ? ToU32(Col {.c = Col::White, .alpha = 170})
                                               : ToU32(Col {.c = Col::White, .alpha = 100}),
                             k_effect_info[ToInt(options.type)].name,
@@ -681,8 +686,8 @@ static void DrawSwitchboardCard(GuiState& g, Rect card_r, SwitchboardCardOptions
         if (options.icon_hot)
             draw_list.AddRectFilled(icon_r, ToU32(Col {.c = Col::White, .alpha = 30}), rounding);
         draw_list.AddTextInRect(icon_r,
-                                options.icon_hot  ? LiveCol(UiColMap::MidTextHot)
-                                : options.in_rack ? LiveCol(UiColMap::MidIcon)
+                                options.icon_hot  ? ToU32(k_mid_text_hot_col)
+                                : options.in_rack ? ToU32(k_mid_icon_col)
                                                   : inactive_col,
                                 options.in_rack ? ICON_CUSTOM_SQUARE_CHECK ""_s : ICON_CUSTOM_SQUARE ""_s,
                                 {
@@ -693,7 +698,7 @@ static void DrawSwitchboardCard(GuiState& g, Rect card_r, SwitchboardCardOptions
 
     if (options.show_grip)
         draw_list.AddTextInRect(SwitchboardCardGripRect(card_r),
-                                LiveCol(UiColMap::FXButtonGripIcon),
+                                ToU32({.c = Col::White, .alpha = 123}),
                                 ICON_FA_ARROWS_UP_DOWN ""_s,
                                 {.justification = TextJustification::Centred, .font_scaling = 0.7f});
 }
@@ -745,7 +750,7 @@ static void DoSwitchboard(GuiState& g, Box root) {
                     GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
                 g.dragging_fx_switch->drop_slot = slot;
                 draw_list.AddRectFilled(window_slot_r,
-                                        LiveCol(UiColMap::FXButtonDropZone),
+                                        ToU32({.c = Col::White, .alpha = 38}),
                                         WwToPixels(k_corner_rounding));
             } else {
                 // Normal slot
@@ -954,8 +959,7 @@ static void DoFxMeterColumn(GuiState& g,
           {
               .parent = column,
               .text = options.label,
-              .text_colours = options.greyed_out ? Colours {LiveColStruct(UiColMap::MidTextDimmed)}
-                                                 : Colours {LiveColStruct(UiColMap::MidText)},
+              .text_colours = options.greyed_out ? Colours {k_mid_text_dimmed_col} : Colours {k_mid_text_col},
               .text_justification = TextJustification::Centred,
               .layout {
                   .size = {layout::k_fill_parent, k_font_body_size},
@@ -1738,8 +1742,7 @@ static void DoEffectParams(GuiState& g,
                       {
                           .parent = label_and_menu,
                           .text = fmt::Format(g.scratch_arena, "{}", band_number),
-                          .text_colours =
-                              LiveColStruct(greyed_out ? UiColMap::MidTextDimmed : UiColMap::MidText),
+                          .text_colours = greyed_out ? k_mid_text_dimmed_col : k_mid_text_col,
                           .text_justification = TextJustification::CentredLeft,
                           .layout {
                               .size = {8, k_font_body_size},
@@ -1885,6 +1888,8 @@ static void DoEffectParams(GuiState& g,
     }
 }
 
+static constexpr Col k_rack_divider_col {.c = Col::White, .alpha = 35};
+
 // The rack viewport reserves right-hand padding for the scrollbar, so box rects stop short of the panel's
 // right edge. Divider lines are drawn manually so they can span that padding when no scrollbar is using it.
 static void DrawFxDividerLine(GuiState& g, Rect window_r, u32 colour, Edges edge) {
@@ -1918,8 +1923,8 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
 
         bool const is_being_dragged = dragging_fx_unit && dragging_fx_unit->fx == fx;
 
-        auto const cols = GetFxColMap(fx->type);
-        auto const highlight_col = LiveColStruct(cols.highlight);
+        auto const cols = FxColoursForType(fx->type);
+        auto const highlight_col = cols.highlight;
 
         auto const section = DoBox(g.builder,
                                    {
@@ -1989,7 +1994,7 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
             DoBox(g.builder,
                   {
                       .parent = section,
-                      .border_colours = LiveColStruct(UiColMap::MidViewportDivider),
+                      .border_colours = k_rack_divider_col,
                       .border_edges = 0b1000,
                       .layout {
                           .size = {layout::k_hug_contents, layout::k_fill_parent},
@@ -2032,9 +2037,9 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
                     .font = FontType::Icons,
                     .text_colours =
                         ColSet {
-                            .base = LiveColStruct(UiColMap::MidIcon),
-                            .hot = LiveColStruct(UiColMap::MidTextHot),
-                            .active = LiveColStruct(UiColMap::MidTextHot),
+                            .base = k_mid_icon_col,
+                            .hot = k_mid_text_hot_col,
+                            .active = k_mid_text_hot_col,
                         },
                     .text_justification = TextJustification::Centred,
                     .layout {
@@ -2062,9 +2067,9 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
                     .font = FontType::Icons,
                     .text_colours =
                         ColSet {
-                            .base = is_on ? LiveColStruct(cols.highlight) : LiveColStruct(UiColMap::MidIcon),
-                            .hot = LiveColStruct(UiColMap::MidTextHot),
-                            .active = LiveColStruct(UiColMap::MidTextHot),
+                            .base = is_on ? cols.highlight : k_mid_icon_col,
+                            .hot = k_mid_text_hot_col,
+                            .active = k_mid_text_hot_col,
                         },
                     .text_justification = TextJustification::Centred,
                     .layout {
@@ -2089,7 +2094,7 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
             if (RequestedEffectScreenshot() == fx->type)
                 g.imgui.RegisterNamedRect("effects.screenshot-section"_s, window_r);
 
-            DrawFxDividerLine(g, window_r, LiveCol(UiColMap::MidViewportDivider), 0b0001);
+            DrawFxDividerLine(g, window_r, ToU32(k_rack_divider_col), 0b0001);
 
             // Jump requested from the switchboard. The request is only cleared once we've actually
             // scrolled, because on the frame an effect is added to the rack it has no section yet.
@@ -2190,7 +2195,7 @@ static void DoEffectDragAndDrop(GuiState& g,
             auto const window_r = g.imgui.ViewportRectToWindowRect(*r);
             // Zeroth section: highlight top edge (above first section); others: highlight bottom edge
             Edges const edge = (closest_section == &zeroth_section) ? Edges {0b0100} : Edges {0b0001};
-            DrawFxDividerLine(g, window_r, LiveCol(UiColMap::FXDividerLineDropZone), edge);
+            DrawFxDividerLine(g, window_r, ToU32({.c = Col::Highlight200}), edge);
         }
 
         if (g.dragging_fx_unit->drop_slot != closest_slot)
@@ -2202,7 +2207,7 @@ static void DoEffectDragAndDrop(GuiState& g,
     if (g.dragging_fx_unit) {
         GuiIo().out.wants.cursor_type = CursorType::AllArrows;
 
-        auto const drag_cols = GetFxColMap(g.dragging_fx_unit->fx->type);
+        auto const drag_cols = FxColoursForType(g.dragging_fx_unit->fx->type);
         auto const text = EffectRackHeadingName(g.dragging_fx_unit->fx->type);
 
         auto const cursor_pos = GuiIo().in.cursor_pos;
@@ -2219,10 +2224,10 @@ static void DoEffectDragAndDrop(GuiState& g,
         };
 
         g.imgui.draw_list->AddRectFilled(floating_r,
-                                         ChangeBrightness(WithAlphaU8(LiveCol(drag_cols.back), 255), 0.6f),
+                                         ChangeBrightness(ToU32(drag_cols.highlight), 0.6f),
                                          rounding);
         g.imgui.draw_list->AddTextInRect(floating_r,
-                                         LiveCol(UiColMap::MidText),
+                                         ToU32(k_mid_text_col),
                                          text,
                                          {.justification = TextJustification::Centred});
 

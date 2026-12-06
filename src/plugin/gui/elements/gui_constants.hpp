@@ -4,6 +4,8 @@
 
 #include "foundation/foundation.hpp"
 
+#include "gui_framework/colours.hpp"
+
 enum class GuiStyleSystem : u8 {
     MidPanel, // On top of an image background, uses transparent black/white shades often.
     Overlay, // Modals and popups, often light-mode and bold.
@@ -32,3 +34,25 @@ constexpr f32 k_tooltip_min_width = 90.0f;
 constexpr f32 k_tooltip_avoid_gap = 3.0f;
 constexpr f32 k_peak_meter_standard_width = 21.0f;
 constexpr f32 k_graph_handle_radius = 3.5f;
+
+// Mid panel: translucent shades that sit over the library background image.
+constexpr Col k_mid_text_col {.c = Col::White, .alpha = 223};
+constexpr Col k_mid_text_dimmed_col {.c = Col::White, .alpha = 130};
+constexpr Col k_mid_text_hot_col {.c = Col::Highlight100};
+constexpr Col k_mid_text_on_col {.c = Col::Highlight200};
+constexpr Col k_mid_icon_col {.c = Col::White, .alpha = 141};
+constexpr Col k_mid_icon_dimmed_col {.c = Col::White, .alpha = 110};
+constexpr Col k_mid_dark_surface_col {.c = Col::Black, .alpha = 53};
+
+// Graph-like displays: envelopes, filter/LFO/effect curves, curve maps, step sequencer.
+constexpr Col k_graph_back_col {.c = Col::Black, .alpha = 37};
+constexpr Col k_graph_shade_col {.c = Col::Black, .alpha = 38};
+constexpr Col k_graph_area_col {.c = Col::Highlight200, .alpha = 28};
+constexpr Col k_graph_grid_col {.c = Col::White, .alpha = 20};
+constexpr Col k_graph_grid_zero_col {.c = Col::White, .alpha = 45};
+constexpr Col k_graph_highlight_col {.c = Col::Highlight200};
+constexpr Col k_graph_highlight_greyed_out_col {.c = Col::Highlight200, .alpha = 115};
+constexpr Col k_graph_handle_hover_col {.c = Col::Highlight50};
+constexpr Col k_graph_point_hover_col {.c = Col::White};
+
+constexpr Col k_voice_marker_col {.c = Col::Red};

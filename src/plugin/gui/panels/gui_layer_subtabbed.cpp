@@ -16,13 +16,13 @@
 #include "gui/controls/gui_waveform.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
+#include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_element_drawing.hpp"
 #include "gui/elements/gui_param_elements.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
 #include "gui/panels/gui_common_browser.hpp"
 #include "gui/panels/gui_layer_common.hpp"
 #include "gui/panels/gui_macros.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 #include "processing_utils/arpeggiator.hpp"
 #include "processor/granular.hpp"
 #include "processor/layer_processor.hpp"
@@ -149,9 +149,9 @@ static void DoLoopModeSelector(GuiState& g, Box parent, LayerProcessor& layer) {
             .text = actual_loop_behaviour.value.name,
             .text_colours =
                 ColSet {
-                    .base = LiveColStruct(UiColMap::MidText),
-                    .hot = LiveColStruct(UiColMap::MidTextHot),
-                    .active = LiveColStruct(UiColMap::MidTextHot),
+                    .base = k_mid_text_col,
+                    .hot = k_mid_text_hot_col,
+                    .active = k_mid_text_hot_col,
                 },
             .text_justification = TextJustification::CentredLeft,
             .text_overflow = TextOverflowType::ShowDotsOnRight,
@@ -326,17 +326,14 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
         if (g.imgui.IsModalOpen(browser_id))
             g.inst_browser_state[layer_index].common_state.absolute_button_rect = window_r;
 
-        {
-            auto const col = LiveCol(UiColMap::MidDarkSurface);
-            g.imgui.draw_list->AddRectFilled(window_r, col, rounding, corners);
-        }
+        g.imgui.draw_list->AddRectFilled(window_r, ToU32(k_mid_dark_surface_col), rounding, corners);
 
         // Timbre layer highlight
         if (layer_obj.UsesTimbreLayering() &&
             (g.timbre_slider_is_held ||
              CcControllerMovedParamRecently(g.engine.processor, ParamIndex::MasterTimbre))) {
             g.imgui.draw_list->AddRectFilled(window_r,
-                                             LiveCol(UiColMap::InstSelectorMenuBackHighlight),
+                                             ToU32({.c = Col::White, .alpha = 41}),
                                              rounding,
                                              corners);
         }
@@ -351,7 +348,7 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
             auto const max = f32x2 {window_r.x + Max(4.0f, window_r.w * load_percent), window_r.Bottom()};
             g.imgui.draw_list->AddRectFilled(min,
                                              max,
-                                             LiveCol(UiColMap::InstSelectorMenuLoading),
+                                             ToU32({.c = Col::White, .alpha = 36}),
                                              rounding,
                                              corners);
             GuiIo().WakeupAtTimedInterval(g.redraw_counter, 0.1, SourceLocationHash());
@@ -412,9 +409,9 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
               .text = inst_name,
               .text_colours =
                   ColSet {
-                      .base = LiveColStruct(UiColMap::MidText),
-                      .hot = LiveColStruct(UiColMap::MidTextHot),
-                      .active = LiveColStruct(UiColMap::MidTextOn),
+                      .base = k_mid_text_col,
+                      .hot = k_mid_text_hot_col,
+                      .active = k_mid_text_on_col,
                   },
               .text_justification = TextJustification::CentredLeft,
               .text_overflow = TextOverflowType::ShowDotsOnRight,
@@ -619,7 +616,7 @@ void DoInstrumentInfoStrip(GuiState& g, u8 layer_index, Box parent) {
                 auto const window_r = g.imgui.ViewportRectToWindowRect(*r);
                 g.imgui.draw_list->AddCircleFilled(window_r.Centre(),
                                                    window_r.w / 2,
-                                                   LiveCol(UiColMap::MidTextDimmed));
+                                                   ToU32(k_mid_text_dimmed_col));
             }
         }
 
@@ -630,7 +627,7 @@ void DoInstrumentInfoStrip(GuiState& g, u8 layer_index, Box parent) {
                                     .text = segments[i],
                                     .size_from_text = true,
                                     .font = FontType::Heading3,
-                                    .text_colours = LiveColStruct(UiColMap::MidTextDimmed),
+                                    .text_colours = k_mid_text_dimmed_col,
                                     .text_justification = TextJustification::CentredLeft,
                                 });
         if (auto const r = BoxRect(g.builder, text)) {
@@ -1182,7 +1179,7 @@ static void DoEqPage(GuiState& g, u8 layer_index, Box parent) {
               {
                   .parent = label_and_menu,
                   .text = fmt::Format(g.scratch_arena, "{}", band_number),
-                  .text_colours = LiveColStruct(greyed_out ? UiColMap::MidTextDimmed : UiColMap::MidText),
+                  .text_colours = greyed_out ? k_mid_text_dimmed_col : k_mid_text_col,
                   .text_justification = TextJustification::CentredLeft,
                   .layout {
                       .size = {8, k_font_body_size},
@@ -1332,8 +1329,7 @@ static Box DoVariationButton(GuiState& g, u8 layer_index, Box row, VariationButt
                                   {
                                       .parent = param_row,
                                       .text = param.info.gui_label,
-                                      .text_colours = LiveColStruct(greyed_out ? UiColMap::MidTextDimmed
-                                                                               : UiColMap::MidText),
+                                      .text_colours = greyed_out ? k_mid_text_dimmed_col : k_mid_text_col,
                                       .text_justification = TextJustification::CentredRight,
                                       .layout {
                                           .size = {70, k_font_body_size},
@@ -1486,7 +1482,7 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
                   .parent = label_cell,
                   .text = param.info.gui_label,
                   .size_from_text = true,
-                  .text_colours = LiveColStruct(greyed_out ? UiColMap::MidTextDimmed : UiColMap::MidText),
+                  .text_colours = greyed_out ? k_mid_text_dimmed_col : k_mid_text_col,
               });
 
         auto const tooltip = ({
@@ -1677,7 +1673,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
               {
                   .parent = row,
                   .text = param.info.gui_label,
-                  .text_colours = LiveColStruct(UiColMap::MidText),
+                  .text_colours = k_mid_text_col,
                   .text_justification = TextJustification::CentredRight,
                   .layout {
                       .size = {k_play_label_width, k_font_body_size},
@@ -1733,9 +1729,9 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                   .text = param.info.gui_label,
                   .text_colours =
                       ColSet {
-                          .base = LiveColStruct(UiColMap::MidText),
-                          .hot = LiveColStruct(UiColMap::MidTextHot),
-                          .active = LiveColStruct(UiColMap::MidTextHot),
+                          .base = k_mid_text_col,
+                          .hot = k_mid_text_hot_col,
+                          .active = k_mid_text_hot_col,
                       },
                   .text_justification = TextJustification::CentredRight,
                   .parent_dictates_hot_and_active = true,
@@ -1778,7 +1774,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
               {
                   .parent = row,
                   .text = param.info.gui_label,
-                  .text_colours = LiveColStruct(UiColMap::MidText),
+                  .text_colours = k_mid_text_col,
                   .text_justification = TextJustification::CentredRight,
                   .layout {
                       .size = {k_play_label_width, k_font_body_size},
@@ -1812,7 +1808,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
             {
                 .parent = row,
                 .text = "MPE"_s,
-                .text_colours = LiveColStruct(UiColMap::MidText),
+                .text_colours = k_mid_text_col,
                 .text_justification = TextJustification::CentredRight,
                 .layout {
                     .size = {k_play_label_width, k_font_body_size},
@@ -1827,7 +1823,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
             g.builder,
             {
                 .parent = row,
-                .background_fill_colours = LiveColStruct(UiColMap::MidDarkSurface),
+                .background_fill_colours = k_mid_dark_surface_col,
                 .background_fill_auto_hot_active_overlay = true,
                 .round_background_corners = 0b1111,
                 .corner_rounding = k_corner_rounding,
@@ -1846,9 +1842,9 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
             });
 
         auto const summary_colours = ColSet {
-            .base = LiveColStruct(UiColMap::MidText),
-            .hot = LiveColStruct(UiColMap::MidTextHot),
-            .active = LiveColStruct(UiColMap::MidTextHot),
+            .base = k_mid_text_col,
+            .hot = k_mid_text_hot_col,
+            .active = k_mid_text_hot_col,
         };
 
         {
@@ -1888,9 +1884,9 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                               .font_size = 10,
                               .text_colours =
                                   ColSet {
-                                      .base = LiveColStruct(UiColMap::MidTextDimmed),
-                                      .hot = LiveColStruct(UiColMap::MidTextDimmed),
-                                      .active = LiveColStruct(UiColMap::MidTextDimmed),
+                                      .base = k_mid_text_dimmed_col,
+                                      .hot = k_mid_text_dimmed_col,
+                                      .active = k_mid_text_dimmed_col,
                                   },
                               .parent_dictates_hot_and_active = true,
                           });
@@ -1912,9 +1908,9 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                           .size_from_text = true,
                           .text_colours =
                               ColSet {
-                                  .base = LiveColStruct(UiColMap::MidTextDimmed),
-                                  .hot = LiveColStruct(UiColMap::MidText),
-                                  .active = LiveColStruct(UiColMap::MidText),
+                                  .base = k_mid_text_dimmed_col,
+                                  .hot = k_mid_text_col,
+                                  .active = k_mid_text_col,
                               },
                           .parent_dictates_hot_and_active = true,
                       });
@@ -2079,7 +2075,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                                           .parent = mpe_label_cell,
                                           .text = dest_param.info.gui_label,
                                           .size_from_text = true,
-                                          .text_colours = LiveColStruct(UiColMap::MidText),
+                                          .text_colours = k_mid_text_col,
                                           .tooltip = FunctionRef<String()> {[&]() -> String {
                                               return dest_param.info.tooltip;
                                           }},
@@ -2152,7 +2148,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
               {
                   .parent = row,
                   .text = "Key Range"_s,
-                  .text_colours = LiveColStruct(UiColMap::MidText),
+                  .text_colours = k_mid_text_col,
                   .text_justification = TextJustification::CentredRight,
                   .layout {
                       .size = {k_play_label_width, k_font_body_size},
@@ -2198,7 +2194,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
             {
                 .parent = row,
                 .text = "Key Fade"_s,
-                .text_colours = LiveColStruct(UiColMap::MidText),
+                .text_colours = k_mid_text_col,
                 .text_justification = TextJustification::CentredRight,
                 .layout {
                     .size = {k_play_label_width, k_font_body_size},
@@ -2267,7 +2263,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
               {
                   .parent = col,
                   .text = "Velocity to volume curve"_s,
-                  .text_colours = LiveColStruct(UiColMap::MidText),
+                  .text_colours = k_mid_text_col,
                   .text_justification = TextJustification::CentredLeft,
                   .layout {
                       .size = {layout::k_fill_parent, k_font_body_size},
@@ -2721,7 +2717,7 @@ static void DoPlaybackPage(GuiState& g, u8 layer_index, Box parent) {
                       .text = text,
                       .size_from_text = true,
                       .font = FontType::Heading3,
-                      .text_colours = LiveColStruct(UiColMap::MidTextDimmed),
+                      .text_colours = k_mid_text_dimmed_col,
                       .text_justification = TextJustification::CentredLeft,
                   });
         };
@@ -3052,7 +3048,7 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
                   .text = text,
                   .size_from_text = true,
                   .font = FontType::Heading3,
-                  .text_colours = LiveColStruct(UiColMap::MidTextDimmed),
+                  .text_colours = k_mid_text_dimmed_col,
                   .text_justification = TextJustification::CentredLeft,
               });
     };
@@ -3095,7 +3091,7 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
                   .parent = parent,
                   .id_extra = loc_hash,
                   .text = text,
-                  .text_colours = LiveColStruct(grey ? UiColMap::MidTextDimmed : UiColMap::MidText),
+                  .text_colours = grey ? k_mid_text_dimmed_col : k_mid_text_col,
                   .text_justification = TextJustification::Centred,
                   .layout {.size = {k_control_width, k_font_body_size}},
               });
@@ -3180,20 +3176,19 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
 
         auto const prev_next_row = DoMidPanelPrevNextRow(g.builder, cell, k_control_width);
 
-        auto const dragger_box =
-            DoBox(g.builder,
-                  {
-                      .parent = prev_next_row,
-                      .text = display_string,
-                      .text_colours = LiveColStruct(grey ? UiColMap::MidTextDimmed : UiColMap::MidText),
-                      .text_justification = TextJustification::CentredLeft,
-                      .text_overflow = TextOverflowType::AllowOverflow,
-                      .layout {.size = {layout::k_fill_parent, k_mid_button_height}},
-                      .tooltip = tooltip,
-                      .tooltip_footer = "Shift-drag for fine control. " MODIFIER_KEY_NAME
-                                        "-click to reset. Double-click to type."_s,
-                      .tooltip_avoid_box = &cell,
-                  });
+        auto const dragger_box = DoBox(g.builder,
+                                       {
+                                           .parent = prev_next_row,
+                                           .text = display_string,
+                                           .text_colours = grey ? k_mid_text_dimmed_col : k_mid_text_col,
+                                           .text_justification = TextJustification::CentredLeft,
+                                           .text_overflow = TextOverflowType::AllowOverflow,
+                                           .layout {.size = {layout::k_fill_parent, k_mid_button_height}},
+                                           .tooltip = tooltip,
+                                           .tooltip_footer = "Shift-drag for fine control. " MODIFIER_KEY_NAME
+                                                             "-click to reset. Double-click to type."_s,
+                                           .tooltip_avoid_box = &cell,
+                                       });
 
         Optional<int> new_val {};
         Optional<imgui::TextInputResult> text_input_result {};
@@ -3278,10 +3273,9 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
                 {
                     .parent = cell,
                     .text = rate_text,
-                    .text_colours =
-                        LiveColStruct(secondary_greyed ? UiColMap::MidTextDimmed : UiColMap::MidText),
+                    .text_colours = secondary_greyed ? k_mid_text_dimmed_col : k_mid_text_col,
                     .text_justification = TextJustification::Centred,
-                    .background_fill_colours = LiveColStruct(UiColMap::MidDarkSurface),
+                    .background_fill_colours = k_mid_dark_surface_col,
                     .round_background_corners = 0b1111,
                     .corner_rounding = k_corner_rounding,
                     .layout {.size = {k_control_width, k_mid_button_height}},

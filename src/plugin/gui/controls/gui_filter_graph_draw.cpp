@@ -8,7 +8,6 @@
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_element_drawing.hpp"
 #include "gui_framework/colours.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 
 namespace filter_graph_draw {
 
@@ -21,10 +20,10 @@ f32 DbToY(f32 db, Rect viewport_r) {
 
 void DrawBackground(imgui::Context& imgui, Rect viewport_r, ParamDescriptor const& freq_param_info) {
     auto const window_rect = imgui.ViewportRectToWindowRect(viewport_r);
-    imgui.draw_list->AddRectFilled(window_rect, LiveCol(UiColMap::EqBack), WwToPixels(k_corner_rounding));
+    imgui.draw_list->AddRectFilled(window_rect, ToU32(k_graph_back_col), WwToPixels(k_corner_rounding));
 
-    auto const grid_col = LiveCol(UiColMap::EqGrid);
-    auto const zero_col = LiveCol(UiColMap::EqGridZero);
+    auto const grid_col = ToU32(k_graph_grid_col);
+    auto const zero_col = ToU32(k_graph_grid_zero_col);
     for (auto const db : Array {-18.0f, -12.0f, -6.0f, 0.0f, 6.0f, 12.0f, 18.0f}) {
         auto const y = DbToY(db, viewport_r);
         auto const p0 = imgui.ViewportPosToWindowPos({viewport_r.x, y});
@@ -82,7 +81,7 @@ void DrawResponseCurve(imgui::Context& imgui,
     DEFER { imgui.draw_list->PopClipRect(); };
 
     auto const zero_y_window = imgui.ViewportPosToWindowPos({viewport_r.x, DbToY(0.0f, viewport_r)}).y;
-    auto const area_col = LiveCol(UiColMap::EqArea);
+    auto const area_col = ToU32(k_graph_area_col);
     for (auto const i : Range(curve_points.size - 1)) {
         auto const p0 = curve_points[i];
         auto const p1 = curve_points[i + 1];
@@ -95,7 +94,7 @@ void DrawResponseCurve(imgui::Context& imgui,
         imgui.draw_list->AddConvexPolyFilled(verts, area_col, false);
     }
 
-    auto const line_col = greyed_out ? LiveCol(UiColMap::EqLineGreyedOut) : LiveCol(UiColMap::EqLine);
+    auto const line_col = ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_graph_highlight_col);
     if (base_differs) {
         auto base_line_col = FromU32(line_col);
         base_line_col.a /= 3;
@@ -113,12 +112,12 @@ void DrawHandle(imgui::Context& imgui,
                 f32 radius,
                 imgui::Id interaction_id,
                 bool greyed_out) {
-    auto col = greyed_out ? LiveCol(UiColMap::EqHandleGreyedOut) : LiveCol(UiColMap::EqHandle);
+    auto col = ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_graph_highlight_col);
     if (imgui.IsHot(interaction_id) || imgui.IsActive(interaction_id, MouseButton::Left)) {
         auto halo = FromU32(col);
         halo.a /= 2;
         imgui.draw_list->AddCircleFilled(pos_in_window, radius * 1.8f, ToU32(halo));
-        col = LiveCol(UiColMap::EqHandleHover);
+        col = ToU32(k_graph_handle_hover_col);
     }
     imgui.draw_list->AddCircleFilled(pos_in_window, radius, col);
 }

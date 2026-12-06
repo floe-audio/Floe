@@ -7,7 +7,6 @@
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui_framework/colours.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 #include "processing_utils/key_range.hpp"
 
 enum class NoteEdge : u8 { Left, Right };
@@ -222,15 +221,13 @@ InternalKeyboardGui(GuiState& g, Rect r, s32 starting_octave, s8 num_octaves) {
         imgui.draw_list->AddRectFilled(marker_r, col_keyswitch);
     };
 
-    auto const overlay_key = [&](s32 key, Rect key_rect, UiColMap col_index) {
+    auto const overlay_key = [&](s32 key, Rect key_rect) {
         auto const num_active_voices = voices_per_midi_key[(usize)key].Load(LoadMemoryOrder::Relaxed);
         if (num_active_voices != 0) {
-            auto overlay = FromU32(LiveCol(col_index));
-            overlay.a = (u8)Min(255, overlay.a + (40 * num_active_voices));
-            auto overlay_u32 = ToU32(overlay);
+            auto const alpha = (u8)Min(255, 62 + (40 * num_active_voices));
             imgui.draw_list->AddRectFilled(key_rect.Min(),
                                            f32x2 {key_rect.Right(), key_rect.y + active_voice_marker_h},
-                                           overlay_u32);
+                                           ToU32({.c = Col::Red, .alpha = alpha}));
         }
     };
 
@@ -295,7 +292,7 @@ InternalKeyboardGui(GuiState& g, Rect r, s32 starting_octave, s8 num_octaves) {
                                                      col_pressed_accent,
                                                      col_pressed_accent);
         }
-        overlay_key(this_abs_key, key_r, UiColMap::KeyboardNaturalVoiceOverlay);
+        overlay_key(this_abs_key, key_r);
         draw_keyswitch_marker(this_abs_key, key_r, false);
 
         do_key_tooltip(id, key_r, this_abs_key);
@@ -396,7 +393,7 @@ InternalKeyboardGui(GuiState& g, Rect r, s32 starting_octave, s8 num_octaves) {
                                            f32x2 {key_r.Right(), key_r.y + key_r.h},
                                            WithAlphaU8(col_pressed_accent, 190));
         }
-        overlay_key(this_abs_key, key_r, UiColMap::KeyboardSharpVoiceOverlay);
+        overlay_key(this_abs_key, key_r);
         draw_keyswitch_marker(this_abs_key, key_r, true);
 
         do_key_tooltip(id, key_r, this_abs_key);

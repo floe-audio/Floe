@@ -11,7 +11,7 @@
 Box MenuOpenButton(GuiBuilder& builder, Box parent, MenuOpenButtonOptions const& options, u64 id_extra) {
     auto const background_colours = [&]() -> Colours {
         switch (options.style_system) {
-            case GuiStyleSystem::MidPanel: return LiveColStruct(UiColMap::MidDarkSurface);
+            case GuiStyleSystem::MidPanel: return k_mid_dark_surface_col;
             case GuiStyleSystem::Overlay:
             case GuiStyleSystem::TopBottomPanels: return Col {.c = Col::Background2};
         }
@@ -22,9 +22,9 @@ Box MenuOpenButton(GuiBuilder& builder, Box parent, MenuOpenButtonOptions const&
         switch (options.style_system) {
             case GuiStyleSystem::MidPanel:
                 return ColSet {
-                    .base = LiveColStruct(UiColMap::MidText),
-                    .hot = LiveColStruct(UiColMap::MidTextHot),
-                    .active = LiveColStruct(UiColMap::MidTextHot),
+                    .base = k_mid_text_col,
+                    .hot = k_mid_text_hot_col,
+                    .active = k_mid_text_hot_col,
                 };
             case GuiStyleSystem::Overlay:
             case GuiStyleSystem::TopBottomPanels: return Col {.c = Col::Text};

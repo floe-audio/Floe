@@ -5,12 +5,12 @@
 
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
+#include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_element_drawing.hpp"
 #include "gui/elements/gui_modal.hpp"
 #include "gui/elements/gui_param_elements.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
 #include "gui_framework/colours.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 
 constexpr usize k_attack_index = 0;
 constexpr usize k_decay_index = 1;
@@ -58,7 +58,7 @@ struct EnvelopeXRange {
 static void
 DrawEnvelopeRangeLines(imgui::Context& imgui, EnvelopeXRange range, imgui::Id id, f32 top, f32 bottom) {
     if (imgui.IsActive(id, MouseButton::Left)) {
-        auto const col = LiveCol(UiColMap::EnvelopeRangeLines);
+        auto const col = ToU32({.c = Col::White, .alpha = 104});
         imgui.draw_list->AddLine(imgui.ViewportPosToWindowPos({range.min, top}),
                                  imgui.ViewportPosToWindowPos({range.min, bottom}),
                                  col,
@@ -73,8 +73,8 @@ DrawEnvelopeRangeLines(imgui::Context& imgui, EnvelopeXRange range, imgui::Id id
 static void
 DrawEnvelopeHandle(imgui::Context& imgui, f32x2 point, imgui::Id id, f32 handle_size, bool greyed_out) {
     auto const handle_visible_size = WwToPixels(k_graph_handle_radius);
-    auto const hover_col = LiveCol(UiColMap::EnvelopeHandleHover);
-    auto col = greyed_out ? LiveCol(UiColMap::EnvelopeHandleGreyedOut) : LiveCol(UiColMap::EnvelopeHandle);
+    auto const hover_col = ToU32(k_graph_handle_hover_col);
+    auto col = ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_graph_highlight_col);
     if (imgui.IsHot(id)) {
         auto background_col = FromU32(col);
         background_col.a /= 2;
@@ -167,7 +167,7 @@ static void DrawEnvelopeVoiceMarkers(GuiState& g,
                             line,
                             {});
 
-        auto const dot_col = ChangeAlpha(LiveCol(UiColMap::WaveformLoopVoiceMarkers), 0.5f);
+        auto const dot_col = ChangeAlpha(ToU32(k_voice_marker_col), 0.5f);
         imgui.draw_list->AddCircleFilled(f32x2 {cursor_x, cursor_y}, WwToPixels(2.5f), dot_col);
     }
 }
@@ -195,7 +195,7 @@ void DoEnvelopeGui(GuiState& g,
     {
         auto const rounding = WwToPixels(k_corner_rounding);
         imgui.draw_list->AddRectFilled(imgui.ViewportRectToWindowRect(viewport_r),
-                                       LiveCol(UiColMap::EnvelopeBack),
+                                       ToU32(k_graph_back_col),
                                        rounding);
     }
 
@@ -573,9 +573,9 @@ void DoEnvelopeGui(GuiState& g,
 
         f32x2 const point_below_decay = {adsr_window_points[k_decay_index].x, bottom_left.y};
 
-        auto const area_col = LiveCol(UiColMap::EnvelopeArea);
-        auto const greyed_out_line_col = LiveCol(UiColMap::EnvelopeLineGreyedOut);
-        auto const line_col = LiveCol(UiColMap::EnvelopeLine);
+        auto const area_col = ToU32(k_graph_shade_col);
+        auto const greyed_out_line_col = ToU32(k_graph_highlight_greyed_out_col);
+        auto const line_col = ToU32(k_graph_highlight_col);
 
         // Range lines.
         DrawEnvelopeRangeLines(imgui, attack_x_range, attack_imgui_id, padded_y, padded_bottom);

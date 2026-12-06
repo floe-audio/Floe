@@ -17,7 +17,6 @@
 #include "gui/panels/gui_perform.hpp"
 #include "gui_framework/colours.hpp"
 #include "gui_framework/gui_builder.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 #include "gui_framework/image.hpp"
 
 static Optional<sample_lib::Library::BackgroundOverlay>
@@ -29,6 +28,8 @@ BackgroundOverlayForLibrary(GuiFrameContext const& frame_context, Optional<sampl
     if (!lib) return {};
     return lib->background_overlay;
 }
+
+static constexpr Col k_mid_panel_plain_background_col {.c = Col::Background1, .dark_mode = true};
 
 void DrawMidBlurredBackground(GuiState& g,
                               Rect r,
@@ -83,7 +84,7 @@ void DrawMidBlurredBackground(GuiState& g,
     }
 
     g.imgui.draw_list->AddRectFilled(r,
-                                     LiveCol(UiColMap::MidViewportSurface),
+                                     ToU32(k_mid_panel_plain_background_col),
                                      panel_rounding,
                                      options.rounding_corners);
 }
@@ -99,20 +100,20 @@ void DrawMidBlurredPanelSurface(GuiState& g,
     if (lib_id)
         DrawMidBlurredBackground(g, window_r, window_r, *lib_id, {});
     else
-        g.imgui.draw_list->AddRectFilled(window_r, LiveCol(UiColMap::MidViewportSurface), panel_rounding);
+        g.imgui.draw_list->AddRectFilled(window_r, ToU32(k_mid_panel_plain_background_col), panel_rounding);
 
     if (auto const overlay = BackgroundOverlayForLibrary(frame_context, lib_id);
         overlay && (overlay->panel_tint.colour & k_alpha_mask)) {
         g.imgui.draw_list->AddRectFilled(window_r, overlay->panel_tint.colour, panel_rounding);
     }
 
-    g.imgui.draw_list->AddRect(window_r, LiveCol(UiColMap::MidViewportSurfaceBorder), panel_rounding);
+    g.imgui.draw_list->AddRect(window_r, ToU32({.c = Col::White, .alpha = 10}), panel_rounding);
 }
 
 void DrawMidPanelBackgroundImage(GuiState& g, sample_lib::LibraryId library_id) {
     auto const r = g.imgui.curr_viewport->unpadded_bounds;
 
-    g.imgui.draw_list->AddRectFilled(r, LiveCol(UiColMap::MidViewportBackground));
+    g.imgui.draw_list->AddRectFilled(r, ToU32(k_mid_panel_plain_background_col));
 
     if (!prefs::GetBool(g.prefs, SettingDescriptor(GuiPreference::HighContrastGui))) {
         auto imgs = GetLibraryImages(g.library_images,
@@ -171,7 +172,7 @@ DrawMidPanelBackground(GuiState& g, GuiFrameContext const& frame_context, imgui:
     if (lib_id)
         DrawMidPanelBackgroundImage(g, *lib_id);
     else
-        imgui.draw_list->AddRectFilled(r, LiveCol(UiColMap::MidViewportBackground));
+        imgui.draw_list->AddRectFilled(r, ToU32(k_mid_panel_plain_background_col));
 
     if (auto const overlay = BackgroundOverlayForLibrary(frame_context, lib_id);
         overlay && (overlay->vignette.colour & k_alpha_mask)) {

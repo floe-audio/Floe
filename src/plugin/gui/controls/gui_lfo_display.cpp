@@ -12,7 +12,6 @@
 #include "gui/elements/gui_element_drawing.hpp"
 #include "gui/elements/gui_param_elements.hpp"
 #include "gui_framework/colours.hpp"
-#include "gui_framework/gui_live_edit.hpp"
 #include "processing_utils/synced_timings.hpp"
 #include "processor/processor.hpp"
 
@@ -226,14 +225,14 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
         DoLfoDisplayDrag(g, window_rect, drag_id, amount_param, rate_param, sync_on, is_random, greyed_out);
 
     // Background.
-    imgui.draw_list->AddRectFilled(window_rect, LiveCol(UiColMap::EqBack), WwToPixels(k_corner_rounding));
+    imgui.draw_list->AddRectFilled(window_rect, ToU32(k_graph_back_col), WwToPixels(k_corner_rounding));
 
     // Centre line.
     auto const centre_y = viewport_r.y + (viewport_r.h * 0.5f);
     {
         auto const p0 = imgui.ViewportPosToWindowPos({viewport_r.x, centre_y});
         auto const p1 = imgui.ViewportPosToWindowPos({viewport_r.Right(), centre_y});
-        imgui.draw_list->AddLine(p0, p1, LiveCol(UiColMap::EqGridZero), HairlineThickness());
+        imgui.draw_list->AddLine(p0, p1, ToU32(k_graph_grid_zero_col), HairlineThickness());
     }
 
     auto const half_h = viewport_r.h * 0.5f;
@@ -300,7 +299,7 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
     });
 
     auto const zero_y_window = imgui.ViewportPosToWindowPos({viewport_r.x, centre_y}).y;
-    auto const area_col = LiveCol(UiColMap::EqArea);
+    auto const area_col = ToU32(k_graph_area_col);
     for (auto const i : Range(curve_points.size - 1)) {
         auto const p0 = curve_points[i];
         auto const p1 = curve_points[i + 1];
@@ -314,14 +313,14 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
     }
 
     auto const line_col = ({
-        u32 c;
+        Col c;
         if (greyed_out)
-            c = LiveCol(UiColMap::EqLineGreyedOut);
+            c = k_graph_highlight_greyed_out_col;
         else if (imgui.IsHotOrActive(drag_id, MouseButton::Left))
-            c = LiveCol(UiColMap::EqHandleHover);
+            c = k_graph_handle_hover_col;
         else
-            c = LiveCol(UiColMap::EqLine);
-        c;
+            c = k_graph_highlight_col;
+        ToU32(c);
     });
     if (base_differs) {
         auto base_line_col = FromU32(line_col);
