@@ -119,8 +119,7 @@ static int LuaInspectLibrary(lua_State* lua) {
 
     DynamicArray<char> buf {scratch};
     dyn::AppendSpan(buf, "return "_s);
-    Array<u8, Kb(4)> staging;
-    auto writer = dyn::WriterFor(buf, staging);
+    auto writer = dyn::BufferedWriterFor(buf);
     DEFER { writer.DiscardBuffered(); };
     library_dump::Context ctx {.out = writer, .format = library_dump::Format::Lua};
     if (auto const r = library_dump::WriteObjectBegin(ctx); r.HasError())

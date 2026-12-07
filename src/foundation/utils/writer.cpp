@@ -28,54 +28,58 @@ TEST_CASE(TestWriter) {
         CHECK_EQ(buf.Items(), "01234567"_s);
 
         dyn::Clear(buf);
-        Array<u8, 4> staging;
-        auto buffered_writer = dyn::WriterFor(buf, staging);
-        TRY(buffered_writer.WriteChars("0123456789"_s));
-        TRY(buffered_writer.WriteChars("ab"_s));
+        auto buffered_writer = dyn::BufferedWriterFor(buf);
+        TRY(buffered_writer.WriteChars("0123"_s));
+        CHECK_EQ(buf.Items(), ""_s);
+        TRY(buffered_writer.WriteChars("456789"_s));
+        TRY(buffered_writer.WriteChar('a'));
         TRY(buffered_writer.Flush());
         CHECK_EQ(buf.Items(), "01234567"_s);
     }
 
-    SUBCASE("buffered") {
+    SUBCASE("buffered into capacity") {
         LeakDetectingAllocator a;
         DynamicArray<char> buf {a};
 
-        Array<u8, 16> staging;
-        auto writer = dyn::WriterFor(buf, staging);
+        // no capacity yet, so the first write grows the array
+        {
+            auto writer = dyn::BufferedWriterFor(buf);
+            TRY(writer.WriteChars("hello"_s));
+            TRY(writer.Flush());
+            CHECK_EQ(buf.Items(), "hello"_s);
+        }
 
-        TRY(writer.WriteChars("hello"_s));
-        CHECK_EQ(buf.Items(), ""_s);
-        TRY(writer.Flush());
-        CHECK_EQ(buf.Items(), "hello"_s);
+        buf.Reserve(32);
+        auto writer = dyn::BufferedWriterFor(buf);
 
         TRY(writer.WriteChars(" world"_s));
         CHECK_EQ(buf.Items(), "hello"_s);
         TRY(writer.Flush());
         CHECK_EQ(buf.Items(), "hello world"_s);
 
-        // larger than the buffer
+        // writes continue after a flush
+        TRY(writer.WriteChar('!'));
+        TRY(writer.Flush());
+        CHECK_EQ(buf.Items(), "hello world!"_s);
+
+        // overflows the capacity, keeping the bytes written so far
+        TRY(writer.WriteChars("0123456789"_s));
         TRY(writer.WriteChars("01234567890123456789"_s));
         TRY(writer.Flush());
-        CHECK_EQ(buf.Items(), "hello world01234567890123456789"_s);
+        CHECK_EQ(buf.Items(), "hello world!012345678901234567890123456789"_s);
+
+        // discarding drops the unflushed bytes only
+        TRY(writer.WriteChars("abc"_s));
+        writer.DiscardBuffered();
+        CHECK_EQ(buf.Items(), "hello world!012345678901234567890123456789"_s);
 
         dyn::Clear(buf);
 
-        // exactly fills the buffer, then overflows by one
-        TRY(writer.WriteChars("0123456789abcdef"_s));
-        CHECK_EQ(buf.Items(), ""_s);
-        TRY(writer.WriteChar('!'));
-        CHECK_EQ(buf.Items(), "0123456789abcdef"_s);
-        TRY(writer.Flush());
-        CHECK_EQ(buf.Items(), "0123456789abcdef!"_s);
-
-        dyn::Clear(buf);
-
-        // ensure that when it reaches the end of the buffer it correctly flushes and continues without
-        // missing any characters
+        // ensure that when it reaches the end of the capacity it continues without missing any characters
+        auto char_writer = dyn::BufferedWriterFor(buf);
         for (auto ch : Range<char>('a', 'z' + 1))
-            TRY(writer.WriteChar(ch));
-        TRY(writer.Flush());
-
+            TRY(char_writer.WriteChar(ch));
+        TRY(char_writer.Flush());
         CHECK_EQ(buf.Items(), "abcdefghijklmnopqrstuvwxyz"_s);
     }
     return k_success;

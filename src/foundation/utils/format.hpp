@@ -569,11 +569,9 @@ PUBLIC inline ErrorCodeOr<void> AppendLineRaw(Writer& writer, Arg const& arg) {
 //=================================================
 namespace details {
 
-// Stages on the stack so that formatting doesn't go through the array's sink for every small write.
 template <dyn::DynArray DynCharArray, typename... Args>
 PUBLIC inline void AppendFormatted(DynCharArray& output, String format, Args const&... args) {
-    Array<u8, 256> staging;
-    auto writer = dyn::WriterFor(output, staging);
+    auto writer = dyn::BufferedWriterFor(output);
     auto const outcome = FormatToWriter(writer, format, args...);
     ASSERT_HOT(!outcome.HasError());
     writer.FlushOrDiscard();

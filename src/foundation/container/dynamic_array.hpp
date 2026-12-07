@@ -394,12 +394,48 @@ PUBLIC ErrorCodeOr<void> AppendBytesSink(void* array_ptr, Span<u8 const> bytes) 
     return k_success;
 }
 
-// Without a staging buffer, every write appends to the array immediately. With one, writes are only appended
-// on Flush() or when the staging buffer is full.
+// Every write appends to the array immediately.
 template <DynArray DynType>
 requires(sizeof(typename DynType::ValueType) == 1)
-PUBLIC Writer WriterFor(DynType& array, Span<u8> staging_buffer = {}) {
-    return WriterForSink<&AppendBytesSink<DynType>>(&array, staging_buffer);
+PUBLIC Writer WriterFor(DynType& array) {
+    return WriterForSink<&AppendBytesSink<DynType>>(&array);
+}
+
+// The writer's buffer is the array's unused capacity, so writes land in place without an extra copy. The
+// array's size only includes the written bytes after Flush(), and the array must not be modified while the
+// writer is in use. If the array can't grow enough, as much as fits is kept.
+template <DynArray DynType>
+requires(sizeof(typename DynType::ValueType) == 1)
+PUBLIC Span<u8> UnusedCapacityBytes(DynType& array) {
+    return {(u8*)array.Items().data + array.size, array.Capacity() - array.size};
+}
+
+template <DynArray DynType>
+requires(sizeof(typename DynType::ValueType) == 1)
+PUBLIC Writer BufferedWriterFor(DynType& array) {
+    Writer result;
+    result.object = &array;
+    result.buffer = UnusedCapacityBytes(array);
+    result.drain = [](Writer& writer, Span<u8 const> bytes) -> ErrorCodeOr<void> {
+        auto& array = *(DynType*)writer.object;
+        ASSERT(writer.buffer.data == UnusedCapacityBytes(array).data, "array modified while writer in use");
+        array.ResizeWithoutCtorDtor(array.size + writer.buffer_used);
+        writer.buffer_used = 0;
+
+        auto const old_allocation_begin = (u8 const*)array.Items().data;
+        auto const old_allocation_end = old_allocation_begin + array.Capacity();
+        if (!array.Reserve(array.size + bytes.size)) bytes = bytes.SubSpan(0, array.Capacity() - array.size);
+        if ((u8 const*)array.Items().data != old_allocation_begin)
+            ASSERT(bytes.data >= old_allocation_end || bytes.data + bytes.size <= old_allocation_begin,
+                   "bytes being written came from the array's freed allocation");
+        writer.buffer = UnusedCapacityBytes(array);
+        if (bytes.size) {
+            CopyMemory(writer.buffer.data, bytes.data, bytes.size);
+            writer.buffer_used = bytes.size;
+        }
+        return k_success;
+    };
+    return result;
 }
 
 } // namespace dyn
