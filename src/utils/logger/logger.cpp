@@ -270,10 +270,10 @@ LogToStderr(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void
     mutex.Lock();
     DEFER { mutex.Unlock(); };
 
-    BufferedWriter<Kb(4)> buffered_writer {StdWriter(StdStream::Err)};
-    DEFER { buffered_writer.FlushReset(); };
+    Array<u8, Kb(4)> buffer;
+    auto writer = StdWriter(StdStream::Err, buffer);
+    DEFER { writer.FlushOrDiscard(); };
 
-    auto writer = buffered_writer.Writer();
     auto _ = WriteLogLine(writer, module_name, level, write_message, k_config);
 }
 
@@ -356,9 +356,10 @@ LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(
 
     if (!file) return false;
 
-    BufferedWriter<Kb(4)> buffered_writer {file->Writer()};
+    Array<u8, Kb(4)> buffer;
+    auto writer = file->Writer(buffer);
     DEFER {
-        auto outcome = buffered_writer.Flush();
+        auto outcome = writer.Flush();
         if (outcome.HasError()) {
             LogToStderr(ModuleName::Global, LogLevel::Error, [outcome](Writer& writer) {
                 return fmt::FormatToWriter(writer,
@@ -367,10 +368,9 @@ LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(
             });
         }
         // We've done what we can with the outcome, let's not trigger any assertion.
-        buffered_writer.Reset();
+        writer.DiscardBuffered();
     };
 
-    auto writer = buffered_writer.Writer();
     auto o = WriteLogLine(writer,
                           module_name,
                           level,

@@ -119,7 +119,9 @@ static int LuaInspectLibrary(lua_State* lua) {
 
     DynamicArray<char> buf {scratch};
     dyn::AppendSpan(buf, "return "_s);
-    auto writer = dyn::WriterFor(buf);
+    Array<u8, Kb(4)> staging;
+    auto writer = dyn::WriterFor(buf, staging);
+    DEFER { writer.DiscardBuffered(); };
     library_dump::Context ctx {.out = writer, .format = library_dump::Format::Lua};
     if (auto const r = library_dump::WriteObjectBegin(ctx); r.HasError())
         return luaL_error(lua, "library_dump write failed");
@@ -127,6 +129,7 @@ static int LuaInspectLibrary(lua_State* lua) {
         return luaL_error(lua, "library_dump emit failed");
     if (auto const r = library_dump::WriteObjectEnd(ctx); r.HasError())
         return luaL_error(lua, "library_dump close failed");
+    if (auto const r = writer.Flush(); r.HasError()) return luaL_error(lua, "library_dump flush failed");
 
     if (cache) {
         // Clone key and value into the cache's long-lived arena.

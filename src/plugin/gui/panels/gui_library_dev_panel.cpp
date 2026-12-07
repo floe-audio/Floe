@@ -234,11 +234,9 @@ WriteTagsFile(TagsByInstrument const& tags, sample_lib::Library const& library, 
     {
         auto file = TRY(OpenFile(temp_path, FileMode::Write()));
 
-        BufferedWriter<Kb(4)> buffered_writer {
-            .unbuffered_writer = file.Writer(),
-        };
-        DEFER { buffered_writer.Reset(); };
-        auto writer = buffered_writer.Writer();
+        Array<u8, Kb(4)> buffer;
+        auto writer = file.Writer(buffer);
+        DEFER { writer.DiscardBuffered(); };
 
         TRY(fmt::FormatToWriter(
             writer,
@@ -257,7 +255,7 @@ WriteTagsFile(TagsByInstrument const& tags, sample_lib::Library const& library, 
 
         TRY(fmt::FormatToWriter(writer, "}}\n"));
 
-        TRY(buffered_writer.Flush());
+        TRY(writer.Flush());
         TRY(file.Flush());
     }
 
@@ -440,9 +438,9 @@ WriteTuningFile(TuningByInstrument const& tuning, sample_lib::Library const& lib
     {
         auto file = TRY(OpenFile(temp_path, FileMode::Write()));
 
-        BufferedWriter<Kb(4)> buffered_writer {.unbuffered_writer = file.Writer()};
-        DEFER { buffered_writer.Reset(); };
-        auto writer = buffered_writer.Writer();
+        Array<u8, Kb(4)> buffer;
+        auto writer = file.Writer(buffer);
+        DEFER { writer.DiscardBuffered(); };
 
         TRY(fmt::FormatToWriter(
             writer,
@@ -466,7 +464,7 @@ WriteTuningFile(TuningByInstrument const& tuning, sample_lib::Library const& lib
 
         TRY(fmt::FormatToWriter(writer, "}}\n"));
 
-        TRY(buffered_writer.Flush());
+        TRY(writer.Flush());
         TRY(file.Flush());
     }
 

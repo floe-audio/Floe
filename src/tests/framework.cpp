@@ -552,9 +552,9 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
             return 1;
         });
 
-        BufferedWriter<Kb(4)> buffered_writer {file.Writer()};
-        auto writer = buffered_writer.Writer();
-        DEFER { buffered_writer.FlushReset(); };
+        Array<u8, Kb(4)> buffer;
+        auto writer = file.Writer(buffer);
+        DEFER { writer.FlushOrDiscard(); };
 
         TRY_OR(WriteJUnitXmlTestResults(tester, writer, test_results), {
             tester.log.Error("Failed to write JUnit XML test results: {}", error);
@@ -596,9 +596,9 @@ Check(Tester& tester, bool expression, String message, FailureAction failure_act
         auto _ = PrintCurrentStacktrace(StdStream::Err, {}, ProgramCounter {CALL_SITE_PROGRAM_COUNTER});
 
         if (tester.gha_annotations_out) {
-            BufferedWriter<Kb(4)> gh_writer {tester.gha_annotations_out->Writer()};
-            DEFER { gh_writer.FlushReset(); };
-            auto writer = gh_writer.Writer();
+            Array<u8, Kb(4)> buffer;
+            auto writer = tester.gha_annotations_out->Writer(buffer);
+            DEFER { writer.FlushOrDiscard(); };
 
             String type = "error";
             if (failure_action == FailureAction::LogWarningAndContinue) type = "warning";

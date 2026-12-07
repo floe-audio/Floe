@@ -59,12 +59,12 @@ Mutex& StdStreamMutex(StdStream stream) {
     PanicIfReached();
 }
 
-Writer StdWriter(StdStream stream) {
-    Writer result;
-    result.SetContained<StdStream>(stream, [](StdStream stream, Span<u8 const> bytes) -> ErrorCodeOr<void> {
-        return StdPrint(stream, String {(char const*)bytes.data, bytes.size});
-    });
-    return result;
+static ErrorCodeOr<void> StdStreamSink(void* stream, Span<u8 const> bytes) {
+    return StdPrint((StdStream)(uintptr)stream, String {(char const*)bytes.data, bytes.size});
+}
+
+Writer StdWriter(StdStream stream, Span<u8> buffer) {
+    return WriterForSink<&StdStreamSink>((void*)(uintptr)stream, buffer);
 }
 
 #if !IS_WINDOWS

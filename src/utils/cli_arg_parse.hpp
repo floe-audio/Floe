@@ -51,6 +51,11 @@ struct PositionalArgsInfo {
     Span<String>* out {nullptr}; // where to write collected positionals
 };
 
+PUBLIC ErrorCodeOr<void> CountBytesSink(void* count, Span<u8 const> bytes) {
+    *(usize*)count += bytes.size;
+    return k_success;
+}
+
 PUBLIC ErrorCodeOr<void> PrintUsage(Writer& writer,
                                     String exe_name,
                                     String description,
@@ -95,12 +100,7 @@ PUBLIC ErrorCodeOr<void> PrintUsage(Writer& writer,
     usize max_key_val_size = 0;
     auto const measure_arg = [&](CommandLineArgDefinition const& arg) -> ErrorCodeOr<void> {
         usize key_val_size = 0;
-        Writer key_val_size_writer {};
-        key_val_size_writer.Set<usize>(key_val_size,
-                                       [](usize& size, Span<u8 const> bytes) -> ErrorCodeOr<void> {
-                                           size += bytes.size;
-                                           return k_success;
-                                       });
+        auto key_val_size_writer = WriterForSink<&CountBytesSink>(&key_val_size);
         TRY(print_arg_key_val(key_val_size_writer, arg));
         max_key_val_size = Max(max_key_val_size, key_val_size);
         return k_success;
@@ -114,12 +114,7 @@ PUBLIC ErrorCodeOr<void> PrintUsage(Writer& writer,
                                               CommandLineArgDefinition const& arg) -> ErrorCodeOr<void> {
         usize key_val_size = 0;
         {
-            Writer key_val_size_writer {};
-            key_val_size_writer.Set<usize>(key_val_size,
-                                           [](usize& size, Span<u8 const> bytes) -> ErrorCodeOr<void> {
-                                               size += bytes.size;
-                                               return k_success;
-                                           });
+            auto key_val_size_writer = WriterForSink<&CountBytesSink>(&key_val_size);
             TRY(print_arg_key_val(key_val_size_writer, arg));
         }
         TRY(print_arg_key_val(writer, arg));

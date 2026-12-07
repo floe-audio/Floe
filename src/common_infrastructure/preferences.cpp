@@ -524,14 +524,12 @@ WritePreferencesFile(PreferencesTable const& table, String path, Optional<s128> 
                                      .everyone_read_write = true,
                                  }));
 
-        BufferedWriter<Kb(4)> buffered_writer {
-            .unbuffered_writer = file.Writer(),
-        };
-        DEFER { buffered_writer.Reset(); };
-        auto writer = buffered_writer.Writer();
+        Array<u8, Kb(4)> buffer;
+        auto writer = file.Writer(buffer);
+        DEFER { writer.DiscardBuffered(); };
         TRY(WritePreferencesTable(table, writer));
 
-        TRY(buffered_writer.Flush());
+        TRY(writer.Flush());
         TRY(file.Flush());
 
         // Rename preserves mtime: the final file's mtime is exact, and the watcher keeps ignoring our

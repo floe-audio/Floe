@@ -61,9 +61,9 @@ static void WriteDisasterFile(char const* message_c_str, String additional_messa
     fmt::Append(filepath, ConcatArrays("{}."_ca, k_floe_disaster_file_extension), hash);
     auto file = TRY_OR(OpenFile(filepath, FileMode::Write()), return);
 
-    BufferedWriter<1000> buffered_writer {file.Writer()};
-    auto writer = buffered_writer.Writer();
-    DEFER { buffered_writer.FlushReset(); };
+    Array<u8, 1000> buffer;
+    auto writer = file.Writer(buffer);
+    DEFER { writer.FlushOrDiscard(); };
 
     auto _ = writer.WriteChars(message);
     auto _ = writer.WriteChars("\n");

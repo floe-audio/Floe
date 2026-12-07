@@ -567,30 +567,38 @@ PUBLIC inline ErrorCodeOr<void> AppendLineRaw(Writer& writer, Arg const& arg) {
 // Char buffer
 // We tend to ignore writer errors here because we don't handle memory allocation failure anyways
 //=================================================
+namespace details {
+
+// Stages on the stack so that formatting doesn't go through the array's sink for every small write.
+template <dyn::DynArray DynCharArray, typename... Args>
+PUBLIC inline void AppendFormatted(DynCharArray& output, String format, Args const&... args) {
+    Array<u8, 256> staging;
+    auto writer = dyn::WriterFor(output, staging);
+    auto const outcome = FormatToWriter(writer, format, args...);
+    ASSERT_HOT(!outcome.HasError());
+    writer.FlushOrDiscard();
+}
+
+} // namespace details
+
 template <dyn::DynArray DynCharArray, typename... Args>
 PUBLIC inline void Append(DynCharArray& output, String format, Args const&... args) {
     output.Reserve(output.size + (format.size * 2));
-    auto writer = dyn::WriterFor(output);
-    auto result = FormatToWriter(writer, format, args...);
-    ASSERT_HOT(!result.HasError());
+    details::AppendFormatted(output, format, args...);
 }
 
 template <dyn::DynArray DynCharArray, typename... Args>
 PUBLIC inline auto& Assign(DynCharArray& output, String format, Args const&... args) {
     dyn::Clear(output);
     output.Reserve(format.size * 2);
-    auto writer = dyn::WriterFor(output);
-    auto const outcome = FormatToWriter(writer, format, args...);
-    ASSERT_HOT(!outcome.HasError());
+    details::AppendFormatted(output, format, args...);
     return output;
 }
 
 template <usize k_size, typename... Args>
 PUBLIC_INLINE DynamicArrayBounded<char, k_size> FormatInline(String format, Args const&... args) {
     DynamicArrayBounded<char, k_size> result;
-    auto writer = dyn::WriterFor(result);
-    auto const outcome = FormatToWriter(writer, format, args...);
-    ASSERT_HOT(!outcome.HasError());
+    details::AppendFormatted(result, format, args...);
     return result;
 }
 
@@ -598,9 +606,7 @@ template <typename... Args>
 PUBLIC inline MutableString Format(Allocator& a, String format, Args const&... args) {
     DynamicArray<char> result {a};
     result.Reserve(format.size * 2);
-    auto writer = dyn::WriterFor(result);
-    auto const outcome = FormatToWriter(writer, format, args...);
-    ASSERT_HOT(!outcome.HasError());
+    details::AppendFormatted(result, format, args...);
     return result.ToOwnedSpan();
 }
 

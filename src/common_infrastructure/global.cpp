@@ -174,9 +174,9 @@ void GlobalInit(GlobalInitOptions options) {
         // Step 1: dump info to stderr. This is useful for debugging: either us as developers, host
         // developers, or if this code is running in a CLI - the user.
         {
-            auto buffered_writer = BufferedWriter<1000> {StdWriter(StdStream::Err)};
-            auto writer = buffered_writer.Writer();
-            DEFER { buffered_writer.FlushReset(); };
+            Array<u8, 1000> buffer;
+            auto writer = StdWriter(StdStream::Err, buffer);
+            DEFER { writer.FlushOrDiscard(); };
 
             auto _ = fmt::FormatToWriter(writer,
                                          "\n" ANSI_COLOUR_SET_FOREGROUND_RED

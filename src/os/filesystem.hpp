@@ -187,14 +187,13 @@ struct File {
 
     ErrorCodeOr<usize> Read(void* data, usize num_bytes);
 
-    ::Writer Writer() {
-        ::Writer result;
-        result.Set<File>(*this, [](File& f, Span<u8 const> bytes) -> ErrorCodeOr<void> {
-            TRY(f.Write(bytes));
-            return k_success;
-        });
-        return result;
+    static ErrorCodeOr<void> WriteBytesSink(void* file, Span<u8 const> bytes) {
+        TRY(((File*)file)->Write(bytes));
+        return k_success;
     }
+
+    // A non-empty buffer means the writer must be flushed.
+    ::Writer Writer(Span<u8> buffer = {}) { return WriterForSink<&WriteBytesSink>(this, buffer); }
 
     ErrorCodeOr<void> Truncate(u64 new_size);
 

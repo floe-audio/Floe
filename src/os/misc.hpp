@@ -231,7 +231,8 @@ enum class StdStream : u8 { Out, Err };
 
 // Unbuffered, signal-safe on Unix
 ErrorCodeOr<void> StdPrint(StdStream stream, String str);
-Writer StdWriter(StdStream stream);
+// A non-empty buffer means the writer must be flushed.
+Writer StdWriter(StdStream stream, Span<u8> buffer = {});
 
 Mutex& StdStreamMutex(StdStream stream);
 

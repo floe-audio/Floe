@@ -159,19 +159,17 @@ static void WriteFile(Store& store) {
     TRY_OR(file.Lock({.type = FileLockOptions::Type::Exclusive}), return);
     DEFER { auto _ = file.Unlock(); };
 
-    BufferedWriter<Kb(4)> buffered_writer {
-        .unbuffered_writer = file.Writer(),
-    };
+    Array<u8, Kb(4)> buffer;
+    auto writer = file.Writer(buffer);
     DEFER {
-        buffered_writer.FlushReset();
+        writer.FlushOrDiscard();
         auto _ = file.Flush();
     };
-    auto writer = buffered_writer.Writer();
     TRY_OR(Write(store, writer), {
         LogError(ModuleName::PersistentStore, "Failed to write data to persistent store: {}", error);
         return;
     });
-    auto _ = buffered_writer.Flush();
+    auto _ = writer.Flush();
     auto _ = file.Flush();
     auto _ = file.SetLastModifiedTimeNsSinceEpoch(file_last_modified);
 }

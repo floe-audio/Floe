@@ -385,15 +385,21 @@ PUBLIC constexpr void TrimWhitespace(DynType& array) {
     dyn::Pop(array, array.size - trimmed.size);
 }
 
+// If the array can't grow enough, as much as fits is appended.
+template <DynArray DynType>
+PUBLIC ErrorCodeOr<void> AppendBytesSink(void* array_ptr, Span<u8 const> bytes) {
+    auto& array = *(DynType*)array_ptr;
+    SpanFor<DynType> items {(typename DynType::ValueType const*)bytes.data, bytes.size};
+    if (!AppendSpan(array, items)) AppendSpan(array, items.SubSpan(0, array.Capacity() - array.size));
+    return k_success;
+}
+
+// Without a staging buffer, every write appends to the array immediately. With one, writes are only appended
+// on Flush() or when the staging buffer is full.
 template <DynArray DynType>
 requires(sizeof(typename DynType::ValueType) == 1)
-PUBLIC constexpr Writer WriterFor(DynType& array) {
-    Writer result;
-    result.Set<DynType>(array, [](DynType& arr, Span<u8 const> bytes) -> ErrorCodeOr<void> {
-        AppendSpan(arr, {(typename DynType::ValueType const*)bytes.data, bytes.size});
-        return k_success;
-    });
-    return result;
+PUBLIC Writer WriterFor(DynType& array, Span<u8> staging_buffer = {}) {
+    return WriterForSink<&AppendBytesSink<DynType>>(&array, staging_buffer);
 }
 
 } // namespace dyn

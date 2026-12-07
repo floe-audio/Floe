@@ -173,9 +173,9 @@ struct Tester {
             {
                 constexpr auto k_stream = StdStream::Err;
 
-                BufferedWriter<Kb(4)> buffered_writer {StdWriter(k_stream)};
-                auto writer = buffered_writer.Writer();
-                DEFER { buffered_writer.FlushReset(); };
+                Array<u8, Kb(4)> buffer;
+                auto writer = StdWriter(k_stream, buffer);
+                DEFER { writer.FlushOrDiscard(); };
 
                 StdStreamMutex(k_stream).Lock();
                 DEFER { StdStreamMutex(k_stream).Unlock(); };

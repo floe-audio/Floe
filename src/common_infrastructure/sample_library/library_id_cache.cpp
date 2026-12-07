@@ -45,16 +45,17 @@ void WriteLibraryIdCache(Span<String const> id_strings) {
     TRY_OR(file.Lock({.type = FileLockOptions::Type::Exclusive}), return);
     DEFER { auto _ = file.Unlock(); };
 
-    BufferedWriter<Kb(4)> buffered {.unbuffered_writer = file.Writer()};
+    Array<u8, Kb(4)> buffer;
+    auto writer = file.Writer(buffer);
     DEFER {
-        buffered.FlushReset();
+        writer.FlushOrDiscard();
         auto _ = file.Flush();
     };
 
     for (auto const& id_string : id_strings) {
         auto const size = (u32)id_string.size;
-        TRY_OR(buffered.Writer().WriteBytes({(u8 const*)&size, sizeof(size)}), return);
-        if (size) TRY_OR(buffered.Writer().WriteBytes(id_string.ToConstByteSpan()), return);
+        TRY_OR(writer.WriteBytes({(u8 const*)&size, sizeof(size)}), return);
+        if (size) TRY_OR(writer.WriteBytes(id_string.ToConstByteSpan()), return);
     }
 }
 
