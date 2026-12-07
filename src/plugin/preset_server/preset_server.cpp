@@ -266,8 +266,8 @@ BeginReadFoldersResult BeginReadFolders(PresetServer& server, ArenaAllocator& ar
                 .folders = preset_folders,
                 .banks = preset_banks,
                 .used_tags = server.used_tags,
-                .used_libraries = {server.used_libraries.table.Clone(arena, CloneType::Deep)},
-                .authors = {server.authors.table.Clone(arena, CloneType::Deep)},
+                .used_libraries = {server.used_libraries.Clone(arena, CloneType::Deep)},
+                .authors = {server.authors.Clone(arena, CloneType::Deep)},
                 .has_preset_type = server.has_preset_type,
             },
         .handle = (PresetServerReadHandle)current_version,
@@ -888,18 +888,19 @@ struct FoldersAggregateInfo {
 
     // Call under the mutex.
     void CopyToServer(PresetServer& server) const {
+        auto& published_arena = server.published_arena;
+        published_arena.ResetCursorAndConsolidateRegions();
+
         server.used_tags = used_tags;
-        server.used_libraries.Assign(used_libraries);
-        server.authors.Assign(authors);
+        server.used_libraries = {used_libraries.Clone(published_arena, CloneType::Deep)};
+        server.authors = {authors.Clone(published_arena, CloneType::Deep)};
 
         server.has_preset_type = has_preset_type;
 
-        server.folder_node_arena.ResetCursorAndConsolidateRegions();
-        server.folder_nodes = CloneFolderNodes(folder_node_allocator.UsedNodes(), server.folder_node_arena);
-        server.folder_node_order_indices = server.folder_node_arena.Clone(folder_node_indices);
-        server.folder_node_preset_bank_indices =
-            server.folder_node_arena.Clone(folder_node_preset_bank_indices);
-        server.folder_display_order = server.folder_node_arena.Clone(folder_display_order);
+        server.folder_nodes = CloneFolderNodes(folder_node_allocator.UsedNodes(), published_arena);
+        server.folder_node_order_indices = published_arena.Clone(folder_node_indices);
+        server.folder_node_preset_bank_indices = published_arena.Clone(folder_node_preset_bank_indices);
+        server.folder_display_order = published_arena.Clone(folder_display_order);
     }
 
     ArenaAllocator& arena;
@@ -1222,6 +1223,7 @@ static void ServerThread(PresetServer& server) {
                                 ++i;
                         }
 
+                        server.scan_folder_path_pool.Free(scan_folder.path);
                         return true;
                     });
 
@@ -1236,11 +1238,10 @@ static void ServerThread(PresetServer& server) {
 
                     if (already_exists) continue;
 
-                    auto cloned_path = server.arena.Clone(path);
                     dyn::Append(server.scan_folders,
                                 PresetServer::ScanFolder {
+                                    .path = server.scan_folder_path_pool.Clone(path, server.arena),
                                     .always_scanned_folder = false,
-                                    .path = {cloned_path},
                                     .scanned = false,
                                 });
                 }
@@ -1427,6 +1428,7 @@ void RescanAllFolders(PresetServer& server) {
 }
 
 void SetExtraScanFolders(PresetServer& server, Span<String const> folders) {
+    ASSERT(folders.size <= k_max_extra_scan_folders);
     {
         server.scan_folders_request_mutex.Lock();
         DEFER { server.scan_folders_request_mutex.Unlock(); };
@@ -1440,9 +1442,9 @@ void SetExtraScanFolders(PresetServer& server, Span<String const> folders) {
 void InitPresetServer(PresetServer& server, String always_scanned_folder) {
     dyn::Append(server.scan_folders,
                 {
-                    .always_scanned_folder = true,
                     // We can use the server arena directly because the server thread isn't running yet.
-                    .path = {server.arena.Clone(always_scanned_folder)},
+                    .path = server.scan_folder_path_pool.Clone(always_scanned_folder, server.arena),
+                    .always_scanned_folder = true,
                 });
     server.is_scanning.Store(true, StoreMemoryOrder::Release);
 

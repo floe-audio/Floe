@@ -6,6 +6,7 @@
 #include "utils/error_notifications.hpp"
 #include "utils/thread_extra/thread_extra.hpp"
 
+#include "common_infrastructure/constants.hpp"
 #include "common_infrastructure/preset_bank_info.hpp"
 #include "common_infrastructure/state/state_coding.hpp"
 #include "common_infrastructure/state/state_snapshot.hpp"
@@ -48,8 +49,8 @@ struct PresetFolder {
 
 struct PresetServer {
     struct ScanFolder {
-        bool always_scanned_folder {};
         String path {};
+        bool always_scanned_folder {};
         bool scanned {};
     };
 
@@ -63,9 +64,11 @@ struct PresetServer {
     Optional<Span<String>> scan_folders_request {};
     MutexProtected<DynamicArray<char>> rescan_folder_requests {Malloc::Instance()};
 
-    ArenaAllocator arena {PageAllocator::Instance()}; // Preset thread
+    // Preset thread. Only used by free-list allocators so it's bounded by peak usage.
+    ArenaAllocator arena {PageAllocator::Instance()};
 
     ArenaList<PresetFolder> folder_pool {}; // Allocation for folders
+    PathPool scan_folder_path_pool {};
 
     Mutex mutex;
 
@@ -78,20 +81,23 @@ struct PresetServer {
     Atomic<u64> oldest_version_in_use = k_no_version;
 
     // The next fields are versioned and mutex protected
-    DynamicArray<PresetFolder*> folders {arena};
+    DynamicArray<PresetFolder*> folders {Malloc::Instance()};
+
+    // Aggregate info rebuilt from scratch on every publish. Only read under the mutex (readers copy it), so
+    // the arena can be reset each time.
+    ArenaAllocator published_arena {PageAllocator::Instance()};
     TagsBitset used_tags {};
-    DynamicSet<sample_lib::LibraryId, NoHash> used_libraries {arena};
-    DynamicSet<String> authors {arena};
-    ArenaAllocator folder_node_arena {(Allocator&)arena};
+    Set<sample_lib::LibraryId, NoHash> used_libraries {};
+    Set<String> authors {};
     Span<FolderNode> folder_nodes {};
     Span<usize> folder_node_order_indices {};
     Span<usize> folder_node_preset_bank_indices {};
     Span<usize> folder_display_order {}; // Indices into folders.
 
-    DynamicSet<u64, NoHash> preset_file_hashes {arena};
+    DynamicSet<u64, NoHash> preset_file_hashes {Malloc::Instance()};
     Bitset<ToInt(PresetFormat::Count)> has_preset_type {};
 
-    DynamicArray<ScanFolder> scan_folders {arena};
+    DynamicArrayBounded<ScanFolder, k_max_extra_scan_folders + 1> scan_folders {};
 
     Thread thread;
     WorkSignaller work_signaller;
