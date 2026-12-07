@@ -91,7 +91,7 @@ static MutableString CreateJsonBlob(Sentry& sentry,
                                     FunctionRef<ErrorCodeOr<void>(json::WriteContext& writer)> write_func) {
     DynamicArray<char> blob {sentry.arena};
     blob.Reserve(1024);
-    auto blob_writer = dyn::WriterFor(blob);
+    auto blob_writer = dyn::BufferedWriterFor(blob);
     json::WriteContext json_writer {
         .out = blob_writer,
         .add_whitespace = false,
@@ -99,6 +99,7 @@ static MutableString CreateJsonBlob(Sentry& sentry,
     auto _ = json::WriteObjectBegin(json_writer);
     auto _ = write_func(json_writer);
     auto _ = json::WriteObjectEnd(json_writer);
+    blob_writer.FlushOrDiscard();
 
     // we want to be able to print the context directly into an existing JSON event so we remove the
     // object braces

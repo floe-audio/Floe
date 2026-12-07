@@ -394,22 +394,26 @@ PUBLIC ErrorCodeOr<void> AppendBytesSink(void* array_ptr, Span<u8 const> bytes) 
     return k_success;
 }
 
-// Every write appends to the array immediately.
-template <DynArray DynType>
-requires(sizeof(typename DynType::ValueType) == 1)
-PUBLIC Writer WriterFor(DynType& array) {
-    return WriterForSink<&AppendBytesSink<DynType>>(&array);
-}
-
-// The writer's buffer is the array's unused capacity, so writes land in place without an extra copy. The
-// array's size only includes the written bytes after Flush(), and the array must not be modified while the
-// writer is in use. If the array can't grow enough, as much as fits is kept.
 template <DynArray DynType>
 requires(sizeof(typename DynType::ValueType) == 1)
 PUBLIC Span<u8> UnusedCapacityBytes(DynType& array) {
     return {(u8*)array.Items().data + array.size, array.Capacity() - array.size};
 }
 
+// There are two writers for dynamic arrays. If the array can't grow enough, both keep as much as fits.
+// 1. Unbuffered: every write appends to the array immediately via a function call. Convenient, but slightly
+//    slower.
+// 2. Buffered: the writer's buffer is the array's unused capacity, so most writes are an inline copy straight
+//    into place. Typically faster, so prefer it where possible. But it's a bit more verbose: the array must
+//    not be read or modified while the writer is in use, and the writer must be flushed.
+
+template <DynArray DynType>
+requires(sizeof(typename DynType::ValueType) == 1)
+PUBLIC Writer WriterFor(DynType& array) {
+    return WriterForSink<&AppendBytesSink<DynType>>(&array);
+}
+
+// Don't touch the array until Flush().
 template <DynArray DynType>
 requires(sizeof(typename DynType::ValueType) == 1)
 PUBLIC Writer BufferedWriterFor(DynType& array) {

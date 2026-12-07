@@ -52,9 +52,10 @@ PUBLIC ErrorCodeOr<void> EncodeString(String str, Writer& out) {
 PUBLIC String EncodeString(String str, Allocator& alloc) {
     DynamicArray<char> result(alloc);
     result.Reserve(str.size + 2);
-    auto writer = dyn::WriterFor(result);
+    auto writer = dyn::BufferedWriterFor(result);
 
     auto _ = EncodeString(str, writer);
+    writer.FlushOrDiscard();
 
     return result.ToOwnedSpan();
 }

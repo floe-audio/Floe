@@ -744,8 +744,9 @@ using TimestampRfc3339UtcArray = DynamicArrayBounded<char, k_rfc3339_utc_size>;
 
 PUBLIC TimestampRfc3339UtcArray TimestampRfc3339Utc(DateAndTime date) {
     DynamicArrayBounded<char, k_rfc3339_utc_size> result;
-    auto writer = dyn::WriterFor(result);
+    auto writer = dyn::BufferedWriterFor(result);
     auto const _ = ValueToString(writer, date, {.rfc3339_utc = true});
+    writer.FlushOrDiscard();
     return result;
 }
 

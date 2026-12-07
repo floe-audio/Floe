@@ -531,8 +531,9 @@ WriteCurrentStacktrace(Writer& writer, StacktracePrintOptions options, Stacktrac
 
 MutableString StacktraceString(Span<uintptr const> stack, Allocator& a, StacktracePrintOptions options) {
     DynamicArray<char> result {a};
-    auto writer = dyn::WriterFor(result);
+    auto writer = dyn::BufferedWriterFor(result);
     auto const o = WriteStacktrace(stack, writer, options);
+    writer.FlushOrDiscard();
     if (o.HasError()) dyn::Clear(result);
     return result.ToOwnedSpan();
 }

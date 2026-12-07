@@ -397,7 +397,7 @@ void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(W
     // online.
     if (level > LogLevel::Debug) {
         DynamicArrayBounded<char, LogRingBuffer::k_max_message_size> message;
-        auto writer = dyn::WriterFor(message);
+        auto writer = dyn::BufferedWriterFor(message);
         auto _ = WriteLogLine(writer,
                               module_name,
                               level,
@@ -409,13 +409,15 @@ void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(W
                                   .thread = true,
                                   .newline = false,
                               });
+        writer.FlushOrDiscard();
         g_message_ring_buffer.Write(message);
     }
 
     if (level == LogLevel::Debug) {
         DynamicArrayBounded<char, Kb(8)> message;
-        auto writer = dyn::WriterFor(message);
+        auto writer = dyn::BufferedWriterFor(message);
         auto const o = write_message(writer);
+        writer.FlushOrDiscard();
         if (o.Succeeded()) TracyMessage(message.data, message.size);
     }
 
