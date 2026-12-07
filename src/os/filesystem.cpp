@@ -15,7 +15,7 @@
 
 static constexpr ErrorCodeCategory k_fp_error_category {
     .category_id = "FS",
-    .message = [](Writer const& writer, ErrorCode e) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode e) -> ErrorCodeOr<void> {
         auto const get_str = [code = e.code]() -> String {
             switch ((FilesystemError)code) {
                 case FilesystemError::PathDoesNotExist: return "file or folder does not exist";

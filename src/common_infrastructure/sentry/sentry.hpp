@@ -113,7 +113,7 @@ struct Sentry {
 struct EnvelopeWriter {
     Optional<fmt::UuidArray> top_level_event_id {};
     bool added_event = false;
-    Writer writer {};
+    Writer* writer {};
 };
 
 namespace detail {
@@ -315,7 +315,7 @@ struct SentryOrFallback {
 // thread-safe (for Sentry), signal-safe
 PUBLIC ErrorCodeOr<void> EnvelopeAddHeader(Sentry& sentry, EnvelopeWriter& writer, bool include_sent_at) {
     json::WriteContext json_writer {
-        .out = writer.writer,
+        .out = *writer.writer,
         .add_whitespace = false,
     };
     if (!writer.top_level_event_id) writer.top_level_event_id = detail::Uuid(sentry.seed);
@@ -327,7 +327,7 @@ PUBLIC ErrorCodeOr<void> EnvelopeAddHeader(Sentry& sentry, EnvelopeWriter& write
     if (include_sent_at) TRY(json::WriteKeyValue(json_writer, "sent_at", TimestampRfc3339UtcNow()));
     TRY(json::WriteKeyValue(json_writer, "event_id", *writer.top_level_event_id));
     TRY(json::WriteObjectEnd(json_writer));
-    TRY(writer.writer.WriteChar('\n'));
+    TRY(writer.writer->WriteChar('\n'));
 
     return k_success;
 }
@@ -386,7 +386,7 @@ enum class SessionStatus : u8 {
     });
 
     json::WriteContext json_writer {
-        .out = writer.writer,
+        .out = *writer.writer,
         .add_whitespace = false,
     };
 
@@ -395,7 +395,7 @@ enum class SessionStatus : u8 {
     TRY(json::WriteObjectBegin(json_writer));
     TRY(json::WriteKeyValue(json_writer, "type", "session"));
     TRY(json::WriteObjectEnd(json_writer));
-    TRY(writer.writer.WriteChar('\n'));
+    TRY(writer.writer->WriteChar('\n'));
 
     // Item payload (session)
     json::ResetWriter(json_writer);
@@ -426,7 +426,7 @@ enum class SessionStatus : u8 {
         TRY(json::WriteObjectEnd(json_writer));
     }
     TRY(json::WriteObjectEnd(json_writer));
-    TRY(writer.writer.WriteChar('\n'));
+    TRY(writer.writer->WriteChar('\n'));
 
     return k_success;
 }
@@ -477,7 +477,7 @@ EnvelopeAddEvent(Sentry& sentry, EnvelopeWriter& writer, ErrorEvent event, AddEv
     }
 
     json::WriteContext json_writer {
-        .out = writer.writer,
+        .out = *writer.writer,
         .add_whitespace = false,
     };
     auto const timestamp = TimestampRfc3339UtcNow();
@@ -490,7 +490,7 @@ EnvelopeAddEvent(Sentry& sentry, EnvelopeWriter& writer, ErrorEvent event, AddEv
     TRY(json::WriteKeyValue(json_writer, "type", options.feedback ? "feedback"_s : "event"_s));
     TRY(json::WriteKeyValue(json_writer, "event_id", event_id));
     TRY(json::WriteObjectEnd(json_writer));
-    TRY(writer.writer.WriteChar('\n'));
+    TRY(writer.writer->WriteChar('\n'));
 
     // Item payload (event)
     json::ResetWriter(json_writer);
@@ -703,8 +703,8 @@ EnvelopeAddEvent(Sentry& sentry, EnvelopeWriter& writer, ErrorEvent event, AddEv
     }
 
     if (options.diagnostics && sentry.user_context_json.size) {
-        TRY(writer.writer.WriteChar(','));
-        TRY(writer.writer.WriteChars(sentry.user_context_json));
+        TRY(writer.writer->WriteChar(','));
+        TRY(writer.writer->WriteChars(sentry.user_context_json));
     }
 
     // insert the common context
@@ -712,9 +712,9 @@ EnvelopeAddEvent(Sentry& sentry, EnvelopeWriter& writer, ErrorEvent event, AddEv
         TRY(json::WriteKeyObjectBegin(json_writer, "contexts"));
 
         if (options.diagnostics) {
-            TRY(writer.writer.WriteChars(sentry.device_context_json));
-            TRY(writer.writer.WriteChar(','));
-            TRY(writer.writer.WriteChars(sentry.os_context_json));
+            TRY(writer.writer->WriteChars(sentry.device_context_json));
+            TRY(writer.writer->WriteChar(','));
+            TRY(writer.writer->WriteChars(sentry.os_context_json));
         }
 
         if (options.feedback) {
@@ -733,7 +733,7 @@ EnvelopeAddEvent(Sentry& sentry, EnvelopeWriter& writer, ErrorEvent event, AddEv
     }
 
     TRY(json::WriteObjectEnd(json_writer));
-    TRY(writer.writer.WriteChar('\n'));
+    TRY(writer.writer->WriteChar('\n'));
 
     return k_success;
 }
@@ -761,7 +761,7 @@ EnvelopeAddFeedback(Sentry& sentry, EnvelopeWriter& writer, FeedbackEvent feedba
 
 struct SubmissionOptions {
     bool write_to_file_if_needed = true;
-    Optional<Writer> response = k_nullopt;
+    Writer* response = nullptr;
     RequestOptions request_options {};
 };
 
@@ -779,7 +779,8 @@ PUBLIC ErrorCodeOr<fmt::UuidArray> SubmitEnvelope(Sentry& sentry,
     envelope_buffer.Reserve(envelope_without_header.size + 200);
     EnvelopeWriter writer;
     if (existing_writer) writer = *existing_writer;
-    writer.writer = dyn::WriterFor(envelope_buffer);
+    auto envelope_buffer_writer = dyn::WriterFor(envelope_buffer);
+    writer.writer = &envelope_buffer_writer;
 
     auto _ = EnvelopeAddHeader(sentry, writer, true);
     auto const online_envelope_header_size = envelope_buffer.size;
@@ -839,7 +840,8 @@ PUBLIC ErrorCodeOr<fmt::UuidArray> SubmitEnvelope(Sentry& sentry,
         auto file = TRY(OpenFile(detail::UniqueErrorFilepath(*LogFolder(), sentry.seed, scratch_arena),
                                  FileMode::WriteNoOverwrite()));
         EnvelopeWriter file_writer = writer;
-        file_writer.writer = file.Writer();
+        auto file_byte_writer = file.Writer();
+        file_writer.writer = &file_byte_writer;
 
         // Write a head to the file. Since we're writing to file we shouldn't include sent_at.
         TRY(EnvelopeAddHeader(sentry, file_writer, false));
@@ -865,7 +867,8 @@ PUBLIC ErrorCodeOr<void> WriteCrashToFile(Sentry& sentry,
                                           Allocator& scratch_allocator) {
     auto file = TRY(OpenFile(detail::UniqueErrorFilepath(folder, sentry.seed, scratch_allocator),
                              FileMode::WriteNoOverwrite()));
-    EnvelopeWriter writer {.writer = file.Writer()};
+    auto file_writer = file.Writer();
+    EnvelopeWriter writer {.writer = &file_writer};
 
     TRY(EnvelopeAddHeader(sentry, writer, false));
     TRY(EnvelopeAddEvent(sentry,
@@ -895,7 +898,8 @@ PUBLIC ErrorCodeOr<void> SubmitCrash(Sentry& sentry,
                                      ArenaAllocator& scratch_arena,
                                      SubmissionOptions options) {
     DynamicArray<char> envelope_without_header {scratch_arena};
-    EnvelopeWriter writer = {.writer = dyn::WriterFor(envelope_without_header)};
+    auto envelope_writer = dyn::WriterFor(envelope_without_header);
+    EnvelopeWriter writer = {.writer = &envelope_writer};
 
     TRY(EnvelopeAddEvent(sentry,
                          writer,
@@ -921,7 +925,8 @@ static ErrorCodeOr<File> OpenEnvelopeFileAndAddHeader(Sentry& sentry) {
     InitLogFolderIfNeeded();
     auto file = TRY(OpenFile(detail::UniqueErrorFilepath(*LogFolder(), sentry.seed, path_arena),
                              FileMode::WriteNoOverwrite()));
-    EnvelopeWriter writer {.writer = file.Writer()};
+    auto file_writer = file.Writer();
+    EnvelopeWriter writer {.writer = &file_writer};
     TRY(EnvelopeAddHeader(sentry, writer, false));
     return file;
 }
@@ -929,14 +934,16 @@ static ErrorCodeOr<File> OpenEnvelopeFileAndAddHeader(Sentry& sentry) {
 // thread-safe, not signal-safe
 PUBLIC ErrorCodeOr<void> WriteErrorToFile(Sentry& sentry, ErrorEvent const& event) {
     auto file = TRY(OpenEnvelopeFileAndAddHeader(sentry));
-    EnvelopeWriter writer {.writer = file.Writer()};
+    auto file_writer = file.Writer();
+    EnvelopeWriter writer {.writer = &file_writer};
     TRY(EnvelopeAddEvent(sentry, writer, event, {.signal_safe = false, .diagnostics = true}));
     return k_success;
 }
 
 PUBLIC ErrorCodeOr<void> WriteFeedbackToFile(Sentry& sentry, FeedbackEvent const& feedback) {
     auto file = TRY(OpenEnvelopeFileAndAddHeader(sentry));
-    EnvelopeWriter writer {.writer = file.Writer()};
+    auto file_writer = file.Writer();
+    EnvelopeWriter writer {.writer = &file_writer};
     TRY(EnvelopeAddFeedback(sentry, writer, feedback));
     return k_success;
 }
@@ -953,7 +960,8 @@ ConsumeAndSubmitDisasterFiles(Sentry& sentry, String folder, ArenaAllocator& scr
             // We have a message to send to Sentry - the file_data.
 
             DynamicArray<char> envelope {scratch_arena};
-            EnvelopeWriter writer = {.writer = dyn::WriterFor(envelope)};
+            auto envelope_writer = dyn::WriterFor(envelope);
+            EnvelopeWriter writer = {.writer = &envelope_writer};
             TRY_OR(EnvelopeAddEvent(sentry,
                                     writer,
                                     {
@@ -971,13 +979,14 @@ ConsumeAndSubmitDisasterFiles(Sentry& sentry, String folder, ArenaAllocator& scr
                                     }),
                    return detail::SubmitFileResult::LeaveFile);
             DynamicArray<char> response {scratch_arena};
+            auto response_writer = dyn::WriterFor(response);
             TRY_OR(SubmitEnvelope(sentry,
                                   envelope,
                                   &writer,
                                   scratch_arena,
                                   {
                                       .write_to_file_if_needed = false,
-                                      .response = dyn::WriterFor(response),
+                                      .response = &response_writer,
                                   }),
                    {
                        LogError(ModuleName::ErrorReporting,
@@ -1007,6 +1016,7 @@ ConsumeAndSubmitErrorFiles(Sentry& sentry, String folder, ArenaAllocator& scratc
                 return detail::SubmitFileResult::DeleteFile; // File is invalid, delete it.
 
             DynamicArray<char> response {scratch_arena};
+            auto response_writer = dyn::WriterFor(response);
 
             TRY_OR(SubmitEnvelope(sentry,
                                   envelope_without_header,
@@ -1014,7 +1024,7 @@ ConsumeAndSubmitErrorFiles(Sentry& sentry, String folder, ArenaAllocator& scratc
                                   scratch_arena,
                                   {
                                       .write_to_file_if_needed = false,
-                                      .response = dyn::WriterFor(response),
+                                      .response = &response_writer,
                                       .request_options =
                                           {
                                               .timeout_seconds = 5,

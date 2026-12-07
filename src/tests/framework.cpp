@@ -170,7 +170,8 @@ static String StripAnsiCodes(ArenaAllocator& arena, String input) {
     return result.ToOwnedSpan();
 }
 
-static ErrorCodeOr<void> WriteJUnitXmlTestResults(Tester& tester, Writer writer, TestResults const& results) {
+static ErrorCodeOr<void>
+WriteJUnitXmlTestResults(Tester& tester, Writer& writer, TestResults const& results) {
     TRY(writer.WriteChars("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"));
 
     // Calculate totals across all suites
@@ -324,7 +325,7 @@ static ErrorCodeOr<void> WriteJUnitXmlTestResults(Tester& tester, Writer writer,
     return k_success;
 }
 
-static ErrorCodeOr<void> WriteThisBinaryConfigName(Writer writer) {
+static ErrorCodeOr<void> WriteThisBinaryConfigName(Writer& writer) {
     TRY(writer.WriteChars("tests"));
     if (k_production_build) TRY(writer.WriteChars("-production"));
     if (k_optimised_build) TRY(writer.WriteChars("-optimised"));
@@ -597,7 +598,7 @@ Check(Tester& tester, bool expression, String message, FailureAction failure_act
         if (tester.gha_annotations_out) {
             BufferedWriter<Kb(4)> gh_writer {tester.gha_annotations_out->Writer()};
             DEFER { gh_writer.FlushReset(); };
-            auto const writer = gh_writer.Writer();
+            auto writer = gh_writer.Writer();
 
             String type = "error";
             if (failure_action == FailureAction::LogWarningAndContinue) type = "warning";

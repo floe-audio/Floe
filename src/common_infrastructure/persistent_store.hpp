@@ -48,7 +48,7 @@ using StoreTable = HashTable<Id, Value*>;
 // =================================================================================
 
 StoreTable Read(ArenaAllocator& arena, String data);
-ErrorCodeOr<void> Write(StoreTable const& store, Writer writer);
+ErrorCodeOr<void> Write(StoreTable const& store, Writer& writer);
 
 // Data is cloned.
 void AddValue(StoreTable& store, ArenaAllocator& arena, Id id, Span<u8 const> data);

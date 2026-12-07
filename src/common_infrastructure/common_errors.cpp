@@ -7,7 +7,7 @@
 
 ErrorCodeCategory const g_common_error_category = {
     .category_id = "CM",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         String str {};
         switch ((CommonError)code.code) {
             case CommonError::InvalidFileFormat: str = "invalid file format"; break;

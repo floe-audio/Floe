@@ -90,8 +90,8 @@ using Key = TaggedUnion<KeyType,
                         TypeAndTag<s64, KeyType::GlobalInt>,
                         TypeAndTag<SectionedKey, KeyType::Sectioned>>;
 
-ErrorCodeOr<void> CustomValueToString(Writer writer, Key const& key, fmt::FormatOptions options);
-ErrorCodeOr<void> CustomValueToString(Writer writer, ValueUnion const& key, fmt::FormatOptions options);
+ErrorCodeOr<void> CustomValueToString(Writer& writer, Key const& key, fmt::FormatOptions options);
+ErrorCodeOr<void> CustomValueToString(Writer& writer, ValueUnion const& key, fmt::FormatOptions options);
 u64 HashKey(Key const& key);
 
 using PreferencesTable = HashTable<Key, Value*, HashKey>;
@@ -105,7 +105,7 @@ struct ReadResult {
 };
 ErrorCodeOr<ReadResult> ReadEntirePreferencesFile(String path, ArenaAllocator& arena);
 
-ErrorCodeOr<void> WritePreferencesTable(PreferencesTable const& table, Writer writer);
+ErrorCodeOr<void> WritePreferencesTable(PreferencesTable const& table, Writer& writer);
 ErrorCodeOr<void> WritePreferencesFile(PreferencesTable const& table,
                                        String path,
                                        Optional<s128> set_last_modified = NanosecondsSinceEpoch());

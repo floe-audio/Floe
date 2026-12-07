@@ -22,7 +22,7 @@ namespace library_dump {
 enum class Format : u8 { Json, Lua };
 
 struct Context {
-    Writer out;
+    Writer& out;
     Format format;
     enum class Last : u8 { None, Open, Close, Value, Key } last = Last::None;
     int indent = 0;

@@ -9,6 +9,11 @@
 #include "foundation/utils/memory.hpp"
 
 struct Writer {
+    constexpr Writer() = default;
+    constexpr Writer(Writer&&) = default;
+    constexpr Writer& operator=(Writer&&) = default;
+    NON_COPYABLE(Writer);
+
     template <typename ObjectType>
     constexpr void Set(ObjectType& obj,
                        ErrorCodeOr<void> (*write_bytes)(ObjectType& obj, Span<u8 const> bytes)) {
@@ -29,14 +34,14 @@ struct Writer {
         };
     }
 
-    ErrorCodeOr<void> WriteByte(u8 byte) const { return WriteBytes({&byte, 1}); }
-    ErrorCodeOr<void> WriteBytes(Span<u8 const> bytes) const {
+    ErrorCodeOr<void> WriteByte(u8 byte) { return WriteBytes({&byte, 1}); }
+    ErrorCodeOr<void> WriteBytes(Span<u8 const> bytes) {
         return invoke_write_bytes(write_bytes_function_ptr, object, bytes);
     }
-    ErrorCodeOr<void> WriteChar(char c) const { return WriteByte((u8)c); }
-    ErrorCodeOr<void> WriteChars(Span<char const> cs) const { return WriteBytes(cs.ToByteSpan()); }
+    ErrorCodeOr<void> WriteChar(char c) { return WriteByte((u8)c); }
+    ErrorCodeOr<void> WriteChars(Span<char const> cs) { return WriteBytes(cs.ToByteSpan()); }
 
-    ErrorCodeOr<void> WriteCharRepeated(char c, usize count) const {
+    ErrorCodeOr<void> WriteCharRepeated(char c, usize count) {
         Array<u8, 32> bytes = {};
         FillMemory(bytes, (u8)c);
 

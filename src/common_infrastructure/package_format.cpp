@@ -19,7 +19,7 @@ namespace package {
 ErrorCodeCategory const g_package_error_category = {
     .category_id = "PK",
     .message =
-        [](Writer const& writer, ErrorCode e) {
+        [](Writer& writer, ErrorCode e) {
             return writer.WriteChars(({
                 String s {};
                 switch ((PackageError)e.code) {

@@ -167,10 +167,11 @@ static ErrorCodeOr<bool> ValidateSourcePathsPortability(String folder, ArenaAllo
                                                 }));
     DEFER { dir_iterator::Destroy(it); };
     bool all_valid = true;
+    auto stderr_writer = StdWriter(StdStream::Err);
     while (auto const entry = TRY(dir_iterator::Next(it, scratch))) {
         if (entry->type != FileType::File) continue;
         if (path::IgnorableSystemFile(entry->subpath)) continue;
-        if (!path::IsPortableAcrossOs(entry->subpath, StdWriter(StdStream::Err))) all_valid = false;
+        if (!path::IsPortableAcrossOs(entry->subpath, stderr_writer)) all_valid = false;
     }
     return all_valid;
 }
@@ -567,8 +568,9 @@ static ErrorCodeOr<void> WriteTagGroups(json::WriteContext& json,
 static ErrorCodeOr<String> ToJson(PackageInfo const& info, ArenaAllocator& arena) {
     ArenaAllocator scratch {PageAllocator::Instance()};
     DynamicArray<char> json_buffer {arena};
+    auto json_buffer_writer = dyn::WriterFor(json_buffer);
     json::WriteContext json {
-        .out = dyn::WriterFor(json_buffer),
+        .out = json_buffer_writer,
     };
 
     TRY(json::WriteObjectBegin(json));
@@ -831,7 +833,8 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
 
         AddLibrary(package_info, *lib, arena, scratch);
 
-        if (!sample_lib::CheckAllReferencedFilesExist(*lib, StdWriter(StdStream::Err))) {
+        auto stderr_writer = StdWriter(StdStream::Err);
+        if (!sample_lib::CheckAllReferencedFilesExist(*lib, stderr_writer)) {
             StdPrintF(StdStream::Err,
                       "Error: library {} has missing files, cannot create package\n",
                       lib->name);

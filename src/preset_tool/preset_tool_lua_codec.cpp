@@ -966,7 +966,7 @@ void AppendPresetLuaTableShape(DynamicArray<char>& out) {
                 "  to either field are ignored.\n\n");
 }
 
-ErrorCodeOr<void> WriteParamsJson(Writer out) {
+ErrorCodeOr<void> WriteParamsJson(Writer& out) {
     ArenaAllocatorWithInlineStorage<512> arena {PageAllocator::Instance()};
     json::WriteContext ctx {.out = out, .add_whitespace = true};
     TRY(json::WriteObjectBegin(ctx));

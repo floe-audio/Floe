@@ -60,8 +60,8 @@ void CheckForUpdateIfNeeded(State& state) {
     // IMPROVE: the Writer for bounded array will just truncate the data if it doesn't fit. We should return
     // an error.
     DynamicArrayBounded<char, 256> buffer {};
-    auto const outcome =
-        HttpsGet("https://floe.audio/api/v1/version"_s, dyn::WriterFor(buffer), {.timeout_seconds = 5});
+    auto writer = dyn::WriterFor(buffer);
+    auto const outcome = HttpsGet("https://floe.audio/api/v1/version"_s, writer, {.timeout_seconds = 5});
     if (outcome.HasError()) return;
 
     // version is an INI-like file.

@@ -24,13 +24,14 @@ namespace detail {
 static Optional<fmt::UuidArray>
 Submit(ArenaAllocator& scratch_arena, Sentry& sentry, String envelope, EnvelopeWriter& writer) {
     DynamicArray<char> response {scratch_arena};
+    auto response_writer = dyn::WriterFor(response);
     auto const o = SubmitEnvelope(sentry,
                                   envelope,
                                   &writer,
                                   scratch_arena,
                                   {
                                       .write_to_file_if_needed = true,
-                                      .response = dyn::WriterFor(response),
+                                      .response = &response_writer,
                                       .request_options =
                                           {
                                               .timeout_seconds = 5,
@@ -60,7 +61,8 @@ static void BackgroundThread(BackgroundQueue& queue, Span<Tag const> tags) {
     // start session
     if (!sentry.online_reporting_disabled.Load(LoadMemoryOrder::Relaxed) && k_online_reporting) {
         DynamicArray<char> envelope {scratch_arena};
-        EnvelopeWriter writer = {.writer = dyn::WriterFor(envelope)};
+        auto envelope_writer = dyn::WriterFor(envelope);
+        EnvelopeWriter writer = {.writer = &envelope_writer};
         auto _ = EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::Ok);
         if (envelope.size) auto _ = Submit(scratch_arena, sentry, envelope, writer);
     }
@@ -72,7 +74,8 @@ static void BackgroundThread(BackgroundQueue& queue, Span<Tag const> tags) {
         bool repeat = false;
         if (auto error = queue.queue.TryPop()) {
             DynamicArray<char> envelope {scratch_arena};
-            EnvelopeWriter writer = {.writer = dyn::WriterFor(envelope)};
+            auto envelope_writer = dyn::WriterFor(envelope);
+            EnvelopeWriter writer = {.writer = &envelope_writer};
             auto _ = EnvelopeAddEvent(sentry,
                                       writer,
                                       *error,
@@ -91,7 +94,8 @@ static void BackgroundThread(BackgroundQueue& queue, Span<Tag const> tags) {
             Optional<fmt::UuidArray> event_id {};
             if (feedback->include_diagnostics) {
                 DynamicArray<char> envelope {scratch_arena};
-                EnvelopeWriter writer = {.writer = dyn::WriterFor(envelope)};
+                auto envelope_writer = dyn::WriterFor(envelope);
+                EnvelopeWriter writer = {.writer = &envelope_writer};
                 auto _ = EnvelopeAddEvent(sentry,
                                           writer,
                                           {
@@ -106,7 +110,8 @@ static void BackgroundThread(BackgroundQueue& queue, Span<Tag const> tags) {
                 event_id = Submit(scratch_arena, sentry, envelope, writer);
             }
             DynamicArray<char> envelope {scratch_arena};
-            EnvelopeWriter writer = {.writer = dyn::WriterFor(envelope)};
+            auto envelope_writer = dyn::WriterFor(envelope);
+            EnvelopeWriter writer = {.writer = &envelope_writer};
             if (event_id) feedback->associated_event_id = *event_id;
             auto _ = EnvelopeAddFeedback(sentry, writer, *feedback);
             auto _ = Submit(scratch_arena, sentry, envelope, writer);
@@ -117,7 +122,8 @@ static void BackgroundThread(BackgroundQueue& queue, Span<Tag const> tags) {
         auto const end = queue.end_thread.Load(LoadMemoryOrder::Acquire);
         if (end && !sentry.online_reporting_disabled.Load(LoadMemoryOrder::Relaxed) && k_online_reporting) {
             DynamicArray<char> envelope {scratch_arena};
-            EnvelopeWriter writer = {.writer = dyn::WriterFor(envelope)};
+            auto envelope_writer = dyn::WriterFor(envelope);
+            EnvelopeWriter writer = {.writer = &envelope_writer};
             auto _ = EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::EndedNormally);
             if (envelope.size) auto _ = Submit(scratch_arena, sentry, envelope, writer);
         }

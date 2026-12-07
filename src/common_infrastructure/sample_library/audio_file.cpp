@@ -13,7 +13,7 @@
 
 ErrorCodeCategory const audio_file_error_category {
     .category_id = "AUD",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         String str {};
         switch ((AudioFileError)code.code) {
             case AudioFileError::FileHasInvalidData: str = "file does not contain valid data"; break;

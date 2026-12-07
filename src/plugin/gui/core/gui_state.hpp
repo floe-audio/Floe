@@ -164,5 +164,5 @@ struct GuiState : EngineListener {
 
 void GuiUpdate(GuiState& g);
 
-ErrorCodeOr<void> EncodeGuiState(GuiState& g, Writer writer);
+ErrorCodeOr<void> EncodeGuiState(GuiState& g, Writer& writer);
 void DecodeGuiState(GuiState& g, String bytes);

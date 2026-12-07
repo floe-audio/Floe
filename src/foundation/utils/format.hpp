@@ -72,7 +72,7 @@ struct FormatOptions {
 };
 
 PUBLIC constexpr ErrorCodeOr<void>
-PadToRequiredWidthIfNeeded(Writer writer, FormatOptions options, usize size) {
+PadToRequiredWidthIfNeeded(Writer& writer, FormatOptions options, usize size) {
     if (options.required_width && size < options.required_width)
         TRY(writer.WriteCharRepeated(options.padding_character, options.required_width - size));
     return k_success;
@@ -90,7 +90,7 @@ constexpr auto ScalarToInt(Type x) {
 
 template <typename T>
 concept TypeWithCustomValueToString =
-    requires(T value, Writer writer, FormatOptions options) { CustomValueToString(writer, value, options); };
+    requires(T value, Writer& writer, FormatOptions options) { CustomValueToString(writer, value, options); };
 
 struct IntToStringOptions {
     enum class Base : u8 { Decimal, Hexadecimal, Base32 };
@@ -169,7 +169,7 @@ constexpr DumpStructWrapper<T> DumpStruct(T const& x) {
 }
 
 struct DumpStructContext {
-    Writer writer;
+    Writer& writer;
     usize pos {};
     char buffer[4000];
 };
@@ -189,7 +189,7 @@ static constexpr void DumpStructSprintf(DumpStructContext& ctx, char const* form
 }
 
 template <typename T>
-PUBLIC ErrorCodeOr<void> ValueToString(Writer writer, T const& value, FormatOptions options) {
+PUBLIC ErrorCodeOr<void> ValueToString(Writer& writer, T const& value, FormatOptions options) {
     using Type = RemoveCV<T>;
 
     if constexpr (TypeWithCustomValueToString<Type>) {
@@ -421,7 +421,7 @@ struct BraceSectionResult {
 
 // This is primarily done in a separate function in order to reduce the size of the template function
 [[maybe_unused]] static ErrorCodeOr<BraceSectionResult>
-ParseBraceSection(Writer writer, char const* p, char const* end) {
+ParseBraceSection(Writer& writer, char const* p, char const* end) {
     ASSERT(*p == '{');
     for (; p < end; ++p) {
         ++p;
@@ -488,7 +488,7 @@ ParseBraceSection(Writer writer, char const* p, char const* end) {
 // 'format' is advanced to after the next brace-section
 template <typename Arg>
 [[maybe_unused]] static ErrorCodeOr<void>
-FindAndWriteNextValue(Writer writer, String& format, Arg const& arg) {
+FindAndWriteNextValue(Writer& writer, String& format, Arg const& arg) {
     auto const starting_size = format.size;
     auto const end = format.end();
     for (auto p = format.begin(); p != end; ++p) {
@@ -516,7 +516,7 @@ FindAndWriteNextValue(Writer writer, String& format, Arg const& arg) {
     return k_success;
 }
 
-static constexpr ErrorCodeOr<void> WriteRemaining(Writer writer, String format) {
+static constexpr ErrorCodeOr<void> WriteRemaining(Writer& writer, String format) {
     auto const end = format.end();
     for (auto p = format.begin(); p != end; ++p) {
         if (*p == '{') {
@@ -537,7 +537,7 @@ static constexpr ErrorCodeOr<void> WriteRemaining(Writer writer, String format) 
 // Writer
 //=================================================
 template <typename... Args>
-PUBLIC ErrorCodeOr<void> FormatToWriter(Writer writer, String format, Args const&... args) {
+PUBLIC ErrorCodeOr<void> FormatToWriter(Writer& writer, String format, Args const&... args) {
     ErrorCodeOr<void> result = k_success;
     bool const succeeded =
         ((result = details::FindAndWriteNextValue(writer, format, args), result.Succeeded()) && ...);
@@ -546,19 +546,19 @@ PUBLIC ErrorCodeOr<void> FormatToWriter(Writer writer, String format, Args const
 }
 
 template <typename... Args>
-PUBLIC inline ErrorCodeOr<void> AppendLine(Writer writer, String format, Args const&... args) {
+PUBLIC inline ErrorCodeOr<void> AppendLine(Writer& writer, String format, Args const&... args) {
     TRY(FormatToWriter(writer, format, args...));
     TRY(writer.WriteChar('\n'));
     return k_success;
 }
 
 template <typename Arg>
-PUBLIC inline ErrorCodeOr<void> AppendRaw(Writer writer, Arg const& arg) {
+PUBLIC inline ErrorCodeOr<void> AppendRaw(Writer& writer, Arg const& arg) {
     return ValueToString(writer, arg, FormatOptions {});
 }
 
 template <typename Arg>
-PUBLIC inline ErrorCodeOr<void> AppendLineRaw(Writer writer, Arg const& arg) {
+PUBLIC inline ErrorCodeOr<void> AppendLineRaw(Writer& writer, Arg const& arg) {
     TRY(ValueToString(writer, arg, FormatOptions {}));
     TRY(writer.WriteChar('\n'));
     return k_success;
@@ -570,7 +570,8 @@ PUBLIC inline ErrorCodeOr<void> AppendLineRaw(Writer writer, Arg const& arg) {
 template <dyn::DynArray DynCharArray, typename... Args>
 PUBLIC inline void Append(DynCharArray& output, String format, Args const&... args) {
     output.Reserve(output.size + (format.size * 2));
-    auto result = FormatToWriter(dyn::WriterFor(output), format, args...);
+    auto writer = dyn::WriterFor(output);
+    auto result = FormatToWriter(writer, format, args...);
     ASSERT_HOT(!result.HasError());
 }
 
@@ -578,7 +579,8 @@ template <dyn::DynArray DynCharArray, typename... Args>
 PUBLIC inline auto& Assign(DynCharArray& output, String format, Args const&... args) {
     dyn::Clear(output);
     output.Reserve(format.size * 2);
-    auto const outcome = FormatToWriter(dyn::WriterFor(output), format, args...);
+    auto writer = dyn::WriterFor(output);
+    auto const outcome = FormatToWriter(writer, format, args...);
     ASSERT_HOT(!outcome.HasError());
     return output;
 }
@@ -586,7 +588,8 @@ PUBLIC inline auto& Assign(DynCharArray& output, String format, Args const&... a
 template <usize k_size, typename... Args>
 PUBLIC_INLINE DynamicArrayBounded<char, k_size> FormatInline(String format, Args const&... args) {
     DynamicArrayBounded<char, k_size> result;
-    auto const outcome = FormatToWriter(dyn::WriterFor(result), format, args...);
+    auto writer = dyn::WriterFor(result);
+    auto const outcome = FormatToWriter(writer, format, args...);
     ASSERT_HOT(!outcome.HasError());
     return result;
 }
@@ -595,7 +598,8 @@ template <typename... Args>
 PUBLIC inline MutableString Format(Allocator& a, String format, Args const&... args) {
     DynamicArray<char> result {a};
     result.Reserve(format.size * 2);
-    auto const outcome = FormatToWriter(dyn::WriterFor(result), format, args...);
+    auto writer = dyn::WriterFor(result);
+    auto const outcome = FormatToWriter(writer, format, args...);
     ASSERT_HOT(!outcome.HasError());
     return result.ToOwnedSpan();
 }
@@ -736,7 +740,8 @@ using TimestampRfc3339UtcArray = DynamicArrayBounded<char, k_rfc3339_utc_size>;
 
 PUBLIC TimestampRfc3339UtcArray TimestampRfc3339Utc(DateAndTime date) {
     DynamicArrayBounded<char, k_rfc3339_utc_size> result;
-    auto const _ = ValueToString(dyn::WriterFor(result), date, {.rfc3339_utc = true});
+    auto writer = dyn::WriterFor(result);
+    auto const _ = ValueToString(writer, date, {.rfc3339_utc = true});
     return result;
 }
 

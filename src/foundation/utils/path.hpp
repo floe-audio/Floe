@@ -439,7 +439,7 @@ PUBLIC ErrorCodeOr<Win32Path> MakePathForWin32(String path, ArenaAllocator& aren
 // Returns true if `path` is a valid file path on Windows, macOS, and Linux. Validates each component
 // (split on '/') for forbidden characters, reserved Windows device names, and trailing dot/space.
 // On failure, writes one or more human-readable reasons to `error_writer`.
-PUBLIC bool IsPortableAcrossOs(String path, Writer error_writer) {
+PUBLIC bool IsPortableAcrossOs(String path, Writer& error_writer) {
     constexpr String k_reserved[] = {"CON",  "PRN",  "AUX",  "NUL",  "COM0", "COM1", "COM2", "COM3",
                                      "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT0", "LPT1",
                                      "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"};

@@ -57,7 +57,7 @@ u64 HashKey(Key const& key) {
     return 0;
 }
 
-ErrorCodeOr<void> CustomValueToString(Writer writer, ValueUnion const& key, fmt::FormatOptions options) {
+ErrorCodeOr<void> CustomValueToString(Writer& writer, ValueUnion const& key, fmt::FormatOptions options) {
     switch (key.tag) {
         case ValueType::String: return ValueToString(writer, key.Get<String>(), options);
         case ValueType::Int: return ValueToString(writer, key.Get<s64>(), options);
@@ -66,7 +66,7 @@ ErrorCodeOr<void> CustomValueToString(Writer writer, ValueUnion const& key, fmt:
     return k_success;
 }
 
-ErrorCodeOr<void> CustomValueToString(Writer writer, Key const& key, fmt::FormatOptions options) {
+ErrorCodeOr<void> CustomValueToString(Writer& writer, Key const& key, fmt::FormatOptions options) {
     switch (key.tag) {
         case KeyType::GlobalString: return ValueToString(writer, key.Get<String>(), options);
         case KeyType::GlobalInt: return ValueToString(writer, key.Get<s64>(), options);
@@ -386,7 +386,7 @@ ErrorCodeOr<ReadResult> ReadEntirePreferencesFile(String path, ArenaAllocator& a
     };
 }
 
-static ErrorCodeOr<void> WriteKeyValLine(KeyValueUnion const& key, ValueUnion const& value, Writer writer) {
+static ErrorCodeOr<void> WriteKeyValLine(KeyValueUnion const& key, ValueUnion const& value, Writer& writer) {
     switch (key.tag) {
         case KeyValueType::String: TRY(writer.WriteChars(key.Get<String>())); break;
         case KeyValueType::Int: TRY(writer.WriteChars(fmt::IntToString(key.Get<s64>()))); break;
@@ -415,7 +415,7 @@ static ErrorCodeOr<void> WriteKeyValLine(KeyValueUnion const& key, ValueUnion co
 }
 
 static ErrorCodeOr<void>
-WriteKeyValLineValueList(KeyValueUnion const& key, Value const* value_list, Writer writer) {
+WriteKeyValLineValueList(KeyValueUnion const& key, Value const* value_list, Writer& writer) {
     for (auto value = value_list; value; value = value->next)
         TRY(WriteKeyValLine(key, *value, writer));
     return k_success;
@@ -424,7 +424,7 @@ WriteKeyValLineValueList(KeyValueUnion const& key, Value const* value_list, Writ
 #define ALLOW_UNSAFE_POINTER_TAGGING                                                                         \
     __attribute__((no_sanitize("pointer-overflow"))) __attribute__((no_sanitize("alignment")))
 
-ErrorCodeOr<void> WritePreferencesTable(PreferencesTable const& table, Writer writer) {
+ErrorCodeOr<void> WritePreferencesTable(PreferencesTable const& table, Writer& writer) {
     // We use a 'pointer tagging' technique with value->next to track keys that we have written. This avoids
     // the need to allocate any tracking data.
     static_assert(alignof(Value*) != 1);
@@ -528,7 +528,8 @@ WritePreferencesFile(PreferencesTable const& table, String path, Optional<s128> 
             .unbuffered_writer = file.Writer(),
         };
         DEFER { buffered_writer.Reset(); };
-        TRY(WritePreferencesTable(table, buffered_writer.Writer()));
+        auto writer = buffered_writer.Writer();
+        TRY(WritePreferencesTable(table, writer));
 
         TRY(buffered_writer.Flush());
         TRY(file.Flush());
@@ -1281,7 +1282,8 @@ TEST_CASE(TestPreferences) {
             Preferences prefs;
             for (auto const& kv : keyvals)
                 AddValue(prefs, kv.key, kv.value, {});
-            TRY(WritePreferencesTable(prefs, dyn::WriterFor(file_data)));
+            auto writer = dyn::WriterFor(file_data);
+            TRY(WritePreferencesTable(prefs, writer));
             tester.log.Debug("file_data: {}", file_data);
         }
 

@@ -45,7 +45,8 @@ static void DoUtilitiesPanel(GuiBuilder& builder, LibraryDevPanelContext& contex
 
         auto const try_install = [&]() -> ErrorCodeOr<void> {
             auto file = TRY(OpenFile(path, FileMode::Write()));
-            TRY(sample_lib::WriteLuaLspDefintionsFile(file.Writer()));
+            auto writer = file.Writer();
+            TRY(sample_lib::WriteLuaLspDefintionsFile(writer));
             return k_success;
         };
 

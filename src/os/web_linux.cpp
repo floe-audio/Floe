@@ -25,7 +25,7 @@ void WebGlobalCleanup() {
     curl_global_cleanup();
 }
 
-ErrorCodeOr<void> HttpsGet(String url, Writer writer, RequestOptions options) {
+ErrorCodeOr<void> HttpsGet(String url, Writer& writer, RequestOptions options) {
     auto curl = curl_easy_init();
     if (!curl) return ErrorCode {WebError::ApiError};
     DEFER { curl_easy_cleanup(curl); };
@@ -77,8 +77,7 @@ ErrorCodeOr<void> HttpsGet(String url, Writer writer, RequestOptions options) {
     return k_success;
 }
 
-ErrorCodeOr<void>
-HttpsPost(String url, String body, Optional<Writer> response_writer, RequestOptions options) {
+ErrorCodeOr<void> HttpsPost(String url, String body, Writer* response_writer, RequestOptions options) {
     auto curl = curl_easy_init();
     if (!curl) return ErrorCode {WebError::ApiError};
     DEFER { curl_easy_cleanup(curl); };
@@ -91,7 +90,7 @@ HttpsPost(String url, String body, Optional<Writer> response_writer, RequestOpti
     curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, body.size);
 
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteFunction);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, response_writer ? &*response_writer : nullptr);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, response_writer);
 
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, (unsigned)options.timeout_seconds);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, (unsigned)options.timeout_seconds);

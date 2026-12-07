@@ -10,7 +10,7 @@ enum class TestErrors : u8 {
 
 constexpr ErrorCodeCategory k_test_error_code_category = {
     .category_id = "CM",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         String str {};
         switch ((TestErrors)code.code) {
             case TestErrors::Error1: str = "error 1"; break;

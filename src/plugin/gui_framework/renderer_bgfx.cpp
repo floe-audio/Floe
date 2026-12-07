@@ -34,7 +34,7 @@ static bgfx::EmbeddedShader const g_embedded_shaders[] = {
 
 static constexpr ErrorCodeCategory k_bgfx_error_category = {
     .category_id = "BGFX",
-    .message = [](Writer const& writer, ErrorCode) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode) -> ErrorCodeOr<void> {
         return writer.WriteChars("bgfx error"_s);
     },
 };
@@ -117,9 +117,9 @@ struct SharedRendererState {
                               buffer.AsString());
 
                     DynamicArrayBounded<char, 2000> b2 {};
-                    auto _ = WriteCurrentStacktrace(dyn::WriterFor(b2),
-                                                    {.ansi_colours = true},
-                                                    StacktraceFrames {skip});
+                    auto b2_writer = dyn::WriterFor(b2);
+                    auto _ =
+                        WriteCurrentStacktrace(b2_writer, {.ansi_colours = true}, StacktraceFrames {skip});
 
                     Panic(dyn::NullTerminated(b2),
                           {

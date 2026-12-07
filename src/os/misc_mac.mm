@@ -19,7 +19,7 @@
 #include "tests/framework.hpp"
 #include "utils/debug/debug.hpp"
 
-static ErrorCodeOr<void> ConvertToStringWithNSDomain(NSErrorDomain domain, s64 code, Writer const& writer) {
+static ErrorCodeOr<void> ConvertToStringWithNSDomain(NSErrorDomain domain, s64 code, Writer& writer) {
     // We haven't saved the userInfo from the original source (as we converted the error code into a plain
     // integer to fit in our Error struct). However, the documentation says that if there is no userInfo, "a
     // default string is constructed from the domain and code" for the localizedDescription, so we should be
@@ -31,31 +31,31 @@ static ErrorCodeOr<void> ConvertToStringWithNSDomain(NSErrorDomain domain, s64 c
 
 static constexpr ErrorCodeCategory k_cocoa_category {
     .category_id = "CC",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         return ConvertToStringWithNSDomain(NSCocoaErrorDomain, code.code, writer);
     }};
 
 static constexpr ErrorCodeCategory k_mach_category {
     .category_id = "MC",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         return ConvertToStringWithNSDomain(NSMachErrorDomain, code.code, writer);
     }};
 
 static constexpr ErrorCodeCategory k_os_status_category {
     .category_id = "OS",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         return ConvertToStringWithNSDomain(NSOSStatusErrorDomain, code.code, writer);
     }};
 
 static constexpr ErrorCodeCategory k_url_category {
     .category_id = "UR",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         return ConvertToStringWithNSDomain(NSURLErrorDomain, code.code, writer);
     }};
 
 static constexpr ErrorCodeCategory k_unknown_category {
     .category_id = "UN",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         return fmt::FormatToWriter(writer, "Mac error (no domain): {}", code.code);
     }};
 

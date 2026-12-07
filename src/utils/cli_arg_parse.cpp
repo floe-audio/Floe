@@ -8,7 +8,7 @@
 ErrorCodeCategory const g_cli_error_code_category = {
     .category_id = "CL",
     .message =
-        [](Writer const& writer, ErrorCode e) {
+        [](Writer& writer, ErrorCode e) {
             return writer.WriteChars(({
                 String s {};
                 switch ((CliError)e.code) {

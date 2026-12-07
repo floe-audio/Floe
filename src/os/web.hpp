@@ -22,6 +22,5 @@ struct RequestOptions {
 };
 
 // These block until complete. They support HTTP and HTTPS.
-ErrorCodeOr<void> HttpsGet(String url, Writer writer, RequestOptions options = {});
-ErrorCodeOr<void>
-HttpsPost(String url, String body, Optional<Writer> response_writer, RequestOptions options = {});
+ErrorCodeOr<void> HttpsGet(String url, Writer& writer, RequestOptions options = {});
+ErrorCodeOr<void> HttpsPost(String url, String body, Writer* response_writer, RequestOptions options = {});

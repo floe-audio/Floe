@@ -14,12 +14,12 @@
 namespace fmt {
 
 static ErrorCodeOr<void>
-CustomValueToString(Writer writer, package::ExistingInstalledComponent value, FormatOptions) {
+CustomValueToString(Writer& writer, package::ExistingInstalledComponent value, FormatOptions) {
     return FormatToWriter(writer, "{}", DumpStruct(value));
 }
 
 static ErrorCodeOr<void>
-CustomValueToString(Writer writer, package::InstallJob::State state, FormatOptions o) {
+CustomValueToString(Writer& writer, package::InstallJob::State state, FormatOptions o) {
     String s = {"Unknown"};
     switch (state) {
         case package::InstallJob::State::Installing: s = "Installing"; break;

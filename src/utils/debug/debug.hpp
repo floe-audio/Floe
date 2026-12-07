@@ -39,7 +39,7 @@ void ShutdownStacktraceState();
 enum class InSelfModule : u8 { Unknown, Yes, No };
 
 struct FrameInfo {
-    ErrorCodeOr<void> Write(u32 frame_index, Writer writer, StacktracePrintOptions options) const {
+    ErrorCodeOr<void> Write(u32 frame_index, Writer& writer, StacktracePrintOptions options) const {
         return fmt::FormatToWriter(writer,
                                    "[{}] {x} {}{}{}:{}:{}: {}\n",
                                    frame_index,
@@ -84,8 +84,8 @@ void StacktraceToCallback(Span<uintptr const> stack,
 ErrorCodeOr<void> PrintCurrentStacktrace(StdStream stream,
                                          StacktracePrintOptions options,
                                          StacktraceSkipOptions skip = StacktraceFrames {1});
-ErrorCodeOr<void> WriteStacktrace(Span<uintptr const> stack, Writer writer, StacktracePrintOptions options);
-ErrorCodeOr<void> WriteCurrentStacktrace(Writer writer,
+ErrorCodeOr<void> WriteStacktrace(Span<uintptr const> stack, Writer& writer, StacktracePrintOptions options);
+ErrorCodeOr<void> WriteCurrentStacktrace(Writer& writer,
                                          StacktracePrintOptions options,
                                          StacktraceSkipOptions skip = StacktraceFrames {1});
 

@@ -16,7 +16,7 @@
 
 static constexpr ErrorCodeCategory k_errno_category {
     .category_id = "PX",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
 #ifdef _WIN32
         char buffer[200];
         auto strerror_return_code = strerror_s(buffer, ArraySize(buffer), (int)code.code);

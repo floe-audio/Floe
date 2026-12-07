@@ -25,7 +25,7 @@
 
 ErrorCodeCategory const app_window_error_code {
     .category_id = "APPW",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         String str {};
         switch ((AppWindowErrorCode)code.code) {
             case AppWindowErrorCode::UnknownError: str = "unknown error"; break;

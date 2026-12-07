@@ -45,7 +45,7 @@ StoreTable Read(ArenaAllocator& arena, String data) {
     return store;
 }
 
-ErrorCodeOr<void> Write(StoreTable const& store, Writer writer) {
+ErrorCodeOr<void> Write(StoreTable const& store, Writer& writer) {
     for (auto const& [id, value, _] : store) {
         for (auto v = value; v; v = v->next) {
             ChunkHeader const header {
@@ -166,7 +166,8 @@ static void WriteFile(Store& store) {
         buffered_writer.FlushReset();
         auto _ = file.Flush();
     };
-    TRY_OR(Write(store, buffered_writer.Writer()), {
+    auto writer = buffered_writer.Writer();
+    TRY_OR(Write(store, writer), {
         LogError(ModuleName::PersistentStore, "Failed to write data to persistent store: {}", error);
         return;
     });

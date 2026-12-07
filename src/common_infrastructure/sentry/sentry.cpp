@@ -91,8 +91,9 @@ static MutableString CreateJsonBlob(Sentry& sentry,
                                     FunctionRef<ErrorCodeOr<void>(json::WriteContext& writer)> write_func) {
     DynamicArray<char> blob {sentry.arena};
     blob.Reserve(1024);
+    auto blob_writer = dyn::WriterFor(blob);
     json::WriteContext json_writer {
-        .out = dyn::WriterFor(blob),
+        .out = blob_writer,
         .add_whitespace = false,
     };
     auto _ = json::WriteObjectBegin(json_writer);
@@ -239,7 +240,8 @@ TEST_CASE(TestSentry) {
 
         // build an envelope
         DynamicArray<char> envelope {tester.scratch_arena};
-        EnvelopeWriter writer = {.writer = dyn::WriterFor(envelope)};
+        auto envelope_writer = dyn::WriterFor(envelope);
+        EnvelopeWriter writer = {.writer = &envelope_writer};
         TRY(EnvelopeAddHeader(sentry, writer, true));
         TRY(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::Ok));
         TRY(EnvelopeAddEvent(sentry,

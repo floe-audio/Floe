@@ -10,7 +10,7 @@ namespace encrypted_package {
 
 ErrorCodeCategory const g_encrypted_package_error_category = {
     .category_id = "EP",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         String str {};
         switch ((EncryptedPackageError)code.code) {
             case EncryptedPackageError::InvalidHeader:

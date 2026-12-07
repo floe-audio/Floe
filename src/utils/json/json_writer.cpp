@@ -9,11 +9,11 @@
 TEST_CASE(TestJsonWriter) {
     using namespace json;
 
-    json::WriteContext write_ctx {};
     DynamicArray<char> output {Malloc::Instance()};
+    auto output_writer = dyn::WriterFor(output);
 
     SUBCASE("basics") {
-        write_ctx = {.out = dyn::WriterFor(output), .add_whitespace = true};
+        json::WriteContext write_ctx {.out = output_writer, .add_whitespace = true};
 
         {
             TRY(WriteObjectBegin(write_ctx));
@@ -85,7 +85,7 @@ TEST_CASE(TestJsonWriter) {
     }
 
     SUBCASE("utf8") {
-        write_ctx = {.out = dyn::WriterFor(output), .add_whitespace = false};
+        json::WriteContext write_ctx {.out = output_writer, .add_whitespace = false};
         TRY(WriteArrayBegin(write_ctx));
         TRY(WriteValue(write_ctx, "H:/Floe PresetsÉe"));
         TRY(WriteArrayEnd(write_ctx));

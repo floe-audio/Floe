@@ -23,7 +23,7 @@ u64 Hash(LibraryPath const& path) { return HashFnv1a(path.str); }
 
 ErrorCodeCategory const lua_error_category {
     .category_id = "LUA",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         String str {};
         switch ((LuaErrorCode)code.code) {
             case LuaErrorCode::Memory: str = "Lua script uses too much memory"; break;
@@ -197,7 +197,7 @@ struct FieldInfo {
         f64 max;
     };
 
-    ErrorCodeOr<void> AppendDescription(Writer writer, bool verbose) const {
+    ErrorCodeOr<void> AppendDescription(Writer& writer, bool verbose) const {
         TRY(writer.WriteChars(description_sentence));
 
         if (range.Active())
@@ -2221,7 +2221,7 @@ static int LuaPrint(lua_State* lua) {
     auto& ctx = **(LuaState**)lua_getextraspace(lua);
     auto const nargs = lua_gettop(lua);
 
-    auto const write_to = [&](Writer writer) {
+    auto const write_to = [&](Writer& writer) {
         for (auto const i : ::Range(1, nargs + 1)) {
             usize len = 0;
             auto const s = luaL_tolstring(lua, i, &len);
@@ -2238,7 +2238,8 @@ static int LuaPrint(lua_State* lua) {
         auto& mutex = StdStreamMutex(StdStream::Out);
         mutex.Lock();
         DEFER { mutex.Unlock(); };
-        write_to(StdWriter(StdStream::Out));
+        auto writer = StdWriter(StdStream::Out);
+        write_to(writer);
     }
     lua_settop(lua, 0);
     return 0;
@@ -2561,7 +2562,7 @@ static LibraryPtrOrError ReadLua(String lua_code,
 }
 
 static ErrorCodeOr<void>
-WordWrap(String string, Writer writer, u32 width, Optional<String> line_prefix = {}) {
+WordWrap(String string, Writer& writer, u32 width, Optional<String> line_prefix = {}) {
     if (!width) return k_success;
 
     usize col = 0;
@@ -2864,7 +2865,7 @@ struct LuaCodePrinter {
         }
     }
 
-    static ErrorCodeOr<void> WriteCustomType(InterpretedTypes type, Writer writer) {
+    static ErrorCodeOr<void> WriteCustomType(InterpretedTypes type, Writer& writer) {
         TRY(writer.WriteChars("Floe"));
         TRY(writer.WriteChars(EnumToString(type)));
         TRY(writer.WriteChars("Config"));
@@ -2887,7 +2888,7 @@ struct LuaCodePrinter {
         return "";
     }
 
-    static ErrorCodeOr<void> WriteFieldType(FieldInfo const& field, Writer writer) {
+    static ErrorCodeOr<void> WriteFieldType(FieldInfo const& field, Writer& writer) {
         if (field.subtype) {
             TRY(WriteCustomType(*field.subtype, writer));
         } else if (field.is_array) {
@@ -2911,7 +2912,7 @@ struct LuaCodePrinter {
         return k_success;
     }
 
-    ErrorCodeOr<void> PrintDefinitions(Writer writer) {
+    ErrorCodeOr<void> PrintDefinitions(Writer& writer) {
         TRY(writer.WriteChars("---@meta FloeAPI\n\n"));
 
         // Write the class definition for all InterpretedTypes. We need to define the classes that are used in
@@ -3004,20 +3005,21 @@ struct LuaCodePrinter {
         return k_success;
     }
 
-    static ErrorCodeOr<void> PrintIndent(Writer writer, u32 indent) {
+    static ErrorCodeOr<void> PrintIndent(Writer& writer, u32 indent) {
         String const spaces = "                                                    ";
         TRY(writer.WriteChars(spaces.SubSpan(0, indent * k_indent_spaces)));
         return k_success;
     }
 
-    static ErrorCodeOr<void> PrintWordwrappedComment(Writer writer, String str, u32 indent) {
+    static ErrorCodeOr<void> PrintWordwrappedComment(Writer& writer, String str, u32 indent) {
         DynamicArrayBounded<char, 100> line_prefix {"-- "};
         dyn::InsertRepeated(line_prefix, 0, indent * k_indent_spaces, ' ');
         TRY(WordWrap(str, writer, k_word_wrap_width, line_prefix));
         return k_success;
     }
 
-    ErrorCodeOr<void> PrintField(Writer writer, FieldIndex field, String prefix, PrintMode mode, u32 indent) {
+    ErrorCodeOr<void>
+    PrintField(Writer& writer, FieldIndex field, String prefix, PrintMode mode, u32 indent) {
         auto const& f = struct_fields[ToInt(field.type)][field.index];
 
         u32 const mode_flags = ({
@@ -3070,7 +3072,7 @@ struct LuaCodePrinter {
         return k_success;
     }
 
-    ErrorCodeOr<void> PrintStruct(Writer writer, InterpretedTypes type, PrintMode mode, u32 indent) {
+    ErrorCodeOr<void> PrintStruct(Writer& writer, InterpretedTypes type, PrintMode mode, u32 indent) {
         auto const fields = struct_fields[ToInt(type)];
         for (auto [index, f] : Enumerate(fields)) {
             TRY(PrintField(writer, {type, index}, "", mode, indent));
@@ -3107,7 +3109,7 @@ struct LuaCodePrinter {
         return k_success;
     }
 
-    ErrorCodeOr<void> PrintWholeLua(Writer writer, PrintMode mode) {
+    ErrorCodeOr<void> PrintWholeLua(Writer& writer, PrintMode mode) {
         auto begin_function = [&](String name) -> ErrorCodeOr<void> {
             if (mode.mode_flags & PrintModeFlagsDocumentedExample)
                 TRY(fmt::FormatToWriter(writer, "-- SECTION: {}\n", name));
@@ -3166,7 +3168,7 @@ struct LuaCodePrinter {
     Array<Span<FieldInfo const>, ToInt(InterpretedTypes::Count)> struct_fields;
 };
 
-ErrorCodeOr<void> WriteDocumentedLuaExample(Writer writer, bool include_comments) {
+ErrorCodeOr<void> WriteDocumentedLuaExample(Writer& writer, bool include_comments) {
     LuaCodePrinter printer;
     TRY(printer.PrintWholeLua(
         writer,
@@ -3183,11 +3185,12 @@ String LuaDefinitionsFilepath(ArenaAllocator& arena) {
 ErrorCodeOr<void> WriteLuaLspDefintionsFile(ArenaAllocator& scratch) {
     auto const path = LuaDefinitionsFilepath(scratch);
     auto file = TRY(OpenFile(path, FileMode::Write()));
-    TRY(WriteLuaLspDefintionsFile(file.Writer()));
+    auto writer = file.Writer();
+    TRY(WriteLuaLspDefintionsFile(writer));
     return k_success;
 }
 
-ErrorCodeOr<void> WriteLuaLspDefintionsFile(Writer writer) {
+ErrorCodeOr<void> WriteLuaLspDefintionsFile(Writer& writer) {
     LuaCodePrinter printer;
     TRY(printer.PrintDefinitions(writer));
     return k_success;
@@ -3206,7 +3209,7 @@ void ForEachReferencedFile(Library const& lib, FunctionRef<void(LibraryPath)> ca
         callback((*ir_ptr).path);
 }
 
-bool CheckAllReferencedFilesExist(Library const& lib, Writer error_writer) {
+bool CheckAllReferencedFilesExist(Library const& lib, Writer& error_writer) {
     bool success = true;
     ForEachReferencedFile(lib, [&](LibraryPath path) {
         auto outcome = lib.create_file_reader(lib, path);
@@ -3221,9 +3224,10 @@ bool CheckAllReferencedFilesExist(Library const& lib, Writer error_writer) {
 
 TEST_CASE(TestWordWrap) {
     DynamicArray<char> buffer {tester.scratch_arena};
+    auto writer = dyn::WriterFor(buffer);
     TRY(WordWrap(
         "This is a very long sentence that will be split into multiple lines, with any luck at least.",
-        dyn::WriterFor(buffer),
+        writer,
         30));
     tester.log.Debug("{}", buffer);
     return k_success;
@@ -3231,7 +3235,8 @@ TEST_CASE(TestWordWrap) {
 
 TEST_CASE(TestPrintDefinitions) {
     DynamicArray<char> buf {tester.scratch_arena};
-    TRY(WriteLuaLspDefintionsFile(dyn::WriterFor(buf)));
+    auto writer = dyn::WriterFor(buf);
+    TRY(WriteLuaLspDefintionsFile(writer));
     return k_success;
 }
 
@@ -3241,8 +3246,8 @@ TEST_CASE(TestDocumentedExampleIsValid) {
     DynamicArray<char> buf {scratch_arena};
 
     LuaCodePrinter printer;
-    TRY(printer.PrintWholeLua(dyn::WriterFor(buf),
-                              {.mode_flags = LuaCodePrinter::PrintModeFlagsDocumentedExample}));
+    auto writer = dyn::WriterFor(buf);
+    TRY(printer.PrintWholeLua(writer, {.mode_flags = LuaCodePrinter::PrintModeFlagsDocumentedExample}));
     tester.log.Debug("{}", buf);
     auto o = ReadLua(buf, FAKE_ABSOLUTE_PATH_PREFIX "doc.lua", result_arena, scratch_arena);
     if (auto err = o.TryGet<Error>()) tester.log.Error("Error: {}, {}", err->code, err->message);
@@ -3274,8 +3279,9 @@ TEST_CASE(TestIncorrectParameters) {
                 DEFER { arena.TryShrinkTotalUsed(arena_pos); };
 
                 DynamicArray<char> buf {arena};
+                auto writer = dyn::WriterFor(buf);
                 TRY(printer.PrintWholeLua(
-                    dyn::WriterFor(buf),
+                    writer,
                     {
                         .mode_flags = LuaCodePrinter::PrintModeFlagsPlaceholderFieldValue,
                         .placeholder_field_index = {(InterpretedTypes)type, field_index},
@@ -3301,7 +3307,8 @@ TEST_CASE(TestIncorrectParameters) {
                   ToInt(TableFields<Region::TimbreLayering>::Field::LayerRange)},
              })) {
             DynamicArray<char> buf {arena};
-            TRY(printer.PrintWholeLua(dyn::WriterFor(buf),
+            auto writer = dyn::WriterFor(buf);
+            TRY(printer.PrintWholeLua(writer,
                                       {
                                           .mode_flags = LuaCodePrinter::PrintModeFlagsPlaceholderFieldValue,
                                           .placeholder_field_index = field,
@@ -3623,6 +3630,7 @@ TEST_CASE(TestMidiVelocityRangeConversion) {
     auto& scratch_arena = tester.scratch_arena;
     ArenaAllocator result_arena {PageAllocator::Instance()};
     DynamicArray<char> printed {scratch_arena};
+    auto printed_writer = dyn::WriterFor(printed);
 
     auto _ = ReadLua(R"aaa(
     local function show(fn, range)
@@ -3642,7 +3650,7 @@ TEST_CASE(TestMidiVelocityRangeConversion) {
                      FAKE_ABSOLUTE_PATH_PREFIX "test.lua",
                      result_arena,
                      scratch_arena,
-                     {.print_capture = dyn::WriterFor(printed)});
+                     {.print_capture = &printed_writer});
 
     CHECK_EQ(String(printed),
              "0\t507\n"

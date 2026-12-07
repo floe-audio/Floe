@@ -36,4 +36,4 @@ void AppendPresetLuaTableShape(DynamicArray<char>& out);
 // Emit a JSON catalog of every parameter (id_string, default, range — both projected numeric and
 // formatted display forms, legacy flag) plus the enum integer tables (InstrumentType, WaveformType,
 // EffectType). Intended for piping into jq.
-ErrorCodeOr<void> WriteParamsJson(Writer out);
+ErrorCodeOr<void> WriteParamsJson(Writer& out);

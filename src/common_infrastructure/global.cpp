@@ -83,7 +83,7 @@ void GlobalInit(GlobalInitOptions options) {
         auto const thread_id = CurrentThreadId();
 
         // Step 1: log the error for easier local debugging.
-        Log(ModuleName::ErrorReporting, LogLevel::Error, [&](Writer writer) -> ErrorCodeOr<void> {
+        Log(ModuleName::ErrorReporting, LogLevel::Error, [&](Writer& writer) -> ErrorCodeOr<void> {
             TRY(fmt::FormatToWriter(writer,
                                     "[panic] ({}) {} (address: 0x{x}, thread: {})\n",
                                     ToString(g_final_binary_type),
@@ -115,6 +115,7 @@ void GlobalInit(GlobalInitOptions options) {
             auto const thread_name = ThreadName(false);
             sentry::SentryOrFallback sentry {};
             DynamicArray<char> response {arena};
+            auto response_writer = dyn::WriterFor(response);
             TRY_OR(sentry::SubmitCrash(*sentry,
                                        stacktrace,
                                        sentry::ErrorEvent::Thread {
@@ -130,7 +131,7 @@ void GlobalInit(GlobalInitOptions options) {
                                        arena,
                                        {
                                            .write_to_file_if_needed = true,
-                                           .response = dyn::WriterFor(response),
+                                           .response = &response_writer,
                                            .request_options =
                                                {
                                                    .timeout_seconds = 3,

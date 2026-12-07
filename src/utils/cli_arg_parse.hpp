@@ -51,7 +51,7 @@ struct PositionalArgsInfo {
     Span<String>* out {nullptr}; // where to write collected positionals
 };
 
-PUBLIC ErrorCodeOr<void> PrintUsage(Writer writer,
+PUBLIC ErrorCodeOr<void> PrintUsage(Writer& writer,
                                     String exe_name,
                                     String description,
                                     Span<CommandLineArgDefinition const> args,
@@ -72,7 +72,7 @@ PUBLIC ErrorCodeOr<void> PrintUsage(Writer writer,
     }
     TRY(fmt::FormatToWriter(writer, " [OPTIONS]\n\n"));
 
-    static auto print_arg_key_val = [](Writer writer,
+    static auto print_arg_key_val = [](Writer& writer,
                                        CommandLineArgDefinition const& arg) -> ErrorCodeOr<void> {
         if (arg.short_key)
             TRY(fmt::FormatToWriter(writer, "  -{}, --{}", arg.short_key, arg.key));
@@ -110,7 +110,7 @@ PUBLIC ErrorCodeOr<void> PrintUsage(Writer writer,
     for (auto const& arg : implicit_args)
         TRY(measure_arg(arg));
 
-    auto const print_arg = [max_key_val_size](Writer writer,
+    auto const print_arg = [max_key_val_size](Writer& writer,
                                               CommandLineArgDefinition const& arg) -> ErrorCodeOr<void> {
         usize key_val_size = 0;
         {
@@ -265,7 +265,7 @@ struct ParseCommandLineArgsOptions {
 };
 
 // always returns a span the same size as the arg_defs, if an arg wasn't set it will have was_provided = false
-PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer writer,
+PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
                                                               ArenaAllocator& arena,
                                                               String program_name,
                                                               Span<String const> args,
@@ -453,7 +453,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer writer,
     return result;
 }
 
-PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer writer,
+PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
                                                               ArenaAllocator& arena,
                                                               ArgsCstr args,
                                                               Span<CommandLineArgDefinition const> arg_defs,
@@ -520,7 +520,7 @@ struct ParseSubcommandsOptions {
     bool print_usage_on_error = true;
 };
 
-PUBLIC ErrorCodeOr<void> PrintSubcommandsUsage(Writer writer,
+PUBLIC ErrorCodeOr<void> PrintSubcommandsUsage(Writer& writer,
                                                String exe_name,
                                                String description,
                                                Span<CommandLineSubcommand const> subs) {
@@ -543,7 +543,7 @@ PUBLIC ErrorCodeOr<void> PrintSubcommandsUsage(Writer writer,
     return k_success;
 }
 
-PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer writer,
+PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
                                                                  ArenaAllocator& arena,
                                                                  ArgsCstr argv,
                                                                  Span<CommandLineSubcommand const> subs,

@@ -303,7 +303,8 @@ TEST_CASE(TestPerformanceProfiles) {
         // The profile is serialised as a "performance-profile.<id>" section.
         {
             DynamicArray<char> buffer {tester.scratch_arena};
-            TRY(prefs::WritePreferencesTable(prefs, dyn::WriterFor(buffer)));
+            auto writer = dyn::WriterFor(buffer);
+            TRY(prefs::WritePreferencesTable(prefs, writer));
             CHECK(ContainsSpan((String)buffer, "[performance-profile."_s));
             CHECK(ContainsSpan((String)buffer, "master.timbre"_s));
             CHECK(ContainsSpan((String)buffer, "cc-11"_s));

@@ -50,25 +50,26 @@ static ErrorCodeOr<void> WriteLuaSectionValues(json::WriteContext& ctx,
 static ErrorCodeOr<void> WriteLuaData(json::WriteContext& ctx) {
     ArenaAllocator scratch {PageAllocator::Instance()};
     DynamicArray<char> buffer {scratch};
+    auto writer = dyn::WriterFor(buffer);
 
     // Lua examples with sections
     {
         dyn::Clear(buffer);
-        TRY(sample_lib::WriteDocumentedLuaExample(dyn::WriterFor(buffer), true));
+        TRY(sample_lib::WriteDocumentedLuaExample(writer, true));
         TRY(WriteLuaSectionValues(ctx, buffer, "sample-library-example-lua", scratch));
     }
 
     // Lua LSP definitions
     {
         dyn::Clear(buffer);
-        TRY(sample_lib::WriteLuaLspDefintionsFile(dyn::WriterFor(buffer)));
+        TRY(sample_lib::WriteLuaLspDefintionsFile(writer));
         TRY(json::WriteKeyValue(ctx, "floe-lua-lsp-defs", String(buffer)));
     }
 
     // Lua example without comments
     {
         dyn::Clear(buffer);
-        TRY(sample_lib::WriteDocumentedLuaExample(dyn::WriterFor(buffer), false));
+        TRY(sample_lib::WriteDocumentedLuaExample(writer, false));
         TRY(json::WriteKeyValue(ctx, "sample-library-example-lua-no-comments", String(buffer)));
     }
 
@@ -207,9 +208,8 @@ static ErrorCodeOr<String> GetGitHubReleaseJson(ArenaAllocator& arena) {
             dyn::Append(headers, fmt::Format(arena, "Authorization: Bearer {}", *token));
 
         DynamicArray<char> data {arena};
-        TRY(HttpsGet("https://api.github.com/repos/floe-audio/Floe/releases",
-                     dyn::WriterFor(data),
-                     {.headers = headers}));
+        auto writer = dyn::WriterFor(data);
+        TRY(HttpsGet("https://api.github.com/repos/floe-audio/Floe/releases", writer, {.headers = headers}));
         json_data = data.ToOwnedSpan();
         TRY(WriteFile(cached_response_path, json_data));
     }
@@ -333,7 +333,8 @@ static ErrorCodeOr<void> WritePackagerData(json::WriteContext& ctx) {
 static ErrorCodeOr<void> WriteLibraryInspectorData(json::WriteContext& ctx) {
     ArenaAllocator scratch {PageAllocator::Instance()};
     DynamicArray<char> help {scratch};
-    TRY(PrintUsage(dyn::WriterFor(help),
+    auto writer = dyn::WriterFor(help);
+    TRY(PrintUsage(writer,
                    "floe-library-inspector",
                    k_library_inspector_description,
                    k_library_inspector_command_line_args_defs));
@@ -493,7 +494,8 @@ static ErrorCodeOr<int> Main(ArgsCstr) {
     DEFER { WebGlobalCleanup(); };
 
     DynamicArray<char> output {PageAllocator::Instance()};
-    json::WriteContext ctx {.out = dyn::WriterFor(output), .add_whitespace = true};
+    auto writer = dyn::WriterFor(output);
+    json::WriteContext ctx {.out = writer, .add_whitespace = true};
 
     TRY(GenerateAllData(ctx));
 

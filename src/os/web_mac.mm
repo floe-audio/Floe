@@ -40,7 +40,7 @@ static NSInteger HttpStatusCode(NSURLResponse* response) {
     return ((NSHTTPURLResponse*)response).statusCode;
 }
 
-ErrorCodeOr<void> HttpsGet(String url, Writer writer, RequestOptions options) {
+ErrorCodeOr<void> HttpsGet(String url, Writer& writer, RequestOptions options) {
     NSURL* nsurl = [NSURL URLWithString:StringToNSString(url)];
     NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:nsurl];
     [request setHTTPMethod:@"GET"];
@@ -60,13 +60,14 @@ ErrorCodeOr<void> HttpsGet(String url, Writer writer, RequestOptions options) {
 
     __block ErrorCodeOr<void> result {};
     __block CompletionSync completion_sync;
+    auto* const writer_ptr = &writer;
 
     @try {
         NSURLSessionDataTask* task =
             [session dataTaskWithRequest:request
                        completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
                          if (!error) {
-                             auto const o = writer.WriteBytes({(u8 const*)data.bytes, data.length});
+                             auto const o = writer_ptr->WriteBytes({(u8 const*)data.bytes, data.length});
                              if (o.HasError())
                                  result = o.Error();
                              else if (auto const status = HttpStatusCode(response); status != 200) {
@@ -88,8 +89,7 @@ ErrorCodeOr<void> HttpsGet(String url, Writer writer, RequestOptions options) {
     return result;
 }
 
-ErrorCodeOr<void>
-HttpsPost(String url, String body, Optional<Writer> response_writer, RequestOptions options) {
+ErrorCodeOr<void> HttpsPost(String url, String body, Writer* response_writer, RequestOptions options) {
     NSURL* nsurl = [NSURL URLWithString:StringToNSString(url)];
     NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:nsurl];
     [request setHTTPMethod:@"POST"];
@@ -122,7 +122,7 @@ HttpsPost(String url, String body, Optional<Writer> response_writer, RequestOpti
                     LogDebug({}, "Error: {}", error.localizedDescription.UTF8String);
                     result = ErrorCode {WebError::NetworkError};
                 } else {
-                    if (response_writer.HasValue() && data) {
+                    if (response_writer && data) {
                         auto const o = response_writer->WriteBytes({(u8 const*)data.bytes, data.length});
                         if (o.HasError()) result = o.Error();
                     }

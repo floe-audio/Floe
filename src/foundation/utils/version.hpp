@@ -122,7 +122,7 @@ PUBLIC constexpr Optional<Version> ParseVersionString(String str) {
 constexpr Version k_floe_version = ParseVersionString(FLOE_VERSION_STRING).Value();
 
 PUBLIC ErrorCodeOr<void>
-CustomValueToString(Writer writer, Version const& version, fmt::FormatOptions options) {
+CustomValueToString(Writer& writer, Version const& version, fmt::FormatOptions options) {
     ASSERT(!options.required_width);
     TRY(ValueToString(writer, version.major, options));
     TRY(writer.WriteChar('.'));

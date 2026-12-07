@@ -120,7 +120,7 @@ TEST_CASE(TestFormat) {
     SUBCASE("Error") {
         ErrorCodeCategory const category {
             .category_id = "test",
-            .message = [](Writer const& writer, ErrorCode error) -> ErrorCodeOr<void> {
+            .message = [](Writer& writer, ErrorCode error) -> ErrorCodeOr<void> {
                 TRY(writer.WriteChars("error code: "));
                 TRY(writer.WriteChars(
                     fmt::IntToString(error.code, {.base = fmt::IntToStringOptions::Base::Decimal})));

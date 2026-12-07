@@ -82,9 +82,9 @@ constexpr String ModuleNameString(ModuleName module_name) {
     }
 }
 
-using MessageWriteFunction = FunctionRef<ErrorCodeOr<void>(Writer)>;
+using MessageWriteFunction = FunctionRef<ErrorCodeOr<void>(Writer&)>;
 
-ErrorCodeOr<void> WriteLogLine(Writer writer,
+ErrorCodeOr<void> WriteLogLine(Writer& writer,
                                ModuleName module_name,
                                LogLevel level,
                                MessageWriteFunction write_message,
@@ -99,11 +99,11 @@ ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(ArenaAllocator& scratch_arena);
 // IMPORTANT: never log file paths or anything that could be deemed personal information. Logs may be used in
 // Sentry reports.
 
-void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer)> write_message);
+void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer&)> write_message);
 
 template <typename... Args>
 void Log(ModuleName module_name, LogLevel level, String format, Args const&... args) {
-    Log(module_name, level, [&](Writer writer) { return fmt::FormatToWriter(writer, format, args...); });
+    Log(module_name, level, [&](Writer& writer) { return fmt::FormatToWriter(writer, format, args...); });
 }
 
 // thread-safe, not signal-safe
@@ -133,9 +133,9 @@ void Trace(ModuleName module_name, String message = {}, SourceLocation loc = Sou
     template <typename... Args>                                                                              \
     void Log##level(ModuleName module_name, String format, Args const&... args) {                            \
         if constexpr (sizeof...(args) == 0) {                                                                \
-            Log(module_name, LogLevel::level, [&](Writer writer) { return writer.WriteChars(format); });     \
+            Log(module_name, LogLevel::level, [&](Writer& writer) { return writer.WriteChars(format); });    \
         } else {                                                                                             \
-            Log(module_name, LogLevel::level, [&](Writer writer) {                                           \
+            Log(module_name, LogLevel::level, [&](Writer& writer) {                                          \
                 return fmt::FormatToWriter(writer, format, args...);                                         \
             });                                                                                              \
         }                                                                                                    \

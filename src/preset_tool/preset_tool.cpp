@@ -119,7 +119,8 @@ static int LuaInspectLibrary(lua_State* lua) {
 
     DynamicArray<char> buf {scratch};
     dyn::AppendSpan(buf, "return "_s);
-    library_dump::Context ctx {.out = dyn::WriterFor(buf), .format = library_dump::Format::Lua};
+    auto writer = dyn::WriterFor(buf);
+    library_dump::Context ctx {.out = writer, .format = library_dump::Format::Lua};
     if (auto const r = library_dump::WriteObjectBegin(ctx); r.HasError())
         return luaL_error(lua, "library_dump write failed");
     if (auto const r = library_dump::Dump(ctx, *lib, scratch); r.HasError())
@@ -130,7 +131,7 @@ static int LuaInspectLibrary(lua_State* lua) {
     if (cache) {
         // Clone key and value into the cache's long-lived arena.
         auto const cached_key = cache->arena.Clone(path);
-        auto const cached_value = cache->arena.Clone((String) {buf.data, buf.size});
+        auto const cached_value = cache->arena.Clone(buf.Items());
         cache->entries.Insert(cached_key, cached_value);
     }
 
@@ -245,7 +246,8 @@ static ErrorCodeOr<void> PrintShape(ArenaAllocator& arena) {
 
 static ErrorCodeOr<void> PrintParamsJson(ArenaAllocator& arena) {
     DynamicArray<char> buf {arena};
-    TRY(WriteParamsJson(dyn::WriterFor(buf)));
+    auto writer = dyn::WriterFor(buf);
+    TRY(WriteParamsJson(writer));
     dyn::Append(buf, '\n');
     StdPrintF(StdStream::Out, "{}", (String)buf);
     return k_success;

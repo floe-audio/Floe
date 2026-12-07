@@ -89,7 +89,7 @@ static ErrorCode LogAndReturn(ErrorCode code) {
 static ErrorCodeOr<void> HttpRequestImpl(String url,
                                          HttpMethod method,
                                          Optional<String> body,
-                                         Optional<Writer> response_writer,
+                                         Writer* response_writer,
                                          RequestOptions options) {
     ArenaAllocatorWithInlineStorage<1000> temp_arena {Malloc::Instance()};
 
@@ -184,7 +184,7 @@ static ErrorCodeOr<void> HttpRequestImpl(String url,
     }
 
     // Process response if writer is provided
-    if (response_writer.HasValue()) {
+    if (response_writer) {
         DWORD bytes_available = 0;
         DynamicArray<u8> out_buffer {PageAllocator::Instance()};
         do {
@@ -209,12 +209,11 @@ static ErrorCodeOr<void> HttpRequestImpl(String url,
     return k_success;
 }
 
-ErrorCodeOr<void> HttpsGet(String url, Writer response_writer, RequestOptions options) {
-    return HttpRequestImpl(url, HttpMethod::Get, k_nullopt, response_writer, options);
+ErrorCodeOr<void> HttpsGet(String url, Writer& response_writer, RequestOptions options) {
+    return HttpRequestImpl(url, HttpMethod::Get, k_nullopt, &response_writer, options);
 }
 
-ErrorCodeOr<void>
-HttpsPost(String url, String body, Optional<Writer> response_writer, RequestOptions options) {
+ErrorCodeOr<void> HttpsPost(String url, String body, Writer* response_writer, RequestOptions options) {
     return HttpRequestImpl(url, HttpMethod::Post, body, response_writer, options);
 }
 

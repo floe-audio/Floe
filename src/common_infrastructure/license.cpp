@@ -42,7 +42,7 @@ Span<TrustedSigningKey const> const k_trusted_signing_keys = {
 
 ErrorCodeCategory const g_license_error_category = {
     .category_id = "LI",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         String str {};
         switch ((LicenseError)code.code) {
             case LicenseError::InvalidFormat: str = "invalid license key format"; break;

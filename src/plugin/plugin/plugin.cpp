@@ -1353,7 +1353,7 @@ static FloeClapExtension const floe_custom_ext {
             return false;
         }
     },
-    .save_gui_state = [](clap_plugin_t const* plugin, Writer writer) -> bool {
+    .save_gui_state = [](clap_plugin_t const* plugin, Writer& writer) -> bool {
         ZoneScoped;
         if (PanicOccurred()) return false;
 

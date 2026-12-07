@@ -79,7 +79,9 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     }
 
     DynamicArray<char> lua_print_buf {arena};
+    auto lua_print_writer = dyn::WriterFor(lua_print_buf);
     DynamicArray<char> file_check_buf {arena};
+    auto file_check_writer = dyn::WriterFor(file_check_buf);
     ArenaAllocator lib_arena {PageAllocator::Instance()};
     ArenaAllocator scratch_arena {PageAllocator::Instance()};
 
@@ -89,7 +91,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     if (auto const file_data = ReadEntireFile(library_file, scratch_arena); file_data.HasValue()) {
         auto reader = Reader::FromMemory(file_data.Value());
         sample_lib::Options opts {};
-        if (*format == sample_lib::FileFormat::Lua) opts.print_capture = dyn::WriterFor(lua_print_buf);
+        if (*format == sample_lib::FileFormat::Lua) opts.print_capture = &lua_print_writer;
         auto outcome = sample_lib::Read(reader, *format, library_file, lib_arena, scratch_arena, opts);
         if (outcome.HasError())
             parse_error = outcome.Error();
@@ -99,7 +101,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
         parse_error = sample_lib::Error {file_data.Error(), "failed to read library file"_s};
     }
 
-    if (lib) sample_lib::CheckAllReferencedFilesExist(*lib, dyn::WriterFor(file_check_buf));
+    if (lib) sample_lib::CheckAllReferencedFilesExist(*lib, file_check_writer);
 
     // Build a set of referenced library-relative file paths so we can scan for orphans.
     Set<String> referenced_paths {};
@@ -160,7 +162,8 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
 
     // Buffer the whole document so we can print it as a single write to stdout.
     DynamicArray<char> doc_buf {arena};
-    ld::Context ctx {.out = dyn::WriterFor(doc_buf), .format = out_format};
+    auto doc_writer = dyn::WriterFor(doc_buf);
+    ld::Context ctx {.out = doc_writer, .format = out_format};
     if (out_format == ld::Format::Lua) dyn::AppendSpan(doc_buf, "return "_s);
     TRY(ld::WriteObjectBegin(ctx));
 

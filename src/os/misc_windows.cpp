@@ -658,7 +658,7 @@ bool IsRunningUnderDebugger() { return IsDebuggerPresent(); }
 
 static constexpr ErrorCodeCategory k_error_category {
     .category_id = "WIN",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         WCHAR buf[200];
         DWORD num_chars_written = 0;
 

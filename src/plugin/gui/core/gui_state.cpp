@@ -598,7 +598,7 @@ void GuiUpdate(GuiState& g) {
     prefs::WriteIfNeeded(g.prefs);
 }
 
-ErrorCodeOr<void> EncodeGuiState(GuiState& g, Writer writer) {
+ErrorCodeOr<void> EncodeGuiState(GuiState& g, Writer& writer) {
     ArenaAllocator arena {PageAllocator::Instance()};
     persistent_store::StoreTable store;
 

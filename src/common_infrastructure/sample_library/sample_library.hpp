@@ -392,7 +392,7 @@ Optional<String> ManualFilesystemPath(Library const& lib, Allocator& allocator);
 struct Options {
     usize max_memory_allowed = Mb(128);
     f64 max_seconds_allowed = 20;
-    Optional<Writer> print_capture {}; // If set, print() output is written here instead of stdout.
+    Writer* print_capture {}; // If set, print() output is written here instead of stdout.
 };
 
 namespace detail {
@@ -434,11 +434,11 @@ LibraryPtrOrError Read(Reader& reader,
                        Options options = {});
 
 // Lua only
-ErrorCodeOr<void> WriteDocumentedLuaExample(Writer writer, bool include_comments = true);
-ErrorCodeOr<void> WriteLuaLspDefintionsFile(Writer writer);
+ErrorCodeOr<void> WriteDocumentedLuaExample(Writer& writer, bool include_comments = true);
+ErrorCodeOr<void> WriteLuaLspDefintionsFile(Writer& writer);
 String LuaDefinitionsFilepath(ArenaAllocator& arena);
 ErrorCodeOr<void> WriteLuaLspDefintionsFile(ArenaAllocator& scratch); // writes to standard location
 void ForEachReferencedFile(Library const& lib, FunctionRef<void(LibraryPath)> callback);
-bool CheckAllReferencedFilesExist(Library const& lib, Writer error_writer);
+bool CheckAllReferencedFilesExist(Library const& lib, Writer& error_writer);
 
 } // namespace sample_lib

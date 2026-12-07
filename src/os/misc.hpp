@@ -237,13 +237,15 @@ Mutex& StdStreamMutex(StdStream stream);
 
 template <typename... Args>
 void StdPrintF(StdStream stream, String format, Args const&... args) {
-    auto _ = fmt::FormatToWriter(StdWriter(stream), format, args...);
+    auto writer = StdWriter(stream);
+    auto _ = fmt::FormatToWriter(writer, format, args...);
 }
 template <typename... Args>
 void StdPrintFLocked(StdStream stream, String format, Args const&... args) {
     auto& mutex = StdStreamMutex(stream);
     mutex.Lock();
-    auto _ = fmt::FormatToWriter(StdWriter(stream), format, args...);
+    auto writer = StdWriter(stream);
+    auto _ = fmt::FormatToWriter(writer, format, args...);
     mutex.Unlock();
 }
 
@@ -280,7 +282,7 @@ DynamicArrayBounded<char, fmt::k_timestamp_str_size> Timestamp(); // not signal-
 DynamicArrayBounded<char, fmt::k_timestamp_str_size> TimestampUtc(); // signal-safe
 
 // RFC 3339, YYYY-MM-DDThh:mm:ss.sssZ
-ErrorCodeOr<void> IsoUtcTimestamp(DateAndTime date, Writer writer);
+ErrorCodeOr<void> IsoUtcTimestamp(DateAndTime date, Writer& writer);
 
 // A point in time. It has no defined reference. You can't get seconds-from-Epoch from it, for example.
 class TimePoint {
@@ -323,7 +325,7 @@ struct Stopwatch {
 
 namespace fmt {
 
-PUBLIC ErrorCodeOr<void> CustomValueToString(Writer writer, Stopwatch value, FormatOptions options) {
+PUBLIC ErrorCodeOr<void> CustomValueToString(Writer& writer, Stopwatch value, FormatOptions options) {
     char buffer[32];
     auto const size =
         CheckedCast<usize>(stbsp_snprintf(buffer, sizeof(buffer), "%.4f ms", value.MillisecondsElapsed()));

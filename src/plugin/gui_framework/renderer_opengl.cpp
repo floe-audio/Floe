@@ -35,7 +35,7 @@ static_assert(!IS_WINDOWS);
 
 static constexpr ErrorCodeCategory k_gl_error_category {
     .category_id = "GL",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         String str {"unknown GL error"};
         switch (code.code) {
             case GL_NO_ERROR: PanicIfReached(); break;

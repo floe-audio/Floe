@@ -380,7 +380,7 @@ void DumpInfoAboutUBSan(StdStream stream) {
 
 ErrorCodeCategory const g_stacktrace_error_category {
     .category_id = "ST",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         String str {};
         switch ((StacktraceError)code.code) {
             case StacktraceError::NotInitialised: str = "not initialised"; break;
@@ -470,7 +470,7 @@ Optional<StacktraceStack> CurrentStacktrace(StacktraceSkipOptions skip) {
 
 struct StacktraceContext {
     StacktracePrintOptions options;
-    Writer writer;
+    Writer& writer;
     u32 line_num = 1;
     ErrorCodeOr<void> return_value;
 };
@@ -483,7 +483,7 @@ void PanicHandler(char const* message, size_t message_length) {
 }
 
 ErrorCodeOr<void>
-WriteStacktrace(Span<uintptr const> addresses, Writer writer, StacktracePrintOptions options) {
+WriteStacktrace(Span<uintptr const> addresses, Writer& writer, StacktracePrintOptions options) {
     auto const mod = g_current_module_info.Load(LoadMemoryOrder::Acquire);
     if (mod && mod->impl) {
         StacktraceContext ctx {.options = options, .writer = writer};
@@ -524,14 +524,15 @@ WriteStacktrace(Span<uintptr const> addresses, Writer writer, StacktracePrintOpt
 }
 
 ErrorCodeOr<void>
-WriteCurrentStacktrace(Writer writer, StacktracePrintOptions options, StacktraceSkipOptions skip) {
+WriteCurrentStacktrace(Writer& writer, StacktracePrintOptions options, StacktraceSkipOptions skip) {
     if (auto const stack = CurrentStacktrace(skip)) return WriteStacktrace(*stack, writer, options);
     return ErrorCode {StacktraceError::NotInitialised};
 }
 
 MutableString StacktraceString(Span<uintptr const> stack, Allocator& a, StacktracePrintOptions options) {
     DynamicArray<char> result {a};
-    auto const o = WriteStacktrace(stack, dyn::WriterFor(result), options);
+    auto writer = dyn::WriterFor(result);
+    auto const o = WriteStacktrace(stack, writer, options);
     if (o.HasError()) dyn::Clear(result);
     return result.ToOwnedSpan();
 }
@@ -588,7 +589,8 @@ void CurrentStacktraceToCallback(FunctionRef<void(FrameInfo const&)> callback,
 
 ErrorCodeOr<void>
 PrintCurrentStacktrace(StdStream stream, StacktracePrintOptions options, StacktraceSkipOptions skip) {
-    return WriteCurrentStacktrace(StdWriter(stream), options, skip);
+    auto writer = StdWriter(stream);
+    return WriteCurrentStacktrace(writer, options, skip);
 }
 
 InSelfModule HasAddressesInCurrentModule(Span<uintptr const> addresses) {

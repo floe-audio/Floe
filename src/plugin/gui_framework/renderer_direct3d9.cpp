@@ -57,7 +57,7 @@ static Optional<String> CodeToString(s64 code) {
 
 static constexpr ErrorCodeCategory k_d3d_error_category = {
     .category_id = "D3",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         return writer.WriteChars(CodeToString(code.code).ValueOr("unknown directx error"));
     },
 };

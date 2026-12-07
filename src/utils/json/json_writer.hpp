@@ -15,7 +15,7 @@ enum class WrittenType : u8 {
 };
 
 struct WriteContext {
-    Writer out {};
+    Writer& out;
     bool add_whitespace {true};
 
     WrittenType last_type {WrittenType::None};

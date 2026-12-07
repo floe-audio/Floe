@@ -456,7 +456,7 @@ static PuglStatus OnEvent(PuglView* view, PuglEvent const* event) {
 
 ErrorCodeCategory const pugl_error_category {
     .category_id = "PUGL",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         String str {};
         switch ((PuglStatus)code.code) {
             case PUGL_SUCCESS: str = "success"; break;
@@ -487,7 +487,7 @@ enum class StandaloneError : u8 {
 };
 ErrorCodeCategory const standalone_error_category {
     .category_id = "STND",
-    .message = [](Writer const& writer, ErrorCode code) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         String str {};
         switch ((StandaloneError)code.code) {
             case StandaloneError::DeviceError: str = "device error"; break;
@@ -831,7 +831,8 @@ static void HotReloadPlugin(Standalone& standalone, Optional<String> dso_path, A
         auto const floe_ext =
             (FloeClapExtension const*)inst->plugin->get_extension(inst->plugin, k_floe_clap_extension_id);
         if (floe_ext && floe_ext->save_gui_state) {
-            if (floe_ext->save_gui_state(inst->plugin, dyn::WriterFor(saved_gui_state)))
+            auto writer = dyn::WriterFor(saved_gui_state);
+            if (floe_ext->save_gui_state(inst->plugin, writer))
                 LogInfo(ModuleName::Standalone,
                         "Hot-reload: saved gui state ({} bytes)",
                         saved_gui_state.size);

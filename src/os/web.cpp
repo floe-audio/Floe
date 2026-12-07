@@ -8,7 +8,7 @@
 
 ErrorCodeCategory const g_web_error_category {
     .category_id = "WB",
-    .message = [](Writer const& writer, ErrorCode e) -> ErrorCodeOr<void> {
+    .message = [](Writer& writer, ErrorCode e) -> ErrorCodeOr<void> {
         auto const get_str = [code = e.code]() -> String {
             switch ((WebError)code) {
                 case WebError::ApiError: return "API error";
@@ -32,7 +32,8 @@ TEST_CASE(TestWeb) {
     {
         DynamicArray<char> buffer {tester.scratch_arena};
         auto const get_url = fmt::Join(tester.scratch_arena, Array {k_base_url, "/get"}, ""_s);
-        auto o = HttpsGet(get_url, dyn::WriterFor(buffer));
+        auto writer = dyn::WriterFor(buffer);
+        auto o = HttpsGet(get_url, writer);
         if (o.HasError()) {
             LOG_WARNING("Failed to HttpsGet: {}", o.Error());
         } else {
@@ -58,9 +59,10 @@ TEST_CASE(TestWeb) {
     {
         DynamicArray<char> buffer {tester.scratch_arena};
         auto const post_url = fmt::Join(tester.scratch_arena, Array {k_base_url, "/post"}, ""_s);
+        auto writer = dyn::WriterFor(buffer);
         auto o = HttpsPost(post_url,
                            "data",
-                           dyn::WriterFor(buffer),
+                           &writer,
                            {
                                .headers = Array {"Content-Type: text/plain"_s},
                            });

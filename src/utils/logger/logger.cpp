@@ -102,7 +102,7 @@ void LogRingBuffer::Reset() {
     read = 0;
 }
 
-ErrorCodeOr<void> WriteLogLine(Writer writer,
+ErrorCodeOr<void> WriteLogLine(Writer& writer,
                                ModuleName module_name,
                                LogLevel level,
                                MessageWriteFunction write_message,
@@ -166,7 +166,7 @@ ErrorCodeOr<void> WriteLogLine(Writer writer,
 }
 
 void Trace(ModuleName module_name, String message, SourceLocation loc) {
-    Log(module_name, LogLevel::Debug, [&](Writer writer) -> ErrorCodeOr<void> {
+    Log(module_name, LogLevel::Debug, [&](Writer& writer) -> ErrorCodeOr<void> {
         TRY(fmt::FormatToWriter(writer,
                                 "trace: {}({}): {}",
                                 FromNullTerminated(loc.file),
@@ -259,7 +259,7 @@ void ShutdownLogger() {
 LogRingBuffer::Snapshot GetLatestLogMessages() { return g_message_ring_buffer.TakeSnapshot(); }
 
 static void
-LogToStderr(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer)> write_message) {
+LogToStderr(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer&)> write_message) {
     constexpr WriteLogLineOptions k_config {
         .ansi_colors = true,
         .no_info_prefix = false,
@@ -273,11 +273,12 @@ LogToStderr(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void
     BufferedWriter<Kb(4)> buffered_writer {StdWriter(StdStream::Err)};
     DEFER { buffered_writer.FlushReset(); };
 
-    auto _ = WriteLogLine(buffered_writer.Writer(), module_name, level, write_message, k_config);
+    auto writer = buffered_writer.Writer();
+    auto _ = WriteLogLine(writer, module_name, level, write_message, k_config);
 }
 
 [[maybe_unused]] static bool
-LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer)> write_message) {
+LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer&)> write_message) {
     CallOnce(g_call_once_flag, []() {
         ASSERT(g_file == nullptr);
         InitLogFolderIfNeeded();
@@ -359,7 +360,7 @@ LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(
     DEFER {
         auto outcome = buffered_writer.Flush();
         if (outcome.HasError()) {
-            LogToStderr(ModuleName::Global, LogLevel::Error, [outcome](Writer writer) {
+            LogToStderr(ModuleName::Global, LogLevel::Error, [outcome](Writer& writer) {
                 return fmt::FormatToWriter(writer,
                                            "defer flush failed to write log file: {}"_s,
                                            outcome.Error());
@@ -369,7 +370,8 @@ LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(
         buffered_writer.Reset();
     };
 
-    auto o = WriteLogLine(buffered_writer.Writer(),
+    auto writer = buffered_writer.Writer();
+    auto o = WriteLogLine(writer,
                           module_name,
                           level,
                           write_message,
@@ -380,7 +382,7 @@ LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(
                               .thread = true,
                           });
     if (o.HasError()) {
-        LogToStderr(ModuleName::Global, LogLevel::Error, [o](Writer writer) {
+        LogToStderr(ModuleName::Global, LogLevel::Error, [o](Writer& writer) {
             return fmt::FormatToWriter(writer, "failed to write log file: {}"_s, o.Error());
         });
     }
@@ -388,14 +390,15 @@ LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(
     return true;
 }
 
-void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer)> write_message) {
+void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer&)> write_message) {
     if (level < g_config.min_level_allowed) return;
 
     // Info, warnings and errors should be added to the ring buffer. We can access these when we report errors
     // online.
     if (level > LogLevel::Debug) {
         DynamicArrayBounded<char, LogRingBuffer::k_max_message_size> message;
-        auto _ = WriteLogLine(dyn::WriterFor(message),
+        auto writer = dyn::WriterFor(message);
+        auto _ = WriteLogLine(writer,
                               module_name,
                               level,
                               write_message,
@@ -411,7 +414,8 @@ void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(W
 
     if (level == LogLevel::Debug) {
         DynamicArrayBounded<char, Kb(8)> message;
-        auto const o = write_message(dyn::WriterFor(message));
+        auto writer = dyn::WriterFor(message);
+        auto const o = write_message(writer);
         if (o.Succeeded()) TracyMessage(message.data, message.size);
     }
 
