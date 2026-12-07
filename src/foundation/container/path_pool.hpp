@@ -13,56 +13,43 @@
 struct PathPool {
     struct Path {
         MutableString buffer;
-        u32 buffer_refs {};
         Path* next {};
     };
 
-    String Clone(String p, Allocator& arena, usize min_size = 64) {
-        for (auto i = used_list; i != nullptr; i = i->next) {
-            if (StartsWithSpan(i->buffer, p)) {
-                ++i->buffer_refs;
-                return {i->buffer.data, p.size};
-            }
-        }
-
-        {
+    String Clone(String string, Allocator& arena, usize min_size = 64) {
+        auto const path = ({
+            Path* reusable = nullptr;
             Path* prev_free = nullptr;
-            for (auto free = free_list; free != nullptr; free = free->next) {
-                // if we find a free path that is big enough, use it
-                if (free->buffer.size >= p.size) {
-                    SinglyLinkedListRemove(free_list, free, prev_free);
-                    SinglyLinkedListPrepend(used_list, free);
-
-                    free->buffer_refs = 1;
-                    CopyMemory(free->buffer.data, p.data, p.size);
-                    return {free->buffer.data, p.size};
+            for (auto free_path = free_list; free_path != nullptr; free_path = free_path->next) {
+                if (free_path->buffer.size >= string.size) {
+                    SinglyLinkedListRemove(free_list, free_path, prev_free);
+                    reusable = free_path;
+                    break;
                 }
-                prev_free = free;
+                prev_free = free_path;
             }
-        }
+            if (!reusable) {
+                reusable = arena.NewUninitialised<Path>();
+                reusable->buffer = arena.AllocateExactSizeUninitialised<char>(Max(string.size, min_size));
+            }
+            reusable;
+        });
 
-        auto new_path = arena.NewUninitialised<Path>();
-        new_path->buffer = arena.AllocateExactSizeUninitialised<char>(Max(p.size, min_size));
-        new_path->buffer_refs = 1;
-        CopyMemory(new_path->buffer.data, p.data, p.size);
-        if (new_path->buffer.size != p.size)
-            ZeroMemory(new_path->buffer.data + p.size, new_path->buffer.size - p.size);
-        SinglyLinkedListPrepend(used_list, new_path);
-        return {new_path->buffer.data, p.size};
+        SinglyLinkedListPrepend(used_list, path);
+        CopyMemory(path->buffer.data, string.data, string.size);
+        return {path->buffer.data, string.size};
     }
 
     // It is ok if the string is not in the pool.
-    void Free(String p) {
+    void Free(String string) {
         Path* prev = nullptr;
-        for (auto i = used_list; i != nullptr; i = i->next) {
-            if (i->buffer.data == p.data) {
-                if (--i->buffer_refs == 0) {
-                    SinglyLinkedListRemove(used_list, i, prev);
-                    SinglyLinkedListPrepend(free_list, i);
-                }
+        for (auto path = used_list; path != nullptr; path = path->next) {
+            if (path->buffer.data == string.data) {
+                SinglyLinkedListRemove(used_list, path, prev);
+                SinglyLinkedListPrepend(free_list, path);
                 return;
             }
-            prev = i;
+            prev = path;
         }
     }
 

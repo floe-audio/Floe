@@ -37,26 +37,30 @@ TEST_CASE(TestPathPool) {
     return k_success;
 }
 
-TEST_CASE(TestPathPoolFreeListReuseRefCounting) {
+TEST_CASE(TestPathPoolFreeListReuse) {
     ArenaAllocator arena {PageAllocator::Instance()};
     PathPool pool;
 
     auto const s1 = pool.Clone("hello_world"_s, arena);
     pool.Free(s1);
 
-    // Reuse from free_list, then clone again via StartsWithSpan match.
-    auto const s2 = pool.Clone("hello_world"_s, arena);
-    auto const s3 = pool.Clone("hello_world"_s, arena);
-    pool.Free(s3);
+    auto const s2 = pool.Clone("hello"_s, arena);
+    CHECK(s2.data == s1.data);
+    CHECK_EQ(s2, "hello"_s);
 
-    // s2 should still be valid; the entry must not have been moved back to the free_list.
-    pool.Clone("goodbye_wor"_s, arena);
-    CHECK_EQ(s2, "hello_world"_s);
+    // Equal strings get independent buffers, so freeing one doesn't affect the other.
+    auto const s3 = pool.Clone("hello"_s, arena);
+    CHECK(s3.data != s2.data);
+    pool.Free(s3);
+    pool.Clone("goodbye"_s, arena);
+    CHECK_EQ(s2, "hello"_s);
+
+    pool.Free("not in pool"_s);
 
     return k_success;
 }
 
 TEST_REGISTRATION(RegisterPathPoolTests) {
     REGISTER_TEST(TestPathPool);
-    REGISTER_TEST(TestPathPoolFreeListReuseRefCounting);
+    REGISTER_TEST(TestPathPoolFreeListReuse);
 }
