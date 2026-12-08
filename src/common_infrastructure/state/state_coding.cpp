@@ -654,6 +654,10 @@ enum class StateVersion : u16 {
     // Added per-layer Share Grains. Older states have it off so each voice keeps its own grain stream.
     AddedGranularShareGrains,
 
+    // Fixed waveform layers (sine, white noise) ignoring the velocity curve and key-range fades. Older states
+    // are adapted to keep their sound.
+    AppliedVelocityAndKeyRangeFadeToWaveforms,
+
     LatestPlusOne,
     Latest = LatestPlusOne - 1,
 };
@@ -934,6 +938,27 @@ static void AdaptNewerParams(StateSnapshot& state, StateVersion version, StateSo
             for (auto const lpi : Array {LayerParamIndex::MpePressAmount, LayerParamIndex::MpeSlideAmount}) {
                 auto const pi = ParamIndexFromLayerParamIndex(layer_index, lpi);
                 state.param_values[ToInt(pi)] = k_param_descriptors[ToInt(pi)].default_linear_value;
+            }
+        }
+    }
+
+    if (version < StateVersion::AppliedVelocityAndKeyRangeFadeToWaveforms) {
+        // The engine used to ignore the velocity curve and key-range fades on waveform layers (sine, white
+        // noise): a bug, only sampled instruments were scaled by them. The engine applies both to every
+        // layer, so an older state would sound different if it has a non-flat curve or a fade on a waveform
+        // layer. We retain the old (buggy) sound by setting those to values that have no effect.
+        for (auto const layer_index : Range(k_num_layers)) {
+            switch (state.inst_ids[layer_index].tag) {
+                case InstrumentType::WaveformSynth: {
+                    state.velocity_curve_points[layer_index] =
+                        ModerniseVelocityToCurve(param_values::VelocityMappingMode::None, 0);
+                    for (auto const lpi :
+                         Array {LayerParamIndex::KeyRangeLowFade, LayerParamIndex::KeyRangeHighFade})
+                        state.LinearParam(ParamIndexFromLayerParamIndex(layer_index, lpi)) = 0;
+                    break;
+                }
+                case InstrumentType::Sampler:
+                case InstrumentType::None: break;
             }
         }
     }
@@ -2255,6 +2280,53 @@ DecodeFromMemory(Span<u8 const> data, StateSource source, DecodeStateOptions opt
 //
 //=================================================
 
+TEST_CASE(TestAdaptOldWaveformLayersKeepFlatVelocityAndNoKeyRangeFades) {
+    auto const flat_curve = ModerniseVelocityToCurve(param_values::VelocityMappingMode::None, 0);
+    auto const fade_param = [](u8 layer_index, LayerParamIndex fade) {
+        return ParamIndexFromLayerParamIndex(layer_index, fade);
+    };
+
+    auto state = DefaultStateSnapshot();
+    state.inst_ids[0] = WaveformType::Sine;
+    state.inst_ids[1] = sample_lib::InstrumentId {};
+    state.inst_ids[2] = WaveformType::WhiteNoiseStereo;
+    for (auto const layer_index : Range<u8>(k_num_layers)) {
+        state.velocity_curve_points[layer_index] = k_default_velocity_curve_points;
+        state.LinearParam(fade_param(layer_index, LayerParamIndex::KeyRangeLowFade)) = 12;
+        state.LinearParam(fade_param(layer_index, LayerParamIndex::KeyRangeHighFade)) = 7;
+    }
+    auto const original = state;
+
+    SUBCASE("older state") {
+        for (auto const source : Array {StateSource::PresetFile, StateSource::Daw}) {
+            state = original;
+            AdaptNewerParams(state, StateVersion::AddedGranularShareGrains, source);
+
+            for (auto const layer_index : Array {(u8)0, (u8)2}) {
+                CHECK(state.velocity_curve_points[layer_index] == flat_curve);
+                CHECK_EQ(state.LinearParam(fade_param(layer_index, LayerParamIndex::KeyRangeLowFade)), 0.0f);
+                CHECK_EQ(state.LinearParam(fade_param(layer_index, LayerParamIndex::KeyRangeHighFade)), 0.0f);
+            }
+
+            CHECK(state.velocity_curve_points[1] == original.velocity_curve_points[1]);
+            CHECK_EQ(state.LinearParam(fade_param(1, LayerParamIndex::KeyRangeLowFade)), 12.0f);
+            CHECK_EQ(state.LinearParam(fade_param(1, LayerParamIndex::KeyRangeHighFade)), 7.0f);
+        }
+    }
+
+    SUBCASE("state that already has the change") {
+        AdaptNewerParams(state,
+                         StateVersion::AppliedVelocityAndKeyRangeFadeToWaveforms,
+                         StateSource::PresetFile);
+        for (auto const layer_index : Range<u8>(k_num_layers)) {
+            CHECK(state.velocity_curve_points[layer_index] == original.velocity_curve_points[layer_index]);
+            CHECK_EQ(state.LinearParam(fade_param(layer_index, LayerParamIndex::KeyRangeLowFade)), 12.0f);
+        }
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestAdaptPreAddedLayerVelocityCurvesParams) {
     StateSnapshot state = DefaultStateSnapshot();
 
@@ -3363,6 +3435,7 @@ TEST_REGISTRATION(RegisterStateCodingTests) {
     REGISTER_TEST(TestSerialisation);
     REGISTER_TEST(TestParsersHandleInvalidData);
     REGISTER_TEST(TestAdaptPreAddedLayerVelocityCurvesParams);
+    REGISTER_TEST(TestAdaptOldWaveformLayersKeepFlatVelocityAndNoKeyRangeFades);
     REGISTER_TEST(TestPresetUuidRoundTrip);
     REGISTER_TEST(TestDecodeSanitisesParamValues);
 }

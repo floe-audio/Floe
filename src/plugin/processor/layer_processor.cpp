@@ -148,28 +148,28 @@ static void SetVelocityMapping(LayerProcessor& layer, param_values::VelocityMapp
     }
 }
 
-static f32 AmplitudeScalingFromVelocity(LayerProcessor& layer, f32 velocity, f32 velocity_to_volume) {
+static f32 VelocityCurveAmp(LayerProcessor& layer, f32 velocity) {
     ASSERT_HOT(velocity >= 0);
 
-    auto mod = MapFrom01(velocity, 1 - velocity_to_volume, 1);
-
     auto const& curve = layer.velocity_curve_map.lookup_table.Consume().data;
-    auto value = curve[(usize)Round(velocity * (curve.size - 1))];
+    auto const value = curve[(usize)Round(velocity * (curve.size - 1))];
 
     // Since we're using this as an amplitude, we want to scale by a more pleasing value.
-    value = value * value;
+    return value * value;
+}
 
-    mod *= value;
+// The legacy master velocity-to-volume and velocity-mapping params are only non-neutral when running DAW
+// state from an older version.
+static f32 LegacyVelocityParamsAmp(LayerProcessor const& layer, f32 velocity, f32 velocity_to_volume) {
+    auto amp = MapFrom01(velocity, 1 - velocity_to_volume, 1);
 
-    // Velocity regions are a legacy features that will only be used if we're running DAW state from an older
-    // version.
     if (layer.num_velocity_regions == 2) {
-        mod *= ProcessVeloRegions(k_velo_regions_half.Items(), layer.active_velocity_regions, velocity * 127);
+        amp *= ProcessVeloRegions(k_velo_regions_half.Items(), layer.active_velocity_regions, velocity * 127);
     } else if (layer.num_velocity_regions == 3) {
-        mod *=
+        amp *=
             ProcessVeloRegions(k_velo_regions_third.Items(), layer.active_velocity_regions, velocity * 127);
     }
-    return mod;
+    return amp;
 }
 
 void SetSilent(LayerProcessor& layer, bool state) { layer.mute_solo_gain = state ? 0.0f : 1.0f; }
@@ -237,8 +237,19 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
         (u7) n;
     });
 
-    auto const velocity_amp =
-        AmplitudeScalingFromVelocity(layer, args.velocity, layer.shared_params.velocity_to_volume_01);
+    auto const velocity_amp = ({
+        auto amp = VelocityCurveAmp(layer, args.velocity);
+        switch (layer.audio_thread_inst.tag) {
+            case InstrumentType::Sampler:
+                amp *=
+                    LegacyVelocityParamsAmp(layer, args.velocity, layer.shared_params.velocity_to_volume_01);
+                break;
+            // The legacy velocity params have never applied to waveforms.
+            case InstrumentType::WaveformSynth: break;
+            case InstrumentType::None: PanicIfReached(); break;
+        }
+        amp;
+    });
 
     auto const key_range_fade_amp =
         KeyRangeFadeInAmp(args.note.note, key_range_low, layer.voice_controller.key_range_low_fade) *

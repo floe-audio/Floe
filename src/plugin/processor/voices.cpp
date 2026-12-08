@@ -1541,7 +1541,7 @@ struct VoiceProcessor {
                                 constexpr f32x2 k_sine_scale = 0.2f;
 
                                 val = f32x2(trig_table_lookup::SinTurnsPositive((f32)waveform_source.pos)) *
-                                      k_sine_scale;
+                                      k_sine_scale * s.amp;
 
                                 waveform_source.pos +=
                                     PitchRatio(voice, s, lfo_amounts[frame_index], context);
@@ -1553,12 +1553,12 @@ struct VoiceProcessor {
                         }
                         case WaveformType::WhiteNoiseMono: {
                             for (auto& val : buffer)
-                                val = RandomWhiteNoiseSample(voice.random_seed).x;
+                                val = RandomWhiteNoiseSample(voice.random_seed).x * s.amp;
                             break;
                         }
                         case WaveformType::WhiteNoiseStereo: {
                             for (auto& val : buffer)
-                                val = RandomWhiteNoiseSample(voice.random_seed).xy;
+                                val = RandomWhiteNoiseSample(voice.random_seed).xy * s.amp;
 
                             for (auto& val : buffer) {
                                 alignas(16) f32 samples[2];
@@ -2655,6 +2655,54 @@ TEST_CASE(TestVoiceRandomDrawsAreStable) {
     return k_success;
 }
 
+TEST_CASE(TestWaveformVoiceIsScaledByNoteAmp) {
+    auto& fix = tests::CreateOrFetchFixtureObject<VoiceTestFixture>(tester);
+    fix.controller.play_mode = param_values::PlayMode::Standard;
+    fix.controller.vol_env_on = false;
+
+    using RenderedFrames = Array<f32x2, k_block_size_max>;
+
+    auto const render = [&](WaveformType type, f32 amp) {
+        fix.master_random_seed = 1234;
+        StartVoice(*fix.pool,
+                   fix.controller,
+                   {
+                       .initial_pitch = 0,
+                       .midi_key_trigger = {.note = 60, .channel = 0},
+                       .note_num = 60,
+                       .note_vel = 0.8f,
+                       .lfo_start_state = {},
+                       .num_frames_before_starting = 0,
+                       .params = VoiceStartParams::WaveformParams {.type = type, .amp = amp},
+                       .disable_vol_env = true,
+                   },
+                   fix.context);
+        ProcessVoices(*fix.pool, k_block_size_max, fix.context, true);
+        RenderedFrames frames {};
+        for (auto& v : fix.pool->EnumerateActiveVoices())
+            for (auto const frame_index : Range(k_block_size_max))
+                frames[frame_index] = v.buffer[frame_index];
+        fix.pool->EndAllVoicesInstantly();
+        return frames;
+    };
+
+    for (auto const type :
+         Array {WaveformType::Sine, WaveformType::WhiteNoiseMono, WaveformType::WhiteNoiseStereo}) {
+        auto const full = render(type, 1.0f);
+        auto const quarter = render(type, 0.25f);
+
+        f32 full_peak = 0;
+        for (auto const frame_index : Range(k_block_size_max)) {
+            full_peak = Max(full_peak, Abs(full[frame_index][0]), Abs(full[frame_index][1]));
+            for (auto const channel : Range(2))
+                CHECK_APPROX_EQ(quarter[frame_index][channel], full[frame_index][channel] * 0.25f, 1e-6f);
+        }
+        CHECK(full_peak > 0.01f);
+    }
+
+    return k_success;
+}
+
 // Presets bake in a granular seed, so the stream it produces is pinned like the master-seed draws above.
 TEST_CASE(TestGranularVariationModes) {
     auto& fix = tests::CreateOrFetchFixtureObject<VoiceTestFixture>(tester);
@@ -2827,6 +2875,7 @@ TEST_REGISTRATION(RegisterVoiceTests) {
     REGISTER_TEST(TestGranularShareGrains);
     REGISTER_TEST(TestVoiceProcessingNonTypicalBufferSizes);
     REGISTER_TEST(TestVoiceRandomDrawsAreStable);
+    REGISTER_TEST(TestWaveformVoiceIsScaledByNoteAmp);
     REGISTER_TEST(TestGranularVariationModes);
     REGISTER_TEST(TestLfoVariationModes);
 }
