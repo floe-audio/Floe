@@ -74,7 +74,7 @@
             .hash = "N-V-__8AAJ0iEADgszeCrqWIn1G3YBgY8b6ZhxgsZ820iRvS",
         },
         .pffft = .{
-            .url = "https://bitbucket.org/jpommier/pffft/get/fbc405860280.zip",
+            .url = "git+https://github.com/floe-audio/pffft#d248ea273aee3eecd60e74476808520cea077cc9",
             .hash = "N-V-__8AAN5xAwApRz_QkfXmd_6RJEz1Jh4YX3EwvaQ_Zolx",
         },
         .valgrind_h = .{
