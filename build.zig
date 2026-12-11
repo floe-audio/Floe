@@ -214,6 +214,9 @@ const FlagsBuilder = struct {
             }
         }
 
+        // Mostly for third-party libraries.
+        if (ctx.build_mode != .development) try self.flags.append("-DNDEBUG");
+
         if (options.cpp) {
             try self.flags.append("-std=c++2c");
         }
