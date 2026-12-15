@@ -136,8 +136,10 @@ struct StringH {
         auto copy_len = Min(len, s.Capacity());
         dyn::Assign(s, {str, copy_len});
     }
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(out, "  {} = \"...\"   string (truncated to fixed capacity on read)\n", name);
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        return fmt::FormatToWriter(out,
+                                   "  {} = \"...\"   string (truncated to fixed capacity on read)\n",
+                                   name);
     }
 };
 
@@ -154,20 +156,21 @@ struct IntH {
     static void Read(lua_State* lua, T& v) {
         if (lua_isinteger(lua, -1)) v = (T)lua_tointeger(lua, -1);
     }
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(out, "  {} = 0   integer\n", name);
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        return fmt::FormatToWriter(out, "  {} = 0   integer\n", name);
     }
 };
 
 struct ParamValuesH {
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(out, "  {} = {{ }}\n", name);
-        fmt::Append(out,
-                    "    Keyed by stable id_string (e.g. \"fx.distortion.drive\", \"l1.volume\").\n"
-                    "    Writes emit formatted display strings with about 7 significant figures\n"
-                    "    (\"50.00000%\", \"-12.00000 dB\", \"Sine\"); reads\n"
-                    "    accept either a string or the underlying projected number. Run\n"
-                    "    `preset-tool --print-params-json` for the full id_string + range catalog.\n");
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        TRY(fmt::FormatToWriter(out, "  {} = {{ }}\n", name));
+        return fmt::FormatToWriter(
+            out,
+            "    Keyed by stable id_string (e.g. \"fx.distortion.drive\", \"l1.volume\").\n"
+            "    Writes emit formatted display strings with about 7 significant figures\n"
+            "    (\"50.00000%\", \"-12.00000 dB\", \"Sine\"); reads\n"
+            "    accept either a string or the underlying projected number. Run\n"
+            "    `preset-tool --print-params-json` for the full id_string + range catalog.\n");
     }
     static void Write(lua_State* lua, Array<f32, k_num_parameters> const& vals) {
         lua_newtable(lua);
@@ -204,21 +207,22 @@ struct ParamValuesH {
 };
 
 struct InstIdsH {
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(out, "  {} = {{ [1] = {{...}}, ... }}\n", name);
-        fmt::Append(out,
-                    "    1-indexed, one entry per layer ({} layers). Each entry is a table:\n"
-                    "      .type = InstrumentType integer ({} = None, {} = WaveformSynth, {} = Sampler).\n"
-                    "    Then, depending on type:\n"
-                    "      None:          (no extra fields)\n"
-                    "      WaveformSynth: .waveform_type = WaveformType integer.\n"
-                    "      Sampler:       .library_id    = \"Author/Library\" string or hashed integer.\n"
-                    "                     .instrument_id = \"id\" string.\n"
-                    "    See --print-params-json for the InstrumentType / WaveformType integer values.\n",
-                    k_num_layers,
-                    (int)InstrumentType::None,
-                    (int)InstrumentType::WaveformSynth,
-                    (int)InstrumentType::Sampler);
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        TRY(fmt::FormatToWriter(out, "  {} = {{ [1] = {{...}}, ... }}\n", name));
+        return fmt::FormatToWriter(
+            out,
+            "    1-indexed, one entry per layer ({} layers). Each entry is a table:\n"
+            "      .type = InstrumentType integer ({} = None, {} = WaveformSynth, {} = Sampler).\n"
+            "    Then, depending on type:\n"
+            "      None:          (no extra fields)\n"
+            "      WaveformSynth: .waveform_type = WaveformType integer.\n"
+            "      Sampler:       .library_id    = \"Author/Library\" string or hashed integer.\n"
+            "                     .instrument_id = \"id\" string.\n"
+            "    See --print-params-json for the InstrumentType / WaveformType integer values.\n",
+            k_num_layers,
+            (int)InstrumentType::None,
+            (int)InstrumentType::WaveformSynth,
+            (int)InstrumentType::Sampler);
     }
     static void Write(lua_State* lua, InitialisedArray<InstrumentId, k_num_layers> const& ids) {
         lua_newtable(lua);
@@ -307,13 +311,14 @@ struct InstIdsH {
 };
 
 struct FxOrderH {
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(out, "  {} = {{ [1] = EffectType, ... }}\n", name);
-        fmt::Append(out,
-                    "    1-indexed list of {} EffectType integers, one per effect slot. The order of\n"
-                    "    integers in this list is the audio processing order. See --print-params-json\n"
-                    "    for the EffectType integer values.\n",
-                    k_num_effect_types);
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        TRY(fmt::FormatToWriter(out, "  {} = {{ [1] = EffectType, ... }}\n", name));
+        return fmt::FormatToWriter(
+            out,
+            "    1-indexed list of {} EffectType integers, one per effect slot. The order of\n"
+            "    integers in this list is the audio processing order. See --print-params-json\n"
+            "    for the EffectType integer values.\n",
+            k_num_effect_types);
     }
     static void Write(lua_State* lua, Array<EffectType, k_num_effect_types> const& order) {
         lua_newtable(lua);
@@ -338,12 +343,13 @@ struct FxOrderH {
 };
 
 struct FxVisibleH {
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(out, "  {} = {{ [1] = bool, ... }}\n", name);
-        fmt::Append(out,
-                    "    1-indexed list of {} booleans, indexed by the EffectType integer (not by\n"
-                    "    slot position). True = effect's UI panel is visible.\n",
-                    k_num_effect_types);
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        TRY(fmt::FormatToWriter(out, "  {} = {{ [1] = bool, ... }}\n", name));
+        return fmt::FormatToWriter(
+            out,
+            "    1-indexed list of {} booleans, indexed by the EffectType integer (not by\n"
+            "    slot position). True = effect's UI panel is visible.\n",
+            k_num_effect_types);
     }
     static void Write(lua_State* lua, Bitset<k_num_effect_types> const& bits) {
         lua_newtable(lua);
@@ -368,11 +374,12 @@ struct FxVisibleH {
 };
 
 struct TagsH {
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(out, "  {} = {{ \"tag-name\", ... }}\n", name);
-        fmt::Append(out,
-                    "    List of tag-name strings drawn from Floe's tag catalog. Unknown names are\n"
-                    "    silently ignored on read.\n");
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        TRY(fmt::FormatToWriter(out, "  {} = {{ \"tag-name\", ... }}\n", name));
+        return fmt::FormatToWriter(
+            out,
+            "    List of tag-name strings drawn from Floe's tag catalog. Unknown names are\n"
+            "    silently ignored on read.\n");
     }
     static void Write(lua_State* lua, TagsBitset const& tags) {
         lua_newtable(lua);
@@ -400,11 +407,12 @@ struct TagsH {
 };
 
 struct MetadataH {
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(out, "  {} = {{ author = ..., description = ..., tags = ... }}\n", name);
-        fmt::Append(out, "    .author      string\n");
-        fmt::Append(out, "    .description string\n");
-        fmt::Append(out, "    .tags        list of tag-name strings (see Floe's tag catalog)\n");
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        TRY(fmt::FormatToWriter(out, "  {} = {{ author = ..., description = ..., tags = ... }}\n", name));
+        return fmt::FormatToWriter(out,
+                                   "    .author      string\n"
+                                   "    .description string\n"
+                                   "    .tags        list of tag-name strings (see Floe's tag catalog)\n");
     }
     static void Write(lua_State* lua, StateMetadata const& m) {
         lua_newtable(lua);
@@ -423,12 +431,12 @@ struct MetadataH {
 };
 
 struct IrIdH {
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(out, "  {} = nil  or  {{ library_id = ..., ir_id = \"...\" }}\n", name);
-        fmt::Append(out,
-                    "    nil means no impulse response. Otherwise:\n"
-                    "      .library_id = \"Author/Library\" string or hashed integer.\n"
-                    "      .ir_id      = \"id\" string.\n");
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        TRY(fmt::FormatToWriter(out, "  {} = nil  or  {{ library_id = ..., ir_id = \"...\" }}\n", name));
+        return fmt::FormatToWriter(out,
+                                   "    nil means no impulse response. Otherwise:\n"
+                                   "      .library_id = \"Author/Library\" string or hashed integer.\n"
+                                   "      .ir_id      = \"id\" string.\n");
     }
     static void Write(lua_State* lua, Optional<sample_lib::IrId> const& opt) {
         if (!opt.HasValue()) {
@@ -473,13 +481,14 @@ struct IrIdH {
 };
 
 struct VelocityCurvePointsH {
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(out, "  {} = {{ [1] = {{ {{x=, y=, curve=}}, ... }}, ... }}\n", name);
-        fmt::Append(out,
-                    "    1-indexed per layer ({} layers). Each layer holds an ordered list of\n"
-                    "    {{x, y, curve}} points defining the velocity-to-volume response curve.\n"
-                    "    Read clears and replaces the layer's points.\n",
-                    k_num_layers);
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        TRY(fmt::FormatToWriter(out, "  {} = {{ [1] = {{ {{x=, y=, curve=}}, ... }}, ... }}\n", name));
+        return fmt::FormatToWriter(
+            out,
+            "    1-indexed per layer ({} layers). Each layer holds an ordered list of\n"
+            "    {{x, y, curve}} points defining the velocity-to-volume response curve.\n"
+            "    Read clears and replaces the layer's points.\n",
+            k_num_layers);
     }
     static void Write(lua_State* lua, Array<CurveMap::Points, k_num_layers> const& curves) {
         lua_newtable(lua);
@@ -535,14 +544,15 @@ struct VelocityCurvePointsH {
 };
 
 struct HarmonyIntervalsH {
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(out, "  {} = {{ [1] = {{ semitone, ... }}, ... }}\n", name);
-        fmt::Append(out,
-                    "    1-indexed per layer ({} layers). Each layer is a list of semitone integers\n"
-                    "    in the range [{}, {}]; out-of-range values are silently ignored on read.\n",
-                    k_num_layers,
-                    k_harmony_interval_min_semitone,
-                    k_harmony_interval_max_semitone);
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        TRY(fmt::FormatToWriter(out, "  {} = {{ [1] = {{ semitone, ... }}, ... }}\n", name));
+        return fmt::FormatToWriter(
+            out,
+            "    1-indexed per layer ({} layers). Each layer is a list of semitone integers\n"
+            "    in the range [{}, {}]; out-of-range values are silently ignored on read.\n",
+            k_num_layers,
+            k_harmony_interval_min_semitone,
+            k_harmony_interval_max_semitone);
     }
     static void Write(lua_State* lua, Array<HarmonyIntervalsBitset, k_num_layers> const& bits) {
         lua_newtable(lua);
@@ -585,22 +595,23 @@ struct HarmonyIntervalsH {
 };
 
 struct ArpStepsH {
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        TRY(fmt::FormatToWriter(
             out,
             "  {} = {{ [1] = {{ [1] = {{velocity=, gate=, on=, tie=, interval=, note=}}, ... }}, ... }}\n",
-            name);
-        fmt::Append(out,
-                    "    1-indexed per layer ({} layers). Each layer is a 1-indexed list of exactly\n"
-                    "    {} step tables:\n"
-                    "      .velocity = number in [0,1]\n"
-                    "      .gate     = number in [0,1]\n"
-                    "      .on       = bool\n"
-                    "      .tie      = bool\n"
-                    "      .interval = signed integer (semitones)\n"
-                    "      .note     = integer in [0,127] (MIDI note)\n",
-                    k_num_layers,
-                    k_arp_max_steps);
+            name));
+        return fmt::FormatToWriter(
+            out,
+            "    1-indexed per layer ({} layers). Each layer is a 1-indexed list of exactly\n"
+            "    {} step tables:\n"
+            "      .velocity = number in [0,1]\n"
+            "      .gate     = number in [0,1]\n"
+            "      .on       = bool\n"
+            "      .tie      = bool\n"
+            "      .interval = signed integer (semitones)\n"
+            "      .note     = integer in [0,127] (MIDI note)\n",
+            k_num_layers,
+            k_arp_max_steps);
     }
     static void Write(lua_State* lua, Array<Array<ArpStep, k_arp_max_steps>, k_num_layers> const& steps) {
         lua_newtable(lua);
@@ -676,13 +687,13 @@ struct ArpStepsH {
 };
 
 struct SliceArpConfigsH {
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(out, "  {} = {{ [1] = {{start_offset=, loop_length=}}, ... }}\n", name);
-        fmt::Append(out,
-                    "    1-indexed per layer ({} layers). Slice arpeggiator config:\n"
-                    "      .start_offset = u8\n"
-                    "      .loop_length  = u8\n",
-                    k_num_layers);
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        TRY(fmt::FormatToWriter(out, "  {} = {{ [1] = {{start_offset=, loop_length=}}, ... }}\n", name));
+        return fmt::FormatToWriter(out,
+                                   "    1-indexed per layer ({} layers). Slice arpeggiator config:\n"
+                                   "      .start_offset = u8\n"
+                                   "      .loop_length  = u8\n",
+                                   k_num_layers);
     }
     static void Write(lua_State* lua, Array<SliceArpConfig, k_num_layers> const& cfgs) {
         lua_newtable(lua);
@@ -719,9 +730,11 @@ struct SliceArpConfigsH {
 };
 
 struct MacroNamesH {
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(out, "  {} = {{ [1] = \"...\", ... }}\n", name);
-        fmt::Append(out, "    1-indexed list of {} macro display-name strings.\n", k_num_macros);
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        TRY(fmt::FormatToWriter(out, "  {} = {{ [1] = \"...\", ... }}\n", name));
+        return fmt::FormatToWriter(out,
+                                   "    1-indexed list of {} macro display-name strings.\n",
+                                   k_num_macros);
     }
     static void Write(lua_State* lua, MacroNames const& names) {
         lua_newtable(lua);
@@ -750,20 +763,23 @@ struct MacroNamesH {
 };
 
 struct MacroDestinationsH {
-    static void AppendHelp(DynamicArray<char>& out, String name) {
-        fmt::Append(out, "  {} = {{ [1] = {{ {{param_index=\"...\", value=}}, ... }}, ... }}\n", name);
-        fmt::Append(out,
-                    "    1-indexed per macro ({} macros). Each macro is a packed list of up to {}\n"
-                    "    destination tables:\n"
-                    "      .param_index = stable id_string (same key as in param_values)\n"
-                    "      .value       = number from -1 to 1. With the macro at m (0 to 1), the param's\n"
-                    "                     linear value gets sign(value) * value^2 * (linear max - min) * m\n"
-                    "                     added, then is clamped to its linear range. Contributions from\n"
-                    "                     every destination on the same param add together. Use\n"
-                    "                     macro_destination_range() and macro_destination_value() rather\n"
-                    "                     than computing this by hand.\n",
-                    k_num_macros,
-                    k_max_macro_destinations);
+    static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
+        TRY(fmt::FormatToWriter(out,
+                                "  {} = {{ [1] = {{ {{param_index=\"...\", value=}}, ... }}, ... }}\n",
+                                name));
+        return fmt::FormatToWriter(
+            out,
+            "    1-indexed per macro ({} macros). Each macro is a packed list of up to {}\n"
+            "    destination tables:\n"
+            "      .param_index = stable id_string (same key as in param_values)\n"
+            "      .value       = number from -1 to 1. With the macro at m (0 to 1), the param's\n"
+            "                     linear value gets sign(value) * value^2 * (linear max - min) * m\n"
+            "                     added, then is clamped to its linear range. Contributions from\n"
+            "                     every destination on the same param add together. Use\n"
+            "                     macro_destination_range() and macro_destination_value() rather\n"
+            "                     than computing this by hand.\n",
+            k_num_macros,
+            k_max_macro_destinations);
     }
     static void Write(lua_State* lua, MacroDestinations const& dests) {
         lua_newtable(lua);
@@ -939,31 +955,38 @@ void ExtractPresetFromLuaTable(lua_State* lua, int table_index, StateSnapshot& p
     lua_pop(lua, 1);
 }
 
-// Help visitor: each Field call dispatches to the handler's AppendHelp, which writes a section
-// describing that field's shape. The value argument is required by the Visit template but ignored.
+// Help visitor: each Field call dispatches to the handler's WriteHelp, which writes a section
+// describing that field's shape. The value argument is required by the Visit template but ignored. The
+// visitor can't return errors, so the first one is kept and later fields are skipped.
 struct LuaHelpWriter {
-    DynamicArray<char>& out;
+    Writer& out;
+    ErrorCodeOr<void> result = k_success;
     template <typename T, typename H>
     void Field(char const* name, T const&, H) {
-        H::AppendHelp(out, FromNullTerminated(name));
-        dyn::Append(out, '\n');
+        if (result.HasError()) return;
+        result = H::WriteHelp(out, FromNullTerminated(name));
+        if (result.HasError()) return;
+        result = out.WriteChar('\n');
     }
 };
 
-void AppendPresetLuaTableShape(DynamicArray<char>& out) {
-    fmt::Append(out,
-                "The 'preset' Lua table has the following top-level fields. Read access returns the\n"
-                "current value; write access updates the preset when --script-file runs without\n"
-                "--read-only. Tables are 1-indexed (Lua convention). Unknown keys are ignored.\n\n");
+ErrorCodeOr<void> WritePresetLuaTableShape(Writer& out) {
+    TRY(fmt::FormatToWriter(
+        out,
+        "The 'preset' Lua table has the following top-level fields. Read access returns the\n"
+        "current value; write access updates the preset when --script-file runs without\n"
+        "--read-only. Tables are 1-indexed (Lua convention). Unknown keys are ignored.\n\n"));
     auto dummy = DefaultStateSnapshot();
     LuaHelpWriter w {out};
     VisitPreset(w, dummy);
-    fmt::Append(out,
-                "floe_version (string, read-only): the Floe version that wrote the file (e.g.\n"
-                "  \"1.4.2\"). \"0.0.0\" for very old files written before this was recorded, and\n"
-                "  for files written by Mirage.\n"
-                "state_version (integer, read-only): the underlying state schema version. Writes\n"
-                "  to either field are ignored.\n\n");
+    TRY(w.result);
+    return fmt::FormatToWriter(
+        out,
+        "floe_version (string, read-only): the Floe version that wrote the file (e.g.\n"
+        "  \"1.4.2\"). \"0.0.0\" for very old files written before this was recorded, and\n"
+        "  for files written by Mirage.\n"
+        "state_version (integer, read-only): the underlying state schema version. Writes\n"
+        "  to either field are ignored.\n\n");
 }
 
 ErrorCodeOr<void> WriteParamsJson(Writer& out) {
@@ -1105,9 +1128,9 @@ RoundTrip(tests::Tester& tester, StateSnapshot const& original, RoundTripVia via
     }
 
     if (roundtripped != original) {
-        DynamicArray<char> diff {tester.scratch_arena};
-        AssignDiffDescription(diff, original, roundtripped);
-        tester.log.Error("round-trip diff:\n{}", diff.Items());
+        AllocatingWriter diff {tester.scratch_arena};
+        TRY(WriteDiffDescription(diff.writer, original, roundtripped));
+        tester.log.Error("round-trip diff:\n{}", diff.WrittenString());
         for (auto const i : Range<u16>(k_num_parameters)) {
             if (roundtripped.param_values[i] != original.param_values[i]) {
                 auto const& d = k_param_descriptors[i];

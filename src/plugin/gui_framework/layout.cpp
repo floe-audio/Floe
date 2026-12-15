@@ -819,7 +819,17 @@ struct LayoutImageArgs {
     Array<layout::ItemOptions, 3> child_options;
 };
 
-static ErrorCodeOr<String> GenerateSvgContainerHugChildFill(ArenaAllocator& arena) {
+static ErrorCodeOr<void> WriteRectSvg(Writer& out, Rect rect, u32 colour) {
+    return fmt::FormatToWriter(out,
+                               "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"#{06x}\" />\n",
+                               rect.x,
+                               rect.y,
+                               rect.w,
+                               rect.h,
+                               colour);
+}
+
+static ErrorCodeOr<void> WriteSvgContainerHugChildFill(Writer& out, ArenaAllocator& arena) {
     layout::Context ctx;
     DEFER { layout::DestroyContext(ctx, arena); };
 
@@ -865,48 +875,47 @@ static ErrorCodeOr<String> GenerateSvgContainerHugChildFill(ArenaAllocator& aren
 
     auto const root_rect = layout::GetRect(ctx, root);
 
-    DynamicArray<char> svg {arena};
-    fmt::Append(svg,
-                "<svg width=\"{}\" height=\"{}\" xmlns=\"http://www.w3.org/2000/svg\">\n",
-                root_rect.w,
-                root_rect.h);
+    TRY(fmt::FormatToWriter(out,
+                            "<svg width=\"{}\" height=\"{}\" xmlns=\"http://www.w3.org/2000/svg\">\n",
+                            root_rect.w,
+                            root_rect.h));
 
-    auto draw_rect = [&](Rect rect, u32 colour) {
-        fmt::Append(svg,
-                    "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"#{06x}\" />\n",
-                    rect.x,
-                    rect.y,
-                    rect.w,
-                    rect.h,
-                    colour);
+    TRY(WriteRectSvg(out, {.pos = 0, .size = root_rect.size}, Base));
+
+    TRY(WriteRectSvg(out, layout::GetRect(ctx, child1_wrapper), Yellow));
+    TRY(WriteRectSvg(out, layout::GetRect(ctx, child1_inner), Red));
+
+    TRY(WriteRectSvg(out, layout::GetRect(ctx, child2_wrapper), Yellow));
+    TRY(WriteRectSvg(out, layout::GetRect(ctx, child2_inner), Green));
+
+    TRY(out.WriteChars("</svg>\n<p>"_s));
+
+    struct NamedItem {
+        String name;
+        layout::Id id;
     };
+    for (auto const item : Array {
+             NamedItem {"root", root},
+             NamedItem {"child1_wrapper", child1_wrapper},
+             NamedItem {"child1_inner", child1_inner},
+             NamedItem {"child2_wrapper", child2_wrapper},
+             NamedItem {"child2_inner", child2_inner},
+         }) {
+        auto const rect = layout::GetRect(ctx, item.id);
+        TRY(fmt::FormatToWriter(out,
+                                "{}: {.0}, {.0}, {.0}, {.0}<br>\n",
+                                item.name,
+                                rect.x,
+                                rect.y,
+                                rect.w,
+                                rect.h));
+    }
 
-    draw_rect({.pos = 0, .size = root_rect.size}, Base);
-
-    draw_rect(layout::GetRect(ctx, child1_wrapper), Yellow);
-    draw_rect(layout::GetRect(ctx, child1_inner), Red);
-
-    draw_rect(layout::GetRect(ctx, child2_wrapper), Yellow);
-    draw_rect(layout::GetRect(ctx, child2_inner), Green);
-
-    fmt::Append(svg, "</svg>\n");
-
-    dyn::AppendSpan(svg, "<p>");
-    auto print_rect_desc = [&](String name, Rect rect) {
-        fmt::Append(svg, "{}: {.0}, {.0}, {.0}, {.0}<br>\n", name, rect.x, rect.y, rect.w, rect.h);
-    };
-
-    print_rect_desc("root", layout::GetRect(ctx, root));
-    print_rect_desc("child1_wrapper", layout::GetRect(ctx, child1_wrapper));
-    print_rect_desc("child1_inner", layout::GetRect(ctx, child1_inner));
-    print_rect_desc("child2_wrapper", layout::GetRect(ctx, child2_wrapper));
-    print_rect_desc("child2_inner", layout::GetRect(ctx, child2_inner));
-    dyn::AppendSpan(svg, "</p><hr>\n");
-
-    return svg.ToOwnedSpan();
+    return out.WriteChars("</p><hr>\n"_s);
 }
 
-static ErrorCodeOr<String> GenerateLayoutSvg3ChildElements(ArenaAllocator& arena, LayoutImageArgs args) {
+static ErrorCodeOr<void>
+WriteLayoutSvg3ChildElements(Writer& out, ArenaAllocator& arena, LayoutImageArgs args) {
     layout::Context ctx;
     DEFER { layout::DestroyContext(ctx, arena); };
 
@@ -920,48 +929,35 @@ static ErrorCodeOr<String> GenerateLayoutSvg3ChildElements(ArenaAllocator& arena
 
     layout::RunContext(ctx);
 
-    DynamicArray<char> svg {arena};
-    fmt::Append(svg,
-                "<svg width=\"{}\" height=\"{}\" xmlns=\"http://www.w3.org/2000/svg\">\n",
-                args.root_options.size.x,
-                args.root_options.size.y);
+    TRY(fmt::FormatToWriter(out,
+                            "<svg width=\"{}\" height=\"{}\" xmlns=\"http://www.w3.org/2000/svg\">\n",
+                            args.root_options.size.x,
+                            args.root_options.size.y));
 
-    auto print_rect = [&](Rect rect, u32 colour) {
-        fmt::Append(svg,
-                    "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"#{06x}\" />\n",
-                    rect.x,
-                    rect.y,
-                    rect.w,
-                    rect.h,
-                    colour);
-    };
-
-    print_rect({.pos = 0, .size = args.root_options.size}, Base);
+    TRY(WriteRectSvg(out, {.pos = 0, .size = args.root_options.size}, Base));
 
     auto const colours = Array {Red, Green, Blue, Yellow, Peach, Pink, Mauve, Flamingo, Rosewater};
 
-    for (auto const i : Range(children.size)) {
-        auto const rect = layout::GetRect(ctx, children[i]);
-        print_rect(rect, colours[i]);
-    }
-    fmt::Append(svg, "</svg>\n");
+    for (auto const i : Range(children.size))
+        TRY(WriteRectSvg(out, layout::GetRect(ctx, children[i]), colours[i]));
+    TRY(out.WriteChars("</svg>\n"_s));
     for (auto const i : Range(children.size)) {
         auto& item = *layout::GetItem(ctx, children[i]);
         auto const rect = layout::GetRect(ctx, children[i]);
-        fmt::Append(svg,
-                    "<p>child {}: {.0}, {.0}, {.0}, {.0}, margins ltrb: {.0}, {.0}, {.0}, {.0}</p>\n",
-                    i,
-                    rect.x,
-                    rect.y,
-                    rect.w,
-                    rect.h,
-                    item.margins_ltrb[0],
-                    item.margins_ltrb[1],
-                    item.margins_ltrb[2],
-                    item.margins_ltrb[3]);
+        TRY(fmt::FormatToWriter(
+            out,
+            "<p>child {}: {.0}, {.0}, {.0}, {.0}, margins ltrb: {.0}, {.0}, {.0}, {.0}</p>\n",
+            i,
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            item.margins_ltrb[0],
+            item.margins_ltrb[1],
+            item.margins_ltrb[2],
+            item.margins_ltrb[3]));
     }
-    fmt::Append(svg, "<hr>\n");
-    return svg.ToOwnedSpan();
+    return out.WriteChars("<hr>\n"_s);
 }
 
 static String DirectionName(layout::Direction direction) {
@@ -1003,8 +999,12 @@ TEST_CASE(TestLayout) {
     using namespace layout;
 
     auto const output_dir = tests::HumanCheckableOutputFilesFolder(tester);
-    DynamicArray<char> html {tester.arena};
-    fmt::Append(html, "<!DOCTYPE html><html>\n<head>\n<title>Layout Tests</title>\n</head>\n<body>\n");
+    auto file =
+        TRY(OpenFile(path::Join(tester.arena, Array {output_dir, "layout-tests.html"}), FileMode::Write()));
+    Array<u8, Kb(4)> buffer;
+    auto html = file.Writer(buffer);
+    DEFER { html.FlushOrDiscard(); };
+    TRY(html.WriteChars("<!DOCTYPE html><html>\n<head>\n<title>Layout Tests</title>\n</head>\n<body>\n"_s));
 
     auto const basic_child = layout::ItemOptions {
         .size = 20,
@@ -1043,20 +1043,18 @@ TEST_CASE(TestLayout) {
                             .child_options = {basic_child, basic_child, basic_child},
                         };
                         args.child_options[1].anchor = middle_item_anchor;
-                        auto const svg = TRY(GenerateLayoutSvg3ChildElements(tester.arena, args));
-
-                        fmt::Append(html, "<p>{}</p>\n{}", filename, svg);
+                        TRY(fmt::FormatToWriter(html, "<p>{}</p>\n", filename));
+                        TRY(WriteLayoutSvg3ChildElements(html, tester.arena, args));
                     }
                 }
             }
         }
     }
 
-    dyn::AppendSpan(html, TRY(GenerateSvgContainerHugChildFill(tester.arena)));
+    TRY(WriteSvgContainerHugChildFill(html, tester.arena));
 
-    fmt::Append(html, "</body>\n</html>\n");
-    TRY(WriteFile(path::Join(tester.arena, Array {output_dir, "layout-tests.html"}), html));
-
+    TRY(html.WriteChars("</body>\n</html>\n"_s));
+    TRY(html.Flush());
     return k_success;
 }
 

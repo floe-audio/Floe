@@ -12,34 +12,30 @@ static u32 Crc32(Span<u8 const> data) {
     return CheckedCast<u32>(mz_crc32(MZ_CRC32_INIT, data.data, data.size));
 }
 
-static String SerialiseChecksumsValues(HashTable<String, ChecksumValues> checksum_values,
-                                       Allocator& allocator,
-                                       String comment) {
-    DynamicArray<char> buffer {allocator};
-    if (comment.size) AppendCommentLine(buffer, comment);
-    for (auto const& [path, checksum, _] : checksum_values)
-        AppendChecksumLine(
-            buffer,
-            ChecksumLine {.path = path, .crc32 = checksum.crc32, .file_size = checksum.file_size});
-    return buffer.ToOwnedSpan();
-}
-
 // similar format to Unix cksum - except cksum uses a different crc algorithm
-void AppendChecksumLine(DynamicArray<char>& buffer, ChecksumLine line) {
+ErrorCodeOr<void> WriteChecksumLine(Writer& out, ChecksumLine line) {
     if constexpr (IS_WINDOWS)
         for (auto c : line.path)
             ASSERT(c != '\\');
 
-    fmt::Append(buffer, "{08x} {} {}\n", line.crc32, line.file_size, line.path);
+    return fmt::FormatToWriter(out, "{08x} {} {}\n", line.crc32, line.file_size, line.path);
 }
 
-void AppendCommentLine(DynamicArray<char>& buffer, String comment) { fmt::Append(buffer, "; {}\n", comment); }
+ErrorCodeOr<void> WriteCommentLine(Writer& out, String comment) {
+    return fmt::FormatToWriter(out, "; {}\n", comment);
+}
 
-ErrorCodeOr<void>
-WriteChecksumsValuesToFile(String path, ChecksumTable checksum_values, Allocator& allocator, String comment) {
-    auto const data = SerialiseChecksumsValues(checksum_values, allocator, comment);
-    TRY(WriteFile(path, data));
-    return k_success;
+ErrorCodeOr<void> WriteChecksumsValuesToFile(String path, ChecksumTable checksum_values, String comment) {
+    auto file = TRY(OpenFile(path, FileMode::Write()));
+    Array<u8, Kb(4)> buffer;
+    auto writer = file.Writer(buffer);
+    DEFER { writer.FlushOrDiscard(); };
+    if (comment.size) TRY(WriteCommentLine(writer, comment));
+    for (auto const& [checksum_path, checksum, _] : checksum_values)
+        TRY(WriteChecksumLine(
+            writer,
+            ChecksumLine {.path = checksum_path, .crc32 = checksum.crc32, .file_size = checksum.file_size}));
+    return writer.Flush();
 }
 
 // A parser for the checksum file format

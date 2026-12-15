@@ -203,7 +203,7 @@ print("return preset")
 
 constexpr auto k_lua_json_serializer = "print(json.encode(preset))\n";
 
-static ErrorCodeOr<void> PrintShape(ArenaAllocator& arena) {
+static ErrorCodeOr<void> PrintShape() {
     constexpr auto k_header =
         "preset-tool: 'preset' Lua table shape.\n"
         "\n"
@@ -237,11 +237,12 @@ static ErrorCodeOr<void> PrintShape(ArenaAllocator& arena) {
         "  param_values accepts.\n"
         "\n";
 
-    DynamicArray<char> buf {arena};
-    dyn::AppendSpan(buf, FromNullTerminated(k_header));
-    AppendPresetLuaTableShape(buf);
-    StdPrintF(StdStream::Out, "{}", (String)buf);
-    return k_success;
+    Array<u8, Kb(4)> buffer;
+    auto writer = StdWriter(StdStream::Out, buffer);
+    DEFER { writer.FlushOrDiscard(); };
+    TRY(writer.WriteChars(FromNullTerminated(k_header)));
+    TRY(WritePresetLuaTableShape(writer));
+    return writer.Flush();
 }
 
 static ErrorCodeOr<void> PrintParamsJson(ArenaAllocator& arena) {
@@ -532,7 +533,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
 
     switch ((Verb)parsed.id) {
         case Verb::DocsShape: {
-            TRY(PrintShape(arena));
+            TRY(PrintShape());
             return 0;
         }
         case Verb::DocsParams: {

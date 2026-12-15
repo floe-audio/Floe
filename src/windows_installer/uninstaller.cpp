@@ -125,7 +125,7 @@ Application* CreateApplication(GuiFramework& framework, u32 root_layout) {
     return app;
 }
 
-static void UninstallFloe(ArenaAllocator& scratch, DynamicArray<char>& error_log) {
+static void UninstallFloe(ArenaAllocator& scratch, Writer& error_log) {
     auto const paths = CreateFloePaths(scratch, false);
 
     // Delete plugins.
@@ -142,14 +142,14 @@ static void UninstallFloe(ArenaAllocator& scratch, DynamicArray<char>& error_log
         auto const path = path::Join(scratch, Array {dir, plugin.name});
 
         TRY_OR(Delete(path, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false}),
-               { fmt::Append(error_log, "Failed to delete '{}': {}\n", path, error); });
+               { auto _ = fmt::FormatToWriter(error_log, "Failed to delete '{}': {}\n", path, error); });
     }
 
     // Delete preferences.
     {
         auto const path = PreferencesFilepath();
         TRY_OR(Delete(path, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false}),
-               { fmt::Append(error_log, "Failed to delete '{}': {}\n", path, error); });
+               { auto _ = fmt::FormatToWriter(error_log, "Failed to delete '{}': {}\n", path, error); });
 
         if (auto const dir = path::Directory(path)) {
             auto _ = Delete(*dir,
@@ -161,7 +161,7 @@ static void UninstallFloe(ArenaAllocator& scratch, DynamicArray<char>& error_log
     {
         TRY_OR(CleanupOldAutosavesIfNeeded(paths, scratch, 0), {
             if (error != FilesystemError::PathDoesNotExist)
-                fmt::Append(error_log, "Failed to clean up old autosaves: {}\n", error);
+                auto _ = fmt::FormatToWriter(error_log, "Failed to clean up old autosaves: {}\n", error);
         });
         if (auto const dir = path::Directory(paths.autosave_path)) {
             auto _ = Delete(*dir,
@@ -173,7 +173,7 @@ static void UninstallFloe(ArenaAllocator& scratch, DynamicArray<char>& error_log
     {
         auto const path = paths.persistent_store_path;
         TRY_OR(Delete(path, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false}),
-               { fmt::Append(error_log, "Failed to delete file '{}': {}\n", path, error); });
+               { auto _ = fmt::FormatToWriter(error_log, "Failed to delete file '{}': {}\n", path, error); });
 
         if (auto const dir = path::Directory(path)) {
             auto _ = Delete(*dir,
@@ -185,7 +185,7 @@ static void UninstallFloe(ArenaAllocator& scratch, DynamicArray<char>& error_log
     {
         auto const path = sentry::DeviceIdPath(scratch, false);
         TRY_OR(Delete(path, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false}),
-               { fmt::Append(error_log, "Failed to delete file '{}': {}\n", path, error); });
+               { auto _ = fmt::FormatToWriter(error_log, "Failed to delete file '{}': {}\n", path, error); });
 
         if (auto const dir = path::Directory(path)) {
             auto _ = Delete(*dir,
@@ -197,7 +197,7 @@ static void UninstallFloe(ArenaAllocator& scratch, DynamicArray<char>& error_log
     {
         auto const path = sample_lib::LuaDefinitionsFilepath(scratch);
         TRY_OR(Delete(path, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false}),
-               { fmt::Append(error_log, "Failed to delete file '{}': {}\n", path, error); });
+               { auto _ = fmt::FormatToWriter(error_log, "Failed to delete file '{}': {}\n", path, error); });
         if (auto const dir = path::Directory(path)) {
             auto _ = Delete(*dir,
                             {.type = DeleteOptions::Type::DirectoryOnlyIfEmpty, .fail_if_not_exists = false});
@@ -205,7 +205,7 @@ static void UninstallFloe(ArenaAllocator& scratch, DynamicArray<char>& error_log
     }
 }
 
-static void UninstallMirage(ArenaAllocator& scratch, DynamicArray<char>& error_log) {
+static void UninstallMirage(ArenaAllocator& scratch, Writer& error_log) {
     auto const settings_path_1 =
         KnownDirectoryWithSubdirectories(scratch,
                                          KnownDirectoryType::MirageGlobalPreferences,
@@ -228,7 +228,7 @@ static void UninstallMirage(ArenaAllocator& scratch, DynamicArray<char>& error_l
              settings_path_2,
          }) {
         TRY_OR(Delete(p, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false}),
-               { fmt::Append(error_log, "Failed to delete '{}': {}\n", p, error); });
+               { auto _ = fmt::FormatToWriter(error_log, "Failed to delete '{}': {}\n", p, error); });
     }
 
     for (auto const p : Array {settings_path_1, settings_path_2}) {
@@ -247,7 +247,7 @@ void HandleUserInteraction(Application& app, GuiFramework& framework, UserIntera
                 // IMPROVE: not great doing this in the main thread because it might be slow.
 
                 ArenaAllocator scratch {PageAllocator::Instance()};
-                DynamicArray<char> error_log {scratch};
+                AllocatingWriter error_log {scratch};
 
                 String const name = info.widget_id == app.uninstall_floe_button ? "Floe"_s : "Mirage";
 
@@ -258,22 +258,22 @@ void HandleUserInteraction(Application& app, GuiFramework& framework, UserIntera
                            {.text = fmt::Format(scratch, "Uninstalling {}...\n", name)});
 
                 if (info.widget_id == app.uninstall_floe_button) {
-                    UninstallFloe(scratch, error_log);
+                    UninstallFloe(scratch, error_log.writer);
 
                     if (AutorunMode(framework)) ExitProgram(framework);
                 } else if (info.widget_id == app.uninstall_mirage_buttton) {
 
-                    UninstallMirage(scratch, error_log);
+                    UninstallMirage(scratch, error_log.writer);
                 }
 
-                if (error_log.size) app.has_error = true;
+                if (error_log.Written().size) app.has_error = true;
 
                 if (!app.has_error)
                     EditWidget(framework,
                                app.result_textbox,
                                {.text = fmt::Format(scratch, "{} has been uninstalled.", name)});
                 else
-                    EditWidget(framework, app.result_textbox, {.text = error_log});
+                    EditWidget(framework, app.result_textbox, {.text = error_log.WrittenString()});
 
             } else if (info.widget_id == app.finish_button) {
                 ExitProgram(framework);

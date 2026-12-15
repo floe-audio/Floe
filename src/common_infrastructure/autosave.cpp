@@ -339,7 +339,9 @@ void QueueAutosave(AutosaveState& state, StateSnapshot const& snapshot) {
             if (state.snapshot != snapshot) {
                 if constexpr (!PRODUCTION_BUILD) {
                     DynamicArrayBounded<char, Kb(4)> diff {};
-                    AssignDiffDescription(diff, state.snapshot, snapshot);
+                    auto writer = dyn::BufferedWriterFor(diff);
+                    auto _ = WriteDiffDescription(writer, state.snapshot, snapshot);
+                    writer.FlushOrDiscard();
                     if (EndsWith(diff, '\n')) --diff.size;
                     LogDebug(ModuleName::Main, "Autosave diff: {}", diff);
                 }

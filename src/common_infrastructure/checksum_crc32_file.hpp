@@ -19,12 +19,11 @@ struct ChecksumLine {
 
 using ChecksumTable = HashTable<String, ChecksumValues>;
 
-void AppendChecksumLine(DynamicArray<char>& buffer, ChecksumLine line);
+ErrorCodeOr<void> WriteChecksumLine(Writer& out, ChecksumLine line);
 
-void AppendCommentLine(DynamicArray<char>& buffer, String comment);
+ErrorCodeOr<void> WriteCommentLine(Writer& out, String comment);
 
-ErrorCodeOr<void>
-WriteChecksumsValuesToFile(String path, ChecksumTable checksum_values, Allocator& allocator, String comment);
+ErrorCodeOr<void> WriteChecksumsValuesToFile(String path, ChecksumTable checksum_values, String comment);
 
 // similar format to Unix cksum - except cksum uses a different crc algorithm
 ErrorCodeOr<ChecksumTable> ParseChecksumFile(String checksum_file_data, ArenaAllocator& arena);

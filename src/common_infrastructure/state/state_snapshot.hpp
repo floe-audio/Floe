@@ -114,11 +114,8 @@ enum class StateSource : u8 {
     return result;
 }
 
-template <typename DynArrayT>
-requires dyn::DynArray<DynArrayT>
-void AssignDiffDescription(DynArrayT& diff_desc,
-                           StateSnapshot const& old_state,
-                           StateSnapshot const& new_state);
+ErrorCodeOr<void>
+WriteDiffDescription(Writer& out, StateSnapshot const& old_state, StateSnapshot const& new_state);
 
 // Trades everything belonging to the 2 layers: instrument, parameters, velocity curve, harmony, arp steps
 // and slice arp config. Macro destinations are remapped so the layers keep sounding the same. Fields that

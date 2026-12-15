@@ -298,12 +298,9 @@ static Type* LuaCheckUserdata(lua_State* lua, int stack_index, UserdataTypes t) 
     return ud;
 }
 
-static Error ErrorAndNotify(LuaState& ctx,
-                            ErrorCode error,
-                            FunctionRef<void(DynamicArray<char>& message)> append_message) {
-    DynamicArray<char> buf {ctx.result_arena};
-    if (append_message) append_message(buf);
-    return {error, buf.ToOwnedSpan()};
+template <typename... Args>
+static Error ErrorAndNotify(LuaState& ctx, ErrorCode error, String format, Args const&... args) {
+    return {error, fmt::Format(ctx.result_arena, format, args...)};
 }
 
 template <InterpretableType Type>
@@ -2134,26 +2131,23 @@ static VoidOrError<Error> TryRunLuaCode(LuaState& ctx, int r) {
     switch (r) {
         case LUA_ERRRUN: {
             if (ctx.start_time.SecondsFromNow() > ctx.options.max_seconds_allowed) {
-                return ErrorAndNotify(ctx, LuaErrorCode::Timeout, [&](DynamicArray<char>& message) {
-                    fmt::Append(message,
-                                "the lua script must complete within {} seconds",
-                                ctx.options.max_seconds_allowed);
-                });
+                return ErrorAndNotify(ctx,
+                                      LuaErrorCode::Timeout,
+                                      "the lua script must complete within {} seconds",
+                                      ctx.options.max_seconds_allowed);
             }
 
-            return ErrorAndNotify(ctx, LuaErrorCode::Runtime, [&](DynamicArray<char>& message) {
-                if (lua_isstring(ctx.lua, -1)) {
-                    DynamicArray<char> lua_error {LuaString(ctx.lua, -1), ctx.lua_arena};
-                    // Because we are running from a string rather than file (we read the file into memory),
-                    // the chunkname is in a confusing format. We replace it will the actual filename.
-                    auto const filename = path::Filename(ctx.filepath);
-                    auto const chunk_msg = fmt::Format(ctx.lua_arena, "[string \"{}\"]", filename);
-                    dyn::Replace(lua_error, chunk_msg, filename);
+            if (!lua_isstring(ctx.lua, -1))
+                return ErrorAndNotify(ctx, LuaErrorCode::Runtime, "\nUnknown error");
 
-                    fmt::Append(message, "\n{}", lua_error);
-                } else
-                    dyn::AppendSpan(message, "\nUnknown error");
-            });
+            DynamicArray<char> lua_error {LuaString(ctx.lua, -1), ctx.lua_arena};
+            // Because we are running from a string rather than file (we read the file into memory),
+            // the chunkname is in a confusing format. We replace it will the actual filename.
+            auto const filename = path::Filename(ctx.filepath);
+            auto const chunk_msg = fmt::Format(ctx.lua_arena, "[string \"{}\"]", filename);
+            dyn::Replace(lua_error, chunk_msg, filename);
+
+            return ErrorAndNotify(ctx, LuaErrorCode::Runtime, "\n{}", lua_error);
         }
         case LUA_ERRMEM: {
             return Error {LuaErrorCode::Memory, {}};
@@ -2392,11 +2386,7 @@ LibraryPtrOrError ReadLua(Reader& reader,
     // the main thread, release all objects in the given Lua state (calling the corresponding
     // garbage-collection metamethods, if any), and frees all dynamic memory used by this state."
     ctx.lua = lua_newstate(k_arena_alloc_fuction, &ctx);
-    if (!ctx.lua) {
-        return ErrorAndNotify(ctx, LuaErrorCode::Memory, [](DynamicArray<char>& message) {
-            dyn::AppendSpan(message, "There's a bug. Please report this.");
-        });
-    }
+    if (!ctx.lua) return ErrorAndNotify(ctx, LuaErrorCode::Memory, "There's a bug. Please report this.");
 
     struct OutOfMemory {};
     lua_atpanic(ctx.lua, [](lua_State*) {
@@ -2438,13 +2428,10 @@ LibraryPtrOrError ReadLua(Reader& reader,
             r != LUA_OK) {
             switch (r) {
                 case LUA_ERRSYNTAX: {
-                    return ErrorAndNotify(ctx, LuaErrorCode::Syntax, [&](DynamicArray<char>& message) {
-                        // The top of the stack will contain the error message
-                        if (lua_isstring(ctx.lua, -1))
-                            fmt::Append(message, "{}", LuaString(ctx.lua, -1));
-                        else
-                            dyn::AppendSpan(message, "unknown error");
-                    });
+                    // The top of the stack will contain the error message
+                    if (lua_isstring(ctx.lua, -1))
+                        return ErrorAndNotify(ctx, LuaErrorCode::Syntax, "{}", LuaString(ctx.lua, -1));
+                    return ErrorAndNotify(ctx, LuaErrorCode::Syntax, "unknown error");
                 }
                 case LUA_ERRMEM: return Error {LuaErrorCode::Memory, {}};
             }
@@ -2462,11 +2449,7 @@ LibraryPtrOrError ReadLua(Reader& reader,
 
         Library* library {};
         if (lua_gettop(ctx.lua)) library = LuaUserdataOrNull<Library>(ctx.lua, -1, UserdataTypes::Library);
-        if (!library) {
-            return ErrorAndNotify(ctx, LuaErrorCode::Runtime, [&](DynamicArray<char>& message) {
-                dyn::AppendSpan(message, "lua script didn't return a library");
-            });
-        }
+        if (!library) return ErrorAndNotify(ctx, LuaErrorCode::Runtime, "lua script didn't return a library");
 
         for (auto const [key, inst_ptr, _] : library->insts_by_id) {
             auto& inst = *inst_ptr;
@@ -2514,11 +2497,8 @@ LibraryPtrOrError ReadLua(Reader& reader,
 
         for (auto [key, inst_ptr, _] : library->insts_by_id) {
             auto const& inst = *inst_ptr;
-            if (inst.regions.size == 0) {
-                return ErrorAndNotify(ctx, LuaErrorCode::Runtime, [&](DynamicArray<char>& message) {
-                    fmt::Append(message, "Instrument {} has no regions", inst.name);
-                });
-            }
+            if (inst.regions.size == 0)
+                return ErrorAndNotify(ctx, LuaErrorCode::Runtime, "Instrument {} has no regions", inst.name);
         }
 
         library->num_regions = 0;
@@ -2541,9 +2521,7 @@ LibraryPtrOrError ReadLua(Reader& reader,
 
         if (auto const o = detail::PostReadBookkeeping(*library, ctx.result_arena, scratch_arena);
             o.HasError()) {
-            return ErrorAndNotify(ctx, LuaErrorCode::Runtime, [&](DynamicArray<char>& message) {
-                dyn::AppendSpan(message, o.Error());
-            });
+            return ErrorAndNotify(ctx, LuaErrorCode::Runtime, "{}", o.Error());
         }
 
         return library;

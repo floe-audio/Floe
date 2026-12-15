@@ -2658,9 +2658,9 @@ TEST_CASE(TestSerialisation) {
             }
 
             if (!(state == out_state)) {
-                DynamicArray<char> diff {tester.scratch_arena};
-                AssignDiffDescription(diff, state, out_state);
-                tester.log.Error("{}", diff);
+                AllocatingWriter diff {tester.scratch_arena};
+                TRY(WriteDiffDescription(diff.writer, state, out_state));
+                tester.log.Error("{}", diff.WrittenString());
             }
             CHECK(state == out_state);
             if (source == StateSource::Daw)

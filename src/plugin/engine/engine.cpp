@@ -683,10 +683,12 @@ bool StateModifiedFromPinned(Engine& engine) {
 
     if constexpr (!PRODUCTION_BUILD) {
         auto const& last = PinnedSnapshotForModificationCheck(engine);
-        if (changed)
-            AssignDiffDescription(engine.state_change_description, last, current);
-        else
-            dyn::Clear(engine.state_change_description);
+        dyn::Clear(engine.state_change_description);
+        if (changed) {
+            auto writer = dyn::BufferedWriterFor(engine.state_change_description);
+            auto _ = WriteDiffDescription(writer, last, current);
+            writer.FlushOrDiscard();
+        }
     }
 
     return changed;
