@@ -240,9 +240,8 @@ TEST_CASE(TestSentry) {
         CHECK(sentry.device_id);
 
         // build an envelope
-        DynamicArray<char> envelope {tester.scratch_arena};
-        auto envelope_writer = dyn::WriterFor(envelope);
-        EnvelopeWriter writer = {.writer = &envelope_writer};
+        AllocatingWriter envelope {tester.scratch_arena};
+        EnvelopeWriter writer = {.writer = &envelope.writer};
         TRY(EnvelopeAddHeader(sentry, writer, true));
         TRY(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::Ok));
         TRY(EnvelopeAddEvent(sentry,
@@ -262,7 +261,7 @@ TEST_CASE(TestSentry) {
                              }));
         TRY(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::EndedNormally));
 
-        CHECK(envelope.size > 0);
+        CHECK(envelope.Written().size > 0);
     }
 
     return k_success;

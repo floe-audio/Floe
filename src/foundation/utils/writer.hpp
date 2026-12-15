@@ -5,6 +5,7 @@
 #include "foundation/container/array.hpp"
 #include "foundation/container/span.hpp"
 #include "foundation/error/error_code.hpp"
+#include "foundation/memory/allocators.hpp"
 #include "foundation/universal_defs.hpp"
 #include "foundation/utils/memory.hpp"
 
@@ -98,3 +99,82 @@ PUBLIC Writer WriterForSink(void* object, Span<u8> buffer = {}) {
     };
     return result;
 }
+
+// Based on Zig's std.Io.Writer.Allocating. Owns a growing allocation, and the writer's buffer is that whole
+// allocation, so writes are an inline copy and drain only runs to grow it. buffer_used is the length of
+// what's been written: Flush() is a no-op and DiscardBuffered() clears everything. Pass &writer to anything
+// taking a Writer&, then read back with Written().
+struct AllocatingWriter {
+    explicit AllocatingWriter(Allocator& allocator) : allocator(allocator) {
+        writer.object = this;
+        writer.drain = Drain;
+    }
+    NON_COPYABLE_AND_MOVEABLE(AllocatingWriter);
+
+    ~AllocatingWriter() { FreeAllocation(); }
+
+    Span<u8> Written() const { return {writer.buffer.data, writer.buffer_used}; }
+    String WrittenString() const { return {(char const*)writer.buffer.data, writer.buffer_used}; }
+
+    void Clear() { writer.buffer_used = 0; }
+
+    void Reserve(usize capacity) {
+        if (capacity > writer.buffer.size) Grow(capacity);
+    }
+
+    // Transfers ownership of the written bytes to the caller, shrunk to fit, and leaves the writer empty.
+    Span<u8> ToOwnedSpan() {
+        auto const size = writer.buffer_used;
+        if (!size) {
+            FreeAllocation();
+            return {};
+        }
+        auto result = writer.buffer;
+        if (result.size > size) {
+            result = allocator.Resize({
+                .allocation = writer.buffer,
+                .new_size = size,
+                .move_memory_handler = Allocator::MoveMemoryHandlerForType<u8>(&size),
+            });
+        }
+        writer.buffer = {};
+        writer.buffer_used = 0;
+        return {result.data, size};
+    }
+    MutableString ToOwnedString() {
+        auto const bytes = ToOwnedSpan();
+        return {(char*)bytes.data, bytes.size};
+    }
+
+    static ErrorCodeOr<void> Drain(Writer& writer, Span<u8 const> bytes) {
+        auto& self = *(AllocatingWriter*)writer.object;
+        ASSERT(&self.writer == &writer);
+        if (!bytes.size) return k_success;
+
+        auto const old_allocation = writer.buffer;
+        auto const required_size = writer.buffer_used + bytes.size;
+        self.Grow(Max<usize>(64, old_allocation.size + (old_allocation.size / 2), required_size));
+        if (writer.buffer.data != old_allocation.data)
+            ASSERT(bytes.data >= old_allocation.data + old_allocation.size ||
+                       bytes.data + bytes.size <= old_allocation.data,
+                   "bytes being written came from the writer's freed allocation");
+
+        CopyMemory(writer.buffer.data + writer.buffer_used, bytes.data, bytes.size);
+        writer.buffer_used = required_size;
+        return k_success;
+    }
+
+    void Grow(usize new_capacity) {
+        writer.buffer = allocator.Reallocate<u8>(new_capacity, writer.buffer, writer.buffer_used, true);
+        ASSERT(writer.buffer.size >= new_capacity);
+    }
+
+    void FreeAllocation() {
+        if (writer.buffer.size) allocator.Free(writer.buffer);
+        writer.buffer = {};
+        writer.buffer_used = 0;
+    }
+
+    Allocator& allocator;
+    Writer writer {};
+};

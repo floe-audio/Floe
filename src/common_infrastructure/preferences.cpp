@@ -1275,17 +1275,16 @@ TEST_CASE(TestPreferences) {
 
         });
 
-        DynamicArray<char> file_data {tester.scratch_arena};
+        AllocatingWriter file_data {tester.scratch_arena};
         {
             Preferences prefs;
             for (auto const& kv : keyvals)
                 AddValue(prefs, kv.key, kv.value, {});
-            auto writer = dyn::WriterFor(file_data);
-            TRY(WritePreferencesTable(prefs, writer));
-            tester.log.Debug("file_data: {}", file_data);
+            TRY(WritePreferencesTable(prefs, file_data.writer));
+            tester.log.Debug("file_data: {}", file_data.WrittenString());
         }
 
-        auto const prefs = ParsePreferencesFile(file_data, tester.scratch_arena);
+        auto const prefs = ParsePreferencesFile(file_data.WrittenString(), tester.scratch_arena);
 
         for (auto const& kv : keyvals) {
             CAPTURE(kv.key);

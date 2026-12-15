@@ -661,8 +661,7 @@ Application* CreateApplication(GuiFramework& framework, u32 root_layout_id) {
         if (data.HasError())
             PanicF(SourceLocation::Current(), "Windows resource failed to load: {}", data.Error());
 
-        DynamicArray<char> error_buffer {PageAllocator::Instance()};
-        auto error_writer = dyn::WriterFor(error_buffer);
+        AllocatingWriter error_log {PageAllocator::Instance()};
 
         app->components[i] = {
             .info = info,
@@ -670,17 +669,17 @@ Application* CreateApplication(GuiFramework& framework, u32 root_layout_id) {
                                           info.install_dir,
                                           {
                                               .create = true,
-                                              .error_log = &error_writer,
+                                              .error_log = &error_log.writer,
                                           }),
             .data = data.Value(),
         };
 
-        if (error_buffer.size)
+        if (error_log.Written().size)
             ReportError(ErrorLevel::Error,
                         k_nullopt,
                         "Failed to get install directory for {}: {}",
                         info.name,
-                        error_buffer);
+                        error_log.WrittenString());
 
         switch ((ComponentTypes)i) {
             case ComponentTypes::Clap:

@@ -302,12 +302,11 @@ TEST_CASE(TestPerformanceProfiles) {
 
         // The profile is serialised as a "performance-profile.<id>" section.
         {
-            DynamicArray<char> buffer {tester.scratch_arena};
-            auto writer = dyn::WriterFor(buffer);
-            TRY(prefs::WritePreferencesTable(prefs, writer));
-            CHECK(ContainsSpan((String)buffer, "[performance-profile."_s));
-            CHECK(ContainsSpan((String)buffer, "master.timbre"_s));
-            CHECK(ContainsSpan((String)buffer, "cc-11"_s));
+            AllocatingWriter table {tester.scratch_arena};
+            TRY(prefs::WritePreferencesTable(prefs, table.writer));
+            CHECK(ContainsSpan(table.WrittenString(), "[performance-profile."_s));
+            CHECK(ContainsSpan(table.WrittenString(), "master.timbre"_s));
+            CHECK(ContainsSpan(table.WrittenString(), "cc-11"_s));
         }
 
         // A profile with an unset keyswitch omits the key entirely.

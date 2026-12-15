@@ -567,10 +567,9 @@ static ErrorCodeOr<void> WriteTagGroups(json::WriteContext& json,
 
 static ErrorCodeOr<String> ToJson(PackageInfo const& info, ArenaAllocator& arena) {
     ArenaAllocator scratch {PageAllocator::Instance()};
-    DynamicArray<char> json_buffer {arena};
-    auto json_buffer_writer = dyn::WriterFor(json_buffer);
+    AllocatingWriter json_out {arena};
     json::WriteContext json {
-        .out = json_buffer_writer,
+        .out = json_out.writer,
     };
 
     TRY(json::WriteObjectBegin(json));
@@ -661,7 +660,7 @@ static ErrorCodeOr<String> ToJson(PackageInfo const& info, ArenaAllocator& arena
 
     TRY(json::WriteObjectEnd(json));
 
-    return json_buffer.ToOwnedSpan();
+    return json_out.ToOwnedString();
 }
 
 static void PrintSummary(PackageInfo const& info, ArenaAllocator& arena) {
@@ -774,9 +773,8 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     auto const generate_package_info = verb == PackagerVerb::Info;
     auto const omit_unreferenced = inputs.prune;
 
-    DynamicArray<u8> zip_data {arena};
-    auto writer = dyn::WriterFor(zip_data);
-    auto package = package::WriterCreate(writer);
+    AllocatingWriter zip_data {arena};
+    auto package = package::WriterCreate(zip_data.writer);
     DEFER { package::WriterDestroy(package); };
 
     PackageInfo package_info {};
@@ -1057,10 +1055,11 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
                 });
 
             if (should_encrypt) {
-                auto const encrypted = TRY_OR(encrypted_package::Encrypt(zip_data, package_key, arena), {
-                    StdPrintF(StdStream::Err, "Error: failed to encrypt package: {}\n", error);
-                    return error;
-                });
+                auto const encrypted =
+                    TRY_OR(encrypted_package::Encrypt(zip_data.Written(), package_key, arena), {
+                        StdPrintF(StdStream::Err, "Error: failed to encrypt package: {}\n", error);
+                        return error;
+                    });
 
                 auto const enc_path = path::Join(arena, Array {folder, package_name});
                 TRY_OR(WriteFile(enc_path, encrypted), {
@@ -1073,7 +1072,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
                 StdPrintF(StdStream::Err, "Wrote encrypted package: {}\n", enc_path);
             } else {
                 auto const package_path = path::Join(arena, Array {folder, package_name});
-                TRY_OR(WriteFile(package_path, zip_data), {
+                TRY_OR(WriteFile(package_path, zip_data.Written()), {
                     StdPrintF(StdStream::Err,
                               "Error: failed to write package file to '{}': {}\n",
                               package_path,
@@ -1084,7 +1083,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
             }
         }
 
-        package_info.package_size = zip_data.size;
+        package_info.package_size = zip_data.Written().size;
     }
 
     if (generate_package_info) {

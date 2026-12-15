@@ -49,28 +49,27 @@ static ErrorCodeOr<void> WriteLuaSectionValues(json::WriteContext& ctx,
 
 static ErrorCodeOr<void> WriteLuaData(json::WriteContext& ctx) {
     ArenaAllocator scratch {PageAllocator::Instance()};
-    DynamicArray<char> buffer {scratch};
-    auto writer = dyn::WriterFor(buffer);
+    AllocatingWriter lua {scratch};
 
     // Lua examples with sections
     {
-        dyn::Clear(buffer);
-        TRY(sample_lib::WriteDocumentedLuaExample(writer, true));
-        TRY(WriteLuaSectionValues(ctx, buffer, "sample-library-example-lua", scratch));
+        lua.Clear();
+        TRY(sample_lib::WriteDocumentedLuaExample(lua.writer, true));
+        TRY(WriteLuaSectionValues(ctx, lua.WrittenString(), "sample-library-example-lua", scratch));
     }
 
     // Lua LSP definitions
     {
-        dyn::Clear(buffer);
-        TRY(sample_lib::WriteLuaLspDefintionsFile(writer));
-        TRY(json::WriteKeyValue(ctx, "floe-lua-lsp-defs", String(buffer)));
+        lua.Clear();
+        TRY(sample_lib::WriteLuaLspDefintionsFile(lua.writer));
+        TRY(json::WriteKeyValue(ctx, "floe-lua-lsp-defs", lua.WrittenString()));
     }
 
     // Lua example without comments
     {
-        dyn::Clear(buffer);
-        TRY(sample_lib::WriteDocumentedLuaExample(writer, false));
-        TRY(json::WriteKeyValue(ctx, "sample-library-example-lua-no-comments", String(buffer)));
+        lua.Clear();
+        TRY(sample_lib::WriteDocumentedLuaExample(lua.writer, false));
+        TRY(json::WriteKeyValue(ctx, "sample-library-example-lua-no-comments", lua.WrittenString()));
     }
 
     return k_success;
@@ -207,10 +206,11 @@ static ErrorCodeOr<String> GetGitHubReleaseJson(ArenaAllocator& arena) {
         if (auto const token = GetEnvironmentVariable("GITHUB_TOKEN"_s, arena))
             dyn::Append(headers, fmt::Format(arena, "Authorization: Bearer {}", *token));
 
-        DynamicArray<char> data {arena};
-        auto writer = dyn::WriterFor(data);
-        TRY(HttpsGet("https://api.github.com/repos/floe-audio/Floe/releases", writer, {.headers = headers}));
-        json_data = data.ToOwnedSpan();
+        AllocatingWriter response {arena};
+        TRY(HttpsGet("https://api.github.com/repos/floe-audio/Floe/releases",
+                     response.writer,
+                     {.headers = headers}));
+        json_data = response.ToOwnedString();
         TRY(WriteFile(cached_response_path, json_data));
     }
 
@@ -317,8 +317,8 @@ static ErrorCodeOr<void> WriteGithubReleaseData(json::WriteContext& ctx) {
 
 static ErrorCodeOr<void> WritePackagerData(json::WriteContext& ctx) {
     ArenaAllocator scratch {PageAllocator::Instance()};
-    DynamicArray<char> packager_help {scratch};
-    auto writer = dyn::WriterFor(packager_help);
+    AllocatingWriter packager_help {scratch};
+    auto& writer = packager_help.writer;
     auto subcommands = PackagerSubcommands();
     TRY(PrintSubcommandsUsage(writer, "floe-packager", k_packager_description, subcommands));
     for (auto const& sub : subcommands) {
@@ -326,19 +326,18 @@ static ErrorCodeOr<void> WritePackagerData(json::WriteContext& ctx) {
         auto const sub_name = fmt::Join(scratch, Array {"floe-packager "_s, sub.name});
         TRY(PrintUsage(writer, sub_name, sub.description, sub.args, {}, sub.positionals));
     }
-    TRY(json::WriteKeyValue(ctx, "packager-help", WhitespaceStrippedEnd(String(packager_help))));
+    TRY(json::WriteKeyValue(ctx, "packager-help", WhitespaceStrippedEnd(packager_help.WrittenString())));
     return k_success;
 }
 
 static ErrorCodeOr<void> WriteLibraryInspectorData(json::WriteContext& ctx) {
     ArenaAllocator scratch {PageAllocator::Instance()};
-    DynamicArray<char> help {scratch};
-    auto writer = dyn::WriterFor(help);
-    TRY(PrintUsage(writer,
+    AllocatingWriter help {scratch};
+    TRY(PrintUsage(help.writer,
                    "floe-library-inspector",
                    k_library_inspector_description,
                    k_library_inspector_command_line_args_defs));
-    TRY(json::WriteKeyValue(ctx, "library-inspector-help", WhitespaceStrippedEnd(String(help))));
+    TRY(json::WriteKeyValue(ctx, "library-inspector-help", WhitespaceStrippedEnd(help.WrittenString())));
     return k_success;
 }
 
@@ -493,13 +492,12 @@ static ErrorCodeOr<int> Main(ArgsCstr) {
     WebGlobalInit();
     DEFER { WebGlobalCleanup(); };
 
-    DynamicArray<char> output {PageAllocator::Instance()};
-    auto writer = dyn::WriterFor(output);
-    json::WriteContext ctx {.out = writer, .add_whitespace = true};
+    AllocatingWriter output {PageAllocator::Instance()};
+    json::WriteContext ctx {.out = output.writer, .add_whitespace = true};
 
     TRY(GenerateAllData(ctx));
 
-    TRY(StdPrint(StdStream::Out, output.ToOwnedSpan()));
+    TRY(StdPrint(StdStream::Out, output.WrittenString()));
 
     return 0;
 }

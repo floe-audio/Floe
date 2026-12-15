@@ -23,22 +23,24 @@ namespace detail {
 
 static Optional<fmt::UuidArray>
 Submit(ArenaAllocator& scratch_arena, Sentry& sentry, String envelope, EnvelopeWriter& writer) {
-    DynamicArray<char> response {scratch_arena};
-    auto response_writer = dyn::WriterFor(response);
+    AllocatingWriter response {scratch_arena};
     auto const o = SubmitEnvelope(sentry,
                                   envelope,
                                   &writer,
                                   scratch_arena,
                                   {
                                       .write_to_file_if_needed = true,
-                                      .response = &response_writer,
+                                      .response = &response.writer,
                                       .request_options =
                                           {
                                               .timeout_seconds = 5,
                                           },
                                   });
     if (o.HasError()) {
-        LogError(ModuleName::ErrorReporting, "Failed to send Sentry envelope: {}, {}", o.Error(), response);
+        LogError(ModuleName::ErrorReporting,
+                 "Failed to send Sentry envelope: {}, {}",
+                 o.Error(),
+                 response.WrittenString());
         return k_nullopt;
     } else {
         return o.Value();
@@ -60,11 +62,10 @@ static void BackgroundThread(BackgroundQueue& queue, Span<Tag const> tags) {
 
     // start session
     if (!sentry.online_reporting_disabled.Load(LoadMemoryOrder::Relaxed) && k_online_reporting) {
-        DynamicArray<char> envelope {scratch_arena};
-        auto envelope_writer = dyn::WriterFor(envelope);
-        EnvelopeWriter writer = {.writer = &envelope_writer};
+        AllocatingWriter envelope {scratch_arena};
+        EnvelopeWriter writer = {.writer = &envelope.writer};
         auto _ = EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::Ok);
-        if (envelope.size) auto _ = Submit(scratch_arena, sentry, envelope, writer);
+        if (envelope.Written().size) auto _ = Submit(scratch_arena, sentry, envelope.WrittenString(), writer);
     }
 
     while (true) {
@@ -73,9 +74,8 @@ static void BackgroundThread(BackgroundQueue& queue, Span<Tag const> tags) {
 
         bool repeat = false;
         if (auto error = queue.queue.TryPop()) {
-            DynamicArray<char> envelope {scratch_arena};
-            auto envelope_writer = dyn::WriterFor(envelope);
-            EnvelopeWriter writer = {.writer = &envelope_writer};
+            AllocatingWriter envelope {scratch_arena};
+            EnvelopeWriter writer = {.writer = &envelope.writer};
             auto _ = EnvelopeAddEvent(sentry,
                                       writer,
                                       *error,
@@ -83,7 +83,7 @@ static void BackgroundThread(BackgroundQueue& queue, Span<Tag const> tags) {
                                           .signal_safe = false,
                                           .diagnostics = true,
                                       });
-            auto _ = Submit(scratch_arena, sentry, envelope, writer);
+            auto _ = Submit(scratch_arena, sentry, envelope.WrittenString(), writer);
             repeat = true;
         } else if (auto feedback = queue.feedback_queue.TryPop()) {
             // For some reason, Sentry silently rejects feedback if it's in the same envelope as another
@@ -93,9 +93,8 @@ static void BackgroundThread(BackgroundQueue& queue, Span<Tag const> tags) {
             // "event_id".
             Optional<fmt::UuidArray> event_id {};
             if (feedback->include_diagnostics) {
-                DynamicArray<char> envelope {scratch_arena};
-                auto envelope_writer = dyn::WriterFor(envelope);
-                EnvelopeWriter writer = {.writer = &envelope_writer};
+                AllocatingWriter envelope {scratch_arena};
+                EnvelopeWriter writer = {.writer = &envelope.writer};
                 auto _ = EnvelopeAddEvent(sentry,
                                           writer,
                                           {
@@ -107,25 +106,24 @@ static void BackgroundThread(BackgroundQueue& queue, Span<Tag const> tags) {
                                               .signal_safe = false,
                                               .diagnostics = feedback->include_diagnostics,
                                           });
-                event_id = Submit(scratch_arena, sentry, envelope, writer);
+                event_id = Submit(scratch_arena, sentry, envelope.WrittenString(), writer);
             }
-            DynamicArray<char> envelope {scratch_arena};
-            auto envelope_writer = dyn::WriterFor(envelope);
-            EnvelopeWriter writer = {.writer = &envelope_writer};
+            AllocatingWriter envelope {scratch_arena};
+            EnvelopeWriter writer = {.writer = &envelope.writer};
             if (event_id) feedback->associated_event_id = *event_id;
             auto _ = EnvelopeAddFeedback(sentry, writer, *feedback);
-            auto _ = Submit(scratch_arena, sentry, envelope, writer);
+            auto _ = Submit(scratch_arena, sentry, envelope.WrittenString(), writer);
             repeat = true;
         }
         if (repeat) queue.signaller.Signal();
 
         auto const end = queue.end_thread.Load(LoadMemoryOrder::Acquire);
         if (end && !sentry.online_reporting_disabled.Load(LoadMemoryOrder::Relaxed) && k_online_reporting) {
-            DynamicArray<char> envelope {scratch_arena};
-            auto envelope_writer = dyn::WriterFor(envelope);
-            EnvelopeWriter writer = {.writer = &envelope_writer};
+            AllocatingWriter envelope {scratch_arena};
+            EnvelopeWriter writer = {.writer = &envelope.writer};
             auto _ = EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::EndedNormally);
-            if (envelope.size) auto _ = Submit(scratch_arena, sentry, envelope, writer);
+            if (envelope.Written().size)
+                auto _ = Submit(scratch_arena, sentry, envelope.WrittenString(), writer);
         }
 
         if (end) break;

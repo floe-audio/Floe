@@ -3223,33 +3223,30 @@ bool CheckAllReferencedFilesExist(Library const& lib, Writer& error_writer) {
 }
 
 TEST_CASE(TestWordWrap) {
-    DynamicArray<char> buffer {tester.scratch_arena};
-    auto writer = dyn::WriterFor(buffer);
+    AllocatingWriter wrapped {tester.scratch_arena};
     TRY(WordWrap(
         "This is a very long sentence that will be split into multiple lines, with any luck at least.",
-        writer,
+        wrapped.writer,
         30));
-    tester.log.Debug("{}", buffer);
+    tester.log.Debug("{}", wrapped.WrittenString());
     return k_success;
 }
 
 TEST_CASE(TestPrintDefinitions) {
-    DynamicArray<char> buf {tester.scratch_arena};
-    auto writer = dyn::WriterFor(buf);
-    TRY(WriteLuaLspDefintionsFile(writer));
+    AllocatingWriter definitions {tester.scratch_arena};
+    TRY(WriteLuaLspDefintionsFile(definitions.writer));
     return k_success;
 }
 
 TEST_CASE(TestDocumentedExampleIsValid) {
     auto& scratch_arena = tester.scratch_arena;
     ArenaAllocator result_arena {PageAllocator::Instance()};
-    DynamicArray<char> buf {scratch_arena};
+    AllocatingWriter lua {scratch_arena};
 
     LuaCodePrinter printer;
-    auto writer = dyn::WriterFor(buf);
-    TRY(printer.PrintWholeLua(writer, {.mode_flags = LuaCodePrinter::PrintModeFlagsDocumentedExample}));
-    tester.log.Debug("{}", buf);
-    auto o = ReadLua(buf, FAKE_ABSOLUTE_PATH_PREFIX "doc.lua", result_arena, scratch_arena);
+    TRY(printer.PrintWholeLua(lua.writer, {.mode_flags = LuaCodePrinter::PrintModeFlagsDocumentedExample}));
+    tester.log.Debug("{}", lua.WrittenString());
+    auto o = ReadLua(lua.WrittenString(), FAKE_ABSOLUTE_PATH_PREFIX "doc.lua", result_arena, scratch_arena);
     if (auto err = o.TryGet<Error>()) tester.log.Error("Error: {}, {}", err->code, err->message);
     CHECK(o.Is<Library*>());
 
@@ -3278,17 +3275,16 @@ TEST_CASE(TestIncorrectParameters) {
                 auto arena_pos = arena.TotalUsed();
                 DEFER { arena.TryShrinkTotalUsed(arena_pos); };
 
-                DynamicArray<char> buf {arena};
-                auto writer = dyn::WriterFor(buf);
+                AllocatingWriter printed {arena};
                 TRY(printer.PrintWholeLua(
-                    writer,
+                    printed.writer,
                     {
                         .mode_flags = LuaCodePrinter::PrintModeFlagsPlaceholderFieldValue,
                         .placeholder_field_index = {(InterpretedTypes)type, field_index},
                     }));
-                if (!ContainsSpan(Span<char const>(buf), "<PLACEHOLDER>"_s)) continue;
+                if (!ContainsSpan(printed.WrittenString(), "<PLACEHOLDER>"_s)) continue;
                 auto const lua = fmt::FormatStringReplace(arena,
-                                                          buf,
+                                                          printed.WrittenString(),
                                                           ArrayT<fmt::StringReplacement>({
                                                               {"<PLACEHOLDER>", "function() end"},
                                                           }));
@@ -3306,15 +3302,14 @@ TEST_CASE(TestIncorrectParameters) {
                  {InterpretedTypes::RegionTimbreLayering,
                   ToInt(TableFields<Region::TimbreLayering>::Field::LayerRange)},
              })) {
-            DynamicArray<char> buf {arena};
-            auto writer = dyn::WriterFor(buf);
-            TRY(printer.PrintWholeLua(writer,
+            AllocatingWriter printed {arena};
+            TRY(printer.PrintWholeLua(printed.writer,
                                       {
                                           .mode_flags = LuaCodePrinter::PrintModeFlagsPlaceholderFieldValue,
                                           .placeholder_field_index = field,
                                       }));
             auto const lua = fmt::FormatStringReplace(arena,
-                                                      buf,
+                                                      printed.WrittenString(),
                                                       ArrayT<fmt::StringReplacement>({
                                                           {"<PLACEHOLDER>", "{9000, -1000}"},
                                                       }));
@@ -3629,8 +3624,7 @@ TEST_CASE(TestErrorHandling) {
 TEST_CASE(TestMidiVelocityRangeConversion) {
     auto& scratch_arena = tester.scratch_arena;
     ArenaAllocator result_arena {PageAllocator::Instance()};
-    DynamicArray<char> printed {scratch_arena};
-    auto printed_writer = dyn::WriterFor(printed);
+    AllocatingWriter printed {scratch_arena};
 
     auto _ = ReadLua(R"aaa(
     local function show(fn, range)
@@ -3650,9 +3644,9 @@ TEST_CASE(TestMidiVelocityRangeConversion) {
                      FAKE_ABSOLUTE_PATH_PREFIX "test.lua",
                      result_arena,
                      scratch_arena,
-                     {.print_capture = &printed_writer});
+                     {.print_capture = &printed.writer});
 
-    CHECK_EQ(String(printed),
+    CHECK_EQ(printed.WrittenString(),
              "0\t507\n"
              "500\t507\n"
              "error\n"

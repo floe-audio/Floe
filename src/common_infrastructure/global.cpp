@@ -114,8 +114,7 @@ void GlobalInit(GlobalInitOptions options) {
         {
             auto const thread_name = ThreadName(false);
             sentry::SentryOrFallback sentry {};
-            DynamicArray<char> response {arena};
-            auto response_writer = dyn::WriterFor(response);
+            AllocatingWriter response {arena};
             TRY_OR(sentry::SubmitCrash(*sentry,
                                        stacktrace,
                                        sentry::ErrorEvent::Thread {
@@ -131,7 +130,7 @@ void GlobalInit(GlobalInitOptions options) {
                                        arena,
                                        {
                                            .write_to_file_if_needed = true,
-                                           .response = &response_writer,
+                                           .response = &response.writer,
                                            .request_options =
                                                {
                                                    .timeout_seconds = 3,
@@ -141,7 +140,7 @@ void GlobalInit(GlobalInitOptions options) {
                        LogError(ModuleName::ErrorReporting,
                                 "Failed to submit panic to Sentry: {}, {}",
                                 error,
-                                response);
+                                response.WrittenString());
                    });
         }
     });

@@ -158,8 +158,8 @@ TEST_CASE(TestParseCommandLineArgs) {
 
         });
 
-        DynamicArray<char> buffer {a};
-        auto writer = dyn::WriterFor(buffer);
+        AllocatingWriter output {a};
+        auto& writer = output.writer;
 
         SUBCASE("valid args") {
             auto const o = ParseCommandLineArgs(writer,
@@ -198,7 +198,7 @@ TEST_CASE(TestParseCommandLineArgs) {
                                                     .print_usage_on_error = false,
                                                 });
             REQUIRE(o.HasError());
-            CHECK(buffer.size > 0);
+            CHECK(output.Written().size > 0);
         }
 
         SUBCASE("help is handled when requested") {
@@ -213,7 +213,7 @@ TEST_CASE(TestParseCommandLineArgs) {
                                                 });
             REQUIRE(o.HasError());
             CHECK(o.Error() == CliError::HelpRequested);
-            CHECK(buffer.size > 0);
+            CHECK(output.Written().size > 0);
         }
 
         SUBCASE("version is handled when requested") {
@@ -229,7 +229,7 @@ TEST_CASE(TestParseCommandLineArgs) {
                                                 });
             REQUIRE(o.HasError());
             CHECK(o.Error() == CliError::VersionRequested);
-            CHECK(buffer.size > 0);
+            CHECK(output.Written().size > 0);
         }
 
         SUBCASE("short alias resolves to same def as long key") {
@@ -568,8 +568,8 @@ TEST_CASE(TestParseCommandLineSubcommands) {
         },
     };
 
-    DynamicArray<char> buffer {a};
-    auto writer = dyn::WriterFor(buffer);
+    AllocatingWriter output {a};
+    auto& writer = output.writer;
 
     SUBCASE("valid verb with flag and positionals") {
         char const* argv[] = {"tool", "inspect", "--format=json", "a.preset", "b.preset"};
@@ -633,7 +633,7 @@ TEST_CASE(TestParseCommandLineSubcommands) {
                                                    {.print_usage_on_error = false});
         REQUIRE(o.HasError());
         CHECK(o.Error() == CliError::HelpRequested);
-        CHECK(buffer.size > 0);
+        CHECK(output.Written().size > 0);
     }
 
     SUBCASE("per-verb --help is handled by inner parser") {
@@ -666,7 +666,7 @@ TEST_CASE(TestParseCommandLineSubcommands) {
                                                    subs,
                                                    {.print_usage_on_error = false});
         REQUIRE(o.HasError());
-        CHECK(ContainsSpan((String)buffer, "tool inspect"_s));
+        CHECK(ContainsSpan(output.WrittenString(), "tool inspect"_s));
     }
 
     return k_success;

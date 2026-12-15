@@ -239,13 +239,12 @@ TEST_CASE(TestPersistentStore) {
         AddValue(store, tester.scratch_arena, 1, "hello2"_s.ToConstByteSpan());
         AddValue(store, tester.scratch_arena, 2, "world"_s.ToConstByteSpan());
 
-        DynamicArray<u8> data {tester.scratch_arena};
-        auto writer = dyn::WriterFor(data);
-        TRY(Write(store, writer));
+        AllocatingWriter data {tester.scratch_arena};
+        TRY(Write(store, data.writer));
 
-        CHECK(data.size > 0);
+        CHECK(data.Written().size > 0);
 
-        StoreTable read_store = Read(tester.scratch_arena, String {(char const*)data.data, data.size});
+        StoreTable read_store = Read(tester.scratch_arena, data.WrittenString());
         CHECK_EQ(read_store.size, 2u);
         {
             auto const* values = read_store.Find(1);

@@ -117,27 +117,25 @@ static int LuaInspectLibrary(lua_State* lua) {
     }
     auto* lib = outcome.Get<sample_lib::Library*>();
 
-    DynamicArray<char> buf {scratch};
-    dyn::AppendSpan(buf, "return "_s);
-    auto writer = dyn::BufferedWriterFor(buf);
-    DEFER { writer.DiscardBuffered(); };
-    library_dump::Context ctx {.out = writer, .format = library_dump::Format::Lua};
+    AllocatingWriter dump {scratch};
+    library_dump::Context ctx {.out = dump.writer, .format = library_dump::Format::Lua};
+    if (dump.writer.WriteChars("return "_s).HasError()) return luaL_error(lua, "library_dump write failed");
     if (auto const r = library_dump::WriteObjectBegin(ctx); r.HasError())
         return luaL_error(lua, "library_dump write failed");
     if (auto const r = library_dump::Dump(ctx, *lib, scratch); r.HasError())
         return luaL_error(lua, "library_dump emit failed");
     if (auto const r = library_dump::WriteObjectEnd(ctx); r.HasError())
         return luaL_error(lua, "library_dump close failed");
-    if (auto const r = writer.Flush(); r.HasError()) return luaL_error(lua, "library_dump flush failed");
+    auto const lua_source = dump.WrittenString();
 
     if (cache) {
         // Clone key and value into the cache's long-lived arena.
         auto const cached_key = cache->arena.Clone(path);
-        auto const cached_value = cache->arena.Clone(buf.Items());
+        auto const cached_value = cache->arena.Clone(lua_source);
         cache->entries.Insert(cached_key, cached_value);
     }
 
-    if (luaL_loadbuffer(lua, buf.data, buf.size, "library") != LUA_OK) return lua_error(lua);
+    if (luaL_loadbuffer(lua, lua_source.data, lua_source.size, "library") != LUA_OK) return lua_error(lua);
     if (lua_pcall(lua, 0, 1, 0) != LUA_OK) return lua_error(lua);
     return 1;
 }
@@ -247,11 +245,10 @@ static ErrorCodeOr<void> PrintShape(ArenaAllocator& arena) {
 }
 
 static ErrorCodeOr<void> PrintParamsJson(ArenaAllocator& arena) {
-    DynamicArray<char> buf {arena};
-    auto writer = dyn::WriterFor(buf);
-    TRY(WriteParamsJson(writer));
-    dyn::Append(buf, '\n');
-    StdPrintF(StdStream::Out, "{}", (String)buf);
+    AllocatingWriter json {arena};
+    TRY(WriteParamsJson(json.writer));
+    TRY(json.writer.WriteChar('\n'));
+    StdPrintF(StdStream::Out, "{}", json.WrittenString());
     return k_success;
 }
 

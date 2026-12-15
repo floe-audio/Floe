@@ -805,9 +805,8 @@ static void UpdateAndRender(AppWindow& window) {
                             d.HasError())
                             LogError(ModuleName::Gui, "Failed to delete stale overlay JSON: {}", d.Error());
                     } else {
-                        DynamicArray<char> json_buf {scratch};
-                        auto writer = dyn::WriterFor(json_buf);
-                        json::WriteContext ctx {.out = writer, .add_whitespace = true};
+                        AllocatingWriter json_out {scratch};
+                        json::WriteContext ctx {.out = json_out.writer, .add_whitespace = true};
                         auto const write_json = [&]() -> ErrorCodeOr<void> {
                             TRY(json::WriteObjectBegin(ctx));
                             TRY(json::WriteKeyValue(ctx, "width", shot->size.width));
@@ -830,7 +829,7 @@ static void UpdateAndRender(AppWindow& window) {
                         };
                         if (auto const r = write_json(); r.HasError())
                             LogError(ModuleName::Gui, "Failed to build overlay JSON: {}", r.Error());
-                        else if (auto const w = WriteFile(json_path, json_buf); w.HasError())
+                        else if (auto const w = WriteFile(json_path, json_out.WrittenString()); w.HasError())
                             LogError(ModuleName::Gui, "Failed to write overlay JSON: {}", w.Error());
                         else
                             LogInfo(ModuleName::Gui, "Saved overlay JSON");

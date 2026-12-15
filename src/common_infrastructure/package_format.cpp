@@ -606,9 +606,8 @@ static ErrorCodeOr<sample_lib::Library*> LoadTestLibrary(tests::Tester& tester) 
 }
 
 static ErrorCodeOr<Span<u8 const>> CreateValidTestPackage(tests::Tester& tester) {
-    DynamicArray<u8> zip_data {tester.scratch_arena};
-    auto writer = dyn::WriterFor(zip_data);
-    auto package = WriterCreate(writer);
+    AllocatingWriter zip_data {tester.scratch_arena};
+    auto package = WriterCreate(zip_data.writer);
     DEFER { WriterDestroy(package); };
 
     auto lib = TRY(LoadTestLibrary(tester));
@@ -621,9 +620,8 @@ static ErrorCodeOr<Span<u8 const>> CreateValidTestPackage(tests::Tester& tester)
 }
 
 static ErrorCodeOr<Span<u8 const>> CreateEmptyTestPackage(tests::Tester& tester) {
-    DynamicArray<u8> zip_data {tester.scratch_arena};
-    auto writer = dyn::WriterFor(zip_data);
-    auto package = WriterCreate(writer);
+    AllocatingWriter zip_data {tester.scratch_arena};
+    auto package = WriterCreate(zip_data.writer);
     DEFER { WriterDestroy(package); };
 
     WriterFinalise(package);
@@ -632,9 +630,8 @@ static ErrorCodeOr<Span<u8 const>> CreateEmptyTestPackage(tests::Tester& tester)
 
 // Bypasses the writer's path handling so that the entry names are stored exactly as given.
 static Span<u8 const> CreateTestPackageWithRawEntries(tests::Tester& tester, Span<String const> entry_paths) {
-    DynamicArray<u8> zip_data {tester.scratch_arena};
-    auto writer = dyn::WriterFor(zip_data);
-    auto package = WriterCreate(writer);
+    AllocatingWriter zip_data {tester.scratch_arena};
+    auto package = WriterCreate(zip_data.writer);
     DEFER { WriterDestroy(package); };
 
     for (auto const entry_path : entry_paths) {
@@ -770,9 +767,8 @@ TEST_CASE(TestPackageFormat) {
     }
 
     SUBCASE("library folder doesn't pick up a sibling sharing its name as a prefix") {
-        DynamicArray<u8> zip_data {tester.scratch_arena};
-        auto writer = dyn::WriterFor(zip_data);
-        auto zip = WriterCreate(writer);
+        AllocatingWriter zip_data {tester.scratch_arena};
+        auto zip = WriterCreate(zip_data.writer);
         DEFER { WriterDestroy(zip); };
 
         auto lib = TRY(LoadTestLibrary(tester));
@@ -782,7 +778,7 @@ TEST_CASE(TestPackageFormat) {
         REQUIRE(WriterAddFile(zip, sibling_lua_path, "not valid lua"_s.ToByteSpan()));
         WriterFinalise(zip);
 
-        auto reader = Reader::FromMemory(zip_data);
+        auto reader = Reader::FromMemory(zip_data.Written());
         PackageReader package {reader};
         TRY(ReaderInit(package));
         DEFER { ReaderDeinit(package); };

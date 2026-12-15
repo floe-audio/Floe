@@ -9,11 +9,10 @@
 TEST_CASE(TestJsonWriter) {
     using namespace json;
 
-    DynamicArray<char> output {Malloc::Instance()};
-    auto output_writer = dyn::WriterFor(output);
+    AllocatingWriter output {Malloc::Instance()};
 
     SUBCASE("basics") {
-        json::WriteContext write_ctx {.out = output_writer, .add_whitespace = true};
+        json::WriteContext write_ctx {.out = output.writer, .add_whitespace = true};
 
         {
             TRY(WriteObjectBegin(write_ctx));
@@ -78,20 +77,23 @@ TEST_CASE(TestJsonWriter) {
             }
         }
 
-        tester.log.Debug("{}", output);
+        tester.log.Debug("{}", output.WrittenString());
 
-        CHECK(Parse(output, [](EventHandlerStack&, Event const&) { return true; }, tester.scratch_arena, {})
+        CHECK(Parse(output.WrittenString(),
+                    [](EventHandlerStack&, Event const&) { return true; },
+                    tester.scratch_arena,
+                    {})
                   .Succeeded());
     }
 
     SUBCASE("utf8") {
-        json::WriteContext write_ctx {.out = output_writer, .add_whitespace = false};
+        json::WriteContext write_ctx {.out = output.writer, .add_whitespace = false};
         TRY(WriteArrayBegin(write_ctx));
         TRY(WriteValue(write_ctx, "H:/Floe PresetsÉe"));
         TRY(WriteArrayEnd(write_ctx));
 
-        tester.log.Debug("{}", output);
-        CHECK_EQ(output.Items(), "[\"H:/Floe PresetsÉe\"]"_s);
+        tester.log.Debug("{}", output.WrittenString());
+        CHECK_EQ(output.WrittenString(), "[\"H:/Floe PresetsÉe\"]"_s);
     }
 
     SUBCASE("escapes after multi-byte utf8") {

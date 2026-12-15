@@ -775,16 +775,15 @@ PUBLIC ErrorCodeOr<fmt::UuidArray> SubmitEnvelope(Sentry& sentry,
                                                   SubmissionOptions options) {
     ASSERT(envelope_without_header.size);
 
-    DynamicArray<char> envelope_buffer {scratch_arena};
-    envelope_buffer.Reserve(envelope_without_header.size + 200);
+    AllocatingWriter envelope {scratch_arena};
+    envelope.Reserve(envelope_without_header.size + 200);
     EnvelopeWriter writer;
     if (existing_writer) writer = *existing_writer;
-    auto envelope_buffer_writer = dyn::WriterFor(envelope_buffer);
-    writer.writer = &envelope_buffer_writer;
+    writer.writer = &envelope.writer;
 
     auto _ = EnvelopeAddHeader(sentry, writer, true);
-    auto const online_envelope_header_size = envelope_buffer.size;
-    dyn::AppendSpan(envelope_buffer, envelope_without_header);
+    auto const online_envelope_header_size = envelope.Written().size;
+    auto _ = envelope.writer.WriteChars(envelope_without_header);
 
     bool sent_online_successfully = false;
     ErrorCodeOr<void> result = k_success;
@@ -801,7 +800,7 @@ PUBLIC ErrorCodeOr<fmt::UuidArray> SubmitEnvelope(Sentry& sentry,
                         "X-Sentry-Auth: Sentry sentry_version=7, sentry_client={}, sentry_key={}",
                         detail::k_user_agent,
                         sentry.dsn.public_key),
-            fmt::Format(scratch_arena, "Content-Length: {}", envelope_buffer.size),
+            fmt::Format(scratch_arena, "Content-Length: {}", envelope.Written().size),
             fmt::Format(scratch_arena,
                         "User-Agent: {} ({})"_s,
                         detail::k_user_agent,
@@ -813,7 +812,8 @@ PUBLIC ErrorCodeOr<fmt::UuidArray> SubmitEnvelope(Sentry& sentry,
         ASSERT(!options.request_options.headers.size);
         options.request_options.headers = headers;
 
-        auto const o = HttpsPost(envelope_url, envelope_buffer, options.response, options.request_options);
+        auto const o =
+            HttpsPost(envelope_url, envelope.WrittenString(), options.response, options.request_options);
 
         // If there's an error other than just the internet being down, we want to capture that too.
         if (options.write_to_file_if_needed && o.HasError() && o.Error() != WebError::NetworkError) {
@@ -848,7 +848,7 @@ PUBLIC ErrorCodeOr<fmt::UuidArray> SubmitEnvelope(Sentry& sentry,
 
         // Write the envelope items to the file, _excluding_ the already existing header since we just wrote a
         // new one.
-        TRY(file.Write(envelope_buffer.Items().SubSpan(online_envelope_header_size)));
+        TRY(file.Write(envelope.Written().SubSpan(online_envelope_header_size)));
 
         return *writer.top_level_event_id;
     }
@@ -897,9 +897,8 @@ PUBLIC ErrorCodeOr<void> SubmitCrash(Sentry& sentry,
                                      String message,
                                      ArenaAllocator& scratch_arena,
                                      SubmissionOptions options) {
-    DynamicArray<char> envelope_without_header {scratch_arena};
-    auto envelope_writer = dyn::WriterFor(envelope_without_header);
-    EnvelopeWriter writer = {.writer = &envelope_writer};
+    AllocatingWriter envelope_without_header {scratch_arena};
+    EnvelopeWriter writer = {.writer = &envelope_without_header.writer};
 
     TRY(EnvelopeAddEvent(sentry,
                          writer,
@@ -915,7 +914,7 @@ PUBLIC ErrorCodeOr<void> SubmitCrash(Sentry& sentry,
                              .diagnostics = true,
                          }));
     if constexpr (k_online_reporting) TRY(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::Crashed));
-    TRY(SubmitEnvelope(sentry, envelope_without_header, &writer, scratch_arena, options));
+    TRY(SubmitEnvelope(sentry, envelope_without_header.WrittenString(), &writer, scratch_arena, options));
 
     return k_success;
 }
@@ -959,9 +958,8 @@ ConsumeAndSubmitDisasterFiles(Sentry& sentry, String folder, ArenaAllocator& scr
         [&scratch_arena, &sentry](String file_data) -> detail::SubmitFileResult {
             // We have a message to send to Sentry - the file_data.
 
-            DynamicArray<char> envelope {scratch_arena};
-            auto envelope_writer = dyn::WriterFor(envelope);
-            EnvelopeWriter writer = {.writer = &envelope_writer};
+            AllocatingWriter envelope {scratch_arena};
+            EnvelopeWriter writer = {.writer = &envelope.writer};
             TRY_OR(EnvelopeAddEvent(sentry,
                                     writer,
                                     {
@@ -978,21 +976,20 @@ ConsumeAndSubmitDisasterFiles(Sentry& sentry, String folder, ArenaAllocator& scr
                                         .diagnostics = false,
                                     }),
                    return detail::SubmitFileResult::LeaveFile);
-            DynamicArray<char> response {scratch_arena};
-            auto response_writer = dyn::WriterFor(response);
+            AllocatingWriter response {scratch_arena};
             TRY_OR(SubmitEnvelope(sentry,
-                                  envelope,
+                                  envelope.WrittenString(),
                                   &writer,
                                   scratch_arena,
                                   {
                                       .write_to_file_if_needed = false,
-                                      .response = &response_writer,
+                                      .response = &response.writer,
                                   }),
                    {
                        LogError(ModuleName::ErrorReporting,
                                 "Couldn't send disaster to Sentry: {}. {}",
                                 error,
-                                response);
+                                response.WrittenString());
                        return detail::SubmitFileResult::LeaveFile;
                    });
             return detail::SubmitFileResult::DeleteFile;
@@ -1015,8 +1012,7 @@ ConsumeAndSubmitErrorFiles(Sentry& sentry, String folder, ArenaAllocator& scratc
             if (envelope_without_header.size == 0)
                 return detail::SubmitFileResult::DeleteFile; // File is invalid, delete it.
 
-            DynamicArray<char> response {scratch_arena};
-            auto response_writer = dyn::WriterFor(response);
+            AllocatingWriter response {scratch_arena};
 
             TRY_OR(SubmitEnvelope(sentry,
                                   envelope_without_header,
@@ -1024,7 +1020,7 @@ ConsumeAndSubmitErrorFiles(Sentry& sentry, String folder, ArenaAllocator& scratc
                                   scratch_arena,
                                   {
                                       .write_to_file_if_needed = false,
-                                      .response = &response_writer,
+                                      .response = &response.writer,
                                       .request_options =
                                           {
                                               .timeout_seconds = 5,
@@ -1034,7 +1030,7 @@ ConsumeAndSubmitErrorFiles(Sentry& sentry, String folder, ArenaAllocator& scratc
                        LogError(ModuleName::ErrorReporting,
                                 "Couldn't send report to Sentry: {}. {}",
                                 error,
-                                response);
+                                response.WrittenString());
 
                        if (error == WebError::Non200Response) {
                            // There's something wrong with the envelope. We shall keep it, but hidden from

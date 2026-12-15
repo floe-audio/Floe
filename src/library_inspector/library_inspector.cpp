@@ -78,10 +78,8 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
         return ErrorCode {CommonError::InvalidFileFormat};
     }
 
-    DynamicArray<char> lua_print_buf {arena};
-    auto lua_print_writer = dyn::WriterFor(lua_print_buf);
-    DynamicArray<char> file_check_buf {arena};
-    auto file_check_writer = dyn::WriterFor(file_check_buf);
+    AllocatingWriter lua_print {arena};
+    AllocatingWriter file_check {arena};
     ArenaAllocator lib_arena {PageAllocator::Instance()};
     ArenaAllocator scratch_arena {PageAllocator::Instance()};
 
@@ -91,7 +89,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     if (auto const file_data = ReadEntireFile(library_file, scratch_arena); file_data.HasValue()) {
         auto reader = Reader::FromMemory(file_data.Value());
         sample_lib::Options opts {};
-        if (*format == sample_lib::FileFormat::Lua) opts.print_capture = &lua_print_writer;
+        if (*format == sample_lib::FileFormat::Lua) opts.print_capture = &lua_print.writer;
         auto outcome = sample_lib::Read(reader, *format, library_file, lib_arena, scratch_arena, opts);
         if (outcome.HasError())
             parse_error = outcome.Error();
@@ -101,7 +99,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
         parse_error = sample_lib::Error {file_data.Error(), "failed to read library file"_s};
     }
 
-    if (lib) sample_lib::CheckAllReferencedFilesExist(*lib, file_check_writer);
+    if (lib) sample_lib::CheckAllReferencedFilesExist(*lib, file_check.writer);
 
     // Build a set of referenced library-relative file paths so we can scan for orphans.
     Set<String> referenced_paths {};
@@ -161,10 +159,9 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     }
 
     // Buffer the whole document so we can print it as a single write to stdout.
-    DynamicArray<char> doc_buf {arena};
-    auto doc_writer = dyn::WriterFor(doc_buf);
-    ld::Context ctx {.out = doc_writer, .format = out_format};
-    if (out_format == ld::Format::Lua) dyn::AppendSpan(doc_buf, "return "_s);
+    AllocatingWriter doc {arena};
+    ld::Context ctx {.out = doc.writer, .format = out_format};
+    if (out_format == ld::Format::Lua) TRY(doc.writer.WriteChars("return "_s));
     TRY(ld::WriteObjectBegin(ctx));
 
     TRY(ld::WriteKeyObjectBegin(ctx, "parse"));
@@ -177,8 +174,8 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     } else {
         TRY(ld::WriteKeyNull(ctx, "error"));
     }
-    TRY(ld::WriteKeyValue(ctx, "lua_print_output", (String)lua_print_buf));
-    TRY(ld::WriteKeyValue(ctx, "file_check_output", (String)file_check_buf));
+    TRY(ld::WriteKeyValue(ctx, "lua_print_output", lua_print.WrittenString()));
+    TRY(ld::WriteKeyValue(ctx, "file_check_output", file_check.WrittenString()));
     TRY(ld::WriteObjectEnd(ctx));
 
     if (lib) TRY(ld::Dump(ctx, *lib, arena));
@@ -196,9 +193,9 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     TRY(ld::WriteObjectEnd(ctx));
 
     TRY(ld::WriteObjectEnd(ctx));
-    dyn::Append(doc_buf, '\n');
+    TRY(doc.writer.WriteChar('\n'));
 
-    auto _ = StdPrint(StdStream::Out, doc_buf);
+    auto _ = StdPrint(StdStream::Out, doc.WrittenString());
 
     return parse_error ? 1 : 0;
 }

@@ -826,16 +826,15 @@ static void HotReloadPlugin(Standalone& standalone, Optional<String> dso_path, A
         }
     }
 
-    DynamicArray<u8> saved_gui_state {PageAllocator::Instance()};
+    AllocatingWriter saved_gui_state {PageAllocator::Instance()};
     {
         auto const floe_ext =
             (FloeClapExtension const*)inst->plugin->get_extension(inst->plugin, k_floe_clap_extension_id);
         if (floe_ext && floe_ext->save_gui_state) {
-            auto writer = dyn::WriterFor(saved_gui_state);
-            if (floe_ext->save_gui_state(inst->plugin, writer))
+            if (floe_ext->save_gui_state(inst->plugin, saved_gui_state.writer))
                 LogInfo(ModuleName::Standalone,
                         "Hot-reload: saved gui state ({} bytes)",
-                        saved_gui_state.size);
+                        saved_gui_state.Written().size);
             else
                 LogWarning(ModuleName::Standalone, "Hot-reload: failed to save gui state");
         }
@@ -872,14 +871,13 @@ static void HotReloadPlugin(Standalone& standalone, Optional<String> dso_path, A
         }
     }
 
-    if (saved_gui_state.size) {
+    if (saved_gui_state.Written().size) {
         auto* new_inst = standalone.plugin_instance;
         auto const floe_ext =
             (FloeClapExtension const*)new_inst->plugin->get_extension(new_inst->plugin,
                                                                       k_floe_clap_extension_id);
         if (floe_ext && floe_ext->load_gui_state) {
-            if (floe_ext->load_gui_state(new_inst->plugin,
-                                         String {(char const*)saved_gui_state.data, saved_gui_state.size}))
+            if (floe_ext->load_gui_state(new_inst->plugin, saved_gui_state.WrittenString()))
                 LogInfo(ModuleName::Standalone, "Hot-reload: restored gui state");
             else
                 LogWarning(ModuleName::Standalone, "Hot-reload: failed to restore gui state");

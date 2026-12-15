@@ -30,17 +30,16 @@ TEST_CASE(TestWeb) {
     DEFER { WebGlobalCleanup(); };
 
     {
-        DynamicArray<char> buffer {tester.scratch_arena};
+        AllocatingWriter response {tester.scratch_arena};
         auto const get_url = fmt::Join(tester.scratch_arena, Array {k_base_url, "/get"}, ""_s);
-        auto writer = dyn::WriterFor(buffer);
-        auto o = HttpsGet(get_url, writer);
+        auto o = HttpsGet(get_url, response.writer);
         if (o.HasError()) {
             LOG_WARNING("Failed to HttpsGet: {}", o.Error());
         } else {
-            tester.log.Debug("GET response: {}", buffer);
+            tester.log.Debug("GET response: {}", response.WrittenString());
 
             using namespace json;
-            auto parse_o = json::Parse(buffer,
+            auto parse_o = json::Parse(response.WrittenString(),
                                        [&](EventHandlerStack&, Event const& event) {
                                            String url;
                                            if (SetIfMatchingRef(event, "url", url)) {
@@ -57,22 +56,21 @@ TEST_CASE(TestWeb) {
     }
 
     {
-        DynamicArray<char> buffer {tester.scratch_arena};
+        AllocatingWriter response {tester.scratch_arena};
         auto const post_url = fmt::Join(tester.scratch_arena, Array {k_base_url, "/post"}, ""_s);
-        auto writer = dyn::WriterFor(buffer);
         auto o = HttpsPost(post_url,
                            "data",
-                           &writer,
+                           &response.writer,
                            {
                                .headers = Array {"Content-Type: text/plain"_s},
                            });
         if (o.HasError()) {
             LOG_WARNING("Failed to HttpsPost: {}", o.Error());
         } else {
-            tester.log.Debug("POST response: {}", buffer);
+            tester.log.Debug("POST response: {}", response.WrittenString());
 
             using namespace json;
-            auto parse_o = json::Parse(buffer,
+            auto parse_o = json::Parse(response.WrittenString(),
                                        [&](EventHandlerStack&, Event const& event) {
                                            String data;
                                            if (SetIfMatchingRef(event, "data", data)) {

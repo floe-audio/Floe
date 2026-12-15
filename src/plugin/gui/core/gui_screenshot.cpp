@@ -759,9 +759,8 @@ void MaybeWriteUiDump(GuiState& g) {
     if (loading) GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
 
     auto& arena = g.scratch_arena;
-    DynamicArray<char> json_buf {arena};
-    auto writer = dyn::WriterFor(json_buf);
-    json::WriteContext ctx {.out = writer, .add_whitespace = true};
+    AllocatingWriter json_out {arena};
+    json::WriteContext ctx {.out = json_out.writer, .add_whitespace = true};
     auto const write_json = [&]() -> ErrorCodeOr<void> {
         TRY(json::WriteObjectBegin(ctx));
         TRY(json::WriteKeyValue(ctx, "window_width", GuiIo().in.window_size.width));
@@ -789,14 +788,15 @@ void MaybeWriteUiDump(GuiState& g) {
         return;
     }
 
-    if (String {json_buf} == String {g.last_ui_dump}) return;
-    dyn::Assign(g.last_ui_dump, json_buf);
+    auto const json = json_out.WrittenString();
+    if (json == String {g.last_ui_dump}) return;
+    dyn::Assign(g.last_ui_dump, json);
 
     // Write then rename so that readers never see a partially written file.
     DynamicArray<char> temp_path {arena};
     dyn::AppendSpan(temp_path, out_path);
     dyn::AppendSpan(temp_path, ".tmp"_s);
-    if (auto const w = WriteFile(temp_path, json_buf); w.HasError())
+    if (auto const w = WriteFile(temp_path, json); w.HasError())
         LogError(ModuleName::Gui, "Failed to write UI dump: {}", w.Error());
     else if (auto const rn = Rename(temp_path, out_path); rn.HasError())
         LogError(ModuleName::Gui, "Failed to rename UI dump: {}", rn.Error());

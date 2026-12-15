@@ -1360,9 +1360,8 @@ LoadTestLibrary(tests::Tester& tester, LibFolder folder, String lib_subpath) {
 
 static ErrorCodeOr<Span<u8 const>>
 CreateValidTestPackage(tests::Tester& tester, LibFolder folder, String lib_subpath, bool include_presets) {
-    DynamicArray<u8> zip_data {tester.scratch_arena};
-    auto writer = dyn::WriterFor(zip_data);
-    auto package = WriterCreate(writer);
+    AllocatingWriter zip_data {tester.scratch_arena};
+    auto package = WriterCreate(zip_data.writer);
     DEFER { WriterDestroy(package); };
 
     auto lib = TRY(LoadTestLibrary(tester, folder, lib_subpath));
@@ -1496,9 +1495,8 @@ TEST_CASE(TestPackageInstallationUpdatePresets) {
 
     auto const create_zip_file =
         [&](String filename, u32 version, String default_preset = {}) -> ErrorCodeOr<String> {
-        DynamicArray<u8> data {tester.scratch_arena};
-        auto writer = dyn::WriterFor(data);
-        auto package = WriterCreate(writer);
+        AllocatingWriter data {tester.scratch_arena};
+        auto package = WriterCreate(data.writer);
         DEFER { WriterDestroy(package); };
 
         auto const folder =
@@ -1525,7 +1523,7 @@ TEST_CASE(TestPackageInstallationUpdatePresets) {
         WriterFinalise(package);
 
         auto const zip = tests::TempFilename(tester);
-        TRY(WriteFile(zip, data));
+        TRY(WriteFile(zip, data.Written()));
         return zip;
     };
 
@@ -1689,9 +1687,8 @@ TEST_CASE(TestPackageInstallationDefaultPresetSuggestion) {
 
     auto const create_zip_file = [&](String default_preset,
                                      bool with_bank_ini = true) -> ErrorCodeOr<String> {
-        DynamicArray<u8> data {tester.scratch_arena};
-        auto writer = dyn::WriterFor(data);
-        auto package = WriterCreate(writer);
+        AllocatingWriter data {tester.scratch_arena};
+        auto package = WriterCreate(data.writer);
         DEFER { WriterDestroy(package); };
 
         auto const folder =
@@ -1726,7 +1723,7 @@ TEST_CASE(TestPackageInstallationDefaultPresetSuggestion) {
         WriterFinalise(package);
 
         auto const zip = tests::TempFilename(tester);
-        TRY(WriteFile(zip, data));
+        TRY(WriteFile(zip, data.Written()));
         return zip;
     };
 

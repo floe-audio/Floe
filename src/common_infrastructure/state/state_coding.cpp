@@ -2384,9 +2384,8 @@ struct JsonPresetParam {
 template <typename Type>
 static ErrorCodeOr<String>
 MakeJsonPresetFromParams(ArenaAllocator& arena, Version version, Span<JsonPresetParam<Type>> params) {
-    DynamicArray<char> json {arena};
-    auto json_writer = dyn::WriterFor(json);
-    json::WriteContext writer = {.out = json_writer, .add_whitespace = false};
+    AllocatingWriter json {arena};
+    json::WriteContext writer = {.out = json.writer, .add_whitespace = false};
 
     TRY(WriteObjectBegin(writer));
 
@@ -2404,7 +2403,7 @@ MakeJsonPresetFromParams(ArenaAllocator& arena, Version version, Span<JsonPreset
     }
 
     TRY(WriteObjectEnd(writer));
-    return json.ToOwnedSpan();
+    return json.ToOwnedString();
 }
 
 template <typename Type>

@@ -82,6 +82,78 @@ TEST_CASE(TestWriter) {
         TRY(char_writer.Flush());
         CHECK_EQ(buf.Items(), "abcdefghijklmnopqrstuvwxyz"_s);
     }
+
+    SUBCASE("allocating") {
+        LeakDetectingAllocator a;
+        AllocatingWriter aw {a};
+        CHECK_EQ(aw.WrittenString(), ""_s);
+
+        auto const write_through_interface = [](Writer& writer) -> ErrorCodeOr<void> {
+            TRY(writer.WriteChars("hello"_s));
+            TRY(writer.WriteChar(' '));
+            return writer.Flush();
+        };
+        TRY(write_through_interface(aw.writer));
+        CHECK_EQ(aw.WrittenString(), "hello "_s);
+
+        // grows past the initial allocation without losing bytes
+        DynamicArray<char> expected {a};
+        dyn::AppendSpan(expected, "hello "_s);
+        for (auto _ : Range(50)) {
+            for (auto ch : Range<char>('a', 'z' + 1)) {
+                TRY(aw.writer.WriteChar(ch));
+                dyn::Append(expected, ch);
+            }
+        }
+        TRY(aw.writer.WriteCharRepeated('-', 100));
+        dyn::InsertRepeated(expected, expected.size, 100, '-');
+        CHECK_EQ(aw.WrittenString(), expected.Items());
+
+        aw.writer.DiscardBuffered();
+        CHECK_EQ(aw.WrittenString(), ""_s);
+        TRY(aw.writer.WriteChars("again"_s));
+        CHECK_EQ(aw.WrittenString(), "again"_s);
+
+        aw.Clear();
+        CHECK_EQ(aw.WrittenString(), ""_s);
+    }
+
+    SUBCASE("allocating reserve") {
+        LeakDetectingAllocator a;
+        AllocatingWriter aw {a};
+        aw.Reserve(100);
+        CHECK(aw.writer.buffer.size >= 100);
+        auto const reserved_data = aw.writer.buffer.data;
+        for (auto _ : Range(100))
+            TRY(aw.writer.WriteChar('x'));
+        CHECK(aw.writer.buffer.data == reserved_data);
+        CHECK_EQ(aw.Written().size, 100uz);
+    }
+
+    SUBCASE("allocating to owned") {
+        LeakDetectingAllocator a;
+
+        {
+            AllocatingWriter aw {a};
+            TRY(aw.writer.WriteChars("owned"_s));
+            auto const owned = aw.ToOwnedString();
+            CHECK_EQ(owned, "owned"_s);
+            CHECK_EQ(aw.WrittenString(), ""_s);
+
+            // the writer is reusable after giving away its allocation
+            TRY(aw.writer.WriteChars("more"_s));
+            CHECK_EQ(aw.WrittenString(), "more"_s);
+
+            a.Free(owned.ToByteSpan());
+        }
+
+        {
+            AllocatingWriter aw {a};
+            CHECK(aw.ToOwnedSpan().size == 0);
+            aw.Reserve(10);
+            CHECK(aw.ToOwnedSpan().size == 0);
+        }
+    }
     return k_success;
 }
 
