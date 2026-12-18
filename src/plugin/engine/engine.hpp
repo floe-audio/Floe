@@ -79,7 +79,8 @@ struct Engine : ProcessorListener {
 
     Atomic<TimePoint> request_main_thread_callback_at {};
 
-    DynamicArrayBounded<char, PRODUCTION_BUILD ? 0 : 200> state_change_description {};
+    Array<char, PRODUCTION_BUILD ? 0 : 200> state_change_description_buffer;
+    usize state_change_description_size {};
 
     ThreadsafeFunctionQueue main_thread_callbacks {.arena = {PageAllocator::Instance()}};
 
