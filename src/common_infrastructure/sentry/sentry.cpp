@@ -80,7 +80,7 @@ static void CheckDsn(DsnInfo dsn) {
 // Empty if the blob doesn't fit.
 static String CreateJsonBlob(Sentry& sentry,
                              FunctionRef<ErrorCodeOr<void>(json::WriteContext& writer)> write_func) {
-    FixedWriter blob {sentry.context_json_buffer.Items().SubSpan(sentry.context_json_size)};
+    FixedWriter blob {sentry.context_json.data.Items().SubSpan(sentry.context_json.size)};
     json::WriteContext json_writer {
         .out = blob.writer,
         .add_whitespace = false,
@@ -91,7 +91,7 @@ static String CreateJsonBlob(Sentry& sentry,
     if (blob.truncated) return {};
 
     auto const json = blob.WrittenString();
-    sentry.context_json_size += json.size;
+    sentry.context_json.size += json.size;
 
     // we want to be able to print the context directly into an existing JSON event so we remove the
     // object braces

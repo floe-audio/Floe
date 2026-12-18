@@ -138,8 +138,7 @@ struct Sentry {
     Atomic<u32> session_sequence = 0;
     Atomic<u64> seed = {};
     Atomic<bool> session_ended = false;
-    Array<char, Kb(3)> context_json_buffer;
-    usize context_json_size {};
+    FixedString<Kb(3)> context_json {};
     String user_context_json {};
     String device_context_json {};
     String os_context_json {};

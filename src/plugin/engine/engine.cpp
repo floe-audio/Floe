@@ -683,11 +683,11 @@ bool StateModifiedFromPinned(Engine& engine) {
 
     if constexpr (!PRODUCTION_BUILD) {
         auto const& last = PinnedSnapshotForModificationCheck(engine);
-        engine.state_change_description_size = 0;
+        engine.state_change_description.size = 0;
         if (changed) {
-            FixedWriter description {engine.state_change_description_buffer};
+            FixedWriter description {engine.state_change_description.data};
             auto _ = WriteDiffDescription(description.writer, last, current);
-            engine.state_change_description_size = description.writer.buffer_used;
+            engine.state_change_description.size = description.writer.buffer_used;
         }
     }
 
