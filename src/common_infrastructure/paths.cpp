@@ -75,15 +75,17 @@ static String AlwaysScannedFolder(ScanFolderType type, ArenaAllocator& allocator
         }
         d;
     });
-    DynamicArrayBounded<char, 500> error_log;
-    auto error_writer = dyn::WriterFor(error_log);
-    auto const result =
-        FloeKnownDirectory(allocator, dir_type, k_nullopt, {.create = create, .error_log = &error_writer});
-    if (error_log.size) {
+    Array<char, 500> error_log_storage;
+    FixedWriter error_log {error_log_storage};
+    auto const result = FloeKnownDirectory(allocator,
+                                           dir_type,
+                                           k_nullopt,
+                                           {.create = create, .error_log = &error_log.writer});
+    if (error_log.WrittenString().size) {
         ReportError(ErrorLevel::Warning,
                     HashFnv1a("always scanned folder") + ToInt(dir_type),
                     "Failed to get always scanned folder\n{}",
-                    error_log);
+                    error_log.WrittenString());
     }
     return result;
 }
@@ -100,32 +102,33 @@ FloePaths CreateFloePaths(ArenaAllocator& arena, bool create_folders) {
         result.always_scanned_folder[type] = AlwaysScannedFolder((ScanFolderType)type, arena, create_folders);
 
     {
-        DynamicArrayBounded<char, Kb(1)> error_log;
-        auto writer = dyn::WriterFor(error_log);
+        Array<char, Kb(1)> error_log_storage;
+        FixedWriter error_log {error_log_storage};
         result.autosave_path = FloeKnownDirectory(arena,
                                                   FloeKnownDirectoryType::Autosaves,
                                                   k_nullopt,
-                                                  {.create = create_folders, .error_log = &writer});
-        if (error_log.size) {
+                                                  {.create = create_folders, .error_log = &error_log.writer});
+        if (error_log.WrittenString().size) {
             ReportError(ErrorLevel::Warning,
                         HashFnv1a("autosave path"),
                         "Failed to get autosave path\n{}",
-                        error_log);
+                        error_log.WrittenString());
         }
     }
 
     {
-        DynamicArrayBounded<char, Kb(1)> error_log;
-        auto writer = dyn::WriterFor(error_log);
-        result.persistent_store_path = FloeKnownDirectory(arena,
-                                                          FloeKnownDirectoryType::State,
-                                                          "persistent_store"_s,
-                                                          {.create = create_folders, .error_log = &writer});
-        if (error_log.size) {
+        Array<char, Kb(1)> error_log_storage;
+        FixedWriter error_log {error_log_storage};
+        result.persistent_store_path =
+            FloeKnownDirectory(arena,
+                               FloeKnownDirectoryType::State,
+                               "persistent_store"_s,
+                               {.create = create_folders, .error_log = &error_log.writer});
+        if (error_log.WrittenString().size) {
             ReportError(ErrorLevel::Warning,
                         HashFnv1a("persistent store path"),
                         "Failed to get persistent store path\n{}",
-                        error_log);
+                        error_log.WrittenString());
         }
     }
 

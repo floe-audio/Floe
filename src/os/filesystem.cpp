@@ -256,17 +256,22 @@ Optional<String> LogFolder() {
 }
 
 String PreferencesFilepath(String* error_log) {
-    static DynamicArrayBounded<char, 200> error_log_buffer;
-    static String path = []() {
+    struct Result {
+        String path;
+        String error_log;
+    };
+    static Result const result = []() {
         static FixedSizeAllocator<500> allocator {&PageAllocator::Instance()};
-        auto writer = dyn::WriterFor(error_log_buffer);
-        return FloeKnownDirectory(allocator,
-                                  FloeKnownDirectoryType::Preferences,
-                                  "floe.ini"_s,
-                                  {.create = true, .error_log = &writer});
+        static Array<char, 200> error_log_storage;
+        FixedWriter error_log_writer {error_log_storage};
+        auto const path = FloeKnownDirectory(allocator,
+                                             FloeKnownDirectoryType::Preferences,
+                                             "floe.ini"_s,
+                                             {.create = true, .error_log = &error_log_writer.writer});
+        return Result {.path = path, .error_log = error_log_writer.WrittenString()};
     }();
-    if (error_log) *error_log = error_log_buffer;
-    return path;
+    if (error_log) *error_log = result.error_log;
+    return result.path;
 }
 
 ErrorCodeOr<MutableString>

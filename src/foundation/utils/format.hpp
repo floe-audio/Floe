@@ -577,6 +577,15 @@ PUBLIC inline void AppendFormatted(DynCharArray& output, String format, Args con
     writer.FlushOrDiscard();
 }
 
+template <usize k_capacity, typename... Args>
+PUBLIC inline void
+AppendFormatted(DynamicArrayBounded<char, k_capacity>& output, String format, Args const&... args) {
+    FixedWriter writer {dyn::UnusedCapacityBytes(output)};
+    auto const outcome = FormatToWriter(writer.writer, format, args...);
+    ASSERT_HOT(!outcome.HasError());
+    output.ResizeWithoutCtorDtor(output.size + writer.writer.buffer_used);
+}
+
 } // namespace details
 
 template <dyn::DynArray DynCharArray, typename... Args>
@@ -743,10 +752,10 @@ PUBLIC UuidArray Uuid(u64& seed) {
 using TimestampRfc3339UtcArray = DynamicArrayBounded<char, k_rfc3339_utc_size>;
 
 PUBLIC TimestampRfc3339UtcArray TimestampRfc3339Utc(DateAndTime date) {
-    DynamicArrayBounded<char, k_rfc3339_utc_size> result;
-    auto writer = dyn::BufferedWriterFor(result);
-    auto const _ = ValueToString(writer, date, {.rfc3339_utc = true});
-    writer.FlushOrDiscard();
+    TimestampRfc3339UtcArray result;
+    FixedWriter writer {dyn::UnusedCapacityBytes(result)};
+    auto const _ = ValueToString(writer.writer, date, {.rfc3339_utc = true});
+    result.ResizeWithoutCtorDtor(writer.writer.buffer_used);
     return result;
 }
 

@@ -482,7 +482,8 @@ void EventCallback([[maybe_unused]] ConstFSEventStreamRef stream_ref,
     DEFER { watcher.tsan_sync_barrier.StoreCallbackSynced(true); };
 
     if constexpr (k_debug_fsevents) {
-        DynamicArrayBounded<char, 4000> info;
+        Array<char, 4000> info_storage;
+        FixedWriter info {info_storage};
         struct Flag {
             FSEventStreamEventFlags flag;
             String name;
@@ -512,7 +513,7 @@ void EventCallback([[maybe_unused]] ConstFSEventStreamRef stream_ref,
             {kFSEventStreamEventFlagOwnEvent, "OwnEvent"},
             {kFSEventStreamEventFlagItemCloned, "ItemCloned"},
         };
-        auto writer = dyn::WriterFor(info);
+        auto& writer = info.writer;
 
         auto _ = fmt::AppendLine(writer, "FSEvent received {} events:", num_events);
 
@@ -533,7 +534,7 @@ void EventCallback([[maybe_unused]] ConstFSEventStreamRef stream_ref,
             MAYBE_UNUSED auto u5 = fmt::AppendLine(writer, "  }}");
         }
 
-        LogDebug(ModuleName::Filesystem, info);
+        LogDebug(ModuleName::Filesystem, info.WrittenString());
     }
 
     {

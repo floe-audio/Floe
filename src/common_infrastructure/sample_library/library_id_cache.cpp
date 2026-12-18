@@ -16,12 +16,12 @@ constexpr String k_cache_filename = "library_id_cache.bin"_s;
 } // namespace
 
 String LibraryIdCachePath(ArenaAllocator& arena, bool create_parent_dir) {
-    DynamicArrayBounded<char, Kb(1)> error_log;
-    auto writer = dyn::WriterFor(error_log);
+    Array<char, Kb(1)> error_log_storage;
+    FixedWriter error_log {error_log_storage};
     auto const path = FloeKnownDirectory(arena,
                                          FloeKnownDirectoryType::State,
                                          k_cache_filename,
-                                         {.create = create_parent_dir, .error_log = &writer});
+                                         {.create = create_parent_dir, .error_log = &error_log.writer});
     return path;
 }
 

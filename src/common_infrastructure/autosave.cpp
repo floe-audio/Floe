@@ -338,12 +338,12 @@ void QueueAutosave(AutosaveState& state, StateSnapshot const& snapshot) {
             // We only queue a new autosave if the snapshot has changed.
             if (state.snapshot != snapshot) {
                 if constexpr (!PRODUCTION_BUILD) {
-                    DynamicArrayBounded<char, Kb(4)> diff {};
-                    auto writer = dyn::BufferedWriterFor(diff);
-                    auto _ = WriteDiffDescription(writer, state.snapshot, snapshot);
-                    writer.FlushOrDiscard();
-                    if (EndsWith(diff, '\n')) --diff.size;
-                    LogDebug(ModuleName::Main, "Autosave diff: {}", diff);
+                    Array<char, Kb(4)> diff_storage;
+                    FixedWriter diff {diff_storage};
+                    auto _ = WriteDiffDescription(diff.writer, state.snapshot, snapshot);
+                    auto description = diff.WrittenString();
+                    if (EndsWith(description, '\n')) description.RemoveSuffix(1);
+                    LogDebug(ModuleName::Main, "Autosave diff: {}", description);
                 }
                 state.snapshot = snapshot;
                 state.state = AutosaveState::State::SaveRequested;

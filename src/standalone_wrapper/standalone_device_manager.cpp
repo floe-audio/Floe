@@ -440,18 +440,18 @@ static void SaveDeviceSelection(DeviceManager& dm, persistent_store::Id key, Str
 }
 
 static Optional<String> StorePath(ArenaAllocator& arena) {
-    DynamicArrayBounded<char, Kb(1)> error_log;
-    auto writer = dyn::WriterFor(error_log);
+    Array<char, Kb(1)> error_log_storage;
+    FixedWriter error_log {error_log_storage};
 
     auto const result = FloeKnownDirectory(arena,
                                            FloeKnownDirectoryType::State,
                                            "standalone_persistent_store"_s,
-                                           {.create = true, .error_log = &writer});
-    if (error_log.size) {
+                                           {.create = true, .error_log = &error_log.writer});
+    if (error_log.WrittenString().size) {
         ReportError(ErrorLevel::Warning,
                     HashFnv1a("persistent store path"),
                     "Failed to get standalone persistent store\n{}",
-                    error_log);
+                    error_log.WrittenString());
         return k_nullopt;
     }
 

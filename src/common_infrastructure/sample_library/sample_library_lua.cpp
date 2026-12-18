@@ -3012,10 +3012,10 @@ struct LuaCodePrinter {
         });
 
         if (mode_flags & PrintModeFlagsDocumentedExample) {
-            DynamicArrayBounded<char, 4000> comment_buffer;
-            auto comment_writer = dyn::WriterFor(comment_buffer);
-            TRY(f.AppendDescription(comment_writer, true));
-            TRY(PrintWordwrappedComment(writer, comment_buffer, indent));
+            Array<char, 4000> comment_storage;
+            FixedWriter comment {comment_storage};
+            TRY(f.AppendDescription(comment.writer, true));
+            TRY(PrintWordwrappedComment(writer, comment.WrittenString(), indent));
         }
 
         TRY(PrintIndent(writer, indent));

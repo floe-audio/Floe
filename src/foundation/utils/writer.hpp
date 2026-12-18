@@ -178,3 +178,40 @@ struct AllocatingWriter {
     Allocator& allocator;
     Writer writer {};
 };
+
+// Based on Zig's std.Io.Writer.fixed. The writer's buffer is the caller's storage, so writes are an inline
+// copy and buffer_used is the length of what's been written: Flush() is a no-op and DiscardBuffered() clears
+// everything. Bytes that don't fit are dropped and 'truncated' is set. Pass &writer to anything taking a
+// Writer&, then read back with Written().
+struct FixedWriter {
+    explicit FixedWriter(Span<u8> storage) {
+        writer.buffer = storage;
+        writer.object = this;
+        writer.drain = Drain;
+    }
+    explicit FixedWriter(Span<char> storage) : FixedWriter(storage.ToByteSpan()) {}
+    NON_COPYABLE_AND_MOVEABLE(FixedWriter);
+
+    ~FixedWriter() { writer.buffer_used = 0; }
+
+    Span<u8> Written() const { return {writer.buffer.data, writer.buffer_used}; }
+    String WrittenString() const { return {(char const*)writer.buffer.data, writer.buffer_used}; }
+
+    void Clear() {
+        writer.buffer_used = 0;
+        truncated = false;
+    }
+
+    static ErrorCodeOr<void> Drain(Writer& writer, Span<u8 const> bytes) {
+        auto& self = *(FixedWriter*)writer.object;
+        ASSERT(&self.writer == &writer);
+        auto const fitting_size = Min(bytes.size, writer.buffer.size - writer.buffer_used);
+        if (fitting_size) CopyMemory(writer.buffer.data + writer.buffer_used, bytes.data, fitting_size);
+        writer.buffer_used += fitting_size;
+        if (fitting_size != bytes.size) self.truncated = true;
+        return k_success;
+    }
+
+    Writer writer {};
+    bool truncated {};
+};

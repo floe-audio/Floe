@@ -83,6 +83,43 @@ TEST_CASE(TestWriter) {
         CHECK_EQ(buf.Items(), "abcdefghijklmnopqrstuvwxyz"_s);
     }
 
+    SUBCASE("fixed") {
+        Array<char, 8> storage;
+        FixedWriter fw {storage};
+        CHECK_EQ(fw.WrittenString(), ""_s);
+
+        TRY(fw.writer.WriteChars("0123"_s));
+        TRY(fw.writer.Flush());
+        CHECK_EQ(fw.WrittenString(), "0123"_s);
+        CHECK(!fw.truncated);
+
+        // keeps as much as fits
+        TRY(fw.writer.WriteChars("456789"_s));
+        CHECK_EQ(fw.WrittenString(), "01234567"_s);
+        CHECK(fw.truncated);
+        TRY(fw.writer.WriteChar('a'));
+        TRY(fw.writer.WriteCharRepeated('b', 100));
+        CHECK_EQ(fw.WrittenString(), "01234567"_s);
+
+        fw.Clear();
+        CHECK_EQ(fw.WrittenString(), ""_s);
+        CHECK(!fw.truncated);
+
+        // filling it exactly isn't a truncation
+        TRY(fw.writer.WriteChars("abcdefgh"_s));
+        CHECK_EQ(fw.WrittenString(), "abcdefgh"_s);
+        CHECK(!fw.truncated);
+        TRY(fw.writer.WriteChar('i'));
+        CHECK(fw.truncated);
+    }
+
+    SUBCASE("fixed with no storage") {
+        FixedWriter fw {Span<u8> {}};
+        TRY(fw.writer.WriteChars("abc"_s));
+        CHECK_EQ(fw.WrittenString(), ""_s);
+        CHECK(fw.truncated);
+    }
+
     SUBCASE("allocating") {
         LeakDetectingAllocator a;
         AllocatingWriter aw {a};

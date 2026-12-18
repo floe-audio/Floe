@@ -967,31 +967,32 @@ PollDirectoryChanges(DirectoryWatcher& watcher, PollDirectoryChangesArgs args) {
             });
 
             if constexpr (k_debug_inotify) {
-                DynamicArrayBounded<char, 2000> printout;
+                Array<char, 2000> printout_storage;
+                FixedWriter printout {printout_storage};
                 auto _ = [&]() -> ErrorCodeOr<void> {
-                    auto writer = dyn::WriterFor(printout);
+                    auto& writer = printout.writer;
                     TRY(fmt::AppendLine(writer, "{{"));
                     TRY(fmt::AppendLine(writer, "  .wd = {}", event.wd));
 
                     {
                         TRY(fmt::FormatToWriter(writer, "  .mask = "));
-                        auto const sz = printout.size;
-                        if (event.mask & IN_ACCESS) dyn::AppendSpan(printout, "ACCESS, "_s);
-                        if (event.mask & IN_ATTRIB) dyn::AppendSpan(printout, "ATTRIB, "_s);
-                        if (event.mask & IN_CLOSE_WRITE) dyn::AppendSpan(printout, "CLOSE_WRITE, "_s);
-                        if (event.mask & IN_CLOSE_NOWRITE) dyn::AppendSpan(printout, "CLOSE_NOWRITE, "_s);
-                        if (event.mask & IN_CREATE) dyn::AppendSpan(printout, "CREATE, "_s);
-                        if (event.mask & IN_DELETE) dyn::AppendSpan(printout, "DELETE, "_s);
-                        if (event.mask & IN_DELETE_SELF) dyn::AppendSpan(printout, "DELETE_SELF, "_s);
-                        if (event.mask & IN_MODIFY) dyn::AppendSpan(printout, "MODIFY, "_s);
-                        if (event.mask & IN_MOVE_SELF) dyn::AppendSpan(printout, "MOVE_SELF, "_s);
-                        if (event.mask & IN_MOVED_FROM) dyn::AppendSpan(printout, "MOVED_FROM, "_s);
-                        if (event.mask & IN_MOVED_TO) dyn::AppendSpan(printout, "MOVED_TO, "_s);
-                        if (event.mask & IN_OPEN) dyn::AppendSpan(printout, "OPEN, "_s);
-                        if (event.mask & IN_IGNORED) dyn::AppendSpan(printout, "IGNORED, "_s);
-                        if (event.mask & IN_ISDIR) dyn::AppendSpan(printout, "ISDIR, "_s);
-                        if (sz != printout.size) printout.size -= 2;
-                        dyn::Append(printout, '\n');
+                        auto const size_before_flags = writer.buffer_used;
+                        if (event.mask & IN_ACCESS) TRY(writer.WriteChars("ACCESS, "_s));
+                        if (event.mask & IN_ATTRIB) TRY(writer.WriteChars("ATTRIB, "_s));
+                        if (event.mask & IN_CLOSE_WRITE) TRY(writer.WriteChars("CLOSE_WRITE, "_s));
+                        if (event.mask & IN_CLOSE_NOWRITE) TRY(writer.WriteChars("CLOSE_NOWRITE, "_s));
+                        if (event.mask & IN_CREATE) TRY(writer.WriteChars("CREATE, "_s));
+                        if (event.mask & IN_DELETE) TRY(writer.WriteChars("DELETE, "_s));
+                        if (event.mask & IN_DELETE_SELF) TRY(writer.WriteChars("DELETE_SELF, "_s));
+                        if (event.mask & IN_MODIFY) TRY(writer.WriteChars("MODIFY, "_s));
+                        if (event.mask & IN_MOVE_SELF) TRY(writer.WriteChars("MOVE_SELF, "_s));
+                        if (event.mask & IN_MOVED_FROM) TRY(writer.WriteChars("MOVED_FROM, "_s));
+                        if (event.mask & IN_MOVED_TO) TRY(writer.WriteChars("MOVED_TO, "_s));
+                        if (event.mask & IN_OPEN) TRY(writer.WriteChars("OPEN, "_s));
+                        if (event.mask & IN_IGNORED) TRY(writer.WriteChars("IGNORED, "_s));
+                        if (event.mask & IN_ISDIR) TRY(writer.WriteChars("ISDIR, "_s));
+                        if (size_before_flags != writer.buffer_used) writer.buffer_used -= 2;
+                        TRY(writer.WriteChar('\n'));
                     }
 
                     TRY(fmt::AppendLine(writer,
@@ -1002,7 +1003,7 @@ PollDirectoryChanges(DirectoryWatcher& watcher, PollDirectoryChangesArgs args) {
                     TRY(writer.WriteChars("}}"));
                     return k_success;
                 }();
-                LogDebug(ModuleName::Filesystem, printout);
+                LogDebug(ModuleName::Filesystem, printout.WrittenString());
             }
 
             // "Watch was removed explicitly (inotify_rm_watch()) or automatically (file was deleted, or

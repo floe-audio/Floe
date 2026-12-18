@@ -396,9 +396,9 @@ void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(W
     // Info, warnings and errors should be added to the ring buffer. We can access these when we report errors
     // online.
     if (level > LogLevel::Debug) {
-        DynamicArrayBounded<char, LogRingBuffer::k_max_message_size> message;
-        auto writer = dyn::BufferedWriterFor(message);
-        auto _ = WriteLogLine(writer,
+        Array<char, LogRingBuffer::k_max_message_size> message_storage;
+        FixedWriter message {message_storage};
+        auto _ = WriteLogLine(message.writer,
                               module_name,
                               level,
                               write_message,
@@ -409,16 +409,14 @@ void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(W
                                   .thread = true,
                                   .newline = false,
                               });
-        writer.FlushOrDiscard();
-        g_message_ring_buffer.Write(message);
+        g_message_ring_buffer.Write(message.WrittenString());
     }
 
     if (level == LogLevel::Debug) {
-        DynamicArrayBounded<char, Kb(8)> message;
-        auto writer = dyn::BufferedWriterFor(message);
-        auto const o = write_message(writer);
-        writer.FlushOrDiscard();
-        if (o.Succeeded()) TracyMessage(message.data, message.size);
+        Array<char, Kb(8)> message_storage;
+        FixedWriter message {message_storage};
+        auto const o = write_message(message.writer);
+        if (o.Succeeded()) TracyMessage(message.WrittenString().data, message.WrittenString().size);
     }
 
     // For debugging purposes, we also log to a file and stderr.

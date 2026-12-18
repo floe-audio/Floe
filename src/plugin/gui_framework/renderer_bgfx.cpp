@@ -116,12 +116,15 @@ struct SharedRendererState {
                               location.line,
                               buffer.AsString());
 
-                    DynamicArrayBounded<char, 2000> b2 {};
-                    auto b2_writer = dyn::WriterFor(b2);
-                    auto _ =
-                        WriteCurrentStacktrace(b2_writer, {.ansi_colours = true}, StacktraceFrames {skip});
+                    Array<char, 2000> stacktrace_storage;
+                    FixedWriter stacktrace {
+                        stacktrace_storage.Items().SubSpan(0, stacktrace_storage.size - 1)};
+                    auto _ = WriteCurrentStacktrace(stacktrace.writer,
+                                                    {.ansi_colours = true},
+                                                    StacktraceFrames {skip});
+                    stacktrace_storage[stacktrace.writer.buffer_used] = '\0';
 
-                    Panic(dyn::NullTerminated(b2),
+                    Panic(stacktrace_storage.data,
                           {
                               .file = location.filePath,
                               .line = (int)location.line,

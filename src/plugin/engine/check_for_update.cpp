@@ -57,15 +57,16 @@ void CheckForUpdateIfNeeded(State& state) {
 
     state.state.Store(State::StateEnum::Checked, StoreMemoryOrder::Release);
 
-    // IMPROVE: the Writer for bounded array will just truncate the data if it doesn't fit. We should return
-    // an error.
-    DynamicArrayBounded<char, 256> buffer {};
-    auto writer = dyn::WriterFor(buffer);
-    auto const outcome = HttpsGet("https://floe.audio/api/v1/version"_s, writer, {.timeout_seconds = 5});
+    Array<char, 256> response_storage;
+    FixedWriter response {response_storage};
+    auto const outcome =
+        HttpsGet("https://floe.audio/api/v1/version"_s, response.writer, {.timeout_seconds = 5});
     if (outcome.HasError()) return;
+    if (response.truncated) return;
 
     // version is an INI-like file.
-    for (auto line : SplitIterator {.whole = buffer, .token = '\n', .skip_consecutive = true}) {
+    for (auto line :
+         SplitIterator {.whole = response.WrittenString(), .token = '\n', .skip_consecutive = true}) {
         line = WhitespaceStrippedStart(line);
         if (line.size == 0 || line[0] == ';') continue;
         auto const equals = Find(line, '=');
