@@ -22,7 +22,7 @@
 //   if (success) {
 //       error_notifications.RemoveError(my_error_id);
 //   } else if (auto err = error_notifications.BeginWriteError(id)) {
-//       fmt::Assign(err->title, "{}", blah);
+//       fmt::FormatAndIncrement(err->title.size, err->title.data, "{}", blah);
 //       //...
 //   }
 //
@@ -39,8 +39,8 @@ struct ThreadsafeErrorNotifications {
 
     struct Item {
         Atomic<u64> id; // private
-        DynamicArrayBounded<char, 64> title;
-        DynamicArrayBounded<char, 512> message;
+        FixedString<64> title;
+        FixedString<512> message;
         Optional<ErrorCode> error_code;
     };
 
@@ -72,6 +72,8 @@ struct ThreadsafeErrorNotifications {
                                               id_with_modified_bit,
                                               RmwMemoryOrder::AcquireRelease,
                                               LoadMemoryOrder::Acquire)) {
+                item.title.size = 0;
+                item.message.size = 0;
                 return &item;
             }
 
@@ -86,8 +88,8 @@ struct ThreadsafeErrorNotifications {
                                               id_with_modified_bit,
                                               RmwMemoryOrder::AcquireRelease,
                                               LoadMemoryOrder::Acquire)) {
-                dyn::Clear(item.title);
-                dyn::Clear(item.message);
+                item.title.size = 0;
+                item.message.size = 0;
                 item.error_code = k_nullopt;
                 return &item;
             }

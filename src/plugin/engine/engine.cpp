@@ -857,8 +857,8 @@ void LoadPresetFromFile(Engine& engine, String path) {
         RecordUndoableStep(engine, path::FilenameWithoutExtension(path), true);
     } else if (auto err = engine.error_notifications.BeginWriteError(error_id)) {
         DEFER { engine.error_notifications.EndWriteError(*err); };
-        dyn::AssignFitInCapacity(err->title, "Failed to load preset"_s);
-        dyn::AssignFitInCapacity(err->message, path);
+        WriteFittingAndIncrement(err->title.size, err->title.data, "Failed to load preset"_s);
+        WriteFittingAndIncrement(err->message.size, err->message.data, path);
         err->error_code = state_outcome.Error();
     }
 }
@@ -915,8 +915,8 @@ void SaveCurrentStateToFile(Engine& engine, String path) {
         engine.error_notifications.RemoveError(error_id);
     } else if (auto err = engine.error_notifications.BeginWriteError(error_id)) {
         DEFER { engine.error_notifications.EndWriteError(*err); };
-        dyn::AssignFitInCapacity(err->title, "Failed to save preset"_s);
-        dyn::AssignFitInCapacity(err->message, path);
+        WriteFittingAndIncrement(err->title.size, err->title.data, "Failed to save preset"_s);
+        WriteFittingAndIncrement(err->message.size, err->message.data, path);
         err->error_code = outcome.Error();
     };
 }
@@ -1175,7 +1175,7 @@ static bool PluginSaveState(Engine& engine, clap_ostream const& stream) {
     if (outcome.HasError()) {
         if (auto err = engine.error_notifications.BeginWriteError(error_id)) {
             DEFER { engine.error_notifications.EndWriteError(*err); };
-            dyn::AssignFitInCapacity(err->title, "Failed to save state for DAW"_s);
+            WriteFittingAndIncrement(err->title.size, err->title.data, "Failed to save state for DAW"_s);
             err->error_code = outcome.Error();
         }
         return false;
@@ -1210,7 +1210,7 @@ static bool PluginLoadState(Engine& engine, clap_istream const& stream) {
     if (outcome.HasError()) {
         if (auto err = engine.error_notifications.BeginWriteError(error_id)) {
             DEFER { engine.error_notifications.EndWriteError(*err); };
-            dyn::AssignFitInCapacity(err->title, "Failed to load state for DAW"_s);
+            WriteFittingAndIncrement(err->title.size, err->title.data, "Failed to load state for DAW"_s);
             err->error_code = outcome.Error();
         }
         return false;

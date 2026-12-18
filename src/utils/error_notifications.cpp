@@ -17,14 +17,14 @@ TEST_CASE(TestErrorNotifications) {
             auto item = n.BeginWriteError(id1);
             REQUIRE(item);
             DEFER { n.EndWriteError(*item); };
-            item->title = "Error"_s;
+            WriteFittingAndIncrement(item->title.size, item->title.data, "Error"_s);
         }
 
         // Check we can read it.
         {
             usize count = 0;
             n.ForEach([&](ThreadsafeErrorNotifications::Item const& item) {
-                CHECK_EQ(item.title, "Error"_s);
+                CHECK_EQ(item.title.Items(), "Error"_s);
                 ++count;
                 return ThreadsafeErrorNotifications::ItemIterationResult::Continue;
             });
@@ -54,7 +54,7 @@ TEST_CASE(TestErrorNotifications) {
             auto item = n.BeginWriteError(id1);
             REQUIRE(item);
             DEFER { n.EndWriteError(*item); };
-            item->title = "Error"_s;
+            WriteFittingAndIncrement(item->title.size, item->title.data, "Error"_s);
         }
 
         // Update it.
@@ -62,14 +62,14 @@ TEST_CASE(TestErrorNotifications) {
             auto item = n.BeginWriteError(id1);
             REQUIRE(item);
             DEFER { n.EndWriteError(*item); };
-            item->title = "Updated Error"_s;
+            WriteFittingAndIncrement(item->title.size, item->title.data, "Updated Error"_s);
         }
 
         // Check we can read it.
         {
             usize count = 0;
             n.ForEach([&](ThreadsafeErrorNotifications::Item const& item) {
-                CHECK_EQ(item.title, "Updated Error"_s);
+                CHECK_EQ(item.title.Items(), "Updated Error"_s);
                 ++count;
                 return ThreadsafeErrorNotifications::ItemIterationResult::Continue;
             });
@@ -81,7 +81,7 @@ TEST_CASE(TestErrorNotifications) {
         // Begin.
         auto item = n.BeginWriteError(id1);
         REQUIRE(item);
-        item->title = "Error"_s;
+        WriteFittingAndIncrement(item->title.size, item->title.data, "Error"_s);
 
         // Remove it.
         CHECK(n.RemoveError(id1));
@@ -103,11 +103,11 @@ TEST_CASE(TestErrorNotifications) {
     SUBCASE("multiple begin/end sections simultaneously") {
         auto item1 = n.BeginWriteError(id1);
         REQUIRE(item1);
-        item1->title = "Error 1"_s;
+        WriteFittingAndIncrement(item1->title.size, item1->title.data, "Error 1"_s);
 
         auto item2 = n.BeginWriteError(id2);
         REQUIRE(item2);
-        item2->title = "Error 2"_s;
+        WriteFittingAndIncrement(item2->title.size, item2->title.data, "Error 2"_s);
 
         n.EndWriteError(*item1);
         n.EndWriteError(*item2);
@@ -118,9 +118,9 @@ TEST_CASE(TestErrorNotifications) {
             n.ForEach([&](ThreadsafeErrorNotifications::Item const& item) {
                 auto const id = item.id.Load(LoadMemoryOrder::Acquire);
                 if (id == id1)
-                    CHECK_EQ(item.title, "Error 1"_s);
+                    CHECK_EQ(item.title.Items(), "Error 1"_s);
                 else if (id == id2)
-                    CHECK_EQ(item.title, "Error 2"_s);
+                    CHECK_EQ(item.title.Items(), "Error 2"_s);
                 else
                     TEST_FAILED("Unexpected item ID: {}", id);
                 ++count;
@@ -152,7 +152,7 @@ TEST_CASE(TestErrorNotifications) {
                             n.RemoveError(Max(id - 2, (u64)1));
                         } else if (auto item = n.BeginWriteError(id)) {
                             DEFER { n.EndWriteError(*item); };
-                            item->title = "title"_s;
+                            WriteFittingAndIncrement(item->title.size, item->title.data, "title"_s);
 
                             // Simulate an amount of work
                             auto const volatile work_size = RandomIntInRange<usize>(seed, 0, 500);
@@ -160,7 +160,7 @@ TEST_CASE(TestErrorNotifications) {
                             for (; work < work_size; work += 1)
                                 (void)work;
 
-                            item->message = "message"_s;
+                            WriteFittingAndIncrement(item->message.size, item->message.data, "message"_s);
                             item->error_code = {};
                         }
 
@@ -183,7 +183,7 @@ TEST_CASE(TestErrorNotifications) {
                 if (RandomIntInRange<u32>(seed, 0, 3) == 0)
                     return ThreadsafeErrorNotifications::ItemIterationResult::Remove;
 
-                CHECK_EQ(item.title, "title"_s);
+                CHECK_EQ(item.title.Items(), "title"_s);
 
                 // Simulate an amount of work
                 auto const volatile work_size = RandomIntInRange<usize>(seed, 0, 500);
@@ -191,7 +191,7 @@ TEST_CASE(TestErrorNotifications) {
                 for (; work < work_size; work += 1)
                     (void)work;
 
-                CHECK_EQ(item.message, "message"_s);
+                CHECK_EQ(item.message.Items(), "message"_s);
 
                 return ThreadsafeErrorNotifications::ItemIterationResult::Continue;
             });

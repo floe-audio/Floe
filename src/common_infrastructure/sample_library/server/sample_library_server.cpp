@@ -61,8 +61,10 @@ UpdateLibraryJobs(Server& server, ArenaAllocator& scratch_arena, Optional<Direct
             if (!(is_always_scanned_folder && r->outcome.Error() == FilesystemError::PathDoesNotExist)) {
                 if (auto err = server.error_notifications.BeginWriteError(error_id)) {
                     DEFER { server.error_notifications.EndWriteError(*err); };
-                    dyn::AssignFitInCapacity(err->title, "Failed to scan library folder"_s);
-                    dyn::AssignFitInCapacity(err->message, r->path);
+                    WriteFittingAndIncrement(err->title.size,
+                                             err->title.data,
+                                             "Failed to scan library folder"_s);
+                    WriteFittingAndIncrement(err->message.size, err->message.data, r->path);
                     err->error_code = r->outcome.Error();
                 }
             }
@@ -135,9 +137,13 @@ UpdateLibraryJobs(Server& server, ArenaAllocator& scratch_arena, Optional<Direct
 
                 if (auto err = server.error_notifications.BeginWriteError(error_id)) {
                     DEFER { server.error_notifications.EndWriteError(*err); };
-                    dyn::AssignFitInCapacity(err->title, "Failed to read library"_s);
-                    dyn::AssignFitInCapacity(err->message, r->path);
-                    if (error.message.size) fmt::Append(err->message, "\n{}\n", error.message);
+                    WriteFittingAndIncrement(err->title.size, err->title.data, "Failed to read library"_s);
+                    WriteFittingAndIncrement(err->message.size, err->message.data, r->path);
+                    if (error.message.size)
+                        fmt::FormatAndIncrement(err->message.size,
+                                                err->message.data,
+                                                "\n{}\n",
+                                                error.message);
                     err->error_code = error.code;
                 }
                 break;
@@ -354,7 +360,9 @@ static Optional<DirectoryWatcher> CreateDirectoryWatcher(ThreadsafeErrorNotifica
                  watcher_outcome.Error());
         if (auto err = error_notifications.BeginWriteError(error_id)) {
             DEFER { error_notifications.EndWriteError(*err); };
-            dyn::AssignFitInCapacity(err->title, "Warning: unable to monitor library folders"_s);
+            WriteFittingAndIncrement(err->title.size,
+                                     err->title.data,
+                                     "Warning: unable to monitor library folders"_s);
             err->error_code = watcher_outcome.Error();
         }
     }
@@ -829,15 +837,17 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
                     DEFER { error_notifications.EndWriteError(*err); };
                     err->error_code = CommonError::NotFound;
                     auto const lib_name = sample_lib::LookupLibraryIdString(library_id).ValueOr("Unknown"_s);
-                    dyn::AssignFitInCapacity(err->title, "Library not found"_s);
-                    fmt::Assign(
-                        err->message,
+                    WriteFittingAndIncrement(err->title.size, err->title.data, "Library not found"_s);
+                    fmt::FormatAndIncrement(
+                        err->message.size,
+                        err->message.data,
                         "\"{}\" is not installed or is otherwise unavailable. Check your preferences or consult the library installation instructions.",
                         lib_name);
                     if (library_id == sample_lib::k_mirage_compat_library_id) {
-                        fmt::Append(
-                            err->message,
-                            " For compatibility with Mirage please install the Mirage Compatibility library (freely available from FrozenPlain).");
+                        WriteFittingAndIncrement(
+                            err->message.size,
+                            err->message.data,
+                            " For compatibility with Mirage please install the Mirage Compatibility library (freely available from FrozenPlain)."_s);
                     }
                 }
 
@@ -880,11 +890,15 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
                     } else {
                         if (auto err = error_notifications.BeginWriteError(find_inst_error_id)) {
                             DEFER { error_notifications.EndWriteError(*err); };
-                            dyn::AssignFitInCapacity(err->title, "Instrument not found"_s);
-                            fmt::Assign(err->message,
-                                        "\"{}\" in library \"{}\" could not be found.",
-                                        inst_id,
-                                        sample_lib::LookupLibraryIdString(library_id).ValueOr("Unknown"));
+                            WriteFittingAndIncrement(err->title.size,
+                                                     err->title.data,
+                                                     "Instrument not found"_s);
+                            fmt::FormatAndIncrement(
+                                err->message.size,
+                                err->message.data,
+                                "\"{}\" in library \"{}\" could not be found.",
+                                inst_id,
+                                sample_lib::LookupLibraryIdString(library_id).ValueOr("Unknown"));
                             err->error_code = CommonError::NotFound;
                         }
 
@@ -912,11 +926,13 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
                     } else {
                         if (auto err = error_notifications.BeginWriteError(find_ir_error_id)) {
                             DEFER { error_notifications.EndWriteError(*err); };
-                            dyn::AssignFitInCapacity(err->title, "IR not found"_s);
-                            fmt::Assign(err->message,
-                                        "\"{}\" in library \"{}\" could not be found.",
-                                        ir_id.ir_id,
-                                        sample_lib::LookupLibraryIdString(library_id).ValueOr("Unknown"));
+                            WriteFittingAndIncrement(err->title.size, err->title.data, "IR not found"_s);
+                            fmt::FormatAndIncrement(
+                                err->message.size,
+                                err->message.data,
+                                "\"{}\" in library \"{}\" could not be found.",
+                                ir_id.ir_id,
+                                sample_lib::LookupLibraryIdString(library_id).ValueOr("Unknown"));
                             err->error_code = CommonError::NotFound;
                         }
 
@@ -962,14 +978,16 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
         } else {
             if (auto err = error_notifications.BeginWriteError(audio_load_error_id)) {
                 DEFER { error_notifications.EndWriteError(*err); };
-                dyn::AssignFitInCapacity(err->title, "Failed to load audio");
+                WriteFittingAndIncrement(err->title.size, err->title.data, "Failed to load audio"_s);
                 err->error_code = *error;
-                fmt::Assign(err->message,
-                            "Failed to load audio file '{}', part of instrument '{}', in library '{}'",
-                            *audio_path,
-                            listed_inst.inst.instrument.id,
-                            sample_lib::LookupLibraryIdString(listed_inst.inst.instrument.library.id)
-                                .ValueOr("Unknown"));
+                fmt::FormatAndIncrement(
+                    err->message.size,
+                    err->message.data,
+                    "Failed to load audio file '{}', part of instrument '{}', in library '{}'",
+                    *audio_path,
+                    listed_inst.inst.instrument.id,
+                    sample_lib::LookupLibraryIdString(listed_inst.inst.instrument.library.id)
+                        .ValueOr("Unknown"));
             }
 
             CancelLoadingAudioForInstrumentIfPossible(&listed_inst, pending_resource.debug_id);
@@ -1046,13 +1064,15 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
                 auto const ir_id = pending_resource.request.request.Get<sample_lib::IrId>();
                 if (auto err = error_notifications.BeginWriteError(audio_load_error_id)) {
                     DEFER { error_notifications.EndWriteError(*err); };
-                    dyn::AssignFitInCapacity(err->title, "Failed to load IR");
+                    WriteFittingAndIncrement(err->title.size, err->title.data, "Failed to load IR"_s);
                     err->error_code = *ir.audio_data->error;
-                    fmt::Assign(err->message,
-                                "File '{}', in library {} failed to load. Check your Lua file: {}",
-                                ir.audio_data->path.str,
-                                sample_lib::LookupLibraryIdString(ir_id.library).ValueOr("Unknown"),
-                                ir.ir.ir.library.path);
+                    fmt::FormatAndIncrement(
+                        err->message.size,
+                        err->message.data,
+                        "File '{}', in library {} failed to load. Check your Lua file: {}",
+                        ir.audio_data->path.str,
+                        sample_lib::LookupLibraryIdString(ir_id.library).ValueOr("Unknown"),
+                        ir.ir.ir.library.path);
                 }
 
                 pending_resource.state = *ir.audio_data->error;
@@ -1893,8 +1913,8 @@ TEST_CASE(TestSampleLibraryServer) {
                     if (r->id == request.request_id) {
                         error_notif.ForEach([&](ThreadsafeErrorNotifications::Item const& n) {
                             tester.log.Debug("Error Notification  {}: {}: {}",
-                                             n.title,
-                                             n.message,
+                                             n.title.Items(),
+                                             n.message.Items(),
                                              n.error_code);
                             return ThreadsafeErrorNotifications::ItemIterationResult::Continue;
                         });

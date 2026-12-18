@@ -126,3 +126,9 @@ template <ContiguousContainer DestType, typename Type>
 PUBLIC constexpr void WriteAndIncrement(UnsignedInt auto& pos, DestType& dest, Type const& src) {
     WriteAndIncrement(pos, dest.data, src);
 }
+
+// Whatever doesn't fit in dest is dropped.
+PUBLIC constexpr void WriteFittingAndIncrement(UnsignedInt auto& pos, Span<char> dest, String src) {
+    ASSERT(pos <= dest.size);
+    WriteAndIncrement(pos, dest.data, src.SubSpan(0, dest.size - pos));
+}

@@ -545,6 +545,16 @@ PUBLIC ErrorCodeOr<void> FormatToWriter(Writer& writer, String format, Args cons
     return details::WriteRemaining(writer, format);
 }
 
+// Whatever doesn't fit in dest is dropped.
+template <UnsignedInt PosType, typename... Args>
+PUBLIC void FormatAndIncrement(PosType& pos, Span<char> dest, String format, Args const&... args) {
+    ASSERT(pos <= dest.size);
+    FixedWriter writer {dest.SubSpan(pos)};
+    auto const outcome = FormatToWriter(writer.writer, format, args...);
+    ASSERT_HOT(!outcome.HasError());
+    pos += (PosType)writer.writer.buffer_used;
+}
+
 template <typename... Args>
 PUBLIC inline ErrorCodeOr<void> AppendLine(Writer& writer, String format, Args const&... args) {
     TRY(FormatToWriter(writer, format, args...));

@@ -1347,8 +1347,10 @@ static void ServerThread(PresetServer& server) {
                 if (!scan_folder.always_scanned_folder) {
                     if (auto err = server.error_notifications.BeginWriteError(error_id)) {
                         DEFER { server.error_notifications.EndWriteError(*err); };
-                        dyn::AssignFitInCapacity(err->title, "Failed to scan presets folder"_s);
-                        dyn::AssignFitInCapacity(err->message, scan_folder.path);
+                        WriteFittingAndIncrement(err->title.size,
+                                                 err->title.data,
+                                                 "Failed to scan presets folder"_s);
+                        WriteFittingAndIncrement(err->message.size, err->message.data, scan_folder.path);
                         err->error_code = o.Error();
                     }
                 }
