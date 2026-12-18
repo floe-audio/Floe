@@ -96,6 +96,25 @@ TEST_CASE(TestJsonWriter) {
         CHECK_EQ(output.WrittenString(), "[\"H:/Floe PresetsÉe\"]"_s);
     }
 
+    SUBCASE("date and time") {
+        json::WriteContext write_ctx {.out = output.writer, .add_whitespace = false};
+        TRY(WriteObjectBegin(write_ctx));
+        TRY(WriteKeyValue(write_ctx,
+                          "at",
+                          DateAndTime {
+                              .year = 2021,
+                              .months_since_jan = 1,
+                              .day_of_month = 1,
+                              .hour = 12,
+                              .minute = 30,
+                              .second = 45,
+                              .millisecond = 123,
+                          }));
+        TRY(WriteObjectEnd(write_ctx));
+
+        CHECK_EQ(output.WrittenString(), "{\"at\":\"2021-02-01T12:30:45.123Z\"}"_s);
+    }
+
     SUBCASE("escapes after multi-byte utf8") {
         CHECK_EQ(EncodeString("é\"€\\é\n", tester.scratch_arena), "é\\\"€\\\\é\\n"_s);
         CHECK_EQ(EncodeString("\x01\x1f", tester.scratch_arena), "\\u0001\\u001f"_s);

@@ -753,14 +753,4 @@ PUBLIC UuidArray Uuid(u64& seed) {
     return result;
 }
 
-using TimestampRfc3339UtcArray = DynamicArrayBounded<char, k_rfc3339_utc_size>;
-
-PUBLIC TimestampRfc3339UtcArray TimestampRfc3339Utc(DateAndTime date) {
-    TimestampRfc3339UtcArray result;
-    FixedWriter writer {dyn::UnusedCapacityBytes(result)};
-    auto const _ = ValueToString(writer.writer, date, {.rfc3339_utc = true});
-    result.ResizeWithoutCtorDtor(writer.writer.buffer_used);
-    return result;
-}
-
 } // namespace fmt

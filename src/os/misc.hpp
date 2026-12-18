@@ -268,9 +268,6 @@ PUBLIC inline DateAndTime LocalTimeNow() {
 }
 
 PUBLIC inline DateAndTime UtcTimeNow() { return UtcTimeFromNanosecondsSinceEpoch(NanosecondsSinceEpoch()); }
-PUBLIC fmt::TimestampRfc3339UtcArray TimestampRfc3339UtcNow() {
-    return fmt::TimestampRfc3339Utc(UtcTimeNow());
-}
 
 inline DateAndTime LocalTimeFromMicrosecondsSinceEpoch(s64 microseconds) {
     return LocalTimeFromNanosecondsSinceEpoch((s128)microseconds * 1'000);

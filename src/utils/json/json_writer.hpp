@@ -216,6 +216,17 @@ PUBLIC ErrorCodeOr<void> WriteValue(WriteContext& ctx, String val) {
     return k_success;
 }
 
+// RFC 3339 UTC string
+PUBLIC ErrorCodeOr<void> WriteValue(WriteContext& ctx, DateAndTime val) {
+    using namespace detail;
+
+    TRY(WriteValueIndent(ctx));
+    TRY(Append(ctx, '\"'));
+    TRY(fmt::ValueToString(ctx.out, val, {.rfc3339_utc = true}));
+    TRY(Append(ctx, '\"'));
+    return k_success;
+}
+
 //
 
 template <typename Type>

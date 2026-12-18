@@ -133,7 +133,7 @@ struct TestResults {
         usize num_skipped;
         usize num_assertions;
         f64 time_seconds;
-        fmt::TimestampRfc3339UtcArray timestamp;
+        DateAndTime timestamp;
         ArenaList<Case> test_cases;
     };
 
@@ -191,13 +191,13 @@ WriteJUnitXmlTestResults(Tester& tester, Writer& writer, TestResults const& resu
         total_time += suite.time_seconds;
     }
 
-    auto const now = TimestampRfc3339UtcNow();
+    auto const now = UtcTimeNow();
 
     // Write testsuites root element
     TRY(writer.WriteChars(fmt::Format(tester.scratch_arena,
                                       "<testsuites name=\"Floe Tests\" tests=\"{}\" failures=\"{}\" "
                                       "errors=\"{}\" skipped=\"{}\" assertions=\"{}\" "
-                                      "time=\"{.6}\" timestamp=\"{}\">\n",
+                                      "time=\"{.6}\" timestamp=\"{t}\">\n",
                                       total_tests,
                                       total_failures,
                                       total_errors,
@@ -213,7 +213,7 @@ WriteJUnitXmlTestResults(Tester& tester, Writer& writer, TestResults const& resu
         TRY(writer.WriteChars(fmt::Format(tester.scratch_arena,
                                           "  <testsuite name=\"{}\" tests=\"{}\" failures=\"{}\" "
                                           "errors=\"{}\" skipped=\"{}\" assertions=\"{}\" "
-                                          "time=\"{.6}\" timestamp=\"{}\">\n",
+                                          "time=\"{.6}\" timestamp=\"{t}\">\n",
                                           suite.name,
                                           suite.num_tests,
                                           suite.num_failures,
@@ -408,7 +408,7 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
         TestResults::Suite {
             .name = fmt::Format(tester.arena, "Floe Tests Run {}", run_index + 1),
             .num_tests = tester.test_cases.size,
-            .timestamp = TimestampRfc3339UtcNow(),
+            .timestamp = UtcTimeNow(),
         };
         DEFER { suite->time_seconds = run_stopwatch.SecondsElapsed(); };
 

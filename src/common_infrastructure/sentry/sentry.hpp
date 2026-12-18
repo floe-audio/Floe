@@ -360,7 +360,7 @@ PUBLIC ErrorCodeOr<void> EnvelopeAddHeader(Sentry& sentry, EnvelopeWriter& write
     if constexpr (k_online_reporting) {
         if (sentry.dsn.dsn.size) TRY(json::WriteKeyValue(json_writer, "dsn", sentry.dsn.dsn));
     }
-    if (include_sent_at) TRY(json::WriteKeyValue(json_writer, "sent_at", TimestampRfc3339UtcNow()));
+    if (include_sent_at) TRY(json::WriteKeyValue(json_writer, "sent_at", UtcTimeNow()));
     TRY(json::WriteKeyValue(json_writer, "event_id", *writer.top_level_event_id));
     TRY(json::WriteObjectEnd(json_writer));
     TRY(writer.writer->WriteChar('\n'));
@@ -396,21 +396,13 @@ enum class SessionStatus : u8 {
     }
 
     auto const now = MicrosecondsSinceEpoch();
-    auto const timestamp = fmt::TimestampRfc3339Utc(UtcTimeFromMicrosecondsSinceEpoch(now));
 
     s64 expected = 0;
     auto const init = sentry.session_started_microsecs.CompareExchangeStrong(expected,
                                                                              now,
                                                                              RmwMemoryOrder::AcquireRelease,
                                                                              LoadMemoryOrder::Acquire);
-    auto const started = ({
-        fmt::TimestampRfc3339UtcArray s;
-        if (init)
-            s = timestamp;
-        else
-            s = fmt::TimestampRfc3339Utc(UtcTimeFromMicrosecondsSinceEpoch(expected));
-        s;
-    });
+    auto const started_microsecs = init ? now : expected;
 
     auto const num_errors = ({
         auto e = sentry.session_num_errors.Load(LoadMemoryOrder::Acquire);
@@ -450,8 +442,8 @@ enum class SessionStatus : u8 {
     TRY(json::WriteKeyValue(json_writer,
                             "seq",
                             sentry.session_sequence.FetchAdd(1, RmwMemoryOrder::AcquireRelease)));
-    TRY(json::WriteKeyValue(json_writer, "timestamp", timestamp));
-    TRY(json::WriteKeyValue(json_writer, "started", started));
+    TRY(json::WriteKeyValue(json_writer, "timestamp", UtcTimeFromMicrosecondsSinceEpoch(now)));
+    TRY(json::WriteKeyValue(json_writer, "started", UtcTimeFromMicrosecondsSinceEpoch(started_microsecs)));
     TRY(json::WriteKeyValue(json_writer, "init", init));
     TRY(json::WriteKeyValue(json_writer, "errors", num_errors));
     {
@@ -516,7 +508,7 @@ EnvelopeAddEvent(Sentry& sentry, EnvelopeWriter& writer, ErrorEvent event, AddEv
         .out = *writer.writer,
         .add_whitespace = false,
     };
-    auto const timestamp = TimestampRfc3339UtcNow();
+    auto const timestamp = UtcTimeNow();
     auto const event_id = detail::Uuid(sentry.seed);
     if (!writer.top_level_event_id) writer.top_level_event_id = detail::Uuid(sentry.seed);
 
