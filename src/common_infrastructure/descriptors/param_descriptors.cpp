@@ -257,16 +257,17 @@ ParamDescriptor::LinearValueToString(f32 linear_value, ParamValueToStringOptions
     auto const format = [&](String format_string, f32 number) {
         if (!options.full_precision) return fmt::FormatInline<k_size>(format_string, number);
         auto const decimal_places = number == 0 ? 6 : Clamp(6 - (int)Floor(Log10(Abs(number))), 0, 9);
-        DynamicArrayBounded<char, 32> full_precision_format {};
+        Array<char, 32> full_precision_format_storage;
+        FixedWriter full_precision_format {full_precision_format_storage};
         for (usize index = 0; index < format_string.size; ++index) {
-            dyn::Append(full_precision_format, format_string[index]);
+            auto _ = full_precision_format.writer.WriteChar(format_string[index]);
             if (index >= 1 && format_string[index - 1] == '{' && format_string[index] == '.' &&
                 index + 1 < format_string.size && IsDigit(format_string[index + 1])) {
-                dyn::Append(full_precision_format, (char)('0' + decimal_places));
+                auto _ = full_precision_format.writer.WriteChar((char)('0' + decimal_places));
                 ++index;
             }
         }
-        return fmt::FormatInline<k_size>(full_precision_format, number);
+        return fmt::FormatInline<k_size>(full_precision_format.WrittenString(), number);
     };
 
     // Values this close to zero display as "0", "Off", etc.

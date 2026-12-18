@@ -3431,9 +3431,10 @@ static bool IsLayerScreenshotRequest() {
     for (auto const region : Array {"browser-browse"_s, "browser-full"_s, "browser-menu"_s})
         if (IsScreenshotRequest(region)) return true;
     for (auto const page : EnumIterator<LayerPageType>()) {
-        DynamicArrayBounded<char, 32> region;
-        fmt::Append(region, "layer-{}", EnumToString(page));
-        if (IsScreenshotRequest(region)) return true;
+        Array<char, 32> region_storage;
+        FixedWriter region {region_storage};
+        auto _ = fmt::FormatToWriter(region.writer, "layer-{}", EnumToString(page));
+        if (IsScreenshotRequest(region.WrittenString())) return true;
     }
     return false;
 }
@@ -3511,9 +3512,10 @@ void DoLayerPanel(GuiState& g, GuiFrameContext const& frame_context, u8 layer_in
         // Page-switching state adjustments for layer-* screenshots. Capture is handled centrally by
         // MaybeFireScreenshot once the right page has rendered and registered its named rects.
         for (auto const page : EnumIterator<LayerPageType>()) {
-            DynamicArrayBounded<char, 32> region;
-            fmt::Append(region, "layer-{}", EnumToString(page));
-            if (!IsScreenshotRequest(region)) continue;
+            Array<char, 32> region_storage;
+            FixedWriter region {region_storage};
+            auto _ = fmt::FormatToWriter(region.writer, "layer-{}", EnumToString(page));
+            if (!IsScreenshotRequest(region.WrittenString())) continue;
             g.layer_panel_states[layer_index].selected_page = page;
             break;
         }

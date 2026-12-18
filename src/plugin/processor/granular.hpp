@@ -121,18 +121,17 @@ inline String HarmonyIntervalsLabel(HarmonyIntervalsBitset const& intervals, Are
     if (num_set >= 5) return fmt::Format(arena, "{} intervals", num_set);
 
     // 1-4 intervals: list them
-    DynamicArrayBounded<char, 64> buf {};
-    usize count = 0;
+    Array<char, 64> label_storage;
+    FixedWriter label {label_storage};
     non_unison.ForEachSetBit([&](usize bit) {
         auto const semitones = HarmonyIntervalSemitones(bit);
-        if (count > 0) fmt::Append(buf, ", "_s);
-        if (semitones > 0)
-            fmt::Append(buf, "+{}"_s, semitones);
-        else
-            fmt::Append(buf, "{}"_s, semitones);
-        ++count;
+        auto _ = fmt::FormatToWriter(label.writer,
+                                     "{}{}{}",
+                                     label.writer.buffer_used ? ", "_s : ""_s,
+                                     semitones > 0 ? "+"_s : ""_s,
+                                     semitones);
     });
-    return arena.Clone(String(buf));
+    return arena.Clone(label.WrittenString());
 }
 
 struct Grain {

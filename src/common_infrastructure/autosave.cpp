@@ -67,21 +67,22 @@ Autosave(AutosaveState& state, StateSnapshot const& snapshot, FloePaths const& p
     PathArena arena {PageAllocator::Instance()};
 
     auto seed = RandomSeed();
-    DynamicArrayBounded<char, 64> filename;
+    Array<char, 64> filename_storage;
+    FixedWriter filename {filename_storage};
     {
         auto const date = LocalTimeNow();
-        fmt::Assign(filename,
-                    "{} {02}-{02}-{02} {} {} {} {} {} ({})" FLOE_PRESET_FILE_EXTENSION,
-                    k_autosave_filename_prefix,
-                    date.hour,
-                    date.minute,
-                    date.second,
-                    date.DayName(),
-                    date.day_of_month,
-                    date.MonthName(),
-                    date.year,
-                    InstanceId(state),
-                    RandomIntInRange<u32>(seed, 1000, 9999));
+        TRY(fmt::FormatToWriter(filename.writer,
+                                "{} {02}-{02}-{02} {} {} {} {} {} ({})" FLOE_PRESET_FILE_EXTENSION,
+                                k_autosave_filename_prefix,
+                                date.hour,
+                                date.minute,
+                                date.second,
+                                date.DayName(),
+                                date.day_of_month,
+                                date.MonthName(),
+                                date.year,
+                                InstanceId(state),
+                                RandomIntInRange<u32>(seed, 1000, 9999)));
     }
 
     // The directory may have been deleted since Floe started.
@@ -92,7 +93,7 @@ Autosave(AutosaveState& state, StateSnapshot const& snapshot, FloePaths const& p
     auto snapshot_with_uuid = snapshot;
     snapshot_with_uuid.extras.preset_uuid = RandomU64(seed);
 
-    auto const path = path::Join(arena, Array {paths.autosave_path, filename});
+    auto const path = path::Join(arena, Array {paths.autosave_path, filename.WrittenString()});
     TRY(SavePresetFile(path,
                        snapshot_with_uuid,
                        state.write_experimental_params.Load(LoadMemoryOrder::Relaxed)));

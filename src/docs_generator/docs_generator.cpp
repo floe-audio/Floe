@@ -110,11 +110,14 @@ static ErrorCodeOr<void> WriteVersionData(json::WriteContext& ctx) {
     // macOS version
     {
         auto const macos_version = ParseVersionString(MIN_MACOS_VERSION).Value();
-        DynamicArrayBounded<char, 64> macos_version_str {"macOS "};
+        Array<char, 64> macos_version_storage;
+        FixedWriter macos_version_str {macos_version_storage};
         ASSERT(macos_version.major != 0);
-        fmt::Append(macos_version_str, "{}", macos_version.major);
-        if (macos_version.minor != 0) fmt::Append(macos_version_str, ".{}", macos_version.minor);
-        if (macos_version.patch != 0) fmt::Append(macos_version_str, ".{}", macos_version.patch);
+        TRY(fmt::FormatToWriter(macos_version_str.writer, "macOS {}", macos_version.major));
+        if (macos_version.minor != 0)
+            TRY(fmt::FormatToWriter(macos_version_str.writer, ".{}", macos_version.minor));
+        if (macos_version.patch != 0)
+            TRY(fmt::FormatToWriter(macos_version_str.writer, ".{}", macos_version.patch));
 
         String release_name = {};
         switch (macos_version.major) {
@@ -125,9 +128,9 @@ static ErrorCodeOr<void> WriteVersionData(json::WriteContext& ctx) {
             case 15: release_name = "Sequoia"; break;
             default: PanicIfReached();
         }
-        fmt::Append(macos_version_str, " ({})", release_name);
+        TRY(fmt::FormatToWriter(macos_version_str.writer, " ({})", release_name));
 
-        TRY(json::WriteKeyValue(ctx, "min-macos-version", String(macos_version_str)));
+        TRY(json::WriteKeyValue(ctx, "min-macos-version", macos_version_str.WrittenString()));
     }
 
     return k_success;

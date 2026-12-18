@@ -1249,11 +1249,8 @@ static StateSnapshot PopulatedSnapshot(u64 seed) {
     }
 
     // macro names
-    for (auto const i : Range<u16>(k_num_macros)) {
-        DynamicArrayBounded<char, 32> name;
-        fmt::Append(name, "macro-{}"_s, i);
-        dyn::Assign(s.macro_names[i], name);
-    }
+    for (auto const i : Range<u16>(k_num_macros))
+        fmt::Assign(s.macro_names[i], "macro-{}"_s, i);
 
     // macro destinations: route macro 0 to first two non-legacy params.
     {
@@ -1286,8 +1283,10 @@ TEST_CASE(TestPresetLuaCodecRoundTripJson) {
 }
 
 static Optional<f64> EvalLuaNumber(tests::Tester& tester, lua_State* lua, char const* expression) {
-    DynamicArrayBounded<char, 512> source {"return "_s};
-    dyn::AppendSpan(source, FromNullTerminated(expression));
+    Array<char, 512> source_storage;
+    FixedWriter source_writer {source_storage};
+    auto _ = fmt::FormatToWriter(source_writer.writer, "return {}", FromNullTerminated(expression));
+    auto const source = source_writer.WrittenString();
     if (luaL_loadbuffer(lua, source.data, source.size, "test") != LUA_OK ||
         lua_pcall(lua, 0, 1, 0) != LUA_OK) {
         tester.log.Debug("{}: {}", expression, LuaErrorMessage(lua));

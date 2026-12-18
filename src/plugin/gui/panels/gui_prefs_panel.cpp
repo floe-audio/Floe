@@ -178,17 +178,15 @@ static FolderSelectorResult PreferencesFolderSelector(GuiBuilder& builder,
     return result;
 }
 
-static void SetFolderSubtext(DynamicArrayBounded<char, 200>& out,
+static void SetFolderSubtext(FixedWriter& out,
                              String dir,
                              bool is_default,
                              ScanFolderType type,
                              sample_lib_server::Server& server,
                              PresetsSnapshot const& snapshot) {
-    dyn::Clear(out);
+    out.Clear();
     switch (type) {
         case ScanFolderType::Libraries: {
-            if (is_default) dyn::AppendSpan(out, "Default. ");
-
             u32 num_libs = 0;
             for (auto& l_node : sample_lib_server::LibrariesList(server)) {
                 if (auto l = l_node.TryScoped()) {
@@ -196,33 +194,27 @@ static void SetFolderSubtext(DynamicArrayBounded<char, 200>& out,
                 }
             }
 
-            dyn::AppendSpan(out, "Contains ");
-            if (num_libs < 1000 && out.size + 4 < out.Capacity())
-                out.size += fmt::IntToString(num_libs, out.data + out.size);
-            else if (num_libs)
-                dyn::AppendSpan(out, "many");
-            else
-                dyn::AppendSpan(out, "no"_s);
-            fmt::Append(out, " sample librar{}", num_libs == 1 ? "y" : "ies");
+            auto const count_text = fmt::IntToString(num_libs);
+            auto _ = fmt::FormatToWriter(out.writer,
+                                         "{}Contains {} sample librar{}",
+                                         is_default ? "Default. "_s : ""_s,
+                                         num_libs < 1000 ? (String)count_text : "many"_s,
+                                         num_libs == 1 ? "y"_s : "ies"_s);
 
             break;
         }
         case ScanFolderType::Presets: {
-            if (is_default) dyn::AppendSpan(out, "Default. ");
-
             usize num_presets = 0;
             for (auto const folder : snapshot.folders)
                 if (path::Equal(folder->folder->scan_folder, dir))
                     num_presets += folder->folder->presets.size;
 
-            dyn::AppendSpan(out, "Contains ");
-            if (num_presets < 10000 && out.size + 5 < out.Capacity())
-                out.size += fmt::IntToString(num_presets, out.data + out.size);
-            else if (num_presets)
-                dyn::AppendSpan(out, "many");
-            else
-                dyn::AppendSpan(out, "no"_s);
-            fmt::Append(out, " preset{}", num_presets == 1 ? "" : "s");
+            auto const count_text = fmt::IntToString(num_presets);
+            auto _ = fmt::FormatToWriter(out.writer,
+                                         "{}Contains {} preset{}",
+                                         is_default ? "Default. "_s : ""_s,
+                                         num_presets < 10000 ? (String)count_text : "many"_s,
+                                         num_presets == 1 ? ""_s : "s"_s);
             break;
         }
         case ScanFolderType::Count: break;
@@ -259,17 +251,19 @@ static void FolderPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext&
 
         auto const rhs_column = PreferencesRhsColumn(builder, row, k_medium_gap);
 
-        DynamicArrayBounded<char, 200> subtext_buffer {};
+        Array<char, 200> subtext_storage;
+        FixedWriter subtext {subtext_storage};
 
         {
             auto const dir = context.paths.always_scanned_folder[ToInt(scan_folder_type)];
-            SetFolderSubtext(subtext_buffer,
+            SetFolderSubtext(subtext,
                              dir,
                              true,
                              (ScanFolderType)scan_folder_type,
                              context.sample_lib_server,
                              context.presets->snapshot);
-            if (auto const o = PreferencesFolderSelector(builder, rhs_column, dir, subtext_buffer, false);
+            if (auto const o =
+                    PreferencesFolderSelector(builder, rhs_column, dir, subtext.WrittenString(), false);
                 o.open_pressed)
                 OpenFolderInFileBrowser(dir);
         }
@@ -277,14 +271,18 @@ static void FolderPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext&
         Optional<String> to_remove {};
         if (!IsAnyScreenshotInProgress())
             for (auto const dir : ExtraScanFolders(context.paths, context.prefs, scan_folder_type)) {
-                SetFolderSubtext(subtext_buffer,
+                SetFolderSubtext(subtext,
                                  dir,
                                  false,
                                  (ScanFolderType)scan_folder_type,
                                  context.sample_lib_server,
                                  context.presets->snapshot);
-                if (auto const o =
-                        PreferencesFolderSelector(builder, rhs_column, dir, subtext_buffer, true, Hash(dir));
+                if (auto const o = PreferencesFolderSelector(builder,
+                                                             rhs_column,
+                                                             dir,
+                                                             subtext.WrittenString(),
+                                                             true,
+                                                             Hash(dir));
                     o.open_pressed || o.delete_pressed) {
                     if (o.open_pressed) OpenFolderInFileBrowser(dir);
                     if (o.delete_pressed) to_remove = dir;
@@ -336,7 +334,8 @@ InstallLocationMenu(GuiBuilder& builder, PreferencesPanelContext& context, ScanF
                                 },
                             });
 
-    DynamicArrayBounded<char, 200> subtext_buffer {};
+    Array<char, 200> subtext_storage;
+    FixedWriter subtext {subtext_storage};
 
     auto const current_install_location =
         prefs::GetString(context.prefs,
@@ -344,7 +343,7 @@ InstallLocationMenu(GuiBuilder& builder, PreferencesPanelContext& context, ScanF
 
     {
         auto const dir = context.paths.always_scanned_folder[ToInt(scan_folder_type)];
-        SetFolderSubtext(subtext_buffer,
+        SetFolderSubtext(subtext,
                          dir,
                          true,
                          scan_folder_type,
@@ -354,7 +353,7 @@ InstallLocationMenu(GuiBuilder& builder, PreferencesPanelContext& context, ScanF
                      root,
                      {
                          .text = dir,
-                         .subtext = subtext_buffer,
+                         .subtext = subtext.WrittenString(),
                          .is_selected = path::Equal(dir, current_install_location),
                      })
                 .button_fired) {
@@ -365,7 +364,7 @@ InstallLocationMenu(GuiBuilder& builder, PreferencesPanelContext& context, ScanF
     }
 
     for (auto const dir : ExtraScanFolders(context.paths, context.prefs, scan_folder_type)) {
-        SetFolderSubtext(subtext_buffer,
+        SetFolderSubtext(subtext,
                          dir,
                          false,
                          scan_folder_type,
@@ -375,7 +374,7 @@ InstallLocationMenu(GuiBuilder& builder, PreferencesPanelContext& context, ScanF
                      root,
                      {
                          .text = dir,
-                         .subtext = subtext_buffer,
+                         .subtext = subtext.WrittenString(),
                          .is_selected = path::Equal(dir, current_install_location),
                      },
                      Hash(dir))

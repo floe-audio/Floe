@@ -322,9 +322,11 @@ void MidPanel(GuiState& g, Rect bounds, GuiFrameContext const& frame_context) {
     HandleStandaloneScreenshotHotkey(g, frame_context);
 
     for (auto const tab : EnumIterator<MidPanelTab>()) {
-        DynamicArrayBounded<char, 32> page_region;
-        fmt::Append(page_region, "page-{}", EnumToString(tab));
-        if (!IsScreenshotRequest(EnumToString(tab)) && !IsScreenshotRequest(page_region)) continue;
+        Array<char, 32> page_region_storage;
+        FixedWriter page_region {page_region_storage};
+        auto _ = fmt::FormatToWriter(page_region.writer, "page-{}", EnumToString(tab));
+        if (!IsScreenshotRequest(EnumToString(tab)) && !IsScreenshotRequest(page_region.WrittenString()))
+            continue;
         g.mid_panel_state.tab = tab;
         break;
     }

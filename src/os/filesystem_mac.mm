@@ -521,14 +521,17 @@ void EventCallback([[maybe_unused]] ConstFSEventStreamRef stream_ref,
             MAYBE_UNUSED auto u1 = fmt::AppendLine(writer, "  {{");
             MAYBE_UNUSED auto u2 = fmt::AppendLine(writer, "    path: {}", paths[i]);
 
-            DynamicArrayBounded<char, 1000> flags_str;
+            MAYBE_UNUSED auto u3 = writer.WriteChars("    flags: "_s);
+            auto const flags_start = writer.buffer_used;
             for (auto const& flag : k_flags)
                 if (event_flags[i] & flag.flag) {
-                    dyn::AppendSpan(flags_str, flag.name);
-                    dyn::AppendSpan(flags_str, ", ");
+                    MAYBE_UNUSED auto u_flag =
+                        fmt::FormatToWriter(writer,
+                                            "{}{}",
+                                            writer.buffer_used != flags_start ? ", "_s : ""_s,
+                                            flag.name);
                 }
-            if (flags_str.size) flags_str.size -= 2;
-            MAYBE_UNUSED auto u3 = fmt::AppendLine(writer, "    flags: {}", flags_str);
+            MAYBE_UNUSED auto u_flags_end = writer.WriteChar('\n');
             MAYBE_UNUSED auto u4 = fmt::AppendLine(writer, "    id: {}", event_ids[i]);
 
             MAYBE_UNUSED auto u5 = fmt::AppendLine(writer, "  }}");

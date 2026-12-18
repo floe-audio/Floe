@@ -254,12 +254,12 @@ TEST_CASE(TestJsonReader) {
 
     SUBCASE("handlers nested deeper than the initial stack capacity") {
         constexpr usize k_depth = 32;
-        DynamicArrayBounded<char, 512> test;
+        Array<char, 512> test_storage;
+        FixedWriter test {test_storage};
         for (auto _ : Range(k_depth))
-            dyn::AppendSpan(test, "{\"a\":"_s);
-        dyn::AppendSpan(test, "{\"skip\":{\"value\":2},\"value\":1}"_s);
-        for (auto _ : Range(k_depth))
-            dyn::Append(test, '}');
+            TRY(test.writer.WriteChars("{\"a\":"_s));
+        TRY(test.writer.WriteChars("{\"skip\":{\"value\":2},\"value\":1}"_s));
+        TRY(test.writer.WriteCharRepeated('}', k_depth));
 
         struct Context {
             int value = 0;
@@ -277,7 +277,7 @@ TEST_CASE(TestJsonReader) {
         };
         context.nested_callback = nested_callback;
 
-        REQUIRE(Parse(test, nested_callback, tester.scratch_arena, settings).Succeeded());
+        REQUIRE(Parse(test.WrittenString(), nested_callback, tester.scratch_arena, settings).Succeeded());
         CHECK_EQ(context.value, 1);
         CHECK_EQ(context.num_values_seen, 1);
     }

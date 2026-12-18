@@ -56,10 +56,15 @@ static void WriteDisasterFile(char const* message_c_str, String additional_messa
     auto const log_folder = TRY_OPT_OR(LogFolder(), return);
     auto const message = FromNullTerminated(message_c_str);
     auto const hash = Hash(message);
-    DynamicArrayBounded<char, 1000> filepath {log_folder};
-    dyn::Append(filepath, path::k_dir_separator);
-    fmt::Append(filepath, ConcatArrays("{}."_ca, k_floe_disaster_file_extension), hash);
-    auto file = TRY_OR(OpenFile(filepath, FileMode::Write()), return);
+    Array<char, 1000> filepath_storage;
+    FixedWriter filepath {filepath_storage};
+    auto _ = fmt::FormatToWriter(filepath.writer,
+                                 ConcatArrays("{}{}{}."_ca, k_floe_disaster_file_extension),
+                                 log_folder,
+                                 path::k_dir_separator,
+                                 hash);
+    if (filepath.truncated) return;
+    auto file = TRY_OR(OpenFile(filepath.WrittenString(), FileMode::Write()), return);
 
     Array<u8, 1000> buffer;
     auto writer = file.Writer(buffer);

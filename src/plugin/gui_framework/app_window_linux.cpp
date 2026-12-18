@@ -51,14 +51,15 @@ Optional<UiSize> ScreenSizePhysicalPixels(PuglWorld* world, void*) {
 }
 
 // Single-quoted so the shell treats everything literally; a ' is written as '\''.
-static void AppendShellQuoted(auto& command, String str) {
-    dyn::Append(command, '\'');
+static ErrorCodeOr<void> WriteShellQuoted(Writer& command, String str) {
+    TRY(command.WriteChar('\''));
     for (auto const c : str)
         if (c == '\'')
-            dyn::AppendSpan(command, "'\\''"_s);
+            TRY(command.WriteChars("'\\''"_s));
         else
-            dyn::Append(command, c);
-    dyn::Append(command, '\'');
+            TRY(command.WriteChar(c));
+    TRY(command.WriteChar('\''));
+    return k_success;
 }
 
 ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOptions const& args) {
@@ -80,42 +81,44 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
     // so that there is better UX for the dialog appearing on top of the window.
 
     // IMPROVE: be more considered with buffer size
-    DynamicArrayBounded<char, 3000> command {};
-    dyn::AppendSpan(command, "zenity --file-selection "_s);
-    dyn::AppendSpan(command, "--title="_s);
-    AppendShellQuoted(command, args.title);
-    dyn::Append(command, ' ');
+    Array<char, 3000> command_storage;
+    FixedWriter command {command_storage};
+    TRY(command.writer.WriteChars("zenity --file-selection "_s));
+    TRY(command.writer.WriteChars("--title="_s));
+    TRY(WriteShellQuoted(command.writer, args.title));
+    TRY(command.writer.WriteChar(' '));
     if (args.default_folder) {
-        dyn::AppendSpan(command, "--filename="_s);
-        AppendShellQuoted(command, *args.default_folder);
+        TRY(command.writer.WriteChars("--filename="_s));
+        TRY(WriteShellQuoted(command.writer, *args.default_folder));
         // Trailing slash is necessary for Zenity to set the folder.
-        dyn::AppendSpan(command, "/ "_s);
+        TRY(command.writer.WriteChars("/ "_s));
     }
     // Zenity expects: --file-filter='Name|*.ext1 *.ext2'
     for (auto const& f : args.filters) {
-        DynamicArrayBounded<char, 1000> filter_arg {};
-        fmt::Append(filter_arg, "{}|", f.description);
+        Array<char, 1000> filter_arg_storage;
+        FixedWriter filter_arg {filter_arg_storage};
+        TRY(fmt::FormatToWriter(filter_arg.writer, "{}|", f.description));
         for (auto const [index, w] : Enumerate(f.wildcard_filters)) {
-            if (index) dyn::Append(filter_arg, ' ');
-            dyn::AppendSpan(filter_arg, w);
+            if (index) TRY(filter_arg.writer.WriteChar(' '));
+            TRY(filter_arg.writer.WriteChars(w));
         }
-        dyn::AppendSpan(command, "--file-filter="_s);
-        AppendShellQuoted(command, filter_arg);
-        dyn::Append(command, ' ');
+        TRY(command.writer.WriteChars("--file-filter="_s));
+        TRY(WriteShellQuoted(command.writer, filter_arg.WrittenString()));
+        TRY(command.writer.WriteChar(' '));
     }
 
-    if (args.allow_multiple_selection) dyn::AppendSpan(command, "--multiple "_s);
+    if (args.allow_multiple_selection) TRY(command.writer.WriteChars("--multiple "_s));
 
     switch (args.type) {
         case FilePickerDialogOptions::Type::SelectFolder: {
-            dyn::AppendSpan(command, "--directory "_s);
+            TRY(command.writer.WriteChars("--directory "_s));
             break;
         }
         case FilePickerDialogOptions::Type::OpenFile: {
             break;
         }
         case FilePickerDialogOptions::Type::SaveFile: {
-            dyn::AppendSpan(command, "--save "_s);
+            TRY(command.writer.WriteChars("--save "_s));
             break;
         }
     }
@@ -124,7 +127,10 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
     // IMPROVE: don't use a fixed size buffer
     // IMPROVE: is fgets safe?
 
-    FILE* f = popen(dyn::NullTerminated(command), "r");
+    TRY(command.writer.WriteChar('\0'));
+    if (command.truncated) return FilesystemErrnoErrorCode(E2BIG);
+
+    FILE* f = popen((char const*)command.Written().data, "r");
     if (!f) return FilesystemErrnoErrorCode(errno);
 
     char filenames[8000];

@@ -2990,9 +2990,11 @@ struct LuaCodePrinter {
     }
 
     static ErrorCodeOr<void> PrintWordwrappedComment(Writer& writer, String str, u32 indent) {
-        DynamicArrayBounded<char, 100> line_prefix {"-- "};
-        dyn::InsertRepeated(line_prefix, 0, indent * k_indent_spaces, ' ');
-        TRY(WordWrap(str, writer, k_word_wrap_width, line_prefix));
+        Array<char, 100> line_prefix_storage;
+        FixedWriter line_prefix {line_prefix_storage};
+        TRY(line_prefix.writer.WriteCharRepeated(' ', indent * k_indent_spaces));
+        TRY(line_prefix.writer.WriteChars("-- "_s));
+        TRY(WordWrap(str, writer, k_word_wrap_width, line_prefix.WrittenString()));
         return k_success;
     }
 
