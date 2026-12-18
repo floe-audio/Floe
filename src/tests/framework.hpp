@@ -182,13 +182,10 @@ struct Tester {
                 write(writer, true);
             }
 
-            if (output_buffer) {
-                auto writer = dyn::WriterFor(*output_buffer);
-                write(writer, false);
-            }
+            if (output_writer) write(*output_writer, false);
         }
 
-        DynamicArray<char>* output_buffer = nullptr; // Optional.
+        Writer* output_writer = nullptr; // Optional.
         Tester& tester;
         LogLevel max_level_allowed = GetLogLevel();
     };

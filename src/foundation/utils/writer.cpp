@@ -5,29 +5,6 @@
 #include "utils/leak_detecting_allocator.hpp"
 
 TEST_CASE(TestWriter) {
-    SUBCASE("alloced") {
-        LeakDetectingAllocator a;
-        DynamicArray<char> buf {a};
-        auto writer = dyn::WriterFor(buf);
-        TRY(writer.WriteBytes(Array {(u8)'a'}));
-        CHECK_EQ(buf.Items(), "a"_s);
-    }
-
-    SUBCASE("inline") {
-        DynamicArrayBounded<char, 128> buf {};
-        auto writer = dyn::WriterFor(buf);
-        TRY(writer.WriteBytes(Array {(u8)'a'}));
-        CHECK_EQ(buf.Items(), "a"_s);
-    }
-
-    SUBCASE("bounded array truncates") {
-        DynamicArrayBounded<char, 8> buf {};
-        auto writer = dyn::WriterFor(buf);
-        TRY(writer.WriteChars("0123"_s));
-        TRY(writer.WriteChars("456789"_s));
-        CHECK_EQ(buf.Items(), "01234567"_s);
-    }
-
     SUBCASE("fixed") {
         Array<char, 8> storage;
         FixedWriter fw {storage};

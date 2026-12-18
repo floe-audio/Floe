@@ -400,13 +400,6 @@ PUBLIC Span<u8> UnusedCapacityBytes(DynType& array) {
     return {(u8*)array.Items().data + array.size, array.Capacity() - array.size};
 }
 
-// Every write appends to the array immediately. If the array can't grow enough, it keeps as much as fits.
-template <DynArray DynType>
-requires(sizeof(typename DynType::ValueType) == 1)
-PUBLIC Writer WriterFor(DynType& array) {
-    return WriterForSink<&AppendBytesSink<DynType>>(&array);
-}
-
 } // namespace dyn
 
 // move-only allocated resizeable array

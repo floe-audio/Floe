@@ -437,8 +437,8 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
             tester.fixture_arena.ResetCursorAndConsolidateRegions();
 
             Stopwatch const stopwatch;
-            DynamicArray<char> output_buffer {tester.arena};
-            tester.log.output_buffer = &output_buffer;
+            AllocatingWriter output_writer {tester.arena};
+            tester.log.output_writer = &output_writer.writer;
 
             auto case_entry = suite->test_cases.PrependUninitialised(tester.arena);
             PLACEMENT_NEW(case_entry)
@@ -493,8 +493,8 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
                 if (!tester.should_reenter) run_test = false;
             } while (run_test);
 
-            case_entry->log_content = output_buffer.ToOwnedSpan();
-            tester.log.output_buffer = nullptr;
+            case_entry->log_content = output_writer.ToOwnedString();
+            tester.log.output_writer = nullptr;
 
             if (tester.delete_fixture) tester.delete_fixture(tester.fixture_pointer, tester.fixture_arena);
 
