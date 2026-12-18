@@ -77,52 +77,47 @@ static void CheckDsn(DsnInfo dsn) {
     ASSERT(dsn.public_key.size);
 }
 
-static void CheckTags(Span<Tag const> tags) {
-    ASSERT(tags.size < 20);
-    for (auto const& tag : tags) {
-        ASSERT(tag.key.size);
-        ASSERT(tag.value.size);
-        ASSERT(tag.key.size < 200);
-        ASSERT(tag.value.size < 200);
-    }
-}
-
-static MutableString CreateJsonBlob(Sentry& sentry,
-                                    FunctionRef<ErrorCodeOr<void>(json::WriteContext& writer)> write_func) {
-    DynamicArray<char> blob {sentry.arena};
-    blob.Reserve(1024);
-    auto blob_writer = dyn::BufferedWriterFor(blob);
+// Empty if the blob doesn't fit.
+static String CreateJsonBlob(Sentry& sentry,
+                             FunctionRef<ErrorCodeOr<void>(json::WriteContext& writer)> write_func) {
+    FixedWriter blob {sentry.context_json_buffer.Items().SubSpan(sentry.context_json_size)};
     json::WriteContext json_writer {
-        .out = blob_writer,
+        .out = blob.writer,
         .add_whitespace = false,
     };
     auto _ = json::WriteObjectBegin(json_writer);
     auto _ = write_func(json_writer);
     auto _ = json::WriteObjectEnd(json_writer);
-    blob_writer.FlushOrDiscard();
+    if (blob.truncated) return {};
+
+    auto const json = blob.WrittenString();
+    sentry.context_json_size += json.size;
 
     // we want to be able to print the context directly into an existing JSON event so we remove the
     // object braces
-    dyn::Pop(blob);
-    dyn::Remove(blob, 0);
-
-    return blob.ToOwnedSpan();
+    return json.SubSpan(1, json.size - 2);
 }
 
-// not thread-safe, dsn must be static, tags are cloned
-static void InitSentry(Sentry& sentry, DsnInfo dsn, Span<Tag const> tags) {
+static GlobalTags g_tags_storage;
+static CallOnceFlag g_tags_flag {};
+
+void SetGlobalTags(FunctionRef<void(GlobalTags& tags)> fill_tags) {
+    CallOnce(g_tags_flag, [&fill_tags] { fill_tags(g_tags_storage); });
+}
+
+Span<GlobalTag const> GetGlobalTags() {
+    return g_tags_flag.Called() ? g_tags_storage.Items() : Span<GlobalTag const> {};
+}
+
+// not thread-safe, dsn must be static
+static void InitSentry(Sentry& sentry, DsnInfo dsn) {
     CheckDsn(dsn);
-    CheckTags(tags);
 
     sentry.dsn = dsn;
     sentry.seed.Store(RandomSeed(), StoreMemoryOrder::Relaxed);
     sentry.session_id = detail::Uuid(sentry.seed);
     sentry.device_id = DeviceId(sentry.seed);
     sentry.online_reporting_disabled.Store(IsOnlineReportingDisabled(), StoreMemoryOrder::Relaxed);
-
-    // clone the tags
-    ASSERT_EQ(sentry.tags.size, 0u);
-    sentry.tags = sentry.arena.Clone(tags, CloneType::Deep);
 
     if (sentry.device_id) {
         sentry.user_context_json =
@@ -172,12 +167,12 @@ static Atomic<Sentry*> g_instance {nullptr};
 
 Sentry* GlobalSentry() { return g_instance.Load(LoadMemoryOrder::Acquire); }
 
-Sentry& InitGlobalSentry(DsnInfo dsn, Span<Tag const> tags) {
+Sentry& InitGlobalSentry(DsnInfo dsn) {
     auto existing = g_instance.Load(LoadMemoryOrder::Acquire);
     if (existing) return *existing;
 
     auto sentry = PLACEMENT_NEW(g_sentry_storage) Sentry {};
-    InitSentry(*sentry, dsn, tags);
+    InitSentry(*sentry, dsn);
 
     g_instance.Store(sentry, StoreMemoryOrder::Release);
     return *sentry;
@@ -236,7 +231,7 @@ TEST_CASE(TestSentry) {
     }
 
     SUBCASE("Basics") {
-        auto& sentry = InitGlobalSentry(ParseDsnOrThrow(k_dsn), {});
+        auto& sentry = InitGlobalSentry(ParseDsnOrThrow(k_dsn));
         CHECK(sentry.device_id);
 
         // build an envelope
@@ -262,6 +257,70 @@ TEST_CASE(TestSentry) {
         TRY(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::EndedNormally));
 
         CHECK(envelope.Written().size > 0);
+    }
+
+    SUBCASE("Global tags") {
+        GlobalTags tags {};
+
+        AddGlobalTag(tags, "name"_s, "value"_s);
+        REQUIRE_EQ(tags.size, 1u);
+        CHECK_EQ(tags.Items()[0].Key(), "name"_s);
+        CHECK_EQ(tags.Items()[0].Value(), "value"_s);
+
+        SUBCASE("unusable values are skipped") {
+            AddGlobalTag(tags, "empty"_s, ""_s);
+            AddGlobalTag(tags, "invalid_utf8"_s, "abc\xff"_s);
+            CHECK_EQ(tags.size, 1u);
+        }
+
+        SUBCASE("a value that exactly fits is kept whole") {
+            Array<char, 200> value;
+            FillMemory(value.Items().ToByteSpan(), 'a');
+            AddGlobalTag(tags, "fits"_s, value);
+            REQUIRE_EQ(tags.size, 2u);
+            CHECK_EQ(tags.Items()[1].Value(), String {value});
+        }
+
+        SUBCASE("long values are truncated on a character boundary") {
+            // 199 ASCII bytes then a 2-byte character that straddles the limit
+            Array<char, 210> value;
+            FillMemory(value.Items().ToByteSpan(), 'a');
+            value[199] = '\xc3';
+            value[200] = '\xa9';
+            AddGlobalTag(tags, "long"_s, value);
+            REQUIRE_EQ(tags.size, 2u);
+            CHECK_EQ(tags.Items()[1].Key(), "long"_s);
+            CHECK_EQ(tags.Items()[1].Value(), String {value}.SubSpan(0, 199));
+        }
+
+        SUBCASE("written into events with diagnostics") {
+            auto& sentry = *PLACEMENT_NEW(tester.scratch_arena.NewUninitialised<Sentry>()) Sentry {};
+            InitBarebonesSentry(sentry);
+
+            auto const reset_global_tags = [] {
+                g_tags_flag.Reset();
+                g_tags_storage = {};
+            };
+            reset_global_tags();
+            DEFER { reset_global_tags(); };
+            CHECK_EQ(GetGlobalTags().size, 0u);
+            SetGlobalTags([](GlobalTags& global_tags) { AddGlobalTag(global_tags, "name"_s, "value"_s); });
+
+            // only the first call has an effect
+            SetGlobalTags([](GlobalTags& global_tags) { AddGlobalTag(global_tags, "other"_s, "other"_s); });
+            REQUIRE_EQ(GetGlobalTags().size, 1u);
+            CHECK_EQ(GetGlobalTags()[0].Key(), "name"_s);
+
+            AllocatingWriter envelope {tester.scratch_arena};
+            EnvelopeWriter writer = {.writer = &envelope.writer};
+            TRY(EnvelopeAddEvent(sentry,
+                                 writer,
+                                 {.level = ErrorEvent::Level::Info, .message = "message"_s},
+                                 {.signal_safe = true, .diagnostics = true}));
+            CHECK(ContainsSpan(envelope.WrittenString(), "\"name\":\"value\""_s));
+            CHECK(ContainsSpan(envelope.WrittenString(), "\"contexts\":{\"device\":{"_s));
+            CHECK(ContainsSpan(envelope.WrittenString(), "},\"os\":{"_s));
+        }
     }
 
     return k_success;

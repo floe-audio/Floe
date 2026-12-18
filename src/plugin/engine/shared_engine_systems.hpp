@@ -20,7 +20,7 @@
 // crash-protection.
 
 struct SharedEngineSystems {
-    SharedEngineSystems(Span<sentry::Tag const> tags);
+    SharedEngineSystems();
     ~SharedEngineSystems();
 
     void StartPollingThreadIfNeeded();

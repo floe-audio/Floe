@@ -55,7 +55,7 @@ bool IsOnlineReportingDisabled() {
     return outcome.Value();
 }
 
-void InitBackgroundErrorReporting(Span<sentry::Tag const> tags) {
+void InitBackgroundErrorReporting() {
     ZoneScoped;
     CountedInit(g_init_flag, [&]() {
         auto existing = g_queue.Load(LoadMemoryOrder::Acquire);
@@ -64,7 +64,7 @@ void InitBackgroundErrorReporting(Span<sentry::Tag const> tags) {
         WebGlobalInit();
 
         auto worker = PLACEMENT_NEW(g_worker_storage) sentry::BackgroundQueue {};
-        sentry::StartThread(*worker, tags);
+        sentry::StartThread(*worker);
         g_queue.Store(worker, StoreMemoryOrder::Release);
     });
 }

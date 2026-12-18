@@ -17,18 +17,54 @@
 namespace sentry {
 
 struct Tag {
-    Tag Clone(Allocator& arena, CloneType) const {
-        return Tag {
-            .key = key.Clone(arena),
-            .value = value.Clone(arena),
-        };
-    }
-
     String key;
     String value;
 };
 
-static_assert(Cloneable<Tag>);
+// Tags that are attached to every event with diagnostics. Self-contained so that it can be copied freely.
+struct GlobalTag {
+    String Key() const { return {key_buffer.data, key_size}; }
+    String Value() const { return {value_buffer.data, value_size}; }
+
+    Array<char, 32> key_buffer;
+    u8 key_size;
+    Array<char, 200> value_buffer;
+    u8 value_size;
+};
+
+struct GlobalTags {
+    Span<GlobalTag const> Items() const { return {items.data, size}; }
+
+    Array<GlobalTag, 4> items;
+    usize size;
+};
+
+// The key must be valid, but the value can come from anywhere (the host for example): the tag is skipped if
+// the value is unusable, and the value is truncated if it's too long.
+PUBLIC void AddGlobalTag(GlobalTags& tags, String key, String value) {
+    ASSERT(key.size);
+    ASSERT(tags.size < tags.items.size);
+    auto& tag = tags.items[tags.size];
+    ASSERT(key.size <= tag.key_buffer.size);
+
+    if (!value.size) return;
+    if (!IsValidUtf8(value)) return;
+    if (value.size > tag.value_buffer.size)
+        value.size = FindUtf8TruncationPoint(value, tag.value_buffer.size);
+    if (!value.size) return;
+
+    CopyMemory(tag.key_buffer.data, key.data, key.size);
+    tag.key_size = (u8)key.size;
+    CopyMemory(tag.value_buffer.data, value.data, value.size);
+    tag.value_size = (u8)value.size;
+    ++tags.size;
+}
+
+// thread-safe, the tags last for the whole process: only the first call has an effect
+void SetGlobalTags(FunctionRef<void(GlobalTags& tags)> fill_tags);
+
+// thread-safe, signal-safe
+Span<GlobalTag const> GetGlobalTags();
 
 struct ErrorEvent {
     // NOTE: in Sentry, all events are 'issues' regardless of their level
@@ -102,11 +138,11 @@ struct Sentry {
     Atomic<u32> session_sequence = 0;
     Atomic<u64> seed = {};
     Atomic<bool> session_ended = false;
-    FixedSizeAllocator<Kb(4)> arena {nullptr};
-    Span<char> user_context_json {};
-    Span<char> device_context_json {};
-    Span<char> os_context_json {};
-    Span<Tag> tags {};
+    Array<char, Kb(3)> context_json_buffer;
+    usize context_json_size {};
+    String user_context_json {};
+    String device_context_json {};
+    String os_context_json {};
     Atomic<bool> online_reporting_disabled = true;
 };
 
@@ -286,7 +322,7 @@ consteval DsnInfo ParseDsnOrThrow(String dsn) {
 // not thread-safe, not signal-safe, inits g_instance
 // adds device_id, OS info, CPU info, checks if online reporting is enabled
 // dsn must be valid and static
-Sentry& InitGlobalSentry(DsnInfo dsn, Span<Tag const> tags);
+Sentry& InitGlobalSentry(DsnInfo dsn);
 
 // thread-safe, signal-safe, guaranteed to be valid if InitGlobalSentry has been called
 Sentry* GlobalSentry();
@@ -504,20 +540,17 @@ EnvelopeAddEvent(Sentry& sentry, EnvelopeWriter& writer, ErrorEvent event, AddEv
 
     // tags
     TRY(json::WriteKeyObjectBegin(json_writer, "tags"));
-    auto const app_type = Tag {"app_type", ToString(g_final_binary_type)};
-    auto const app_type_arr = Array {app_type};
-    for (auto const tags : Array {
-             event.tags,
-             options.diagnostics ? sentry.tags : Span<Tag> {},
-             options.diagnostics ? Span<Tag const> {app_type_arr} : Span<Tag const> {},
-         }) {
-        for (auto const& tag : tags) {
-            if (!tag.key.size) continue;
-            if (!tag.value.size) continue;
-            if (tag.key.size >= 200) continue;
-            if (tag.value.size >= 200) continue;
-            TRY(json::WriteKeyValue(json_writer, tag.key, tag.value));
-        }
+    for (auto const& tag : event.tags) {
+        if (!tag.key.size) continue;
+        if (!tag.value.size) continue;
+        if (tag.key.size >= 200) continue;
+        if (tag.value.size >= 200) continue;
+        TRY(json::WriteKeyValue(json_writer, tag.key, tag.value));
+    }
+    if (options.diagnostics) {
+        for (auto const& tag : GetGlobalTags())
+            TRY(json::WriteKeyValue(json_writer, tag.Key(), tag.Value()));
+        TRY(json::WriteKeyValue(json_writer, "app_type", ToString(g_final_binary_type)));
     }
     TRY(json::WriteObjectEnd(json_writer));
 
@@ -713,7 +746,8 @@ EnvelopeAddEvent(Sentry& sentry, EnvelopeWriter& writer, ErrorEvent event, AddEv
 
         if (options.diagnostics) {
             TRY(writer.writer->WriteChars(sentry.device_context_json));
-            TRY(writer.writer->WriteChar(','));
+            if (sentry.device_context_json.size && sentry.os_context_json.size)
+                TRY(writer.writer->WriteChar(','));
             TRY(writer.writer->WriteChars(sentry.os_context_json));
         }
 

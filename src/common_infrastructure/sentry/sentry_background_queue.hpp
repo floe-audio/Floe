@@ -16,7 +16,6 @@ struct BackgroundQueue {
     WorkSignaller signaller;
     ThreadsafeBoundedQueue<Error, 32> queue {};
     ThreadsafeBoundedQueue<Feedback, 4> feedback_queue {};
-    ArenaAllocator tag_arena {Malloc::Instance()};
 };
 
 namespace detail {
@@ -47,8 +46,8 @@ Submit(ArenaAllocator& scratch_arena, Sentry& sentry, String envelope, EnvelopeW
     }
 }
 
-static void BackgroundThread(BackgroundQueue& queue, Span<Tag const> tags) {
-    auto& sentry = InitGlobalSentry(ParseDsnOrThrow(k_dsn), tags);
+static void BackgroundThread(BackgroundQueue& queue) {
+    auto& sentry = InitGlobalSentry(ParseDsnOrThrow(k_dsn));
 
     ArenaAllocatorWithInlineStorage<4000> scratch_arena {PageAllocator::Instance()};
 
@@ -132,12 +131,11 @@ static void BackgroundThread(BackgroundQueue& queue, Span<Tag const> tags) {
 
 } // namespace detail
 
-PUBLIC bool StartThread(BackgroundQueue& queue, Span<Tag const> tags) {
-    auto cloned_tags = tags.Clone(queue.tag_arena, CloneType::Deep);
+PUBLIC bool StartThread(BackgroundQueue& queue) {
     queue.thread.Start(
-        [&queue, cloned_tags]() {
+        [&queue]() {
             try {
-                detail::BackgroundThread(queue, cloned_tags);
+                detail::BackgroundThread(queue);
             } catch (PanicException) {
             }
         },

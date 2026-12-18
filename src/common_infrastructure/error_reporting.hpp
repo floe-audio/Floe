@@ -10,7 +10,7 @@
 // sent later (either automatically or when manually requested as part of a bug report).
 
 // Not thread-safe. Call once near the start of the program.
-void InitBackgroundErrorReporting(Span<sentry::Tag const> tags);
+void InitBackgroundErrorReporting();
 
 // Not thread-safe. Call near the end of the program.
 void ShutdownBackgroundErrorReporting();

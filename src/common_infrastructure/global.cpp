@@ -216,7 +216,7 @@ void GlobalInit(GlobalInitOptions options) {
         }
     });
 
-    if (options.init_error_reporting) InitBackgroundErrorReporting({});
+    if (options.init_error_reporting) InitBackgroundErrorReporting();
 }
 
 void GlobalDeinit(GlobalShutdownOptions options) {

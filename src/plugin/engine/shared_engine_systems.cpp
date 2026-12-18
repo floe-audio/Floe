@@ -82,7 +82,7 @@ void SharedEngineSystems::AddMirageFoldersIfNeeded() {
     prefs.write_to_file_needed = true;
 }
 
-SharedEngineSystems::SharedEngineSystems(Span<sentry::Tag const> tags)
+SharedEngineSystems::SharedEngineSystems()
     : arena(PageAllocator::Instance(), Kb(4))
     , paths(CreateFloePaths(arena, true))
     , prefs {.arena = PageAllocator::Instance()}
@@ -91,7 +91,7 @@ SharedEngineSystems::SharedEngineSystems(Span<sentry::Tag const> tags)
                             paths.always_scanned_folder[ToInt(ScanFolderType::Libraries)],
                             error_notifications)
     , preset_server {.error_notifications = error_notifications} {
-    InitBackgroundErrorReporting(tags);
+    InitBackgroundErrorReporting();
     check_for_update::Init(check_for_update_state, prefs);
 
     prefs.on_change = [this](prefs::Key const& key, prefs::Value const* value) {

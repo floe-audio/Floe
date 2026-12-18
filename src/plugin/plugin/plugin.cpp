@@ -1565,15 +1565,14 @@ static bool ClapInit(const struct clap_plugin* plugin) {
         if (g_floe_instances_initialised++ == 0) {
             SetThreadName("main", FinalBinaryIsPlugin());
 
-            DynamicArrayBounded<sentry::Tag, 4> tags {};
-            {
-                dyn::Append(tags, {"host_name"_s, FromNullTerminated(floe.host.name)});
-                dyn::Append(tags, {"host_version"_s, FromNullTerminated(floe.host.version)});
-                if (floe.host.vendor && floe.host.vendor[0])
-                    dyn::Append(tags, {"host_vendor"_s, FromNullTerminated(floe.host.vendor)});
-            }
+            sentry::SetGlobalTags([&floe](sentry::GlobalTags& tags) {
+                sentry::AddGlobalTag(tags, "host_name"_s, FromNullTerminated(floe.host.name));
+                sentry::AddGlobalTag(tags, "host_version"_s, FromNullTerminated(floe.host.version));
+                if (floe.host.vendor)
+                    sentry::AddGlobalTag(tags, "host_vendor"_s, FromNullTerminated(floe.host.vendor));
+            });
 
-            g_shared_engine_systems.Emplace(tags);
+            g_shared_engine_systems.Emplace();
 
             g_show_cutoff_in_semitones.Store(ShowCutoffInSemitones(g_shared_engine_systems->prefs),
                                              StoreMemoryOrder::Relaxed);
