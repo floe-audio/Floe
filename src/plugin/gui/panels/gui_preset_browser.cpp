@@ -353,9 +353,7 @@ void PresetRightClickMenu(GuiBuilder& builder,
                 context.engine.error_notifications.RemoveError(error_id);
             } else if (auto item = context.engine.error_notifications.BeginWriteError(error_id)) {
                 DEFER { context.engine.error_notifications.EndWriteError(*item); };
-                WriteFittingAndIncrement(item->title.size,
-                                         item->title.data,
-                                         "Failed to send preset to trash"_s);
+                WriteFittingAndIncrement(item->title, "Failed to send preset to trash"_s);
                 item->error_code = outcome.Error();
             }
         }
@@ -403,10 +401,9 @@ void PresetFolderRightClickMenu(GuiBuilder& builder,
             auto const error_id = Hash(Array {SourceLocationHash(), folder->Hash()});
             if (auto item = context.engine.error_notifications.BeginWriteError(error_id)) {
                 DEFER { context.engine.error_notifications.EndWriteError(*item); };
-                WriteFittingAndIncrement(item->title.size, item->title.data, "Cannot delete preset folder"_s);
+                WriteFittingAndIncrement(item->title, "Cannot delete preset folder"_s);
                 WriteFittingAndIncrement(
-                    item->message.size,
-                    item->message.data,
+                    item->message,
                     "This folder contains one or more preset banks as subfolders. Please delete them first."_s);
             }
         } else if (auto const folder_path = FolderPath(folder, builder.arena)) {
@@ -447,9 +444,7 @@ void PresetFolderRightClickMenu(GuiBuilder& builder,
 
                     } else if (auto item = error_notifications.BeginWriteError(id)) {
                         DEFER { error_notifications.EndWriteError(*item); };
-                        WriteFittingAndIncrement(item->title.size,
-                                                 item->title.data,
-                                                 "Failed to send preset folder to trash"_s);
+                        WriteFittingAndIncrement(item->title, "Failed to send preset folder to trash"_s);
                         item->error_code = outcome.Error();
                     }
                 }

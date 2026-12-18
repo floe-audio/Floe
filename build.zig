@@ -2990,6 +2990,7 @@ fn buildTests(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
             "src/foundation/container/bounded_list.cpp",
             "src/foundation/container/circular_buffer.cpp",
             "src/foundation/container/dynamic_array.cpp",
+            "src/foundation/container/fixed_string.cpp",
             "src/foundation/container/function.cpp",
             "src/foundation/container/function_queue.cpp",
             "src/foundation/container/hash_table.cpp",

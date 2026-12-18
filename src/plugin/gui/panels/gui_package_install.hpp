@@ -700,9 +700,7 @@ static void TrashPackageFile(String package_path,
             });
     } else if (auto item = error_notifs.BeginWriteError(id)) {
         DEFER { error_notifs.EndWriteError(*item); };
-        WriteFittingAndIncrement(item->title.size,
-                                 item->title.data,
-                                 "Failed to send package file to " TRASH_NAME ""_s);
+        WriteFittingAndIncrement(item->title, "Failed to send package file to " TRASH_NAME ""_s);
         item->error_code = outcome.Error();
     }
 }
@@ -954,11 +952,8 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                 case package::InstallJob::State::DoneError: {
                     if (auto err = error_notifs.BeginWriteError(job_id)) {
                         DEFER { error_notifs.EndWriteError(*err); };
-                        WriteFittingAndIncrement(err->title.size,
-                                                 err->title.data,
-                                                 "Failed to install package"_s);
-                        fmt::FormatAndIncrement(err->message.size,
-                                                err->message.data,
+                        WriteFittingAndIncrement(err->title, "Failed to install package"_s);
+                        fmt::FormatAndIncrement(err->message,
                                                 "\"{}\": {}",
                                                 path::FilenameWithoutExtension(job.job->path),
                                                 job.job->error_buffer);

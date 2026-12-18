@@ -47,9 +47,7 @@ void UninstallSampleLibrary(imgui::Context& imgui,
                         });
                 } else if (auto item = error_notifications.BeginWriteError(id)) {
                     DEFER { error_notifications.EndWriteError(*item); };
-                    WriteFittingAndIncrement(item->title.size,
-                                             item->title.data,
-                                             "Failed to send library to trash"_s);
+                    WriteFittingAndIncrement(item->title, "Failed to send library to trash"_s);
                     item->error_code = outcome.Error();
                 }
             }

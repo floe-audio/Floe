@@ -27,6 +27,7 @@
 #include "container/circular_buffer.hpp" // IWYU pragma: export
 #include "container/contiguous.hpp" // IWYU pragma: export
 #include "container/dynamic_array.hpp" // IWYU pragma: export
+#include "container/fixed_string.hpp" // IWYU pragma: export
 #include "container/function.hpp" // IWYU pragma: export
 #include "container/function_queue.hpp" // IWYU pragma: export
 #include "container/hash_table.hpp" // IWYU pragma: export

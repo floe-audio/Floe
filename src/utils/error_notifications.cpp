@@ -17,7 +17,7 @@ TEST_CASE(TestErrorNotifications) {
             auto item = n.BeginWriteError(id1);
             REQUIRE(item);
             DEFER { n.EndWriteError(*item); };
-            WriteFittingAndIncrement(item->title.size, item->title.data, "Error"_s);
+            WriteFittingAndIncrement(item->title, "Error"_s);
         }
 
         // Check we can read it.
@@ -54,7 +54,7 @@ TEST_CASE(TestErrorNotifications) {
             auto item = n.BeginWriteError(id1);
             REQUIRE(item);
             DEFER { n.EndWriteError(*item); };
-            WriteFittingAndIncrement(item->title.size, item->title.data, "Error"_s);
+            WriteFittingAndIncrement(item->title, "Error"_s);
         }
 
         // Update it.
@@ -62,7 +62,7 @@ TEST_CASE(TestErrorNotifications) {
             auto item = n.BeginWriteError(id1);
             REQUIRE(item);
             DEFER { n.EndWriteError(*item); };
-            WriteFittingAndIncrement(item->title.size, item->title.data, "Updated Error"_s);
+            WriteFittingAndIncrement(item->title, "Updated Error"_s);
         }
 
         // Check we can read it.
@@ -81,7 +81,7 @@ TEST_CASE(TestErrorNotifications) {
         // Begin.
         auto item = n.BeginWriteError(id1);
         REQUIRE(item);
-        WriteFittingAndIncrement(item->title.size, item->title.data, "Error"_s);
+        WriteFittingAndIncrement(item->title, "Error"_s);
 
         // Remove it.
         CHECK(n.RemoveError(id1));
@@ -103,11 +103,11 @@ TEST_CASE(TestErrorNotifications) {
     SUBCASE("multiple begin/end sections simultaneously") {
         auto item1 = n.BeginWriteError(id1);
         REQUIRE(item1);
-        WriteFittingAndIncrement(item1->title.size, item1->title.data, "Error 1"_s);
+        WriteFittingAndIncrement(item1->title, "Error 1"_s);
 
         auto item2 = n.BeginWriteError(id2);
         REQUIRE(item2);
-        WriteFittingAndIncrement(item2->title.size, item2->title.data, "Error 2"_s);
+        WriteFittingAndIncrement(item2->title, "Error 2"_s);
 
         n.EndWriteError(*item1);
         n.EndWriteError(*item2);
@@ -152,7 +152,7 @@ TEST_CASE(TestErrorNotifications) {
                             n.RemoveError(Max(id - 2, (u64)1));
                         } else if (auto item = n.BeginWriteError(id)) {
                             DEFER { n.EndWriteError(*item); };
-                            WriteFittingAndIncrement(item->title.size, item->title.data, "title"_s);
+                            WriteFittingAndIncrement(item->title, "title"_s);
 
                             // Simulate an amount of work
                             auto const volatile work_size = RandomIntInRange<usize>(seed, 0, 500);
@@ -160,7 +160,7 @@ TEST_CASE(TestErrorNotifications) {
                             for (; work < work_size; work += 1)
                                 (void)work;
 
-                            WriteFittingAndIncrement(item->message.size, item->message.data, "message"_s);
+                            WriteFittingAndIncrement(item->message, "message"_s);
                             item->error_code = {};
                         }
 

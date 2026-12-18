@@ -22,7 +22,7 @@
 //   if (success) {
 //       error_notifications.RemoveError(my_error_id);
 //   } else if (auto err = error_notifications.BeginWriteError(id)) {
-//       fmt::FormatAndIncrement(err->title.size, err->title.data, "{}", blah);
+//       fmt::FormatAndIncrement(err->title,"{}", blah);
 //       //...
 //   }
 //

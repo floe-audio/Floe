@@ -236,11 +236,3 @@ struct FixedWriter {
     Writer writer {};
     bool truncated {};
 };
-
-template <usize k_capacity>
-struct FixedString {
-    String Items() const { return {data.data, size}; }
-
-    Array<char, k_capacity> data;
-    usize size {};
-};

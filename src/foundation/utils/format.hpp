@@ -5,6 +5,7 @@
 #include <stb_sprintf.h>
 
 #include "foundation/container/dynamic_array.hpp"
+#include "foundation/container/fixed_string.hpp"
 #include "foundation/container/span.hpp"
 #include "foundation/container/tagged_union.hpp"
 #include "foundation/error/error_code.hpp"
@@ -553,6 +554,12 @@ PUBLIC void FormatAndIncrement(PosType& pos, Span<char> dest, String format, Arg
     auto const outcome = FormatToWriter(writer.writer, format, args...);
     ASSERT_HOT(!outcome.HasError());
     pos += (PosType)writer.writer.buffer_used;
+}
+
+// Whatever doesn't fit in dest is dropped.
+template <usize k_capacity, typename... Args>
+PUBLIC void FormatAndIncrement(FixedString<k_capacity>& dest, String format, Args const&... args) {
+    FormatAndIncrement(dest.size, dest.data, format, args...);
 }
 
 template <typename... Args>
