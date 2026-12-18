@@ -26,61 +26,6 @@ TEST_CASE(TestWriter) {
         TRY(writer.WriteChars("0123"_s));
         TRY(writer.WriteChars("456789"_s));
         CHECK_EQ(buf.Items(), "01234567"_s);
-
-        dyn::Clear(buf);
-        auto buffered_writer = dyn::BufferedWriterFor(buf);
-        TRY(buffered_writer.WriteChars("0123"_s));
-        CHECK_EQ(buf.Items(), ""_s);
-        TRY(buffered_writer.WriteChars("456789"_s));
-        TRY(buffered_writer.WriteChar('a'));
-        TRY(buffered_writer.Flush());
-        CHECK_EQ(buf.Items(), "01234567"_s);
-    }
-
-    SUBCASE("buffered into capacity") {
-        LeakDetectingAllocator a;
-        DynamicArray<char> buf {a};
-
-        // no capacity yet, so the first write grows the array
-        {
-            auto writer = dyn::BufferedWriterFor(buf);
-            TRY(writer.WriteChars("hello"_s));
-            TRY(writer.Flush());
-            CHECK_EQ(buf.Items(), "hello"_s);
-        }
-
-        buf.Reserve(32);
-        auto writer = dyn::BufferedWriterFor(buf);
-
-        TRY(writer.WriteChars(" world"_s));
-        CHECK_EQ(buf.Items(), "hello"_s);
-        TRY(writer.Flush());
-        CHECK_EQ(buf.Items(), "hello world"_s);
-
-        // writes continue after a flush
-        TRY(writer.WriteChar('!'));
-        TRY(writer.Flush());
-        CHECK_EQ(buf.Items(), "hello world!"_s);
-
-        // overflows the capacity, keeping the bytes written so far
-        TRY(writer.WriteChars("0123456789"_s));
-        TRY(writer.WriteChars("01234567890123456789"_s));
-        TRY(writer.Flush());
-        CHECK_EQ(buf.Items(), "hello world!012345678901234567890123456789"_s);
-
-        // discarding drops the unflushed bytes only
-        TRY(writer.WriteChars("abc"_s));
-        writer.DiscardBuffered();
-        CHECK_EQ(buf.Items(), "hello world!012345678901234567890123456789"_s);
-
-        dyn::Clear(buf);
-
-        // ensure that when it reaches the end of the capacity it continues without missing any characters
-        auto char_writer = dyn::BufferedWriterFor(buf);
-        for (auto ch : Range<char>('a', 'z' + 1))
-            TRY(char_writer.WriteChar(ch));
-        TRY(char_writer.Flush());
-        CHECK_EQ(buf.Items(), "abcdefghijklmnopqrstuvwxyz"_s);
     }
 
     SUBCASE("fixed") {
@@ -190,6 +135,49 @@ TEST_CASE(TestWriter) {
             aw.Reserve(10);
             CHECK(aw.ToOwnedSpan().size == 0);
         }
+    }
+
+    SUBCASE("allocating continues an existing allocation") {
+        LeakDetectingAllocator a;
+        auto const allocation = a.Reallocate<u8>(8, {}, 0, true);
+        CopyMemory(allocation.data, "abc", 3);
+
+        AllocatingWriter aw {a, allocation, 3};
+        CHECK_EQ(aw.WrittenString(), "abc"_s);
+        TRY(aw.writer.WriteChars("def"_s));
+        CHECK(aw.writer.buffer.data == allocation.data);
+        TRY(aw.writer.WriteCharRepeated('-', 100));
+
+        auto const owned = aw.ToOwnedAllocation();
+        CHECK_EQ(aw.WrittenString(), ""_s);
+        CHECK_EQ(owned.used, 106uz);
+        CHECK(owned.allocation.size >= owned.used);
+        CHECK(StartsWithSpan(String {(char const*)owned.allocation.data, owned.used}, "abcdef-"_s));
+        a.Free(owned.allocation);
+    }
+
+    SUBCASE("format appends to a growing array") {
+        LeakDetectingAllocator a;
+        DynamicArray<char> buf {a};
+        fmt::Append(buf, "{}", 1);
+        CHECK_EQ(buf.Items(), "1"_s);
+
+        buf.Reserve(64);
+        auto const reserved_data = buf.data;
+        fmt::Append(buf, " {} {}", "two"_s, 3);
+        CHECK_EQ(buf.Items(), "1 two 3"_s);
+        CHECK(buf.data == reserved_data);
+
+        DynamicArray<char> expected {a};
+        dyn::Assign(expected, buf.Items());
+        for (auto _ : Range(40)) {
+            fmt::Append(buf, "{}", "0123456789"_s);
+            dyn::AppendSpan(expected, "0123456789"_s);
+        }
+        CHECK_EQ(buf.Items(), expected.Items());
+
+        fmt::Assign(buf, "{}", "reset"_s);
+        CHECK_EQ(buf.Items(), "reset"_s);
     }
     return k_success;
 }

@@ -400,46 +400,11 @@ PUBLIC Span<u8> UnusedCapacityBytes(DynType& array) {
     return {(u8*)array.Items().data + array.size, array.Capacity() - array.size};
 }
 
-// There are two writers for dynamic arrays. If the array can't grow enough, both keep as much as fits.
-// 1. Unbuffered: every write appends to the array immediately via a function call. Convenient, but slightly
-//    slower.
-// 2. Buffered: the writer's buffer is the array's unused capacity, so most writes are an inline copy straight
-//    into place. Typically faster, so prefer it where possible. But it's a bit more verbose: the array must
-//    not be read or modified while the writer is in use, and the writer must be flushed.
-
+// Every write appends to the array immediately. If the array can't grow enough, it keeps as much as fits.
 template <DynArray DynType>
 requires(sizeof(typename DynType::ValueType) == 1)
 PUBLIC Writer WriterFor(DynType& array) {
     return WriterForSink<&AppendBytesSink<DynType>>(&array);
-}
-
-// Don't touch the array until Flush().
-template <DynArray DynType>
-requires(sizeof(typename DynType::ValueType) == 1)
-PUBLIC Writer BufferedWriterFor(DynType& array) {
-    Writer result;
-    result.object = &array;
-    result.buffer = UnusedCapacityBytes(array);
-    result.drain = [](Writer& writer, Span<u8 const> bytes) -> ErrorCodeOr<void> {
-        auto& array = *(DynType*)writer.object;
-        ASSERT(writer.buffer.data == UnusedCapacityBytes(array).data, "array modified while writer in use");
-        array.ResizeWithoutCtorDtor(array.size + writer.buffer_used);
-        writer.buffer_used = 0;
-
-        auto const old_allocation_begin = (u8 const*)array.Items().data;
-        auto const old_allocation_end = old_allocation_begin + array.Capacity();
-        if (!array.Reserve(array.size + bytes.size)) bytes = bytes.SubSpan(0, array.Capacity() - array.size);
-        if ((u8 const*)array.Items().data != old_allocation_begin)
-            ASSERT(bytes.data >= old_allocation_end || bytes.data + bytes.size <= old_allocation_begin,
-                   "bytes being written came from the array's freed allocation");
-        writer.buffer = UnusedCapacityBytes(array);
-        if (bytes.size) {
-            CopyMemory(writer.buffer.data, bytes.data, bytes.size);
-            writer.buffer_used = bytes.size;
-        }
-        return k_success;
-    };
-    return result;
 }
 
 } // namespace dyn
@@ -587,6 +552,13 @@ struct DynamicArray {
         ClearAndFree();
         items = allocated_data;
         capacity_bytes = allocated_data.Size() * sizeof(Type);
+    }
+
+    constexpr void TakeOwnership(Span<Type> allocated_data, usize capacity) {
+        ASSERT(capacity >= allocated_data.size);
+        ClearAndFree();
+        items = allocated_data;
+        capacity_bytes = capacity * sizeof(Type);
     }
 
     constexpr usize Capacity() const { return capacity_bytes / sizeof(Type); }

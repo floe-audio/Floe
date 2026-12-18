@@ -109,6 +109,13 @@ struct AllocatingWriter {
         writer.object = this;
         writer.drain = Drain;
     }
+    // Takes ownership of an allocation made with the allocator, and continues writing after its first
+    // 'used' bytes.
+    AllocatingWriter(Allocator& allocator, Span<u8> allocation, usize used) : AllocatingWriter(allocator) {
+        ASSERT(used <= allocation.size);
+        writer.buffer = allocation;
+        writer.buffer_used = used;
+    }
     NON_COPYABLE_AND_MOVEABLE(AllocatingWriter);
 
     ~AllocatingWriter() { FreeAllocation(); }
@@ -141,6 +148,20 @@ struct AllocatingWriter {
         writer.buffer_used = 0;
         return {result.data, size};
     }
+    struct OwnedAllocation {
+        Span<u8> allocation;
+        usize used;
+    };
+
+    // Transfers ownership of the whole allocation to the caller, without shrinking it, and leaves the writer
+    // empty.
+    OwnedAllocation ToOwnedAllocation() {
+        OwnedAllocation const result {writer.buffer, writer.buffer_used};
+        writer.buffer = {};
+        writer.buffer_used = 0;
+        return result;
+    }
+
     MutableString ToOwnedString() {
         auto const bytes = ToOwnedSpan();
         return {(char*)bytes.data, bytes.size};

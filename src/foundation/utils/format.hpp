@@ -569,12 +569,15 @@ PUBLIC inline ErrorCodeOr<void> AppendLineRaw(Writer& writer, Arg const& arg) {
 //=================================================
 namespace details {
 
-template <dyn::DynArray DynCharArray, typename... Args>
-PUBLIC inline void AppendFormatted(DynCharArray& output, String format, Args const&... args) {
-    auto writer = dyn::BufferedWriterFor(output);
-    auto const outcome = FormatToWriter(writer, format, args...);
+// The array's allocation is lent to the writer for the duration, so the array is empty while formatting.
+template <typename... Args>
+PUBLIC inline void AppendFormatted(DynamicArray<char>& output, String format, Args const&... args) {
+    auto const lent = output.ToOwnedSpanUnchangedCapacity();
+    AllocatingWriter writer {output.allocator, {(u8*)lent.items.data, lent.capacity}, lent.items.size};
+    auto const outcome = FormatToWriter(writer.writer, format, args...);
     ASSERT_HOT(!outcome.HasError());
-    writer.FlushOrDiscard();
+    auto const returned = writer.ToOwnedAllocation();
+    output.TakeOwnership({(char*)returned.allocation.data, returned.used}, returned.allocation.size);
 }
 
 template <usize k_capacity, typename... Args>
@@ -611,10 +614,11 @@ PUBLIC_INLINE DynamicArrayBounded<char, k_size> FormatInline(String format, Args
 
 template <typename... Args>
 PUBLIC inline MutableString Format(Allocator& a, String format, Args const&... args) {
-    DynamicArray<char> result {a};
-    result.Reserve(format.size * 2);
-    details::AppendFormatted(result, format, args...);
-    return result.ToOwnedSpan();
+    AllocatingWriter writer {a};
+    writer.Reserve(format.size * 2);
+    auto const outcome = FormatToWriter(writer.writer, format, args...);
+    ASSERT_HOT(!outcome.HasError());
+    return writer.ToOwnedString();
 }
 
 //=================================================
