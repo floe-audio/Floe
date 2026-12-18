@@ -432,7 +432,7 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
 
     String display_string;
     if (options.midi_note_names && value >= 0 && value <= 127)
-        display_string = builder.arena.Clone(NoteName((u7)value));
+        display_string = NoteName((u7)value);
     else
         display_string = builder.arena.Clone(fmt::IntToString(value));
 

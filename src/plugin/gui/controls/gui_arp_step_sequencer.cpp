@@ -670,7 +670,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
 
             String note_str;
             if (is_fixed)
-                note_str = g.scratch_arena.Clone(NoteName(step.note));
+                note_str = NoteName(step.note);
             else if (step.interval == 0)
                 note_str = "0"_s;
             else if (step.interval > 0)

@@ -1430,8 +1430,7 @@ Box DoIntParameter(GuiState& g,
     auto const row = DoMidPanelPrevNextRow(g.builder, container, options.width);
 
     auto const format_value = [&]() -> String {
-        if (options.midi_note_names)
-            return g.scratch_arena.Clone(NoteName(CheckedCast<u7>(param.IntValue<int>())));
+        if (options.midi_note_names) return NoteName(CheckedCast<u7>(param.IntValue<int>()));
         auto const format_str = options.always_show_plus ? "{+}"_s : "{}"_s;
         return fmt::Format(g.scratch_arena, format_str, param.IntValue<int>());
     };

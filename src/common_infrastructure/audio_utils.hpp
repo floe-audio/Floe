@@ -37,11 +37,29 @@ static constexpr String k_note_names[] = {"C", "C#", "D", "D#", "E", "F", "F#", 
 constexpr u8 k_middle_c_octave = 3;
 constexpr s8 k_octave_offset = k_middle_c_octave - (60 / 12);
 
-PUBLIC DynamicArrayBounded<char, 4> NoteName(s32 note_number) {
-    ASSERT(note_number >= 0);
-    auto const note_in_octave = (u8)(note_number % 12);
-    auto const octave = note_number / 12;
-    return fmt::FormatInline<4>("{}{}", k_note_names[note_in_octave], octave + k_octave_offset);
+struct NoteNameChars {
+    char chars[4];
+    u8 size;
+};
+
+// Covers every note whose octave is a single digit, which extends beyond the MIDI range.
+static constexpr auto k_note_name_table = [] {
+    Array<NoteNameChars, 144> table {};
+    for (auto const note_number : Range(144)) {
+        auto& entry = table[(usize)note_number];
+        for (auto const c : k_note_names[note_number % 12])
+            entry.chars[entry.size++] = c;
+        auto const octave = (note_number / 12) + k_octave_offset;
+        if (octave < 0) entry.chars[entry.size++] = '-';
+        entry.chars[entry.size++] = (char)('0' + (octave < 0 ? -octave : octave));
+    }
+    return table;
+}();
+
+PUBLIC constexpr String NoteName(s32 note_number) {
+    ASSERT(note_number >= 0 && note_number < (s32)k_note_name_table.size);
+    auto const& entry = k_note_name_table[(usize)note_number];
+    return {entry.chars, entry.size};
 }
 
 PUBLIC Optional<u7> MidiNoteFromName(String name) {
