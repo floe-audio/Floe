@@ -315,10 +315,11 @@ PUBLIC constexpr usize Utf8CodepointSize(char first_byte) {
 
 PUBLIC constexpr bool IsValidUtf8(String string) { return InvalidUtf8Position(string) == nullptr; }
 
-// The string must be valid UTF-8.
+// The string must be valid UTF-8 up to max_size.
 PUBLIC constexpr usize FindUtf8TruncationPoint(String str, usize max_size) {
     ASSERT(str.size > 0);
-    ASSERT(max_size < str.size);
+    ASSERT(max_size != 0);
+    ASSERT(max_size <= str.size);
 
     auto const last = str.data[max_size - 1];
 

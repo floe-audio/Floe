@@ -559,7 +559,11 @@ PUBLIC void FormatAndIncrement(PosType& pos, Span<char> dest, String format, Arg
 // Whatever doesn't fit in dest is dropped.
 template <usize k_capacity, typename... Args>
 PUBLIC void FormatAndIncrement(FixedString<k_capacity>& dest, String format, Args const&... args) {
-    FormatAndIncrement(dest.size, dest.data, format, args...);
+    FixedWriter writer {Span<char> {dest.data}.SubSpan(dest.size)};
+    auto const outcome = FormatToWriter(writer.writer, format, args...);
+    ASSERT_HOT(!outcome.HasError());
+    dest.size += writer.writer.buffer_used;
+    if (writer.truncated) DropPartialUtf8CharacterAtEnd(dest);
 }
 
 template <typename... Args>

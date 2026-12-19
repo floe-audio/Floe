@@ -42,6 +42,48 @@ TEST_CASE(TestFixedString) {
         CHECK_EQ(str.Items(), "12-ab345"_s);
     }
 
+    SUBCASE("a cut never lands inside a UTF-8 character") {
+        // "€" is 3 bytes: 0xE2 0x82 0xAC
+        SUBCASE("write") {
+            FixedString<8> str;
+            WriteFittingAndIncrement(str, "012345€"_s);
+            CHECK_EQ(str.Items(), "012345"_s);
+        }
+
+        SUBCASE("write that fits exactly") {
+            FixedString<8> str;
+            WriteFittingAndIncrement(str, "01234€"_s);
+            CHECK_EQ(str.Items(), "01234€"_s);
+            WriteFittingAndIncrement(str, "é"_s);
+            CHECK_EQ(str.Items(), "01234€"_s);
+        }
+
+        SUBCASE("assign") {
+            FixedString<4> str;
+            AssignFitting(str, "aé€"_s);
+            CHECK_EQ(str.Items(), "aé"_s);
+        }
+
+        SUBCASE("format") {
+            FixedString<8> str;
+            fmt::FormatAndIncrement(str, "{}{}", "0123456"_s, "é"_s);
+            CHECK_EQ(str.Items(), "0123456"_s);
+        }
+
+        SUBCASE("format that fits exactly") {
+            FixedString<8> str;
+            fmt::FormatAndIncrement(str, "{}{}", "012345"_s, "é"_s);
+            CHECK_EQ(str.Items(), "012345é"_s);
+        }
+
+        SUBCASE("zero capacity") {
+            FixedString<0> str;
+            WriteFittingAndIncrement(str, "é"_s);
+            fmt::FormatAndIncrement(str, "{}", "é"_s);
+            CHECK_EQ(str.size, 0uz);
+        }
+    }
+
     SUBCASE("write and format into a span at a position") {
         Array<char, 8> storage;
         u32 pos = 0;
