@@ -622,7 +622,7 @@ String WriteAutoDescription(AutoDescriptionBuffer& text,
 
         if (show_trailing_fx_line && num_fx) {
             if (size != detail_start) append_whole(" "_s);
-            FixedString<32> uses_effects {};
+            BoundedString<32> uses_effects {};
             fmt::FormatAdvanceTruncating(uses_effects, "Uses {} effects.", num_fx);
             append_whole(uses_effects);
         }

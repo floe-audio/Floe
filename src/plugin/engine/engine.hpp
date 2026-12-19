@@ -79,7 +79,7 @@ struct Engine : ProcessorListener {
 
     Atomic<TimePoint> request_main_thread_callback_at {};
 
-    FixedString<PRODUCTION_BUILD ? 0 : 200> state_change_description {};
+    BoundedString<PRODUCTION_BUILD ? 0 : 200> state_change_description {};
 
     ThreadsafeFunctionQueue main_thread_callbacks {.arena = {PageAllocator::Instance()}};
 
@@ -104,7 +104,7 @@ struct Engine : ProcessorListener {
     // considered to be following, if any: set when a profile is loaded/saved/overwritten from the
     // performance controls panel, or discovered lazily by matching current settings against saved profiles.
     // Empty if the current settings aren't following a named profile.
-    FixedString<perf_profile::k_max_name_size> loaded_profile_name {};
+    BoundedString<perf_profile::k_max_name_size> loaded_profile_name {};
     // Whether we've already attempted the lazy match-by-content scan, so we don't repeat it every frame the
     // panel is open when nothing matches.
     bool loaded_profile_name_scan_attempted {};
@@ -119,7 +119,7 @@ struct Engine : ProcessorListener {
 
     UndoHistory undo_history {PageAllocator::Instance()};
     u32 undoable_step_depth {};
-    FixedString<k_undoable_step_name_max_size> pending_undoable_step_name {};
+    BoundedString<k_undoable_step_name_max_size> pending_undoable_step_name {};
 };
 
 extern PluginCallbacks<Engine> const g_engine_callbacks;

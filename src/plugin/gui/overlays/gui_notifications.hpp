@@ -12,8 +12,8 @@
 struct Notification {
     enum class IconType : u8 { None, Info, Success, Error, Busy };
 
-    FixedString<96> title {};
-    FixedString<512> message {};
+    BoundedString<96> title {};
+    BoundedString<512> message {};
     bool dismissable = true;
     IconType icon = IconType::None;
 

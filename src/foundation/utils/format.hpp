@@ -558,7 +558,7 @@ PUBLIC void FormatAdvanceTruncating(PosType& pos, Span<char> dest, String format
 
 // Whatever doesn't fit in dest is dropped.
 template <usize k_capacity, typename... Args>
-PUBLIC void FormatAdvanceTruncating(FixedString<k_capacity>& dest, String format, Args const&... args) {
+PUBLIC void FormatAdvanceTruncating(BoundedString<k_capacity>& dest, String format, Args const&... args) {
     FixedWriter writer {Span<char> {dest.data}.SubSpan(dest.size)};
     auto const outcome = FormatToWriter(writer.writer, format, args...);
     ASSERT_HOT(!outcome.HasError());
@@ -569,7 +569,7 @@ PUBLIC void FormatAdvanceTruncating(FixedString<k_capacity>& dest, String format
 // Returns false, leaving dest as it was, if the formatted text doesn't fit.
 template <usize k_capacity, typename... Args>
 [[nodiscard]] PUBLIC bool
-TryFormatAdvance(FixedString<k_capacity>& dest, String format, Args const&... args) {
+TryFormatAdvance(BoundedString<k_capacity>& dest, String format, Args const&... args) {
     FixedWriter writer {Span<char> {dest.data}.SubSpan(dest.size)};
     auto const outcome = FormatToWriter(writer.writer, format, args...);
     ASSERT_HOT(!outcome.HasError());
@@ -580,7 +580,7 @@ TryFormatAdvance(FixedString<k_capacity>& dest, String format, Args const&... ar
 
 // The formatted text must fit.
 template <usize k_capacity, typename... Args>
-PUBLIC void FormatAdvance(FixedString<k_capacity>& dest, String format, Args const&... args) {
+PUBLIC void FormatAdvance(BoundedString<k_capacity>& dest, String format, Args const&... args) {
     auto const fits = TryFormatAdvance(dest, format, args...);
     ASSERT(fits);
 }

@@ -3,9 +3,9 @@
 
 #include "tests/framework.hpp"
 
-TEST_CASE(TestFixedString) {
+TEST_CASE(TestBoundedString) {
     SUBCASE("write") {
-        FixedString<8> str;
+        BoundedString<8> str;
         CHECK_EQ(str, ""_s);
 
         WriteAdvanceTruncating(str, "0123"_s);
@@ -22,14 +22,14 @@ TEST_CASE(TestFixedString) {
     }
 
     SUBCASE("write keeps as much as fits") {
-        FixedString<8> str;
+        BoundedString<8> str;
         WriteAdvanceTruncating(str, "01234"_s);
         WriteAdvanceTruncating(str, "56789"_s);
         CHECK_EQ(str, "01234567"_s);
     }
 
     SUBCASE("format") {
-        FixedString<8> str;
+        BoundedString<8> str;
         fmt::FormatAdvanceTruncating(str, "{}-{}", 12, "ab"_s);
         CHECK_EQ(str, "12-ab"_s);
 
@@ -45,13 +45,13 @@ TEST_CASE(TestFixedString) {
     SUBCASE("a cut never lands inside a UTF-8 character") {
         // "€" is 3 bytes: 0xE2 0x82 0xAC
         SUBCASE("write") {
-            FixedString<8> str;
+            BoundedString<8> str;
             WriteAdvanceTruncating(str, "012345€"_s);
             CHECK_EQ(str, "012345"_s);
         }
 
         SUBCASE("write that fits exactly") {
-            FixedString<8> str;
+            BoundedString<8> str;
             WriteAdvanceTruncating(str, "01234€"_s);
             CHECK_EQ(str, "01234€"_s);
             WriteAdvanceTruncating(str, "é"_s);
@@ -59,25 +59,25 @@ TEST_CASE(TestFixedString) {
         }
 
         SUBCASE("assign") {
-            FixedString<4> str;
+            BoundedString<4> str;
             AssignTruncating(str, "aé€"_s);
             CHECK_EQ(str, "aé"_s);
         }
 
         SUBCASE("format") {
-            FixedString<8> str;
+            BoundedString<8> str;
             fmt::FormatAdvanceTruncating(str, "{}{}", "0123456"_s, "é"_s);
             CHECK_EQ(str, "0123456"_s);
         }
 
         SUBCASE("format that fits exactly") {
-            FixedString<8> str;
+            BoundedString<8> str;
             fmt::FormatAdvanceTruncating(str, "{}{}", "012345"_s, "é"_s);
             CHECK_EQ(str, "012345é"_s);
         }
 
         SUBCASE("zero capacity") {
-            FixedString<0> str;
+            BoundedString<0> str;
             WriteAdvanceTruncating(str, "é"_s);
             fmt::FormatAdvanceTruncating(str, "{}", "é"_s);
             CHECK_EQ(str.size, 0uz);
@@ -85,7 +85,7 @@ TEST_CASE(TestFixedString) {
     }
 
     SUBCASE("try leaves the string as it was when there isn't space") {
-        FixedString<8> str;
+        BoundedString<8> str;
         CHECK(TryWriteAdvance(str, "0123"_s));
         CHECK(!TryWriteAdvance(str, "45678"_s));
         CHECK_EQ(str, "0123"_s);
@@ -104,7 +104,7 @@ TEST_CASE(TestFixedString) {
     }
 
     SUBCASE("writes that must fit") {
-        FixedString<8> str;
+        BoundedString<8> str;
         Assign(str, "0123"_s);
         WriteAdvance(str, "45"_s);
         fmt::FormatAdvance(str, "{}", 67);
@@ -112,12 +112,12 @@ TEST_CASE(TestFixedString) {
     }
 
     SUBCASE("literals, comparison and conversion") {
-        FixedString<8> const str = "abc";
+        BoundedString<8> const str = "abc";
         CHECK_EQ(str.size, 3uz);
         CHECK(str == "abc"_s);
         CHECK(str != "abd"_s);
 
-        FixedString<8> other;
+        BoundedString<8> other;
         Assign(other, "abc"_s);
         CHECK(str == other);
         WriteAdvance(other, "d"_s);
@@ -128,7 +128,7 @@ TEST_CASE(TestFixedString) {
     }
 
     SUBCASE("iteration and generic algorithms") {
-        FixedString<8> str = "a.b.c";
+        BoundedString<8> str = "a.b.c";
         CHECK_EQ(str.Capacity(), 8uz);
         CHECK_EQ(Count(str, '.'), 2uz);
         CHECK_EQ(Last(str), 'c');
@@ -151,4 +151,4 @@ TEST_CASE(TestFixedString) {
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterFixedStringTests) { REGISTER_TEST(TestFixedString); }
+TEST_REGISTRATION(RegisterBoundedStringTests) { REGISTER_TEST(TestBoundedString); }

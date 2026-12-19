@@ -79,7 +79,7 @@ ErrorCode ErrorFromNSError(NSError* error, char const* extra_debug_info, SourceL
 
 // Leaves dest empty if the value can't be read or doesn't fit.
 template <usize k_capacity>
-static bool ReadSysctlString(FixedString<k_capacity>& dest, char const* sysctl_name) {
+static bool ReadSysctlString(BoundedString<k_capacity>& dest, char const* sysctl_name) {
     ASSERT(dest.size == 0);
     usize num_bytes = k_capacity;
     if (sysctlbyname(sysctl_name, dest.data.data, &num_bytes, nullptr, 0) != 0) return false;

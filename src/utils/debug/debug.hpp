@@ -132,7 +132,7 @@ template <typename... Args>
 PUBLIC void TracyMessageEx(TracyMessageConfig config, String format, Args const&... args) {
     if constexpr (!k_tracy_enable) return;
 
-    FixedString<5000> msg;
+    BoundedString<5000> msg;
     fmt::FormatAdvanceTruncating(msg, "[{}]", config.category);
 
     if (config.object_id) fmt::FormatAdvanceTruncating(msg, "{}: ", *config.object_id);

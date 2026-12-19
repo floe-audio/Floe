@@ -39,8 +39,8 @@ struct ThreadsafeErrorNotifications {
 
     struct Item {
         Atomic<u64> id; // private
-        FixedString<64> title;
-        FixedString<512> message;
+        BoundedString<64> title;
+        BoundedString<512> message;
         Optional<ErrorCode> error_code;
     };
 

@@ -12,14 +12,14 @@ ErrorCode ErrnoErrorCode(s64 error_code,
 
 // Strings can be empty
 struct OsInfo {
-    FixedString<48> name; // never empty
-    FixedString<48> version;
-    FixedString<96> pretty_name;
-    FixedString<32> build;
-    FixedString<32> kernel_version;
-    FixedString<96> distribution_name; // linux only
-    FixedString<32> distribution_version; // linux only
-    FixedString<96> distribution_pretty_name; // linux only
+    BoundedString<48> name; // never empty
+    BoundedString<48> version;
+    BoundedString<96> pretty_name;
+    BoundedString<32> build;
+    BoundedString<32> kernel_version;
+    BoundedString<96> distribution_name; // linux only
+    BoundedString<32> distribution_version; // linux only
+    BoundedString<96> distribution_pretty_name; // linux only
 };
 OsInfo GetOsInfo();
 
@@ -35,7 +35,7 @@ struct SystemStats {
     }
     u32 num_logical_cpus = 0;
     u32 page_size = 0;
-    FixedString<256> cpu_name {};
+    BoundedString<256> cpu_name {};
     double frequency_mhz = 0;
     usize total_ram_bytes = 0;
 };

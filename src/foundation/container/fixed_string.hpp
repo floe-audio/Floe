@@ -14,14 +14,14 @@
 // - 'Try': returns false and leaves dest as it was.
 // - neither: it's a bug for it not to fit.
 template <usize k_capacity>
-struct FixedString {
+struct BoundedString {
     using ValueType = char;
 
-    constexpr FixedString() = default;
+    constexpr BoundedString() = default;
 
     template <usize k_literal_size>
     requires(k_literal_size - 1 <= k_capacity)
-    consteval FixedString(char const (&literal)[k_literal_size]) : data {}
+    consteval BoundedString(char const (&literal)[k_literal_size]) : data {}
                                                                  , size {k_literal_size - 1} {
         for (usize char_index = 0; char_index < size; ++char_index)
             data[char_index] = literal[char_index];
@@ -35,7 +35,7 @@ struct FixedString {
     constexpr String Items() const { return {data.data, size}; }
     constexpr operator String() const { return Items(); }
 
-    constexpr bool operator==(FixedString const& other) const { return Items() == other.Items(); }
+    constexpr bool operator==(BoundedString const& other) const { return Items() == other.Items(); }
     constexpr bool operator==(String other) const { return Items() == other; }
 
     Array<char, k_capacity> data;
@@ -44,13 +44,13 @@ struct FixedString {
 
 // When a write is cut short, the cut is moved back so that it doesn't land inside a UTF-8 character.
 template <usize k_capacity>
-PUBLIC constexpr void DropPartialUtf8CharacterAtEnd(FixedString<k_capacity>& str) {
+PUBLIC constexpr void DropPartialUtf8CharacterAtEnd(BoundedString<k_capacity>& str) {
     if (str.size) str.size = FindUtf8TruncationPoint(str.Items(), str.size);
 }
 
 // Whatever doesn't fit in dest is dropped.
 template <usize k_capacity>
-PUBLIC constexpr void WriteAdvanceTruncating(FixedString<k_capacity>& dest, String src) {
+PUBLIC constexpr void WriteAdvanceTruncating(BoundedString<k_capacity>& dest, String src) {
     auto const is_truncated = src.size > k_capacity - dest.size;
     WriteAdvanceTruncating(dest.size, dest.data, src);
     if (is_truncated) DropPartialUtf8CharacterAtEnd(dest);
@@ -58,14 +58,14 @@ PUBLIC constexpr void WriteAdvanceTruncating(FixedString<k_capacity>& dest, Stri
 
 // Replaces the contents of dest. Whatever doesn't fit is dropped.
 template <usize k_capacity>
-PUBLIC constexpr void AssignTruncating(FixedString<k_capacity>& dest, String src) {
+PUBLIC constexpr void AssignTruncating(BoundedString<k_capacity>& dest, String src) {
     dest.size = 0;
     WriteAdvanceTruncating(dest, src);
 }
 
 // Returns false, leaving dest as it was, if src doesn't fit.
 template <usize k_capacity>
-[[nodiscard]] PUBLIC constexpr bool TryWriteAdvance(FixedString<k_capacity>& dest, String src) {
+[[nodiscard]] PUBLIC constexpr bool TryWriteAdvance(BoundedString<k_capacity>& dest, String src) {
     if (src.size > k_capacity - dest.size) return false;
     WriteAdvance(dest.size, Span<char> {dest.data}, src);
     return true;
@@ -73,7 +73,7 @@ template <usize k_capacity>
 
 // Replaces the contents of dest. Returns false, leaving dest as it was, if src doesn't fit.
 template <usize k_capacity>
-[[nodiscard]] PUBLIC constexpr bool TryAssign(FixedString<k_capacity>& dest, String src) {
+[[nodiscard]] PUBLIC constexpr bool TryAssign(BoundedString<k_capacity>& dest, String src) {
     if (src.size > k_capacity) return false;
     dest.size = 0;
     WriteAdvance(dest.size, Span<char> {dest.data}, src);
@@ -82,14 +82,14 @@ template <usize k_capacity>
 
 // src must fit.
 template <usize k_capacity>
-PUBLIC constexpr void WriteAdvance(FixedString<k_capacity>& dest, String src) {
+PUBLIC constexpr void WriteAdvance(BoundedString<k_capacity>& dest, String src) {
     ASSERT(src.size <= k_capacity - dest.size);
     WriteAdvance(dest.size, Span<char> {dest.data}, src);
 }
 
 // Replaces the contents of dest. src must fit.
 template <usize k_capacity>
-PUBLIC constexpr void Assign(FixedString<k_capacity>& dest, String src) {
+PUBLIC constexpr void Assign(BoundedString<k_capacity>& dest, String src) {
     ASSERT(src.size <= k_capacity);
     dest.size = 0;
     WriteAdvance(dest.size, Span<char> {dest.data}, src);

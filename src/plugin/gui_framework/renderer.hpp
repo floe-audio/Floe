@@ -112,7 +112,7 @@ struct Renderer {
         TextureHandle texture;
     };
 
-    FixedString<3000> graphics_device_info {};
+    BoundedString<3000> graphics_device_info {};
 
     TextureHandle font_texture {invalid_texture};
 

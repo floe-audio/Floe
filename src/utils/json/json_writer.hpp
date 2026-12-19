@@ -268,12 +268,12 @@ PUBLIC ErrorCodeOr<void> WriteKeyValue(WriteContext& ctx, String key, char const
 
 // Taken by reference so that the whole of the fixed storage isn't copied.
 template <usize k_capacity>
-PUBLIC ErrorCodeOr<void> WriteValue(WriteContext& ctx, FixedString<k_capacity> const& val) {
+PUBLIC ErrorCodeOr<void> WriteValue(WriteContext& ctx, BoundedString<k_capacity> const& val) {
     return WriteValue(ctx, val.Items());
 }
 
 template <usize k_capacity>
-PUBLIC ErrorCodeOr<void> WriteKeyValue(WriteContext& ctx, String key, FixedString<k_capacity> const& val) {
+PUBLIC ErrorCodeOr<void> WriteKeyValue(WriteContext& ctx, String key, BoundedString<k_capacity> const& val) {
     return WriteKeyValue(ctx, key, val.Items());
 }
 

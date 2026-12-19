@@ -19,7 +19,7 @@
 #include "gui/panels/gui_prefs_panel.hpp"
 #include "gui_framework/gui_builder.hpp"
 
-using ComponentDisplayNameString = FixedString<100>;
+using ComponentDisplayNameString = BoundedString<100>;
 
 struct PackageInstallPanelState {
     enum class LicenseInputMode : u8 { AllKeysAtOnce, PerProduct };
@@ -35,7 +35,7 @@ struct PackageInstallPanelState {
         DynamicArray<char> package_path {Malloc::Instance()};
         DynamicArrayBounded<ComponentResult, 8> components {};
         u8 num_truncated {};
-        FixedString<license::k_max_email_size> license_email {};
+        BoundedString<license::k_max_email_size> license_email {};
 
         // Empty if the package's preset bank doesn't name a usable default preset.
         DynamicArray<char> default_preset_path {Malloc::Instance()};
