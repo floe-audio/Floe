@@ -232,7 +232,7 @@ WriteJUnitXmlTestResults(Tester& tester, Writer& writer, TestResults const& resu
 
         // Add system information
         auto const os_info = GetOsInfo();
-        auto const system_stats = CachedSystemStats();
+        auto const& system_stats = CachedSystemStats();
 
         TRY(writer.WriteChars(fmt::Format(tester.scratch_arena,
                                           "      <property name=\"os_name\" value=\"{}\" />\n",
