@@ -27,7 +27,7 @@ struct BenchmarkCase {
 
 struct Benchmarker {
     ArenaAllocator arena {PageAllocator::Instance()};
-    DynamicArray<BenchmarkCase> benchmark_cases {arena};
+    DynamicArrayUnmanaged<BenchmarkCase> benchmark_cases {};
 };
 
 void RegisterBenchmark(Benchmarker& benchmarker, BenchmarkFunction f, String name);
