@@ -293,7 +293,7 @@ struct GuiFrameOutput {
     // empty, the file is written to ~/Documents/Floe/Screenshots/. Cleared automatically after handling.
     struct ScreenshotRequest {
         struct Overlay {
-            DynamicArrayBounded<char, 32> name {};
+            FixedString<32> name {};
             Rect rect {}; // same coord space as `ScreenshotRequest::rect`
         };
 
