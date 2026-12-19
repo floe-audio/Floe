@@ -1133,8 +1133,7 @@ bool OnLicenseKeyReceived(InstallJob& job, ThreadPool& thread_pool) {
 
 u32 ApplyCombinedLicenseKeys(InstallJobs& jobs, String combined_license_text, ThreadPool& thread_pool) {
     ArenaAllocatorWithInlineStorage<8192> arena {PageAllocator::Instance()};
-    DynamicArray<license::LicensePayload> payloads {arena};
-    license::ParseAndVerifyAll(combined_license_text, payloads);
+    auto const payloads = license::ParseAndVerifyAll(combined_license_text, arena);
 
     u32 num_activated = 0;
     for (auto& managed : jobs) {

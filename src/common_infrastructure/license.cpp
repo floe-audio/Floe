@@ -145,24 +145,42 @@ ErrorCodeOr<LicensePayload> ParseAndVerify(String pasted_text,
     return result;
 }
 
-void ParseAndVerifyAll(String text,
-                       DynamicArray<LicensePayload>& out,
-                       Span<TrustedSigningKey const> trusted_keys_override) {
-    usize search_pos = 0;
-    while (search_pos < text.size) {
+struct LicenseBlockIterator {
+    Optional<String> Next() {
+        if (search_pos >= text.size) return k_nullopt;
         auto const begin_pos = FindSpan(text, k_license_begin_delimiter, search_pos);
-        if (!begin_pos) break;
+        if (!begin_pos) return k_nullopt;
         auto const after_begin = *begin_pos + k_license_begin_delimiter.size;
         auto const end_pos = FindSpan(text, k_license_end_delimiter, after_begin);
-        if (!end_pos) break;
+        if (!end_pos) return k_nullopt;
         auto const block_end = *end_pos + k_license_end_delimiter.size;
-
-        auto const block = text.SubSpan(*begin_pos, block_end - *begin_pos);
-        if (auto result = ParseAndVerify(block, trusted_keys_override); !result.HasError())
-            dyn::Append(out, result.ReleaseValue());
-
         search_pos = block_end;
+        return text.SubSpan(*begin_pos, block_end - *begin_pos);
     }
+
+    String text;
+    usize search_pos = 0;
+};
+
+Span<LicensePayload>
+ParseAndVerifyAll(String text, ArenaAllocator& arena, Span<TrustedSigningKey const> trusted_keys_override) {
+    auto const max_blocks = ({
+        usize count = 0;
+        for (auto it = LicenseBlockIterator {.text = text}; it.Next();)
+            ++count;
+        count;
+    });
+    if (!max_blocks) return {};
+
+    auto result = arena.AllocateExactSizeUninitialised<LicensePayload>(max_blocks);
+    usize num_verified = 0;
+    for (auto it = LicenseBlockIterator {.text = text}; auto const block = it.Next();) {
+        auto payload = ParseAndVerify(*block, trusted_keys_override);
+        if (payload.HasError()) continue;
+        ASSERT(num_verified < max_blocks);
+        result[num_verified++] = payload.ReleaseValue();
+    }
+    return result.SubSpan(0, num_verified);
 }
 
 ErrorCodeOr<MutableString> CreateSignedLicense(u8 key_id,
@@ -305,8 +323,7 @@ TEST_CASE(TestLicenseParseAll) {
         dyn::AppendSpan(combined, text);
     }
 
-    DynamicArray<LicensePayload> payloads {arena};
-    ParseAndVerifyAll(combined, payloads, trusted_keys);
+    auto const payloads = ParseAndVerifyAll(combined, arena, trusted_keys);
     CHECK_EQ(payloads.size, k_num_licenses);
     for (auto const i : Range(k_num_licenses))
         CHECK(MemoryIsEqual(payloads[i].package_key.data, package_keys[i].data, k_package_key_size));
@@ -322,16 +339,10 @@ TEST_CASE(TestLicenseParseAll) {
         dyn::AppendSpan(mixed, good);
         dyn::AppendSpan(mixed, ":FLOE PACKAGE LICENSE\nnot-valid-base64!!!\n:END\n"_s);
 
-        DynamicArray<LicensePayload> out {arena};
-        ParseAndVerifyAll(mixed, out, trusted_keys);
-        CHECK_EQ(out.size, 1uz);
+        CHECK_EQ(ParseAndVerifyAll(mixed, arena, trusted_keys).size, 1uz);
     }
 
-    SUBCASE("empty text yields nothing") {
-        DynamicArray<LicensePayload> out {arena};
-        ParseAndVerifyAll(""_s, out, trusted_keys);
-        CHECK_EQ(out.size, 0uz);
-    }
+    SUBCASE("empty text yields nothing") { CHECK_EQ(ParseAndVerifyAll(""_s, arena, trusted_keys).size, 0uz); }
 
     return k_success;
 }

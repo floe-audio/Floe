@@ -74,12 +74,12 @@ ErrorCodeOr<LicensePayload> ParseAndVerify(String pasted_text,
                                            Span<TrustedSigningKey const> trusted_keys_override = {});
 
 // Parse every ":FLOE PACKAGE LICENSE" ... ":END" block found in the text, verifying each. Verified
-// payloads are appended to `out`; malformed or unverifiable blocks are skipped. Any text outside the
-// delimiters (e.g. a human-readable header naming the buyer and their libraries) is ignored. This is used
-// to activate several encrypted packages at once from a single combined license file.
-void ParseAndVerifyAll(String text,
-                       DynamicArray<LicensePayload>& out,
-                       Span<TrustedSigningKey const> trusted_keys_override = {});
+// payloads are returned, allocated from the arena; malformed or unverifiable blocks are skipped. Any text
+// outside the delimiters (e.g. a human-readable header naming the buyer and their libraries) is ignored.
+// This is used to activate several encrypted packages at once from a single combined license file.
+Span<LicensePayload> ParseAndVerifyAll(String text,
+                                       ArenaAllocator& arena,
+                                       Span<TrustedSigningKey const> trusted_keys_override = {});
 
 // For server-side tooling: create a signed license key block. key_id is embedded in the payload so
 // Floe can look up which trusted public key to verify against.
