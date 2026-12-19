@@ -61,8 +61,8 @@ UpdateLibraryJobs(Server& server, ArenaAllocator& scratch_arena, Optional<Direct
             if (!(is_always_scanned_folder && r->outcome.Error() == FilesystemError::PathDoesNotExist)) {
                 if (auto err = server.error_notifications.BeginWriteError(error_id)) {
                     DEFER { server.error_notifications.EndWriteError(*err); };
-                    WriteFittingAndIncrement(err->title, "Failed to scan library folder"_s);
-                    WriteFittingAndIncrement(err->message, r->path);
+                    WriteAdvanceTruncating(err->title, "Failed to scan library folder"_s);
+                    WriteAdvanceTruncating(err->message, r->path);
                     err->error_code = r->outcome.Error();
                 }
             }
@@ -135,10 +135,10 @@ UpdateLibraryJobs(Server& server, ArenaAllocator& scratch_arena, Optional<Direct
 
                 if (auto err = server.error_notifications.BeginWriteError(error_id)) {
                     DEFER { server.error_notifications.EndWriteError(*err); };
-                    WriteFittingAndIncrement(err->title, "Failed to read library"_s);
-                    WriteFittingAndIncrement(err->message, r->path);
+                    WriteAdvanceTruncating(err->title, "Failed to read library"_s);
+                    WriteAdvanceTruncating(err->message, r->path);
                     if (error.message.size)
-                        fmt::FormatFittingAndIncrement(err->message, "\n{}\n", error.message);
+                        fmt::FormatAdvanceTruncating(err->message, "\n{}\n", error.message);
                     err->error_code = error.code;
                 }
                 break;
@@ -355,7 +355,7 @@ static Optional<DirectoryWatcher> CreateDirectoryWatcher(ThreadsafeErrorNotifica
                  watcher_outcome.Error());
         if (auto err = error_notifications.BeginWriteError(error_id)) {
             DEFER { error_notifications.EndWriteError(*err); };
-            WriteFittingAndIncrement(err->title, "Warning: unable to monitor library folders"_s);
+            WriteAdvanceTruncating(err->title, "Warning: unable to monitor library folders"_s);
             err->error_code = watcher_outcome.Error();
         }
     }
@@ -830,13 +830,13 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
                     DEFER { error_notifications.EndWriteError(*err); };
                     err->error_code = CommonError::NotFound;
                     auto const lib_name = sample_lib::LookupLibraryIdString(library_id).ValueOr("Unknown"_s);
-                    WriteFittingAndIncrement(err->title, "Library not found"_s);
-                    fmt::FormatFittingAndIncrement(
+                    WriteAdvanceTruncating(err->title, "Library not found"_s);
+                    fmt::FormatAdvanceTruncating(
                         err->message,
                         "\"{}\" is not installed or is otherwise unavailable. Check your preferences or consult the library installation instructions.",
                         lib_name);
                     if (library_id == sample_lib::k_mirage_compat_library_id) {
-                        WriteFittingAndIncrement(
+                        WriteAdvanceTruncating(
                             err->message,
                             " For compatibility with Mirage please install the Mirage Compatibility library (freely available from FrozenPlain)."_s);
                     }
@@ -881,8 +881,8 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
                     } else {
                         if (auto err = error_notifications.BeginWriteError(find_inst_error_id)) {
                             DEFER { error_notifications.EndWriteError(*err); };
-                            WriteFittingAndIncrement(err->title, "Instrument not found"_s);
-                            fmt::FormatFittingAndIncrement(
+                            WriteAdvanceTruncating(err->title, "Instrument not found"_s);
+                            fmt::FormatAdvanceTruncating(
                                 err->message,
                                 "\"{}\" in library \"{}\" could not be found.",
                                 inst_id,
@@ -914,8 +914,8 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
                     } else {
                         if (auto err = error_notifications.BeginWriteError(find_ir_error_id)) {
                             DEFER { error_notifications.EndWriteError(*err); };
-                            WriteFittingAndIncrement(err->title, "IR not found"_s);
-                            fmt::FormatFittingAndIncrement(
+                            WriteAdvanceTruncating(err->title, "IR not found"_s);
+                            fmt::FormatAdvanceTruncating(
                                 err->message,
                                 "\"{}\" in library \"{}\" could not be found.",
                                 ir_id.ir_id,
@@ -965,9 +965,9 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
         } else {
             if (auto err = error_notifications.BeginWriteError(audio_load_error_id)) {
                 DEFER { error_notifications.EndWriteError(*err); };
-                WriteFittingAndIncrement(err->title, "Failed to load audio"_s);
+                WriteAdvanceTruncating(err->title, "Failed to load audio"_s);
                 err->error_code = *error;
-                fmt::FormatFittingAndIncrement(
+                fmt::FormatAdvanceTruncating(
                     err->message,
                     "Failed to load audio file '{}', part of instrument '{}', in library '{}'",
                     *audio_path,
@@ -1050,9 +1050,9 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
                 auto const ir_id = pending_resource.request.request.Get<sample_lib::IrId>();
                 if (auto err = error_notifications.BeginWriteError(audio_load_error_id)) {
                     DEFER { error_notifications.EndWriteError(*err); };
-                    WriteFittingAndIncrement(err->title, "Failed to load IR"_s);
+                    WriteAdvanceTruncating(err->title, "Failed to load IR"_s);
                     err->error_code = *ir.audio_data->error;
-                    fmt::FormatFittingAndIncrement(
+                    fmt::FormatAdvanceTruncating(
                         err->message,
                         "File '{}', in library {} failed to load. Check your Lua file: {}",
                         ir.audio_data->path.str,

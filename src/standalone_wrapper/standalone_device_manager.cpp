@@ -19,16 +19,14 @@ static void ReportAudioError(DeviceManager& dm, String selected_name, String cau
     ASSERT(g_is_logical_main_thread);
     dm.audio.failed = true;
     if (auto* item = dm.error_notifications.BeginWriteError(k_audio_error_id)) {
-        WriteFittingAndIncrement(item->title, "Audio device unavailable"_s);
+        WriteAdvanceTruncating(item->title, "Audio device unavailable"_s);
         if (selected_name.size)
-            fmt::FormatFittingAndIncrement(item->message,
-                                           "Could not open audio device \"{}\". {}",
-                                           selected_name,
-                                           cause);
+            fmt::FormatAdvanceTruncating(item->message,
+                                         "Could not open audio device \"{}\". {}",
+                                         selected_name,
+                                         cause);
         else
-            fmt::FormatFittingAndIncrement(item->message,
-                                           "Could not open the default audio device. {}",
-                                           cause);
+            fmt::FormatAdvanceTruncating(item->message, "Could not open the default audio device. {}", cause);
         ThreadsafeErrorNotifications::EndWriteError(*item);
     }
 }
@@ -43,14 +41,14 @@ static void ReportMidiError(DeviceManager& dm, String selected_name, String caus
     ASSERT(g_is_logical_main_thread);
     dm.midi.failed = true;
     if (auto* item = dm.error_notifications.BeginWriteError(k_midi_error_id)) {
-        WriteFittingAndIncrement(item->title, "No MIDI input"_s);
+        WriteAdvanceTruncating(item->title, "No MIDI input"_s);
         if (selected_name.size)
-            fmt::FormatFittingAndIncrement(item->message,
-                                           "Could not open MIDI input \"{}\". {}",
-                                           selected_name,
-                                           cause);
+            fmt::FormatAdvanceTruncating(item->message,
+                                         "Could not open MIDI input \"{}\". {}",
+                                         selected_name,
+                                         cause);
         else
-            fmt::FormatFittingAndIncrement(item->message, "No MIDI input device available. {}", cause);
+            fmt::FormatAdvanceTruncating(item->message, "No MIDI input device available. {}", cause);
         ThreadsafeErrorNotifications::EndWriteError(*item);
     }
 }

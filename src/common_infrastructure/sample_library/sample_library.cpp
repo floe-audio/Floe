@@ -84,9 +84,9 @@ static usize IdStringFromAuthorAndName(String author, String name, MutableString
     ASSERT(name.size <= k_max_library_name_size);
     ASSERT(out.size >= author.size + name.size + k_default_library_id_separator.size);
     usize pos = 0;
-    WriteAndIncrement(pos, out, name);
-    WriteAndIncrement(pos, out, " - "_s);
-    WriteAndIncrement(pos, out, author);
+    WriteAdvance(pos, out, name);
+    WriteAdvance(pos, out, " - "_s);
+    WriteAdvance(pos, out, author);
     return pos;
 }
 
@@ -112,8 +112,8 @@ constexpr auto k_mirage_library_id_suffix = " - FrozenPlain - OG"_s;
 static usize IdStringForMdataLibrary(String name, MutableString out) {
     ASSERT(name.size + k_mirage_library_id_suffix.size <= k_max_library_id_size);
     usize pos = 0;
-    WriteAndIncrement(pos, out, name);
-    WriteAndIncrement(pos, out, k_mirage_library_id_suffix);
+    WriteAdvance(pos, out, name);
+    WriteAdvance(pos, out, k_mirage_library_id_suffix);
     return pos;
 }
 

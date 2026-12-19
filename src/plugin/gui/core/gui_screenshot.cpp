@@ -66,7 +66,7 @@ struct CaptureSpec {
 
 static void AppendOverlay(CaptureSpec& spec, String name, Rect rect) {
     GuiFrameOutput::ScreenshotRequest::Overlay stored {.rect = rect};
-    AssignFitting(stored.name, name);
+    AssignTruncating(stored.name, name);
     dyn::Append(spec.overlays, stored);
 }
 

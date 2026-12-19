@@ -82,18 +82,18 @@ struct OpenGLRenderer : public Renderer {
         {
             graphics_device_info.size = 0;
             if (auto const vendor = (char const*)glGetString(GL_VENDOR); vendor)
-                fmt::FormatFittingAndIncrement(graphics_device_info,
-                                               "Vendor:   {}\n",
-                                               FromNullTerminated(vendor));
+                fmt::FormatAdvanceTruncating(graphics_device_info,
+                                             "Vendor:   {}\n",
+                                             FromNullTerminated(vendor));
             if (auto const renderer = (char const*)glGetString(GL_RENDERER); renderer)
-                fmt::FormatFittingAndIncrement(graphics_device_info,
-                                               "Renderer: {}\n",
-                                               FromNullTerminated(renderer));
+                fmt::FormatAdvanceTruncating(graphics_device_info,
+                                             "Renderer: {}\n",
+                                             FromNullTerminated(renderer));
             if (auto const version = (char const*)glGetString(GL_VERSION); version)
-                fmt::FormatFittingAndIncrement(graphics_device_info,
-                                               "Version:  {}\n",
-                                               FromNullTerminated(version));
-            fmt::FormatFittingAndIncrement(graphics_device_info, "Max Texture Size: {}", max_texture_size);
+                fmt::FormatAdvanceTruncating(graphics_device_info,
+                                             "Version:  {}\n",
+                                             FromNullTerminated(version));
+            fmt::FormatAdvanceTruncating(graphics_device_info, "Max Texture Size: {}", max_texture_size);
         }
 
         return k_success;

@@ -201,12 +201,12 @@ static ParsedFilename ParseFilenameWithSuffix(String filename) {
 static usize
 WriteFilenameWithSuffix(String filename_no_ext, String ext, usize suffix_num, Span<char> buffer) {
     usize pos = 0;
-    WriteAndIncrement(pos, buffer, filename_no_ext);
-    if (filename_no_ext.size) WriteAndIncrement(pos, buffer, ' ');
-    WriteAndIncrement(pos, buffer, '(');
+    WriteAdvance(pos, buffer, filename_no_ext);
+    if (filename_no_ext.size) WriteAdvance(pos, buffer, ' ');
+    WriteAdvance(pos, buffer, '(');
     pos += fmt::IntToString(suffix_num, buffer.data + pos, {.base = fmt::IntToStringOptions::Base::Decimal});
-    WriteAndIncrement(pos, buffer, ')');
-    WriteAndIncrement(pos, buffer, ext);
+    WriteAdvance(pos, buffer, ')');
+    WriteAdvance(pos, buffer, ext);
     return pos;
 }
 
@@ -231,13 +231,13 @@ FindNextNonExistentFilename(String folder, String filename, ArenaAllocator& aren
     auto buffer =
         arena.AllocateExactSizeUninitialised<char>(folder.size + 1 + filename.size + k_max_suffix_str_size);
     usize pos = 0;
-    WriteAndIncrement(pos, buffer, folder);
-    WriteAndIncrement(pos, buffer, path::k_dir_separator);
+    WriteAdvance(pos, buffer, folder);
+    WriteAdvance(pos, buffer, path::k_dir_separator);
     auto const filename_start_pos = pos;
 
     // First try the filename as-is.
     {
-        WriteAndIncrement(pos, buffer, filename);
+        WriteAdvance(pos, buffer, filename);
         if (TRY(does_not_exist({buffer.data, pos}))) return filename;
     }
 
@@ -394,15 +394,15 @@ static ErrorCodeOr<String> ReaderInstallComponent(PackageReader& package,
                     auto n = scratch_arena.AllocateExactSizeUninitialised<char>(full_dest.size +
                                                                                 " (old-)"_s.size + 13);
                     usize pos = 0;
-                    WriteAndIncrement(pos, n, full_dest);
-                    WriteAndIncrement(pos, n, " (old-"_s);
+                    WriteAdvance(pos, n, full_dest);
+                    WriteAdvance(pos, n, " (old-"_s);
                     auto const chars_written =
                         fmt::IntToString(RandomU64(package.seed),
                                          n.data + pos,
                                          {.base = fmt::IntToStringOptions::Base::Base32});
                     ASSERT(chars_written <= 13);
                     pos += chars_written;
-                    WriteAndIncrement(pos, n, ')');
+                    WriteAdvance(pos, n, ')');
                     n.size = pos;
 
                     n;
@@ -1066,7 +1066,7 @@ void OnAllUserInputReceived(InstallJob& job, ThreadPool& thread_pool) {
 static bool
 ResumeWithMatchedLicense(InstallJob& job, license::LicensePayload const& payload, ThreadPool& thread_pool) {
     CopyMemory(job.package_key.data, payload.package_key.data, encrypted_package::k_key_size);
-    AssignFitting(job.license_email, payload.email);
+    AssignTruncating(job.license_email, payload.email);
 
     // Move the raw file reader aside (DecryptingReader needs it to stay alive)
     job.encrypted_file_reader = Move(job.file_reader);
@@ -2552,7 +2552,7 @@ TEST_CASE(TestEncryptedPackageInstallation) {
 
         // Set up decryption (mirrors what OnLicenseKeyReceived does after license verification)
         CopyMemory(job->package_key.data, package_key.data, encrypted_package::k_key_size);
-        AssignFitting(job->license_email, "test@example.com"_s);
+        AssignTruncating(job->license_email, "test@example.com"_s);
 
         job->encrypted_file_reader = Move(job->file_reader);
         job->decrypting_reader =

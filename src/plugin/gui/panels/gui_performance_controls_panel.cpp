@@ -172,14 +172,14 @@ static void TextEntryRow(GuiBuilder& builder,
         } else if (is_rename) {
             perf_profile::RenameProfile(context.prefs, state.rename_target, trimmed);
             if (context.engine.loaded_profile_name == (String)state.rename_target)
-                AssignFitting(context.engine.loaded_profile_name, trimmed);
+                AssignTruncating(context.engine.loaded_profile_name, trimmed);
             ClearTextEntry(state);
             builder.imgui.CloseTopPopupOnly();
         } else {
             auto profile = CaptureCurrentPerformanceProfile(context.engine.processor);
-            AssignFitting(profile.name, trimmed);
+            AssignTruncating(profile.name, trimmed);
             perf_profile::SaveProfile(context.prefs, profile);
-            AssignFitting(context.engine.loaded_profile_name, trimmed);
+            AssignTruncating(context.engine.loaded_profile_name, trimmed);
             ClearTextEntry(state);
             builder.imgui.CloseTopPopupOnly();
         }
@@ -237,7 +237,7 @@ static void ProfileRow(GuiBuilder& builder,
             .button_fired) {
         if (auto const profile = perf_profile::LookupProfile(context.prefs, name)) {
             ApplyPerformanceProfile(context.engine.processor, *profile);
-            AssignFitting(context.engine.loaded_profile_name, name);
+            AssignTruncating(context.engine.loaded_profile_name, name);
         }
     }
 
@@ -262,9 +262,9 @@ static void ProfileRow(GuiBuilder& builder,
             [&prefs = context.prefs, &engine = context.engine, cloned_name](ConfirmationDialogResult result) {
                 if (result == ConfirmationDialogResult::Ok) {
                     auto profile = CaptureCurrentPerformanceProfile(engine.processor);
-                    AssignFitting(profile.name, cloned_name);
+                    AssignTruncating(profile.name, cloned_name);
                     perf_profile::SaveProfile(prefs, profile);
-                    AssignFitting(engine.loaded_profile_name, cloned_name);
+                    AssignTruncating(engine.loaded_profile_name, cloned_name);
                 }
             };
         builder.imgui.OpenModalViewport(context.confirmation_dialog_state.k_id);
@@ -379,7 +379,7 @@ static Optional<LoadedProfileDisplay> DetermineLoadedProfile(PerformanceControls
         for (auto const name : perf_profile::ListProfileNames(context.prefs, arena)) {
             auto const profile = perf_profile::LookupProfile(context.prefs, name);
             if (profile && profile->controls == current.controls) {
-                AssignFitting(loaded_name, name);
+                AssignTruncating(loaded_name, name);
                 break;
             }
         }

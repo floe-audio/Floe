@@ -857,8 +857,8 @@ void LoadPresetFromFile(Engine& engine, String path) {
         RecordUndoableStep(engine, path::FilenameWithoutExtension(path), true);
     } else if (auto err = engine.error_notifications.BeginWriteError(error_id)) {
         DEFER { engine.error_notifications.EndWriteError(*err); };
-        WriteFittingAndIncrement(err->title, "Failed to load preset"_s);
-        WriteFittingAndIncrement(err->message, path);
+        WriteAdvanceTruncating(err->title, "Failed to load preset"_s);
+        WriteAdvanceTruncating(err->message, path);
         err->error_code = state_outcome.Error();
     }
 }
@@ -915,8 +915,8 @@ void SaveCurrentStateToFile(Engine& engine, String path) {
         engine.error_notifications.RemoveError(error_id);
     } else if (auto err = engine.error_notifications.BeginWriteError(error_id)) {
         DEFER { engine.error_notifications.EndWriteError(*err); };
-        WriteFittingAndIncrement(err->title, "Failed to save preset"_s);
-        WriteFittingAndIncrement(err->message, path);
+        WriteAdvanceTruncating(err->title, "Failed to save preset"_s);
+        WriteAdvanceTruncating(err->message, path);
         err->error_code = outcome.Error();
     };
 }
@@ -1175,7 +1175,7 @@ static bool PluginSaveState(Engine& engine, clap_ostream const& stream) {
     if (outcome.HasError()) {
         if (auto err = engine.error_notifications.BeginWriteError(error_id)) {
             DEFER { engine.error_notifications.EndWriteError(*err); };
-            WriteFittingAndIncrement(err->title, "Failed to save state for DAW"_s);
+            WriteAdvanceTruncating(err->title, "Failed to save state for DAW"_s);
             err->error_code = outcome.Error();
         }
         return false;
@@ -1210,7 +1210,7 @@ static bool PluginLoadState(Engine& engine, clap_istream const& stream) {
     if (outcome.HasError()) {
         if (auto err = engine.error_notifications.BeginWriteError(error_id)) {
             DEFER { engine.error_notifications.EndWriteError(*err); };
-            WriteFittingAndIncrement(err->title, "Failed to load state for DAW"_s);
+            WriteAdvanceTruncating(err->title, "Failed to load state for DAW"_s);
             err->error_code = outcome.Error();
         }
         return false;
@@ -1234,7 +1234,7 @@ void RecordUndoableStep(Engine& engine, String name, bool is_pinned_snapshot_anc
         .snapshot = current,
         .is_pinned_snapshot_anchor = is_pinned_snapshot_anchor,
     };
-    AssignFitting(step.name, name);
+    AssignTruncating(step.name, name);
     engine.undo_history.Record(step);
 }
 
@@ -1252,7 +1252,7 @@ void Engine::OnParamChange(ProcessorListener::ParamChange change, ParamIndex par
 
 void BeginUndoableStep(Engine& engine, String name) {
     ASSERT(g_is_logical_main_thread);
-    if (engine.undoable_step_depth == 0) AssignFitting(engine.pending_undoable_step_name, name);
+    if (engine.undoable_step_depth == 0) AssignTruncating(engine.pending_undoable_step_name, name);
     ++engine.undoable_step_depth;
 }
 

@@ -101,7 +101,7 @@ PUBLIC constexpr Span<u8 const> AsBytes(Type const& obj) {
 
 // Nothing checks that src fits: dest's size isn't known.
 template <typename DestType, typename Type>
-PUBLIC constexpr void WriteAndIncrement(UnsignedInt auto& pos, DestType* dest, Type const& src) {
+PUBLIC constexpr void WriteAdvance(UnsignedInt auto& pos, DestType* dest, Type const& src) {
     if constexpr (requires(Type t) {
                       typename Type::ValueType;
                       requires sizeof(typename Type::ValueType) == sizeof(DestType);
@@ -120,7 +120,7 @@ PUBLIC constexpr void WriteAndIncrement(UnsignedInt auto& pos, DestType* dest, T
 
 // src must fit.
 template <typename DestType, typename Type>
-PUBLIC constexpr void WriteAndIncrement(UnsignedInt auto& pos, Span<DestType> dest, Type const& src) {
+PUBLIC constexpr void WriteAdvance(UnsignedInt auto& pos, Span<DestType> dest, Type const& src) {
     ASSERT(pos <= dest.size);
     if constexpr (requires {
                       { src.size } -> Convertible<usize>;
@@ -128,23 +128,23 @@ PUBLIC constexpr void WriteAndIncrement(UnsignedInt auto& pos, Span<DestType> de
         ASSERT(src.size <= dest.size - pos);
     else
         ASSERT(pos != dest.size);
-    WriteAndIncrement(pos, dest.data, src);
+    WriteAdvance(pos, dest.data, src);
 }
 
 // src must fit.
 template <ContiguousContainer DestType, typename Type>
-PUBLIC constexpr void WriteAndIncrement(UnsignedInt auto& pos, DestType& dest, Type const& src) {
-    WriteAndIncrement(pos, Span<typename DestType::ValueType> {dest.data, dest.size}, src);
+PUBLIC constexpr void WriteAdvance(UnsignedInt auto& pos, DestType& dest, Type const& src) {
+    WriteAdvance(pos, Span<typename DestType::ValueType> {dest.data, dest.size}, src);
 }
 
 // Whatever doesn't fit in dest is dropped.
-PUBLIC constexpr void WriteFittingAndIncrement(UnsignedInt auto& pos, Span<char> dest, String src) {
+PUBLIC constexpr void WriteAdvanceTruncating(UnsignedInt auto& pos, Span<char> dest, String src) {
     ASSERT(pos <= dest.size);
-    WriteAndIncrement(pos, dest.data, src.SubSpan(0, dest.size - pos));
+    WriteAdvance(pos, dest.data, src.SubSpan(0, dest.size - pos));
 }
 
 // Replaces the contents of dest. Whatever doesn't fit is dropped.
-PUBLIC constexpr void AssignFitting(UnsignedInt auto& size, Span<char> dest, String src) {
+PUBLIC constexpr void AssignTruncating(UnsignedInt auto& size, Span<char> dest, String src) {
     size = 0;
-    WriteFittingAndIncrement(size, dest, src);
+    WriteAdvanceTruncating(size, dest, src);
 }

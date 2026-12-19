@@ -115,28 +115,20 @@ struct Direct3D9Renderer : public Renderer {
         if (result == S_OK) {
             graphics_device_info.size = 0;
 
-            fmt::FormatAndIncrement(graphics_device_info, "Driver: {}\n", FromNullTerminated(info.Driver));
-            fmt::FormatAndIncrement(graphics_device_info,
-                                    "Description: {}\n",
-                                    FromNullTerminated(info.Description));
-            fmt::FormatAndIncrement(graphics_device_info,
-                                    "DeviceName: {}\n",
-                                    FromNullTerminated(info.DeviceName));
-            fmt::FormatAndIncrement(graphics_device_info,
-                                    "Product {}\n",
-                                    HIWORD(info.DriverVersion.HighPart));
-            fmt::FormatAndIncrement(graphics_device_info,
-                                    "Version {}\n",
-                                    LOWORD(info.DriverVersion.HighPart));
-            fmt::FormatAndIncrement(graphics_device_info,
-                                    "SubVersion {}\n",
-                                    HIWORD(info.DriverVersion.LowPart));
-            fmt::FormatAndIncrement(graphics_device_info, "Build {}\n", LOWORD(info.DriverVersion.LowPart));
-            fmt::FormatAndIncrement(graphics_device_info, "VendorId: {}\n", info.VendorId);
-            fmt::FormatAndIncrement(graphics_device_info, "DeviceId: {}\n", info.DeviceId);
-            fmt::FormatAndIncrement(graphics_device_info, "SubSysId: {}\n", info.SubSysId);
-            fmt::FormatAndIncrement(graphics_device_info, "Revision: {}\n", info.Revision);
-            fmt::FormatAndIncrement(graphics_device_info, "WHQLLevel: {}\n", info.WHQLLevel);
+            fmt::FormatAdvance(graphics_device_info, "Driver: {}\n", FromNullTerminated(info.Driver));
+            fmt::FormatAdvance(graphics_device_info,
+                               "Description: {}\n",
+                               FromNullTerminated(info.Description));
+            fmt::FormatAdvance(graphics_device_info, "DeviceName: {}\n", FromNullTerminated(info.DeviceName));
+            fmt::FormatAdvance(graphics_device_info, "Product {}\n", HIWORD(info.DriverVersion.HighPart));
+            fmt::FormatAdvance(graphics_device_info, "Version {}\n", LOWORD(info.DriverVersion.HighPart));
+            fmt::FormatAdvance(graphics_device_info, "SubVersion {}\n", HIWORD(info.DriverVersion.LowPart));
+            fmt::FormatAdvance(graphics_device_info, "Build {}\n", LOWORD(info.DriverVersion.LowPart));
+            fmt::FormatAdvance(graphics_device_info, "VendorId: {}\n", info.VendorId);
+            fmt::FormatAdvance(graphics_device_info, "DeviceId: {}\n", info.DeviceId);
+            fmt::FormatAdvance(graphics_device_info, "SubSysId: {}\n", info.SubSysId);
+            fmt::FormatAdvance(graphics_device_info, "Revision: {}\n", info.Revision);
+            fmt::FormatAdvance(graphics_device_info, "WHQLLevel: {}\n", info.WHQLLevel);
         }
 
         success = true;

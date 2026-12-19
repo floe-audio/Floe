@@ -548,7 +548,7 @@ PUBLIC ErrorCodeOr<void> FormatToWriter(Writer& writer, String format, Args cons
 
 // Whatever doesn't fit in dest is dropped.
 template <UnsignedInt PosType, typename... Args>
-PUBLIC void FormatFittingAndIncrement(PosType& pos, Span<char> dest, String format, Args const&... args) {
+PUBLIC void FormatAdvanceTruncating(PosType& pos, Span<char> dest, String format, Args const&... args) {
     ASSERT(pos <= dest.size);
     FixedWriter writer {dest.SubSpan(pos)};
     auto const outcome = FormatToWriter(writer.writer, format, args...);
@@ -558,7 +558,7 @@ PUBLIC void FormatFittingAndIncrement(PosType& pos, Span<char> dest, String form
 
 // Whatever doesn't fit in dest is dropped.
 template <usize k_capacity, typename... Args>
-PUBLIC void FormatFittingAndIncrement(FixedString<k_capacity>& dest, String format, Args const&... args) {
+PUBLIC void FormatAdvanceTruncating(FixedString<k_capacity>& dest, String format, Args const&... args) {
     FixedWriter writer {Span<char> {dest.data}.SubSpan(dest.size)};
     auto const outcome = FormatToWriter(writer.writer, format, args...);
     ASSERT_HOT(!outcome.HasError());
@@ -569,7 +569,7 @@ PUBLIC void FormatFittingAndIncrement(FixedString<k_capacity>& dest, String form
 // Returns false, leaving dest as it was, if the formatted text doesn't fit.
 template <usize k_capacity, typename... Args>
 [[nodiscard]] PUBLIC bool
-TryFormatAndIncrement(FixedString<k_capacity>& dest, String format, Args const&... args) {
+TryFormatAdvance(FixedString<k_capacity>& dest, String format, Args const&... args) {
     FixedWriter writer {Span<char> {dest.data}.SubSpan(dest.size)};
     auto const outcome = FormatToWriter(writer.writer, format, args...);
     ASSERT_HOT(!outcome.HasError());
@@ -580,8 +580,8 @@ TryFormatAndIncrement(FixedString<k_capacity>& dest, String format, Args const&.
 
 // The formatted text must fit.
 template <usize k_capacity, typename... Args>
-PUBLIC void FormatAndIncrement(FixedString<k_capacity>& dest, String format, Args const&... args) {
-    auto const fits = TryFormatAndIncrement(dest, format, args...);
+PUBLIC void FormatAdvance(FixedString<k_capacity>& dest, String format, Args const&... args) {
+    auto const fits = TryFormatAdvance(dest, format, args...);
     ASSERT(fits);
 }
 
@@ -700,8 +700,8 @@ PUBLIC MutableString Join(Allocator& a, Span<String const> strings, String separ
     auto result = a.AllocateExactSizeUninitialised<char>(total_size);
     usize pos = 0;
     for (auto const [i, part] : Enumerate(strings)) {
-        WriteAndIncrement(pos, result, part);
-        if (separator.size && i != strings.size - 1) WriteAndIncrement(pos, result, separator);
+        WriteAdvance(pos, result, part);
+        if (separator.size && i != strings.size - 1) WriteAdvance(pos, result, separator);
     }
 
     return result;
@@ -718,8 +718,8 @@ PUBLIC MutableString Join(Allocator& a, Span<String const> strings, String separ
                      allocated_path.size + TotalSize(strings) + (separator.size * (strings.size - 1)));
     usize pos = allocated_path.size;
     for (auto const [i, part] : Enumerate(strings)) {
-        WriteAndIncrement(pos, result, part);
-        if (separator.size && i != strings.size - 1) WriteAndIncrement(pos, result, separator);
+        WriteAdvance(pos, result, part);
+        if (separator.size && i != strings.size - 1) WriteAdvance(pos, result, separator);
     }
 
     return result;

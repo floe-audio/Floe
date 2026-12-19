@@ -55,13 +55,13 @@ static void DoUtilitiesPanel(GuiBuilder& builder, LibraryDevPanelContext& contex
         if (outcome.Succeeded()) {
             auto& notification = context.notifications.AddOrUpdate(notification_id);
             notification.icon = Notification::IconType::Success;
-            AssignFitting(notification.title, "Installed Lua definitions"_s);
-            AssignFitting(notification.message, path);
+            AssignTruncating(notification.title, "Installed Lua definitions"_s);
+            AssignTruncating(notification.message, path);
         } else {
             auto& notification = context.notifications.AddOrUpdate(notification_id);
             notification.icon = Notification::IconType::Error;
-            AssignFitting(notification.title, "Error installing Lua definitions"_s);
-            fmt::FormatFittingAndIncrement(notification.message, "{}", outcome.Error());
+            AssignTruncating(notification.title, "Error installing Lua definitions"_s);
+            fmt::FormatAdvanceTruncating(notification.message, "{}", outcome.Error());
         }
     }
 
@@ -73,8 +73,8 @@ static void DoUtilitiesPanel(GuiBuilder& builder, LibraryDevPanelContext& contex
         dyn::Assign(GuiIo().out.set_clipboard_text, path);
         auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
         notification.icon = Notification::IconType::Success;
-        AssignFitting(notification.title, "Copied to clipboard"_s);
-        AssignFitting(notification.message, path);
+        AssignTruncating(notification.title, "Copied to clipboard"_s);
+        AssignTruncating(notification.message, path);
     }
 }
 
@@ -283,8 +283,8 @@ static void DoTagBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& conte
     if (tags_result.HasError()) {
         auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
         notification.icon = Notification::IconType::Error;
-        AssignFitting(notification.title, "Error loading tags file"_s);
-        fmt::FormatFittingAndIncrement(notification.message, "{}: {}", error_message, tags_result.Error());
+        AssignTruncating(notification.title, "Error loading tags file"_s);
+        fmt::FormatAdvanceTruncating(notification.message, "{}: {}", error_message, tags_result.Error());
         return;
     }
 
@@ -311,8 +311,8 @@ static void DoTagBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& conte
         if (auto const o = WriteTagsFile(tags, inst.instrument.library, builder.arena); o.HasError()) {
             auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
             notification.icon = Notification::IconType::Error;
-            AssignFitting(notification.title, "Error writing tags file"_s);
-            fmt::FormatFittingAndIncrement(notification.message, "{}", o.Error());
+            AssignTruncating(notification.title, "Error writing tags file"_s);
+            fmt::FormatAdvanceTruncating(notification.message, "{}", o.Error());
         }
     }
 }
@@ -538,8 +538,8 @@ DoTuningBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, Libra
     if (tuning_result.HasError()) {
         auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
         notification.icon = Notification::IconType::Error;
-        AssignFitting(notification.title, "Error loading tuning file"_s);
-        fmt::FormatFittingAndIncrement(notification.message, "{}: {}", error_message, tuning_result.Error());
+        AssignTruncating(notification.title, "Error loading tuning file"_s);
+        fmt::FormatAdvanceTruncating(notification.message, "{}: {}", error_message, tuning_result.Error());
         return;
     }
 
@@ -557,13 +557,13 @@ DoTuningBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, Libra
     if (auto const o = WriteTuningFile(tuning, library, builder.arena); o.HasError()) {
         auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
         notification.icon = Notification::IconType::Error;
-        AssignFitting(notification.title, "Error writing tuning file"_s);
-        fmt::FormatFittingAndIncrement(notification.message, "{}", o.Error());
+        AssignTruncating(notification.title, "Error writing tuning file"_s);
+        fmt::FormatAdvanceTruncating(notification.message, "{}", o.Error());
     } else {
         auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
         notification.icon = Notification::IconType::Success;
-        AssignFitting(notification.title, "Wrote tuning"_s);
-        AssignFitting(notification.message, GENERATED_TUNING_FILENAME ""_s);
+        AssignTruncating(notification.title, "Wrote tuning"_s);
+        AssignTruncating(notification.message, GENERATED_TUNING_FILENAME ""_s);
     }
 }
 

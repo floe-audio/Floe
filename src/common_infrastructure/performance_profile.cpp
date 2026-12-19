@@ -73,7 +73,7 @@ static Profile ReadProfileFromSection(prefs::PreferencesTable const& prefs, Stri
     Profile profile {};
 
     if (auto const v = prefs::LookupString(prefs, prefs::SectionedKey {section, k_name_key}))
-        AssignFitting(profile.name, *v);
+        AssignTruncating(profile.name, *v);
     if (auto const v = prefs::LookupBool(prefs, prefs::SectionedKey {section, k_reset_on_transport_key}))
         profile.controls.settings.reset_on_transport = *v;
     if (auto const v = prefs::LookupBool(prefs, prefs::SectionedKey {section, k_mpe_enabled_key}))

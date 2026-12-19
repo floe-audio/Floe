@@ -54,7 +54,7 @@ OsInfo GetOsInfo() {
 
     OsInfo result {};
     result.name = "Windows";
-    fmt::FormatAndIncrement(result.version, "{}.{}.{}", major, minor, build);
+    fmt::FormatAdvance(result.version, "{}.{}.{}", major, minor, build);
 
     // pretty name
     if (!PRODUCTION_BUILD) ASSERT(major <= 10); // update so we have a pretty name for new versions
@@ -76,7 +76,7 @@ OsInfo GetOsInfo() {
     else if (major == 5 && minor == 0)
         result.pretty_name = "Windows 2000";
 
-    fmt::FormatAndIncrement(result.build, "{}", build);
+    fmt::FormatAdvance(result.build, "{}", build);
 
     return result;
 }
@@ -605,7 +605,7 @@ SystemStats GetSystemStats() {
                     auto name = String {narrow_name.data, *narrow_size};
                     while (name.size && (Last(name) == '\0' || IsSpacing(Last(name))))
                         name.RemoveSuffix(1);
-                    AssignFitting(result.cpu_name, name);
+                    AssignTruncating(result.cpu_name, name);
                     ASSERT(IsValidUtf8(result.cpu_name));
                 }
             }

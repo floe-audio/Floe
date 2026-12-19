@@ -894,11 +894,11 @@ static bool ClapParamsGetInfo(clap_plugin_t const* plugin, u32 param_index, clap
             auto const name = MutableString {param_info->name, CLAP_NAME_SIZE};
 
             if (module_string.size) {
-                WriteAndIncrement(pos, name, module_string);
-                WriteAndIncrement(pos, name, ' ');
+                WriteAdvance(pos, name, module_string);
+                WriteAdvance(pos, name, ' ');
             }
-            WriteAndIncrement(pos, name, desc.name);
-            WriteAndIncrement(pos, name, '\0');
+            WriteAdvance(pos, name, desc.name);
+            WriteAdvance(pos, name, '\0');
 
             ASSERT(pos <= CLAP_NAME_SIZE);
         } else {

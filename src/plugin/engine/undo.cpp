@@ -99,7 +99,7 @@ TEST_CASE(TestUndoStepRing) {
 
     auto make = [](char c) {
         UndoableStep e {};
-        AssignFitting(e.name, String {&c, 1});
+        AssignTruncating(e.name, String {&c, 1});
         return e;
     };
 

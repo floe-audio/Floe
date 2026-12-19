@@ -27,11 +27,11 @@ bool FillDistributionInfo(OsInfo& info, String filename) {
         value = TrimStartIfMatches(value, '"');
 
         if (key == "PRETTY_NAME")
-            AssignFitting(info.distribution_pretty_name, value);
+            AssignTruncating(info.distribution_pretty_name, value);
         else if (key == "ID")
-            AssignFitting(info.distribution_name, value);
+            AssignTruncating(info.distribution_name, value);
         else if (key == "VERSION_ID")
-            AssignFitting(info.distribution_version, value);
+            AssignTruncating(info.distribution_version, value);
     }
 
     return true;
@@ -57,10 +57,10 @@ OsInfo GetOsInfo() {
         auto release_start = release;
         if (release[0] == '-' || release[0] == '.') release_start++;
 
-        if (release_start[0] != '\0') AssignFitting(result.build, FromNullTerminated(release_start));
+        if (release_start[0] != '\0') AssignTruncating(result.build, FromNullTerminated(release_start));
 
-        AssignFitting(result.name, FromNullTerminated((char const*)uts.sysname));
-        AssignFitting(result.version, FromNullTerminated((char const*)uts.release));
+        AssignTruncating(result.name, FromNullTerminated((char const*)uts.sysname));
+        AssignTruncating(result.version, FromNullTerminated((char const*)uts.release));
     }
 
     if (!result.name.size) result.name = "Linux";
@@ -90,7 +90,7 @@ static bool FillCpuInfo(SystemStats& stats, char const* filename) {
         auto value = WhitespaceStripped(line.SubSpan(*colon_pos + 1));
 
         if (key == "model name")
-            AssignFitting(stats.cpu_name, value);
+            AssignTruncating(stats.cpu_name, value);
         else if (key == "cpu MHz")
             if (auto const mhz = ParseFloat(value)) stats.frequency_mhz = *mhz;
     }

@@ -140,7 +140,7 @@ ErrorCodeOr<LicensePayload> ParseAndVerify(String pasted_text,
 
     auto const* email_bytes = payload_bytes + sizeof(PackedPayloadHeader);
     if (header.email_len > k_max_email_size) return ErrorCode {LicenseError::InvalidPayload};
-    WriteFittingAndIncrement(result.email, String {(char const*)email_bytes, header.email_len});
+    WriteAdvanceTruncating(result.email, String {(char const*)email_bytes, header.email_len});
 
     return result;
 }

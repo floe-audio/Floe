@@ -133,14 +133,14 @@ PUBLIC void TracyMessageEx(TracyMessageConfig config, String format, Args const&
     if constexpr (!k_tracy_enable) return;
 
     FixedString<5000> msg;
-    fmt::FormatFittingAndIncrement(msg, "[{}]", config.category);
+    fmt::FormatAdvanceTruncating(msg, "[{}]", config.category);
 
-    if (config.object_id) fmt::FormatFittingAndIncrement(msg, "{}: ", *config.object_id);
+    if (config.object_id) fmt::FormatAdvanceTruncating(msg, "{}: ", *config.object_id);
 
     if constexpr (sizeof...(args))
-        fmt::FormatFittingAndIncrement(msg, format, args...);
+        fmt::FormatAdvanceTruncating(msg, format, args...);
     else
-        WriteFittingAndIncrement(msg, format);
+        WriteAdvanceTruncating(msg, format);
     TracyMessageC(msg.data, msg.size, config.colour);
 }
 

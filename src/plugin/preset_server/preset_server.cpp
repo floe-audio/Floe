@@ -1347,8 +1347,8 @@ static void ServerThread(PresetServer& server) {
                 if (!scan_folder.always_scanned_folder) {
                     if (auto err = server.error_notifications.BeginWriteError(error_id)) {
                         DEFER { server.error_notifications.EndWriteError(*err); };
-                        WriteFittingAndIncrement(err->title, "Failed to scan presets folder"_s);
-                        WriteFittingAndIncrement(err->message, scan_folder.path);
+                        WriteAdvanceTruncating(err->title, "Failed to scan presets folder"_s);
+                        WriteAdvanceTruncating(err->message, scan_folder.path);
                         err->error_code = o.Error();
                     }
                 }

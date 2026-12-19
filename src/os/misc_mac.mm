@@ -96,12 +96,13 @@ OsInfo GetOsInfo() {
     // Copyright (c) 2019 Sentry (https://sentry.io) and individual contributors.
     // SPDX-License-Identifier: MIT
     if (ReadSysctlString(result.version, "kern.osproductversion"))
-        if (Count(result.version, '.') < 2) WriteFittingAndIncrement(result.version, ".0");
+        if (Count(result.version, '.') < 2) WriteAdvanceTruncating(result.version, ".0");
 
     ReadSysctlString(result.build, "kern.osversion");
 
     struct utsname uts {};
-    if (uname(&uts) == 0) AssignFitting(result.kernel_version, FromNullTerminated((char const*)uts.release));
+    if (uname(&uts) == 0)
+        AssignTruncating(result.kernel_version, FromNullTerminated((char const*)uts.release));
 
     return result;
 }

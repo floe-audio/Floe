@@ -91,8 +91,8 @@ MutableString KnownDirectoryWithSubdirectories(Allocator& a,
         ASSERT(sub.size);
         if constexpr (!IS_LINUX) ASSERT(IsValidUtf8(sub));
 
-        WriteAndIncrement(pos, full_path, path::k_dir_separator);
-        WriteAndIncrement(pos, full_path, sub);
+        WriteAdvance(pos, full_path, path::k_dir_separator);
+        WriteAdvance(pos, full_path, sub);
 
         if (options.create) {
             auto const dir = String {full_path.data, pos};
@@ -111,8 +111,8 @@ MutableString KnownDirectoryWithSubdirectories(Allocator& a,
         }
     }
     if (filename) {
-        WriteAndIncrement(pos, full_path, path::k_dir_separator);
-        WriteAndIncrement(pos, full_path, *filename);
+        WriteAdvance(pos, full_path, path::k_dir_separator);
+        WriteAdvance(pos, full_path, *filename);
     }
 
     ASSERT(path::IsAbsolute(full_path));
@@ -403,9 +403,9 @@ ErrorCodeOr<Optional<Entry>> Next(RecursiveIterator& it, ArenaAllocator& result_
                         auto subpath = result_arena.AllocateExactSizeUninitialised<char>(
                             subiterator_path_delta.size + 1 + entry.subpath.size);
                         usize write_pos = 0;
-                        WriteAndIncrement(write_pos, subpath, subiterator_path_delta);
-                        WriteAndIncrement(write_pos, subpath, path::k_dir_separator);
-                        WriteAndIncrement(write_pos, subpath, entry.subpath);
+                        WriteAdvance(write_pos, subpath, subiterator_path_delta);
+                        WriteAdvance(write_pos, subpath, path::k_dir_separator);
+                        WriteAdvance(write_pos, subpath, entry.subpath);
                         entry.subpath = subpath;
                     }
 

@@ -52,10 +52,10 @@ static ComponentDisplayNameString ComponentDisplayName(package::InstallJob::Comp
     ComponentDisplayNameString result;
     switch (component.component.type) {
         case package::ComponentType::Library:
-            fmt::FormatFittingAndIncrement(result, "{} - Sample Library", component.component.library->name);
+            fmt::FormatAdvanceTruncating(result, "{} - Sample Library", component.component.library->name);
             break;
         case package::ComponentType::Presets:
-            AssignFitting(result, path::FilenameWithoutExtension(component.component.path));
+            AssignTruncating(result, path::FilenameWithoutExtension(component.component.path));
             break;
         case package::ComponentType::Count: PanicIfReached();
     }
@@ -696,11 +696,11 @@ static void TrashPackageFile(String package_path,
         error_notifs.RemoveError(id);
         auto& notification = notifications.AddOrUpdate(id);
         notification.icon = Notification::IconType::Success;
-        AssignFitting(notification.title, "Package File Sent to " TRASH_NAME ""_s);
-        AssignFitting(notification.message, path::Filename(package_path));
+        AssignTruncating(notification.title, "Package File Sent to " TRASH_NAME ""_s);
+        AssignTruncating(notification.message, path::Filename(package_path));
     } else if (auto item = error_notifs.BeginWriteError(id)) {
         DEFER { error_notifs.EndWriteError(*item); };
-        WriteFittingAndIncrement(item->title, "Failed to send package file to " TRASH_NAME ""_s);
+        WriteAdvanceTruncating(item->title, "Failed to send package file to " TRASH_NAME ""_s);
         item->error_code = outcome.Error();
     }
 }
@@ -922,14 +922,14 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
             notification.icon = Notification::IconType::Busy;
             notification.dismissable = false;
             auto const others_suffix = package_install_jobs.ContainsMoreThanOne() ? " and others"_s : ""_s;
-            AssignFitting(notification.title, "Installing "_s);
+            AssignTruncating(notification.title, "Installing "_s);
             auto package_name = path::FilenameWithoutExtension(package_install_jobs.First().job->path);
             auto const max_name_size =
                 notification.title.data.size - notification.title.size - others_suffix.size;
             if (package_name.size > max_name_size)
                 package_name.size = FindUtf8TruncationPoint(package_name, max_name_size);
-            WriteFittingAndIncrement(notification.title, package_name);
-            WriteFittingAndIncrement(notification.title, others_suffix);
+            WriteAdvanceTruncating(notification.title, package_name);
+            WriteAdvanceTruncating(notification.title, others_suffix);
         }
 
         for (auto it = package_install_jobs.begin(); it != package_install_jobs.end();) {
@@ -952,11 +952,11 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                 case package::InstallJob::State::DoneError: {
                     if (auto err = error_notifs.BeginWriteError(job_id)) {
                         DEFER { error_notifs.EndWriteError(*err); };
-                        WriteFittingAndIncrement(err->title, "Failed to install package"_s);
-                        fmt::FormatFittingAndIncrement(err->message,
-                                                       "\"{}\": {}",
-                                                       path::FilenameWithoutExtension(job.job->path),
-                                                       job.job->error_buffer);
+                        WriteAdvanceTruncating(err->title, "Failed to install package"_s);
+                        fmt::FormatAdvanceTruncating(err->message,
+                                                     "\"{}\": {}",
+                                                     path::FilenameWithoutExtension(job.job->path),
+                                                     job.job->error_buffer);
                     }
 
                     next = package::RemoveJob(package_install_jobs, it);
@@ -981,7 +981,7 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                             (license_email.size ? "Licensed to: "_s.size + license_email.size : 0);
                         auto const remaining = notification_message.data.size - notification_message.size;
                         if (line.size + footer_size > remaining) return false;
-                        WriteFittingAndIncrement(notification_message, line);
+                        WriteAdvanceTruncating(notification_message, line);
                         return true;
                     };
                     auto const user_has_own_default = ({
@@ -1041,23 +1041,23 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                                             .installed = component.installed_path.size != 0,
                                         });
                         }
-                        AssignFitting(record.license_email, job.job->license_email);
+                        AssignTruncating(record.license_email, job.job->license_email);
                         dyn::Assign(record.default_preset_path, suggested_default_preset);
                         record.default_preset_auto_loaded = auto_loaded;
                         dyn::Append(panel_state.successful_installs, Move(record));
                     } else {
                         if (num_truncated)
-                            fmt::FormatFittingAndIncrement(notification_message,
-                                                           "... and {} more\n",
-                                                           num_truncated);
+                            fmt::FormatAdvanceTruncating(notification_message,
+                                                         "... and {} more\n",
+                                                         num_truncated);
                         if (license_email.size)
-                            fmt::FormatFittingAndIncrement(notification_message,
-                                                           "Licensed to: {}",
-                                                           license_email);
+                            fmt::FormatAdvanceTruncating(notification_message,
+                                                         "Licensed to: {}",
+                                                         license_email);
 
                         auto& notification = notifications.AddOrUpdate(job_id);
                         notification.icon = Notification::IconType::Success;
-                        AssignFitting(notification.title, "Installation Complete"_s);
+                        AssignTruncating(notification.title, "Installation Complete"_s);
                         notification.message = notification_message;
                     }
                     GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);

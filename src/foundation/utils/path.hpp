@@ -318,8 +318,8 @@ JoinAppend(dyn::DynArray auto& output, Span<String const> parts, Format format =
     for (auto const part : parts) {
         if (!part.size) continue;
         if (!IsDirectorySeparator(buffer[pos - 1], format))
-            WriteAndIncrement(pos, buffer, format == Format::Windows ? '\\' : '/');
-        WriteAndIncrement(pos, buffer, part);
+            WriteAdvance(pos, buffer, format == Format::Windows ? '\\' : '/');
+        WriteAdvance(pos, buffer, part);
     }
     return a.ResizeType(buffer, pos, pos);
 }
@@ -331,8 +331,8 @@ PUBLIC constexpr MutableString Join(Allocator& a, Span<String const> parts, Form
     for (auto const part : parts) {
         if (!part.size) continue;
         if (pos && !IsDirectorySeparator(buffer[pos - 1], format))
-            WriteAndIncrement(pos, buffer, format == Format::Windows ? '\\' : '/');
-        WriteAndIncrement(pos, buffer, part);
+            WriteAdvance(pos, buffer, format == Format::Windows ? '\\' : '/');
+        WriteAdvance(pos, buffer, part);
     }
     return a.ResizeType(buffer, pos, pos);
 }
@@ -348,8 +348,8 @@ PUBLIC_INLINE DynamicArrayBounded<char, k_size> JoinInline(Span<String const> pa
     for (auto const part : parts) {
         if (!part.size) continue;
         if (pos && !IsDirectorySeparator(buffer[pos - 1], format))
-            WriteAndIncrement(pos, MutableString {buffer}, format == Format::Windows ? '\\' : '/');
-        WriteAndIncrement(pos, MutableString {buffer}, part);
+            WriteAdvance(pos, MutableString {buffer}, format == Format::Windows ? '\\' : '/');
+        WriteAdvance(pos, MutableString {buffer}, part);
     }
     buffer.size = pos;
     return buffer;

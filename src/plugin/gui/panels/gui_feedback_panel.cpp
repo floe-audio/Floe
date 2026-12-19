@@ -124,7 +124,7 @@ static void FeedbackPanel(GuiBuilder& builder, FeedbackPanelContext& context, Fe
         }
         auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
         notification.icon = icon;
-        AssignFitting(notification.title, notification_message);
+        AssignTruncating(notification.title, notification_message);
     }
 }
 
