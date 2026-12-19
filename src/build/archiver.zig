@@ -16,14 +16,15 @@ const FileEntry = struct {
 
 const Archive = union(enum) {
     zip: c.mz_zip_archive,
-    tar_gz: @TypeOf(std.tar.writer(std.io.AnyWriter{ .context = undefined, .writeFn = undefined })),
+    tar_gz: std.tar.Writer,
 };
 
 fn createZipArchivePathZ(allocator: std.mem.Allocator, path: []const u8, trailing_slash: bool) ![:0]u8 {
-    const result = try std.fmt.allocPrintZ(
+    const result = try std.fmt.allocPrintSentinel(
         allocator,
         "{s}{s}",
         .{ path, if (trailing_slash and !std.mem.endsWith(u8, path, "/")) "/" else "" },
+        0,
     );
 
     if (builtin.os.tag != .windows)
@@ -79,7 +80,10 @@ fn addFileToArchive(
             const file_handle = try std.fs.cwd().openFile(source_file_path, .{});
             defer file_handle.close();
 
-            try tar_writer.writeFile(archive_path, file_handle);
+            const stat = try file_handle.stat();
+            var read_buffer: [64 * 1024]u8 = undefined;
+            var file_reader = file_handle.reader(&read_buffer);
+            try tar_writer.writeFile(archive_path, &file_reader, stat.mtime);
         },
     }
 }
@@ -149,8 +153,8 @@ fn addFileOrDir(archive: *Archive, allocator: std.mem.Allocator, entry: FileEntr
                     allocator,
                     "/",
                     &.{
-                        std.mem.trimRight(u8, entry.archive_path, "/"),
-                        std.mem.trimLeft(u8, dir_entry.path, "/"),
+                        std.mem.trimEnd(u8, entry.archive_path, "/"),
+                        std.mem.trimStart(u8, dir_entry.path, "/"),
                     },
                 );
 
@@ -213,27 +217,49 @@ fn createArchive(
             };
         },
         .tar_gz => {
-            const out_file = try std.fs.cwd().createFile(out_path, .{});
-            defer out_file.close();
+            // Zig 0.15's std.compress.flate cannot compress, so we build the tar in memory and gzip it with miniz.
+            var tar_bytes: std.Io.Writer.Allocating = .init(allocator);
+            defer tar_bytes.deinit();
 
-            var buffered_writer = std.io.bufferedWriter(out_file.writer());
-
-            var compressor = try std.compress.gzip.compressor(buffered_writer.writer(), .{ .level = .default });
-
-            const tar_writer = std.tar.writer(compressor.writer().any());
-
-            var archive: Archive = .{ .tar_gz = tar_writer };
+            var archive: Archive = .{ .tar_gz = .{ .underlying_writer = &tar_bytes.writer } };
 
             // Add files and directories to archive
             for (files) |file| {
                 try addFileOrDir(&archive, allocator, file);
             }
 
-            try archive.tar_gz.finish();
-            try compressor.finish();
-            try buffered_writer.flush();
+            try archive.tar_gz.finishPedantically();
+
+            try writeGzipFile(out_path, tar_bytes.written());
         },
     }
+}
+
+fn writeGzipFile(out_path: []const u8, uncompressed: []const u8) !void {
+    var deflated_size: usize = 0;
+    const deflated_ptr = c.tdefl_compress_mem_to_heap(
+        uncompressed.ptr,
+        uncompressed.len,
+        &deflated_size,
+        // Negative window bits means raw deflate with no zlib header.
+        @intCast(c.tdefl_create_comp_flags_from_zip_params(c.MZ_DEFAULT_LEVEL, -c.MZ_DEFAULT_WINDOW_BITS, c.MZ_DEFAULT_STRATEGY)),
+    ) orelse return error.GzipCompressFailed;
+    defer c.mz_free(deflated_ptr);
+    const deflated = @as([*]const u8, @ptrCast(deflated_ptr))[0..deflated_size];
+
+    const out_file = try std.fs.cwd().createFile(out_path, .{});
+    defer out_file.close();
+
+    var write_buffer: [64 * 1024]u8 = undefined;
+    var file_writer = out_file.writer(&write_buffer);
+    const writer = &file_writer.interface;
+
+    // RFC 1952 header: magic, deflate method, no flags, zero mtime, no extra flags, unknown OS.
+    try writer.writeAll(&.{ 0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255 });
+    try writer.writeAll(deflated);
+    try writer.writeInt(u32, @truncate(c.mz_crc32(c.MZ_CRC32_INIT, uncompressed.ptr, uncompressed.len)), .little);
+    try writer.writeInt(u32, @truncate(uncompressed.len), .little);
+    try writer.flush();
 }
 
 pub fn main() !void {

@@ -45,13 +45,14 @@ pub fn stop(self: *TestHttpServer, allocator: std.mem.Allocator) void {
 }
 
 fn serverLoop(self: *TestHttpServer) void {
-    var header_buffer: [9000]u8 = undefined;
+    var recv_buffer: [9000]u8 = undefined;
+    var send_buffer: [4096]u8 = undefined;
 
     while (!self.should_stop.load(.acquire)) {
         const connection = self.server.accept() catch |err| switch (err) {
             error.WouldBlock => {
                 // No connection available, sleep briefly and check for shutdown
-                std.time.sleep(std.time.ns_per_ms * 100);
+                std.Thread.sleep(std.time.ns_per_ms * 100);
                 continue;
             },
             else => {
@@ -70,9 +71,11 @@ fn serverLoop(self: *TestHttpServer) void {
             };
         }
 
-        var server = http.Server.init(connection, &header_buffer);
+        var connection_reader = connection.stream.reader(&recv_buffer);
+        var connection_writer = connection.stream.writer(&send_buffer);
+        var server = http.Server.init(connection_reader.interface(), &connection_writer.interface);
 
-        while (server.state == .ready and !self.should_stop.load(.acquire)) {
+        while (server.reader.state == .ready and !self.should_stop.load(.acquire)) {
             var request = server.receiveHead() catch |err| switch (err) {
                 error.HttpConnectionClosing => break,
                 else => {
@@ -135,10 +138,9 @@ fn handleGet(request: *http.Server.Request) !void {
 
     const response_value = json.Value{ .object = response_obj };
 
-    var response_buf = std.ArrayList(u8).init(allocator);
-    try json.stringify(response_value, .{ .whitespace = .indent_2 }, response_buf.writer());
+    const response_json = try json.Stringify.valueAlloc(allocator, response_value, .{ .whitespace = .indent_2 });
 
-    try request.respond(response_buf.items, .{
+    try request.respond(response_json, .{
         .status = .ok,
         .extra_headers = &.{
             .{ .name = "content-type", .value = "application/json" },
@@ -151,18 +153,19 @@ fn handlePost(request: *http.Server.Request) !void {
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    // Read request body
-    const reader = try request.reader();
-    const body = try reader.readAllAlloc(allocator, 8192);
-
-    // Build headers object
+    // Build headers object. Headers must be read and copied before the body, which invalidates them.
     var headers_obj = json.ObjectMap.init(allocator);
     var headers_iter = request.iterateHeaders();
     while (headers_iter.next()) |header| {
         var header_array = json.Array.init(allocator);
-        try header_array.append(.{ .string = header.value });
-        try headers_obj.put(header.name, .{ .array = header_array });
+        try header_array.append(.{ .string = try allocator.dupe(u8, header.value) });
+        try headers_obj.put(try allocator.dupe(u8, header.name), .{ .array = header_array });
     }
+
+    // Read request body
+    var body_buffer: [4096]u8 = undefined;
+    const reader = try request.readerExpectContinue(&body_buffer);
+    const body = try reader.allocRemaining(allocator, .limited(8192));
 
     // Build response object
     var response_obj = json.ObjectMap.init(allocator);
@@ -178,10 +181,9 @@ fn handlePost(request: *http.Server.Request) !void {
 
     const response_value = json.Value{ .object = response_obj };
 
-    var response_buf = std.ArrayList(u8).init(allocator);
-    try json.stringify(response_value, .{ .whitespace = .indent_2 }, response_buf.writer());
+    const response_json = try json.Stringify.valueAlloc(allocator, response_value, .{ .whitespace = .indent_2 });
 
-    try request.respond(response_buf.items, .{
+    try request.respond(response_json, .{
         .status = .ok,
         .extra_headers = &.{
             .{ .name = "content-type", .value = "application/json" },

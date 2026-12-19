@@ -20,7 +20,7 @@ const Context = struct {
 // work needs re-evaluating whenever we update Zig.
 const skip_macos_tsan_on_github_actions = true;
 comptime {
-    const evaluated_with_zig = std.SemanticVersion.parse("0.14.0") catch unreachable;
+    const evaluated_with_zig = std.SemanticVersion.parse("0.15.1") catch unreachable;
     if (skip_macos_tsan_on_github_actions and builtin.zig_version.order(evaluated_with_zig) != .eq)
         @compileError("Zig version changed: re-evaluate whether TSan tests work on GitHub's macOS runners, then update skip_macos_tsan_on_github_actions.");
 }
@@ -132,15 +132,15 @@ fn runFormat(context: *Context) !u8 {
         .exclude_folders = &.{"shaders"},
     });
 
-    var args = std.ArrayList([]const u8).init(context.allocator);
-    defer args.deinit();
+    var args: std.ArrayList([]const u8) = .empty;
+    defer args.deinit(context.allocator);
 
-    try args.append("clang-format");
-    try args.append("-i");
+    try args.append(context.allocator, "clang-format");
+    try args.append(context.allocator, "-i");
 
     for (source_files) |file| {
         const full_path = try std.fs.path.join(context.allocator, &.{ "src", file });
-        try args.append(try context.allocator.dupe(u8, full_path));
+        try args.append(context.allocator, try context.allocator.dupe(u8, full_path));
     }
 
     var child = std.process.Child.init(args.items, context.allocator);
@@ -154,7 +154,10 @@ fn runFormat(context: *Context) !u8 {
 
 fn runUpdateCopyrightYears(context: *Context) !u8 {
     const allocator = context.allocator;
-    const stdout = std.io.getStdOut().writer();
+    var stdout_buffer: [4096]u8 = undefined;
+    var stdout_writer = std.fs.File.stdout().writer(&stdout_buffer);
+    const stdout = &stdout_writer.interface;
+    defer stdout.flush() catch {};
 
     const source_files = try std_extras.findSourceFiles(allocator, .{
         .dir_path = "src",
@@ -251,7 +254,7 @@ fn runCreateGithubRelease(context: *Context) !u8 {
         return 1;
     };
 
-    var changelog_lines = std.ArrayList([]const u8).init(context.allocator);
+    var changelog_lines: std.ArrayList([]const u8) = .empty;
 
     // Read changelog and find version section
     {
@@ -271,7 +274,7 @@ fn runCreateGithubRelease(context: *Context) !u8 {
                 if (std.mem.startsWith(u8, line, "## ") and !std.mem.startsWith(u8, line, "## #")) {
                     break;
                 }
-                try changelog_lines.append(line);
+                try changelog_lines.append(context.allocator, line);
             } else if (std.mem.eql(u8, line, version_header)) {
                 found_version = true;
             }
@@ -288,8 +291,9 @@ fn runCreateGithubRelease(context: *Context) !u8 {
     {
         var file = try std.fs.createFileAbsolute(changes_filepath, .{});
         defer file.close();
-        var buffered_writer = std.io.bufferedWriter(file.writer());
-        const writer = buffered_writer.writer();
+        var buffer: [4096]u8 = undefined;
+        var file_writer = file.writer(&buffer);
+        const writer = &file_writer.interface;
 
         for (changelog_lines.items, 0..) |line, i| {
             if (i == changelog_lines.items.len - 1 and changelog_lines.items.len > 0) {
@@ -302,28 +306,28 @@ fn runCreateGithubRelease(context: *Context) !u8 {
             }
         }
 
-        try buffered_writer.flush();
+        try writer.flush();
     }
 
     // Create draft release
     {
-        var gh_args = std.ArrayList([]const u8).init(context.allocator);
+        var gh_args: std.ArrayList([]const u8) = .empty;
 
-        try gh_args.append("gh");
-        try gh_args.append("release");
-        try gh_args.append("create");
-        try gh_args.append(try std.fmt.allocPrint(context.allocator, "v{s}", .{version}));
+        try gh_args.append(context.allocator, "gh");
+        try gh_args.append(context.allocator, "release");
+        try gh_args.append(context.allocator, "create");
+        try gh_args.append(context.allocator, try std.fmt.allocPrint(context.allocator, "v{s}", .{version}));
 
-        try gh_args.append("--draft");
+        try gh_args.append(context.allocator, "--draft");
 
-        try gh_args.append("--title");
-        try gh_args.append(try std.fmt.allocPrint(context.allocator, "Release v{s}", .{version}));
+        try gh_args.append(context.allocator, "--title");
+        try gh_args.append(context.allocator, try std.fmt.allocPrint(context.allocator, "Release v{s}", .{version}));
 
-        try gh_args.append("--notes-file");
-        try gh_args.append(changes_filepath);
+        try gh_args.append(context.allocator, "--notes-file");
+        try gh_args.append(context.allocator, changes_filepath);
 
         if (version_sem.pre != null)
-            try gh_args.append("--prerelease");
+            try gh_args.append(context.allocator, "--prerelease");
 
         const result = try std.process.Child.run(.{
             .allocator = context.allocator,
@@ -331,9 +335,9 @@ fn runCreateGithubRelease(context: *Context) !u8 {
         });
 
         if (result.stdout.len > 0)
-            try std.io.getStdErr().writeAll(result.stdout);
+            try std.fs.File.stderr().writeAll(result.stdout);
         if (result.stderr.len > 0)
-            try std.io.getStdOut().writeAll(result.stderr);
+            try std.fs.File.stdout().writeAll(result.stderr);
 
         if (result.term != .Exited or result.term.Exited != 0) {
             std.log.err("gh release command failed: {any}\n", .{result.term});
@@ -430,10 +434,10 @@ fn runUploadErrors(context: *Context) !u8 {
 
         if (print_streams) {
             if (result.stdout.len > 0) {
-                std.io.getStdErr().writer().writeAll(result.stdout) catch {};
+                std.fs.File.stderr().writeAll(result.stdout) catch {};
             }
             if (result.stderr.len > 0) {
-                std.io.getStdErr().writer().writeAll(result.stderr) catch {};
+                std.fs.File.stderr().writeAll(result.stderr) catch {};
             }
         }
     }
@@ -449,7 +453,7 @@ const CiTask = struct {
     time_taken_seconds: f64,
     timed_out: bool,
 
-    pub fn writeArgs(self: *const CiTask, writer: anytype) !void {
+    pub fn writeArgs(self: *const CiTask, writer: *std.Io.Writer) !void {
         try writer.writeAll("zig build");
         for (self.args) |arg| {
             try writer.print(" {s}", .{arg});
@@ -461,7 +465,7 @@ const CiReport = struct {
     context: *Context,
     mutex: std.Thread.Mutex,
     arena: std.heap.ArenaAllocator,
-    tasks: std.ArrayListUnmanaged(CiTask),
+    tasks: std.ArrayList(CiTask),
     any_timed_out: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
 
     pub fn returnCode(self: *const CiReport) u8 {
@@ -473,38 +477,35 @@ const CiReport = struct {
         return 0;
     }
 
-    fn setColorWithFlush(buffered_writer: anytype, console: std.io.tty.Config, color: std.io.tty.Color) !void {
-        try buffered_writer.flush();
-        try console.setColor(buffered_writer.writer(), color);
-        try buffered_writer.flush();
-    }
-
     fn sortTasksAlphabetic(ctx: void, a: CiTask, b: CiTask) bool {
         _ = ctx;
-        var a_buf = std.BoundedArray(u8, 4096).init(0) catch unreachable;
-        var b_buf = std.BoundedArray(u8, 4096).init(0) catch unreachable;
+        var a_buf: [4096]u8 = undefined;
+        var b_buf: [4096]u8 = undefined;
+        var a_writer = std.Io.Writer.fixed(&a_buf);
+        var b_writer = std.Io.Writer.fixed(&b_buf);
 
-        a.writeArgs(a_buf.writer()) catch @panic("args too long");
-        b.writeArgs(b_buf.writer()) catch @panic("args too long");
+        a.writeArgs(&a_writer) catch @panic("args too long");
+        b.writeArgs(&b_writer) catch @panic("args too long");
 
-        return std.ascii.lessThanIgnoreCase(a_buf.slice(), b_buf.slice());
+        return std.ascii.lessThanIgnoreCase(a_writer.buffered(), b_writer.buffered());
     }
 
-    pub fn print(report: *CiReport, summary_writer: std.io.AnyWriter) !void {
+    pub fn print(report: *CiReport, summary_writer: *std.Io.Writer) !void {
         std.sort.pdq(CiTask, report.tasks.items, {}, sortTasksAlphabetic);
 
         // Print diagnostics for failed tasks.
         {
-            const stream = std.io.getStdOut();
-            var buffered_writer = std.io.bufferedWriter(stream.writer());
-            const writer = buffered_writer.writer();
+            const stream = std.fs.File.stdout();
+            var buffer: [4096]u8 = undefined;
+            var stream_writer = stream.writer(&buffer);
+            const writer = &stream_writer.interface;
 
-            var console = std.io.tty.detectConfig(stream);
+            var console = std.Io.tty.detectConfig(stream);
 
             // GitHub Actions logs seem to always show ANSI escape codes correctly, even if the terminal config isn't
             // detected properly.
             const is_github_actions = report.context.env_map.get("GITHUB_ACTIONS") != null;
-            if (is_github_actions) console = std.io.tty.Config.escape_codes;
+            if (is_github_actions) console = std.Io.tty.Config.escape_codes;
 
             for (report.tasks.items) |task| {
                 if (task.term == .Exited and task.term.Exited == 0) {
@@ -513,7 +514,7 @@ const CiReport = struct {
 
                 // Heading.
                 {
-                    try setColorWithFlush(&buffered_writer, console, .magenta);
+                    try console.setColor(writer, .magenta);
                     try writer.writeAll("[");
 
                     try writer.writeAll("\"");
@@ -522,15 +523,15 @@ const CiReport = struct {
 
                     switch (task.term) {
                         .Exited => |code| {
-                            try std.fmt.format(writer, " failed with exit code {d}", .{code});
+                            try writer.print(" failed with exit code {d}", .{code});
                         },
                         .Signal, .Stopped, .Unknown => {
-                            try std.fmt.format(writer, " terminated unexpectedly by {any}", .{task.term});
+                            try writer.print(" terminated unexpectedly by {any}", .{task.term});
                         },
                     }
 
                     try writer.writeAll("]");
-                    try setColorWithFlush(&buffered_writer, console, .reset);
+                    try console.setColor(writer, .reset);
                     try writer.writeAll("\n");
                 }
 
@@ -543,9 +544,9 @@ const CiReport = struct {
                     .{ .name = "stdout", .data = task.stdout },
                     .{ .name = "stderr", .data = task.stderr },
                 }) |output| {
-                    try setColorWithFlush(&buffered_writer, console, .blue);
+                    try console.setColor(writer, .blue);
                     try writer.print("[{s}]", .{output.name});
-                    try setColorWithFlush(&buffered_writer, console, .reset);
+                    try console.setColor(writer, .reset);
                     try writer.writeAll("\n");
 
                     if (output.data.len == 0) {
@@ -563,7 +564,7 @@ const CiReport = struct {
                         try writer.writeAll("::endgroup::\n");
                 }
             }
-            try buffered_writer.flush();
+            try writer.flush();
         }
 
         // Summary markdown table.
@@ -605,7 +606,7 @@ const CiReport = struct {
 fn killProcess(child: *std.process.Child) !void {
     if (builtin.os.tag == .windows) {
         std.os.windows.TerminateProcess(child.id, 1) catch |err| switch (err) {
-            error.PermissionDenied => {
+            error.AccessDenied => {
                 // The Zig std does another wait here, so we copy that.
                 std.os.windows.WaitForSingleObjectEx(child.id, 0, false) catch return err;
 
@@ -687,7 +688,7 @@ fn tryRunZigBuild(ci_report: *CiReport, args: []const []const u8) !void {
 
     // Collect outputs
     {
-        var poller = std.io.poll(allocator, enum { stdout, stderr }, .{
+        var poller = std.Io.poll(allocator, enum { stdout, stderr }, .{
             .stdout = child.stdout.?,
             .stderr = child.stderr.?,
         });
@@ -695,7 +696,7 @@ fn tryRunZigBuild(ci_report: *CiReport, args: []const []const u8) !void {
 
         const max_bytes = 20 * 1024 * 1024;
         while (try poller.pollTimeout(std.time.ns_per_s)) {
-            if (poller.fifo(.stdout).count > max_bytes or poller.fifo(.stderr).count > max_bytes) {
+            if (poller.reader(.stdout).bufferedLen() > max_bytes or poller.reader(.stderr).bufferedLen() > max_bytes) {
                 return error.OutputTooLarge;
             }
 
@@ -704,8 +705,8 @@ fn tryRunZigBuild(ci_report: *CiReport, args: []const []const u8) !void {
             }
         }
 
-        stdout = try poller.fifo(.stdout).toOwnedSlice();
-        stderr = try poller.fifo(.stderr).toOwnedSlice();
+        stdout = try poller.toOwnedSlice(.stdout);
+        stderr = try poller.toOwnedSlice(.stderr);
     }
 
     // Wait
@@ -741,7 +742,7 @@ fn tryRunZigBuild(ci_report: *CiReport, args: []const []const u8) !void {
 
         var timed_out = false;
         while (!done.load(.acquire)) {
-            std.time.sleep(100 * std.time.ns_per_ms);
+            std.Thread.sleep(100 * std.time.ns_per_ms);
             if (timer.read() >= timeout_seconds * std.time.ns_per_s) {
                 ciLog("Timeout", args, "timed out after {d} seconds, killing", .{timeout_seconds});
                 ci_report.any_timed_out.store(true, .release);
@@ -757,14 +758,15 @@ fn tryRunZigBuild(ci_report: *CiReport, args: []const []const u8) !void {
     };
 
     {
-        var stdout_parts = std.BoundedArray([]const u8, 2).init(0) catch unreachable;
-        try stdout_parts.append(stdout);
+        var stdout_parts_buffer: [2][]const u8 = undefined;
+        var stdout_parts = std.ArrayList([]const u8).initBuffer(&stdout_parts_buffer);
+        try stdout_parts.appendBounded(stdout);
         if (gha_out_file) |path| {
             const annotations = std.fs.cwd().readFileAlloc(allocator, path, 1024 * 1024 * 4) catch |err|
                 if (err == error.FileNotFound) "" else return err;
 
             if (annotations.len != 0)
-                try stdout_parts.append(annotations);
+                try stdout_parts.appendBounded(annotations);
         }
 
         ci_report.mutex.lock();
@@ -773,7 +775,7 @@ fn tryRunZigBuild(ci_report: *CiReport, args: []const []const u8) !void {
         const task = CiTask{
             .args = args,
             .term = result.result,
-            .stdout = try std.mem.join(ci_allocator, "\n", stdout_parts.constSlice()),
+            .stdout = try std.mem.join(ci_allocator, "\n", stdout_parts.items),
             .stderr = try ci_allocator.dupe(u8, stderr),
             .time_taken_seconds = @as(f64, @floatFromInt(timer.read())) / std.time.ns_per_s,
             .timed_out = result.timed_out,
@@ -783,20 +785,18 @@ fn tryRunZigBuild(ci_report: *CiReport, args: []const []const u8) !void {
 }
 
 fn ciLog(prefix: []const u8, args: []const []const u8, comptime fmt: []const u8, fmt_args: anytype) void {
-    std.debug.lockStdErr();
-    defer std.debug.unlockStdErr();
-    const stderr = std.io.getStdErr().writer();
-    nosuspend {
-        stderr.print("[ci] {s}: zig build", .{prefix}) catch return;
-        for (args) |arg| {
-            stderr.print(" {s}", .{arg}) catch return;
-        }
-        if (fmt.len > 0) {
-            stderr.writeAll(" — ") catch return;
-            stderr.print(fmt, fmt_args) catch return;
-        }
-        stderr.writeAll("\n") catch return;
+    var buffer: [1024]u8 = undefined;
+    const stderr = std.debug.lockStderrWriter(&buffer);
+    defer std.debug.unlockStderrWriter();
+    stderr.print("[ci] {s}: zig build", .{prefix}) catch return;
+    for (args) |arg| {
+        stderr.print(" {s}", .{arg}) catch return;
     }
+    if (fmt.len > 0) {
+        stderr.writeAll(" — ") catch return;
+        stderr.print(fmt, fmt_args) catch return;
+    }
+    stderr.writeAll("\n") catch return;
 }
 
 fn runZigBuild(ci_report: *CiReport, args: []const []const u8) void {
@@ -836,7 +836,7 @@ fn runCi(context: *Context, test_level: enum { basic, full }) !u8 {
         .context = context,
         .mutex = .{},
         .arena = std.heap.ArenaAllocator.init(tsa.allocator()),
-        .tasks = std.ArrayListUnmanaged(CiTask).empty,
+        .tasks = std.ArrayList(CiTask).empty,
     };
 
     std.debug.print("[ci] CI started (level: {s})\n", .{@tagName(test_level)});
@@ -1004,10 +1004,12 @@ fn runCi(context: *Context, test_level: enum { basic, full }) !u8 {
         var file: ?std.fs.File = null;
         defer if (file) |f| f.close();
 
-        var writer: std.io.AnyWriter = undefined;
+        var stdout_buffer: [4096]u8 = undefined;
+        var stdout_writer = std.fs.File.stdout().writer(&stdout_buffer);
+        var file_buffer: [4096]u8 = undefined;
+        var file_writer: std.fs.File.Writer = undefined;
 
-        var stdout_buffered = std.io.bufferedWriter(std.io.getStdOut().writer());
-        writer = stdout_buffered.writer().any();
+        var writer = &stdout_writer.interface;
 
         if (context.env_map.get("GITHUB_STEP_SUMMARY")) |summary_path| {
             file = try std.fs.cwd().createFile(summary_path, .{
@@ -1015,8 +1017,9 @@ fn runCi(context: *Context, test_level: enum { basic, full }) !u8 {
                 .truncate = false,
             });
             try file.?.seekFromEnd(0);
+            file_writer = file.?.writerStreaming(&file_buffer);
 
-            writer = file.?.writer().any();
+            writer = &file_writer.interface;
         }
 
         ci_report.print(writer) catch |err| {
@@ -1024,7 +1027,7 @@ fn runCi(context: *Context, test_level: enum { basic, full }) !u8 {
             return 1;
         };
 
-        try stdout_buffered.flush();
+        try writer.flush();
     }
 
     std.debug.print("[ci] Uploading error logs...\n", .{});
@@ -1108,7 +1111,8 @@ fn tempFilePath(allocator: std.mem.Allocator, env_map: *std.process.EnvMap) ![]c
 ///   GITHUB_TOKEN     - GitHub token for posting check annotations.
 fn runBenchmarkCi(context: *Context) !u8 {
     const allocator = context.allocator;
-    const stderr_writer = std.io.getStdErr().writer();
+    var stderr_file_writer = std.fs.File.stderr().writer(&.{});
+    const stderr_writer = &stderr_file_writer.interface;
 
     const project = context.env_map.get("BENCHER_PROJECT") orelse "floe-benchmarks";
     const branch = context.env_map.get("BENCHER_BRANCH") orelse "develop";
@@ -1148,7 +1152,7 @@ fn runBenchmarkCi(context: *Context) !u8 {
     const benchmarks_exe = "zig-out/bin/floe-benchmarks";
 
     // Step 2: List available benchmarks.
-    var benchmark_names = std.ArrayList([]const u8).init(allocator);
+    var benchmark_names: std.ArrayList([]const u8) = .empty;
     {
         const result = try std.process.Child.run(.{
             .allocator = allocator,
@@ -1169,7 +1173,7 @@ fn runBenchmarkCi(context: *Context) !u8 {
             if (std.mem.indexOfScalar(u8, line, '\t') != null) continue;
             const trimmed = std.mem.trim(u8, line, " \r");
             if (trimmed.len > 0) {
-                try benchmark_names.append(trimmed);
+                try benchmark_names.append(allocator, trimmed);
             }
         }
     }
@@ -1188,70 +1192,70 @@ fn runBenchmarkCi(context: *Context) !u8 {
     // hyperfine --export-json results.json --warmup 1 --command-name 'Name1' './benchmarks --filter=Name1' ...
     const results_file = "benchmark_results.json";
 
-    var hyperfine_args = std.ArrayList([]const u8).init(allocator);
-    try hyperfine_args.append("hyperfine");
-    try hyperfine_args.append("--export-json");
-    try hyperfine_args.append(results_file);
-    try hyperfine_args.append("--warmup");
-    try hyperfine_args.append("1");
+    var hyperfine_args: std.ArrayList([]const u8) = .empty;
+    try hyperfine_args.append(allocator, "hyperfine");
+    try hyperfine_args.append(allocator, "--export-json");
+    try hyperfine_args.append(allocator, results_file);
+    try hyperfine_args.append(allocator, "--warmup");
+    try hyperfine_args.append(allocator, "1");
 
     for (benchmark_names.items) |name| {
-        try hyperfine_args.append("--command-name");
-        try hyperfine_args.append(name);
-        try hyperfine_args.append(try std.fmt.allocPrint(allocator, "{s} --filter={s}", .{ benchmarks_exe, name }));
+        try hyperfine_args.append(allocator, "--command-name");
+        try hyperfine_args.append(allocator, name);
+        try hyperfine_args.append(allocator, try std.fmt.allocPrint(allocator, "{s} --filter={s}", .{ benchmarks_exe, name }));
     }
 
     // Step 4: Build the bencher run command.
     // bencher run --project X --token X --branch X --testbed X --threshold-measure latency
     //   --threshold-test t_test --threshold-max-sample-size 64 --threshold-upper-boundary 0.99
     //   --thresholds-reset --err --adapter json --file results.json "hyperfine ..."
-    var bencher_args = std.ArrayList([]const u8).init(allocator);
-    try bencher_args.append("bencher");
-    try bencher_args.append("run");
-    try bencher_args.append("--project");
-    try bencher_args.append(project);
-    try bencher_args.append("--token");
-    try bencher_args.append(bencher_token);
-    try bencher_args.append("--branch");
-    try bencher_args.append(branch);
-    try bencher_args.append("--testbed");
-    try bencher_args.append(testbed);
-    try bencher_args.append("--threshold-measure");
-    try bencher_args.append("latency");
-    try bencher_args.append("--threshold-test");
-    try bencher_args.append("t_test");
-    try bencher_args.append("--threshold-max-sample-size");
-    try bencher_args.append("64");
-    try bencher_args.append("--threshold-upper-boundary");
-    try bencher_args.append("0.99");
-    try bencher_args.append("--thresholds-reset");
-    try bencher_args.append("--err");
-    try bencher_args.append("--adapter");
-    try bencher_args.append("shell_hyperfine");
-    try bencher_args.append("--file");
-    try bencher_args.append(results_file);
+    var bencher_args: std.ArrayList([]const u8) = .empty;
+    try bencher_args.append(allocator, "bencher");
+    try bencher_args.append(allocator, "run");
+    try bencher_args.append(allocator, "--project");
+    try bencher_args.append(allocator, project);
+    try bencher_args.append(allocator, "--token");
+    try bencher_args.append(allocator, bencher_token);
+    try bencher_args.append(allocator, "--branch");
+    try bencher_args.append(allocator, branch);
+    try bencher_args.append(allocator, "--testbed");
+    try bencher_args.append(allocator, testbed);
+    try bencher_args.append(allocator, "--threshold-measure");
+    try bencher_args.append(allocator, "latency");
+    try bencher_args.append(allocator, "--threshold-test");
+    try bencher_args.append(allocator, "t_test");
+    try bencher_args.append(allocator, "--threshold-max-sample-size");
+    try bencher_args.append(allocator, "64");
+    try bencher_args.append(allocator, "--threshold-upper-boundary");
+    try bencher_args.append(allocator, "0.99");
+    try bencher_args.append(allocator, "--thresholds-reset");
+    try bencher_args.append(allocator, "--err");
+    try bencher_args.append(allocator, "--adapter");
+    try bencher_args.append(allocator, "shell_hyperfine");
+    try bencher_args.append(allocator, "--file");
+    try bencher_args.append(allocator, results_file);
 
     if (github_token) |token| {
-        try bencher_args.append("--github-actions");
-        try bencher_args.append(token);
+        try bencher_args.append(allocator, "--github-actions");
+        try bencher_args.append(allocator, token);
     }
 
     // The final positional argument is the command for bencher to execute.
     // We need to join the hyperfine args into a single shell command string.
     {
-        var cmd_buf = std.ArrayList(u8).init(allocator);
+        var cmd_buf: std.ArrayList(u8) = .empty;
         for (hyperfine_args.items, 0..) |arg, i| {
-            if (i > 0) try cmd_buf.append(' ');
+            if (i > 0) try cmd_buf.append(allocator, ' ');
             // Shell-quote arguments that contain special characters.
             if (std.mem.indexOfAny(u8, arg, " /'\"\t") != null) {
-                try cmd_buf.append('\'');
-                try cmd_buf.appendSlice(arg);
-                try cmd_buf.append('\'');
+                try cmd_buf.append(allocator, '\'');
+                try cmd_buf.appendSlice(allocator, arg);
+                try cmd_buf.append(allocator, '\'');
             } else {
-                try cmd_buf.appendSlice(arg);
+                try cmd_buf.appendSlice(allocator, arg);
             }
         }
-        try bencher_args.append(cmd_buf.items);
+        try bencher_args.append(allocator, cmd_buf.items);
     }
 
     try stderr_writer.writeAll("[benchmark-ci] Running benchmarks with Bencher...\n");

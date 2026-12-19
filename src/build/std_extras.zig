@@ -11,7 +11,7 @@ pub fn findSourceFiles(allocator: std.mem.Allocator, options: struct {
     exclude_hidden_folders: bool = true,
     respect_gitignore: bool = true,
 }) ![][]const u8 {
-    var files = std.ArrayList([]const u8).init(allocator);
+    var files: std.ArrayList([]const u8) = .empty;
     var dir = try std.fs.cwd().openDir(options.dir_path, .{ .iterate = true });
     defer dir.close();
 
@@ -64,14 +64,14 @@ pub fn findSourceFiles(allocator: std.mem.Allocator, options: struct {
             const ext = std.fs.path.extension(entry.path);
             for (options.extensions) |target_ext| {
                 if (std.mem.eql(u8, ext, target_ext)) {
-                    try files.append(try allocator.dupe(u8, entry.path));
+                    try files.append(allocator, try allocator.dupe(u8, entry.path));
                     break;
                 }
             }
         }
     }
 
-    const all_files = try files.toOwnedSlice();
+    const all_files = try files.toOwnedSlice(allocator);
 
     if (options.respect_gitignore) {
         return filterGitIgnored(allocator, all_files) catch |err| switch (err) {
@@ -88,12 +88,12 @@ pub fn findSourceFiles(allocator: std.mem.Allocator, options: struct {
 fn filterGitIgnored(allocator: std.mem.Allocator, files: [][]const u8) ![][]const u8 {
     if (files.len == 0) return files;
 
-    var input = std.ArrayList(u8).init(allocator);
-    defer input.deinit();
+    var input: std.ArrayList(u8) = .empty;
+    defer input.deinit(allocator);
 
     for (files) |file| {
-        try input.appendSlice(file);
-        try input.append('\n');
+        try input.appendSlice(allocator, file);
+        try input.append(allocator, '\n');
     }
 
     var child = std.process.Child.init(&.{ "git", "check-ignore", "--stdin", "--no-index" }, allocator);
@@ -107,8 +107,8 @@ fn filterGitIgnored(allocator: std.mem.Allocator, files: [][]const u8) ![][]cons
     child.stdin.?.close();
     child.stdin = null;
 
-    var stdout_buf: std.ArrayListUnmanaged(u8) = .empty;
-    var stderr_buf: std.ArrayListUnmanaged(u8) = .empty;
+    var stdout_buf: std.ArrayList(u8) = .empty;
+    var stderr_buf: std.ArrayList(u8) = .empty;
     defer stderr_buf.deinit(allocator);
     defer stdout_buf.deinit(allocator);
 
@@ -140,7 +140,7 @@ fn filterGitIgnored(allocator: std.mem.Allocator, files: [][]const u8) ![][]cons
     }
 
     // Return files that are NOT ignored
-    var filtered: std.ArrayListUnmanaged([]const u8) = .empty;
+    var filtered: std.ArrayList([]const u8) = .empty;
     try filtered.ensureTotalCapacity(allocator, files.len);
     for (files) |file| {
         if (!ignored_set.contains(file)) {
@@ -184,14 +184,8 @@ pub fn copyDirRecursive(src_path: []const u8, dest_path: []const u8, allocator: 
     }
 }
 
-pub fn archAndOsPair(target: std.Target) std.BoundedArray(u8, 32) {
-    var result = std.BoundedArray(u8, 32).init(0) catch @panic("OOM");
-    std.fmt.format(
-        result.writer(),
-        "{s}-{s}",
-        .{ @tagName(target.cpu.arch), @tagName(target.os.tag) },
-    ) catch @panic("OOM");
-    return result;
+pub fn archAndOsPair(b: *std.Build, target: std.Target) []const u8 {
+    return b.fmt("{s}-{s}", .{ @tagName(target.cpu.arch), @tagName(target.os.tag) });
 }
 
 // When using Step.Run, Zig never never prints stdout to the console, only stderr. If the program doesn't put
@@ -294,11 +288,11 @@ pub fn loadEnvFile(dir: std.fs.Dir, env_map: *std.process.EnvMap) !void {
     };
     defer file.close();
 
-    var buf_reader = std.io.bufferedReader(file.reader());
-    var in_stream = buf_reader.reader();
     var buf: [1024 * 16]u8 = undefined;
+    var file_reader = file.reader(&buf);
+    const in_stream = &file_reader.interface;
 
-    while (try in_stream.readUntilDelimiterOrEof(&buf, '\n')) |line| {
+    while (in_stream.takeDelimiterExclusive('\n')) |line| {
         // ignore commented out lines
         if (line.len > 0 and line[0] == '#') {
             continue;
@@ -317,6 +311,9 @@ pub fn loadEnvFile(dir: std.fs.Dir, env_map: *std.process.EnvMap) !void {
 
             try env_map.put(key, value);
         }
+    } else |err| switch (err) {
+        error.EndOfStream => {},
+        else => |e| return e,
     }
 }
 

@@ -20,16 +20,17 @@ const TargetConfig = build_context.TargetConfig;
 
 comptime {
     const current_zig = builtin.zig_version;
-    const required_zig = std.SemanticVersion.parse("0.14.0") catch unreachable;
+    const required_zig = std.SemanticVersion.parse("0.15.1") catch unreachable;
     if (current_zig.order(required_zig) != .eq) {
         @compileError(std.fmt.comptimePrint(
-            "Floe requires Zig version {}, but you are using version {}.",
+            "Floe requires Zig version {f}, but you are using version {f}.",
             .{ required_zig, current_zig },
         ));
     }
 }
 
 const FlagsBuilder = struct {
+    allocator: std.mem.Allocator,
     flags: std.ArrayList([]const u8),
 
     const Options = struct {
@@ -56,14 +57,15 @@ const FlagsBuilder = struct {
         options: FlagsBuilder.Options,
     ) FlagsBuilder {
         var result = FlagsBuilder{
-            .flags = std.ArrayList([]const u8).init(ctx.b.allocator),
+            .allocator = ctx.b.allocator,
+            .flags = .empty,
         };
         result.addCoreFlags(ctx, cfg, options) catch @panic("OOM");
         return result;
     }
 
     fn addFlag(self: *FlagsBuilder, flag: []const u8) void {
-        self.flags.append(flag) catch @panic("OOM");
+        self.flags.append(self.allocator, flag) catch @panic("OOM");
     }
 
     fn addFlags(self: *FlagsBuilder, flags: []const []const u8) void {
@@ -77,7 +79,7 @@ const FlagsBuilder = struct {
         options: FlagsBuilder.Options,
     ) !void {
         if (options.all_warnings) {
-            try self.flags.appendSlice(&.{
+            try self.flags.appendSlice(self.allocator, &.{
                 "-Werror",
                 "-Wconversion",
                 "-Wexit-time-destructors",
@@ -100,7 +102,7 @@ const FlagsBuilder = struct {
             // Minimise windows.h size for faster compile times:
             // "Define one or more of the NOapi symbols to exclude the API. For example, NOCOMM excludes
             // the serial communication API. For a list of support NOapi symbols, see Windows.h."
-            try self.flags.appendSlice(&.{
+            try self.flags.appendSlice(self.allocator, &.{
                 "-DWIN32_LEAN_AND_MEAN",
                 "-DNOKANJI",
                 "-DNOHELP",
@@ -117,18 +119,18 @@ const FlagsBuilder = struct {
             });
         }
 
-        try self.flags.append("-fchar8_t");
-        try self.flags.append("-D_USE_MATH_DEFINES");
-        try self.flags.append("-D__USE_FILE_OFFSET64");
-        try self.flags.append("-D_FILE_OFFSET_BITS=64");
-        try self.flags.append("-ftime-trace"); // ClangBuildAnalyzer
-        try self.flags.append("-fvisibility=hidden");
+        try self.flags.append(self.allocator, "-fchar8_t");
+        try self.flags.append(self.allocator, "-D_USE_MATH_DEFINES");
+        try self.flags.append(self.allocator, "-D__USE_FILE_OFFSET64");
+        try self.flags.append(self.allocator, "-D_FILE_OFFSET_BITS=64");
+        try self.flags.append(self.allocator, "-ftime-trace"); // ClangBuildAnalyzer
+        try self.flags.append(self.allocator, "-fvisibility=hidden");
 
         // We want __builtin_FILE(), __FILE__ and debug info to be portable because we use this information in
         // stacktraces and logging so we change the absolute paths of all files to be relative to the build root.
         // __FILE__, __builtin_FILE(), and DWARF info should be made relative.
         // -ffile-prefix-map=OLD=NEW is an alias for both -fdebug-prefix-map and -fmacro-prefix-map
-        try self.flags.append(ctx.b.fmt("-ffile-prefix-map={s}{s}=", .{
+        try self.flags.append(self.allocator, ctx.b.fmt("-ffile-prefix-map={s}{s}=", .{
             ctx.b.pathFromRoot(""),
             std.fs.path.sep_str,
         }));
@@ -136,15 +138,15 @@ const FlagsBuilder = struct {
         switch (cfg.target.os.tag) {
             .windows => {
                 // On Windows, fix compile errors related to deprecated usage of string in mingw.
-                try self.flags.append("-DSTRSAFE_NO_DEPRECATE");
-                try self.flags.append("-DUNICODE");
-                try self.flags.append("-D_UNICODE");
+                try self.flags.append(self.allocator, "-DSTRSAFE_NO_DEPRECATE");
+                try self.flags.append(self.allocator, "-DUNICODE");
+                try self.flags.append(self.allocator, "-D_UNICODE");
             },
             .macos => {
-                try self.flags.append("-DGL_SILENCE_DEPRECATION"); // disable opengl warnings on macos
+                try self.flags.append(self.allocator, "-DGL_SILENCE_DEPRECATION"); // disable opengl warnings on macos
 
                 // Stop errors when compiling macOS obj-c SDK headers.
-                try self.flags.appendSlice(&.{
+                try self.flags.appendSlice(self.allocator, &.{
                     "-Wno-elaborated-enum-base",
                     "-Wno-missing-method-return-type",
                     "-Wno-deprecated-declarations",
@@ -159,7 +161,7 @@ const FlagsBuilder = struct {
                 // The workaround involves adding this flag and also adding a custom bit of code using
                 // __attribute__((destructor)) to manually call __cxa_finalize():
                 // https://stackoverflow.com/questions/34308720/where-is-dso-handle-defined/48256026#48256026
-                try self.flags.append("-fno-use-cxa-atexit");
+                try self.flags.append(self.allocator, "-fno-use-cxa-atexit");
             },
             else => {},
         }
@@ -193,7 +195,7 @@ const FlagsBuilder = struct {
         //
         // We use DWARF 4 because Zig has a problem with version 5: https://github.com/ziglang/zig/issues/23732
         if (!(ctx.build_mode == .production and cfg.target.os.tag == .windows))
-            try self.flags.append("-gdwarf-4");
+            try self.flags.append(self.allocator, "-gdwarf-4");
 
         if (ctx.optimise != .ReleaseFast) {
             if (options.ubsan) {
@@ -203,48 +205,48 @@ const FlagsBuilder = struct {
                 // runtime. It's really easy to implement the 'minimal' version of this runtime: we just have to
                 // declare a bunch of functions like __ubsan_handle_x. So that's what we do rather than trying to
                 // link with the system's version. https://github.com/ziglang/zig/issues/5163#issuecomment-811606110
-                try self.flags.append("-fno-sanitize-trap=undefined"); // undo zig's default behaviour (trap mode)
-                try self.flags.append("-fno-sanitize=function");
+                try self.flags.append(self.allocator, "-fno-sanitize-trap=undefined"); // undo zig's default behaviour (trap mode)
+                try self.flags.append(self.allocator, "-fno-sanitize=function");
                 const minimal_runtime_mode = false; // I think it's better performance. Certainly less information.
                 if (minimal_runtime_mode) {
-                    try self.flags.append("-fsanitize-runtime"); // set it to 'minimal' mode
+                    try self.flags.append(self.allocator, "-fsanitize-runtime"); // set it to 'minimal' mode
                 }
             } else {
-                try self.flags.append("-fno-sanitize=all");
+                try self.flags.append(self.allocator, "-fno-sanitize=all");
             }
         }
 
         // Mostly for third-party libraries.
-        if (ctx.build_mode != .development) try self.flags.append("-DNDEBUG");
+        if (ctx.build_mode != .development) try self.flags.append(self.allocator, "-DNDEBUG");
 
         if (options.cpp) {
-            try self.flags.append("-std=c++2c");
+            try self.flags.append(self.allocator, "-std=c++2c");
         }
 
         if (options.objcpp) {
-            try self.flags.append("-std=c++2b");
-            try self.flags.append("-ObjC++");
-            try self.flags.append("-fobjc-arc");
+            try self.flags.append(self.allocator, "-std=c++2b");
+            try self.flags.append(self.allocator, "-ObjC++");
+            try self.flags.append(self.allocator, "-fobjc-arc");
         }
 
         if (options.gen_cdb_fragments)
-            try cdb.addGenerateCdbFragmentFlags(&self.flags, cfg.cdb_fragments_dir_real);
+            try cdb.addGenerateCdbFragmentFlags(self.allocator, &self.flags, cfg.cdb_fragments_dir_real);
 
         //
         // Library specific flags.
 
-        try self.flags.appendSlice(&.{
+        try self.flags.appendSlice(self.allocator, &.{
             "-DFLAC__NO_DLL",
         });
 
-        try self.flags.appendSlice(&.{
+        try self.flags.appendSlice(self.allocator, &.{
             "-DPUGL_DISABLE_DEPRECATED",
             "-DPUGL_STATIC",
         });
 
-        try self.flags.append(ctx.b.fmt("-DBX_CONFIG_DEBUG={}", .{@intFromBool(ctx.build_mode == .development)}));
+        try self.flags.append(self.allocator, ctx.b.fmt("-DBX_CONFIG_DEBUG={}", .{@intFromBool(ctx.build_mode == .development)}));
 
-        try self.flags.appendSlice(&.{
+        try self.flags.appendSlice(self.allocator, &.{
             "-DMINIZ_USE_UNALIGNED_LOADS_AND_STORES=0",
             "-DMINIZ_NO_STDIO",
             "-DMINIZ_NO_ZLIB_COMPATIBLE_NAMES",
@@ -252,16 +254,16 @@ const FlagsBuilder = struct {
             "-DMINIZ_HAS_64BIT_REGISTERS=1",
         });
 
-        try self.flags.appendSlice(&.{
+        try self.flags.appendSlice(self.allocator, &.{
             "-DSTBI_NO_STDIO",
             "-DSTBI_MAX_DIMENSIONS=65535", // we use u16 for dimensions
         });
 
         if (ctx.build_mode != .production and ctx.enable_tracy) {
-            try self.flags.append("-DTRACY_ENABLE");
-            try self.flags.append("-DTRACY_MANUAL_LIFETIME");
-            try self.flags.append("-DTRACY_DELAYED_INIT");
-            try self.flags.append("-DTRACY_ONLY_LOCALHOST");
+            try self.flags.append(self.allocator, "-DTRACY_ENABLE");
+            try self.flags.append(self.allocator, "-DTRACY_MANUAL_LIFETIME");
+            try self.flags.append(self.allocator, "-DTRACY_DELAYED_INIT");
+            try self.flags.append(self.allocator, "-DTRACY_ONLY_LOCALHOST");
             // On Linux, sampling and system tracing require:
             //   echo -1 | sudo tee /proc/sys/kernel/perf_event_paranoid
             // Or on NixOS, set: boot.kernel.sysctl."kernel.perf_event_paranoid" = -1;
@@ -367,7 +369,7 @@ fn resolveTargets(b: *std.Build, user_given_target_presets: ?[]const u8) !std.Ar
         try target_map.put("dev", &.{ .native, .x86_64_windows });
     }
 
-    var targets = std.ArrayList(std.Build.ResolvedTarget).init(b.allocator);
+    var targets: std.ArrayList(std.Build.ResolvedTarget) = .empty;
 
     // I think Win10+ and macOS 11+ would allow us to target x86_64_v2 (which includes SSE3 and SSE4), but I can't
     // find definitive information on this. It's not a big deal for now; the baseline x86_64 target includes SSE2
@@ -410,7 +412,7 @@ fn resolveTargets(b: *std.Build, user_given_target_presets: ?[]const u8) !std.Ar
                 },
             }
 
-            try targets.append(b.resolveTargetQuery(try std.Target.Query.parse(.{
+            try targets.append(b.allocator, b.resolveTargetQuery(try std.Target.Query.parse(.{
                 .arch_os_abi = arch_os_abi,
                 .cpu_features = cpu_features,
             })));
@@ -623,7 +625,7 @@ pub fn build(b: *std.Build) void {
     // combine-CDB step. The rest of the code can carry on as if it's still the top level step, but
     // it means that the combining of CDG fragments happens as the last step without the rest of the
     // code having to worry about it.
-    var cdb_steps = std.ArrayList(*cdb.CombineCdbFragmentsStep).init(b.allocator);
+    var cdb_steps: std.ArrayList(*cdb.CombineCdbFragmentsStep) = .empty;
     cdb.insertHiddenCombineCdbStep(b, &ctx.compile_all, &cdb_steps);
     inline for (@typeInfo(TopLevelSteps).@"struct".fields) |field| {
         cdb.insertHiddenCombineCdbStep(b, &@field(&top_level_steps, field.name), &cdb_steps);
@@ -909,7 +911,8 @@ fn buildEbur128(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.S
 }
 
 fn buildTracy(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "tracy",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -938,7 +941,8 @@ fn buildTracy(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Ste
 }
 
 fn buildVitfx(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "vitfx",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -984,7 +988,8 @@ fn buildVitfx(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Ste
 }
 
 fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "pugl",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -1099,7 +1104,8 @@ fn buildFloeLibrary(ctx: *const BuildContext, cfg: *const TargetConfig, deps: st
     zig_std: *std.Build.Step.Compile,
     tracy: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "library",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -1244,7 +1250,8 @@ fn buildDrWav(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Ste
 }
 
 fn buildMiniz(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "miniz",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -1284,7 +1291,8 @@ fn buildArchiver(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struc
 }
 
 fn buildFlac(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "flac",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -1399,7 +1407,8 @@ fn bgfxFlags(ctx: *const BuildContext, cfg: *const TargetConfig) []const []const
 }
 
 fn buildBx(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "bx",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -1432,7 +1441,8 @@ fn buildBx(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.C
 fn buildBimg(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     bx: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "bimg",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -1495,7 +1505,8 @@ fn buildBgfx(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
 }) *std.Build.Step.Compile {
     const flags = bgfxFlags(ctx, cfg);
 
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "bgfx",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -1538,7 +1549,8 @@ fn buildBgfx(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
 }
 
 fn buildFftConvolver(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "fftconvolver",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -1585,10 +1597,13 @@ fn buildCommonInfrastructure(ctx: *const BuildContext, cfg: *const TargetConfig,
     miniz: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
     const lua = blk2: {
-        const lib = ctx.b.addStaticLibrary(.{
+        const lib = ctx.b.addLibrary(.{
+            .linkage = .static,
             .name = "lua",
-            .target = cfg.resolved_target,
-            .optimize = ctx.optimise,
+            .root_module = ctx.b.createModule(.{
+                .target = cfg.resolved_target,
+                .optimize = ctx.optimise,
+            }),
         });
         const flags = [_][]const u8{
             switch (cfg.target.os.tag) {
@@ -1613,7 +1628,8 @@ fn buildCommonInfrastructure(ctx: *const BuildContext, cfg: *const TargetConfig,
 
     const src_root = ctx.b.path("src/common_infrastructure");
 
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "common_infrastructure",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -1720,7 +1736,8 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
     vitfx: *std.Build.Step.Compile,
     bgfx: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "plugin",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -1890,10 +1907,9 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
 
         lib.addCSourceFile(.{
             .file = ctx.b.addWriteFiles().add("licenses.c", file_content: {
-                var data = std.ArrayList(u8).init(ctx.b.allocator);
-                const writer = data.writer();
+                var data: std.ArrayList(u8) = .empty;
                 for (license_files) |l| {
-                    std.fmt.format(writer,
+                    data.print(ctx.b.allocator,
                         \\const char {[vari]s}_license[] = {{
                         \\#embed "LICENSES/{[file]s}"
                         \\}};
@@ -1901,22 +1917,21 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                         \\
                     , .{ .vari = l.variable, .file = l.file }) catch @panic("OOM");
                 }
-                break :file_content data.toOwnedSlice() catch @panic("OOM");
+                break :file_content data.toOwnedSlice(ctx.b.allocator) catch @panic("OOM");
             }),
             .flags = &.{"-std=c23"},
         });
 
         const generated_include_dir = ctx.b.addWriteFiles();
         _ = generated_include_dir.add("license_texts.h", file_content: {
-            var data = std.ArrayList(u8).init(ctx.b.allocator);
-            const writer = data.writer();
+            var data: std.ArrayList(u8) = .empty;
             for (license_files) |l| {
-                std.fmt.format(writer,
+                data.print(ctx.b.allocator,
                     \\extern const char {[vari]s}_license[];
                     \\extern const unsigned {[vari]s}_license_size;
                 , .{ .vari = l.variable }) catch @panic("OOM");
             }
-            break :file_content data.toOwnedSlice() catch @panic("OOM");
+            break :file_content data.toOwnedSlice(ctx.b.allocator) catch @panic("OOM");
         });
         lib.addIncludePath(generated_include_dir.getDirectory());
     }
@@ -2132,7 +2147,8 @@ fn buildLibraryInspector(ctx: *const BuildContext, cfg: *const TargetConfig, dep
 fn buildClap(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     plugin: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
-    const dso = ctx.b.addSharedLibrary(.{
+    const dso = ctx.b.addLibrary(.{
+        .linkage = .dynamic,
         .name = "Floe.clap",
         .root_module = ctx.b.createModule(cfg.module_options),
         .version = ctx.floe_version,
@@ -2173,7 +2189,8 @@ fn buildStandalone(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
     };
 
     const miniaudio = blk: {
-        const lib = ctx.b.addStaticLibrary(.{
+        const lib = ctx.b.addLibrary(.{
+            .linkage = .static,
             .name = "miniaudio",
             .root_module = ctx.b.createModule(cfg.module_options),
         });
@@ -2207,7 +2224,8 @@ fn buildStandalone(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
     };
 
     const portmidi = blk: {
-        const lib = ctx.b.addStaticLibrary(.{
+        const lib = ctx.b.addLibrary(.{
+            .linkage = .static,
             .name = "portmidi",
             .root_module = ctx.b.createModule(cfg.module_options),
         });
@@ -2332,7 +2350,8 @@ fn vst3Flags(ctx: *const BuildContext, cfg: *const TargetConfig) [][]const u8 {
 }
 
 fn buildVst3Sdk(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "VST3",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -2521,7 +2540,8 @@ fn buildVst3(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     plugin: *std.Build.Step.Compile,
     vst3_sdk: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
-    const dso = ctx.b.addSharedLibrary(.{
+    const dso = ctx.b.addLibrary(.{
+        .linkage = .dynamic,
         .name = "Floe.vst3",
         .version = ctx.floe_version,
         .root_module = ctx.b.createModule(cfg.module_options),
@@ -2657,7 +2677,8 @@ fn buildAu(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     plugin: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
     const au_sdk = blk2: {
-        const lib = ctx.b.addStaticLibrary(.{
+        const lib = ctx.b.addLibrary(.{
+            .linkage = .static,
             .name = "AU",
             .root_module = ctx.b.createModule(cfg.module_options),
         });
@@ -2718,7 +2739,8 @@ fn buildAu(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
         break :blk2 flags.flags.items;
     };
 
-    const dso = ctx.b.addSharedLibrary(.{
+    const dso = ctx.b.addLibrary(.{
+        .linkage = .dynamic,
         .name = "Floe.component",
         .root_module = ctx.b.createModule(cfg.module_options),
         .version = ctx.floe_version,
@@ -2904,12 +2926,13 @@ fn buildWindowsInstaller(ctx: *const BuildContext, cfg: *const TargetConfig, dep
 
     // Add resources.
     {
-        var rc_include_path: std.BoundedArray(std.Build.LazyPath, 5) = .{};
+        var rc_include_path_buffer: [5]std.Build.LazyPath = undefined;
+        var rc_include_path = std.ArrayList(std.Build.LazyPath).initBuffer(&rc_include_path_buffer);
 
         if (ctx.dep_floe_logos) |logos| {
             const sidebar_img = "rasterized/win-installer-sidebar.png";
             const sidebar_img_lazy_path = logos.path(sidebar_img);
-            rc_include_path.append(sidebar_img_lazy_path.dirname()) catch @panic("OOM");
+            rc_include_path.appendBounded(sidebar_img_lazy_path.dirname()) catch @panic("OOM");
             exe.root_module.addCMacro(
                 "SIDEBAR_IMAGE_PATH",
                 ctx.b.fmt("\"{s}\"", .{std.fs.path.basename(sidebar_img)}),
@@ -2918,12 +2941,12 @@ fn buildWindowsInstaller(ctx: *const BuildContext, cfg: *const TargetConfig, dep
 
         if (deps.configured_vst3) |vst3_plugin| {
             exe.root_module.addCMacro("VST3_PLUGIN_BINARY_NAME", "\"Floe.vst3\"");
-            rc_include_path.append(vst3_plugin.plugin_path.dirname()) catch @panic("OOM");
+            rc_include_path.appendBounded(vst3_plugin.plugin_path.dirname()) catch @panic("OOM");
         }
 
         if (deps.configured_clap) |clap_plugin| {
             exe.root_module.addCMacro("CLAP_PLUGIN_BINARY_NAME", "\"Floe.clap\"");
-            rc_include_path.append(clap_plugin.plugin_path.dirname()) catch @panic("OOM");
+            rc_include_path.appendBounded(clap_plugin.plugin_path.dirname()) catch @panic("OOM");
         }
 
         {
@@ -2931,12 +2954,12 @@ fn buildWindowsInstaller(ctx: *const BuildContext, cfg: *const TargetConfig, dep
                 "UNINSTALLER_BINARY_NAME",
                 ctx.b.fmt("\"{s}\"", .{deps.uninstaller.out_filename}),
             );
-            rc_include_path.append(deps.codesigned_uninstaller.dirname()) catch @panic("OOM");
+            rc_include_path.appendBounded(deps.codesigned_uninstaller.dirname()) catch @panic("OOM");
         }
 
         exe.addWin32ResourceFile(.{
             .file = ctx.b.path("src/windows_installer/resources.rc"),
-            .include_paths = rc_include_path.slice(),
+            .include_paths = rc_include_path.items,
             .flags = exe.root_module.c_macros.items,
         });
     }
@@ -3070,8 +3093,8 @@ fn debugSymbolsSlice(
     b: *std.Build,
     maybe_debug_symbols: []const ?configure_binaries.DebugSymbols,
 ) []const configure_binaries.DebugSymbols {
-    var result = std.ArrayList(configure_binaries.DebugSymbols).init(b.allocator);
-    for (maybe_debug_symbols) |d| if (d) |debug_symbols| result.append(debug_symbols) catch @panic("OOM");
+    var result: std.ArrayList(configure_binaries.DebugSymbols) = .empty;
+    for (maybe_debug_symbols) |d| if (d) |debug_symbols| result.append(b.allocator, debug_symbols) catch @panic("OOM");
     return result.items;
 }
 
@@ -3437,7 +3460,7 @@ fn doTarget(
             top_level_steps.install_all.dependOn(au.install_step);
 
             if (builtin.os.tag == .macos) {
-                if (std.mem.endsWith(u8, std.mem.trimRight(u8, ctx.b.install_path, "/"), "Library/Audio/Plug-Ins")) {
+                if (std.mem.endsWith(u8, std.mem.trimEnd(u8, ctx.b.install_path, "/"), "Library/Audio/Plug-Ins")) {
                     const installed_au_path = ctx.b.pathJoin(&.{ ctx.b.install_path, "Components/Floe.component" });
 
                     // Pluginval AU
@@ -3483,7 +3506,7 @@ fn doTarget(
                             // about the exit code or output of this command. Sometimes it can fail with: "No
                             // matching processes belonging to you were found" - which is fine.
                             cmd.stdio = .{
-                                .check = std.ArrayListUnmanaged(std.Build.Step.Run.StdIo.Check).empty,
+                                .check = std.ArrayList(std.Build.Step.Run.StdIo.Check).empty,
                             };
 
                             top_level_steps.auval.dependOn(&cmd.step);
@@ -3955,9 +3978,9 @@ fn addWindowsEmbedInfo(step: *std.Build.Step.Compile, info: struct {
 
     var wf = b.addWriteFiles();
 
-    var data = std.ArrayList(u8).init(arena);
+    var data: std.ArrayList(u8) = .empty;
 
-    try std.fmt.format(data.writer(),
+    try data.print(arena,
         \\ #include <windows.h>
         \\ 
         \\ VS_VERSION_INFO VERSIONINFO
@@ -3992,19 +4015,20 @@ fn addWindowsEmbedInfo(step: *std.Build.Step.Compile, info: struct {
         .vendor = constants.floe_vendor,
     });
 
-    var rc_include_paths: std.BoundedArray(std.Build.LazyPath, 1) = .{};
+    var rc_include_paths_buffer: [1]std.Build.LazyPath = undefined;
+    var rc_include_paths = std.ArrayList(std.Build.LazyPath).initBuffer(&rc_include_paths_buffer);
 
     if (info.icon_path) |p| {
-        try std.fmt.format(data.writer(), "\nicon_id ICON \"icon.ico\"\n", .{});
+        try data.print(arena, "\nicon_id ICON \"icon.ico\"\n", .{});
         _ = wf.addCopyFile(p, "icon.ico");
-        try rc_include_paths.append(p);
+        try rc_include_paths.appendBounded(p);
     }
 
     const rc_path = wf.add(b.fmt("{s}.rc", .{step.name}), data.items);
 
     step.addWin32ResourceFile(.{
         .file = rc_path,
-        .include_paths = rc_include_paths.slice(),
+        .include_paths = rc_include_paths.items,
     });
 }
 
@@ -4047,21 +4071,21 @@ fn screenshotPrefs(b: *std.Build, presets_dir: []const u8) []const u8 {
     const abs_presets_dir = b.build_root.handle.realpathAlloc(b.allocator, presets_dir) catch |err|
         std.debug.panic("Failed to resolve {s}: {s}", .{ presets_dir, @errorName(err) });
 
-    var result = std.ArrayList(u8).init(b.allocator);
+    var result: std.ArrayList(u8) = .empty;
     var lines = std.mem.splitScalar(u8, ini, '\n');
     while (lines.next()) |raw_line| {
-        const line = std.mem.trimRight(u8, raw_line, "\r");
+        const line = std.mem.trimEnd(u8, raw_line, "\r");
         const equals = std.mem.indexOfScalar(u8, line, '=') orelse {
-            result.writer().print("{s}\n", .{line}) catch @panic("OOM");
+            result.print(b.allocator, "{s}\n", .{line}) catch @panic("OOM");
             continue;
         };
         const key = std.mem.trim(u8, line[0..equals], " \t");
         const value = std.mem.trim(u8, line[equals + 1 ..], " \t");
         if (std.mem.eql(u8, key, "extra-libraries-folder") or std.mem.eql(u8, key, "extra-presets-folder")) {
             const abs_value = std.fs.path.resolve(b.allocator, &.{ abs_presets_dir, value }) catch @panic("OOM");
-            result.writer().print("{s} = {s}\n", .{ key, abs_value }) catch @panic("OOM");
+            result.print(b.allocator, "{s} = {s}\n", .{ key, abs_value }) catch @panic("OOM");
         } else {
-            result.writer().print("{s}\n", .{line}) catch @panic("OOM");
+            result.print(b.allocator, "{s}\n", .{line}) catch @panic("OOM");
         }
     }
     return result.items;
@@ -4083,9 +4107,8 @@ fn realFloeHome(b: *std.Build) []const u8 {
 // so personal settings can't change how they look. The real default folders are linked in by
 // ScreenshotFloeHome: as extra folders, the preset browser groups their banks differently.
 fn websiteScreenshotPrefs(b: *std.Build, home: []const u8) []const u8 {
-    var result = std.ArrayList(u8).init(b.allocator);
-    const writer = result.writer();
-    writer.print("extra-libraries-folder = {s}\n", .{b.pathFromRoot("test_files/libraries")}) catch @panic("OOM");
+    var result: std.ArrayList(u8) = .empty;
+    result.print(b.allocator, "extra-libraries-folder = {s}\n", .{b.pathFromRoot("test_files/libraries")}) catch @panic("OOM");
 
     const ini_path = b.pathJoin(&.{ home, "Preferences", "floe.ini" });
     const ini = std.fs.cwd().readFileAlloc(b.allocator, ini_path, 1024 * 1024) catch |err| switch (err) {
@@ -4094,11 +4117,11 @@ fn websiteScreenshotPrefs(b: *std.Build, home: []const u8) []const u8 {
     };
     var lines = std.mem.splitScalar(u8, ini, '\n');
     while (lines.next()) |raw_line| {
-        const line = std.mem.trimRight(u8, raw_line, "\r");
+        const line = std.mem.trimEnd(u8, raw_line, "\r");
         const equals = std.mem.indexOfScalar(u8, line, '=') orelse continue;
         const key = std.mem.trim(u8, line[0..equals], " \t");
         if (std.mem.eql(u8, key, "extra-libraries-folder") or std.mem.eql(u8, key, "extra-presets-folder"))
-            writer.print("{s}\n", .{line}) catch @panic("OOM");
+            result.print(b.allocator, "{s}\n", .{line}) catch @panic("OOM");
     }
     return result.items;
 }

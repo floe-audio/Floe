@@ -50,7 +50,7 @@ const ModuleInfo = struct {
     self: ?SelfInfo = null,
     // Null if debug info isn't available, such as in a stripped binary.
     module: ?*SelfInfo.Module = null,
-    segments: std.ArrayListUnmanaged(Segment),
+    segments: std.ArrayList(Segment),
     image: ?Image = null,
 };
 
@@ -79,15 +79,15 @@ fn formatUuid(
     fields_endian: std.builtin.Endian,
     age: ?u32,
 ) ![:0]u8 {
-    const uuid = try std.fmt.allocPrint(allocator, "{x:0>8}-{x:0>4}-{x:0>4}-{s}-{s}", .{
+    const uuid = try std.fmt.allocPrint(allocator, "{x:0>8}-{x:0>4}-{x:0>4}-{x}-{x}", .{
         std.mem.readInt(u32, bytes[0..4], fields_endian),
         std.mem.readInt(u16, bytes[4..6], fields_endian),
         std.mem.readInt(u16, bytes[6..8], fields_endian),
-        std.fmt.fmtSliceHexLower(bytes[8..10]),
-        std.fmt.fmtSliceHexLower(bytes[10..16]),
+        @as([]const u8, bytes[8..10]),
+        @as([]const u8, bytes[10..16]),
     });
-    if (age) |a| return std.fmt.allocPrintZ(allocator, "{s}-{x}", .{ uuid, a });
-    return std.fmt.allocPrintZ(allocator, "{s}", .{uuid});
+    if (age) |a| return std.fmt.allocPrintSentinel(allocator, "{s}-{x}", .{ uuid, a }, 0);
+    return std.fmt.allocPrintSentinel(allocator, "{s}", .{uuid}, 0);
 }
 
 fn basenameZ(allocator: std.mem.Allocator, path: []const u8) ![:0]u8 {
@@ -184,7 +184,7 @@ fn addImageAndSegmentsElf(self: *ModuleInfo, address: usize) !void {
                 const len = @min(id.len, 16);
                 @memcpy(uuid_bytes[0..len], id[0..len]);
                 image.debug_id = try formatUuid(allocator, uuid_bytes, .little, null);
-                image.code_id = try std.fmt.allocPrintZ(allocator, "{s}", .{std.fmt.fmtSliceHexLower(id)});
+                image.code_id = try std.fmt.allocPrintSentinel(allocator, "{x}", .{id}, 0);
             }
 
             // The main program has an empty name.
@@ -192,7 +192,7 @@ fn addImageAndSegmentsElf(self: *ModuleInfo, address: usize) !void {
             image.code_file = if (name.len != 0)
                 try basenameZ(allocator, name)
             else
-                try basenameZ(allocator, std.fs.selfExePathAlloc(allocator) catch ""); 
+                try basenameZ(allocator, std.fs.selfExePathAlloc(allocator) catch "");
 
             ctx.self.image = image;
         }
@@ -288,7 +288,7 @@ fn addImageAndSegmentsPe(self: *ModuleInfo, address: usize) !void {
         .addr = base_address,
         .size = size_of_image,
         .vmaddr = @intCast(image_base),
-        .code_id = try std.fmt.allocPrintZ(allocator, "{x:0>8}{x}", .{ time_date_stamp, size_of_image }),
+        .code_id = try std.fmt.allocPrintSentinel(allocator, "{x:0>8}{x}", .{ time_date_stamp, size_of_image }, 0),
     };
 
     const debug_directory_index = 6;
@@ -385,7 +385,7 @@ export fn CreateSelfModuleInfo(error_buffer: [*c]u8, error_buffer_size: usize) c
 export fn DestroySelfModuleInfo(module_info: c.SelfModuleHandle) callconv(.c) void {
     if (module_info == null) return;
 
-    const self: *ModuleInfo = @alignCast(@ptrCast(module_info));
+    const self: *ModuleInfo = @ptrCast(@alignCast(module_info));
 
     if (self.self) |*s| s.deinit();
     self.non_threadsafe_arena.deinit();
@@ -409,7 +409,7 @@ export fn SymbolInfo(
     if (module_info == null or addresses == null or callback == null or num_addresses == 0)
         return;
 
-    const self: *ModuleInfo = @alignCast(@ptrCast(module_info.?));
+    const self: *ModuleInfo = @ptrCast(@alignCast(module_info.?));
     const cb = callback.?;
 
     for (addresses[0..num_addresses]) |address| {
@@ -495,14 +495,14 @@ export fn IsAddressInCurrentModule(
 ) callconv(.c) c_int {
     if (module_info == null) return 0;
 
-    const self: *ModuleInfo = @alignCast(@ptrCast(module_info.?));
+    const self: *ModuleInfo = @ptrCast(@alignCast(module_info.?));
 
     return if (InModule(self, address)) 1 else 0;
 }
 
 export fn SelfModuleImage(module_info: c.SelfModuleHandle, out: [*c]c.SelfModuleImageInfo) callconv(.c) c_int {
     if (module_info == null or out == null) return 0;
-    const self: *ModuleInfo = @alignCast(@ptrCast(module_info.?));
+    const self: *ModuleInfo = @ptrCast(@alignCast(module_info.?));
     const image = self.image orelse return 0;
 
     out.* = .{

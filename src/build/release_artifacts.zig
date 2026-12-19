@@ -33,13 +33,13 @@ pub fn makeRelease(
     target: std.Target,
     args: Artifacts,
 ) *std.Build.Step {
-    const version = b.fmt("{any}", .{sem_version});
-    const target_triple = std_extras.archAndOsPair(target);
+    const version = b.fmt("{f}", .{sem_version});
+    const target_triple = std_extras.archAndOsPair(b, target);
 
     const step = b.allocator.create(std.Build.Step) catch @panic("OOM");
     step.* = std.Build.Step.init(.{
         .id = .custom,
-        .name = b.fmt("make {s} release artifacts", .{target_triple.constSlice()}),
+        .name = b.fmt("make {s} release artifacts", .{target_triple}),
         .owner = b,
     });
 
@@ -47,12 +47,12 @@ pub fn makeRelease(
 
     // Debug symbols for everything we release. These are uploaded to Sentry rather than distributed.
     {
-        const debug_symbols_dir = b.fmt("debug-symbols{c}{s}", .{ std.fs.path.sep, target_triple.constSlice() });
-        var all_debug_symbols = std.ArrayList(configure_binaries.DebugSymbols).init(b.allocator);
+        const debug_symbols_dir = b.fmt("debug-symbols{c}{s}", .{ std.fs.path.sep, target_triple });
+        var all_debug_symbols: std.ArrayList(configure_binaries.DebugSymbols) = .empty;
         for ([_]?Artifact{ args.windows_installer, args.packager, args.library_inspector }) |artifact|
-            if (artifact) |a| all_debug_symbols.appendSlice(a.debug_symbols) catch @panic("OOM");
+            if (artifact) |a| all_debug_symbols.appendSlice(b.allocator, a.debug_symbols) catch @panic("OOM");
         for ([_]?configure_binaries.ConfiguredPlugin{ args.au, args.vst3, args.clap }) |plugin|
-            if (plugin) |p| if (p.debug_symbols) |d| all_debug_symbols.append(d) catch @panic("OOM");
+            if (plugin) |p| if (p.debug_symbols) |d| all_debug_symbols.append(b.allocator, d) catch @panic("OOM");
 
         for (all_debug_symbols.items) |debug_symbols| {
             const dest = b.pathJoin(&.{ debug_symbols_dir, debug_symbols.name });
@@ -343,10 +343,10 @@ pub fn makeRelease(
                         },
                         .os_min_version = constants.min_macos_version,
                         .choices = blk: {
-                            var result = std.ArrayList(u8).init(b.allocator);
+                            var result: std.ArrayList(u8) = .empty;
 
                             for (pkg_configs) |pkg_config| {
-                                std.fmt.format(result.writer(),
+                                result.print(b.allocator,
                                     \\<choice id="{[id]s}" title="{[title]s}" description="{[description]s}">
                                     \\    <pkg-ref id="{[id]s}" version="{[version]s}">{[pkg_name]s}</pkg-ref>
                                     \\</choice>
@@ -359,16 +359,16 @@ pub fn makeRelease(
                                 }) catch @panic("OOM");
                             }
 
-                            break :blk result.toOwnedSlice() catch @panic("OOM");
+                            break :blk result.toOwnedSlice(b.allocator) catch @panic("OOM");
                         },
                         .choices_outline = blk: {
-                            var result = std.ArrayList(u8).init(b.allocator);
+                            var result: std.ArrayList(u8) = .empty;
                             for (pkg_configs) |pkg_config| {
-                                std.fmt.format(result.writer(),
+                                result.print(b.allocator,
                                     \\<line choice="{s}"/>
                                 , .{pkg_config.identifier}) catch @panic("OOM");
                             }
-                            break :blk result.toOwnedSlice() catch @panic("OOM");
+                            break :blk result.toOwnedSlice(b.allocator) catch @panic("OOM");
                         },
                     }),
                 );

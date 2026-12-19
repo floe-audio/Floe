@@ -56,36 +56,36 @@ pub fn shaderCRunSteps(
             shader_type = .compute;
         }
 
-        var files = std.ArrayList(std.Build.LazyPath).init(ctx.b.allocator);
-        files.append(bin_h_heading) catch @panic("OOM");
+        var files: std.ArrayList(std.Build.LazyPath) = .empty;
+        files.append(ctx.b.allocator, bin_h_heading) catch @panic("OOM");
 
         for (std.enums.values(ShaderProfile)) |profile| {
             if (shader_type == .compute and profile == .metal) continue; // Unsupported.
 
             const c_array_name = blk: {
-                var buf = std.ArrayList(u8).init(ctx.b.allocator);
-                buf.appendSlice(stem) catch @panic("OOM");
+                var buf: std.ArrayList(u8) = .empty;
+                buf.appendSlice(ctx.b.allocator, stem) catch @panic("OOM");
                 for (buf.items) |*c| {
                     if (!std.ascii.isAlphanumeric(c.*)) {
                         c.* = '_';
                     }
                 }
-                buf.append('_') catch @panic("OOM");
-                buf.appendSlice(switch (profile) {
+                buf.append(ctx.b.allocator, '_') catch @panic("OOM");
+                buf.appendSlice(ctx.b.allocator, switch (profile) {
                     .glsl => "glsl",
                     .dx11 => "dx11",
                     .metal => "mtl",
                     .spirv => "spv",
                     .essl => "essl",
                 }) catch @panic("OOM");
-                break :blk buf.toOwnedSlice() catch @panic("OOM");
+                break :blk buf.toOwnedSlice(ctx.b.allocator) catch @panic("OOM");
             };
 
             if (profile == .dx11 and target.os.tag != .windows) {
                 // Unsupported, shaderc requires a Windows host to build DX11 shaders. However, we still
                 // want the program to be compilable so you can at least test shaders on macOS/Linux,
                 // so we just add a stub.
-                files.append(ctx.b.addWriteFiles().add(
+                files.append(ctx.b.allocator, ctx.b.addWriteFiles().add(
                     "stub_dx11.bin.h",
                     ctx.b.fmt("static const uint8_t {s}[1] = {{0}};\n", .{c_array_name}),
                 )) catch @panic("OOM");
@@ -132,7 +132,7 @@ pub fn shaderCRunSteps(
             run.addFileArg(ctx.b.path(ctx.b.fmt("src/shaders/{s}", .{file})));
 
             run.addArg("-o");
-            files.append(run.addOutputFileArg(ctx.b.fmt("{s}.bin.h", .{stem}))) catch @panic("OOM");
+            files.append(ctx.b.allocator, run.addOutputFileArg(ctx.b.fmt("{s}.bin.h", .{stem}))) catch @panic("OOM");
 
             run.addArg("-i");
             run.addDirectoryArg(ctx.dep_bgfx.path("src")); // for bgfx_shader.sh

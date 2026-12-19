@@ -37,21 +37,21 @@ pub const CombineCdbFragmentsStep = struct {
                 .owner = b,
                 .makeFn = make,
             }),
-            .target_infos = std.ArrayList(CdbTargetInfo).init(b.allocator),
+            .target_infos = .empty,
         };
 
         return join_compile_commands;
     }
 
     pub fn addTarget(self: *CombineCdbFragmentsStep, config: CdbTargetInfo) !void {
-        try self.target_infos.append(try config.dupe(self.step.owner.allocator));
+        try self.target_infos.append(self.step.owner.allocator, try config.dupe(self.step.owner.allocator));
     }
 
     fn combineCdbFragments(b: *std.Build, target_info: CdbTargetInfo) !void {
         var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
         defer arena.deinit();
 
-        var compile_commands = std.ArrayList(CompileFragment).init(arena.allocator());
+        var compile_commands: std.ArrayList(CompileFragment) = .empty;
 
         {
             const maybe_dir = b.cache_root.handle.openDir(target_info.fragments_dir, .{ .iterate = true });
@@ -66,7 +66,7 @@ pub const CombineCdbFragmentsStep = struct {
                     const file_contents = try read_file.readToEndAlloc(arena.allocator(), 1024 * 1024 * 1024);
                     defer arena.allocator().free(file_contents);
 
-                    var trimmed_json = std.mem.trimRight(u8, file_contents, "\n\r \t");
+                    var trimmed_json = std.mem.trimEnd(u8, file_contents, "\n\r \t");
                     if (std.mem.endsWith(u8, trimmed_json, ",")) {
                         trimmed_json = trimmed_json[0 .. trimmed_json.len - 1];
                     }
@@ -90,26 +90,26 @@ pub const CombineCdbFragmentsStep = struct {
                         }
                     }
                     if (!already_present) {
-                        var args = std.ArrayList([]u8).fromOwnedSlice(arena.allocator(), parsed_data.value.arguments);
+                        var args = std.ArrayList([]u8).fromOwnedSlice(parsed_data.value.arguments);
 
-                        var to_remove = std.ArrayList(u32).init(arena.allocator());
+                        var to_remove: std.ArrayList(u32) = .empty;
                         var index: u32 = 0;
                         for (args.items) |arg| {
                             // clangd doesn't like this flag
                             if (std.mem.eql(u8, arg, "--no-default-config"))
-                                try to_remove.append(index);
+                                try to_remove.append(arena.allocator(), index);
 
                             // clang-tidy doesn't like this flag being there
                             if (std.mem.eql(u8, arg, "-ftime-trace"))
-                                try to_remove.append(index);
+                                try to_remove.append(arena.allocator(), index);
 
                             // windows WSL clangd doesn't like this flag being there
                             if (std.mem.eql(u8, arg, "-fsanitize=thread"))
-                                try to_remove.append(index);
+                                try to_remove.append(arena.allocator(), index);
 
                             // clang-tidy doesn't like this
                             if (std.mem.eql(u8, arg, "-ObjC++"))
-                                try to_remove.append(index);
+                                try to_remove.append(arena.allocator(), index);
 
                             index = index + 1;
                         }
@@ -124,10 +124,10 @@ pub const CombineCdbFragmentsStep = struct {
                                         std.mem.eql(u8, args.items[index + 2], "-Xclang") and
                                         std.mem.eql(u8, args.items[index + 3], "+pan"))
                                     {
-                                        try to_remove.append(index);
-                                        try to_remove.append(index + 1);
-                                        try to_remove.append(index + 2);
-                                        try to_remove.append(index + 3);
+                                        try to_remove.append(arena.allocator(), index);
+                                        try to_remove.append(arena.allocator(), index + 1);
+                                        try to_remove.append(arena.allocator(), index + 2);
+                                        try to_remove.append(arena.allocator(), index + 3);
                                     }
                                 }
                             }
@@ -140,9 +140,9 @@ pub const CombineCdbFragmentsStep = struct {
                             num_removed = num_removed + 1;
                         }
 
-                        parsed_data.value.arguments = try args.toOwnedSlice();
+                        parsed_data.value.arguments = try args.toOwnedSlice(arena.allocator());
 
-                        try compile_commands.append(parsed_data.value);
+                        try compile_commands.append(arena.allocator(), parsed_data.value);
                     }
                 }
             }
@@ -181,7 +181,7 @@ pub const CombineCdbFragmentsStep = struct {
                     }
 
                     if (!is_replaced_by_newer) {
-                        try compile_commands.append(existing_c);
+                        try compile_commands.append(arena.allocator(), existing_c);
                     }
                 }
             }
@@ -189,10 +189,11 @@ pub const CombineCdbFragmentsStep = struct {
             {
                 var out_f = try b.build_root.handle.createFile(out_path, .{});
                 defer out_f.close();
-                var buffered_writer = std.io.bufferedWriter(out_f.writer());
+                var buffer: [4096]u8 = undefined;
+                var file_writer = out_f.writer(&buffer);
 
-                try std.json.stringify(compile_commands.items, .{}, buffered_writer.writer());
-                try buffered_writer.flush();
+                try std.json.Stringify.value(compile_commands.items, .{}, &file_writer.interface);
+                try file_writer.interface.flush();
             }
 
             try b.build_root.handle.deleteTree(target_info.fragments_dir);
@@ -231,7 +232,7 @@ pub fn insertHiddenCombineCdbStep(
     cdb_steps: *std.ArrayList(*CombineCdbFragmentsStep),
 ) void {
     var combine_cdb = CombineCdbFragmentsStep.create(b);
-    cdb_steps.append(combine_cdb) catch @panic("OOM");
+    cdb_steps.append(b.allocator, combine_cdb) catch @panic("OOM");
 
     // Make the true step depend on the combine-CDB step.
     step.*.dependOn(&combine_cdb.step);
@@ -246,7 +247,7 @@ pub fn cdbDirPath(b: *std.Build, target: std.Target) []u8 {
     return b.pathJoin(&.{
         constants.floe_cache_relative,
         "compile_commands",
-        std_extras.archAndOsPair(target).slice(),
+        std_extras.archAndOsPair(b, target),
     });
 }
 
@@ -269,6 +270,6 @@ pub fn trySetCdb(b: *std.Build, target: std.Target) void {
     _ = b.build_root.handle.updateFile(cdb, b.build_root.handle, default_cdb, .{ .override_mode = null }) catch {};
 }
 
-pub fn addGenerateCdbFragmentFlags(flags: *std.ArrayList([]const u8), dir: []const u8) !void {
-    try flags.appendSlice(&.{ "-gen-cdb-fragment-path", dir });
+pub fn addGenerateCdbFragmentFlags(allocator: std.mem.Allocator, flags: *std.ArrayList([]const u8), dir: []const u8) !void {
+    try flags.appendSlice(allocator, &.{ "-gen-cdb-fragment-path", dir });
 }

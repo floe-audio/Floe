@@ -68,15 +68,15 @@ const CheckFormatStep = struct {
             .exclude_folders = &.{"shaders"},
         });
 
-        var args = std.ArrayList([]const u8).init(self.builder.allocator);
+        var args: std.ArrayList([]const u8) = .empty;
 
-        try args.append("clang-format");
-        try args.append("--dry-run");
-        try args.append("--Werror");
+        try args.append(self.builder.allocator, "clang-format");
+        try args.append(self.builder.allocator, "--dry-run");
+        try args.append(self.builder.allocator, "--Werror");
 
         for (source_files) |file| {
             const full_path = self.builder.pathJoin(&.{ "src", file });
-            try args.append(full_path);
+            try args.append(self.builder.allocator, full_path);
         }
 
         _ = try step.evalChildProcess(args.items);
@@ -106,18 +106,18 @@ pub const ClangTidyStep = struct {
     fn make(step: *std.Build.Step, options: std.Build.Step.MakeOptions) !void {
         const self: *ClangTidyStep = @fieldParentPtr("step", step);
 
-        var args = std.ArrayList([]const u8).init(self.builder.allocator);
+        var args: std.ArrayList([]const u8) = .empty;
 
-        try args.append("clang-tidy");
+        try args.append(self.builder.allocator, "clang-tidy");
 
         // We specify the config file because we don't want clang-tidy to go automatically looking for it and
         // sometimes find .clang-tidy files in third-party libraries that are incompatible with our version
         // of clang-tidy.
-        try args.append("--config-file=.clang-tidy");
+        try args.append(self.builder.allocator, "--config-file=.clang-tidy");
 
         // We specify the build root so that we get the correct cdb for the target.
-        try args.append("-p");
-        try args.append(cdb.cdbDirPath(self.builder, self.target));
+        try args.append(self.builder.allocator, "-p");
+        try args.append(self.builder.allocator, cdb.cdbDirPath(self.builder, self.target));
 
         // We get all the source files that we compiled by reading the cdb ourselves and selecting our files.
         // This ensures we only check files that were actually compiled.
@@ -149,7 +149,7 @@ pub const ClangTidyStep = struct {
 
             // If relative path doesn't start with "..", the file is within src/
             if (!std.mem.startsWith(u8, rel_path, "..")) {
-                try args.append(compile_cmd.file);
+                try args.append(self.builder.allocator, compile_cmd.file);
             }
         }
 

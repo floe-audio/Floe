@@ -25,15 +25,15 @@ pub fn main() !u8 {
     });
 
     // Redirect stdout to stderr
-    if (result.stdout.len > 0) std.io.getStdErr().writer().writeAll(result.stdout) catch {};
-    if (result.stderr.len > 0) std.io.getStdErr().writer().writeAll(result.stderr) catch {};
+    if (result.stdout.len > 0) std.fs.File.stderr().writeAll(result.stdout) catch {};
+    if (result.stderr.len > 0) std.fs.File.stderr().writeAll(result.stderr) catch {};
 
     switch (result.term) {
         .Exited => |code| {
             return code;
         },
         .Signal, .Stopped, .Unknown => {
-            std.io.getStdErr().writer().writeAll("terminated unexpectedly\n") catch {};
+            std.fs.File.stderr().writeAll("terminated unexpectedly\n") catch {};
             return 1;
         },
     }
