@@ -327,7 +327,7 @@ struct Viewport {
 
     ViewportConfig cfg = {};
 
-    DynamicArrayBounded<char, 128> debug_name;
+    FixedString<128> debug_name;
     bool active = false;
 
     b8x2 contents_was_auto = false;
