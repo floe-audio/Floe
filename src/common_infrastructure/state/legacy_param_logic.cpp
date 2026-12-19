@@ -941,16 +941,17 @@ TEST_CASE(TestReversedTempoSyncedRateMigration) {
         auto const& legacy_desc = k_param_descriptors[ToInt(legacy_pi)];
         REQUIRE(legacy_desc.flags.legacy);
         for (auto const i : Range((u32)legacy_desc.linear_range.max + 1)) {
-            auto const legacy_str = legacy_desc.LinearValueToString((f32)i);
-            REQUIRE(legacy_str);
+            Array<char, k_max_param_value_string_size> legacy_buffer;
+            auto const legacy_str = legacy_desc.LinearValueToString(legacy_buffer, (f32)i);
 
             auto const succ = SuccessorOfLegacyValue(legacy_pi, (f32)i);
             REQUIRE(succ);
+            Array<char, k_max_param_value_string_size> modern_buffer;
             auto const modern_str =
-                k_param_descriptors[ToInt(succ->successor_param)].LinearValueToString(succ->successor_linear);
-            REQUIRE(modern_str);
+                k_param_descriptors[ToInt(succ->successor_param)].LinearValueToString(modern_buffer,
+                                                                                      succ->successor_linear);
 
-            CHECK_EQ(String {legacy_str->Items()}, String {modern_str->Items()});
+            CHECK_EQ(legacy_str, modern_str);
         }
         return k_success;
     };
@@ -963,12 +964,10 @@ TEST_CASE(TestReversedTempoSyncedRateMigration) {
     auto check_fastest_at_top =
         [&](ParamIndex modern_pi, String fastest, String slowest) -> ErrorCodeOr<void> {
         auto const& d = k_param_descriptors[ToInt(modern_pi)];
-        auto const fastest_str = d.LinearValueToString(d.linear_range.max);
-        REQUIRE(fastest_str);
-        auto const slowest_str = d.LinearValueToString(d.linear_range.min);
-        REQUIRE(slowest_str);
-        CHECK_EQ(String {fastest_str->Items()}, fastest);
-        CHECK_EQ(String {slowest_str->Items()}, slowest);
+        Array<char, k_max_param_value_string_size> fastest_buffer;
+        Array<char, k_max_param_value_string_size> slowest_buffer;
+        CHECK_EQ(d.LinearValueToString(fastest_buffer, d.linear_range.max), fastest);
+        CHECK_EQ(d.LinearValueToString(slowest_buffer, d.linear_range.min), slowest);
         return k_success;
     };
     TRY(check_fastest_at_top(ParamIndexFromLayerParamIndex(0, LayerParamIndex::LfoRateTempoSynced),

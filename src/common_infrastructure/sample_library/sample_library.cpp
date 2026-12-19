@@ -90,12 +90,6 @@ static usize IdStringFromAuthorAndName(String author, String name, MutableString
     return pos;
 }
 
-DynamicArrayBounded<char, k_max_library_id_size> IdStringFromAuthorAndNameInline(String author, String name) {
-    DynamicArrayBounded<char, k_max_library_id_size> result {};
-    result.size = IdStringFromAuthorAndName(author, name, {result.data, result.Capacity()});
-    return result;
-}
-
 String IdStringFromAuthorAndNameAlloc(String author, String name, Allocator& allocator) {
     auto const result = allocator.AllocateExactSizeUninitialised<char>(author.size + name.size +
                                                                        k_default_library_id_separator.size);
@@ -104,7 +98,8 @@ String IdStringFromAuthorAndNameAlloc(String author, String name, Allocator& all
 }
 
 LibraryId IdFromAuthorAndName(String author, String name) {
-    return HashLibraryIdString(IdStringFromAuthorAndNameInline(author, name));
+    Array<char, k_max_library_id_size> buffer;
+    return HashLibraryIdString({buffer.data, IdStringFromAuthorAndName(author, name, buffer)});
 }
 
 constexpr auto k_mirage_library_id_suffix = " - FrozenPlain - OG"_s;
@@ -117,12 +112,6 @@ static usize IdStringForMdataLibrary(String name, MutableString out) {
     return pos;
 }
 
-DynamicArrayBounded<char, k_max_library_id_size> IdStringForMdataLibraryInline(String name) {
-    DynamicArrayBounded<char, k_max_library_id_size> result {};
-    result.size = IdStringForMdataLibrary(name, {result.data, result.Capacity()});
-    return result;
-}
-
 String IdStringForMdataLibraryAlloc(String name, Allocator& arena) {
     auto const result =
         arena.AllocateExactSizeUninitialised<char>(name.size + k_mirage_library_id_suffix.size);
@@ -130,7 +119,10 @@ String IdStringForMdataLibraryAlloc(String name, Allocator& arena) {
     return result;
 }
 
-LibraryId IdForMdataLibrary(String name) { return HashLibraryIdString(IdStringForMdataLibraryInline(name)); }
+LibraryId IdForMdataLibrary(String name) {
+    Array<char, k_max_library_id_size> buffer;
+    return HashLibraryIdString({buffer.data, IdStringForMdataLibrary(name, buffer)});
+}
 
 ErrorCodeOr<u64> Hash(String path, Reader& reader, FileFormat format) {
     switch (format) {

@@ -1461,6 +1461,8 @@ static_assert(k_arp_synced_rate_strings.size == ToInt(ArpSyncedRate::Count));
 
 } // namespace param_values
 
+constexpr usize k_max_param_value_string_size = 128;
+
 struct ParamValueToStringOptions {
     // Only has any effect on params with flags.cutoff_frequency set: nullopt keeps the param's native
     // display_format, otherwise it overrides the unit to Hz (false) or semitones (true).
@@ -1742,8 +1744,10 @@ struct ParamDescriptor {
     // show_cutoff_in_semitones only has any effect on params with flags.cutoff_frequency set: nullopt keeps
     // the param's native display_format, otherwise it overrides the unit to Hz (false) or semitones (true).
     Optional<f32> StringToLinearValue(String str, Optional<bool> show_cutoff_in_semitones = k_nullopt) const;
-    Optional<DynamicArrayBounded<char, 128>>
-    LinearValueToString(f32 linear_value, ParamValueToStringOptions options = {}) const;
+    // The result is a view of either the buffer or static storage. A buffer of k_max_param_value_string_size
+    // is always big enough; whatever doesn't fit in a smaller one is dropped.
+    String
+    LinearValueToString(Span<char> buffer, f32 linear_value, ParamValueToStringOptions options = {}) const;
 
     constexpr bool IsEffectParam() const { return module_parts[0] == ParameterModule::Effect; }
     constexpr bool IsLayerParam() const { return LayerIndexFromModule(module_parts[0]).HasValue(); }
@@ -5202,6 +5206,8 @@ using LegacyParam = TaggedUnion<ParamExistance,
                                 TypeAndTag<NoLongerExistingParam, ParamExistance::NoLongerExists>>;
 
 Optional<LegacyParam> ParamFromLegacyId(String id);
-Optional<DynamicArrayBounded<char, 64>> ParamToLegacyId(LegacyParam index);
+constexpr usize k_max_legacy_param_id_size = 64;
+// The result is a view of either the buffer or static storage.
+Optional<String> ParamToLegacyId(Span<char> buffer, LegacyParam index);
 
 bool IsParamCurrentlyRelevant(ParamIndex index, StaticSpan<f32 const, k_num_parameters> linear_param_values);

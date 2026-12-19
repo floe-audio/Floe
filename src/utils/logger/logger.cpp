@@ -148,7 +148,8 @@ ErrorCodeOr<void> WriteLogLine(Writer& writer,
 
     if (options.thread) {
         TRY(begin_prefix_item());
-        if (auto const thread_name = ThreadName(false))
+        Array<char, k_max_thread_name_size> thread_name_buffer;
+        if (auto const thread_name = ThreadName(thread_name_buffer, false))
             TRY(writer.WriteChars(*thread_name));
         else
             TRY(writer.WriteChars(fmt::IntToString(CurrentThreadId(),

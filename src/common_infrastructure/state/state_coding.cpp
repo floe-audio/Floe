@@ -2738,7 +2738,8 @@ TEST_CASE(TestFuzzingJsonState) {
 
         auto const param = ParamIndex(i);
         auto const& info = k_param_descriptors[i];
-        auto const legacy_id = ParamToLegacyId(param);
+        Array<char, k_max_legacy_param_id_size> legacy_id_buffer;
+        auto const legacy_id = ParamToLegacyId(legacy_id_buffer, param);
         if (!legacy_id) continue;
 
         if (info.value_type == ParamValueType::Menu) {

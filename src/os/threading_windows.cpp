@@ -103,12 +103,10 @@ void SetThreadName(String name, bool tag_only) {
     detail::SetThreadLocalThreadName(name);
 }
 
-Optional<DynamicArrayBounded<char, k_max_thread_name_size>> ThreadName(bool tag_only) {
+Optional<String> ThreadName(Span<char>, bool tag_only) {
     if (g_is_logical_main_thread) return "main"_s;
     (void)tag_only; // We don't set the thread name in the OS anyways.
-    auto const name = detail::GetThreadLocalThreadName();
-    if (name) return *name;
-    return k_nullopt;
+    return detail::GetThreadLocalThreadName();
 }
 
 void Thread::Start(StartFunction&& function, String name, ThreadStartOptions options) {

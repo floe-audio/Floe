@@ -245,17 +245,21 @@ TEST_CASE(TestNumberStartsWithNegativeZero) {
     return k_success;
 }
 
-Optional<DynamicArrayBounded<char, 128>>
-ParamDescriptor::LinearValueToString(f32 linear_value, ParamValueToStringOptions options) const {
-    constexpr usize k_size = 128;
-    using ResultType = DynamicArrayBounded<char, k_size>;
-    ResultType result;
+String ParamDescriptor::LinearValueToString(Span<char> buffer,
+                                            f32 linear_value,
+                                            ParamValueToStringOptions options) const {
+    String result;
     auto const value = ProjectValue(linear_value);
 
     // In full-precision mode, "{.N}" becomes enough decimal places for about 7 significant figures - the
     // precision of an f32.
-    auto const format = [&](String format_string, f32 number) {
-        if (!options.full_precision) return fmt::FormatInline<k_size>(format_string, number);
+    auto const format_to_buffer = [&](String format_string, auto const&... args) -> String {
+        usize size = 0;
+        fmt::FormatAdvanceTruncating(size, buffer, format_string, args...);
+        return {buffer.data, size};
+    };
+    auto const format = [&](String format_string, f32 number) -> String {
+        if (!options.full_precision) return format_to_buffer(format_string, number);
         auto const decimal_places = number == 0 ? 6 : Clamp(6 - (int)Floor(Log10(Abs(number))), 0, 9);
         Array<char, 32> full_precision_format_storage;
         FixedWriter full_precision_format {full_precision_format_storage};
@@ -267,7 +271,7 @@ ParamDescriptor::LinearValueToString(f32 linear_value, ParamValueToStringOptions
                 ++index;
             }
         }
-        return fmt::FormatInline<k_size>(full_precision_format.WrittenString(), number);
+        return format_to_buffer(full_precision_format.WrittenString(), number);
     };
 
     // Values this close to zero display as "0", "Off", etc.
@@ -280,13 +284,13 @@ ParamDescriptor::LinearValueToString(f32 linear_value, ParamValueToStringOptions
         auto const hz = display_format == ParamDisplayFormat::Semitones ? SemitonesToHz(value) : value;
         if (*options.show_cutoff_in_semitones) {
             auto const note_number = RoundPositiveFloat(HzToSemitones(hz));
-            result = fmt::FormatInline<k_size>("{} (note {})", NoteName(note_number), note_number);
+            result = format_to_buffer("{} (note {})", NoteName(note_number), note_number);
         } else if (RoundPositiveFloat(hz) >= 1000)
             result = format("{.1} kHz", hz / 1000);
         else
             result = format("{.0} Hz", hz);
 
-        if (NumberStartsWithNegativeZero(result)) dyn::Remove(result, 0);
+        if (NumberStartsWithNegativeZero(result)) result.RemovePrefix(1);
         return result;
     }
 
@@ -307,11 +311,11 @@ ParamDescriptor::LinearValueToString(f32 linear_value, ParamValueToStringOptions
                     break;
                 }
                 case ParamValueType::Bool: {
-                    result = ResultType {(value >= 0.5f) ? "On"_s : "Off"_s};
+                    result = (value >= 0.5f) ? "On"_s : "Off"_s;
                     break;
                 }
                 case ParamValueType::Int: {
-                    result = fmt::FormatInline<k_size>("{}", ParamToInt<int>(linear_value));
+                    result = format_to_buffer("{}", ParamToInt<int>(linear_value));
                     break;
                 }
             }
@@ -328,7 +332,7 @@ ParamDescriptor::LinearValueToString(f32 linear_value, ParamValueToStringOptions
         case ParamDisplayFormat::Pan: {
             auto const scaled_value = value * 100.0f;
             if (in_zero_snap_zone(scaled_value))
-                result = ResultType("0");
+                result = "0"_s;
             else if (scaled_value < 0)
                 result = format("{.0} L", -scaled_value);
             else
@@ -338,7 +342,7 @@ ParamDescriptor::LinearValueToString(f32 linear_value, ParamValueToStringOptions
         case ParamDisplayFormat::SinevibesFilter: {
             auto const scaled_value = value * 100.0f;
             if (in_zero_snap_zone(scaled_value))
-                result = ResultType {"Off"};
+                result = "Off"_s;
             else if (scaled_value < 0)
                 result = format("Lo-cut {.0}%", -scaled_value);
             else
@@ -359,7 +363,7 @@ ParamDescriptor::LinearValueToString(f32 linear_value, ParamValueToStringOptions
                 result = format("{.1} dB", AmpToDb(value));
                 break;
             } else
-                result = ResultType("-\u221E");
+                result = "-\u221E"_s;
             break;
         }
         case ParamDisplayFormat::Hz: {
@@ -410,7 +414,7 @@ ParamDescriptor::LinearValueToString(f32 linear_value, ParamValueToStringOptions
 
     if (!result.size) result = format("{.1}", value);
 
-    if (NumberStartsWithNegativeZero(result)) dyn::Remove(result, 0);
+    if (NumberStartsWithNegativeZero(result)) result.RemovePrefix(1);
 
     return result;
 }
@@ -929,18 +933,18 @@ constexpr auto k_params = ArrayT<NoLongerExistsParam>({
 
 } // namespace legacy_params
 
-Optional<DynamicArrayBounded<char, 64>> ParamToLegacyId(LegacyParam index) {
+Optional<String> ParamToLegacyId(Span<char> buffer, LegacyParam index) {
     switch (index.tag) {
         case ParamExistance::StillExists: {
             auto const i = index.Get<ParamIndex>();
             if (auto const layer_param_desc = LayerParamIndexAndLayerFor(i)) {
                 for (auto const& legacy : legacy_params::still_exists::k_layer_params) {
                     if (layer_param_desc->param == legacy.index) {
-                        auto result = DynamicArrayBounded<char, 64> {};
-                        dyn::Append(result, 'L');
-                        dyn::Append(result, (char)('0' + layer_param_desc->layer_num));
-                        dyn::AppendSpan(result, legacy.id_suffix);
-                        return result;
+                        usize size = 0;
+                        WriteAdvance(size, buffer, 'L');
+                        WriteAdvance(size, buffer, (char)('0' + layer_param_desc->layer_num));
+                        WriteAdvance(size, buffer, legacy.id_suffix);
+                        return String {buffer.data, size};
                     }
                 }
             } else {
@@ -982,23 +986,25 @@ TEST_CASE(TestParamStringConversion) {
         auto const& attack_param =
             k_param_descriptors[ToInt(ParamIndexFromLayerParamIndex(0, LayerParamIndex::VolumeAttack))];
         tester.log.Debug("Attack param id: {}", attack_param.id);
-        auto const str = attack_param.LinearValueToString(0.4708353049341293f);
-        REQUIRE(str);
-        auto const val = attack_param.StringToLinearValue(*str);
+        Array<char, k_max_param_value_string_size> buffer;
+        Array<char, k_max_param_value_string_size> buffer2;
+        auto const str = attack_param.LinearValueToString(buffer, 0.4708353049341293f);
+        auto const val = attack_param.StringToLinearValue(str);
         REQUIRE(val);
-        auto const str2 = attack_param.LinearValueToString(*val);
-        tester.log.Debug("Attack param str: {}, value: {}, str2: {}", *str, *val, *str2);
+        auto const str2 = attack_param.LinearValueToString(buffer2, *val);
+        tester.log.Debug("Attack param str: {}, value: {}, str2: {}", str, *val, str2);
     }
     {
         auto const& detune_param =
             k_param_descriptors[ToInt(ParamIndexFromLayerParamIndex(0, LayerParamIndex::TuneCents))];
         tester.log.Debug("Detune param id: {}", detune_param.id);
-        auto const str = detune_param.LinearValueToString(-0.010595884688319623f);
-        REQUIRE(str);
-        auto const val = detune_param.StringToLinearValue(*str);
+        Array<char, k_max_param_value_string_size> buffer;
+        Array<char, k_max_param_value_string_size> buffer2;
+        auto const str = detune_param.LinearValueToString(buffer, -0.010595884688319623f);
+        auto const val = detune_param.StringToLinearValue(str);
         REQUIRE(val);
-        auto const str2 = detune_param.LinearValueToString(*val);
-        tester.log.Debug("Detune param str: {}, value: {}, str2: {}", *str, *val, *str2);
+        auto const str2 = detune_param.LinearValueToString(buffer2, *val);
+        tester.log.Debug("Detune param str: {}, value: {}, str2: {}", str, *val, str2);
     }
     return k_success;
 }
@@ -1017,11 +1023,11 @@ TEST_CASE(TestFullPrecisionStringRoundTrip) {
                 }
                 v;
             });
-            auto const str = descriptor.LinearValueToString(linear_value, {.full_precision = true});
-            REQUIRE(str);
-            auto const parsed = descriptor.StringToLinearValue(*str);
+            Array<char, k_max_param_value_string_size> buffer;
+            auto const str = descriptor.LinearValueToString(buffer, linear_value, {.full_precision = true});
+            auto const parsed = descriptor.StringToLinearValue(str);
             if (!parsed) {
-                tester.log.Error("{}: failed to parse '{}'", descriptor.id_string, *str);
+                tester.log.Error("{}: failed to parse '{}'", descriptor.id_string, str);
                 REQUIRE(false);
             }
             // Compare projected values: some projections are flat near their ends, so different linear values
@@ -1035,7 +1041,7 @@ TEST_CASE(TestFullPrecisionStringRoundTrip) {
                 tester.log.Error("{}: {} -> '{}' -> {}",
                                  descriptor.id_string,
                                  projected,
-                                 *str,
+                                 str,
                                  parsed_projected);
             CHECK_APPROX_EQ(parsed_projected, projected, tolerance);
         }
@@ -1051,13 +1057,14 @@ TEST_CASE(TestCutoffSemitonesNoteNameDisplay) {
     auto const linear_value = cutoff_param.LineariseValue(440.0f, true);
     REQUIRE(linear_value);
 
-    auto const str = cutoff_param.LinearValueToString(*linear_value, {.show_cutoff_in_semitones = true});
-    REQUIRE(str);
-    tester.log.Debug("Cutoff note-name display: {}", *str);
-    CHECK_EQ(String {*str}, "A3 (note 69)"_s);
+    Array<char, k_max_param_value_string_size> buffer;
+    auto const str =
+        cutoff_param.LinearValueToString(buffer, *linear_value, {.show_cutoff_in_semitones = true});
+    tester.log.Debug("Cutoff note-name display: {}", str);
+    CHECK_EQ(str, "A3 (note 69)"_s);
 
     // Parsing the displayed note name should round-trip back to the same linear value.
-    auto const val_from_note_name = cutoff_param.StringToLinearValue(*str, true);
+    auto const val_from_note_name = cutoff_param.StringToLinearValue(str, true);
     REQUIRE(val_from_note_name);
     CHECK_APPROX_EQ(*val_from_note_name, *linear_value, 0.001f);
 
@@ -1080,7 +1087,8 @@ TEST_CASE(TestLegacyConversion) {
     REQUIRE(i.Value().tag == ParamExistance::StillExists);
     auto const p = i.Value().Get<ParamIndex>();
     CHECK(p == ParamIndexFromLayerParamIndex(0, LayerParamIndex::Volume));
-    auto const b = ParamToLegacyId(p);
+    Array<char, k_max_legacy_param_id_size> buffer;
+    auto const b = ParamToLegacyId(buffer, p);
     REQUIRE(b);
     CHECK(*b == "L0Vol"_s);
     return k_success;

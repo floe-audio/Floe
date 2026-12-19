@@ -95,10 +95,9 @@ static int LuaParamToLinear(lua_State* lua) {
 
 // The same form param_values holds.
 static void PushParamValue(lua_State* lua, ParamDescriptor const& descriptor, f32 linear_value) {
-    if (auto const formatted = descriptor.LinearValueToString(linear_value, {.full_precision = true}))
-        lua_pushlstring(lua, formatted->data, formatted->size);
-    else
-        lua_pushnumber(lua, (f64)descriptor.ProjectValue(linear_value));
+    Array<char, k_max_param_value_string_size> buffer;
+    auto const formatted = descriptor.LinearValueToString(buffer, linear_value, {.full_precision = true});
+    lua_pushlstring(lua, formatted.data, formatted.size);
 }
 
 // param_from_linear(id_string, linear) -> value, clamped to the linear range
@@ -1004,10 +1003,8 @@ ErrorCodeOr<void> WriteParamsJson(Writer& out) {
         if (d.flags.legacy) TRY(json::WriteKeyValue(ctx, "legacy", true));
 
         auto write_display = [&](String key, f32 linear) -> ErrorCodeOr<void> {
-            if (auto const formatted = d.LinearValueToString(linear))
-                TRY(json::WriteKeyValue(ctx, key, (String)*formatted));
-            else
-                TRY(json::WriteKeyValue(ctx, key, fmt::Format(arena, "{g}", d.ProjectValue(linear))));
+            Array<char, k_max_param_value_string_size> buffer;
+            TRY(json::WriteKeyValue(ctx, key, d.LinearValueToString(buffer, linear)));
             return k_success;
         };
         TRY(write_display("default", d.default_linear_value));

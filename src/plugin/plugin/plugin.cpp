@@ -990,14 +990,15 @@ static bool ClapParamsValueToText(clap_plugin_t const* plugin,
         auto const& desc = k_param_descriptors[index];
         if (!desc.linear_range.Contains((f32)value)) return false;
 
+        Array<char, k_max_param_value_string_size> buffer;
         auto const str = desc.LinearValueToString(
+            buffer,
             (f32)value,
             {.show_cutoff_in_semitones = g_show_cutoff_in_semitones.Load(LoadMemoryOrder::Relaxed)});
-        if (!str) return false;
 
-        if (out_buffer_capacity < (str->size + 1)) return false;
-        CopyMemory(out_buffer, str->data, str->size);
-        out_buffer[str->size] = '\0';
+        if (out_buffer_capacity < (str.size + 1)) return false;
+        CopyMemory(out_buffer, str.data, str.size);
+        out_buffer[str.size] = '\0';
         return true;
     } catch (PanicException) {
         return false;

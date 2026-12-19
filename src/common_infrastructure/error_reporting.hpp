@@ -42,11 +42,12 @@ ReportError(ErrorLevel level, Optional<u64> error_id, String format, Args const&
     });
     error.message = fmt::Format(error.arena, format, args...);
     error.stacktrace = CurrentStacktrace(ProgramCounter {CALL_SITE_PROGRAM_COUNTER});
-    auto const thread_name = ThreadName(false);
+    Array<char, k_max_thread_name_size> thread_name_buffer;
+    auto const thread_name = ThreadName(thread_name_buffer, false);
     error.thread = sentry::Error::Thread {
         .id = CurrentThreadId(),
         .is_main = g_is_logical_main_thread != 0,
-        .name = thread_name ? Optional<String> {error.arena.Clone((String)*thread_name)} : k_nullopt,
+        .name = thread_name ? Optional<String> {error.arena.Clone(*thread_name)} : k_nullopt,
     };
     // Sentry groups events by (exception.type, exception.value, stacktrace). Without an exception,
     // the stack frames are invisible to grouping and every event collapses by message alone.

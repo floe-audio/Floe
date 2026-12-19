@@ -78,18 +78,15 @@ void SetThreadName(String name, bool tag_only) {
     }
 }
 
-Optional<DynamicArrayBounded<char, k_max_thread_name_size>> ThreadName(bool tag_only) {
+Optional<String> ThreadName(Span<char> buffer, bool tag_only) {
     if (g_is_logical_main_thread) return "main"_s;
     if (IS_LINUX || tag_only) {
         // On Linux, if the thread wasn't explicity name, pthread_getname_np will return the name of the
         // executable which is confusing, better to have nothing and fetch the TID.
-        auto const name = detail::GetThreadLocalThreadName();
-        if (name) return *name;
-        return k_nullopt;
+        return detail::GetThreadLocalThreadName();
     } else {
-        char buffer[k_max_thread_name_size];
-        if (pthread_getname_np(pthread_self(), buffer, k_max_thread_name_size) == 0)
-            return FromNullTerminated(buffer);
+        if (pthread_getname_np(pthread_self(), buffer.data, buffer.size) == 0)
+            return FromNullTerminated(buffer.data);
         return k_nullopt;
     }
 }

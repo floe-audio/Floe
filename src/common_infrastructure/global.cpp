@@ -112,7 +112,7 @@ void GlobalInit(GlobalInitOptions options) {
 
         // Step 2: send an error report to Sentry.
         {
-            auto const thread_name = ThreadName(false);
+            Array<char, k_max_thread_name_size> thread_name_buffer;
             sentry::SentryOrFallback sentry {};
             AllocatingWriter response {arena};
             TRY_OR(sentry::SubmitCrash(*sentry,
@@ -120,7 +120,7 @@ void GlobalInit(GlobalInitOptions options) {
                                        sentry::ErrorEvent::Thread {
                                            .id = thread_id,
                                            .is_main = g_is_logical_main_thread != 0,
-                                           .name = thread_name.Transform([](String s) { return s; }),
+                                           .name = ThreadName(thread_name_buffer, false),
                                        },
                                        sentry::ErrorEvent::Exception {
                                            .type = "Panic",

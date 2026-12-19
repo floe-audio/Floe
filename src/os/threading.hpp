@@ -33,7 +33,9 @@ constexpr static usize k_max_thread_name_size = 16;
 // tag_only will tag the thread ID with our thread_local name, rather than attempt to
 // set the thread using the OS.
 void SetThreadName(String name, bool tag_only);
-Optional<DynamicArrayBounded<char, k_max_thread_name_size>> ThreadName(bool tag_only);
+// The result is a view of either the buffer or storage that lasts as long as the thread. A buffer of
+// k_max_thread_name_size is always big enough.
+Optional<String> ThreadName(Span<char> buffer, bool tag_only);
 
 // We use this primarily in assertions to check what is the main thread. It's a 'logical' main thread, various
 // threads can be the main thread at different times.

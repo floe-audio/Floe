@@ -300,11 +300,9 @@ struct Library {
     FileFormatSpecifics file_format_specifics;
 };
 
-DynamicArrayBounded<char, k_max_library_id_size> IdStringFromAuthorAndNameInline(String author, String name);
 String IdStringFromAuthorAndNameAlloc(String author, String name, Allocator& allocator);
 LibraryId IdFromAuthorAndName(String author, String name);
 
-DynamicArrayBounded<char, k_max_library_id_size> IdStringForMdataLibraryInline(String name);
 String IdStringForMdataLibraryAlloc(String name, Allocator& arena);
 LibraryId IdForMdataLibrary(String name);
 

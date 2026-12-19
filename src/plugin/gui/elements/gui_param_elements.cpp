@@ -511,8 +511,12 @@ static void AppendMacroAdjustedValueLine(GuiState const& g,
                                               param.LinearValue(),
                                               param.info.index);
     ParamValueToStringOptions const to_string_options {.show_cutoff_in_semitones = show_cutoff_in_semitones};
-    auto const adjusted_string = *param.info.LinearValueToString(adjusted, to_string_options);
-    if (adjusted_string == *param.info.LinearValueToString(param.LinearValue(), to_string_options)) return;
+    Array<char, k_max_param_value_string_size> adjusted_buffer;
+    Array<char, k_max_param_value_string_size> unadjusted_buffer;
+    auto const adjusted_string = param.info.LinearValueToString(adjusted_buffer, adjusted, to_string_options);
+    if (adjusted_string ==
+        param.info.LinearValueToString(unadjusted_buffer, param.LinearValue(), to_string_options))
+        return;
     fmt::Append(buf, "\nMacro-adjusted to {} (M", adjusted_string);
     for (auto const [index, number] : Enumerate(macro_numbers)) {
         if (index) dyn::AppendSpan(buf, ", "_s);
@@ -526,9 +530,11 @@ ParamValuePopupText(GuiState const& g, Span<DescribedParamValue const*> params, 
     auto const show_cutoff_in_semitones = ShowCutoffInSemitones(g.prefs);
     DynamicArray<char> buf {arena};
     for (auto param : params) {
+        Array<char, k_max_param_value_string_size> value_buffer;
         auto const value_string =
-            *param->info.LinearValueToString(param->LinearValue(),
-                                             {.show_cutoff_in_semitones = show_cutoff_in_semitones});
+            param->info.LinearValueToString(value_buffer,
+                                            param->LinearValue(),
+                                            {.show_cutoff_in_semitones = show_cutoff_in_semitones});
         if (params.size == 1) {
             dyn::AppendSpan(buf, value_string);
         } else {
@@ -924,9 +930,11 @@ Box DoKnobParameter(GuiState& g,
         });
 
     auto val = param.LinearValue();
+    Array<char, k_max_param_value_string_size> display_string_buffer;
     auto const display_string =
-        param.info.LinearValueToString(val, {.show_cutoff_in_semitones = ShowCutoffInSemitones(g.prefs)})
-            .ReleaseValueOr({});
+        param.info.LinearValueToString(display_string_buffer,
+                                       val,
+                                       {.show_cutoff_in_semitones = ShowCutoffInSemitones(g.prefs)});
     Optional<f32> new_val {};
     Optional<imgui::TextInputResult> param_text_input_result {};
 
@@ -1119,9 +1127,11 @@ Box DoVerticalSliderParameter(GuiState& g,
               });
 
     auto val = param.LinearValue();
+    Array<char, k_max_param_value_string_size> display_string_buffer;
     auto const display_string =
-        param.info.LinearValueToString(val, {.show_cutoff_in_semitones = ShowCutoffInSemitones(g.prefs)})
-            .ReleaseValueOr({});
+        param.info.LinearValueToString(display_string_buffer,
+                                       val,
+                                       {.show_cutoff_in_semitones = ShowCutoffInSemitones(g.prefs)});
     Optional<f32> new_val {};
     Optional<imgui::TextInputResult> param_text_input_result {};
 
@@ -1747,19 +1757,20 @@ void HandleShowingTextEditorForParams(GuiState& g, Rect r, Span<ParamIndex const
             if (p == g.param_text_editor_to_open->param) {
                 auto const p_obj = g.engine.processor.main_params.DescribedValue(p);
                 auto const show_cutoff_in_semitones = ShowCutoffInSemitones(g.prefs);
+                Array<char, k_max_param_value_string_size> buffer;
                 auto const str =
-                    p_obj.info.LinearValueToString(p_obj.LinearValue(),
+                    p_obj.info.LinearValueToString(buffer,
+                                                   p_obj.LinearValue(),
                                                    {.show_cutoff_in_semitones = show_cutoff_in_semitones});
-                ASSERT(str.HasValue());
 
-                g.imgui.SetTextInputFocus(id, *str, false);
+                g.imgui.SetTextInputFocus(id, str, false);
 
                 auto const text_input = ({
                     auto const input_r = g.imgui.RegisterAndConvertRect(r);
                     auto const o = g.imgui.TextInputBehaviour({
                         .rect_in_window_coords = input_r,
                         .id = id,
-                        .text = *str,
+                        .text = str,
                         .input_cfg = k_param_text_input_flags,
                         .button_cfg = k_param_text_input_button_flags,
                     });
