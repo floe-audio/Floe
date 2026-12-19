@@ -30,9 +30,11 @@ struct AutoDescriptionWriteOptions {
     String folder_name {};
 };
 
-// Render an auto-generated prose description for the given snapshot. The returned String is allocated
-// from `allocator` and contains no '\n'.
-String WriteAutoDescription(Allocator& allocator,
+using AutoDescriptionBuffer = Array<char, k_max_preset_description_size>;
+
+// Render an auto-generated prose description for the given snapshot. The returned String is the written
+// part of `buffer` and contains no '\n'.
+String WriteAutoDescription(AutoDescriptionBuffer& buffer,
                             StateSnapshot const& state,
                             Array<AutoDescriptionLayerInfo, k_num_layers> const& layer_info,
                             AutoDescriptionWriteOptions options);

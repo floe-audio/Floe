@@ -408,7 +408,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
             }
 
             auto const write_auto = [&](AutoDescriptionForm form) {
-                return WriteAutoDescription(builder.arena,
+                return WriteAutoDescription(*builder.arena.NewUninitialised<AutoDescriptionBuffer>(),
                                             snapshot.state,
                                             layer_info,
                                             {.form = form, .random_seed = seed, .folder_name = folder});

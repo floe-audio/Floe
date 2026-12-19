@@ -3,6 +3,8 @@
 
 #include "preset_description.hpp"
 
+#include "tests/framework.hpp"
+
 #include "common_infrastructure/descriptors/param_descriptors.hpp"
 
 enum class PhraseKind : u8 {
@@ -241,12 +243,10 @@ static PhraseText ResolvePhraseText(PhraseKind kind, u64 seed) {
     return {};
 }
 
-String WriteAutoDescription(Allocator& allocator,
+String WriteAutoDescription(AutoDescriptionBuffer& text,
                             StateSnapshot const& state,
                             Array<AutoDescriptionLayerInfo, k_num_layers> const& layer_info,
                             AutoDescriptionWriteOptions options) {
-    DynamicArray<char> out {allocator};
-
     auto const lp = [&](u32 layer, LayerParamIndex p) -> f32 {
         return state.param_values[ToInt(ParamIndexFromLayerParamIndex(layer, p))];
     };
@@ -275,7 +275,7 @@ String WriteAutoDescription(Allocator& allocator,
         }
     }
 
-    if (num_layers == 0) return out.ToOwnedSpan();
+    if (num_layers == 0) return {};
 
     // Analyse per-layer characteristics
     u32 slow_attack_count = 0;
@@ -576,72 +576,183 @@ String WriteAutoDescription(Allocator& allocator,
     auto const unmentioned_fx = num_fx - mentioned_fx;
     bool const show_trailing_fx_line = unmentioned_fx > 0;
 
+    if (!is_stacked && !(num_layers == 1 && first_inst_name.size) && !phrases.size) return {};
+
+    usize size = 0;
+    bool ran_out_of_space = false;
+    auto const append_whole = [&](String piece) {
+        if (piece.size > text.size - size) {
+            ran_out_of_space = true;
+            return;
+        }
+        WriteFittingAndIncrement(size, text, piece);
+    };
+
     // Headline: instrument name plus the most salient phrase descriptor.
-    DynamicArrayBounded<char, k_max_preset_description_size> headline {};
-    if (is_stacked)
-        fmt::Append(headline, "layered {}", first_inst_name);
-    else if (num_layers == 1 && first_inst_name.size)
-        dyn::AppendSpan(headline, first_inst_name);
+    auto const write_headline = [&]() {
+        ASSERT(size == 0);
+        if (is_stacked)
+            fmt::FormatAndIncrement(size, text, "layered {}", first_inst_name);
+        else if (num_layers == 1 && first_inst_name.size)
+            append_whole(first_inst_name);
 
-    if (phrases.size) {
-        if (headline.size) dyn::AppendSpan(headline, ", ");
-        dyn::AppendSpan(headline, ResolvePhraseText(phrases[0].kind, options.random_seed).descriptor);
-    }
+        if (phrases.size) {
+            if (size) append_whole(", ");
+            append_whole(ResolvePhraseText(phrases[0].kind, options.random_seed).descriptor);
+        }
 
-    if (!headline.size) return out.ToOwnedSpan();
-
-    dyn::AppendSpan(headline, "."_s);
+        append_whole("."_s);
+    };
 
     // Detail: the remaining phrase modifiers, then a count of any effects not already mentioned.
-    DynamicArrayBounded<char, k_max_preset_description_size> detail {};
-    if (phrases.size > 1) {
-        for (usize i = 1; i < phrases.size; i++) {
-            if (i > 1) {
-                if (i == phrases.size - 1)
-                    dyn::AppendSpan(detail, " and "_s);
-                else
-                    dyn::AppendSpan(detail, ", "_s);
+    auto const write_detail = [&]() {
+        auto const detail_start = size;
+        if (phrases.size > 1) {
+            for (usize i = 1; i < phrases.size; i++) {
+                if (i > 1) {
+                    if (i == phrases.size - 1)
+                        append_whole(" and "_s);
+                    else
+                        append_whole(", "_s);
+                }
+                append_whole(ResolvePhraseText(phrases[i].kind, options.random_seed).modifier);
             }
-            dyn::AppendSpan(detail, ResolvePhraseText(phrases[i].kind, options.random_seed).modifier);
+            append_whole("."_s);
         }
-        dyn::AppendSpan(detail, "."_s);
-    }
 
-    if (show_trailing_fx_line && num_fx) {
-        if (detail.size) dyn::AppendSpan(detail, " "_s);
-        fmt::Append(detail, "Uses {} effects.", num_fx);
-    }
+        if (show_trailing_fx_line && num_fx) {
+            if (size != detail_start) append_whole(" "_s);
+            FixedString<32> uses_effects {};
+            fmt::FormatAndIncrement(uses_effects, "Uses {} effects.", num_fx);
+            append_whole(uses_effects.Items());
+        }
+    };
 
-    DynamicArrayBounded<char, k_max_preset_description_size> text {};
     switch (options.form) {
         case AutoDescriptionForm::Headline: {
-            dyn::AppendSpan(text, (String)headline);
+            write_headline();
             if (options.folder_name.size) {
-                auto const start = text.size;
-                fmt::Append(text, " [{}]", options.folder_name);
-                for (usize i = start + 3; i < text.size; i++)
+                auto const start = size;
+                fmt::FormatAndIncrement(size, text, " [{}]", options.folder_name);
+                for (usize i = start + 3; i < size; i++)
                     if (text[i] >= 'A' && text[i] <= 'Z') text[i] += 32;
             }
             break;
         }
         case AutoDescriptionForm::FullBlock: {
-            dyn::AppendSpan(text, (String)headline);
-            if (detail.size) {
-                dyn::AppendSpan(text, " "_s);
-                if (detail[0] >= 'a' && detail[0] <= 'z') detail[0] -= 32;
-                dyn::AppendSpan(text, (String)detail);
-            }
+            write_headline();
+            auto const headline_end = size;
+            append_whole(" "_s);
+            auto const detail_start = size;
+            write_detail();
+            if (ran_out_of_space || size == detail_start)
+                size = headline_end;
+            else if (text[detail_start] >= 'a' && text[detail_start] <= 'z')
+                text[detail_start] -= 32;
             break;
         }
         case AutoDescriptionForm::Detail: {
-            dyn::AppendSpan(text, (String)detail);
+            write_detail();
             break;
         }
     }
 
-    if (!text.size) return out.ToOwnedSpan();
+    if (!size) return {};
     if (text[0] >= 'a' && text[0] <= 'z') text[0] -= 32;
 
-    dyn::AppendSpan(out, (String)text);
-    return out.ToOwnedSpan();
+    return {text.data, size};
 }
+
+struct RandomAutoDescriptionInput {
+    StateSnapshot state;
+    Array<AutoDescriptionLayerInfo, k_num_layers> layer_info;
+    String folder_name;
+};
+
+static RandomAutoDescriptionInput RandomAutoDescriptionInputForTest(u64& seed) {
+    constexpr String k_names[] = {
+        ""_s,
+        "Choir"_s,
+        "Glass Bells"_s,
+        "An Instrument With A Name As Long As Instrument Names Can Be Pad"_s,
+    };
+    constexpr String k_folders[] = {
+        ""_s,
+        "Pads"_s,
+        "A Folder Name That Is Long Enough That It Cannot Fit In The Space That A Description Has, Which Is Not All That Much Space In The End, So It Has To Be Cut Off Somewhere Before It Finishes, Along With Its Closing Bracket, Leaving Only Part"_s,
+    };
+
+    RandomAutoDescriptionInput result {.state = DefaultStateSnapshot()};
+    for (auto const param_index : Range(k_num_parameters)) {
+        if (RandomIntInRange<u8>(seed, 0, 2) == 0) continue;
+        auto const range = k_param_descriptors[param_index].linear_range;
+        result.state.param_values[param_index] = RandomFloatInRange<f32>(seed, range.min, range.max);
+    }
+    auto const shared_name = k_names[RandomIntInRange<usize>(seed, 0, ArraySize(k_names) - 1)];
+    auto const all_layers_share_name = RandomIntInRange<u8>(seed, 0, 1) == 0;
+    for (auto const layer_index : Range(k_num_layers)) {
+        if (RandomIntInRange<u8>(seed, 0, 3) != 0) result.state.inst_ids[layer_index] = WaveformType::Sine;
+        result.layer_info[layer_index] = {
+            .inst_name = all_layers_share_name
+                             ? shared_name
+                             : k_names[RandomIntInRange<usize>(seed, 0, ArraySize(k_names) - 1)],
+            .actual_loop_behaviour {
+                .value {.id = (LoopBehaviourId)
+                            RandomIntInRange<u8>(seed, 0, ToInt(LoopBehaviourId::MixedNonLoopsAndLoops))},
+            },
+        };
+    }
+    result.folder_name = k_folders[RandomIntInRange<usize>(seed, 0, ArraySize(k_folders) - 1)];
+    return result;
+}
+
+TEST_CASE(TestWriteAutoDescription) {
+    auto& arena = tester.scratch_arena;
+    u64 seed = 0x5eed;
+    usize num_with_headline = 0;
+    usize num_with_detail = 0;
+
+    for (auto const _ : Range(2000)) {
+        auto const input = RandomAutoDescriptionInputForTest(seed);
+        auto const phrase_seed = RandomIntInRange<u64>(seed, 0, 1000);
+        auto const write = [&](AutoDescriptionForm form, String folder_name) {
+            return WriteAutoDescription(
+                *arena.NewUninitialised<AutoDescriptionBuffer>(),
+                input.state,
+                input.layer_info,
+                {.form = form, .random_seed = phrase_seed, .folder_name = folder_name});
+        };
+        auto const headline = write(AutoDescriptionForm::Headline, {});
+        auto const headline_with_folder = write(AutoDescriptionForm::Headline, input.folder_name);
+        auto const full_block = write(AutoDescriptionForm::FullBlock, {});
+        auto const detail = write(AutoDescriptionForm::Detail, {});
+
+        for (auto const text : Array {headline, headline_with_folder, full_block, detail}) {
+            CHECK(text.size <= k_max_preset_description_size);
+            CHECK(!Contains(text, '\n'));
+            if (text.size) CHECK(!(text[0] >= 'a' && text[0] <= 'z'));
+        }
+
+        if (!headline.size) {
+            CHECK(!headline_with_folder.size);
+            CHECK(!full_block.size);
+            CHECK(!detail.size);
+            continue;
+        }
+        ++num_with_headline;
+        CHECK(StartsWithSpan(headline_with_folder, headline));
+        CHECK(StartsWithSpan(full_block, headline));
+        CHECK(!EndsWith(full_block, ' '));
+
+        if (full_block.size > headline.size) {
+            ++num_with_detail;
+            CHECK_EQ(full_block, fmt::Format(arena, "{} {}", headline, detail));
+        }
+    }
+
+    CHECK(num_with_headline > 1000);
+    CHECK(num_with_detail > 100);
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterPresetDescriptionTests) { REGISTER_TEST(TestWriteAutoDescription); }
