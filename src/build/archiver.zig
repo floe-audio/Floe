@@ -39,21 +39,23 @@ fn createZipArchivePathZ(allocator: std.mem.Allocator, path: []const u8, trailin
 }
 
 fn addFileToArchive(
+    io: std.Io,
     archive: *Archive,
     allocator: std.mem.Allocator,
     source_file_path: []const u8,
     archive_path: []const u8,
 ) !void {
-    const cwd = std.fs.cwd();
+    const cwd = std.Io.Dir.cwd();
 
     switch (archive.*) {
         .zip => |*zip| {
             const file_content = cwd.readFileAlloc(
-                std.heap.page_allocator,
+                io,
                 source_file_path,
-                std.math.maxInt(usize),
+                std.heap.page_allocator,
+                .unlimited,
             ) catch |err| switch (err) {
-                error.FileTooBig => {
+                error.StreamTooLong => {
                     std.log.err("File too big: {s}\n", .{source_file_path});
                     return;
                 },
@@ -77,13 +79,13 @@ fn addFileToArchive(
             }
         },
         .tar_gz => |*tar_writer| {
-            const file_handle = try std.fs.cwd().openFile(source_file_path, .{});
-            defer file_handle.close();
+            const file_handle = try cwd.openFile(io, source_file_path, .{});
+            defer file_handle.close(io);
 
-            const stat = try file_handle.stat();
+            const stat = try file_handle.stat(io);
             var read_buffer: [64 * 1024]u8 = undefined;
-            var file_reader = file_handle.reader(&read_buffer);
-            try tar_writer.writeFile(archive_path, &file_reader, stat.mtime);
+            var file_reader = file_handle.reader(io, &read_buffer);
+            try tar_writer.writeFileTimestamp(archive_path, &file_reader, stat.mtime);
         },
     }
 }
@@ -115,11 +117,11 @@ fn addDirToArchive(
     }
 }
 
-fn addFileOrDir(archive: *Archive, allocator: std.mem.Allocator, entry: FileEntry) !void {
-    const cwd = std.fs.cwd();
+fn addFileOrDir(io: std.Io, archive: *Archive, allocator: std.mem.Allocator, entry: FileEntry) !void {
+    const cwd = std.Io.Dir.cwd();
 
     // Entries are allowed to be either files or directories.
-    const stat = cwd.statFile(entry.source_path) catch |err| switch (err) {
+    const stat = cwd.statFile(io, entry.source_path, .{}) catch |err| switch (err) {
         error.FileNotFound => {
             std.log.err("File not found: {s}\n", .{entry.source_path});
             return;
@@ -129,21 +131,21 @@ fn addFileOrDir(archive: *Archive, allocator: std.mem.Allocator, entry: FileEntr
 
     switch (stat.kind) {
         .file => {
-            try addFileToArchive(archive, allocator, entry.source_path, entry.archive_path);
+            try addFileToArchive(io, archive, allocator, entry.source_path, entry.archive_path);
         },
         .directory => {
             try addDirToArchive(archive, entry.archive_path);
 
-            var dir = cwd.openDir(entry.source_path, .{ .iterate = true }) catch |err| {
+            var dir = cwd.openDir(io, entry.source_path, .{ .iterate = true }) catch |err| {
                 std.log.err("Failed to open directory: {s}\n", .{entry.source_path});
                 return err;
             };
-            defer dir.close();
+            defer dir.close(io);
 
             var walker = try dir.walk(allocator);
             defer walker.deinit();
 
-            while (try walker.next()) |dir_entry| {
+            while (try walker.next(io)) |dir_entry| {
                 const full_source_path = try std.fs.path.join(
                     allocator,
                     &.{ entry.source_path, dir_entry.path },
@@ -160,7 +162,7 @@ fn addFileOrDir(archive: *Archive, allocator: std.mem.Allocator, entry: FileEntr
 
                 switch (dir_entry.kind) {
                     .file => {
-                        try addFileToArchive(archive, allocator, full_source_path, full_archive_path);
+                        try addFileToArchive(io, archive, allocator, full_source_path, full_archive_path);
                     },
                     .directory => {
                         try addDirToArchive(archive, try createZipArchivePathZ(allocator, full_archive_path, true));
@@ -178,6 +180,7 @@ fn addFileOrDir(archive: *Archive, allocator: std.mem.Allocator, entry: FileEntr
 }
 
 fn createArchive(
+    io: std.Io,
     archive_type: ArchiveType,
     allocator: std.mem.Allocator,
     out_path: []const u8,
@@ -194,7 +197,7 @@ fn createArchive(
 
             // Add files and directories to archive.
             for (files) |file| {
-                try addFileOrDir(&archive, allocator, file);
+                try addFileOrDir(io, &archive, allocator, file);
             }
 
             // Get the finalized heap archive (this also finalizes the archive). We don't bother freeing this.
@@ -207,10 +210,9 @@ fn createArchive(
             std.debug.assert(archive_data != null);
 
             // Write the archive data to file.
-            std.fs.cwd().writeFile(.{
+            std.Io.Dir.cwd().writeFile(io, .{
                 .sub_path = out_path,
                 .data = @as([*]const u8, @ptrCast(archive_data.?))[0..archive_size],
-                .flags = .{},
             }) catch |err| {
                 std.log.err("Failed to write archive to file: {s}\n", .{out_path});
                 return err;
@@ -225,17 +227,17 @@ fn createArchive(
 
             // Add files and directories to archive
             for (files) |file| {
-                try addFileOrDir(&archive, allocator, file);
+                try addFileOrDir(io, &archive, allocator, file);
             }
 
             try archive.tar_gz.finishPedantically();
 
-            try writeGzipFile(out_path, tar_bytes.written());
+            try writeGzipFile(io, out_path, tar_bytes.written());
         },
     }
 }
 
-fn writeGzipFile(out_path: []const u8, uncompressed: []const u8) !void {
+fn writeGzipFile(io: std.Io, out_path: []const u8, uncompressed: []const u8) !void {
     var deflated_size: usize = 0;
     const deflated_ptr = c.tdefl_compress_mem_to_heap(
         uncompressed.ptr,
@@ -247,11 +249,11 @@ fn writeGzipFile(out_path: []const u8, uncompressed: []const u8) !void {
     defer c.mz_free(deflated_ptr);
     const deflated = @as([*]const u8, @ptrCast(deflated_ptr))[0..deflated_size];
 
-    const out_file = try std.fs.cwd().createFile(out_path, .{});
-    defer out_file.close();
+    const out_file = try std.Io.Dir.cwd().createFile(io, out_path, .{});
+    defer out_file.close(io);
 
     var write_buffer: [64 * 1024]u8 = undefined;
-    var file_writer = out_file.writer(&write_buffer);
+    var file_writer = out_file.writer(io, &write_buffer);
     const writer = &file_writer.interface;
 
     // RFC 1952 header: magic, deflate method, no flags, zero mtime, no extra flags, unknown OS.
@@ -262,11 +264,11 @@ fn writeGzipFile(out_path: []const u8, uncompressed: []const u8) !void {
     try writer.flush();
 }
 
-pub fn main() !void {
-    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-    const allocator = arena.allocator();
+pub fn main(init: std.process.Init) !void {
+    const allocator = init.arena.allocator();
+    const io = init.io;
 
-    const args = try std.process.argsAlloc(allocator);
+    const args = try init.minimal.args.toSlice(allocator);
 
     // Expecting at least: program name, output zip path, and one file pair (source and archive path).
     std.debug.assert(args.len >= 4);
@@ -297,5 +299,5 @@ pub fn main() !void {
         }
     }
 
-    try createArchive(archive_type, allocator, out_path, files);
+    try createArchive(io, archive_type, allocator, out_path, files);
 }

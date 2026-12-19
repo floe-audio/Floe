@@ -128,7 +128,7 @@ struct Bitset {
     constexpr Bitset operator~() const {
         Bitset result = *this;
         for (auto& element : result.elements)
-            element = ~element;
+            element = (ElementType)~element;
         result.ClearTrailingBits();
         return result;
     }

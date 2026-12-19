@@ -51,19 +51,17 @@ pub const CombineCdbFragmentsStep = struct {
         var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
         defer arena.deinit();
 
+        const io = b.graph.io;
         var compile_commands: std.ArrayList(CompileFragment) = .empty;
 
         {
-            const maybe_dir = b.cache_root.handle.openDir(target_info.fragments_dir, .{ .iterate = true });
-            if (maybe_dir != std.fs.Dir.OpenError.FileNotFound) {
+            const maybe_dir = b.cache_root.handle.openDir(io, target_info.fragments_dir, .{ .iterate = true });
+            if (maybe_dir != std.Io.Dir.OpenError.FileNotFound) {
                 var dir = try maybe_dir;
-                defer dir.close();
+                defer dir.close(io);
                 var dir_it = dir.iterate();
-                while (try dir_it.next()) |entry| {
-                    const read_file = try dir.openFile(entry.name, .{ .mode = std.fs.File.OpenMode.read_only });
-                    defer read_file.close();
-
-                    const file_contents = try read_file.readToEndAlloc(arena.allocator(), 1024 * 1024 * 1024);
+                while (try dir_it.next(io)) |entry| {
+                    const file_contents = try dir.readFileAlloc(io, entry.name, arena.allocator(), .limited(1024 * 1024 * 1024));
                     defer arena.allocator().free(file_contents);
 
                     var trimmed_json = std.mem.trimEnd(u8, file_contents, "\n\r \t");
@@ -149,15 +147,12 @@ pub const CombineCdbFragmentsStep = struct {
         }
 
         if (compile_commands.items.len != 0) {
-            b.build_root.handle.makePath(cdbDirPath(b, target_info.target)) catch {};
+            b.build_root.handle.createDirPath(io, cdbDirPath(b, target_info.target)) catch {};
             const out_path = cdbFilePath(b, target_info.target);
 
-            const maybe_file = b.build_root.handle.openFile(out_path, .{});
-            if (maybe_file != std.fs.File.OpenError.FileNotFound) {
-                const f = try maybe_file;
-                defer f.close();
-
-                const file_contents = try f.readToEndAlloc(arena.allocator(), 1024 * 1024 * 1024);
+            const maybe_file_contents = b.build_root.handle.readFileAlloc(io, out_path, arena.allocator(), .limited(1024 * 1024 * 1024));
+            if (maybe_file_contents != error.FileNotFound) {
+                const file_contents = try maybe_file_contents;
                 defer arena.allocator().free(file_contents);
 
                 const existing_compile_commands = std.json.parseFromSlice(
@@ -187,16 +182,16 @@ pub const CombineCdbFragmentsStep = struct {
             }
 
             {
-                var out_f = try b.build_root.handle.createFile(out_path, .{});
-                defer out_f.close();
+                var out_f = try b.build_root.handle.createFile(io, out_path, .{});
+                defer out_f.close(io);
                 var buffer: [4096]u8 = undefined;
-                var file_writer = out_f.writer(&buffer);
+                var file_writer = out_f.writer(io, &buffer);
 
                 try std.json.Stringify.value(compile_commands.items, .{}, &file_writer.interface);
                 try file_writer.interface.flush();
             }
 
-            try b.build_root.handle.deleteTree(target_info.fragments_dir);
+            try b.build_root.handle.deleteTree(io, target_info.fragments_dir);
 
             if (target_info.set_as_active) {
                 trySetCdb(b, target_info.target);
@@ -213,7 +208,7 @@ pub const CombineCdbFragmentsStep = struct {
                 std.debug.print("failed to combine compile command fragments: {any}\n", .{err});
 
                 if (@errorReturnTrace()) |trace|
-                    std.debug.dumpStackTrace(trace.*);
+                    std.debug.dumpErrorReturnTrace(trace);
             };
         }
     }
@@ -267,7 +262,7 @@ pub fn trySetCdb(b: *std.Build, target: std.Target) void {
     const cdb = cdbFilePath(b, target);
 
     // Ignore errors.
-    _ = b.build_root.handle.updateFile(cdb, b.build_root.handle, default_cdb, .{ .override_mode = null }) catch {};
+    _ = b.build_root.handle.updateFile(b.graph.io, cdb, b.build_root.handle, default_cdb, .{}) catch {};
 }
 
 pub fn addGenerateCdbFragmentFlags(allocator: std.mem.Allocator, flags: *std.ArrayList([]const u8), dir: []const u8) !void {

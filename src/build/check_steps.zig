@@ -59,10 +59,9 @@ const CheckFormatStep = struct {
     }
 
     fn make(step: *std.Build.Step, options: std.Build.Step.MakeOptions) !void {
-        _ = options;
         const self: *CheckFormatStep = @fieldParentPtr("step", step);
 
-        const source_files = try std_extras.findSourceFiles(self.builder.allocator, .{
+        const source_files = try std_extras.findSourceFiles(step.owner.graph.io, self.builder.allocator, .{
             .dir_path = "src",
             .extensions = &.{ ".cpp", ".hpp", ".h", ".mm" },
             .exclude_folders = &.{"shaders"},
@@ -79,7 +78,8 @@ const CheckFormatStep = struct {
             try args.append(self.builder.allocator, full_path);
         }
 
-        _ = try step.evalChildProcess(args.items);
+        const result = try step.captureChildProcess(self.builder.allocator, options.progress_node, args.items);
+        try step.handleChildProcessTerm(result.term);
     }
 };
 
@@ -124,10 +124,11 @@ pub const ClangTidyStep = struct {
 
         // Read the entire compile_commands.json file
         const cdb_contents = try step.owner.build_root.handle.readFileAlloc(
-            self.builder.allocator,
+            step.owner.graph.io,
             cdb.cdbFilePath(self.builder, self.target),
-            1024 * 1024 * 10,
-        ); // 10MB max
+            self.builder.allocator,
+            .limited(1024 * 1024 * 10),
+        );
         defer self.builder.allocator.free(cdb_contents);
 
         // Parse JSON to extract file paths
@@ -144,7 +145,7 @@ pub const ClangTidyStep = struct {
 
         // Extract source files that are in our src/ directory and add them to clang-tidy args
         for (parsed.value) |compile_cmd| {
-            const rel_path = std.fs.path.relative(self.builder.allocator, src_dir, compile_cmd.file) catch continue;
+            const rel_path = std.fs.path.relative(self.builder.allocator, step.owner.build_root.path.?, null, src_dir, compile_cmd.file) catch continue;
             defer self.builder.allocator.free(rel_path);
 
             // If relative path doesn't start with "..", the file is within src/
@@ -153,12 +154,12 @@ pub const ClangTidyStep = struct {
             }
         }
 
-        const run_result = std.process.Child.run(.{
-            .allocator = self.builder.allocator,
+        const run_result = std.process.run(self.builder.allocator, step.owner.graph.io, .{
             .argv = args.items,
             .progress_node = options.progress_node,
-            .cwd = step.owner.build_root.path, // compile_commands.json paths are relative to build root.
-            .max_output_bytes = 10 * 1024 * 1024,
+            .cwd = .{ .dir = step.owner.build_root.handle }, // compile_commands.json paths are relative to build root.
+            .stdout_limit = .limited(10 * 1024 * 1024),
+            .stderr_limit = .limited(10 * 1024 * 1024),
         }) catch |err| {
             return step.fail("failed to run clang-tidy: {s}", .{@errorName(err)});
         };
@@ -175,12 +176,12 @@ pub const ClangTidyStep = struct {
         }
 
         switch (run_result.term) {
-            .Exited => |code| {
+            .exited => |code| {
                 if (code != 0) {
                     return step.fail("clang-tidy exited with error code {d}", .{code});
                 }
             },
-            .Signal, .Stopped, .Unknown => {
+            .signal, .stopped, .unknown => {
                 return step.fail("clang-tidy terminated unexpectedly", .{});
             },
         }

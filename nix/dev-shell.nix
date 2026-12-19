@@ -34,8 +34,8 @@ pkgs.mkShell rec {
     pkgs.reuse
     pkgs.wget
     pkgs.lychee # link checker
-    zigpkgs."0.15.1"
-    pkgs.zls_0_15
+    zigpkgs."0.16.0"
+    pkgs.zls_0_16
     pkgs.sentry-cli
     pkgs.nodejs_24 # For Docusaurus website development
     pkgs.rclone # For uploading website images/videos to assets.floe.audio

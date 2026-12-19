@@ -164,12 +164,12 @@ pub fn buildShaderC(
     });
 
     // spirv-tools
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-tools"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-tools/include"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-tools/include/generated"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-tools/source"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-headers/include"));
-    exe.addCSourceFiles(.{
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-tools"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-tools/include"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-tools/include/generated"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-tools/source"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-headers/include"));
+    exe.root_module.addCSourceFiles(.{
         .root = ctx.dep_bgfx.path("3rdparty/spirv-tools/source"),
         .files = spirv_tools_src_files,
         .flags = spirv_tools_cpp_flags,
@@ -177,8 +177,8 @@ pub fn buildShaderC(
 
     // spirv-cross
     exe.root_module.addCMacro("SPIRV_CROSS_EXCEPTIONS_TO_ASSERTIONS", "");
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-cross/include"));
-    exe.addCSourceFiles(.{
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-cross/include"));
+    exe.root_module.addCSourceFiles(.{
         .root = ctx.dep_bgfx.path("3rdparty/spirv-cross"),
         .files = spirv_cross_src_files,
         .flags = spirv_cross_cpp_flags,
@@ -187,24 +187,24 @@ pub fn buildShaderC(
     // glslang
     exe.root_module.addCMacro("ENABLE_OPT", "1");
     exe.root_module.addCMacro("ENABLE_HLSL", "1");
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/glslang"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-tools/include"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-tools/source"));
-    exe.addCSourceFiles(.{
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/glslang"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-tools/include"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-tools/source"));
+    exe.root_module.addCSourceFiles(.{
         .root = ctx.dep_bgfx.path("3rdparty/glslang"),
         .files = glslang_src_files,
         .flags = glslang_cpp_flags,
     });
 
     if (exe.rootModuleTarget().os.tag == .windows) {
-        exe.addCSourceFiles(.{
+        exe.root_module.addCSourceFiles(.{
             .root = ctx.dep_bgfx.path("3rdparty/glslang"),
             .files = windows_glslang_src_files,
             .flags = glslang_cpp_flags,
         });
     } else {
-        exe.addCSourceFiles(.{
+        exe.root_module.addCSourceFiles(.{
             .root = ctx.dep_bgfx.path("3rdparty/glslang"),
             .files = not_windows_glslang_src_files,
             .flags = glslang_cpp_flags,
@@ -212,12 +212,12 @@ pub fn buildShaderC(
     }
 
     // glsl-optimizer
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/glsl-optimizer/include"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/glsl-optimizer/src"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/glsl-optimizer/src/mesa"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/glsl-optimizer/src/mapi"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/glsl-optimizer/src/glsl"));
-    exe.addCSourceFiles(.{
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/glsl-optimizer/include"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/glsl-optimizer/src"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/glsl-optimizer/src/mesa"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/glsl-optimizer/src/mapi"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/glsl-optimizer/src/glsl"));
+    exe.root_module.addCSourceFiles(.{
         .root = ctx.dep_bgfx.path("3rdparty/glsl-optimizer/src"),
         .files = glsl_optimizer_src_files,
         .flags = glsl_optimizer_cpp_flags,
@@ -228,39 +228,39 @@ pub fn buildShaderC(
     exe.root_module.addCMacro("NWORK", "65536");
     exe.root_module.addCMacro("NBUF", "65536");
     exe.root_module.addCMacro("OLD_PREPROCESSOR", "0");
-    exe.addCSourceFiles(.{
+    exe.root_module.addCSourceFiles(.{
         .root = ctx.dep_bgfx.path("3rdparty/fcpp"),
         .files = fcpp_src_files,
         .flags = fcpp_cpp_flags,
     });
 
     // shaderc
-    exe.addIncludePath(ctx.dep_bimg.path("include"));
-    exe.addIncludePath(ctx.dep_bgfx.path("include"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/dxsdk/include"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/fcpp"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/glslang/glslang/Public"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/glslang/glslang/Include"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/glslang"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/glsl-optimizer/include"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/glsl-optimizer/src/glsl"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-cross"));
-    exe.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-tools/include"));
-    exe.addCSourceFiles(.{
+    exe.root_module.addIncludePath(ctx.dep_bimg.path("include"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("include"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/dxsdk/include"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/fcpp"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/glslang/glslang/Public"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/glslang/glslang/Include"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/glslang"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/glsl-optimizer/include"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/glsl-optimizer/src/glsl"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-cross"));
+    exe.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/spirv-tools/include"));
+    exe.root_module.addCSourceFiles(.{
         .root = ctx.dep_bgfx.path(""),
         .files = shaderc_src_files,
         .flags = shaderc_cpp_flags,
     });
 
     if (exe.rootModuleTarget().os.tag == .macos) {
-        exe.linkFramework("Cocoa");
+        exe.root_module.linkFramework("Cocoa", .{});
     }
 
     exe.root_module.addCMacro("BX_CONFIG_DEBUG", "0");
 
-    exe.linkLibCpp();
-    exe.linkLibrary(deps.bx);
-    exe.addIncludePath(ctx.dep_bx.path("include"));
+    exe.root_module.link_libcpp = true;
+    exe.root_module.linkLibrary(deps.bx);
+    exe.root_module.addIncludePath(ctx.dep_bx.path("include"));
     return exe;
 }
 

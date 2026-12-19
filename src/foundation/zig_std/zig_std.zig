@@ -4,6 +4,9 @@
 const std = @import("std");
 const RapidHash = @import("RapidHash.zig");
 
+// These are called from C/C++, which has no Io instance to pass in.
+const io = std.Io.Threaded.global_single_threaded.io();
+
 export fn RapidHash64(seed: u64, data: ?[*]const u8, size: usize) callconv(.c) u64 {
     const slice = if (data) |d| d[0..size] else &[_]u8{};
     return RapidHash.hash(seed, slice);
@@ -46,7 +49,7 @@ export fn Ed25519KeypairCreate(
     secret_key_out: *[64]u8,
 ) callconv(.c) void {
     const Ed25519 = std.crypto.sign.Ed25519;
-    const key_pair = Ed25519.KeyPair.generate();
+    const key_pair = Ed25519.KeyPair.generate(io);
     public_key_out.* = key_pair.public_key.toBytes();
     secret_key_out.* = key_pair.secret_key.toBytes();
 }
@@ -121,5 +124,5 @@ export fn Base64Encode(
 // =================================================================================================
 
 export fn CryptoRandomBytes(out: [*]u8, len: usize) callconv(.c) void {
-    std.crypto.random.bytes(out[0..len]);
+    io.random(out[0..len]);
 }

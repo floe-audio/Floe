@@ -137,7 +137,7 @@ pub const TargetConfig = struct {
             // To better avoid collisions when multiple 'zig build' processes are running simultaneously we use a
             // unique hash based on the config.
             const path = ctx.b.fmt("tmp{s}cdb{x}", .{ std.fs.path.sep_str, config_hash });
-            ctx.b.cache_root.handle.makePath(path) catch |err| {
+            ctx.b.cache_root.handle.createDirPath(ctx.b.graph.io, path) catch |err| {
                 std.debug.print("failed to make fragments path: {any}\n", .{err});
             };
             break :blk path;
@@ -186,7 +186,7 @@ pub const TargetConfig = struct {
                 ) catch @panic("invalid win ver")),
                 .MIN_MACOS_VERSION = constants.min_macos_version,
                 .SENTRY_DSN = blk: {
-                    const dsn = ctx.b.graph.env_map.get("SENTRY_DSN") orelse break :blk null;
+                    const dsn = ctx.b.graph.environ_map.get("SENTRY_DSN") orelse break :blk null;
                     break :blk if (dsn.len == 0) null else dsn;
                 },
             }),
@@ -204,7 +204,7 @@ pub const TargetConfig = struct {
             .target = resolved_target.result,
             .bgfx_api = bgfx_api,
             .cdb_fragments_dir = cdb_dir,
-            .cdb_fragments_dir_real = ctx.b.cache_root.handle.realpathAlloc(ctx.b.allocator, cdb_dir) catch unreachable,
+            .cdb_fragments_dir_real = ctx.b.cache_root.handle.realPathFileAlloc(ctx.b.graph.io, cdb_dir, ctx.b.allocator) catch unreachable,
         };
 
         return result;

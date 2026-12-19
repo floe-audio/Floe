@@ -252,7 +252,8 @@ pub fn addConfiguredPlugin(
 
             // Path to the binary shared library.
             const binary_path = b.fmt("{s}{s}", .{
-                plugin_path, switch (plugin_type) {
+                plugin_path,
+                switch (plugin_type) {
                     .vst3 => blk: {
                         // For VST3, we need to build a bundle folder structure for the plugin rather than just a
                         // simple binary.

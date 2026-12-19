@@ -39,7 +39,7 @@
             mkFloe =
               buildMode:
               pkgs.callPackage ./nix/package.nix {
-                zig_0_15 = zigpkgs."0.15.1";
+                zig_0_16 = zigpkgs."0.16.0";
                 inherit buildMode;
               };
           in

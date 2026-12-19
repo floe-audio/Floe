@@ -4,7 +4,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-pub fn findSourceFiles(allocator: std.mem.Allocator, options: struct {
+pub fn findSourceFiles(io: std.Io, allocator: std.mem.Allocator, options: struct {
     dir_path: []const u8,
     extensions: []const []const u8,
     exclude_folders: []const []const u8,
@@ -12,13 +12,13 @@ pub fn findSourceFiles(allocator: std.mem.Allocator, options: struct {
     respect_gitignore: bool = true,
 }) ![][]const u8 {
     var files: std.ArrayList([]const u8) = .empty;
-    var dir = try std.fs.cwd().openDir(options.dir_path, .{ .iterate = true });
-    defer dir.close();
+    var dir = try std.Io.Dir.cwd().openDir(io, options.dir_path, .{ .iterate = true });
+    defer dir.close(io);
 
     var walker = try dir.walk(allocator);
     defer walker.deinit();
 
-    while (try walker.next()) |entry| {
+    while (try walker.next(io)) |entry| {
         var should_exclude = false;
 
         if (options.exclude_hidden_folders) {
@@ -74,7 +74,7 @@ pub fn findSourceFiles(allocator: std.mem.Allocator, options: struct {
     const all_files = try files.toOwnedSlice(allocator);
 
     if (options.respect_gitignore) {
-        return filterGitIgnored(allocator, all_files) catch |err| switch (err) {
+        return filterGitIgnored(io, allocator, all_files) catch |err| switch (err) {
             // If git operations fail, just return all files
             error.FileNotFound, error.GitCheckIgnoreFailed => all_files,
             else => return err,
@@ -85,7 +85,7 @@ pub fn findSourceFiles(allocator: std.mem.Allocator, options: struct {
 }
 
 // Rather than parse .gitignore files ourselves, we outsource the work to 'git check-ignore'.
-fn filterGitIgnored(allocator: std.mem.Allocator, files: [][]const u8) ![][]const u8 {
+fn filterGitIgnored(io: std.Io, allocator: std.mem.Allocator, files: [][]const u8) ![][]const u8 {
     if (files.len == 0) return files;
 
     var input: std.ArrayList(u8) = .empty;
@@ -96,29 +96,28 @@ fn filterGitIgnored(allocator: std.mem.Allocator, files: [][]const u8) ![][]cons
         try input.append(allocator, '\n');
     }
 
-    var child = std.process.Child.init(&.{ "git", "check-ignore", "--stdin", "--no-index" }, allocator);
-    child.stdin_behavior = .Pipe;
-    child.stdout_behavior = .Pipe;
-    child.stderr_behavior = .Pipe;
+    var child = try std.process.spawn(io, .{
+        .argv = &.{ "git", "check-ignore", "--stdin", "--no-index" },
+        .stdin = .pipe,
+        .stdout = .pipe,
+        .stderr = .ignore,
+    });
+    defer child.kill(io);
 
-    try child.spawn();
-
-    try child.stdin.?.writeAll(input.items);
-    child.stdin.?.close();
+    try child.stdin.?.writeStreamingAll(io, input.items);
+    child.stdin.?.close(io);
     child.stdin = null;
 
-    var stdout_buf: std.ArrayList(u8) = .empty;
-    var stderr_buf: std.ArrayList(u8) = .empty;
-    defer stderr_buf.deinit(allocator);
-    defer stdout_buf.deinit(allocator);
+    var stdout_reader = child.stdout.?.readerStreaming(io, &.{});
+    const stdout = try stdout_reader.interface.allocRemaining(allocator, .limited(1024 * 1024));
+    defer allocator.free(stdout);
 
-    try child.collectOutput(allocator, &stdout_buf, &stderr_buf, 1024 * 1024);
-    const term = try child.wait();
+    const term = try child.wait(io);
 
     // Exit code 1 means no files are ignored (normal case)
     // Exit code 0 means some files are ignored
     switch (term) {
-        .Exited => |code| {
+        .exited => |code| {
             if (code != 0 and code != 1) {
                 return error.GitCheckIgnoreFailed;
             }
@@ -131,7 +130,7 @@ fn filterGitIgnored(allocator: std.mem.Allocator, files: [][]const u8) ![][]cons
     var ignored_set = std.StringHashMap(void).init(allocator);
     defer ignored_set.deinit();
 
-    var lines = std.mem.splitScalar(u8, stdout_buf.items, '\n');
+    var lines = std.mem.splitScalar(u8, stdout, '\n');
     while (lines.next()) |line| {
         const trimmed = std.mem.trim(u8, line, " \t\r\n");
         if (trimmed.len > 0) {
@@ -153,31 +152,28 @@ fn filterGitIgnored(allocator: std.mem.Allocator, files: [][]const u8) ![][]cons
 
 /// Recursively copies a directory and all its contents from source to destination. If files in the
 /// source and dest are identical, they are not copied again.
-pub fn copyDirRecursive(src_path: []const u8, dest_path: []const u8, allocator: std.mem.Allocator) !void {
-    var src_dir = std.fs.cwd().openDir(src_path, .{ .iterate = true }) catch |err| switch (err) {
+pub fn copyDirRecursive(io: std.Io, src_path: []const u8, dest_path: []const u8, allocator: std.mem.Allocator) !void {
+    var src_dir = std.Io.Dir.cwd().openDir(io, src_path, .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return,
         else => return err,
     };
-    defer src_dir.close();
+    defer src_dir.close(io);
 
-    std.fs.cwd().makePath(dest_path) catch |err| switch (err) {
-        error.PathAlreadyExists => {},
-        else => return err,
-    };
+    try std.Io.Dir.cwd().createDirPath(io, dest_path);
 
-    var dest_dir = try std.fs.cwd().openDir(dest_path, .{});
-    defer dest_dir.close();
+    var dest_dir = try std.Io.Dir.cwd().openDir(io, dest_path, .{});
+    defer dest_dir.close(io);
 
     var walker = try src_dir.walk(allocator);
     defer walker.deinit();
 
-    while (try walker.next()) |entry| {
+    while (try walker.next(io)) |entry| {
         switch (entry.kind) {
             .file => {
-                _ = try entry.dir.updateFile(entry.basename, dest_dir, entry.path, .{});
+                _ = try entry.dir.updateFile(io, entry.basename, dest_dir, entry.path, .{});
             },
             .directory => {
-                try dest_dir.makePath(entry.path);
+                try dest_dir.createDirPath(io, entry.path);
             },
             else => continue, // Skip other types like symlinks
         }
@@ -282,23 +278,23 @@ pub fn combineFiles(b: *std.Build, out_file_name: []const u8, input_files: []con
 // Based on https://github.com/zigster64/dotenv.zig
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2024 Scribe of the Ziggurat
-pub fn loadEnvFile(dir: std.fs.Dir, env_map: *std.process.EnvMap) !void {
-    var file = dir.openFile(".env", .{}) catch {
+pub fn loadEnvFile(io: std.Io, dir: std.Io.Dir, env_map: *std.process.Environ.Map) !void {
+    var file = dir.openFile(io, ".env", .{}) catch {
         return;
     };
-    defer file.close();
+    defer file.close(io);
 
     var buf: [1024 * 16]u8 = undefined;
-    var file_reader = file.reader(&buf);
+    var file_reader = file.reader(io, &buf);
     const in_stream = &file_reader.interface;
 
-    while (in_stream.takeDelimiterExclusive('\n')) |line| {
+    while (try in_stream.takeDelimiter('\n')) |line| {
         // ignore commented out lines
         if (line.len > 0 and line[0] == '#') {
             continue;
         }
         // split into KEY and Value
-        if (std.mem.indexOf(u8, line, "=")) |index| {
+        if (std.mem.findScalar(u8, line, '=')) |index| {
             const key = line[0..index];
             var value = line[index + 1 ..];
 
@@ -311,21 +307,18 @@ pub fn loadEnvFile(dir: std.fs.Dir, env_map: *std.process.EnvMap) !void {
 
             try env_map.put(key, value);
         }
-    } else |err| switch (err) {
-        error.EndOfStream => {},
-        else => |e| return e,
     }
 }
 
 pub fn envAsBool(b: *std.Build, key: []const u8) ?bool {
-    const val = b.graph.env_map.get(key) orelse return null;
+    const val = b.graph.environ_map.get(key) orelse return null;
     if (std.mem.eql(u8, val, "true") or std.mem.eql(u8, val, "1")) return true;
     if (std.mem.eql(u8, val, "false") or std.mem.eql(u8, val, "0")) return false;
     return null;
 }
 
-pub fn pathExists(path: []const u8) bool {
-    std.fs.accessAbsolute(path, .{}) catch |err| switch (err) {
+pub fn pathExists(io: std.Io, path: []const u8) bool {
+    std.Io.Dir.accessAbsolute(io, path, .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
         else => return true, // Other error - let's just say it exists.
     };
@@ -351,7 +344,7 @@ pub fn validEnvVar(b: *std.Build, name: []const u8, options: struct {
     warn_desc: []const u8,
     step_to_put_warn: *std.Build.Step,
 }) ?[]const u8 {
-    const val = b.graph.env_map.get(name) orelse {
+    const val = b.graph.environ_map.get(name) orelse {
         const warn = addWarn(b, b.fmt("{s} not set, {s}", .{ name, options.warn_desc }));
         options.step_to_put_warn.dependOn(&warn.step);
         return null;
@@ -404,10 +397,38 @@ pub fn addWarn(owner: *std.Build, warn_msg: []const u8) *WarnStep {
     return WarnStep.create(owner, warn_msg);
 }
 
+// The build runner doesn't pass its arguments to build(), so we fetch them from the OS.
 pub fn isStepRequested(b: *std.Build, step_name: []const u8) bool {
-    const args = std.process.argsAlloc(b.allocator) catch return false;
-    for (args) |arg| {
-        if (std.mem.eql(u8, arg, step_name)) return true;
+    switch (builtin.os.tag) {
+        .linux => {
+            const cmdline = std.Io.Dir.cwd().readFileAlloc(
+                b.graph.io,
+                "/proc/self/cmdline",
+                b.allocator,
+                .unlimited,
+            ) catch return false;
+            var it = std.mem.splitScalar(u8, cmdline, 0);
+            while (it.next()) |arg| {
+                if (std.mem.eql(u8, arg, step_name)) return true;
+            }
+        },
+        .windows => {
+            const cmdline = std.os.windows.peb().ProcessParameters.CommandLine;
+            const args: std.process.Args = .{ .vector = cmdline.Buffer.?[0 .. cmdline.Length / 2] };
+            var it = args.iterateAllocator(b.allocator) catch return false;
+            while (it.next()) |arg| {
+                if (std.mem.eql(u8, arg, step_name)) return true;
+            }
+        },
+        .macos => {
+            const NSGetArgc = @extern(*const fn () callconv(.c) *c_int, .{ .name = "_NSGetArgc" });
+            const NSGetArgv = @extern(*const fn () callconv(.c) *[*][*:0]u8, .{ .name = "_NSGetArgv" });
+            const argv = NSGetArgv().*;
+            for (argv[0..@intCast(NSGetArgc().*)]) |arg| {
+                if (std.mem.eql(u8, std.mem.span(arg), step_name)) return true;
+            }
+        },
+        else => @compileError("unsupported OS"),
     }
     return false;
 }

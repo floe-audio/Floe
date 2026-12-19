@@ -8,6 +8,7 @@ nvim-project.ini
 .floe-cache/
 .workshop/
 zig-out/
+zig-pkg/
 build_resources/external/
 .env
 .claude

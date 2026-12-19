@@ -200,7 +200,6 @@ template <typename T> concept MoveConstructible = ConstructibleWithArgs<T, AddRv
 template <typename T> concept CopyConstructible = ConstructibleWithArgs<T, AddLvalueReference<AddConst<T>>>;
 template <typename T> concept Trivial = __is_trivial(T);
 template <typename T> concept TriviallyCopyable = __is_trivially_copyable(T);
-template <typename T> concept TriviallyRelocatable = __is_trivially_relocatable(T);
 template <typename T> concept TriviallyAssignable = __is_trivially_assignable(T, T);
 template <typename T> concept TriviallyCopyAssignable = __is_trivially_assignable(AddLvalueReference<T>, AddLvalueReference<const T>);
 template <typename T> concept DefaultConstructible = __is_constructible(T);

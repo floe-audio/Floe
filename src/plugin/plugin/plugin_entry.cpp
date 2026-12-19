@@ -94,7 +94,10 @@ static clap_plugin_factory_as_vst3 const floe_plugin_factory_as_vst3 {
 // NOLINTBEGIN
 extern "C" void* __dso_handle;
 extern "C" void __cxa_finalize(void*);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wglobal-constructors"
 __attribute__((destructor)) void ZigBugWorkaround() { __cxa_finalize(__dso_handle); }
+#pragma clang diagnostic pop
 // NOLINTEND
 #endif
 
