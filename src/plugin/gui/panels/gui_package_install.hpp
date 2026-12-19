@@ -19,13 +19,15 @@
 #include "gui/panels/gui_prefs_panel.hpp"
 #include "gui_framework/gui_builder.hpp"
 
+using ComponentDisplayNameString = FixedString<100>;
+
 struct PackageInstallPanelState {
     enum class LicenseInputMode : u8 { AllKeysAtOnce, PerProduct };
     LicenseInputMode license_input_mode = LicenseInputMode::AllKeysAtOnce;
 
     struct SuccessfulInstall {
         struct ComponentResult {
-            FixedString<100> name {};
+            ComponentDisplayNameString name {};
             String action_taken {}; // Static string.
             bool installed {};
         };
@@ -46,14 +48,18 @@ struct PackageInstallPanelState {
     DynamicArrayBounded<SuccessfulInstall, 16> successful_installs {};
 };
 
-static String ComponentDisplayName(package::InstallJob::Component const& component, ArenaAllocator& arena) {
+static ComponentDisplayNameString ComponentDisplayName(package::InstallJob::Component const& component) {
+    ComponentDisplayNameString result;
     switch (component.component.type) {
         case package::ComponentType::Library:
-            return fmt::Format(arena, "{} - Sample Library", component.component.library->name);
-        case package::ComponentType::Presets: return path::FilenameWithoutExtension(component.component.path);
-        case package::ComponentType::Count: break;
+            fmt::FormatFittingAndIncrement(result, "{} - Sample Library", component.component.library->name);
+            break;
+        case package::ComponentType::Presets:
+            AssignFitting(result, path::FilenameWithoutExtension(component.component.path));
+            break;
+        case package::ComponentType::Count: PanicIfReached();
     }
-    PanicIfReached();
+    return result;
 }
 
 PUBLIC String ExistingInstallationSentence(package::ExistingInstalledComponent status,
@@ -585,13 +591,12 @@ PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job, Threa
         DoBox(builder,
               {
                   .parent = heading_text,
-                  .text = several
-                              ? fmt::Format(builder.arena,
-                                            "Parts of {} are already installed",
-                                            path::FilenameWithoutExtension(job.path))
-                              : fmt::Format(builder.arena,
-                                            "{} is already installed",
-                                            ComponentDisplayName(*components_to_decide[0], builder.arena)),
+                  .text = several ? fmt::Format(builder.arena,
+                                                "Parts of {} are already installed",
+                                                path::FilenameWithoutExtension(job.path))
+                                  : fmt::Format(builder.arena,
+                                                "{} is already installed",
+                                                ComponentDisplayName(*components_to_decide[0]).Items()),
                   .wrap_width = k_wrap_to_parent,
                   .size_from_text = true,
               });
@@ -637,10 +642,11 @@ PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job, Threa
                                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
                                                },
                                            });
+            auto const display_name = ComponentDisplayName(*component);
             DoBox(builder,
                   {
                       .parent = description,
-                      .text = ComponentDisplayName(*component, builder.arena),
+                      .text = display_name,
                       .wrap_width = k_wrap_to_parent,
                       .size_from_text = true,
                       .font = FontType::Body,
@@ -1028,12 +1034,12 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                                     ++record.num_truncated;
                                 continue;
                             }
-                            PackageInstallPanelState::SuccessfulInstall::ComponentResult result {
-                                .action_taken = package::TypeOfActionTaken(component),
-                                .installed = component.installed_path.size != 0,
-                            };
-                            AssignFitting(result.name, ComponentDisplayName(component, builder.arena));
-                            dyn::Append(record.components, result);
+                            dyn::Append(record.components,
+                                        {
+                                            .name = ComponentDisplayName(component),
+                                            .action_taken = package::TypeOfActionTaken(component),
+                                            .installed = component.installed_path.size != 0,
+                                        });
                         }
                         AssignFitting(record.license_email, job.job->license_email);
                         dyn::Assign(record.default_preset_path, suggested_default_preset);
