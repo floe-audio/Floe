@@ -77,6 +77,16 @@ ErrorCode ErrorFromNSError(NSError* error, char const* extra_debug_info, SourceL
     return {*code_type, (s64)error.code, extra_debug_info, loc};
 }
 
+// Leaves dest empty if the value can't be read or doesn't fit.
+template <usize k_capacity>
+static bool ReadSysctlString(FixedString<k_capacity>& dest, char const* sysctl_name) {
+    ASSERT(dest.size == 0);
+    usize num_bytes = k_capacity;
+    if (sysctlbyname(sysctl_name, dest.data.data, &num_bytes, nullptr, 0) != 0) return false;
+    dest.size = Find(String {dest.data.data, num_bytes}, '\0').ValueOr(num_bytes);
+    return true;
+}
+
 OsInfo GetOsInfo() {
     OsInfo result {
         .name = "macOS",
@@ -85,16 +95,10 @@ OsInfo GetOsInfo() {
     // This code is based on Sentry's Native SDK
     // Copyright (c) 2019 Sentry (https://sentry.io) and individual contributors.
     // SPDX-License-Identifier: MIT
-    usize size = result.version.data.size;
-    if (sysctlbyname("kern.osproductversion", result.version.data.data, &size, nullptr, 0) == 0) {
-        result.version.size = NullTerminatedSize(result.version.data.data);
-        auto const version = result.version.Items();
-        if (Count(version, '.') < 2) WriteFittingAndIncrement(result.version, ".0");
-    }
+    if (ReadSysctlString(result.version, "kern.osproductversion"))
+        if (Count(result.version, '.') < 2) WriteFittingAndIncrement(result.version, ".0");
 
-    size = result.build.data.size;
-    if (sysctlbyname("kern.osversion", result.build.data.data, &size, nullptr, 0) == 0)
-        result.build.size = NullTerminatedSize(result.build.data.data);
+    ReadSysctlString(result.build, "kern.osversion");
 
     struct utsname uts {};
     if (uname(&uts) == 0) AssignFitting(result.kernel_version, FromNullTerminated((char const*)uts.release));
@@ -112,12 +116,10 @@ SystemStats GetSystemStats() {
     result.page_size = (u32)NSPageSize();
     ASSERT(result.page_size);
 
-    usize size = result.cpu_name.data.size;
-    if (sysctlbyname("machdep.cpu.brand_string", result.cpu_name.data.data, &size, nullptr, 0) == 0)
-        result.cpu_name.size = NullTerminatedSize(result.cpu_name.data.data);
+    ReadSysctlString(result.cpu_name, "machdep.cpu.brand_string");
 
     u64 freq = 0;
-    size = sizeof(freq);
+    usize size = sizeof(freq);
     if (sysctlbyname("hw.cpufrequency", &freq, &size, nullptr, 0) == 0)
         result.frequency_mhz = (double)freq / 1000000.0;
 
