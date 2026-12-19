@@ -16,7 +16,7 @@ constexpr String k_defaults_section = "performance-controls-defaults"_s;
 struct Profile {
     bool operator==(Profile const&) const = default;
 
-    DynamicArrayBounded<char, k_max_name_size> name {};
+    FixedString<k_max_name_size> name {};
     PerformanceControls controls {};
 };
 

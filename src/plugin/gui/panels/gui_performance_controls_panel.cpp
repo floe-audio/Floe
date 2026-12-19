@@ -171,15 +171,15 @@ static void TextEntryRow(GuiBuilder& builder,
             state.name_error = error;
         } else if (is_rename) {
             perf_profile::RenameProfile(context.prefs, state.rename_target, trimmed);
-            if ((String)context.engine.loaded_profile_name == (String)state.rename_target)
-                dyn::AssignFitInCapacity(context.engine.loaded_profile_name, trimmed);
+            if (context.engine.loaded_profile_name == (String)state.rename_target)
+                AssignFitting(context.engine.loaded_profile_name, trimmed);
             ClearTextEntry(state);
             builder.imgui.CloseTopPopupOnly();
         } else {
             auto profile = CaptureCurrentPerformanceProfile(context.engine.processor);
-            dyn::AssignFitInCapacity(profile.name, trimmed);
+            AssignFitting(profile.name, trimmed);
             perf_profile::SaveProfile(context.prefs, profile);
-            dyn::AssignFitInCapacity(context.engine.loaded_profile_name, trimmed);
+            AssignFitting(context.engine.loaded_profile_name, trimmed);
             ClearTextEntry(state);
             builder.imgui.CloseTopPopupOnly();
         }
@@ -237,7 +237,7 @@ static void ProfileRow(GuiBuilder& builder,
             .button_fired) {
         if (auto const profile = perf_profile::LookupProfile(context.prefs, name)) {
             ApplyPerformanceProfile(context.engine.processor, *profile);
-            dyn::AssignFitInCapacity(context.engine.loaded_profile_name, name);
+            AssignFitting(context.engine.loaded_profile_name, name);
         }
     }
 
@@ -262,9 +262,9 @@ static void ProfileRow(GuiBuilder& builder,
             [&prefs = context.prefs, &engine = context.engine, cloned_name](ConfirmationDialogResult result) {
                 if (result == ConfirmationDialogResult::Ok) {
                     auto profile = CaptureCurrentPerformanceProfile(engine.processor);
-                    dyn::AssignFitInCapacity(profile.name, cloned_name);
+                    AssignFitting(profile.name, cloned_name);
                     perf_profile::SaveProfile(prefs, profile);
-                    dyn::AssignFitInCapacity(engine.loaded_profile_name, cloned_name);
+                    AssignFitting(engine.loaded_profile_name, cloned_name);
                 }
             };
         builder.imgui.OpenModalViewport(context.confirmation_dialog_state.k_id);
@@ -379,7 +379,7 @@ static Optional<LoadedProfileDisplay> DetermineLoadedProfile(PerformanceControls
         for (auto const name : perf_profile::ListProfileNames(context.prefs, arena)) {
             auto const profile = perf_profile::LookupProfile(context.prefs, name);
             if (profile && profile->controls == current.controls) {
-                dyn::AssignFitInCapacity(loaded_name, name);
+                AssignFitting(loaded_name, name);
                 break;
             }
         }
@@ -390,7 +390,7 @@ static Optional<LoadedProfileDisplay> DetermineLoadedProfile(PerformanceControls
     auto const profile = perf_profile::LookupProfile(context.prefs, loaded_name);
     if (!profile) {
         // The tracked profile was deleted (or renamed elsewhere without updating loaded_name).
-        dyn::Clear(loaded_name);
+        loaded_name.size = 0;
         context.engine.loaded_profile_name_scan_attempted = false;
         return k_nullopt;
     }
@@ -1079,7 +1079,7 @@ static void PerformanceControlsPanel(GuiBuilder& builder,
                            f32x2 {k_icon_col_width, k_table_row_height})
                     .button_fired) {
                 ApplyPerformanceProfile(context.engine.processor, *state.new_instance_defaults_cache);
-                dyn::Clear(context.engine.loaded_profile_name);
+                context.engine.loaded_profile_name.size = 0;
                 context.engine.loaded_profile_name_scan_attempted = false;
             }
         }

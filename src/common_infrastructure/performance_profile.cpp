@@ -73,7 +73,7 @@ static Profile ReadProfileFromSection(prefs::PreferencesTable const& prefs, Stri
     Profile profile {};
 
     if (auto const v = prefs::LookupString(prefs, prefs::SectionedKey {section, k_name_key}))
-        dyn::AssignFitInCapacity(profile.name, *v);
+        AssignFitting(profile.name, *v);
     if (auto const v = prefs::LookupBool(prefs, prefs::SectionedKey {section, k_reset_on_transport_key}))
         profile.controls.settings.reset_on_transport = *v;
     if (auto const v = prefs::LookupBool(prefs, prefs::SectionedKey {section, k_mpe_enabled_key}))
@@ -175,7 +175,7 @@ Optional<Profile> LookupProfile(prefs::PreferencesTable const& prefs, String nam
 Optional<Profile> LookupDefault(prefs::PreferencesTable const& prefs) {
     if (!SectionHasAnyKeys(prefs, k_defaults_section)) return k_nullopt;
     auto profile = ReadProfileFromSection(prefs, k_defaults_section);
-    dyn::Clear(profile.name);
+    profile.name.size = 0;
     return profile;
 }
 
@@ -288,7 +288,7 @@ TEST_CASE(TestPerformanceProfiles) {
                 },
             },
         };
-        dyn::Assign(profile.name, "My controller! (main)");
+        profile.name = "My controller! (main)";
         profile.controls.param_learned_ccs[ToInt(ParamIndex::MasterTimbre)].Set(11);
         profile.controls.param_learned_ccs[ToInt(ParamIndex::MasterVolume)].Set(7);
         profile.controls.param_learned_ccs[ToInt(ParamIndex::MasterVolume)].Set(74);
@@ -311,7 +311,7 @@ TEST_CASE(TestPerformanceProfiles) {
 
         // A profile with an unset keyswitch omits the key entirely.
         Profile no_keyswitch {};
-        dyn::Assign(no_keyswitch.name, "No Keyswitch");
+        no_keyswitch.name = "No Keyswitch";
         SaveProfile(prefs, no_keyswitch);
         auto const loaded_no_keyswitch = LookupProfile(prefs, "No Keyswitch"_s);
         REQUIRE(loaded_no_keyswitch);
@@ -321,8 +321,8 @@ TEST_CASE(TestPerformanceProfiles) {
 
     SUBCASE("crud and enumeration") {
         prefs::Preferences prefs;
-        SaveProfile(prefs, Profile {.name = {"Beta"}});
-        SaveProfile(prefs, Profile {.name = {"Alpha"}});
+        SaveProfile(prefs, Profile {.name = "Beta"});
+        SaveProfile(prefs, Profile {.name = "Alpha"});
 
         auto const names = ListProfileNames(prefs, tester.scratch_arena);
         CHECK_EQ(names.size, 2u);
@@ -330,7 +330,7 @@ TEST_CASE(TestPerformanceProfiles) {
         CHECK_EQ(names[1], "Beta"_s);
 
         // Saving an existing profile replaces it entirely.
-        Profile alpha_v2 {.name = {"Alpha"}};
+        Profile alpha_v2 {.name = "Alpha"};
         alpha_v2.controls.settings.seed = 9;
         alpha_v2.controls.param_learned_ccs[ToInt(ParamIndex::Macro1)].Set(3);
         SaveProfile(prefs, alpha_v2);
@@ -355,7 +355,7 @@ TEST_CASE(TestPerformanceProfiles) {
         CHECK(!LookupDefault(prefs));
         CHECK(DefaultOrFallback(prefs) == FallbackProfile());
 
-        Profile snapshot {.name = {"Name Is Ignored"}};
+        Profile snapshot {.name = "Name Is Ignored"};
         snapshot.controls.settings.seed = 5;
         snapshot.controls.param_learned_ccs[ToInt(ParamIndex::Macro1)].Set(20);
         SaveDefault(prefs, snapshot);
@@ -379,7 +379,7 @@ TEST_CASE(TestPerformanceProfiles) {
 
     SUBCASE("name validation") {
         prefs::Preferences prefs;
-        SaveProfile(prefs, Profile {.name = {"Existing"}});
+        SaveProfile(prefs, Profile {.name = "Existing"});
 
         CHECK(!ValidateProfileName(prefs, "Good name"_s));
         CHECK(!ValidateProfileName(prefs, "  Padded  "_s));
@@ -459,7 +459,7 @@ TEST_CASE(TestPerformanceProfiles) {
 
         SUBCASE("existing profiles prevent migration") {
             prefs::Preferences prefs;
-            SaveProfile(prefs, Profile {.name = {"Custom"}});
+            SaveProfile(prefs, Profile {.name = "Custom"});
             add_legacy_pin(prefs, ParamIndex::MasterTimbre, 74);
             MigrateIfNeeded(prefs);
 
