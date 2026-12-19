@@ -3,6 +3,7 @@
 
 #include "license.hpp"
 
+#include "foundation/utils/writer.hpp"
 #include "foundation/zig_std/zig_std.hpp"
 #include "tests/framework.hpp"
 
@@ -311,35 +312,37 @@ TEST_CASE(TestLicenseParseAll) {
 
     constexpr usize k_num_licenses = 3;
     Array<Array<u8, k_package_key_size>, k_num_licenses> package_keys;
-    DynamicArray<char> combined {arena};
-    dyn::AppendSpan(combined, "Floe license keys for test@example.com\n\n"_s);
-    for (auto const i : Range(k_num_licenses)) {
-        CryptoRandomBytes(package_keys[i].data, k_package_key_size);
-        auto const text = REQUIRE_UNWRAP(CreateSignedLicense(k_test_key_id,
-                                                             package_keys[i],
-                                                             "test@example.com"_s,
-                                                             secret_key.data,
-                                                             arena));
-        dyn::AppendSpan(combined, text);
+    {
+        AllocatingWriter combined {arena};
+        TRY(combined.writer.WriteChars("Floe license keys for test@example.com\n\n"_s));
+        for (auto const i : Range(k_num_licenses)) {
+            CryptoRandomBytes(package_keys[i].data, k_package_key_size);
+            auto const text = REQUIRE_UNWRAP(CreateSignedLicense(k_test_key_id,
+                                                                 package_keys[i],
+                                                                 "test@example.com"_s,
+                                                                 secret_key.data,
+                                                                 arena));
+            TRY(combined.writer.WriteChars(text));
+        }
+
+        auto const payloads = ParseAndVerifyAll(combined.WrittenString(), arena, trusted_keys);
+        CHECK_EQ(payloads.size, k_num_licenses);
+        for (auto const i : Range(k_num_licenses))
+            CHECK(MemoryIsEqual(payloads[i].package_key.data, package_keys[i].data, k_package_key_size));
     }
 
-    auto const payloads = ParseAndVerifyAll(combined, arena, trusted_keys);
-    CHECK_EQ(payloads.size, k_num_licenses);
-    for (auto const i : Range(k_num_licenses))
-        CHECK(MemoryIsEqual(payloads[i].package_key.data, package_keys[i].data, k_package_key_size));
-
     SUBCASE("garbage between blocks is ignored, invalid blocks skipped") {
-        DynamicArray<char> mixed {arena};
-        dyn::AppendSpan(mixed, "junk\n"_s);
+        AllocatingWriter mixed {arena};
+        TRY(mixed.writer.WriteChars("junk\n"_s));
         auto const good = REQUIRE_UNWRAP(CreateSignedLicense(k_test_key_id,
                                                              package_keys[0],
                                                              "test@example.com"_s,
                                                              secret_key.data,
                                                              arena));
-        dyn::AppendSpan(mixed, good);
-        dyn::AppendSpan(mixed, ":FLOE PACKAGE LICENSE\nnot-valid-base64!!!\n:END\n"_s);
+        TRY(mixed.writer.WriteChars(good));
+        TRY(mixed.writer.WriteChars(":FLOE PACKAGE LICENSE\nnot-valid-base64!!!\n:END\n"_s));
 
-        CHECK_EQ(ParseAndVerifyAll(mixed, arena, trusted_keys).size, 1uz);
+        CHECK_EQ(ParseAndVerifyAll(mixed.WrittenString(), arena, trusted_keys).size, 1uz);
     }
 
     SUBCASE("empty text yields nothing") { CHECK_EQ(ParseAndVerifyAll(""_s, arena, trusted_keys).size, 0uz); }
