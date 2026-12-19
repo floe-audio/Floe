@@ -22,6 +22,7 @@
 //   if (success) {
 //       error_notifications.RemoveError(my_error_id);
 //   } else if (auto err = error_notifications.BeginWriteError(id)) {
+//       DEFER { error_notifications.EndWriteError(*err); };
 //       fmt::FormatAdvanceTruncating(err->title,"{}", blah);
 //       //...
 //   }
@@ -52,8 +53,8 @@ struct ThreadsafeErrorNotifications {
 
     // Writer thread.
     // Finds or creates an item with the given id.
-    // Must NOT be called with the same id whilst already 'begun'. If it doesn't return null you must call
-    // EndWriteError.
+    // Must NOT be called with the same id whilst already 'begun'. You must call EndWriteError unless it
+    // returns null.
     Item* BeginWriteError(u64 id) {
         mutex.Lock();
         DEFER { mutex.Unlock(); };
