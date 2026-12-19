@@ -127,7 +127,7 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
         DoBox(builder,
               {
                   .parent = lhs_container,
-                  .text = n.title.Items(),
+                  .text = n.title,
                   .size_from_text = true,
                   .font = FontType::Body,
               });
@@ -154,7 +154,7 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
             DoBox(builder,
                   {
                       .parent = notification,
-                      .text = n.message.Items(),
+                      .text = n.message,
                       .wrap_width = k_wrap_to_parent,
                       .size_from_text = true,
                       .font = FontType::Body,

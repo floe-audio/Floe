@@ -766,7 +766,7 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
             DoBox(builder,
                   {
                       .parent = heading_text,
-                      .text = fmt::Format(builder.arena, "Licensed to {}", record.license_email.Items()),
+                      .text = fmt::Format(builder.arena, "Licensed to {}", record.license_email),
                       .wrap_width = k_wrap_to_parent,
                       .size_from_text = true,
                       .font = FontType::Body,
@@ -947,10 +947,10 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                     if (auto err = error_notifs.BeginWriteError(job_id)) {
                         DEFER { error_notifs.EndWriteError(*err); };
                         WriteFittingAndIncrement(err->title, "Failed to install package"_s);
-                        fmt::FormatAndIncrement(err->message,
-                                                "\"{}\": {}",
-                                                path::FilenameWithoutExtension(job.job->path),
-                                                job.job->error_buffer);
+                        fmt::FormatFittingAndIncrement(err->message,
+                                                       "\"{}\": {}",
+                                                       path::FilenameWithoutExtension(job.job->path),
+                                                       job.job->error_buffer);
                     }
 
                     next = package::RemoveJob(package_install_jobs, it);
@@ -966,7 +966,7 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                 case package::InstallJob::State::DoneSuccess: {
                     error_notifs.RemoveError(job_id);
 
-                    auto const license_email = job.job->license_email.Items();
+                    String const license_email = job.job->license_email;
                     decltype(Notification::message) notification_message {};
                     u8 num_truncated = 0;
                     auto const append_line_leaving_room_for_footer = [&](String line) {
@@ -1036,15 +1036,19 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                                                      ComponentDisplayName(component, builder.arena));
                             dyn::Append(record.components, result);
                         }
-                        AssignFitting(record.license_email, job.job->license_email.Items());
+                        AssignFitting(record.license_email, job.job->license_email);
                         dyn::Assign(record.default_preset_path, suggested_default_preset);
                         record.default_preset_auto_loaded = auto_loaded;
                         dyn::Append(panel_state.successful_installs, Move(record));
                     } else {
                         if (num_truncated)
-                            fmt::FormatAndIncrement(notification_message, "... and {} more\n", num_truncated);
+                            fmt::FormatFittingAndIncrement(notification_message,
+                                                           "... and {} more\n",
+                                                           num_truncated);
                         if (license_email.size)
-                            fmt::FormatAndIncrement(notification_message, "Licensed to: {}", license_email);
+                            fmt::FormatFittingAndIncrement(notification_message,
+                                                           "Licensed to: {}",
+                                                           license_email);
 
                         auto& notification = notifications.AddOrUpdate(job_id);
                         notification.icon = Notification::IconType::Success;

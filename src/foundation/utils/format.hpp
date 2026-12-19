@@ -548,7 +548,7 @@ PUBLIC ErrorCodeOr<void> FormatToWriter(Writer& writer, String format, Args cons
 
 // Whatever doesn't fit in dest is dropped.
 template <UnsignedInt PosType, typename... Args>
-PUBLIC void FormatAndIncrement(PosType& pos, Span<char> dest, String format, Args const&... args) {
+PUBLIC void FormatFittingAndIncrement(PosType& pos, Span<char> dest, String format, Args const&... args) {
     ASSERT(pos <= dest.size);
     FixedWriter writer {dest.SubSpan(pos)};
     auto const outcome = FormatToWriter(writer.writer, format, args...);
@@ -558,12 +558,31 @@ PUBLIC void FormatAndIncrement(PosType& pos, Span<char> dest, String format, Arg
 
 // Whatever doesn't fit in dest is dropped.
 template <usize k_capacity, typename... Args>
-PUBLIC void FormatAndIncrement(FixedString<k_capacity>& dest, String format, Args const&... args) {
+PUBLIC void FormatFittingAndIncrement(FixedString<k_capacity>& dest, String format, Args const&... args) {
     FixedWriter writer {Span<char> {dest.data}.SubSpan(dest.size)};
     auto const outcome = FormatToWriter(writer.writer, format, args...);
     ASSERT_HOT(!outcome.HasError());
     dest.size += writer.writer.buffer_used;
     if (writer.truncated) DropPartialUtf8CharacterAtEnd(dest);
+}
+
+// Returns false, leaving dest as it was, if the formatted text doesn't fit.
+template <usize k_capacity, typename... Args>
+[[nodiscard]] PUBLIC bool
+TryFormatAndIncrement(FixedString<k_capacity>& dest, String format, Args const&... args) {
+    FixedWriter writer {Span<char> {dest.data}.SubSpan(dest.size)};
+    auto const outcome = FormatToWriter(writer.writer, format, args...);
+    ASSERT_HOT(!outcome.HasError());
+    if (writer.truncated) return false;
+    dest.size += writer.writer.buffer_used;
+    return true;
+}
+
+// The formatted text must fit.
+template <usize k_capacity, typename... Args>
+PUBLIC void FormatAndIncrement(FixedString<k_capacity>& dest, String format, Args const&... args) {
+    auto const fits = TryFormatAndIncrement(dest, format, args...);
+    ASSERT(fits);
 }
 
 template <typename... Args>

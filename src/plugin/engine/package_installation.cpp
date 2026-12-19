@@ -1066,7 +1066,7 @@ void OnAllUserInputReceived(InstallJob& job, ThreadPool& thread_pool) {
 static bool
 ResumeWithMatchedLicense(InstallJob& job, license::LicensePayload const& payload, ThreadPool& thread_pool) {
     CopyMemory(job.package_key.data, payload.package_key.data, encrypted_package::k_key_size);
-    AssignFitting(job.license_email, payload.email.Items());
+    AssignFitting(job.license_email, payload.email);
 
     // Move the raw file reader aside (DecryptingReader needs it to stay alive)
     job.encrypted_file_reader = Move(job.file_reader);
@@ -2576,7 +2576,7 @@ TEST_CASE(TestEncryptedPackageInstallation) {
             tester.log.Error("Installation failed: {}", job->error_buffer);
 
         CHECK_EQ(final_state, InstallJob::State::DoneSuccess);
-        CHECK_EQ(job->license_email.Items(), "test@example.com"_s);
+        CHECK_EQ(job->license_email, "test@example.com"_s);
     }
 
     return k_success;

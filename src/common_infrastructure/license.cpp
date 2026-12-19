@@ -247,7 +247,7 @@ TEST_CASE(TestLicenseRoundtrip) {
     auto const payload = REQUIRE_UNWRAP(ParseAndVerify(String(license_text), trusted_keys));
     CHECK_EQ(payload.key_id, k_test_key_id);
     CHECK(MemoryIsEqual(payload.package_key.data, package_key.data, k_package_key_size));
-    CHECK_EQ(payload.email.Items(), "test@example.com"_s);
+    CHECK_EQ(payload.email, "test@example.com"_s);
 
     SUBCASE("unknown key_id is rejected") {
         auto const empty_table = Span<TrustedSigningKey const> {};

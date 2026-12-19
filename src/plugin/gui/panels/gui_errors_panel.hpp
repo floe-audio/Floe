@@ -68,7 +68,7 @@ PUBLIC void DoErrorsPanel(GuiBuilder& builder,
                                       DoBox(builder,
                                             {
                                                 .parent = root,
-                                                .text = e.title.Items(),
+                                                .text = e.title,
                                                 .wrap_width = k_wrap_to_parent,
                                                 .size_from_text = true,
                                                 .font = FontType::Heading2,
@@ -77,7 +77,7 @@ PUBLIC void DoErrorsPanel(GuiBuilder& builder,
                                       // Description
                                       {
                                           DynamicArray<char> error_text {builder.arena};
-                                          if (e.message.size) dyn::AppendSpan(error_text, e.message.Items());
+                                          if (e.message.size) dyn::AppendSpan(error_text, e.message);
                                           if (e.error_code) {
                                               if (error_text.size) dyn::Append(error_text, '\n');
                                               fmt::Append(error_text, "{u}.", *e.error_code);
@@ -109,10 +109,10 @@ PUBLIC void DoErrorsPanel(GuiBuilder& builder,
 
                                       if (TextButton(builder, button_container, {.text = "Copy message"_s})) {
                                           auto& clipboard = GuiIo().out.set_clipboard_text;
-                                          dyn::Assign(clipboard, e.title.Items());
+                                          dyn::Assign(clipboard, e.title);
                                           if (e.message.size) {
                                               dyn::Append(clipboard, '\n');
-                                              dyn::AppendSpan(clipboard, e.message.Items());
+                                              dyn::AppendSpan(clipboard, e.message);
                                           }
                                           if (e.error_code) {
                                               dyn::Append(clipboard, '\n');

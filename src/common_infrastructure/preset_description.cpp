@@ -592,7 +592,7 @@ String WriteAutoDescription(AutoDescriptionBuffer& text,
     auto const write_headline = [&]() {
         ASSERT(size == 0);
         if (is_stacked)
-            fmt::FormatAndIncrement(size, text, "layered {}", first_inst_name);
+            fmt::FormatFittingAndIncrement(size, text, "layered {}", first_inst_name);
         else if (num_layers == 1 && first_inst_name.size)
             append_whole(first_inst_name);
 
@@ -623,8 +623,8 @@ String WriteAutoDescription(AutoDescriptionBuffer& text,
         if (show_trailing_fx_line && num_fx) {
             if (size != detail_start) append_whole(" "_s);
             FixedString<32> uses_effects {};
-            fmt::FormatAndIncrement(uses_effects, "Uses {} effects.", num_fx);
-            append_whole(uses_effects.Items());
+            fmt::FormatFittingAndIncrement(uses_effects, "Uses {} effects.", num_fx);
+            append_whole(uses_effects);
         }
     };
 
@@ -633,7 +633,7 @@ String WriteAutoDescription(AutoDescriptionBuffer& text,
             write_headline();
             if (options.folder_name.size) {
                 auto const start = size;
-                fmt::FormatAndIncrement(size, text, " [{}]", options.folder_name);
+                fmt::FormatFittingAndIncrement(size, text, " [{}]", options.folder_name);
                 for (usize i = start + 3; i < size; i++)
                     if (text[i] >= 'A' && text[i] <= 'Z') text[i] += 32;
             }

@@ -24,7 +24,7 @@ TEST_CASE(TestErrorNotifications) {
         {
             usize count = 0;
             n.ForEach([&](ThreadsafeErrorNotifications::Item const& item) {
-                CHECK_EQ(item.title.Items(), "Error"_s);
+                CHECK_EQ(item.title, "Error"_s);
                 ++count;
                 return ThreadsafeErrorNotifications::ItemIterationResult::Continue;
             });
@@ -69,7 +69,7 @@ TEST_CASE(TestErrorNotifications) {
         {
             usize count = 0;
             n.ForEach([&](ThreadsafeErrorNotifications::Item const& item) {
-                CHECK_EQ(item.title.Items(), "Updated Error"_s);
+                CHECK_EQ(item.title, "Updated Error"_s);
                 ++count;
                 return ThreadsafeErrorNotifications::ItemIterationResult::Continue;
             });
@@ -118,9 +118,9 @@ TEST_CASE(TestErrorNotifications) {
             n.ForEach([&](ThreadsafeErrorNotifications::Item const& item) {
                 auto const id = item.id.Load(LoadMemoryOrder::Acquire);
                 if (id == id1)
-                    CHECK_EQ(item.title.Items(), "Error 1"_s);
+                    CHECK_EQ(item.title, "Error 1"_s);
                 else if (id == id2)
-                    CHECK_EQ(item.title.Items(), "Error 2"_s);
+                    CHECK_EQ(item.title, "Error 2"_s);
                 else
                     TEST_FAILED("Unexpected item ID: {}", id);
                 ++count;
@@ -183,7 +183,7 @@ TEST_CASE(TestErrorNotifications) {
                 if (RandomIntInRange<u32>(seed, 0, 3) == 0)
                     return ThreadsafeErrorNotifications::ItemIterationResult::Remove;
 
-                CHECK_EQ(item.title.Items(), "title"_s);
+                CHECK_EQ(item.title, "title"_s);
 
                 // Simulate an amount of work
                 auto const volatile work_size = RandomIntInRange<usize>(seed, 0, 500);
@@ -191,7 +191,7 @@ TEST_CASE(TestErrorNotifications) {
                 for (; work < work_size; work += 1)
                     (void)work;
 
-                CHECK_EQ(item.message.Items(), "message"_s);
+                CHECK_EQ(item.message, "message"_s);
 
                 return ThreadsafeErrorNotifications::ItemIterationResult::Continue;
             });

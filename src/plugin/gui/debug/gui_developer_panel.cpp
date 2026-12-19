@@ -253,7 +253,7 @@ static void DoAudioDebugPanel(DeveloperPanel& g, Rect r) {
                g.engine.processor.voice_pool.num_active_voices.Load(LoadMemoryOrder::Relaxed));
     DevGuiText(g, "Master Audio Processing: {}", g.engine.processor.fx_need_another_frame_of_processing);
 
-    DevGuiText(g, "State diff: {}", g.engine.state_change_description.Items());
+    DevGuiText(g, "State diff: {}", g.engine.state_change_description);
 
     // NOTE: not really thread-safe to access engine.processor but it's fine for this debug UI.
     auto const max_ms = (f32)g.engine.processor.audio_processing_context.process_block_size_max /

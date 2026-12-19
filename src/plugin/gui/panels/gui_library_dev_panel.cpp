@@ -61,7 +61,7 @@ static void DoUtilitiesPanel(GuiBuilder& builder, LibraryDevPanelContext& contex
             auto& notification = context.notifications.AddOrUpdate(notification_id);
             notification.icon = Notification::IconType::Error;
             AssignFitting(notification.title, "Error installing Lua definitions"_s);
-            fmt::FormatAndIncrement(notification.message, "{}", outcome.Error());
+            fmt::FormatFittingAndIncrement(notification.message, "{}", outcome.Error());
         }
     }
 
@@ -284,7 +284,7 @@ static void DoTagBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& conte
         auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
         notification.icon = Notification::IconType::Error;
         AssignFitting(notification.title, "Error loading tags file"_s);
-        fmt::FormatAndIncrement(notification.message, "{}: {}", error_message, tags_result.Error());
+        fmt::FormatFittingAndIncrement(notification.message, "{}: {}", error_message, tags_result.Error());
         return;
     }
 
@@ -312,7 +312,7 @@ static void DoTagBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& conte
             auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
             notification.icon = Notification::IconType::Error;
             AssignFitting(notification.title, "Error writing tags file"_s);
-            fmt::FormatAndIncrement(notification.message, "{}", o.Error());
+            fmt::FormatFittingAndIncrement(notification.message, "{}", o.Error());
         }
     }
 }
@@ -539,7 +539,7 @@ DoTuningBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, Libra
         auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
         notification.icon = Notification::IconType::Error;
         AssignFitting(notification.title, "Error loading tuning file"_s);
-        fmt::FormatAndIncrement(notification.message, "{}: {}", error_message, tuning_result.Error());
+        fmt::FormatFittingAndIncrement(notification.message, "{}: {}", error_message, tuning_result.Error());
         return;
     }
 
@@ -558,7 +558,7 @@ DoTuningBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, Libra
         auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
         notification.icon = Notification::IconType::Error;
         AssignFitting(notification.title, "Error writing tuning file"_s);
-        fmt::FormatAndIncrement(notification.message, "{}", o.Error());
+        fmt::FormatFittingAndIncrement(notification.message, "{}", o.Error());
     } else {
         auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
         notification.icon = Notification::IconType::Success;
