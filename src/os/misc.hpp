@@ -238,15 +238,19 @@ Mutex& StdStreamMutex(StdStream stream);
 
 template <typename... Args>
 void StdPrintF(StdStream stream, String format, Args const&... args) {
-    auto writer = StdWriter(stream);
+    Array<u8, 1024> buffer;
+    auto writer = StdWriter(stream, buffer);
     auto _ = fmt::FormatToWriter(writer, format, args...);
+    writer.FlushOrDiscard();
 }
 template <typename... Args>
 void StdPrintFLocked(StdStream stream, String format, Args const&... args) {
     auto& mutex = StdStreamMutex(stream);
     mutex.Lock();
-    auto writer = StdWriter(stream);
+    Array<u8, 1024> buffer;
+    auto writer = StdWriter(stream, buffer);
     auto _ = fmt::FormatToWriter(writer, format, args...);
+    writer.FlushOrDiscard();
     mutex.Unlock();
 }
 
