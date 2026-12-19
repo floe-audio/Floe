@@ -47,7 +47,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterErrorNotificationsTests)                                                                       \
     X(RegisterFavouriteItemsTests)                                                                           \
     X(RegisterFilesystemTests)                                                                               \
-    X(RegisterBoundedStringTests)                                                                              \
+    X(RegisterBoundedStringTests)                                                                            \
     X(RegisterFolderNodeTests)                                                                               \
     X(RegisterFormatTests)                                                                                   \
     X(RegisterFunctionQueueTests)                                                                            \

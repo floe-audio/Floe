@@ -91,7 +91,8 @@ struct InstallJob {
     Optional<encrypted_package::DecryptingReader> decrypting_reader {};
     Array<u8, encrypted_package::k_key_size> package_key {}; // extracted from verified license
     DynamicArrayBounded<char, 4096> pasted_license_text {}; // set by UI when license is pasted
-    BoundedString<license::k_max_email_size> license_email {}; // set after successful verification, shown in UI
+    BoundedString<license::k_max_email_size>
+        license_email {}; // set after successful verification, shown in UI
 
     struct Component {
         package::Component component;

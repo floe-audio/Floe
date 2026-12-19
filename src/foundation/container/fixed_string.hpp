@@ -22,7 +22,7 @@ struct BoundedString {
     template <usize k_literal_size>
     requires(k_literal_size - 1 <= k_capacity)
     consteval BoundedString(char const (&literal)[k_literal_size]) : data {}
-                                                                 , size {k_literal_size - 1} {
+                                                                   , size {k_literal_size - 1} {
         for (usize char_index = 0; char_index < size; ++char_index)
             data[char_index] = literal[char_index];
     }

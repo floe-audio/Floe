@@ -395,8 +395,9 @@ ErrorCodeCategory const g_stacktrace_error_category {
 };
 
 struct CurrentModuleInfo {
-    // If impl is null, this is why initialisation failed. Otherwise, this is why symbols are unavailable.
-    Optional<DynamicArrayBounded<char, 256>> error {};
+    // Empty if there's no error. If impl is null, this is why initialisation failed. Otherwise, this is why
+    // symbols are unavailable.
+    BoundedString<256> error {};
     SelfModuleHandle impl = nullptr;
 };
 
@@ -409,22 +410,20 @@ Optional<String> InitStacktraceState() {
     CountedInit(g_init, [] {
         auto mod = PLACEMENT_NEW(g_current_module_info_storage) CurrentModuleInfo;
 
-        mod->error.Emplace();
-        mod->impl = CreateSelfModuleInfo(mod->error->data, mod->error->Capacity());
+        mod->impl = CreateSelfModuleInfo(mod->error.data.data, mod->error.Capacity());
         usize size = 0;
-        for (; size < mod->error->Capacity(); ++size)
-            if (mod->error->data[size] == '\0') break;
-        ASSERT(size < mod->error->Capacity(), "not null-terminated error message");
-        mod->error->size = size;
-        if (!size) mod->error.Clear();
+        for (; size < mod->error.Capacity(); ++size)
+            if (mod->error.data[size] == '\0') break;
+        ASSERT(size < mod->error.Capacity(), "not null-terminated error message");
+        mod->error.size = size;
 
         g_current_module_info.Store(mod, StoreMemoryOrder::Release);
     });
 
     auto const mod = g_current_module_info.Load(LoadMemoryOrder::Acquire);
-    if (mod->error) {
-        LogDebug(ModuleName::Global, "Failed to get debug info: {}", *mod->error);
-        if (!mod->impl) return *mod->error;
+    if (mod->error.size) {
+        LogDebug(ModuleName::Global, "Failed to get debug info: {}", mod->error.Items());
+        if (!mod->impl) return mod->error.Items();
     }
     return k_nullopt;
 }
@@ -515,9 +514,9 @@ WriteStacktrace(Span<uintptr const> addresses, Writer& writer, StacktracePrintOp
         if (ctx.return_value.HasError()) return ctx.return_value;
     } else {
         TRY(writer.WriteChars("[No module info available"_s));
-        if (mod && mod->error) {
+        if (mod && mod->error.size) {
             TRY(writer.WriteChars(": "));
-            TRY(writer.WriteChars(*mod->error));
+            TRY(writer.WriteChars(mod->error.Items()));
         }
         TRY(writer.WriteChars("]\n"));
 
