@@ -162,57 +162,35 @@ void SortFolderTree(FolderNode* root) {
         SortFolderTree(child);
 }
 
-FolderNode* FirstCommonAncestor(Span<FolderNode*> nodes, ArenaAllocator& scratch_arena) {
+static usize Depth(FolderNode const* node) {
+    usize depth = 0;
+    for (auto* ancestor = node->parent; ancestor; ancestor = ancestor->parent)
+        ++depth;
+    return depth;
+}
+
+static FolderNode* CommonAncestorOfPair(FolderNode* a, FolderNode* b) {
+    auto depth_a = Depth(a);
+    auto depth_b = Depth(b);
+    for (; depth_a > depth_b; --depth_a)
+        a = a->parent;
+    for (; depth_b > depth_a; --depth_b)
+        b = b->parent;
+    while (a != b) {
+        a = a->parent;
+        b = b->parent;
+    }
+    return a;
+}
+
+FolderNode* FirstCommonAncestor(Span<FolderNode*> nodes) {
     ASSERT(nodes.size);
-
-    if (nodes.size == 1) return nodes[0];
-
-    // Collect ancestor paths for all nodes
-    DynamicArray<DynamicArray<FolderNode*>> ancestor_paths(scratch_arena);
-    ASSERT(ancestor_paths.Reserve(nodes.size));
-
-    for (auto node : nodes) {
-        DynamicArray<FolderNode*> path(scratch_arena);
-
-        // Build path from node to root
-        for (auto* current = node; current; current = current->parent) {
-            auto const appended = dyn::Append(path, current);
-            ASSERT(appended);
-        }
-
-        auto const appended = dyn::Append(ancestor_paths, Move(path));
-        ASSERT(appended);
+    auto ancestor = nodes[0];
+    for (auto node : nodes.SubSpan(1)) {
+        ancestor = CommonAncestorOfPair(ancestor, node);
+        ASSERT(ancestor);
     }
-
-    // Find the shortest path length to avoid going out of bounds
-    usize min_path_length = ancestor_paths[0].size;
-    for (usize i = 1; i < ancestor_paths.size; ++i)
-        if (ancestor_paths[i].size < min_path_length) min_path_length = ancestor_paths[i].size;
-
-    // Find common ancestors by checking from the root (end of paths) towards leaves
-    FolderNode* common_ancestor = nullptr;
-    for (usize depth = 0; depth < min_path_length; ++depth) {
-        usize index_from_end = ancestor_paths[0].size - 1 - depth;
-        FolderNode* candidate = ancestor_paths[0][index_from_end];
-
-        // Check if this ancestor exists at the same depth in all other paths
-        bool is_common = true;
-        for (usize path_idx = 1; path_idx < ancestor_paths.size; ++path_idx) {
-            usize other_index_from_end = ancestor_paths[path_idx].size - 1 - depth;
-            if (ancestor_paths[path_idx][other_index_from_end] != candidate) {
-                is_common = false;
-                break;
-            }
-        }
-
-        if (is_common)
-            common_ancestor = candidate;
-        else
-            break;
-    }
-
-    ASSERT(common_ancestor);
-    return common_ancestor;
+    return ancestor;
 }
 
 TEST_CASE(TestFolderFromString) {
@@ -351,7 +329,7 @@ TEST_CASE(TestFirstCommonAncestor) {
         REQUIRE(folder1 != nullptr);
 
         Array<FolderNode*, 1> nodes {folder1};
-        auto result = FirstCommonAncestor(nodes.Items(), a);
+        auto result = FirstCommonAncestor(nodes.Items());
         CHECK(result == folder1);
     }
 
@@ -362,7 +340,7 @@ TEST_CASE(TestFirstCommonAncestor) {
         REQUIRE(folder2 != nullptr);
 
         Array<FolderNode*, 2> nodes {folder1, folder2};
-        auto result = FirstCommonAncestor(nodes.Items(), a);
+        auto result = FirstCommonAncestor(nodes.Items());
         CHECK(result->name == "Parent"_s);
         CHECK(result == folder1->parent);
         CHECK(result == folder2->parent);
@@ -375,7 +353,7 @@ TEST_CASE(TestFirstCommonAncestor) {
         REQUIRE(folder2 != nullptr);
 
         Array<FolderNode*, 2> nodes {folder1, folder2};
-        auto result = FirstCommonAncestor(nodes.Items(), a);
+        auto result = FirstCommonAncestor(nodes.Items());
         CHECK(result->name == "A"_s);
     }
 
@@ -388,7 +366,7 @@ TEST_CASE(TestFirstCommonAncestor) {
         REQUIRE(folder3 != nullptr);
 
         Array<FolderNode*, 3> nodes {folder1, folder2, folder3};
-        auto result = FirstCommonAncestor(nodes.Items(), a);
+        auto result = FirstCommonAncestor(nodes.Items());
         CHECK(result->name == "Common"_s);
     }
 
@@ -402,14 +380,14 @@ TEST_CASE(TestFirstCommonAncestor) {
         REQUIRE(grandchild != nullptr);
 
         Array<FolderNode*, 3> nodes {parent, child, grandchild};
-        auto result = FirstCommonAncestor(nodes.Items(), a);
+        auto result = FirstCommonAncestor(nodes.Items());
         CHECK(result == parent);
         CHECK(result->name == "Parent"_s);
     }
 
     SUBCASE("all nodes are root") {
         Array<FolderNode*, 2> nodes {&root, &root};
-        auto result = FirstCommonAncestor(nodes.Items(), a);
+        auto result = FirstCommonAncestor(nodes.Items());
         CHECK(result == &root);
     }
 

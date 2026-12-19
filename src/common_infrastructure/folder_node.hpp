@@ -68,7 +68,7 @@ void SortFolderTree(FolderNode* root);
 
 // Returns the node that is the first common ancestor of all the nodes. IMPORTANT: all nodes must have the
 // same single top-level node.
-FolderNode* FirstCommonAncestor(Span<FolderNode*> nodes, ArenaAllocator& scratch_arena);
+FolderNode* FirstCommonAncestor(Span<FolderNode*> nodes);
 
 PUBLIC bool IsInsideFolder(FolderNode const* node, usize folder_hash) {
     for (auto f = node; f; f = f->parent)

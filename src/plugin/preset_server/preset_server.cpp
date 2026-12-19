@@ -790,7 +790,7 @@ struct FoldersAggregateInfo {
                     .id = k_misc_bank_id,
                     .subtitle = ""_s,
                 };
-                auto const node = FirstCommonAncestor(miscellaneous_banks, scratch_arena);
+                auto const node = FirstCommonAncestor(miscellaneous_banks);
                 auto listing = node->user_data.As<PresetFolderListing>();
                 listing->fallback_preset_bank_info = &k_miscellaneous_info;
             }
