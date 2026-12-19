@@ -1965,7 +1965,7 @@ void Context::BeginViewport(ViewportConfig const& cfg, Viewport* viewport, Rect 
         ASSERT(r.y >= 0);
     }
 
-    AssignFitting(viewport->debug_name, debug_name);
+    viewport->debug_name = debug_name;
     viewport->active = true;
     viewport->cfg = cfg;
 

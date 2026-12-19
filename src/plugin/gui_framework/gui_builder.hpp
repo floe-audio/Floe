@@ -103,7 +103,7 @@ struct BoxViewportConfig {
     // to pixels.
     imgui::ViewportConfig viewport_config;
 
-    String debug_name {}; // Recommended but optional.
+    String debug_name {}; // Recommended but optional. Must have static storage, it isn't copied.
 };
 
 enum class GuiBuilderPass : u8 {

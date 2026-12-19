@@ -747,7 +747,7 @@ struct BrowserOpenerViewportOptions {
     imgui::Id viewport_id;
     Box bounds;
     BoxViewportConfig::RunFunction run;
-    String debug_name {};
+    String debug_name {}; // Must have static storage, it isn't copied.
 };
 void DoBrowserOpenerViewport(GuiBuilder& builder, BrowserOpenerViewportOptions const& options);
 

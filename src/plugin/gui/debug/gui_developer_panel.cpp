@@ -181,7 +181,7 @@ static void DoImGuiInspector(DeveloperPanel& g, Rect r) {
     auto const hov = g.imgui.hovered_viewport;
     if (debug_viewports && hov) {
         DevGuiText(g, "Hovered ID: {}", hov->id);
-        DevGuiText(g, "Hovered name: {}", hov->debug_name.Items());
+        DevGuiText(g, "Hovered name: {}", hov->debug_name);
         DevGuiText(g, "Hovered root: {}", hov->root_viewport->id);
 
         DevGuiText(g, "Hovered padding lr: {}, tb: {}", hov->cfg.padding.lr, hov->cfg.padding.tb);

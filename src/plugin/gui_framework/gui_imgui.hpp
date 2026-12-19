@@ -327,7 +327,7 @@ struct Viewport {
 
     ViewportConfig cfg = {};
 
-    FixedString<128> debug_name;
+    String debug_name {}; // Not copied: points at the string given to BeginViewport.
     bool active = false;
 
     b8x2 contents_was_auto = false;
@@ -674,6 +674,9 @@ struct Context {
     // IMPORTANT: what the rectangle argument means depends on the config's positioning. See
     // ViewportPositioning. For auto_width/auto_height viewports, the corresponding size dimension is ignored.
     // For WindowCentred, the position is ignored (it's computed automatically).
+    //
+    // The name is kept by the viewport without being copied, and viewports outlive the frame, so it must be
+    // a string with static storage such as a literal.
     void BeginViewport(ViewportConfig const& config, Rect r, String unique_name);
     void BeginViewport(ViewportConfig const& config, Id id, Rect r, String debug_name = {});
 
