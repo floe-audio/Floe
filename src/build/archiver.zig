@@ -219,11 +219,20 @@ fn createArchive(
             };
         },
         .tar_gz => {
-            // Zig 0.15's std.compress.flate cannot compress, so we build the tar in memory and gzip it with miniz.
-            var tar_bytes: std.Io.Writer.Allocating = .init(allocator);
-            defer tar_bytes.deinit();
+            const out_file = std.Io.Dir.cwd().createFile(io, out_path, .{}) catch |err| {
+                std.log.err("Failed to create archive file: {s}\n", .{out_path});
+                return err;
+            };
+            defer out_file.close(io);
 
-            var archive: Archive = .{ .tar_gz = .{ .underlying_writer = &tar_bytes.writer } };
+            var file_write_buffer: [64 * 1024]u8 = undefined;
+            var file_writer = out_file.writer(io, &file_write_buffer);
+
+            const compress_window = try allocator.alloc(u8, std.compress.flate.max_window_len);
+            const compress = try allocator.create(std.compress.flate.Compress);
+            compress.* = try .init(&file_writer.interface, compress_window, .gzip, .default);
+
+            var archive: Archive = .{ .tar_gz = .{ .underlying_writer = &compress.writer } };
 
             // Add files and directories to archive
             for (files) |file| {
@@ -231,37 +240,10 @@ fn createArchive(
             }
 
             try archive.tar_gz.finishPedantically();
-
-            try writeGzipFile(io, out_path, tar_bytes.written());
+            try compress.finish();
+            try file_writer.interface.flush();
         },
     }
-}
-
-fn writeGzipFile(io: std.Io, out_path: []const u8, uncompressed: []const u8) !void {
-    var deflated_size: usize = 0;
-    const deflated_ptr = c.tdefl_compress_mem_to_heap(
-        uncompressed.ptr,
-        uncompressed.len,
-        &deflated_size,
-        // Negative window bits means raw deflate with no zlib header.
-        @intCast(c.tdefl_create_comp_flags_from_zip_params(c.MZ_DEFAULT_LEVEL, -c.MZ_DEFAULT_WINDOW_BITS, c.MZ_DEFAULT_STRATEGY)),
-    ) orelse return error.GzipCompressFailed;
-    defer c.mz_free(deflated_ptr);
-    const deflated = @as([*]const u8, @ptrCast(deflated_ptr))[0..deflated_size];
-
-    const out_file = try std.Io.Dir.cwd().createFile(io, out_path, .{});
-    defer out_file.close(io);
-
-    var write_buffer: [64 * 1024]u8 = undefined;
-    var file_writer = out_file.writer(io, &write_buffer);
-    const writer = &file_writer.interface;
-
-    // RFC 1952 header: magic, deflate method, no flags, zero mtime, no extra flags, unknown OS.
-    try writer.writeAll(&.{ 0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255 });
-    try writer.writeAll(deflated);
-    try writer.writeInt(u32, @truncate(c.mz_crc32(c.MZ_CRC32_INIT, uncompressed.ptr, uncompressed.len)), .little);
-    try writer.writeInt(u32, @truncate(uncompressed.len), .little);
-    try writer.flush();
 }
 
 pub fn main(init: std.process.Init) !void {
