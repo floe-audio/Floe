@@ -25,7 +25,7 @@ struct PackageInstallPanelState {
 
     struct SuccessfulInstall {
         struct ComponentResult {
-            DynamicArrayBounded<char, 100> name {};
+            FixedString<100> name {};
             String action_taken {}; // Static string.
             bool installed {};
         };
@@ -1032,8 +1032,7 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                                 .action_taken = package::TypeOfActionTaken(component),
                                 .installed = component.installed_path.size != 0,
                             };
-                            dyn::AssignFitInCapacity(result.name,
-                                                     ComponentDisplayName(component, builder.arena));
+                            AssignFitting(result.name, ComponentDisplayName(component, builder.arena));
                             dyn::Append(record.components, result);
                         }
                         AssignFitting(record.license_email, job.job->license_email);
