@@ -453,6 +453,8 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
 
             bool run_test = true;
             do {
+                ASSERT(tester.last_capture == nullptr);
+                tester.capture_arena.ResetCursorAndConsolidateRegions();
                 tester.scratch_arena.ResetCursorAndConsolidateRegions();
                 tester.should_reenter = false;
                 tester.subcases_current_max_level = 0;
@@ -565,6 +567,12 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
     return num_failed ? 1 : 0;
 }
 
+static void LogCapturesOldestFirst(Tester& tester, CaptureScope const* capture) {
+    if (!capture) return;
+    LogCapturesOldestFirst(tester, capture->previous);
+    tester.log.Error("  With {}", capture->text);
+}
+
 __attribute__((noinline)) void
 Check(Tester& tester, bool expression, String message, FailureAction failure_action, String file, int line) {
     ++tester.current_test_num_assertions;
@@ -580,18 +588,7 @@ Check(Tester& tester, bool expression, String message, FailureAction failure_act
         for (auto const& s : tester.subcases_stack)
             tester.log.Error("  SUBCASE   {}", s.name);
 
-        auto capture = tester.capture_buffer.UsedStackData();
-        if (capture.size) {
-            auto capture_str = String {(char const*)capture.data, capture.size};
-
-            while (auto pos = Find(capture_str, '\n')) {
-                String const part {capture_str.data, *pos};
-                tester.log.Error(part);
-
-                capture_str.RemovePrefix(*pos + 1);
-            }
-            if (capture_str.size) tester.log.Error(capture_str);
-        }
+        LogCapturesOldestFirst(tester, tester.last_capture);
 
         auto _ = PrintCurrentStacktrace(StdStream::Err, {}, ProgramCounter {CALL_SITE_PROGRAM_COUNTER});
 

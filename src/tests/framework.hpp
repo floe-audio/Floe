@@ -81,6 +81,7 @@ struct Result {
 };
 
 struct Tester;
+struct CaptureScope;
 using TestFunction = Result (*)(Tester&);
 using CreateFixturePointer = void* (*)(Allocator& a, Tester& tester);
 using DeleteFixturePointer = void (*)(void*, Allocator& a);
@@ -193,7 +194,8 @@ struct Tester {
     // public
     TestLogger log {*this};
     ArenaAllocator scratch_arena {PageAllocator::Instance()};
-    FixedSizeAllocator<Kb(8)> capture_buffer {&PageAllocator::Instance()};
+    ArenaAllocator capture_arena {PageAllocator::Instance()};
+    CaptureScope* last_capture {};
     u64 random_seed = RandomSeed();
     String clap_plugin_path {};
 
@@ -216,6 +218,17 @@ struct Tester {
     DeleteFixturePointer delete_fixture {};
     u16 repeat_tests = 1;
     Optional<File> gha_annotations_out {};
+};
+
+struct CaptureScope {
+    NON_COPYABLE_AND_MOVEABLE(CaptureScope);
+    CaptureScope(Tester& tester, String text) : tester(tester), text(text), previous(tester.last_capture) {
+        tester.last_capture = this;
+    }
+    ~CaptureScope() { tester.last_capture = previous; }
+    Tester& tester;
+    String text;
+    CaptureScope* previous;
 };
 
 void RegisterTest(Tester& tester, TestFunction f, String title);
@@ -380,14 +393,11 @@ Type& CreateOrFetchFixtureObject(Tester& tester) {
 // The name doesn't have to be a string literal, it any runtime string.
 #define SUBCASE(name) if (auto CONCAT(subcase_, __COUNTER__) = tests::Subcase(tester, name))
 
-// If you capture too much information (8kb at the moment), the output will be truncated at that threshold.
-// This works as a stack though - when the capture goes out of scope the stack is popped.
-#define CAPTURE_IMPL(string_name, value_to_capture)                                                          \
-    DynamicArray<char> string_name {tester.capture_buffer};                                                  \
-    fmt::Append(string_name, "  With {} := {}\n", #value_to_capture, value_to_capture);                      \
-    string_name.ShrinkToFit()
-
-#define CAPTURE(value_to_capture) CAPTURE_IMPL(CONCAT(capture_string_, __COUNTER__), value_to_capture)
+// The text is formatted when CAPTURE runs and is printed for any failure while the capture is in scope.
+#define CAPTURE(value_to_capture)                                                                            \
+    tests::CaptureScope CONCAT(capture_scope_, __COUNTER__) {                                                \
+        tester, fmt::Format(tester.capture_arena, "{} := {}", #value_to_capture, value_to_capture)           \
+    }
 
 #if !PRODUCTION_BUILD
 
