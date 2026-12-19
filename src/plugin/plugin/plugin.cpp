@@ -891,13 +891,14 @@ static bool ClapParamsGetInfo(clap_plugin_t const* plugin, u32 param_index, clap
             (module_string.size + 1 + desc.name.size + 1 <= CLAP_NAME_SIZE)) {
             // Fill module + name.
             usize pos = 0;
+            auto const name = MutableString {param_info->name, CLAP_NAME_SIZE};
 
             if (module_string.size) {
-                WriteAndIncrement(pos, param_info->name, module_string);
-                WriteAndIncrement(pos, param_info->name, ' ');
+                WriteAndIncrement(pos, name, module_string);
+                WriteAndIncrement(pos, name, ' ');
             }
-            WriteAndIncrement(pos, param_info->name, desc.name);
-            WriteAndIncrement(pos, param_info->name, '\0');
+            WriteAndIncrement(pos, name, desc.name);
+            WriteAndIncrement(pos, name, '\0');
 
             ASSERT(pos <= CLAP_NAME_SIZE);
         } else {

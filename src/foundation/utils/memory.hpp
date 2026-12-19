@@ -99,6 +99,7 @@ PUBLIC constexpr Span<u8 const> AsBytes(Type const& obj) {
     return {(u8 const*)&obj, sizeof(Type)};
 }
 
+// Nothing checks that src fits: dest's size isn't known.
 template <typename DestType, typename Type>
 PUBLIC constexpr void WriteAndIncrement(UnsignedInt auto& pos, DestType* dest, Type const& src) {
     if constexpr (requires(Type t) {
@@ -117,14 +118,23 @@ PUBLIC constexpr void WriteAndIncrement(UnsignedInt auto& pos, DestType* dest, T
     }
 }
 
+// src must fit.
 template <typename DestType, typename Type>
 PUBLIC constexpr void WriteAndIncrement(UnsignedInt auto& pos, Span<DestType> dest, Type const& src) {
+    ASSERT(pos <= dest.size);
+    if constexpr (requires {
+                      { src.size } -> Convertible<usize>;
+                  })
+        ASSERT(src.size <= dest.size - pos);
+    else
+        ASSERT(pos != dest.size);
     WriteAndIncrement(pos, dest.data, src);
 }
 
+// src must fit.
 template <ContiguousContainer DestType, typename Type>
 PUBLIC constexpr void WriteAndIncrement(UnsignedInt auto& pos, DestType& dest, Type const& src) {
-    WriteAndIncrement(pos, dest.data, src);
+    WriteAndIncrement(pos, Span<typename DestType::ValueType> {dest.data, dest.size}, src);
 }
 
 // Whatever doesn't fit in dest is dropped.
