@@ -816,7 +816,7 @@ static void UpdateAndRender(AppWindow& window) {
                             auto const inv_h = 1.0f / req.rect.h;
                             for (auto const& o : req.overlays) {
                                 TRY(json::WriteObjectBegin(ctx));
-                                TRY(json::WriteKeyValue(ctx, "name", (String)o.name));
+                                TRY(json::WriteKeyValue(ctx, "name", o.name));
                                 TRY(json::WriteKeyValue(ctx, "x", (o.rect.x - req.rect.x) * inv_w));
                                 TRY(json::WriteKeyValue(ctx, "y", (o.rect.y - req.rect.y) * inv_h));
                                 TRY(json::WriteKeyValue(ctx, "w", o.rect.w * inv_w));

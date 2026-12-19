@@ -134,7 +134,7 @@ static void InitSentry(Sentry& sentry, DsnInfo dsn) {
         TRY(json::WriteKeyObjectBegin(json, "device"));
         TRY(json::WriteKeyValue(json, "name", "desktop"));
         TRY(json::WriteKeyValue(json, "arch", system.Arch()));
-        TRY(json::WriteKeyValue(json, "cpu_description", system.cpu_name.Items()));
+        TRY(json::WriteKeyValue(json, "cpu_description", system.cpu_name));
         TRY(json::WriteKeyValue(json, "processor_count", system.num_logical_cpus));
         TRY(json::WriteKeyValue(json, "processor_frequency", system.frequency_mhz));
         TRY(json::WriteKeyValue(json, "memory_size", system.total_ram_bytes));
@@ -145,20 +145,18 @@ static void InitSentry(Sentry& sentry, DsnInfo dsn) {
     sentry.os_context_json = CreateJsonBlob(sentry, [](json::WriteContext& json_writer) -> ErrorCodeOr<void> {
         auto const os = GetOsInfo();
         TRY(json::WriteKeyObjectBegin(json_writer, "os"));
-        TRY(json::WriteKeyValue(json_writer, "name", os.name.Items()));
-        if (os.version.size) TRY(json::WriteKeyValue(json_writer, "version", os.version.Items()));
-        if (os.build.size) TRY(json::WriteKeyValue(json_writer, "build", os.build.Items()));
+        TRY(json::WriteKeyValue(json_writer, "name", os.name));
+        if (os.version.size) TRY(json::WriteKeyValue(json_writer, "version", os.version));
+        if (os.build.size) TRY(json::WriteKeyValue(json_writer, "build", os.build));
         if (os.kernel_version.size)
-            TRY(json::WriteKeyValue(json_writer, "kernel_version", os.kernel_version.Items()));
-        if (os.pretty_name.size) TRY(json::WriteKeyValue(json_writer, "pretty_name", os.pretty_name.Items()));
+            TRY(json::WriteKeyValue(json_writer, "kernel_version", os.kernel_version));
+        if (os.pretty_name.size) TRY(json::WriteKeyValue(json_writer, "pretty_name", os.pretty_name));
         if (os.distribution_name.size)
-            TRY(json::WriteKeyValue(json_writer, "distribution_name", os.distribution_name.Items()));
+            TRY(json::WriteKeyValue(json_writer, "distribution_name", os.distribution_name));
         if (os.distribution_version.size)
-            TRY(json::WriteKeyValue(json_writer, "distribution_version", os.distribution_version.Items()));
+            TRY(json::WriteKeyValue(json_writer, "distribution_version", os.distribution_version));
         if (os.distribution_pretty_name.size)
-            TRY(json::WriteKeyValue(json_writer,
-                                    "distribution_pretty_name",
-                                    os.distribution_pretty_name.Items()));
+            TRY(json::WriteKeyValue(json_writer, "distribution_pretty_name", os.distribution_pretty_name));
         TRY(json::WriteObjectEnd(json_writer));
         return k_success;
     });
