@@ -688,16 +688,10 @@ static void TrashPackageFile(String package_path,
 
     if (outcome.HasValue()) {
         error_notifs.RemoveError(id);
-        notifications.AddOrUpdate(
-            id,
-            [f = DynamicArrayBounded<char, 200>(path::Filename(package_path))](ArenaAllocator&) {
-                return NotificationDisplayInfo {
-                    .title = "Package File Sent to " TRASH_NAME,
-                    .message = f,
-                    .dismissable = true,
-                    .icon = NotificationDisplayInfo::IconType::Success,
-                };
-            });
+        auto& notification = notifications.AddOrUpdate(id);
+        notification.icon = Notification::IconType::Success;
+        AssignFitting(notification.title, "Package File Sent to " TRASH_NAME ""_s);
+        AssignFitting(notification.message, path::Filename(package_path));
     } else if (auto item = error_notifs.BeginWriteError(id)) {
         DEFER { error_notifs.EndWriteError(*item); };
         WriteFittingAndIncrement(item->title, "Failed to send package file to " TRASH_NAME ""_s);
@@ -915,21 +909,21 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
     package::InstallJob* job_awaiting_user_input = nullptr;
     bool license_key_needed = false;
     if (!package_install_jobs.Empty()) {
-        if (notifications.AddOrUpdate(
-                k_installing_packages_notif_id,
-                [&package_install_jobs](ArenaAllocator& scratch_arena) -> NotificationDisplayInfo {
-                    NotificationDisplayInfo c {};
-                    c.icon = NotificationDisplayInfo::IconType::Busy;
-                    c.dismissable = false;
-                    if (!package_install_jobs.Empty())
-                        c.title = fmt::Format(
-                            scratch_arena,
-                            "Installing {}{}",
-                            path::FilenameWithoutExtension(package_install_jobs.First().job->path),
-                            package_install_jobs.ContainsMoreThanOne() ? " and others" : "");
-                    return c;
-                })) {
+        if (!notifications.Find(k_installing_packages_notif_id))
             GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
+        {
+            auto& notification = notifications.AddOrUpdate(k_installing_packages_notif_id);
+            notification.icon = Notification::IconType::Busy;
+            notification.dismissable = false;
+            auto const others_suffix = package_install_jobs.ContainsMoreThanOne() ? " and others"_s : ""_s;
+            AssignFitting(notification.title, "Installing "_s);
+            auto package_name = path::FilenameWithoutExtension(package_install_jobs.First().job->path);
+            auto const max_name_size =
+                notification.title.data.size - notification.title.size - others_suffix.size;
+            if (package_name.size > max_name_size)
+                package_name.size = FindUtf8TruncationPoint(package_name, max_name_size);
+            WriteFittingAndIncrement(notification.title, package_name);
+            WriteFittingAndIncrement(notification.title, others_suffix);
         }
 
         for (auto it = package_install_jobs.begin(); it != package_install_jobs.end();) {
@@ -973,7 +967,7 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                     error_notifs.RemoveError(job_id);
 
                     auto const license_email = job.job->license_email.Items();
-                    FixedString<k_notification_buffer_size - sizeof(usize)> notification_message {};
+                    decltype(Notification::message) notification_message {};
                     u8 num_truncated = 0;
                     auto const append_line_leaving_room_for_footer = [&](String line) {
                         auto const footer_size =
@@ -1052,16 +1046,10 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                         if (license_email.size)
                             fmt::FormatAndIncrement(notification_message, "Licensed to: {}", license_email);
 
-                        notifications.AddOrUpdate(
-                            job_id,
-                            [notification_message](ArenaAllocator&) -> NotificationDisplayInfo {
-                                NotificationDisplayInfo c {};
-                                c.icon = NotificationDisplayInfo::IconType::Success;
-                                c.dismissable = true;
-                                c.title = "Installation Complete";
-                                c.message = notification_message.Items();
-                                return c;
-                            });
+                        auto& notification = notifications.AddOrUpdate(job_id);
+                        notification.icon = Notification::IconType::Success;
+                        AssignFitting(notification.title, "Installation Complete"_s);
+                        notification.message = notification_message;
                     }
                     GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
 

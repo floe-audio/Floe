@@ -92,7 +92,7 @@ static void FeedbackPanel(GuiBuilder& builder, FeedbackPanelContext& context, Fe
                                                 state.email.size ? Optional<String> {state.email} : k_nullopt,
                                                 state.send_diagnostic_data);
         String notification_message = {};
-        auto icon = NotificationDisplayInfo::IconType::Success;
+        auto icon = Notification::IconType::Success;
         switch (return_code) {
             case ReportFeedbackReturnCode::Success: {
                 notification_message = "Feedback submitted successfully"_s;
@@ -103,34 +103,28 @@ static void FeedbackPanel(GuiBuilder& builder, FeedbackPanelContext& context, Fe
             }
             case ReportFeedbackReturnCode::InvalidEmail: {
                 notification_message = "Invalid email address"_s;
-                icon = NotificationDisplayInfo::IconType::Error;
+                icon = Notification::IconType::Error;
                 break;
             }
             case ReportFeedbackReturnCode::Busy: {
                 notification_message = "Feedback submission already in progress"_s;
-                icon = NotificationDisplayInfo::IconType::Error;
+                icon = Notification::IconType::Error;
                 break;
             }
             case ReportFeedbackReturnCode::DescriptionTooLong: {
                 notification_message = "Description too long"_s;
-                icon = NotificationDisplayInfo::IconType::Error;
+                icon = Notification::IconType::Error;
                 break;
             }
             case ReportFeedbackReturnCode::DescriptionEmpty: {
                 notification_message = "Description cannot be empty"_s;
-                icon = NotificationDisplayInfo::IconType::Error;
+                icon = Notification::IconType::Error;
                 break;
             }
         }
-        context.notifications.AddOrUpdate(
-            SourceLocationHash(),
-            [icon, title = notification_message](ArenaAllocator&) -> NotificationDisplayInfo {
-                return {
-                    .title = title,
-                    .dismissable = true,
-                    .icon = icon,
-                };
-            });
+        auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
+        notification.icon = icon;
+        AssignFitting(notification.title, notification_message);
     }
 }
 

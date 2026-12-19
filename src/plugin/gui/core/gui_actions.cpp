@@ -35,16 +35,10 @@ void UninstallSampleLibrary(imgui::Context& imgui,
 
                 if (outcome.HasValue()) {
                     error_notifications.RemoveError(id);
-                    gui_notifications.AddOrUpdate(
-                        id,
-                        [p = DynamicArrayBounded<char, 200>(path::Filename(cloned_path))](ArenaAllocator&) {
-                            return NotificationDisplayInfo {
-                                .title = "Library Deleted",
-                                .message = p,
-                                .dismissable = true,
-                                .icon = NotificationDisplayInfo::IconType::Success,
-                            };
-                        });
+                    auto& notification = gui_notifications.AddOrUpdate(id);
+                    notification.icon = Notification::IconType::Success;
+                    AssignFitting(notification.title, "Library Deleted"_s);
+                    AssignFitting(notification.message, path::Filename(cloned_path));
                 } else if (auto item = error_notifications.BeginWriteError(id)) {
                     DEFER { error_notifications.EndWriteError(*item); };
                     WriteFittingAndIncrement(item->title, "Failed to send library to trash"_s);

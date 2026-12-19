@@ -28,11 +28,9 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
         ++next;
         DEFER { it = next; };
 
-        auto const config = n.get_diplay_info(builder.arena);
-
         auto const seconds_since_added = GuiIo().in.current_time - n.time_added;
 
-        if (config.dismissable && seconds_since_added > k_dismiss_seconds) {
+        if (n.dismissable && seconds_since_added > k_dismiss_seconds) {
             next = notifications.Remove(it);
             continue;
         }
@@ -76,7 +74,7 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
                                              },
                                          });
 
-        if (config.icon == NotificationDisplayInfo::IconType::Busy) {
+        if (n.icon == Notification::IconType::Busy) {
             // A slowly turning arc, so it's clear the GUI hasn't frozen during long operations.
             auto const spinner = DoBox(builder,
                                        {
@@ -95,20 +93,18 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
                 dl->PathStroke(ToU32(Col {.c = Col::Subtext1}), false, 2.0f);
             }
             GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
-        } else if (config.icon != NotificationDisplayInfo::IconType::None) {
+        } else if (n.icon != Notification::IconType::None) {
             DoBox(builder,
                   {
                       .parent = lhs_container,
                       .text = ({
                           String str {};
-                          switch (config.icon) {
-                              case NotificationDisplayInfo::IconType::None:
-                              case NotificationDisplayInfo::IconType::Busy: PanicIfReached();
-                              case NotificationDisplayInfo::IconType::Info: str = ICON_FA_INFO; break;
-                              case NotificationDisplayInfo::IconType::Success: str = ICON_FA_CHECK; break;
-                              case NotificationDisplayInfo::IconType::Error:
-                                  str = ICON_FA_TRIANGLE_EXCLAMATION;
-                                  break;
+                          switch (n.icon) {
+                              case Notification::IconType::None:
+                              case Notification::IconType::Busy: PanicIfReached();
+                              case Notification::IconType::Info: str = ICON_FA_INFO; break;
+                              case Notification::IconType::Success: str = ICON_FA_CHECK; break;
+                              case Notification::IconType::Error: str = ICON_FA_TRIANGLE_EXCLAMATION; break;
                           }
                           str;
                       }),
@@ -116,12 +112,12 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
                       .font = FontType::Icons,
                       .text_colours = {({
                           Col::Id c {};
-                          switch (config.icon) {
-                              case NotificationDisplayInfo::IconType::None:
-                              case NotificationDisplayInfo::IconType::Busy: PanicIfReached();
-                              case NotificationDisplayInfo::IconType::Info: c = Col::Subtext1; break;
-                              case NotificationDisplayInfo::IconType::Success: c = Col::Green; break;
-                              case NotificationDisplayInfo::IconType::Error: c = Col::Red; break;
+                          switch (n.icon) {
+                              case Notification::IconType::None:
+                              case Notification::IconType::Busy: PanicIfReached();
+                              case Notification::IconType::Info: c = Col::Subtext1; break;
+                              case Notification::IconType::Success: c = Col::Green; break;
+                              case Notification::IconType::Error: c = Col::Red; break;
                           }
                           Col {.c = c};
                       })},
@@ -131,13 +127,13 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
         DoBox(builder,
               {
                   .parent = lhs_container,
-                  .text = config.title,
+                  .text = n.title.Items(),
                   .size_from_text = true,
                   .font = FontType::Body,
               });
 
         bool dismiss_clicked = false;
-        if (config.dismissable) {
+        if (n.dismissable) {
             if (DoBox(builder,
                       {
                           .parent = title_container,
@@ -154,18 +150,18 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
             }
         }
 
-        if (config.message.size) {
+        if (n.message.size) {
             DoBox(builder,
                   {
                       .parent = notification,
-                      .text = config.message,
+                      .text = n.message.Items(),
                       .wrap_width = k_wrap_to_parent,
                       .size_from_text = true,
                       .font = FontType::Body,
                   });
         }
 
-        // config can reference the notification's memory, so remove only after we're done with it.
+        // The boxes reference the notification's text, so remove only after we're done with it.
         if (dismiss_clicked) next = notifications.Remove(it);
     }
 }

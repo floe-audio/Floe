@@ -429,17 +429,10 @@ void PresetFolderRightClickMenu(GuiBuilder& builder,
 
                     if (outcome.HasValue()) {
                         error_notifications.RemoveError(id);
-                        gui_notifications.AddOrUpdate(
-                            id,
-                            [p = DynamicArrayBounded<char, 200>(path::Filename(cloned_path))](
-                                ArenaAllocator&) {
-                                return NotificationDisplayInfo {
-                                    .title = "Preset Folder Deleted",
-                                    .message = p,
-                                    .dismissable = true,
-                                    .icon = NotificationDisplayInfo::IconType::Success,
-                                };
-                            });
+                        auto& notification = gui_notifications.AddOrUpdate(id);
+                        notification.icon = Notification::IconType::Success;
+                        AssignFitting(notification.title, "Preset Folder Deleted"_s);
+                        AssignFitting(notification.message, path::Filename(cloned_path));
                         if (auto const d = path::Directory(cloned_path)) RescanFolder(preset_server, *d);
 
                     } else if (auto item = error_notifications.BeginWriteError(id)) {

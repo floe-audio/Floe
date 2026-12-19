@@ -53,25 +53,15 @@ static void DoUtilitiesPanel(GuiBuilder& builder, LibraryDevPanelContext& contex
         auto const outcome = try_install();
         auto const notification_id = SourceLocationHash();
         if (outcome.Succeeded()) {
-            context.notifications.AddOrUpdate(notification_id,
-                                              [p = DynamicArrayBounded<char, 200>(path)](ArenaAllocator&) {
-                                                  return NotificationDisplayInfo {
-                                                      .title = "Installed Lua definitions",
-                                                      .message = p,
-                                                      .dismissable = true,
-                                                      .icon = NotificationDisplayInfo::IconType::Success,
-                                                  };
-                                              });
+            auto& notification = context.notifications.AddOrUpdate(notification_id);
+            notification.icon = Notification::IconType::Success;
+            AssignFitting(notification.title, "Installed Lua definitions"_s);
+            AssignFitting(notification.message, path);
         } else {
-            context.notifications.AddOrUpdate(notification_id,
-                                              [error = outcome.Error()](ArenaAllocator& arena) {
-                                                  return NotificationDisplayInfo {
-                                                      .title = "Error installing Lua definitions",
-                                                      .message = fmt::Format(arena, "{}", error),
-                                                      .dismissable = true,
-                                                      .icon = NotificationDisplayInfo::IconType::Error,
-                                                  };
-                                              });
+            auto& notification = context.notifications.AddOrUpdate(notification_id);
+            notification.icon = Notification::IconType::Error;
+            AssignFitting(notification.title, "Error installing Lua definitions"_s);
+            fmt::FormatAndIncrement(notification.message, "{}", outcome.Error());
         }
     }
 
@@ -81,16 +71,10 @@ static void DoUtilitiesPanel(GuiBuilder& builder, LibraryDevPanelContext& contex
                     .tooltip = "Copy the path to the Lua definitions file to the clipboard"_s})) {
         auto const path = sample_lib::LuaDefinitionsFilepath(builder.arena);
         dyn::Assign(GuiIo().out.set_clipboard_text, path);
-        auto const notification_id = SourceLocationHash();
-        context.notifications.AddOrUpdate(notification_id,
-                                          [p = DynamicArrayBounded<char, 200>(path)](ArenaAllocator&) {
-                                              return NotificationDisplayInfo {
-                                                  .title = "Copied to clipboard",
-                                                  .message = p,
-                                                  .dismissable = true,
-                                                  .icon = NotificationDisplayInfo::IconType::Success,
-                                              };
-                                          });
+        auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
+        notification.icon = Notification::IconType::Success;
+        AssignFitting(notification.title, "Copied to clipboard"_s);
+        AssignFitting(notification.message, path);
     }
 }
 
@@ -297,17 +281,10 @@ static void DoTagBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& conte
     String error_message;
     auto tags_result = LoadExistingTagsFile(inst.instrument, builder.arena, error_message);
     if (tags_result.HasError()) {
-        context.notifications.AddOrUpdate(
-            SourceLocationHash(),
-            [error = tags_result.Error(),
-             msg = DynamicArrayBounded<char, 200>(error_message)](ArenaAllocator& arena) {
-                return NotificationDisplayInfo {
-                    .title = "Error loading tags file",
-                    .message = fmt::Format(arena, "{}: {}", msg, error),
-                    .dismissable = true,
-                    .icon = NotificationDisplayInfo::IconType::Error,
-                };
-            });
+        auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
+        notification.icon = Notification::IconType::Error;
+        AssignFitting(notification.title, "Error loading tags file"_s);
+        fmt::FormatAndIncrement(notification.message, "{}: {}", error_message, tags_result.Error());
         return;
     }
 
@@ -332,15 +309,10 @@ static void DoTagBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& conte
         });
 
         if (auto const o = WriteTagsFile(tags, inst.instrument.library, builder.arena); o.HasError()) {
-            context.notifications.AddOrUpdate(SourceLocationHash(),
-                                              [error = o.Error()](ArenaAllocator& arena) {
-                                                  return NotificationDisplayInfo {
-                                                      .title = "Error writing tags file",
-                                                      .message = fmt::Format(arena, "{}", error),
-                                                      .dismissable = true,
-                                                      .icon = NotificationDisplayInfo::IconType::Error,
-                                                  };
-                                              });
+            auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
+            notification.icon = Notification::IconType::Error;
+            AssignFitting(notification.title, "Error writing tags file"_s);
+            fmt::FormatAndIncrement(notification.message, "{}", o.Error());
         }
     }
 }
@@ -564,17 +536,10 @@ DoTuningBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, Libra
     String error_message;
     auto tuning_result = LoadExistingTuningFile(library, builder.arena, error_message);
     if (tuning_result.HasError()) {
-        context.notifications.AddOrUpdate(
-            SourceLocationHash(),
-            [error = tuning_result.Error(),
-             msg = DynamicArrayBounded<char, 200>(error_message)](ArenaAllocator& arena) {
-                return NotificationDisplayInfo {
-                    .title = "Error loading tuning file",
-                    .message = fmt::Format(arena, "{}: {}", msg, error),
-                    .dismissable = true,
-                    .icon = NotificationDisplayInfo::IconType::Error,
-                };
-            });
+        auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
+        notification.icon = Notification::IconType::Error;
+        AssignFitting(notification.title, "Error loading tuning file"_s);
+        fmt::FormatAndIncrement(notification.message, "{}: {}", error_message, tuning_result.Error());
         return;
     }
 
@@ -590,23 +555,15 @@ DoTuningBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, Libra
     }
 
     if (auto const o = WriteTuningFile(tuning, library, builder.arena); o.HasError()) {
-        context.notifications.AddOrUpdate(SourceLocationHash(), [error = o.Error()](ArenaAllocator& arena) {
-            return NotificationDisplayInfo {
-                .title = "Error writing tuning file",
-                .message = fmt::Format(arena, "{}", error),
-                .dismissable = true,
-                .icon = NotificationDisplayInfo::IconType::Error,
-            };
-        });
+        auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
+        notification.icon = Notification::IconType::Error;
+        AssignFitting(notification.title, "Error writing tuning file"_s);
+        fmt::FormatAndIncrement(notification.message, "{}", o.Error());
     } else {
-        context.notifications.AddOrUpdate(SourceLocationHash(), [](ArenaAllocator&) {
-            return NotificationDisplayInfo {
-                .title = "Wrote tuning",
-                .message = GENERATED_TUNING_FILENAME ""_s,
-                .dismissable = true,
-                .icon = NotificationDisplayInfo::IconType::Success,
-            };
-        });
+        auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
+        notification.icon = Notification::IconType::Success;
+        AssignFitting(notification.title, "Wrote tuning"_s);
+        AssignFitting(notification.message, GENERATED_TUNING_FILENAME ""_s);
     }
 }
 

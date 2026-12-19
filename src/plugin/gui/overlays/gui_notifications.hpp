@@ -9,24 +9,13 @@
 #include "gui/core/gui_fwd.hpp"
 #include "gui_framework/gui_frame.hpp"
 
-struct NotificationDisplayInfo {
+struct Notification {
     enum class IconType : u8 { None, Info, Success, Error, Busy };
-    String title {};
-    String message {};
+
+    FixedString<96> title {};
+    FixedString<512> message {};
     bool dismissable = true;
     IconType icon = IconType::None;
-};
-
-constexpr usize k_notification_buffer_size = 400;
-
-struct Notification {
-    using GetDisplayFunc =
-        TrivialFixedSizeFunction<k_notification_buffer_size, NotificationDisplayInfo(ArenaAllocator& arena)>;
-
-    // This function is called every time the notification is displayed. It allows for changing the
-    // notification text on-the-fly rather than caching a string once. The function object also has plenty
-    // of space if data does need to be cached.
-    GetDisplayFunc get_diplay_info;
 
     // These are set automatically when a notification is added.
     u64 id;
@@ -42,19 +31,16 @@ struct Notifications : BoundedList<Notification, 10> {
         return nullptr;
     }
 
-    // Returns true if newly added. See Notification::get_display_info.
-    bool AddOrUpdate(u64 id, auto&& get_display_info) {
-        if (auto* n = Find(id)) {
-            n->get_diplay_info = get_display_info;
-            return false;
-        }
-
-        *Super::AppendUninitalisedOverwrite() = {
-            .get_diplay_info = get_display_info,
+    // Returns a blank notification for the caller to fill in. If one with this ID already exists it is
+    // reused, keeping its age and position. Text that changes over time is done by calling this again.
+    Notification& AddOrUpdate(u64 id) {
+        auto const existing = Find(id);
+        auto& notification = existing ? *existing : *Super::AppendUninitalisedOverwrite();
+        notification = {
             .id = id,
-            .time_added = GuiIo().in.current_time,
+            .time_added = existing ? existing->time_added : GuiIo().in.current_time,
         };
-        return true;
+        return notification;
     }
 
     void Remove(u64 id) { Super::Remove(Find(id)); }
