@@ -33,7 +33,7 @@ struct PackageInstallPanelState {
         DynamicArray<char> package_path {Malloc::Instance()};
         DynamicArrayBounded<ComponentResult, 8> components {};
         u8 num_truncated {};
-        DynamicArrayBounded<char, 128> license_email {};
+        FixedString<license::k_max_email_size> license_email {};
 
         // Empty if the package's preset bank doesn't name a usable default preset.
         DynamicArray<char> default_preset_path {Malloc::Instance()};
@@ -772,7 +772,7 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
             DoBox(builder,
                   {
                       .parent = heading_text,
-                      .text = fmt::Format(builder.arena, "Licensed to {}", record.license_email),
+                      .text = fmt::Format(builder.arena, "Licensed to {}", record.license_email.Items()),
                       .wrap_width = k_wrap_to_parent,
                       .size_from_text = true,
                       .font = FontType::Body,
@@ -972,8 +972,18 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                 case package::InstallJob::State::DoneSuccess: {
                     error_notifs.RemoveError(job_id);
 
-                    DynamicArrayBounded<char, k_notification_buffer_size - 160> buffer {};
+                    auto const license_email = job.job->license_email.Items();
+                    FixedString<k_notification_buffer_size - sizeof(usize)> notification_message {};
                     u8 num_truncated = 0;
+                    auto const append_line_leaving_room_for_footer = [&](String line) {
+                        auto const footer_size =
+                            "... and 255 more\n"_s.size +
+                            (license_email.size ? "Licensed to: "_s.size + license_email.size : 0);
+                        auto const remaining = notification_message.data.size - notification_message.size;
+                        if (line.size + footer_size > remaining) return false;
+                        WriteFittingAndIncrement(notification_message, line);
+                        return true;
+                    };
                     auto const user_has_own_default = ({
                         auto const d = ResolveDefaultPreset(prefs);
                         d && d->is_user_set;
@@ -984,8 +994,7 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                         if (component.suggested_default_preset_path.size)
                             suggested_default_preset = component.suggested_default_preset_path;
                         if (!num_truncated) {
-                            if (!dyn::AppendSpan(
-                                    buffer,
+                            if (!append_line_leaving_room_for_footer(
                                     fmt::Format(builder.arena,
                                                 "{} {} {}\n",
                                                 path::FilenameWithoutExtension(component.component.path),
@@ -999,8 +1008,7 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                     if (suggested_default_preset.size) {
                         SetSuggestedDefaultPreset(prefs, suggested_default_preset);
                         if (!user_has_own_default && !num_truncated) {
-                            if (!dyn::AppendSpan(
-                                    buffer,
+                            if (!append_line_leaving_room_for_footer(
                                     fmt::Format(builder.arena,
                                                 "Default preset set to {}\n",
                                                 path::FilenameWithoutExtension(suggested_default_preset))))
@@ -1034,35 +1042,24 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                                                      ComponentDisplayName(component, builder.arena));
                             dyn::Append(record.components, result);
                         }
-                        dyn::AssignFitInCapacity(record.license_email, job.job->license_email);
+                        AssignFitting(record.license_email, job.job->license_email.Items());
                         dyn::Assign(record.default_preset_path, suggested_default_preset);
                         record.default_preset_auto_loaded = auto_loaded;
                         dyn::Append(panel_state.successful_installs, Move(record));
                     } else {
-                        DynamicArrayBounded<char, 128> license_email {};
-                        dyn::AssignFitInCapacity(license_email, job.job->license_email);
+                        if (num_truncated)
+                            fmt::FormatAndIncrement(notification_message, "... and {} more\n", num_truncated);
+                        if (license_email.size)
+                            fmt::FormatAndIncrement(notification_message, "Licensed to: {}", license_email);
 
                         notifications.AddOrUpdate(
                             job_id,
-                            [buffer, num_truncated, license_email](
-                                ArenaAllocator& scratch_arena) -> NotificationDisplayInfo {
+                            [notification_message](ArenaAllocator&) -> NotificationDisplayInfo {
                                 NotificationDisplayInfo c {};
                                 c.icon = NotificationDisplayInfo::IconType::Success;
                                 c.dismissable = true;
                                 c.title = "Installation Complete";
-                                if (num_truncated == 0) {
-                                    c.message = buffer;
-                                } else {
-                                    c.message = fmt::Format(scratch_arena,
-                                                            "{}\n... and {} more",
-                                                            buffer,
-                                                            num_truncated);
-                                }
-                                if (license_email.size)
-                                    c.message = fmt::Format(scratch_arena,
-                                                            "{}Licensed to: {}",
-                                                            c.message,
-                                                            license_email);
+                                c.message = notification_message.Items();
                                 return c;
                             });
                     }

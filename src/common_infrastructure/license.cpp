@@ -139,9 +139,8 @@ ErrorCodeOr<LicensePayload> ParseAndVerify(String pasted_text,
     result.package_key = header.package_key;
 
     auto const* email_bytes = payload_bytes + sizeof(PackedPayloadHeader);
-    if (header.email_len > result.email.Capacity()) return ErrorCode {LicenseError::InvalidPayload};
-    for (auto const i : Range<usize>(header.email_len))
-        dyn::Append(result.email, (char)email_bytes[i]);
+    if (header.email_len > k_max_email_size) return ErrorCode {LicenseError::InvalidPayload};
+    WriteFittingAndIncrement(result.email, String {(char const*)email_bytes, header.email_len});
 
     return result;
 }
@@ -248,7 +247,7 @@ TEST_CASE(TestLicenseRoundtrip) {
     auto const payload = REQUIRE_UNWRAP(ParseAndVerify(String(license_text), trusted_keys));
     CHECK_EQ(payload.key_id, k_test_key_id);
     CHECK(MemoryIsEqual(payload.package_key.data, package_key.data, k_package_key_size));
-    CHECK_EQ(payload.email, "test@example.com"_s);
+    CHECK_EQ(payload.email.Items(), "test@example.com"_s);
 
     SUBCASE("unknown key_id is rejected") {
         auto const empty_table = Span<TrustedSigningKey const> {};

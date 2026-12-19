@@ -3,6 +3,7 @@
 
 #pragma once
 #include "common_infrastructure/encrypted_package.hpp"
+#include "common_infrastructure/license.hpp"
 #include "common_infrastructure/package_format.hpp"
 #include "common_infrastructure/paths.hpp"
 #include "common_infrastructure/preferences.hpp"
@@ -90,7 +91,7 @@ struct InstallJob {
     Optional<encrypted_package::DecryptingReader> decrypting_reader {};
     Array<u8, encrypted_package::k_key_size> package_key {}; // extracted from verified license
     DynamicArrayBounded<char, 4096> pasted_license_text {}; // set by UI when license is pasted
-    DynamicArrayBounded<char, 256> license_email {}; // set after successful verification, shown in UI
+    FixedString<license::k_max_email_size> license_email {}; // set after successful verification, shown in UI
 
     struct Component {
         package::Component component;

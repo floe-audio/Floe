@@ -53,7 +53,7 @@ extern Span<TrustedSigningKey const> const k_trusted_signing_keys;
 struct LicensePayload {
     u8 key_id;
     Array<u8, k_package_key_size> package_key;
-    DynamicArrayBounded<char, k_max_email_size> email;
+    FixedString<k_max_email_size> email;
 };
 
 enum class LicenseError : u8 {

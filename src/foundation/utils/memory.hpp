@@ -132,3 +132,9 @@ PUBLIC constexpr void WriteFittingAndIncrement(UnsignedInt auto& pos, Span<char>
     ASSERT(pos <= dest.size);
     WriteAndIncrement(pos, dest.data, src.SubSpan(0, dest.size - pos));
 }
+
+// Replaces the contents of dest. Whatever doesn't fit is dropped.
+PUBLIC constexpr void AssignFitting(UnsignedInt auto& size, Span<char> dest, String src) {
+    size = 0;
+    WriteFittingAndIncrement(size, dest, src);
+}

@@ -20,3 +20,9 @@ template <usize k_capacity>
 PUBLIC constexpr void WriteFittingAndIncrement(FixedString<k_capacity>& dest, String src) {
     WriteFittingAndIncrement(dest.size, dest.data, src);
 }
+
+// Replaces the contents of dest. Whatever doesn't fit is dropped.
+template <usize k_capacity>
+PUBLIC constexpr void AssignFitting(FixedString<k_capacity>& dest, String src) {
+    AssignFitting(dest.size, dest.data, src);
+}
