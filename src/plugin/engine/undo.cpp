@@ -55,12 +55,12 @@ bool UndoHistory::CanRedo() const { return redo.Size(); }
 
 Optional<String> UndoHistory::NextUndoName() const {
     if (!CanUndo()) return k_nullopt;
-    return String {undo.Top().name};
+    return undo.Top().name.Items();
 }
 
 Optional<String> UndoHistory::NextRedoName() const {
     if (!CanRedo()) return k_nullopt;
-    return String {redo.Top().name};
+    return redo.Top().name.Items();
 }
 
 void UndoHistory::Clear() {
@@ -99,7 +99,7 @@ TEST_CASE(TestUndoStepRing) {
 
     auto make = [](char c) {
         UndoableStep e {};
-        dyn::AssignFitInCapacity(e.name, String {&c, 1});
+        AssignFitting(e.name, String {&c, 1});
         return e;
     };
 
@@ -108,14 +108,14 @@ TEST_CASE(TestUndoStepRing) {
         ring.PushEvictOldest(make('b'));
         ring.PushEvictOldest(make('c'));
         REQUIRE_EQ(ring.Size(), 3u);
-        REQUIRE_EQ(String {ring.Top().name}, "c"_s);
+        REQUIRE_EQ(ring.Top().name.Items(), "c"_s);
 
         auto top = ring.PopTop();
-        REQUIRE_EQ(String {top.name}, "c"_s);
-        REQUIRE_EQ(String {ring.Top().name}, "b"_s);
+        REQUIRE_EQ(top.name.Items(), "c"_s);
+        REQUIRE_EQ(ring.Top().name.Items(), "b"_s);
 
-        REQUIRE_EQ(String {ring.PopTop().name}, "b"_s);
-        REQUIRE_EQ(String {ring.PopTop().name}, "a"_s);
+        REQUIRE_EQ(ring.PopTop().name.Items(), "b"_s);
+        REQUIRE_EQ(ring.PopTop().name.Items(), "a"_s);
         REQUIRE(!ring.Size());
     }
 
@@ -125,17 +125,17 @@ TEST_CASE(TestUndoStepRing) {
         ring.PushEvictOldest(make('c'));
         ring.PushEvictOldest(make('d'));
         REQUIRE_EQ(ring.Size(), 4u);
-        REQUIRE_EQ(String {ring.At(0).name}, "a"_s);
+        REQUIRE_EQ(ring.At(0).name.Items(), "a"_s);
 
         ring.PushEvictOldest(make('e'));
         REQUIRE_EQ(ring.Size(), 4u);
-        REQUIRE_EQ(String {ring.At(0).name}, "b"_s);
-        REQUIRE_EQ(String {ring.At(3).name}, "e"_s);
-        REQUIRE_EQ(String {ring.Top().name}, "e"_s);
+        REQUIRE_EQ(ring.At(0).name.Items(), "b"_s);
+        REQUIRE_EQ(ring.At(3).name.Items(), "e"_s);
+        REQUIRE_EQ(ring.Top().name.Items(), "e"_s);
 
         ring.PushEvictOldest(make('f'));
-        REQUIRE_EQ(String {ring.At(0).name}, "c"_s);
-        REQUIRE_EQ(String {ring.Top().name}, "f"_s);
+        REQUIRE_EQ(ring.At(0).name.Items(), "c"_s);
+        REQUIRE_EQ(ring.Top().name.Items(), "f"_s);
     }
 
     SUBCASE("clear") {
@@ -145,7 +145,7 @@ TEST_CASE(TestUndoStepRing) {
         REQUIRE(!ring.Size());
 
         ring.PushEvictOldest(make('x'));
-        REQUIRE_EQ(String {ring.At(0).name}, "x"_s);
+        REQUIRE_EQ(ring.At(0).name.Items(), "x"_s);
     }
 
     return k_success;

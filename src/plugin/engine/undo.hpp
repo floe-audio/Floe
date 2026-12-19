@@ -13,7 +13,7 @@ constexpr u32 k_redo_max_entries = 50;
 constexpr usize k_undoable_step_name_max_size = 64;
 
 struct UndoableStep {
-    DynamicArrayBounded<char, k_undoable_step_name_max_size> name;
+    FixedString<k_undoable_step_name_max_size> name;
     StateSnapshot snapshot;
 
     // Marks a baseline-establishing event (preset load, DAW state load, default reset, save). When undo/redo

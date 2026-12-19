@@ -1027,11 +1027,11 @@ Engine::Engine(clap_host const& host,
     InitAutosaveState(autosave_state, shared_engine_systems.prefs, random_seed, pinned_snapshot.state);
 
     {
-        UndoableStep seed {};
-        seed.snapshot = pinned_snapshot.state;
-        seed.is_pinned_snapshot_anchor = true;
-        dyn::AssignFitInCapacity(seed.name, "Init");
-        undo_history.Record(seed);
+        undo_history.Record({
+            .name = "Init",
+            .snapshot = pinned_snapshot.state,
+            .is_pinned_snapshot_anchor = true,
+        });
     }
 
     {
@@ -1234,7 +1234,7 @@ void RecordUndoableStep(Engine& engine, String name, bool is_pinned_snapshot_anc
         .snapshot = current,
         .is_pinned_snapshot_anchor = is_pinned_snapshot_anchor,
     };
-    dyn::AssignFitInCapacity(step.name, name);
+    AssignFitting(step.name, name);
     engine.undo_history.Record(step);
 }
 
@@ -1252,7 +1252,7 @@ void Engine::OnParamChange(ProcessorListener::ParamChange change, ParamIndex par
 
 void BeginUndoableStep(Engine& engine, String name) {
     ASSERT(g_is_logical_main_thread);
-    if (engine.undoable_step_depth == 0) dyn::AssignFitInCapacity(engine.pending_undoable_step_name, name);
+    if (engine.undoable_step_depth == 0) AssignFitting(engine.pending_undoable_step_name, name);
     ++engine.undoable_step_depth;
 }
 

@@ -119,7 +119,7 @@ struct Engine : ProcessorListener {
 
     UndoHistory undo_history {PageAllocator::Instance()};
     u32 undoable_step_depth {};
-    DynamicArrayBounded<char, k_undoable_step_name_max_size> pending_undoable_step_name {};
+    FixedString<k_undoable_step_name_max_size> pending_undoable_step_name {};
 };
 
 extern PluginCallbacks<Engine> const g_engine_callbacks;
