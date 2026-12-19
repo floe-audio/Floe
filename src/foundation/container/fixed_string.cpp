@@ -127,6 +127,18 @@ TEST_CASE(TestFixedString) {
         CHECK_EQ(converted, "abc"_s);
     }
 
+    SUBCASE("iteration and generic algorithms") {
+        FixedString<8> str = "a.b.c";
+        CHECK_EQ(str.Capacity(), 8uz);
+        CHECK_EQ(Count(str, '.'), 2uz);
+        CHECK_EQ(Last(str), 'c');
+        CHECK_EQ(str[0], 'a');
+
+        for (auto& c : str)
+            if (c == '.') c = '-';
+        CHECK_EQ(str, "a-b-c"_s);
+    }
+
     SUBCASE("write and format into a span at a position") {
         Array<char, 8> storage;
         u32 pos = 0;

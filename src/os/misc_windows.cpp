@@ -589,7 +589,7 @@ SystemStats GetSystemStats() {
                       KEY_READ,
                       &hkey) == ERROR_SUCCESS) {
         // Get CPU Name
-        Array<WCHAR, result.cpu_name.data.size> wide_name;
+        Array<WCHAR, result.cpu_name.Capacity()> wide_name;
         DWORD size_bytes = sizeof(wide_name);
         if (RegQueryValueExW(hkey,
                              L"ProcessorNameString",

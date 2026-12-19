@@ -317,14 +317,14 @@ PUBLIC constexpr void MakeRoomForInsertion(auto& data, usize pos, usize num_to_i
     data.size += num_to_insert;
 }
 
-PUBLIC constexpr usize CountIf(auto& data, auto&& predicate) {
+PUBLIC constexpr usize CountIf(auto const& data, auto&& predicate) {
     usize count = 0;
     for (auto const& v : data)
         if (predicate(v)) ++count;
     return count;
 }
 
-PUBLIC constexpr usize Count(auto& data, auto const& v) {
+PUBLIC constexpr usize Count(auto const& data, auto const& v) {
     usize count = 0;
     for (auto const& i : data)
         if (i == v) ++count;

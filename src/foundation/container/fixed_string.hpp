@@ -15,6 +15,8 @@
 // - neither: it's a bug for it not to fit.
 template <usize k_capacity>
 struct FixedString {
+    using ValueType = char;
+
     constexpr FixedString() = default;
 
     template <usize k_literal_size>
@@ -24,6 +26,11 @@ struct FixedString {
         for (usize char_index = 0; char_index < size; ++char_index)
             data[char_index] = literal[char_index];
     }
+
+    DEFINE_BASIC_ARRAY_METHODS(char const, data.data, size, const)
+    DEFINE_BASIC_ARRAY_METHODS(char, data.data, size, )
+
+    static constexpr usize Capacity() { return k_capacity; }
 
     constexpr String Items() const { return {data.data, size}; }
     constexpr operator String() const { return Items(); }
