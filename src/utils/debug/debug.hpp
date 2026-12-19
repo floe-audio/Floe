@@ -132,17 +132,15 @@ template <typename... Args>
 PUBLIC void TracyMessageEx(TracyMessageConfig config, String format, Args const&... args) {
     if constexpr (!k_tracy_enable) return;
 
-    DynamicArrayBounded<char, 5000> msg;
-    dyn::Append(msg, '[');
-    dyn::AppendSpan(msg, config.category);
-    dyn::AppendSpan(msg, "] "_s);
+    FixedString<5000> msg;
+    fmt::FormatFittingAndIncrement(msg, "[{}]", config.category);
 
-    if (config.object_id) fmt::Append(msg, "{}: ", *config.object_id);
+    if (config.object_id) fmt::FormatFittingAndIncrement(msg, "{}: ", *config.object_id);
 
     if constexpr (sizeof...(args))
-        fmt::Append(msg, format, args...);
+        fmt::FormatFittingAndIncrement(msg, format, args...);
     else
-        dyn::AppendSpan(msg, format);
+        WriteFittingAndIncrement(msg, format);
     TracyMessageC(msg.data, msg.size, config.colour);
 }
 
