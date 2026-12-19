@@ -12,14 +12,14 @@ ErrorCode ErrnoErrorCode(s64 error_code,
 
 // Strings can be empty
 struct OsInfo {
-    DynamicArrayBounded<char, 48> name; // never empty
-    DynamicArrayBounded<char, 48> version;
-    DynamicArrayBounded<char, 96> pretty_name;
-    DynamicArrayBounded<char, 32> build;
-    DynamicArrayBounded<char, 32> kernel_version;
-    DynamicArrayBounded<char, 96> distribution_name; // linux only
-    DynamicArrayBounded<char, 32> distribution_version; // linux only
-    DynamicArrayBounded<char, 96> distribution_pretty_name; // linux only
+    FixedString<48> name; // never empty
+    FixedString<48> version;
+    FixedString<96> pretty_name;
+    FixedString<32> build;
+    FixedString<32> kernel_version;
+    FixedString<96> distribution_name; // linux only
+    FixedString<32> distribution_version; // linux only
+    FixedString<96> distribution_pretty_name; // linux only
 };
 OsInfo GetOsInfo();
 
@@ -35,15 +35,15 @@ struct SystemStats {
     }
     u32 num_logical_cpus = 0;
     u32 page_size = 0;
-    DynamicArrayBounded<char, 256> cpu_name {};
+    FixedString<256> cpu_name {};
     double frequency_mhz = 0;
     usize total_ram_bytes = 0;
 };
 
 SystemStats GetSystemStats();
 
-PUBLIC SystemStats CachedSystemStats() {
-    static SystemStats stats = GetSystemStats();
+PUBLIC SystemStats const& CachedSystemStats() {
+    static SystemStats const stats = GetSystemStats();
     return stats;
 }
 

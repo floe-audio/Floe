@@ -27,11 +27,11 @@ bool FillDistributionInfo(OsInfo& info, String filename) {
         value = TrimStartIfMatches(value, '"');
 
         if (key == "PRETTY_NAME")
-            dyn::AssignFitInCapacity(info.distribution_pretty_name, value);
+            AssignFitting(info.distribution_pretty_name, value);
         else if (key == "ID")
-            dyn::AssignFitInCapacity(info.distribution_name, value);
+            AssignFitting(info.distribution_name, value);
         else if (key == "VERSION_ID")
-            dyn::AssignFitInCapacity(info.distribution_version, value);
+            AssignFitting(info.distribution_version, value);
     }
 
     return true;
@@ -57,14 +57,13 @@ OsInfo GetOsInfo() {
         auto release_start = release;
         if (release[0] == '-' || release[0] == '.') release_start++;
 
-        if (release_start[0] != '\0')
-            dyn::AssignFitInCapacity(result.build, FromNullTerminated(release_start));
+        if (release_start[0] != '\0') AssignFitting(result.build, FromNullTerminated(release_start));
 
-        dyn::AssignFitInCapacity(result.name, FromNullTerminated((char const*)uts.sysname));
-        dyn::AssignFitInCapacity(result.version, FromNullTerminated((char const*)uts.release));
+        AssignFitting(result.name, FromNullTerminated((char const*)uts.sysname));
+        AssignFitting(result.version, FromNullTerminated((char const*)uts.release));
     }
 
-    if (!result.name.size) result.name = "Linux"_s;
+    if (!result.name.size) result.name = "Linux";
 
     return result;
 }
@@ -91,7 +90,7 @@ static bool FillCpuInfo(SystemStats& stats, char const* filename) {
         auto value = WhitespaceStripped(line.SubSpan(*colon_pos + 1));
 
         if (key == "model name")
-            stats.cpu_name = value;
+            AssignFitting(stats.cpu_name, value);
         else if (key == "cpu MHz")
             if (auto const mhz = ParseFloat(value)) stats.frequency_mhz = *mhz;
     }

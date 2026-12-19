@@ -79,26 +79,25 @@ ErrorCode ErrorFromNSError(NSError* error, char const* extra_debug_info, SourceL
 
 OsInfo GetOsInfo() {
     OsInfo result {
-        .name = "macOS"_s,
+        .name = "macOS",
     };
 
     // This code is based on Sentry's Native SDK
     // Copyright (c) 2019 Sentry (https://sentry.io) and individual contributors.
     // SPDX-License-Identifier: MIT
-    usize size = result.version.Capacity();
-    if (sysctlbyname("kern.osproductversion", result.version.data, &size, nullptr, 0) == 0) {
-        result.version.size = NullTerminatedSize(result.version.data);
-        auto const num_dots = Count(result.version, '.');
-        if (num_dots < 2) dyn::AppendSpan(result.version, ".0");
+    usize size = result.version.data.size;
+    if (sysctlbyname("kern.osproductversion", result.version.data.data, &size, nullptr, 0) == 0) {
+        result.version.size = NullTerminatedSize(result.version.data.data);
+        auto const version = result.version.Items();
+        if (Count(version, '.') < 2) WriteFittingAndIncrement(result.version, ".0");
     }
 
-    size = result.build.Capacity();
-    if (sysctlbyname("kern.osversion", result.build.data, &size, nullptr, 0) == 0)
-        result.build.size = NullTerminatedSize(result.build.data);
+    size = result.build.data.size;
+    if (sysctlbyname("kern.osversion", result.build.data.data, &size, nullptr, 0) == 0)
+        result.build.size = NullTerminatedSize(result.build.data.data);
 
     struct utsname uts {};
-    if (uname(&uts) == 0)
-        dyn::AssignFitInCapacity(result.kernel_version, FromNullTerminated((char const*)uts.release));
+    if (uname(&uts) == 0) AssignFitting(result.kernel_version, FromNullTerminated((char const*)uts.release));
 
     return result;
 }
@@ -113,9 +112,9 @@ SystemStats GetSystemStats() {
     result.page_size = (u32)NSPageSize();
     ASSERT(result.page_size);
 
-    auto size = result.cpu_name.Capacity();
-    if (sysctlbyname("machdep.cpu.brand_string", result.cpu_name.data, &size, nullptr, 0) == 0)
-        result.cpu_name.size = NullTerminatedSize(result.cpu_name.data);
+    usize size = result.cpu_name.data.size;
+    if (sysctlbyname("machdep.cpu.brand_string", result.cpu_name.data.data, &size, nullptr, 0) == 0)
+        result.cpu_name.size = NullTerminatedSize(result.cpu_name.data.data);
 
     u64 freq = 0;
     size = sizeof(freq);

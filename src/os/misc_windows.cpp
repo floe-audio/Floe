@@ -53,30 +53,30 @@ OsInfo GetOsInfo() {
     auto const build = version_info.dwBuildNumber;
 
     OsInfo result {};
-    result.name = "Windows"_s;
-    fmt::Assign(result.version, "{}.{}.{}"_s, major, minor, build);
+    result.name = "Windows";
+    fmt::FormatAndIncrement(result.version, "{}.{}.{}", major, minor, build);
 
     // pretty name
     if (!PRODUCTION_BUILD) ASSERT(major <= 10); // update so we have a pretty name for new versions
 
     if (major == 10 && build >= 22000)
-        result.pretty_name = "Windows 11"_s;
+        result.pretty_name = "Windows 11";
     else if (major == 10)
-        result.pretty_name = "Windows 10"_s;
+        result.pretty_name = "Windows 10";
     else if (major == 6 && minor == 3)
-        result.pretty_name = "Windows 8.1"_s;
+        result.pretty_name = "Windows 8.1";
     else if (major == 6 && minor == 2)
-        result.pretty_name = "Windows 8"_s;
+        result.pretty_name = "Windows 8";
     else if (major == 6 && minor == 1)
-        result.pretty_name = "Windows 7"_s;
+        result.pretty_name = "Windows 7";
     else if (major == 6 && minor == 0)
-        result.pretty_name = "Windows Vista"_s;
+        result.pretty_name = "Windows Vista";
     else if (major == 5 && minor == 1)
-        result.pretty_name = "Windows XP"_s;
+        result.pretty_name = "Windows XP";
     else if (major == 5 && minor == 0)
-        result.pretty_name = "Windows 2000"_s;
+        result.pretty_name = "Windows 2000";
 
-    fmt::Assign(result.build, "{}"_s, build);
+    fmt::FormatAndIncrement(result.build, "{}", build);
 
     return result;
 }
@@ -589,7 +589,7 @@ SystemStats GetSystemStats() {
                       KEY_READ,
                       &hkey) == ERROR_SUCCESS) {
         // Get CPU Name
-        Array<WCHAR, result.cpu_name.Capacity()> wide_name;
+        Array<WCHAR, result.cpu_name.data.size> wide_name;
         DWORD size_bytes = sizeof(wide_name);
         if (RegQueryValueExW(hkey,
                              L"ProcessorNameString",
@@ -602,10 +602,10 @@ SystemStats GetSystemStats() {
                 Array<char, MaxNarrowedStringSize(wide_name.size)> narrow_name;
                 if (auto const narrow_size =
                         NarrowToBuffer(narrow_name.data, {(const WCHAR*)wide_name.data, size})) {
-                    dyn::Assign(result.cpu_name, String {narrow_name.data, *narrow_size});
-                    while (result.cpu_name.size &&
-                           (Last(result.cpu_name) == '\0' || IsSpacing(Last(result.cpu_name))))
-                        result.cpu_name.size--;
+                    auto name = String {narrow_name.data, *narrow_size};
+                    while (name.size && (Last(name) == '\0' || IsSpacing(Last(name))))
+                        name.RemoveSuffix(1);
+                    AssignFitting(result.cpu_name, name);
                     ASSERT(IsValidUtf8(result.cpu_name));
                 }
             }
