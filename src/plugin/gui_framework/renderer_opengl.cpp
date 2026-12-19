@@ -80,15 +80,20 @@ struct OpenGLRenderer : public Renderer {
         if (CheckGLError("get max texture size").HasError()) max_texture_size = 99999;
 
         {
-            dyn::Clear(graphics_device_info);
+            graphics_device_info.size = 0;
             if (auto const vendor = (char const*)glGetString(GL_VENDOR); vendor)
-                fmt::Append(graphics_device_info, "Vendor:   {}\n", FromNullTerminated(vendor));
+                fmt::FormatFittingAndIncrement(graphics_device_info,
+                                               "Vendor:   {}\n",
+                                               FromNullTerminated(vendor));
             if (auto const renderer = (char const*)glGetString(GL_RENDERER); renderer)
-                fmt::Append(graphics_device_info, "Renderer: {}\n", FromNullTerminated(renderer));
+                fmt::FormatFittingAndIncrement(graphics_device_info,
+                                               "Renderer: {}\n",
+                                               FromNullTerminated(renderer));
             if (auto const version = (char const*)glGetString(GL_VERSION); version)
-                fmt::Append(graphics_device_info, "Version:  {}\n", FromNullTerminated(version));
-            fmt::Append(graphics_device_info, "Max Texture Size: {}\n", max_texture_size);
-            if (graphics_device_info.size) dyn::Pop(graphics_device_info); // remove last newline
+                fmt::FormatFittingAndIncrement(graphics_device_info,
+                                               "Version:  {}\n",
+                                               FromNullTerminated(version));
+            fmt::FormatFittingAndIncrement(graphics_device_info, "Max Texture Size: {}", max_texture_size);
         }
 
         return k_success;

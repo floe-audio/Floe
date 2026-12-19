@@ -274,11 +274,15 @@ struct BgfxRenderer : public Renderer {
 
         {
             auto const caps = bgfx::getCaps();
-            dyn::Clear(graphics_device_info);
-            fmt::Append(graphics_device_info, "Renderer: {}\n", EnumToString(bgfx::getRendererType()));
-            fmt::Append(graphics_device_info, "Vendor ID: 0x{x}\n", caps->vendorId);
-            fmt::Append(graphics_device_info, "Device ID: 0x{x}\n", caps->deviceId);
-            fmt::Append(graphics_device_info, "Max Texture Size: {}\n", caps->limits.maxTextureSize);
+            graphics_device_info.size = 0;
+            fmt::FormatAndIncrement(graphics_device_info,
+                                    "Renderer: {}\n",
+                                    EnumToString(bgfx::getRendererType()));
+            fmt::FormatAndIncrement(graphics_device_info, "Vendor ID: 0x{x}\n", caps->vendorId);
+            fmt::FormatAndIncrement(graphics_device_info, "Device ID: 0x{x}\n", caps->deviceId);
+            fmt::FormatAndIncrement(graphics_device_info,
+                                    "Max Texture Size: {}\n",
+                                    caps->limits.maxTextureSize);
         }
 
         return k_success;
