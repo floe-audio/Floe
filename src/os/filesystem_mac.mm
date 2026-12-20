@@ -383,10 +383,10 @@ Optional<Version> MacosBundleVersion(String path) {
     if (bundle == nil) return {};
     NSString* version_string = bundle.infoDictionary[@"CFBundleVersion"];
     NSString* beta_version = bundle.infoDictionary[@"Beta_Version"];
-    FixedSizeAllocator<64> temp_mem {&Malloc::Instance()};
-    DynamicArray<char> str {FromNullTerminated(version_string.UTF8String), temp_mem};
-    if (beta_version != nil && beta_version.length) fmt::Append(str, "-Beta{}", beta_version.UTF8String);
-    return ParseVersionString(str);
+    auto const version = FromNullTerminated(version_string.UTF8String);
+    if (beta_version == nil || !beta_version.length) return ParseVersionString(version);
+    ArenaAllocatorWithInlineStorage<64> temp_arena {Malloc::Instance()};
+    return ParseVersionString(fmt::Format(temp_arena, "{}-Beta{}", version, beta_version.UTF8String));
 }
 
 // NOTE: It seems you can receive filesystem events from before you start watching the directory even if you
