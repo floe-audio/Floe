@@ -338,18 +338,6 @@ PUBLIC constexpr MutableString Join(Allocator& a, Span<String const> parts, Form
     return a.ResizeType(buffer, pos, pos);
 }
 
-template <usize k_size>
-PUBLIC_INLINE BoundedString<k_size> JoinInline(Span<String const> parts, Format format = Format::Native) {
-    BoundedString<k_size> result;
-    for (auto const part : parts) {
-        if (!part.size) continue;
-        if (result.size && !IsDirectorySeparator(Last(result), format))
-            WriteAdvance(result, format == Format::Windows ? "\\"_s : "/"_s);
-        WriteAdvance(result, part);
-    }
-    return result;
-}
-
 PUBLIC bool Contains(Span<String const> paths, String path, Format format = Format::Native) {
     for (auto p : paths)
         if (Equal(p, path, format)) return true;

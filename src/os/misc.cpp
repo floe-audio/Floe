@@ -72,12 +72,6 @@ bool IsRunningUnderWine() { return false; }
 void WindowsRaiseException(u32) {}
 #endif
 
-BoundedString<fmt::k_timestamp_str_size> TimestampUtc() {
-    return fmt::FormatInline<fmt::k_timestamp_str_size>(
-        "{}",
-        UtcTimeFromNanosecondsSinceEpoch(NanosecondsSinceEpoch()));
-}
-
 constexpr auto CountLeapYears(s16 year) {
     // Count years divisible by 4 (including 1970)
     auto const years_div_4 = ((year - 1) / 4) - (1969 / 4);
