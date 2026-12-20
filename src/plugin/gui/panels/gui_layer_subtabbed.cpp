@@ -159,13 +159,13 @@ static void DoLoopModeSelector(GuiState& g, Box parent, LayerProcessor& layer) {
                 .size = {layout::k_fill_parent, k_mid_button_height},
             },
             .tooltip = FunctionRef<String()> {[&]() -> String {
-                DynamicArray<char> buf {g.scratch_arena};
+                AllocatingWriter buf {g.scratch_arena};
                 fmt::Append(
                     buf,
                     "Select the Loop Mode for this layer. Floe can loop a portion of the sound for as long as you hold a note, so even a short sample can sustain indefinitely. Some Instruments come with loop points built in, while others let you set your own on the waveform.\n\nCurrently, {}.",
                     actual_loop_behaviour.value.description);
                 if (desired_loop_mode == param_values::LoopMode::InstrumentDefault)
-                    dyn::AppendSpan(buf, " That's this Instrument's default."_s);
+                    buf.Append(" That's this Instrument's default."_s);
                 if (!actual_loop_behaviour.is_desired &&
                     desired_loop_mode != param_values::LoopMode::InstrumentDefault)
                     fmt::Append(buf,
@@ -174,7 +174,7 @@ static void DoLoopModeSelector(GuiState& g, Box parent, LayerProcessor& layer) {
                                 actual_loop_behaviour.reason);
                 else if (actual_loop_behaviour.reason.size)
                     fmt::Append(buf, " {}", actual_loop_behaviour.reason);
-                return buf.ToOwnedSpan();
+                return buf.ToOwnedString();
             }},
             .button_behaviour = imgui::ButtonConfig {},
         });
@@ -229,25 +229,23 @@ static void DoLoopModeSelector(GuiState& g, Box parent, LayerProcessor& layer) {
                                                        ? default_mode_str
                                                        : param_values::k_loop_mode_strings[i];
 
-                            DynamicArray<char> tooltip_text {g.scratch_arena};
+                            AllocatingWriter tooltip_text {g.scratch_arena};
                             if (!valid) fmt::Append(tooltip_text, "Not available. {}\n\n", behaviour.reason);
-                            dyn::AppendSpan(tooltip_text, LoopModeDescription(mode));
+                            tooltip_text.Append(LoopModeDescription(mode));
                             if (mode == param_values::LoopMode::InstrumentDefault) {
                                 fmt::Append(tooltip_text,
                                             "\n\nFor {}, this means {}.",
                                             layer.InstName(),
                                             default_loop_behaviour.value.description);
-                                if (auto const reason = default_loop_behaviour.reason; reason.size) {
-                                    dyn::Append(tooltip_text, ' ');
-                                    dyn::AppendSpan(tooltip_text, reason);
-                                }
+                                if (auto const reason = default_loop_behaviour.reason; reason.size)
+                                    fmt::Append(tooltip_text, " {}", reason);
                             }
 
                             auto const item = MenuItem(g.builder,
                                                        popup_root,
                                                        {
                                                            .text = item_text,
-                                                           .tooltip = String(tooltip_text),
+                                                           .tooltip = tooltip_text.WrittenString(),
                                                            .is_selected = is_selected,
                                                            .mode = valid ? MenuItemOptions::Mode::Active
                                                                          : MenuItemOptions::Mode::Dimmed,
@@ -3433,7 +3431,7 @@ static bool IsLayerScreenshotRequest() {
     for (auto const page : EnumIterator<LayerPageType>()) {
         Array<char, 32> region_storage;
         FixedWriter region {region_storage};
-        auto _ = fmt::FormatToWriter(region.writer, "layer-{}", EnumToString(page));
+        fmt::Append(region, "layer-{}", EnumToString(page));
         if (IsScreenshotRequest(region.WrittenString())) return true;
     }
     return false;
@@ -3514,7 +3512,7 @@ void DoLayerPanel(GuiState& g, GuiFrameContext const& frame_context, u8 layer_in
         for (auto const page : EnumIterator<LayerPageType>()) {
             Array<char, 32> region_storage;
             FixedWriter region {region_storage};
-            auto _ = fmt::FormatToWriter(region.writer, "layer-{}", EnumToString(page));
+            fmt::Append(region, "layer-{}", EnumToString(page));
             if (!IsScreenshotRequest(region.WrittenString())) continue;
             g.layer_panel_states[layer_index].selected_page = page;
             break;

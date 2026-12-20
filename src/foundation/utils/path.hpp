@@ -563,11 +563,11 @@ PUBLIC String MakeDisplayPath(String path,
 
     if ((options.compact_middle_sections && slashes >= k_compact_slash_threshold) ||
         options.stylize_dir_separators) {
-        DynamicArray<char> result {arena};
+        AllocatingWriter result {arena};
         result.Reserve(path.size);
 
-        dyn::AppendSpan(result, drive);
-        if (options.stylize_dir_separators && drive.size) dyn::AppendSpan(result, k_stylized_dir_separator);
+        result.Append(drive);
+        if (options.stylize_dir_separators && drive.size) result.Append(k_stylized_dir_separator);
 
         s32 slashes_seen = 0;
         for (auto const [char_index, c] : Enumerate(path)) {
@@ -577,14 +577,14 @@ PUBLIC String MakeDisplayPath(String path,
                 if (options.compact_middle_sections && slashes >= k_compact_slash_threshold) {
                     if (slashes_seen == (k_compact_num_start_sections + 1)) {
                         if (options.stylize_dir_separators)
-                            dyn::AppendSpan(result, k_stylized_dir_separator);
+                            result.Append(k_stylized_dir_separator);
                         else
-                            dyn::Append(result, c);
-                        dyn::AppendSpan(result, k_compact_symbol);
+                            result.AppendChar(c);
+                        result.Append(k_compact_symbol);
                         if (options.stylize_dir_separators)
-                            dyn::AppendSpan(result, k_stylized_dir_separator);
+                            result.Append(k_stylized_dir_separator);
                         else
-                            dyn::Append(result, c);
+                            result.AppendChar(c);
                         continue;
                     } else if (slashes_seen == slashes - (k_compact_num_end_sections - 1))
                         continue;
@@ -595,17 +595,17 @@ PUBLIC String MakeDisplayPath(String path,
                 !options.compact_middle_sections) {
                 if (options.stylize_dir_separators) {
                     if (is_dir_sep) {
-                        if (char_index != 0) dyn::AppendSpan(result, k_stylized_dir_separator);
+                        if (char_index != 0) result.Append(k_stylized_dir_separator);
                     } else {
-                        dyn::Append(result, c);
+                        result.AppendChar(c);
                     }
                 } else {
-                    dyn::Append(result, c);
+                    result.AppendChar(c);
                 }
             }
         }
 
-        return result.ToOwnedSpan();
+        return result.ToOwnedString();
     }
 
     return original_path;

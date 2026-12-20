@@ -212,12 +212,12 @@ static String FolderPathString(FolderNode const* folder, ArenaAllocator& arena) 
     for (auto f = folder; f && f->parent; f = f->parent)
         dyn::Append(parts, f->name);
     if (parts.size == 0) return ""_s;
-    DynamicArray<char> result {arena};
+    AllocatingWriter result {arena};
     for (auto i = (ssize)parts.size - 1; i >= 0; --i) {
-        if (result.size) dyn::Append(result, '/');
-        dyn::AppendSpan(result, parts[(usize)i]);
+        if (result.Written().size) result.AppendChar('/');
+        result.Append(parts[(usize)i]);
     }
-    return result.ToOwnedSpan();
+    return result.ToOwnedString();
 }
 
 static ErrorCodeOr<void> WriteTagsArray(Context& ctx, TagsBitset const& tags) {

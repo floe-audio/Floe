@@ -808,7 +808,7 @@ PUBLIC ErrorCodeOr<fmt::UuidArray> SubmitEnvelope(Sentry& sentry,
 
     auto _ = EnvelopeAddHeader(sentry, writer, true);
     auto const online_envelope_header_size = envelope.Written().size;
-    MAYBE_UNUSED auto const body_outcome = envelope.writer.WriteChars(envelope_without_header);
+    envelope.Append(envelope_without_header);
 
     bool sent_online_successfully = false;
     ErrorCodeOr<void> result = k_success;

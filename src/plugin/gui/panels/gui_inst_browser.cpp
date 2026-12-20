@@ -407,25 +407,25 @@ static void InstBrowserItems(GuiBuilder& builder, InstBrowserContext& context, I
                     .id_extra = inst_hash,
                     .text = inst.name,
                     .value_popup = FunctionRef<String()>([&]() -> String {
-                        DynamicArray<char> buf {builder.arena};
+                        AllocatingWriter buf {builder.arena};
 
                         if (inst.description) fmt::Append(buf, "{}\n\n", inst.description);
 
-                        fmt::Append(buf, "Tags: ");
+                        buf.Append("Tags: "_s);
                         if (!inst.tags.AnyValuesSet())
-                            fmt::Append(buf, "None");
+                            buf.Append("None"_s);
                         else {
                             bool first = true;
                             inst.tags.ForEachSetBit([&](usize bit) {
-                                if (!first) fmt::Append(buf, ", ");
+                                if (!first) buf.Append(", "_s);
                                 first = false;
-                                fmt::Append(buf, "{}", GetTagInfo((TagType)bit).name);
+                                buf.Append(GetTagInfo((TagType)bit).name);
                             });
                         }
 
                         fmt::Append(buf, "\n\nLibrary: {} by {}.", inst.library.name, inst.library.author);
 
-                        return buf.ToOwnedSpan();
+                        return buf.ToOwnedString();
                     }),
                     .tooltip = BrowserItemLoadTooltip(builder.arena, "Instrument"_s),
                     .item_id = inst_hash,

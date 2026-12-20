@@ -119,7 +119,7 @@ static int LuaInspectLibrary(lua_State* lua) {
 
     AllocatingWriter dump {scratch};
     library_dump::Context ctx {.out = dump.writer, .format = library_dump::Format::Lua};
-    if (dump.writer.WriteChars("return "_s).HasError()) return luaL_error(lua, "library_dump write failed");
+    dump.Append("return "_s);
     if (auto const r = library_dump::WriteObjectBegin(ctx); r.HasError())
         return luaL_error(lua, "library_dump write failed");
     if (auto const r = library_dump::Dump(ctx, *lib, scratch); r.HasError())
@@ -248,7 +248,7 @@ static ErrorCodeOr<void> PrintShape() {
 static ErrorCodeOr<void> PrintParamsJson(ArenaAllocator& arena) {
     AllocatingWriter json {arena};
     TRY(WriteParamsJson(json.writer));
-    TRY(json.writer.WriteChar('\n'));
+    json.AppendChar('\n');
     StdPrintF(StdStream::Out, "{}", json.WrittenString());
     return k_success;
 }

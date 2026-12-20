@@ -793,9 +793,7 @@ void MaybeWriteUiDump(GuiState& g) {
     dyn::Assign(g.last_ui_dump, json);
 
     // Write then rename so that readers never see a partially written file.
-    DynamicArray<char> temp_path {arena};
-    dyn::AppendSpan(temp_path, out_path);
-    dyn::AppendSpan(temp_path, ".tmp"_s);
+    auto const temp_path = fmt::Format(arena, "{}.tmp", out_path);
     if (auto const w = WriteFile(temp_path, json); w.HasError())
         LogError(ModuleName::Gui, "Failed to write UI dump: {}", w.Error());
     else if (auto const rn = Rename(temp_path, out_path); rn.HasError())

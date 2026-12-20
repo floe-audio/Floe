@@ -154,7 +154,7 @@ void TryShrinkPages(void* ptr, usize old_size, usize new_size) {
 }
 
 ErrorCodeOr<String> ReadAllStdin(Allocator& allocator) {
-    DynamicArray<char> result {allocator};
+    AllocatingWriter result {allocator};
     HANDLE stdin_handle = GetStdHandle(STD_INPUT_HANDLE);
     if (stdin_handle == INVALID_HANDLE_VALUE) return Win32ErrorCode(GetLastError(), "GetStdHandle");
 
@@ -164,10 +164,10 @@ ErrorCodeOr<String> ReadAllStdin(Allocator& allocator) {
         if (!ReadFile(stdin_handle, buffer, sizeof(buffer), &num_read, nullptr))
             return Win32ErrorCode(GetLastError(), "ReadFile");
         if (num_read == 0) break;
-        dyn::AppendSpan(result, Span {buffer, num_read});
+        result.Append({buffer, num_read});
     }
 
-    return result.ToOwnedSpan();
+    return result.ToOwnedString();
 }
 
 StdinReadResult ReadStdinByte(u8& out, u32 timeout_ms) {

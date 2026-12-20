@@ -141,22 +141,27 @@ struct TestResults {
 };
 
 static String EscapeXmlAttribute(ArenaAllocator& arena, String input) {
-    DynamicArray<char> result {arena};
-    for (auto c : input) {
-        switch (c) {
-            case '<': dyn::AppendSpan(result, "&lt;"); break;
-            case '>': dyn::AppendSpan(result, "&gt;"); break;
-            case '&': dyn::AppendSpan(result, "&amp;"); break;
-            case '"': dyn::AppendSpan(result, "&quot;"); break;
-            case '\'': dyn::AppendSpan(result, "&apos;"); break;
-            default: dyn::Append(result, c); break;
-        }
+    AllocatingWriter result {arena};
+    for (auto const& c : input) {
+        auto const escaped = ({
+            String e {&c, 1};
+            switch (c) {
+                case '<': e = "&lt;"_s; break;
+                case '>': e = "&gt;"_s; break;
+                case '&': e = "&amp;"_s; break;
+                case '"': e = "&quot;"_s; break;
+                case '\'': e = "&apos;"_s; break;
+                default: break;
+            }
+            e;
+        });
+        result.Append(escaped);
     }
-    return result.ToOwnedSpan();
+    return result.ToOwnedString();
 }
 
 static String StripAnsiCodes(ArenaAllocator& arena, String input) {
-    DynamicArray<char> result {arena};
+    AllocatingWriter result {arena};
     for (usize i = 0; i < input.size; ++i) {
         if (input[i] == '\x1b' && i + 1 < input.size && input[i + 1] == '[') {
             // Skip ANSI escape sequence
@@ -164,10 +169,10 @@ static String StripAnsiCodes(ArenaAllocator& arena, String input) {
             while (i < input.size && input[i] != 'm')
                 ++i;
         } else {
-            dyn::Append(result, input[i]);
+            result.AppendChar(input[i]);
         }
     }
-    return result.ToOwnedSpan();
+    return result.ToOwnedString();
 }
 
 static ErrorCodeOr<void>
@@ -531,7 +536,7 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
         tester.log.Info("Failed: " ANSI_COLOUR_FOREGROUND_GREEN("0"));
         tester.log.Info("Result: " ANSI_COLOUR_FOREGROUND_GREEN("Success"));
     } else {
-        DynamicArray<char> failed_test_names {tester.scratch_arena};
+        AllocatingWriter failed_test_names {tester.scratch_arena};
         for (auto& test_case : tester.test_cases) {
             if (test_case.failed) {
                 fmt::Append(failed_test_names,
@@ -542,7 +547,9 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
             }
         }
 
-        tester.log.Info("Failed: " ANSI_COLOUR_FOREGROUND_RED("{}") "{}", num_failed, failed_test_names);
+        tester.log.Info("Failed: " ANSI_COLOUR_FOREGROUND_RED("{}") "{}",
+                        num_failed,
+                        failed_test_names.WrittenString());
         tester.log.Info("Result: " ANSI_COLOUR_FOREGROUND_RED("Failure"));
     }
 
@@ -646,12 +653,12 @@ Subcase::Subcase(Tester& tester, String name, String file, int line) : tester(te
     tester.subcases_current_max_level = tester.subcases_stack.size;
     entered = true;
 
-    DynamicArray<char> buf {tester.scratch_arena};
+    AllocatingWriter buf {tester.scratch_arena};
     for (auto const& subcase : tester.subcases_stack) {
         fmt::Append(buf, "\"{}\"", subcase.name);
-        if (&subcase != &Last(tester.subcases_stack)) dyn::AppendSpan(buf, " -> ");
+        if (&subcase != &Last(tester.subcases_stack)) buf.Append(" -> "_s);
     }
-    tester.log.Debug(buf);
+    tester.log.Debug(buf.WrittenString());
 }
 
 Subcase::~Subcase() {

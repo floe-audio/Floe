@@ -100,6 +100,24 @@ PUBLIC Writer WriterForSink(void* object, Span<u8> buffer = {}) {
     return result;
 }
 
+// Writing to memory can't fail, so code that knows it has one of the memory-backed writers below uses these
+// rather than the error-returning functions on its writer.
+#define INFALLIBLE_APPEND_FUNCTIONS                                                                          \
+    void AppendBytes(Span<u8 const> bytes) {                                                                 \
+        auto const outcome = writer.WriteBytes(bytes);                                                       \
+        ASSERT_HOT(!outcome.HasError());                                                                     \
+    }                                                                                                        \
+    void AppendByte(u8 byte) {                                                                               \
+        auto const outcome = writer.WriteByte(byte);                                                         \
+        ASSERT_HOT(!outcome.HasError());                                                                     \
+    }                                                                                                        \
+    void Append(Span<char const> chars) { AppendBytes(chars.ToByteSpan()); }                                 \
+    void AppendChar(char c) { AppendByte((u8)c); }                                                           \
+    void AppendCharRepeated(char c, usize count) {                                                           \
+        auto const outcome = writer.WriteCharRepeated(c, count);                                             \
+        ASSERT_HOT(!outcome.HasError());                                                                     \
+    }
+
 // Based on Zig's std.Io.Writer.Allocating. Owns a growing allocation, and the writer's buffer is that whole
 // allocation, so writes are an inline copy and drain only runs to grow it. buffer_used is the length of
 // what's been written: Flush() is a no-op and DiscardBuffered() clears everything. Pass &writer to anything
@@ -122,6 +140,8 @@ struct AllocatingWriter {
 
     Span<u8> Written() const { return {writer.buffer.data, writer.buffer_used}; }
     String WrittenString() const { return {(char const*)writer.buffer.data, writer.buffer_used}; }
+
+    INFALLIBLE_APPEND_FUNCTIONS
 
     void Clear() { writer.buffer_used = 0; }
 
@@ -218,6 +238,8 @@ struct FixedWriter {
     Span<u8> Written() const { return {writer.buffer.data, writer.buffer_used}; }
     String WrittenString() const { return {(char const*)writer.buffer.data, writer.buffer_used}; }
 
+    INFALLIBLE_APPEND_FUNCTIONS
+
     void Clear() {
         writer.buffer_used = 0;
         truncated = false;
@@ -236,3 +258,8 @@ struct FixedWriter {
     Writer writer {};
     bool truncated {};
 };
+
+#undef INFALLIBLE_APPEND_FUNCTIONS
+
+template <typename T>
+concept MemoryWriter = Same<T, AllocatingWriter> || Same<T, FixedWriter>;

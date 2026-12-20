@@ -2613,19 +2613,19 @@ TEST_CASE(TestSerialisation) {
 
             CheckStateIsValid(tester, state);
 
-            DynamicArray<u8> serialised_data {scratch_arena};
+            AllocatingWriter serialised_writer {scratch_arena};
             REQUIRE(CodeState(state,
                               CodeStateArguments {
                                   .mode = CodeStateArguments::Mode::Encode,
                                   .read_or_write_data = [&](void* data, usize bytes) -> ErrorCodeOr<void> {
-                                      dyn::AppendSpan(serialised_data,
-                                                      Span<u8 const> {(u8 const*)data, bytes});
+                                      serialised_writer.AppendBytes({(u8 const*)data, bytes});
                                       return k_success;
                                   },
                                   .source = source,
                                   .write_experimental_params = write_experimental_params,
                               })
                         .Succeeded());
+            auto const serialised_data = serialised_writer.Written();
 
             bool const actually_wrote_experimental = write_experimental_params || source == StateSource::Daw;
             if (!actually_wrote_experimental) {
@@ -3305,12 +3305,12 @@ TEST_CASE(TestAdaptPreservesLegacyAudioUnderMacros) {
 
 TEST_CASE(TestPresetUuidRoundTrip) {
     auto const encode = [&](StateSnapshot& state) {
-        DynamicArray<u8> data {tester.scratch_arena};
+        AllocatingWriter data {tester.scratch_arena};
         REQUIRE(CodeState(state,
                           CodeStateArguments {
                               .mode = CodeStateArguments::Mode::Encode,
                               .read_or_write_data = [&](void* p, usize n) -> ErrorCodeOr<void> {
-                                  dyn::AppendSpan(data, Span<u8 const> {(u8 const*)p, n});
+                                  data.AppendBytes({(u8 const*)p, n});
                                   return k_success;
                               },
                               .source = StateSource::PresetFile,
@@ -3391,17 +3391,18 @@ TEST_CASE(TestDecodeSanitisesParamValues) {
         .value = k_nan<f32>,
     };
 
-    DynamicArray<u8> serialised_data {scratch_arena};
+    AllocatingWriter serialised_writer {scratch_arena};
     REQUIRE(CodeState(state,
                       CodeStateArguments {
                           .mode = CodeStateArguments::Mode::Encode,
                           .read_or_write_data = [&](void* data, usize bytes) -> ErrorCodeOr<void> {
-                              dyn::AppendSpan(serialised_data, Span<u8 const> {(u8 const*)data, bytes});
+                              serialised_writer.AppendBytes({(u8 const*)data, bytes});
                               return k_success;
                           },
                           .source = StateSource::Daw,
                       })
                 .Succeeded());
+    auto const serialised_data = serialised_writer.Written();
 
     StateSnapshot out_state {};
     usize read_pos = 0;

@@ -257,9 +257,9 @@ TEST_CASE(TestJsonReader) {
         Array<char, 512> test_storage;
         FixedWriter test {test_storage};
         for (auto _ : Range(k_depth))
-            TRY(test.writer.WriteChars("{\"a\":"_s));
-        TRY(test.writer.WriteChars("{\"skip\":{\"value\":2},\"value\":1}"_s));
-        TRY(test.writer.WriteCharRepeated('}', k_depth));
+            test.Append("{\"a\":"_s);
+        test.Append("{\"skip\":{\"value\":2},\"value\":1}"_s);
+        test.AppendCharRepeated('}', k_depth);
 
         struct Context {
             int value = 0;

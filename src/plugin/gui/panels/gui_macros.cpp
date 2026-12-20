@@ -870,8 +870,8 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
                             auto const custom_macro_name =
                                 g.engine.macro_names[*g.macros_gui_state.macro_destination_select_mode];
 
-                            DynamicArray<char> text(g.scratch_arena);
-                            fmt::Assign(text,
+                            AllocatingWriter text {g.scratch_arena};
+                            fmt::Append(text,
                                         "Connect {} to {}"_s,
                                         k_param_descriptors[ToInt(hot_param.param_index)].gui_label,
                                         custom_macro_name);
@@ -888,7 +888,7 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
                                                           .r = window_r,
                                                           .avoid_r = window_r,
                                                           .placement = TooltipPlacement::BelowThenAbove,
-                                                          .value_popup = text,
+                                                          .value_popup = text.WrittenString(),
                                                           .value_popup_opacity = 1,
                                                       });
                         });

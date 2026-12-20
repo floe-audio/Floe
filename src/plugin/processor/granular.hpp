@@ -125,11 +125,11 @@ inline String HarmonyIntervalsLabel(HarmonyIntervalsBitset const& intervals, Are
     FixedWriter label {label_storage};
     non_unison.ForEachSetBit([&](usize bit) {
         auto const semitones = HarmonyIntervalSemitones(bit);
-        auto _ = fmt::FormatToWriter(label.writer,
-                                     "{}{}{}",
-                                     label.writer.buffer_used ? ", "_s : ""_s,
-                                     semitones > 0 ? "+"_s : ""_s,
-                                     semitones);
+        fmt::Append(label,
+                    "{}{}{}",
+                    label.writer.buffer_used ? ", "_s : ""_s,
+                    semitones > 0 ? "+"_s : ""_s,
+                    semitones);
     });
     return arena.Clone(label.WrittenString());
 }

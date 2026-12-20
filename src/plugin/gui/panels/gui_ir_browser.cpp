@@ -235,26 +235,26 @@ void IrBrowserItems(GuiBuilder& builder, IrBrowserContext& context, IrBrowserSta
                                   .id_extra = ir_hash,
                                   .text = ir.name,
                                   .value_popup = FunctionRef<String()>([&]() -> String {
-                                      DynamicArray<char> buffer {builder.arena};
+                                      AllocatingWriter buffer {builder.arena};
 
                                       if (ir.description && ir.description->size)
                                           fmt::Append(buffer, "{}\n\n", *ir.description);
 
-                                      dyn::AppendSpan(buffer, "Tags: ");
+                                      buffer.Append("Tags: "_s);
                                       if (ir.tags.AnyValuesSet()) {
                                           bool first = true;
                                           ir.tags.ForEachSetBit([&](usize bit) {
-                                              if (!first) fmt::Append(buffer, ", ");
+                                              if (!first) buffer.Append(", "_s);
                                               first = false;
-                                              fmt::Append(buffer, "{}", GetTagInfo((TagType)bit).name);
+                                              buffer.Append(GetTagInfo((TagType)bit).name);
                                           });
                                       } else {
-                                          dyn::AppendSpan(buffer, "None");
+                                          buffer.Append("None"_s);
                                       }
 
                                       fmt::Append(buffer, "\n\nLibrary: {} by {}", lib.name, lib.author);
 
-                                      return buffer.ToOwnedSpan();
+                                      return buffer.ToOwnedString();
                                   }),
                                   .tooltip = BrowserItemLoadTooltip(builder.arena, "IR"_s),
                                   .item_id = ir_hash,

@@ -314,7 +314,7 @@ TEST_CASE(TestLicenseParseAll) {
     Array<Array<u8, k_package_key_size>, k_num_licenses> package_keys;
     {
         AllocatingWriter combined {arena};
-        TRY(combined.writer.WriteChars("Floe license keys for test@example.com\n\n"_s));
+        combined.Append("Floe license keys for test@example.com\n\n"_s);
         for (auto const i : Range(k_num_licenses)) {
             CryptoRandomBytes(package_keys[i].data, k_package_key_size);
             auto const text = REQUIRE_UNWRAP(CreateSignedLicense(k_test_key_id,
@@ -322,7 +322,7 @@ TEST_CASE(TestLicenseParseAll) {
                                                                  "test@example.com"_s,
                                                                  secret_key.data,
                                                                  arena));
-            TRY(combined.writer.WriteChars(text));
+            combined.Append(text);
         }
 
         auto const payloads = ParseAndVerifyAll(combined.WrittenString(), arena, trusted_keys);
@@ -333,14 +333,14 @@ TEST_CASE(TestLicenseParseAll) {
 
     SUBCASE("garbage between blocks is ignored, invalid blocks skipped") {
         AllocatingWriter mixed {arena};
-        TRY(mixed.writer.WriteChars("junk\n"_s));
+        mixed.Append("junk\n"_s);
         auto const good = REQUIRE_UNWRAP(CreateSignedLicense(k_test_key_id,
                                                              package_keys[0],
                                                              "test@example.com"_s,
                                                              secret_key.data,
                                                              arena));
-        TRY(mixed.writer.WriteChars(good));
-        TRY(mixed.writer.WriteChars(":FLOE PACKAGE LICENSE\nnot-valid-base64!!!\n:END\n"_s));
+        mixed.Append(good);
+        mixed.Append(":FLOE PACKAGE LICENSE\nnot-valid-base64!!!\n:END\n"_s);
 
         CHECK_EQ(ParseAndVerifyAll(mixed.WrittenString(), arena, trusted_keys).size, 1uz);
     }

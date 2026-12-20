@@ -649,17 +649,11 @@ static Span<u8 const> CreateTestPackageWithRawEntries(tests::Tester& tester, Spa
 
 static ErrorCodeOr<void> ReadTestPackage(tests::Tester& tester, Span<u8 const> zip_data) {
     auto reader = Reader::FromMemory(zip_data);
-    DynamicArray<char> error_buffer {tester.scratch_arena};
 
     PackageReader package {reader};
     auto outcome = ReaderInit(package);
-    if (outcome.HasError()) {
-        TEST_FAILED("Failed to create package reader: {}. error_log: {}",
-                    ErrorCode {outcome.Error()},
-                    error_buffer);
-    }
+    if (outcome.HasError()) TEST_FAILED("Failed to create package reader: {}", ErrorCode {outcome.Error()});
     DEFER { ReaderDeinit(package); };
-    CHECK(error_buffer.size == 0);
 
     PackageComponentIndex iterator = 0;
 
@@ -667,15 +661,10 @@ static ErrorCodeOr<void> ReadTestPackage(tests::Tester& tester, Span<u8 const> z
     while (true) {
         auto const component = ({
             auto const o = IteratePackageComponents(package, iterator, tester.scratch_arena);
-            if (o.HasError()) {
-                TEST_FAILED("Failed to read package component: {}, error_log: {}",
-                            ErrorCode {o.Error()},
-                            error_buffer);
-            }
+            if (o.HasError()) TEST_FAILED("Failed to read package component: {}", ErrorCode {o.Error()});
             o.Value();
         });
         if (!component) break;
-        CHECK(error_buffer.size == 0);
 
         ++components_found;
         switch (component->type) {
@@ -744,7 +733,6 @@ TEST_CASE(TestPackageFormat) {
         CHECK_NEQ(zip_data.size, 0uz);
 
         auto reader = Reader::FromMemory(zip_data);
-        DynamicArray<char> error_buffer {tester.scratch_arena};
 
         package::PackageReader package {reader};
         auto outcome = package::ReaderInit(package);

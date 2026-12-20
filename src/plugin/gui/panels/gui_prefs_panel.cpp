@@ -195,11 +195,11 @@ static void SetFolderSubtext(FixedWriter& out,
             }
 
             auto const count_text = fmt::IntToString(num_libs);
-            auto _ = fmt::FormatToWriter(out.writer,
-                                         "{}Contains {} sample librar{}",
-                                         is_default ? "Default. "_s : ""_s,
-                                         num_libs < 1000 ? (String)count_text : "many"_s,
-                                         num_libs == 1 ? "y"_s : "ies"_s);
+            fmt::Append(out,
+                        "{}Contains {} sample librar{}",
+                        is_default ? "Default. "_s : ""_s,
+                        num_libs < 1000 ? (String)count_text : "many"_s,
+                        num_libs == 1 ? "y"_s : "ies"_s);
 
             break;
         }
@@ -210,11 +210,11 @@ static void SetFolderSubtext(FixedWriter& out,
                     num_presets += folder->folder->presets.size;
 
             auto const count_text = fmt::IntToString(num_presets);
-            auto _ = fmt::FormatToWriter(out.writer,
-                                         "{}Contains {} preset{}",
-                                         is_default ? "Default. "_s : ""_s,
-                                         num_presets < 10000 ? (String)count_text : "many"_s,
-                                         num_presets == 1 ? ""_s : "s"_s);
+            fmt::Append(out,
+                        "{}Contains {} preset{}",
+                        is_default ? "Default. "_s : ""_s,
+                        num_presets < 10000 ? (String)count_text : "many"_s,
+                        num_presets == 1 ? ""_s : "s"_s);
             break;
         }
         case ScanFolderType::Count: break;

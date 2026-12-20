@@ -71,18 +71,18 @@ Autosave(AutosaveState& state, StateSnapshot const& snapshot, FloePaths const& p
     FixedWriter filename {filename_storage};
     {
         auto const date = LocalTimeNow();
-        TRY(fmt::FormatToWriter(filename.writer,
-                                "{} {02}-{02}-{02} {} {} {} {} {} ({})" FLOE_PRESET_FILE_EXTENSION,
-                                k_autosave_filename_prefix,
-                                date.hour,
-                                date.minute,
-                                date.second,
-                                date.DayName(),
-                                date.day_of_month,
-                                date.MonthName(),
-                                date.year,
-                                InstanceId(state),
-                                RandomIntInRange<u32>(seed, 1000, 9999)));
+        fmt::Append(filename,
+                    "{} {02}-{02}-{02} {} {} {} {} {} ({})" FLOE_PRESET_FILE_EXTENSION,
+                    k_autosave_filename_prefix,
+                    date.hour,
+                    date.minute,
+                    date.second,
+                    date.DayName(),
+                    date.day_of_month,
+                    date.MonthName(),
+                    date.year,
+                    InstanceId(state),
+                    RandomIntInRange<u32>(seed, 1000, 9999));
     }
 
     // The directory may have been deleted since Floe started.

@@ -1956,10 +1956,8 @@ static constexpr u8 k_browse_place_version = 1;
 static constexpr u64 k_browser_browse_place_store_id = HashFnv1a("browser-browse-place");
 
 Span<u8 const> EncodeBrowsePlace(CommonBrowserState const& state, ArenaAllocator& arena) {
-    DynamicArray<u8> out {arena};
-    auto const write = [&]<Arithmetic T>(T value) {
-        dyn::AppendSpan(out, Span<u8 const> {(u8 const*)&value, sizeof(T)});
-    };
+    AllocatingWriter out {arena};
+    auto const write = [&]<Arithmetic T>(T value) { out.AppendBytes({(u8 const*)&value, sizeof(T)}); };
     write(k_browse_place_version);
     write(state.browse.open_attribute.ValueOr((u8)k_max_browser_filters));
     write(state.browse.open_collection_section.ValueOr(0));
@@ -1981,7 +1979,7 @@ Span<u8 const> EncodeBrowsePlace(CommonBrowserState const& state, ArenaAllocator
             write(filter_index);
             write(key);
             write((u8)name.size);
-            dyn::AppendSpan(out, name.ToConstByteSpan());
+            out.Append(name);
             return LoopControl::Continue;
         });
     }
@@ -2285,18 +2283,18 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
     // first crumb shown after it.
     if (fit.first_shown_index > 1) {
         auto const hidden = segments.Items().SubSpan(1, fit.first_shown_index - 1);
-        DynamicArray<char> tooltip {builder.arena};
-        dyn::AppendSpan(tooltip, "Back to "_s);
+        AllocatingWriter tooltip {builder.arena};
+        tooltip.Append("Back to "_s);
         for (auto const [hidden_index, hidden_segment] : Enumerate(hidden)) {
-            if (hidden_index) dyn::AppendSpan(tooltip, " › "_s);
-            dyn::AppendSpan(tooltip, hidden_segment.label);
+            if (hidden_index) tooltip.Append(" › "_s);
+            tooltip.Append(hidden_segment.label);
         }
         do_separator(HashFnv1a("folded"));
         do_label_crumb(HashFnv1a("folded"),
                        "…"_s,
                        k_nullopt,
                        Last(hidden).action,
-                       TooltipString {String {tooltip.ToOwnedSpan()}});
+                       TooltipString {String {tooltip.ToOwnedString()}});
     }
 
     for (auto const index : Range(fit.first_shown_index, segments.size)) {
@@ -2615,18 +2613,19 @@ static void DoBrowseOpenCollectionTitle(GuiBuilder& builder,
                                               .collection_icon = &icon,
                                               .count = collection.num_items,
                                               .value_popup = ({
-                                                  DynamicArray<char> buf {builder.arena};
-                                                  dyn::AppendSpan(buf, collection.subtext);
+                                                  AllocatingWriter buf {builder.arena};
+                                                  buf.Append(collection.subtext);
                                                   if (collection.version) {
-                                                      if (buf.size) dyn::AppendSpan(buf, " · "_s);
+                                                      if (buf.Written().size) buf.Append(" · "_s);
                                                       fmt::Append(buf, "v1.{}"_s, *collection.version);
                                                   }
                                                   if (collection.description.size) {
-                                                      if (buf.size) dyn::AppendSpan(buf, "\n\n"_s);
-                                                      dyn::AppendSpan(buf, collection.description);
+                                                      if (buf.Written().size) buf.Append("\n\n"_s);
+                                                      buf.Append(collection.description);
                                                   }
-                                                  buf.size ? TooltipString {(String)buf.ToOwnedSpan()}
-                                                           : TooltipString {k_nullopt};
+                                                  buf.Written().size
+                                                      ? TooltipString {(String)buf.ToOwnedString()}
+                                                      : TooltipString {k_nullopt};
                                               }),
                                           });
 
@@ -2810,7 +2809,7 @@ BrowserSection::Result BrowserSection::Do(GuiBuilder& builder) {
                   });
         }
 
-        DynamicArray<char> buf {builder.arena};
+        AllocatingWriter buf {builder.arena};
         String text = heading.ValueOr({});
         Optional<Box> text_box {};
         {
@@ -2834,18 +2833,14 @@ BrowserSection::Result BrowserSection::Do(GuiBuilder& builder) {
 
                 auto const last_index = (s32)parts.size - 1;
                 for (s32 part_index = last_index; part_index >= 0; --part_index) {
-                    if (part_index != last_index) dyn::AppendSpan(buf, " / "_s);
+                    if (part_index != last_index) buf.Append(" / "_s);
                     for (auto const c : parts[(usize)part_index])
-                        dyn::Append(buf, ToUppercaseAscii(c));
+                        buf.AppendChar(ToUppercaseAscii(c));
                 }
 
-                if (top_folder_name) {
-                    dyn::AppendSpan(buf, " ("_s);
-                    dyn::AppendSpan(buf, *top_folder_name);
-                    dyn::AppendSpan(buf, ")"_s);
-                }
+                if (top_folder_name) fmt::Append(buf, " ({})", *top_folder_name);
 
-                text = buf;
+                text = buf.WrittenString();
             }
 
             if (text.size) {
@@ -3038,10 +3033,10 @@ static RightClickMenuState::Function LibraryRightClickMenu(u64 lib_hash) {
 }
 
 static String LibraryDescription(ArenaAllocator& arena, sample_lib::Library const& lib) {
-    DynamicArray<char> buf {arena};
+    AllocatingWriter buf {arena};
     if (lib.description) fmt::Append(buf, "{}\n\n", lib.description);
     fmt::Append(buf, "{} is a library by {}.", lib.name, lib.author);
-    return buf.ToOwnedSpan();
+    return buf.ToOwnedString();
 }
 
 BrowserCollection LibraryCollection(ArenaAllocator& arena, sample_lib::Library const& lib, u32 num_items) {
@@ -3161,16 +3156,15 @@ static void DoLibraryValues(GuiBuilder& builder,
                                                                            lib_id);
                                 DEFER { lib.Release(); };
 
-                                DynamicArray<char> buf {builder.arena};
+                                AllocatingWriter buf {builder.arena};
                                 fmt::Append(buf, "{} by {}.", lib->name, lib->author);
                                 if (lib) {
                                     if (lib->description) fmt::Append(buf, "\n\n{}", lib->description);
                                 } else {
-                                    fmt::Append(
-                                        buf,
-                                        "\n\nThis library is not installed, but some presets require it.");
+                                    buf.Append(
+                                        "\n\nThis library is not installed, but some presets require it."_s);
                                 }
-                                return buf.ToOwnedSpan();
+                                return buf.ToOwnedString();
                             }),
                             .match_phrase = "from this library"_s,
                             .filter = context.state.Filter(BrowserFilter::Library),
@@ -5508,10 +5502,10 @@ TEST_CASE(TestBrowsePlaceCoding) {
                 CHECK(!DecodeBrowsePlace(encoded.SubSpan(0, size), decoded));
         }
         SUBCASE("trailing bytes") {
-            DynamicArray<u8> longer {tester.scratch_arena};
-            dyn::AppendSpan(longer, encoded);
-            dyn::Append(longer, (u8)0);
-            CHECK(!DecodeBrowsePlace(longer, decoded));
+            AllocatingWriter longer {tester.scratch_arena};
+            longer.AppendBytes(encoded);
+            longer.AppendByte(0);
+            CHECK(!DecodeBrowsePlace(longer.Written(), decoded));
         }
         SUBCASE("other version") {
             auto other = tester.scratch_arena.Clone(encoded);

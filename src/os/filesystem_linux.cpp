@@ -272,10 +272,10 @@ static ErrorCodeOr<String> TrashInto(String path, TrashLocation location, Alloca
             }
             DEFER { close(info_fd); };
 
-            DynamicArray<char> info_content {temp_path_arena};
+            AllocatingWriter info_content {temp_path_arena};
             {
                 info_content.Reserve(path.size + 128);
-                dyn::AppendSpan(info_content, "[Trash Info]\n");
+                info_content.Append("[Trash Info]\n"_s);
 
                 // The key “Path” contains the original location of the file/directory, as either an absolute
                 // pathname (starting with the slash character “/”) or a relative pathname (starting with any
@@ -289,11 +289,11 @@ static ErrorCodeOr<String> TrashInto(String path, TrashLocation location, Alloca
                 // bytes produced by the file system, with characters escaped as in URLs (as defined by `RFC
                 // 2396 <http://www.faqs.org/rfcs/rfc2396.html>`__, section 2).
 
-                dyn::AppendSpan(info_content, "Path="_s);
+                info_content.Append("Path="_s);
                 for (auto const c : location.trashinfo_path) {
                     if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
                         c == '-' || c == '_' || c == '.' || c == '~' || c == '/') {
-                        dyn::Append(info_content, c);
+                        info_content.AppendChar(c);
                     } else {
                         fmt::Append(info_content, "%{02X}", (u8)c);
                     }
@@ -314,7 +314,8 @@ static ErrorCodeOr<String> TrashInto(String path, TrashLocation location, Alloca
                             time_now.second);
             }
 
-            if (write(info_fd, info_content.data, info_content.size) != (ssize_t)info_content.size)
+            auto const written = info_content.Written();
+            if (write(info_fd, written.data, written.size) != (ssize_t)written.size)
                 return FilesystemErrnoErrorCode(errno, "failed to write .trashinfo file");
         }
 
@@ -969,40 +970,36 @@ PollDirectoryChanges(DirectoryWatcher& watcher, PollDirectoryChangesArgs args) {
             if constexpr (k_debug_inotify) {
                 Array<char, 2000> printout_storage;
                 FixedWriter printout {printout_storage};
-                auto _ = [&]() -> ErrorCodeOr<void> {
-                    auto& writer = printout.writer;
-                    TRY(fmt::AppendLine(writer, "{{"));
-                    TRY(fmt::AppendLine(writer, "  .wd = {}", event.wd));
+                printout.Append("{\n"_s);
+                fmt::Append(printout, "  .wd = {}\n", event.wd);
 
-                    {
-                        TRY(fmt::FormatToWriter(writer, "  .mask = "));
-                        auto const size_before_flags = writer.buffer_used;
-                        if (event.mask & IN_ACCESS) TRY(writer.WriteChars("ACCESS, "_s));
-                        if (event.mask & IN_ATTRIB) TRY(writer.WriteChars("ATTRIB, "_s));
-                        if (event.mask & IN_CLOSE_WRITE) TRY(writer.WriteChars("CLOSE_WRITE, "_s));
-                        if (event.mask & IN_CLOSE_NOWRITE) TRY(writer.WriteChars("CLOSE_NOWRITE, "_s));
-                        if (event.mask & IN_CREATE) TRY(writer.WriteChars("CREATE, "_s));
-                        if (event.mask & IN_DELETE) TRY(writer.WriteChars("DELETE, "_s));
-                        if (event.mask & IN_DELETE_SELF) TRY(writer.WriteChars("DELETE_SELF, "_s));
-                        if (event.mask & IN_MODIFY) TRY(writer.WriteChars("MODIFY, "_s));
-                        if (event.mask & IN_MOVE_SELF) TRY(writer.WriteChars("MOVE_SELF, "_s));
-                        if (event.mask & IN_MOVED_FROM) TRY(writer.WriteChars("MOVED_FROM, "_s));
-                        if (event.mask & IN_MOVED_TO) TRY(writer.WriteChars("MOVED_TO, "_s));
-                        if (event.mask & IN_OPEN) TRY(writer.WriteChars("OPEN, "_s));
-                        if (event.mask & IN_IGNORED) TRY(writer.WriteChars("IGNORED, "_s));
-                        if (event.mask & IN_ISDIR) TRY(writer.WriteChars("ISDIR, "_s));
-                        if (size_before_flags != writer.buffer_used) writer.buffer_used -= 2;
-                        TRY(writer.WriteChar('\n'));
-                    }
+                {
+                    printout.Append("  .mask = "_s);
+                    auto const size_before_flags = printout.writer.buffer_used;
+                    if (event.mask & IN_ACCESS) printout.Append("ACCESS, "_s);
+                    if (event.mask & IN_ATTRIB) printout.Append("ATTRIB, "_s);
+                    if (event.mask & IN_CLOSE_WRITE) printout.Append("CLOSE_WRITE, "_s);
+                    if (event.mask & IN_CLOSE_NOWRITE) printout.Append("CLOSE_NOWRITE, "_s);
+                    if (event.mask & IN_CREATE) printout.Append("CREATE, "_s);
+                    if (event.mask & IN_DELETE) printout.Append("DELETE, "_s);
+                    if (event.mask & IN_DELETE_SELF) printout.Append("DELETE_SELF, "_s);
+                    if (event.mask & IN_MODIFY) printout.Append("MODIFY, "_s);
+                    if (event.mask & IN_MOVE_SELF) printout.Append("MOVE_SELF, "_s);
+                    if (event.mask & IN_MOVED_FROM) printout.Append("MOVED_FROM, "_s);
+                    if (event.mask & IN_MOVED_TO) printout.Append("MOVED_TO, "_s);
+                    if (event.mask & IN_OPEN) printout.Append("OPEN, "_s);
+                    if (event.mask & IN_IGNORED) printout.Append("IGNORED, "_s);
+                    if (event.mask & IN_ISDIR) printout.Append("ISDIR, "_s);
+                    if (size_before_flags != printout.writer.buffer_used) printout.writer.buffer_used -= 2;
+                    printout.AppendChar('\n');
+                }
 
-                    TRY(fmt::AppendLine(writer,
-                                        "  .path = \"{}\" => \"{}\" => \"{}\"",
-                                        this_dir.RootDirPath(),
-                                        this_dir.SubDirPath(),
-                                        FromNullTerminated(event.len ? event.name : "")));
-                    TRY(writer.WriteChars("}}"));
-                    return k_success;
-                }();
+                fmt::Append(printout,
+                            "  .path = \"{}\" => \"{}\" => \"{}\"\n",
+                            this_dir.RootDirPath(),
+                            this_dir.SubDirPath(),
+                            FromNullTerminated(event.len ? event.name : ""));
+                printout.Append("}}");
                 LogDebug(ModuleName::Filesystem, printout.WrittenString());
             }
 

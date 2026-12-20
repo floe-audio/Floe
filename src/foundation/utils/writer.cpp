@@ -10,17 +10,17 @@ TEST_CASE(TestWriter) {
         FixedWriter fw {storage};
         CHECK_EQ(fw.WrittenString(), ""_s);
 
-        TRY(fw.writer.WriteChars("0123"_s));
+        fw.Append("0123"_s);
         TRY(fw.writer.Flush());
         CHECK_EQ(fw.WrittenString(), "0123"_s);
         CHECK(!fw.truncated);
 
         // keeps as much as fits
-        TRY(fw.writer.WriteChars("456789"_s));
+        fw.Append("456789"_s);
         CHECK_EQ(fw.WrittenString(), "01234567"_s);
         CHECK(fw.truncated);
-        TRY(fw.writer.WriteChar('a'));
-        TRY(fw.writer.WriteCharRepeated('b', 100));
+        fw.AppendChar('a');
+        fw.AppendCharRepeated('b', 100);
         CHECK_EQ(fw.WrittenString(), "01234567"_s);
 
         fw.Clear();
@@ -28,16 +28,16 @@ TEST_CASE(TestWriter) {
         CHECK(!fw.truncated);
 
         // filling it exactly isn't a truncation
-        TRY(fw.writer.WriteChars("abcdefgh"_s));
+        fw.Append("abcdefgh"_s);
         CHECK_EQ(fw.WrittenString(), "abcdefgh"_s);
         CHECK(!fw.truncated);
-        TRY(fw.writer.WriteChar('i'));
+        fw.AppendChar('i');
         CHECK(fw.truncated);
     }
 
     SUBCASE("fixed with no storage") {
         FixedWriter fw {Span<u8> {}};
-        TRY(fw.writer.WriteChars("abc"_s));
+        fw.Append("abc"_s);
         CHECK_EQ(fw.WrittenString(), ""_s);
         CHECK(fw.truncated);
     }
@@ -60,17 +60,17 @@ TEST_CASE(TestWriter) {
         dyn::AppendSpan(expected, "hello "_s);
         for (auto _ : Range(50)) {
             for (auto ch : Range<char>('a', 'z' + 1)) {
-                TRY(aw.writer.WriteChar(ch));
+                aw.AppendChar(ch);
                 dyn::Append(expected, ch);
             }
         }
-        TRY(aw.writer.WriteCharRepeated('-', 100));
+        aw.AppendCharRepeated('-', 100);
         dyn::InsertRepeated(expected, expected.size, 100, '-');
         CHECK_EQ(aw.WrittenString(), expected.Items());
 
         aw.writer.DiscardBuffered();
         CHECK_EQ(aw.WrittenString(), ""_s);
-        TRY(aw.writer.WriteChars("again"_s));
+        aw.Append("again"_s);
         CHECK_EQ(aw.WrittenString(), "again"_s);
 
         aw.Clear();
@@ -84,7 +84,7 @@ TEST_CASE(TestWriter) {
         CHECK(aw.writer.buffer.size >= 100);
         auto const reserved_data = aw.writer.buffer.data;
         for (auto _ : Range(100))
-            TRY(aw.writer.WriteChar('x'));
+            aw.AppendChar('x');
         CHECK(aw.writer.buffer.data == reserved_data);
         CHECK_EQ(aw.Written().size, 100uz);
     }
@@ -94,13 +94,13 @@ TEST_CASE(TestWriter) {
 
         {
             AllocatingWriter aw {a};
-            TRY(aw.writer.WriteChars("owned"_s));
+            aw.Append("owned"_s);
             auto const owned = aw.ToOwnedString();
             CHECK_EQ(owned, "owned"_s);
             CHECK_EQ(aw.WrittenString(), ""_s);
 
             // the writer is reusable after giving away its allocation
-            TRY(aw.writer.WriteChars("more"_s));
+            aw.Append("more"_s);
             CHECK_EQ(aw.WrittenString(), "more"_s);
 
             a.Free(owned.ToByteSpan());
@@ -121,9 +121,9 @@ TEST_CASE(TestWriter) {
 
         AllocatingWriter aw {a, allocation, 3};
         CHECK_EQ(aw.WrittenString(), "abc"_s);
-        TRY(aw.writer.WriteChars("def"_s));
+        aw.Append("def"_s);
         CHECK(aw.writer.buffer.data == allocation.data);
-        TRY(aw.writer.WriteCharRepeated('-', 100));
+        aw.AppendCharRepeated('-', 100);
 
         auto const owned = aw.ToOwnedAllocation();
         CHECK_EQ(aw.WrittenString(), ""_s);

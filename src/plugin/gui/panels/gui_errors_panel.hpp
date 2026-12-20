@@ -76,18 +76,18 @@ PUBLIC void DoErrorsPanel(GuiBuilder& builder,
 
                                       // Description
                                       {
-                                          DynamicArray<char> error_text {builder.arena};
-                                          if (e.message.size) dyn::AppendSpan(error_text, e.message);
+                                          AllocatingWriter error_text {builder.arena};
+                                          error_text.Append(e.message);
                                           if (e.error_code) {
-                                              if (error_text.size) dyn::Append(error_text, '\n');
+                                              if (e.message.size) error_text.AppendChar('\n');
                                               fmt::Append(error_text, "{u}.", *e.error_code);
                                           }
 
-                                          if (error_text.size)
+                                          if (error_text.Written().size)
                                               DoBox(builder,
                                                     {
                                                         .parent = root,
-                                                        .text = error_text,
+                                                        .text = error_text.WrittenString(),
                                                         .wrap_width = k_wrap_to_parent,
                                                         .size_from_text = true,
                                                         .font = FontType::Body,

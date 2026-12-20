@@ -161,7 +161,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     // Buffer the whole document so we can print it as a single write to stdout.
     AllocatingWriter doc {arena};
     ld::Context ctx {.out = doc.writer, .format = out_format};
-    if (out_format == ld::Format::Lua) TRY(doc.writer.WriteChars("return "_s));
+    if (out_format == ld::Format::Lua) doc.Append("return "_s);
     TRY(ld::WriteObjectBegin(ctx));
 
     TRY(ld::WriteKeyObjectBegin(ctx, "parse"));
@@ -193,7 +193,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     TRY(ld::WriteObjectEnd(ctx));
 
     TRY(ld::WriteObjectEnd(ctx));
-    TRY(doc.writer.WriteChar('\n'));
+    doc.AppendChar('\n');
 
     auto _ = StdPrint(StdStream::Out, doc.WrittenString());
 

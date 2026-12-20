@@ -433,10 +433,8 @@ void AddParamContextMenuBehaviour(GuiState& g, Box const& box, DescribedParamVal
 }
 
 String ParamTooltipText(DescribedParamValue const& param, ArenaAllocator& arena, bool greyed_out) {
-    DynamicArray<char> buf {arena};
-    if (greyed_out) fmt::Append(buf, "Not active. ");
-    fmt::Append(buf, "{}", param.info.tooltip);
-    return buf.ToOwnedSpan();
+    if (!greyed_out) return arena.Clone(param.info.tooltip);
+    return fmt::Format(arena, "Not active. {}", param.info.tooltip);
 }
 
 // Distortion's Type menu is grouped into the categories from k_distortion_type_categories, each rendered as a
@@ -492,7 +490,7 @@ static void DoDistortionTypeMenuItems(GuiState& g, ParamIndex param_index) {
 }
 
 static void AppendMacroAdjustedValueLine(GuiState const& g,
-                                         DynamicArray<char>& buf,
+                                         AllocatingWriter& buf,
                                          DescribedParamValue const& param,
                                          bool show_cutoff_in_semitones) {
     auto const& macro_destinations = g.engine.processor.main_macro_destinations;
@@ -519,16 +517,16 @@ static void AppendMacroAdjustedValueLine(GuiState const& g,
         return;
     fmt::Append(buf, "\nMacro-adjusted to {} (M", adjusted_string);
     for (auto const [index, number] : Enumerate(macro_numbers)) {
-        if (index) dyn::AppendSpan(buf, ", "_s);
+        if (index) buf.Append(", "_s);
         fmt::Append(buf, "{}", number);
     }
-    dyn::Append(buf, ')');
+    buf.AppendChar(')');
 }
 
 String
 ParamValuePopupText(GuiState const& g, Span<DescribedParamValue const*> params, ArenaAllocator& arena) {
     auto const show_cutoff_in_semitones = ShowCutoffInSemitones(g.prefs);
-    DynamicArray<char> buf {arena};
+    AllocatingWriter buf {arena};
     for (auto param : params) {
         Array<char, k_max_param_value_string_size> value_buffer;
         auto const value_string =
@@ -536,15 +534,15 @@ ParamValuePopupText(GuiState const& g, Span<DescribedParamValue const*> params, 
                                             param->LinearValue(),
                                             {.show_cutoff_in_semitones = show_cutoff_in_semitones});
         if (params.size == 1) {
-            dyn::AppendSpan(buf, value_string);
+            buf.Append(value_string);
         } else {
-            if (MacroIndexFromParamIndex(param->info.index)) dyn::AppendSpan(buf, "Macro "_s);
+            if (MacroIndexFromParamIndex(param->info.index)) buf.Append("Macro "_s);
             fmt::Append(buf, "{}: {}", param->info.gui_label, value_string);
         }
         AppendMacroAdjustedValueLine(g, buf, *param, show_cutoff_in_semitones);
-        if (param != Last(params)) dyn::Append(buf, '\n');
+        if (param != Last(params)) buf.AppendChar('\n');
     }
-    return buf.ToOwnedSpan();
+    return buf.ToOwnedString();
 }
 
 String ParamValuePopupText(GuiState const& g, DescribedParamValue const& param, ArenaAllocator& arena) {
@@ -1821,13 +1819,13 @@ void ParameterTooltip(GuiState& g,
                 .tooltip = FunctionRef<String()> {[&]() -> String {
                     if (params.size == 1 && !tooltip_note.size)
                         return ParamTooltipText(*params[0], g.scratch_arena);
-                    DynamicArray<char> buf {g.scratch_arena};
+                    AllocatingWriter buf {g.scratch_arena};
                     for (auto param : params) {
-                        dyn::AppendSpan(buf, ParamTooltipText(*param, g.scratch_arena));
-                        if (param != Last(params)) fmt::Append(buf, "\n\n");
+                        buf.Append(ParamTooltipText(*param, g.scratch_arena));
+                        if (param != Last(params)) buf.Append("\n\n"_s);
                     }
                     if (tooltip_note.size) fmt::Append(buf, "\n\n{}", tooltip_note);
-                    return buf.ToOwnedSpan();
+                    return buf.ToOwnedString();
                 }},
                 .tooltip_footer = tooltip_footer,
                 .avoid_r = avoid_r,

@@ -200,44 +200,39 @@ static void DoImGuiInspector(DeveloperPanel& g, Rect r) {
                    hov->cfg.scrollbar_width);
 
         {
-            DynamicArray<char> buf {g.imgui.scratch_arena};
+            AllocatingWriter buf {g.imgui.scratch_arena};
             auto const& f = hov->cfg;
 
             switch (f.mode) {
                 case imgui::ViewportMode::Contained: break;
-                case imgui::ViewportMode::Floating: dyn::AppendSpan(buf, "floating "); break;
-                case imgui::ViewportMode::Modal: dyn::AppendSpan(buf, "modal "); break;
-                case imgui::ViewportMode::PopupMenu: dyn::AppendSpan(buf, "popup "); break;
+                case imgui::ViewportMode::Floating: buf.Append("floating "_s); break;
+                case imgui::ViewportMode::Modal: buf.Append("modal "_s); break;
+                case imgui::ViewportMode::PopupMenu: buf.Append("popup "_s); break;
             }
             switch (f.positioning) {
                 case imgui::ViewportPositioning::ParentRelative: break;
-                case imgui::ViewportPositioning::WindowAbsolute:
-                    dyn::AppendSpan(buf, "window_absolute ");
-                    break;
-                case imgui::ViewportPositioning::AutoPosition: dyn::AppendSpan(buf, "auto_position "); break;
-                case imgui::ViewportPositioning::WindowCentred:
-                    dyn::AppendSpan(buf, "window_centred ");
-                    break;
+                case imgui::ViewportPositioning::WindowAbsolute: buf.Append("window_absolute "_s); break;
+                case imgui::ViewportPositioning::AutoPosition: buf.Append("auto_position "_s); break;
+                case imgui::ViewportPositioning::WindowCentred: buf.Append("window_centred "_s); break;
             }
-            if (f.auto_size[0]) dyn::AppendSpan(buf, "auto_width ");
-            if (f.auto_size[1]) dyn::AppendSpan(buf, "auto_height ");
+            if (f.auto_size[0]) buf.Append("auto_width "_s);
+            if (f.auto_size[1]) buf.Append("auto_height "_s);
             for (auto const i : Range(2uz)) {
-                switch (f.scrollbar_visibility[i]) {
-                    case imgui::ViewportScrollbarVisibility::Auto:
-                        fmt::Append(buf, "scrollbar[{}]=auto", i);
-                        break;
-                    case imgui::ViewportScrollbarVisibility::Never:
-                        fmt::Append(buf, "scrollbar[{}]=never", i);
-                        break;
-                    case imgui::ViewportScrollbarVisibility::Always:
-                        fmt::Append(buf, "scrollbar[{}]=always", i);
-                        break;
-                }
+                auto const visibility = ({
+                    String v {};
+                    switch (f.scrollbar_visibility[i]) {
+                        case imgui::ViewportScrollbarVisibility::Auto: v = "auto"_s; break;
+                        case imgui::ViewportScrollbarVisibility::Never: v = "never"_s; break;
+                        case imgui::ViewportScrollbarVisibility::Always: v = "always"_s; break;
+                    }
+                    v;
+                });
+                fmt::Append(buf, "scrollbar[{}]={}", i, visibility);
             }
 
-            if (f.scrollbar_inside_padding) dyn::AppendSpan(buf, "scrollbar_inside_padding ");
+            if (f.scrollbar_inside_padding) buf.Append("scrollbar_inside_padding "_s);
 
-            DevGuiText(g, "Hovered flags: {}", (String)buf);
+            DevGuiText(g, "Hovered flags: {}", buf.WrittenString());
         }
     }
 }

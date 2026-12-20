@@ -267,11 +267,12 @@ ReadMdataFile(ArenaAllocator& arena, ArenaAllocator& scratch_arena, Reader& read
                 // Therefore, be careful changing this renaming algorithm, it will effect the
                 // conflict-resolution code used when parsing old presets.
                 int num = 2;
-                DynamicArray<char> buf {arena};
+                AllocatingWriter buf {arena};
                 do {
-                    fmt::Assign(buf, "{} {}", ident, num++);
-                } while (library.insts_by_id.Find(buf));
-                ident = buf.ToOwnedSpan();
+                    buf.Clear();
+                    fmt::Append(buf, "{} {}", ident, num++);
+                } while (library.insts_by_id.Find(buf.WrittenString()));
+                ident = buf.ToOwnedString();
             } else {
                 ident = arena.Clone(ident);
             }

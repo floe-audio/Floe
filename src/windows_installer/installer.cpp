@@ -504,7 +504,7 @@ static void UpdateSummaryPage(Application& app, GuiFramework& framework) {
         EditWidget(framework, summary.subheading, {.text = subheading});
     }
 
-    DynamicArray<char> details {arena};
+    AllocatingWriter details {arena};
 
     for (auto const comp_index : Range(ToInt(ComponentTypes::Count))) {
         auto const& row = summary.rows[comp_index];
@@ -551,7 +551,7 @@ static void UpdateSummaryPage(Application& app, GuiFramework& framework) {
         EditWidget(framework, row.help_link, {.visible = show_guidance && guidance.show_help_link});
 
         if (has_failed) {
-            if (details.size) dyn::Append(details, '\n');
+            if (details.Written().size) details.AppendChar('\n');
             fmt::Append(details,
                         "Details: {} to {}: {u}",
                         comp.info.filename,
@@ -560,7 +560,7 @@ static void UpdateSummaryPage(Application& app, GuiFramework& framework) {
         }
     }
 
-    EditWidget(framework, summary.details, {.visible = num_failed != 0, .text = String(details)});
+    EditWidget(framework, summary.details, {.visible = num_failed != 0, .text = details.WrittenString()});
 }
 
 static void SwitchPage(Application& app, GuiFramework& framework, Pages page) {

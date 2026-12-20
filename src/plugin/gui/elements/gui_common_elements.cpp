@@ -133,7 +133,7 @@ MeterTooltipText PeakMeterTooltipText(ArenaAllocator& arena,
     auto const raw = level.GetSnapshot().levels;
     auto const db = 20 * Log10(Max(raw, f32x2 {0.0000000001f}));
 
-    DynamicArray<char> buf {arena};
+    AllocatingWriter buf {arena};
     fmt::Append(
         buf,
         "This is a stereo peak meter, showing the loudest moment of the signal.\n\nDisplay range: {.0} to {.0} dB",
@@ -153,7 +153,7 @@ MeterTooltipText PeakMeterTooltipText(ArenaAllocator& arena,
                                                          "{} | {} dB",
                                                          FormatDbOrNegInf(arena, raw[0], db[0]),
                                                          FormatDbOrNegInf(arena, raw[1], db[1]))},
-        .tooltip = buf.ToOwnedSpan(),
+        .tooltip = buf.ToOwnedString(),
     };
 }
 

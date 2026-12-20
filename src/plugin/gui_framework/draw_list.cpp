@@ -1346,11 +1346,11 @@ String OverflowText(OverflowTextArgs const& args) {
                     line_width += char_width;
 
                     if ((line_width + dots_size) > args.r.w) {
-                        DynamicArray<char> buffer(args.allocator);
-                        dyn::Assign(buffer, args.str.SubSpan(0, (usize)(prev_s - args.str.data)));
-                        dyn::AppendSpan(buffer, k_dots);
+                        AllocatingWriter buffer {args.allocator};
+                        buffer.Append(args.str.SubSpan(0, (usize)(prev_s - args.str.data)));
+                        buffer.Append(k_dots);
                         args.text_pos.x = args.r.x;
-                        return buffer.ToOwnedSpan();
+                        return buffer.ToOwnedString();
                     }
                 }
             } else if (args.overflow_type == TextOverflowType::ShowDotsOnLeft) {
@@ -1388,11 +1388,11 @@ String OverflowText(OverflowTextArgs const& args) {
                     line_width += char_width;
 
                     if ((line_width + dots_size) > args.r.w) {
-                        DynamicArray<char> buffer(args.allocator);
-                        dyn::Assign(buffer, k_dots);
-                        dyn::AppendSpan(buffer, String(prev_s, (usize)(end - prev_s)));
+                        AllocatingWriter buffer {args.allocator};
+                        buffer.Append(k_dots);
+                        buffer.Append(String(prev_s, (usize)(end - prev_s)));
                         args.text_pos.x = args.r.Right() - (line_width + dots_size);
-                        return buffer.ToOwnedSpan();
+                        return buffer.ToOwnedString();
                     }
 
                     s = get_char_previous_to_end(start, s);

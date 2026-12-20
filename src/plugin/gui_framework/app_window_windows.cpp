@@ -245,17 +245,19 @@ RunFilePicker(FilePickerDialogOptions const& args, ArenaAllocator& arena, HWND p
 
         // Windows expects semicolon-separated patterns: "*.ext1;*.ext2"
         for (auto const& filter : args.filters) {
-            DynamicArray<char> combined_spec {temp_path_arena};
+            AllocatingWriter combined_spec {temp_path_arena};
             for (auto const [index, w] : Enumerate(filter.wildcard_filters)) {
-                if (index) dyn::AppendSpan(combined_spec, ";"_s);
-                dyn::AppendSpan(combined_spec, w);
+                if (index) combined_spec.AppendChar(';');
+                combined_spec.Append(w);
             }
 
-            dyn::Append(win32_filters,
-                        COMDLG_FILTERSPEC {
-                            .pszName = WidenAllocNullTerm(temp_path_arena, filter.description).Value().data,
-                            .pszSpec = WidenAllocNullTerm(temp_path_arena, combined_spec).Value().data,
-                        });
+            dyn::Append(
+                win32_filters,
+                COMDLG_FILTERSPEC {
+                    .pszName = WidenAllocNullTerm(temp_path_arena, filter.description).Value().data,
+                    .pszSpec =
+                        WidenAllocNullTerm(temp_path_arena, combined_spec.WrittenString()).Value().data,
+                });
         }
         f->SetFileTypes((UINT)win32_filters.size, win32_filters.data);
     }

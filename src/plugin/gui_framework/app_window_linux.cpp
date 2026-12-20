@@ -83,42 +83,42 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
     // IMPROVE: be more considered with buffer size
     Array<char, 3000> command_storage;
     FixedWriter command {command_storage};
-    TRY(command.writer.WriteChars("zenity --file-selection "_s));
-    TRY(command.writer.WriteChars("--title="_s));
+    command.Append("zenity --file-selection "_s);
+    command.Append("--title="_s);
     TRY(WriteShellQuoted(command.writer, args.title));
-    TRY(command.writer.WriteChar(' '));
+    command.AppendChar(' ');
     if (args.default_folder) {
-        TRY(command.writer.WriteChars("--filename="_s));
+        command.Append("--filename="_s);
         TRY(WriteShellQuoted(command.writer, *args.default_folder));
         // Trailing slash is necessary for Zenity to set the folder.
-        TRY(command.writer.WriteChars("/ "_s));
+        command.Append("/ "_s);
     }
     // Zenity expects: --file-filter='Name|*.ext1 *.ext2'
     for (auto const& f : args.filters) {
         Array<char, 1000> filter_arg_storage;
         FixedWriter filter_arg {filter_arg_storage};
-        TRY(fmt::FormatToWriter(filter_arg.writer, "{}|", f.description));
+        fmt::Append(filter_arg, "{}|", f.description);
         for (auto const [index, w] : Enumerate(f.wildcard_filters)) {
-            if (index) TRY(filter_arg.writer.WriteChar(' '));
-            TRY(filter_arg.writer.WriteChars(w));
+            if (index) filter_arg.AppendChar(' ');
+            filter_arg.Append(w);
         }
-        TRY(command.writer.WriteChars("--file-filter="_s));
+        command.Append("--file-filter="_s);
         TRY(WriteShellQuoted(command.writer, filter_arg.WrittenString()));
-        TRY(command.writer.WriteChar(' '));
+        command.AppendChar(' ');
     }
 
-    if (args.allow_multiple_selection) TRY(command.writer.WriteChars("--multiple "_s));
+    if (args.allow_multiple_selection) command.Append("--multiple "_s);
 
     switch (args.type) {
         case FilePickerDialogOptions::Type::SelectFolder: {
-            TRY(command.writer.WriteChars("--directory "_s));
+            command.Append("--directory "_s);
             break;
         }
         case FilePickerDialogOptions::Type::OpenFile: {
             break;
         }
         case FilePickerDialogOptions::Type::SaveFile: {
-            TRY(command.writer.WriteChars("--save "_s));
+            command.Append("--save "_s);
             break;
         }
     }
@@ -127,7 +127,7 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
     // IMPROVE: don't use a fixed size buffer
     // IMPROVE: is fgets safe?
 
-    TRY(command.writer.WriteChar('\0'));
+    command.AppendChar('\0');
     if (command.truncated) return FilesystemErrnoErrorCode(E2BIG);
 
     FILE* f = popen((char const*)command.Written().data, "r");

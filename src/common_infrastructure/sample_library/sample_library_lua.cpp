@@ -46,7 +46,7 @@ static String LuaTypeName(lua_State* lua, int type) { return FromNullTerminated(
 
 static MutableString LuaValueToString(lua_State* lua, int stack_index, ArenaAllocator& arena) {
     auto const type = lua_type(lua, stack_index);
-    DynamicArray<char> result {arena};
+    AllocatingWriter result {arena};
     switch (type) {
         case LUA_TNUMBER: {
             fmt::Append(result, "{g}: ", lua_tonumber(lua, stack_index));
@@ -67,7 +67,7 @@ static MutableString LuaValueToString(lua_State* lua, int stack_index, ArenaAllo
         case LUA_TLIGHTUSERDATA: break;
     }
     fmt::Append(result, "a {}", LuaTypeName(lua, type));
-    return result.ToOwnedSpan();
+    return result.ToOwnedString();
 }
 
 struct LuaAllocator {
@@ -2992,8 +2992,8 @@ struct LuaCodePrinter {
     static ErrorCodeOr<void> PrintWordwrappedComment(Writer& writer, String str, u32 indent) {
         Array<char, 100> line_prefix_storage;
         FixedWriter line_prefix {line_prefix_storage};
-        TRY(line_prefix.writer.WriteCharRepeated(' ', indent * k_indent_spaces));
-        TRY(line_prefix.writer.WriteChars("-- "_s));
+        line_prefix.AppendCharRepeated(' ', indent * k_indent_spaces);
+        line_prefix.Append("-- "_s);
         TRY(WordWrap(str, writer, k_word_wrap_width, line_prefix.WrittenString()));
         return k_success;
     }
@@ -3328,20 +3328,19 @@ TEST_CASE(TestAutoMapKeyRange) {
             root_key = <ROOT_KEY>,
         })))aaa";
 
-        DynamicArray<char> region_defs {arena};
+        AllocatingWriter region_defs {arena};
         for (auto root : root_notes) {
-            dyn::AppendSpan(region_defs,
-                            fmt::FormatStringReplace(arena,
-                                                     region_def_pattern,
-                                                     ArrayT<fmt::StringReplacement>({
-                                                         {"<ROOT_KEY>", fmt::IntToString(root)},
-                                                     })));
+            region_defs.Append(fmt::FormatStringReplace(arena,
+                                                        region_def_pattern,
+                                                        ArrayT<fmt::StringReplacement>({
+                                                            {"<ROOT_KEY>", fmt::IntToString(root)},
+                                                        })));
         }
 
         return fmt::FormatStringReplace(arena,
                                         lua_pattern,
                                         ArrayT<fmt::StringReplacement>({
-                                            {"<REGION_DEFS>", region_defs},
+                                            {"<REGION_DEFS>", region_defs.WrittenString()},
                                         }));
     };
 
@@ -3550,12 +3549,13 @@ TEST_CASE(TestErrorHandling) {
     }
 
     SUBCASE("fails when requirements are low") {
-        DynamicArray<char> buf {scratch_arena};
-        dyn::AppendSpan(buf, "local tab = {}\n");
+        AllocatingWriter buf_writer {scratch_arena};
+        buf_writer.Append("local tab = {}\n"_s);
         for (auto _ : ::Range(3))
             for (char c = 'a'; c <= 'z'; ++c)
-                fmt::Append(buf, "tab[\"{}\"] = 1\n", c);
-        dyn::AppendSpan(buf, "return tab\n");
+                fmt::Append(buf_writer, "tab[\"{}\"] = 1\n", c);
+        buf_writer.Append("return tab\n"_s);
+        auto const buf = buf_writer.WrittenString();
 
         SUBCASE("fail with small memory") {
             for (auto size : Array {0uz, 500, Kb(1), Kb(2), Kb(4), Kb(8)}) {

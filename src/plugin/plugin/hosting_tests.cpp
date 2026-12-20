@@ -482,12 +482,12 @@ static ErrorCodeOr<Span<u8 const>> MakeState(ArenaAllocator& arena, StatePropert
     if (properties & StateProperties::FirstLayerMuted)
         state.param_values[ToInt(ParamIndexFromLayerParamIndex(0, LayerParamIndex::Mute))] = 1;
 
-    DynamicArray<u8> buffer {arena};
+    AllocatingWriter buffer {arena};
     TRY(CodeState(state,
                   CodeStateArguments {
                       .mode = CodeStateArguments::Mode::Encode,
                       .read_or_write_data = [&buffer](void* data, usize bytes) -> ErrorCodeOr<void> {
-                          dyn::AppendSpan(buffer, Span {(u8 const*)data, bytes});
+                          buffer.AppendBytes({(u8 const*)data, bytes});
                           return k_success;
                       },
                       .source = StateSource::Daw,

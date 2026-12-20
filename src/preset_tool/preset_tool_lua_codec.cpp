@@ -1282,7 +1282,7 @@ TEST_CASE(TestPresetLuaCodecRoundTripJson) {
 static Optional<f64> EvalLuaNumber(tests::Tester& tester, lua_State* lua, char const* expression) {
     Array<char, 512> source_storage;
     FixedWriter source_writer {source_storage};
-    auto _ = fmt::FormatToWriter(source_writer.writer, "return {}", FromNullTerminated(expression));
+    fmt::Append(source_writer, "return {}", FromNullTerminated(expression));
     auto const source = source_writer.WrittenString();
     if (luaL_loadbuffer(lua, source.data, source.size, "test") != LUA_OK ||
         lua_pcall(lua, 0, 1, 0) != LUA_OK) {

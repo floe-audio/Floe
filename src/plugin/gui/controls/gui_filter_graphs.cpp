@@ -167,28 +167,28 @@ struct GrabberInteractions {
 };
 
 static String GrabberTooltipFooter(ArenaAllocator& arena, GrabberInteractions const& interactions) {
-    DynamicArray<char> buf {arena};
+    AllocatingWriter buf {arena};
 
     fmt::Append(buf, "Drag left/right for {}", interactions.horizontal_drag.info.name);
     if (interactions.vertical_drag)
         fmt::Append(buf, ", up/down for {}", interactions.vertical_drag->info.name);
-    dyn::AppendSpan(buf, ". "_s);
+    buf.Append(". "_s);
 
     auto const scroll_is_separate_param =
         interactions.scroll && (!interactions.vertical_drag ||
                                 interactions.scroll->info.index != interactions.vertical_drag->info.index);
     if (scroll_is_separate_param) fmt::Append(buf, "Scroll for {}. ", interactions.scroll->info.name);
 
-    dyn::AppendSpan(buf, "Shift-drag for fine control. " MODIFIER_KEY_NAME "-click to reset. "_s);
+    buf.Append("Shift-drag for fine control. " MODIFIER_KEY_NAME "-click to reset. "_s);
 
     if (interactions.vertical_drag || interactions.scroll)
         fmt::Append(buf, "Double-click to type a {} value. ", interactions.horizontal_drag.info.name);
     else
-        dyn::AppendSpan(buf, "Double-click to type. "_s);
+        buf.Append("Double-click to type. "_s);
 
-    dyn::AppendSpan(buf, "Right-click for more options."_s);
+    buf.Append("Right-click for more options."_s);
 
-    return buf.ToOwnedSpan();
+    return buf.ToOwnedString();
 }
 
 // Whole-graph tooltip describing what the display is and what the gridlines mean. Registered before the
@@ -243,12 +243,12 @@ static void DrawGrabberHandleAndPopup(GuiState& g, GrabberDrawOptions const& opt
                 .value_popup_fixed_width = popup_fixed_width,
                 .tooltip = FunctionRef<String()> {[&]() -> String {
                     if (opt.tooltip.size) return opt.tooltip;
-                    DynamicArray<char> buf {g.scratch_arena};
+                    AllocatingWriter buf {g.scratch_arena};
                     for (auto param : opt.popup_params) {
-                        dyn::AppendSpan(buf, ParamTooltipText(*param, g.scratch_arena));
-                        if (param != Last(opt.popup_params)) fmt::Append(buf, "\n\n");
+                        buf.Append(ParamTooltipText(*param, g.scratch_arena));
+                        if (param != Last(opt.popup_params)) buf.Append("\n\n"_s);
                     }
-                    return buf.ToOwnedSpan();
+                    return buf.ToOwnedString();
                 }},
                 .tooltip_footer = footer,
                 .avoid_r = avoid_r,

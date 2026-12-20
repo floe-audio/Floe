@@ -58,11 +58,11 @@ static void WriteDisasterFile(char const* message_c_str, String additional_messa
     auto const hash = Hash(message);
     Array<char, 1000> filepath_storage;
     FixedWriter filepath {filepath_storage};
-    auto _ = fmt::FormatToWriter(filepath.writer,
-                                 ConcatArrays("{}{}{}."_ca, k_floe_disaster_file_extension),
-                                 log_folder,
-                                 path::k_dir_separator,
-                                 hash);
+    fmt::Append(filepath,
+                ConcatArrays("{}{}{}."_ca, k_floe_disaster_file_extension),
+                log_folder,
+                path::k_dir_separator,
+                hash);
     if (filepath.truncated) return;
     auto file = TRY_OR(OpenFile(filepath.WrittenString(), FileMode::Write()), return);
 

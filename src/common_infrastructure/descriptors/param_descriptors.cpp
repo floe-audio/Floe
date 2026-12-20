@@ -264,10 +264,10 @@ String ParamDescriptor::LinearValueToString(Span<char> buffer,
         Array<char, 32> full_precision_format_storage;
         FixedWriter full_precision_format {full_precision_format_storage};
         for (usize index = 0; index < format_string.size; ++index) {
-            auto _ = full_precision_format.writer.WriteChar(format_string[index]);
+            full_precision_format.AppendChar(format_string[index]);
             if (index >= 1 && format_string[index - 1] == '{' && format_string[index] == '.' &&
                 index + 1 < format_string.size && IsDigit(format_string[index + 1])) {
-                auto _ = full_precision_format.writer.WriteChar((char)('0' + decimal_places));
+                full_precision_format.AppendChar((char)('0' + decimal_places));
                 ++index;
             }
         }

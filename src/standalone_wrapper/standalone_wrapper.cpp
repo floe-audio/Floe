@@ -802,7 +802,7 @@ static void HotReloadPlugin(Standalone& standalone, Optional<String> dso_path, A
     auto* inst = standalone.plugin_instance;
 
     // Save the plugin state before unloading.
-    DynamicArray<u8> saved_state {PageAllocator::Instance()};
+    AllocatingWriter saved_state {PageAllocator::Instance()};
     bool state_saved = false;
     {
         auto const state_ext =
@@ -811,8 +811,8 @@ static void HotReloadPlugin(Standalone& standalone, Optional<String> dso_path, A
             clap_ostream const stream {
                 .ctx = (void*)&saved_state,
                 .write = [](clap_ostream const* stream, void const* buffer, uint64_t size) -> s64 {
-                    auto& buf = *(DynamicArray<u8>*)stream->ctx;
-                    dyn::AppendSpan(buf, Span {(u8 const*)buffer, (usize)size});
+                    auto& saved = *(AllocatingWriter*)stream->ctx;
+                    saved.AppendBytes({(u8 const*)buffer, (usize)size});
                     return (s64)size;
                 },
             };
@@ -820,7 +820,7 @@ static void HotReloadPlugin(Standalone& standalone, Optional<String> dso_path, A
             if (state_saved)
                 LogInfo(ModuleName::Standalone,
                         "Hot-reload: saved plugin state ({} bytes)",
-                        saved_state.size);
+                        saved_state.Written().size);
             else
                 LogWarning(ModuleName::Standalone, "Hot-reload: failed to save plugin state");
         }
@@ -854,7 +854,7 @@ static void HotReloadPlugin(Standalone& standalone, Optional<String> dso_path, A
         auto const state_ext =
             (clap_plugin_state const*)new_inst->plugin->get_extension(new_inst->plugin, CLAP_EXT_STATE);
         if (state_ext) {
-            auto reader = Reader::FromMemory(saved_state.Items());
+            auto reader = Reader::FromMemory(saved_state.Written());
             clap_istream const stream {
                 .ctx = (void*)&reader,
                 .read = [](clap_istream const* stream, void* buffer, uint64_t size) -> s64 {

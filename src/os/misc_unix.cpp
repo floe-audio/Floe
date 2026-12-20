@@ -234,15 +234,15 @@ void UnlockSharedMemory(LockableSharedMemory& memory) {
 }
 
 ErrorCodeOr<String> ReadAllStdin(Allocator& allocator) {
-    DynamicArray<char> result {allocator};
+    AllocatingWriter result {allocator};
     char buffer[4096];
     while (true) {
         auto const read = ::read(STDIN_FILENO, buffer, sizeof(buffer));
         if (read == -1) return ErrnoErrorCode(errno);
         if (read == 0) break;
-        dyn::AppendSpan(result, Span {buffer, (usize)read});
+        result.Append({buffer, (usize)read});
     }
-    return result.ToOwnedSpan();
+    return result.ToOwnedString();
 }
 
 StdinReadResult ReadStdinByte(u8& out, u32 timeout_ms) {

@@ -473,16 +473,15 @@ static void DoImpulseResponseSelectorRow(GuiState& g, GuiFrameContext const& fra
                 .size = {layout::k_fill_parent, k_mid_button_height},
             },
             .tooltip = FunctionRef<String()> {[&]() -> String {
-                DynamicArray<char> buffer {g.scratch_arena};
-                if (greyed_out) dyn::AppendSpan(buffer, "Not active. ");
-                dyn::AppendSpan(
-                    buffer,
+                AllocatingWriter buffer {g.scratch_arena};
+                if (greyed_out) buffer.Append("Not active. "_s);
+                buffer.Append(
                     "Open the IR Browser to choose an impulse response: the sample that gives this reverb its character."_s);
                 if (!g.engine.processor.convo.ir_id)
-                    dyn::AppendSpan(buffer, " There's no reverb until one is loaded."_s);
+                    buffer.Append(" There's no reverb until one is loaded."_s);
                 if (auto const ir = CurrentIr(g.engine, frame_context.lib_table); ir && ir->description)
                     fmt::Append(buffer, "\n\n{}: {}", ir_name, *ir->description);
-                return buffer.ToOwnedSpan();
+                return buffer.ToOwnedString();
             }},
             .button_behaviour = imgui::ButtonConfig {},
         });

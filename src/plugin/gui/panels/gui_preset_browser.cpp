@@ -520,49 +520,45 @@ void PresetBrowserItems(GuiBuilder& builder, PresetBrowserContext& context, Pres
                         FunctionRef<String()>([&preset,
                                                &scratch = builder.arena,
                                                &frame_context = context.frame_context]() -> String {
-                            DynamicArray<char> buffer {scratch};
+                            AllocatingWriter buffer {scratch};
 
                             if (preset.metadata.description.size)
                                 fmt::Append(buffer, "{}\n\n", preset.metadata.description);
 
-                            dyn::AppendSpan(buffer, "Tags: ");
+                            buffer.Append("Tags: "_s);
                             if (preset.metadata.tags.AnyValuesSet()) {
                                 bool first = true;
                                 preset.metadata.tags.ForEachSetBit([&](usize bit) {
-                                    if (!first) dyn::AppendSpan(buffer, ", ");
+                                    if (!first) buffer.Append(", "_s);
                                     first = false;
-                                    dyn::AppendSpan(buffer, GetTagInfo((TagType)bit).name);
+                                    buffer.Append(GetTagInfo((TagType)bit).name);
                                 });
                             } else {
-                                dyn::AppendSpan(buffer, "none");
+                                buffer.Append("none"_s);
                             }
 
                             if (preset.used_libraries.size) {
-                                dyn::AppendSpan(buffer, "\n\nRequires libraries: ");
-                                for (auto const [library, _] : preset.used_libraries) {
+                                buffer.Append("\n\nRequires libraries: "_s);
+                                auto const separator = preset.used_libraries.size == 2 ? " and "_s : ", "_s;
+                                bool first = true;
+                                for (auto const [library, library_value] : preset.used_libraries) {
+                                    if (!first) buffer.Append(separator);
+                                    first = false;
                                     auto const maybe_lib = frame_context.lib_table.Find(library);
                                     if (!maybe_lib || !*maybe_lib) {
                                         auto const lib_name =
                                             sample_lib::LookupLibraryIdString(library).ValueOr("Unknown"_s);
                                         fmt::Append(buffer, "{} (not installed)", lib_name);
                                     } else
-                                        dyn::AppendSpan(buffer, (*maybe_lib)->name);
-                                    if (preset.used_libraries.size == 2)
-                                        dyn::AppendSpan(buffer, " and ");
-                                    else
-                                        dyn::AppendSpan(buffer, ", ");
+                                        buffer.Append((*maybe_lib)->name);
                                 }
-                                if (preset.used_libraries.size == 2)
-                                    dyn::Pop(buffer, 5);
-                                else
-                                    dyn::Pop(buffer, 2);
-                                dyn::AppendSpan(buffer, ".");
+                                buffer.AppendChar('.');
                             }
 
                             if (preset.metadata.author.size)
                                 fmt::Append(buffer, "\n\nAuthor: {}.", preset.metadata.author);
 
-                            return buffer.ToOwnedSpan();
+                            return buffer.ToOwnedString();
                         }),
                     .tooltip = BrowserItemLoadTooltip(builder.arena, "preset"_s),
                     .tooltip_footer = k_right_click_tooltip_footer,
