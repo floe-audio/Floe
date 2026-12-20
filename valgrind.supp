@@ -175,3 +175,10 @@
    ...
    fun:__glXInit
 }
+
+# Debug builds only, since Zig 0.16: reads ~12KB below the stack pointer inside Zig std's Ed25519 verify.
+{
+   zig_debug_ed25519_below_stack_pointer
+   Memcheck:Addr4
+   fun:crypto.25519.edwards25519.Edwards25519.mulDoubleBasePublic
+}
