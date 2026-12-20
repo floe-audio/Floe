@@ -365,11 +365,27 @@ fn Create(error_buffer: [*c]u8, error_buffer_size: usize) !*ModuleInfo {
         else => {},
     }
 
+    // Zig std's debug info loading needs a lot of stack: Debug builds on Windows have a ~1MB frame for opening
+    // files, which overflows the 1MB main thread stack that Windows hosts typically give us. So we do it on our
+    // own thread with Zig's default 16MB stack.
+    const OpenResult = struct {
+        err: ?anyerror = null,
+        fn run(result: *@This(), module_info: *ModuleInfo, addr: usize) void {
+            openSymbolication(module_info, addr) catch |err| {
+                result.err = err;
+            };
+        }
+    };
+    var open_result: OpenResult = .{};
+    if (std.Thread.spawn(.{}, OpenResult.run, .{ &open_result, self, address })) |thread| {
+        thread.join();
+    } else |err| {
+        open_result.err = err;
+    }
+
     // Missing debug info is expected for stripped binaries: addresses are still reported and can be
     // symbolicated elsewhere using the image info.
-    openSymbolication(self, address) catch |err| {
-        WriteErrorToErrorBuffer(error_buffer, error_buffer_size, err);
-    };
+    if (open_result.err) |err| WriteErrorToErrorBuffer(error_buffer, error_buffer_size, err);
 
     return self;
 }
