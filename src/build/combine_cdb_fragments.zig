@@ -105,6 +105,8 @@ pub fn combineCdbFragments(io: std.Io, options: CombineOptions) !void {
                         index = index + 1;
                     }
 
+                    // Removal shifts later elements down, so indices must be processed in ascending order.
+                    std.mem.sort(u32, to_remove.items, {}, std.sort.asc(u32));
                     var num_removed: u32 = 0;
                     for (to_remove.items) |i| {
                         _ = args.orderedRemove(i - num_removed);
