@@ -212,6 +212,10 @@ const FlagsBuilder = struct {
                 // link with the system's version. https://github.com/ziglang/zig/issues/5163#issuecomment-811606110
                 try self.flags.append(self.allocator, "-fno-sanitize-trap=undefined"); // undo zig's default behaviour (trap mode)
                 try self.flags.append(self.allocator, "-fno-sanitize=function");
+                // Zig passes this itself in Debug but not in ReleaseSafe. Without it, clang embeds
+                // /DEFAULTLIB directives for its UBSan runtime which lld-link then fails to find.
+                if (cfg.target.os.tag == .windows)
+                    try self.flags.append(self.allocator, "-fno-rtlib-defaultlib");
                 const minimal_runtime_mode = false; // I think it's better performance. Certainly less information.
                 if (minimal_runtime_mode) {
                     try self.flags.append(self.allocator, "-fsanitize-runtime"); // set it to 'minimal' mode
