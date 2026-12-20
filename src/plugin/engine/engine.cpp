@@ -126,6 +126,10 @@ void LoadState(Engine& engine, StateSnapshot const& state, LoadStateOptions cons
     ZoneScoped;
     ASSERT(g_is_logical_main_thread);
 
+    ++engine.state_generation;
+    engine.loading_default_preset = false;
+    DiscardPending(engine.preset_file_load);
+
     if (source == StateSource::Daw && state.extras.instance_id.size)
         SetInstanceId(engine.autosave_state, state.extras.instance_id);
 
@@ -837,14 +841,53 @@ void TogglePinnedView(Engine& engine) {
     engine.stashed_modifications = stash;
 }
 
-void LoadPresetFromFile(Engine& engine, String path) {
-    PageAllocator page_allocator;
-    ArenaAllocator scratch_arena {page_allocator, Kb(16)};
-    auto state_outcome = LoadPresetFile(path, scratch_arena);
+// ================================================================================================
+// Preset file operations
+//
+// Reading and writing happens on the thread pool via AsyncOperations; results are collected in OnMainThread.
+// Any whole-state change discards pending loads. A save always reports its outcome, but only pins the saved
+// state if nothing has replaced the whole state since it was requested.
+
+Engine::PresetFileLoadResult Engine::ReadPresetFile(PresetFileLoad const& request) {
+    String const path = request.path;
+    // The file might have been moved or be on an unmounted drive. That's not worth nagging about.
+    if (request.is_default_preset && GetFileType(path).ValueOr(FileType::Directory) != FileType::File)
+        return k_nullopt;
+    ArenaAllocator scratch_arena {PageAllocator::Instance(), Kb(16)};
+    return LoadPresetFile(path, scratch_arena);
+}
+
+ErrorCodeOr<void> Engine::WritePresetFile(PresetFileSave const& request) {
+    return SavePresetFile(request.path, request.state, request.write_experimental_params);
+}
+
+static void RequestPresetFileLoad(Engine& engine, String path, bool is_default_preset) {
+    ASSERT(g_is_logical_main_thread);
+    ASSERT(path.size);
+    // A pending save shouldn't pin its state over the preset that's about to load.
+    ++engine.state_generation;
+    engine.loading_default_preset = is_default_preset;
+
+    Engine::PresetFileLoad request {.is_default_preset = is_default_preset};
+    dyn::Assign(request.path, path);
+    Submit(engine.preset_file_load, engine.shared_engine_systems.thread_pool, Move(request));
+}
+
+static void OnPresetFileLoaded(Engine& engine,
+                               Engine::PresetFileLoad const& request,
+                               Engine::PresetFileLoadResult& result) {
+    if (request.is_default_preset) engine.loading_default_preset = false;
+    if (!result) return;
+    auto& outcome = *result;
+
+    String const path = request.path;
     auto const error_id = HashMultiple(Array {"preset-load"_s, path});
 
-    if (state_outcome.HasValue()) {
-        auto& state = state_outcome.Value();
+    if (outcome.HasValue()) {
+        auto& state = outcome.Value();
+        // Clearing first means the preset's undo anchor replaces the initial blank state, so undo can't step
+        // back to blank.
+        if (request.is_default_preset) engine.undo_history.Clear();
         FillStateExtrasFromPath(state, path);
         LoadState(engine,
                   state,
@@ -854,13 +897,48 @@ void LoadPresetFromFile(Engine& engine, String path) {
                   });
         engine.error_notifications.RemoveError(error_id);
         RecordUndoableStep(engine, path::FilenameWithoutExtension(path), true);
+        if (request.is_default_preset) engine.loading_default_preset = engine.pending_state_change.HasValue();
     } else if (auto err = engine.error_notifications.BeginWriteError(error_id)) {
         DEFER { engine.error_notifications.EndWriteError(*err); };
         WriteAdvanceTruncating(err->title, "Failed to load preset"_s);
         WriteAdvanceTruncating(err->message, path);
-        err->error_code = state_outcome.Error();
+        err->error_code = outcome.Error();
     }
 }
+
+static void
+OnPresetFileSaved(Engine& engine, Engine::PresetFileSave& request, ErrorCodeOr<void> const& outcome) {
+    String const path = request.path;
+    auto const error_id = HashMultiple(Array {"preset-save"_s, path});
+
+    if (outcome.Succeeded()) {
+        engine.error_notifications.RemoveError(error_id);
+        if (request.state_generation != engine.state_generation) return;
+
+        // The file we just wrote is now this snapshot's origin: clear the modified flag so the GUI no longer
+        // shows "modified". preset_uuid was set when the save was requested and is what's embedded in the
+        // file.
+        auto& state = request.state;
+        state.extras.modified_from_preset = false;
+        FillStateExtrasFromPath(state, path);
+        SetPinnedSnapshot(engine, state, path);
+        RecordUndoableStep(engine, path::FilenameWithoutExtension(path), true);
+    } else if (auto err = engine.error_notifications.BeginWriteError(error_id)) {
+        DEFER { engine.error_notifications.EndWriteError(*err); };
+        WriteAdvanceTruncating(err->title, "Failed to save preset"_s);
+        WriteAdvanceTruncating(err->message, path);
+        err->error_code = outcome.Error();
+    }
+}
+
+void LoadPresetFromFile(Engine& engine, String path) { RequestPresetFileLoad(engine, path, false); }
+
+Optional<String> PendingPresetFilePath(Engine const& engine) {
+    if (auto const request = PendingRequest(engine.preset_file_load)) return (String)request->path;
+    return k_nullopt;
+}
+
+bool PresetFileLoadInProgress(Engine const& engine) { return PendingRequest(engine.preset_file_load); }
 
 void LoadDefaultPresetIfNeeded(Engine& engine) {
     ASSERT(g_is_logical_main_thread);
@@ -871,22 +949,22 @@ void LoadDefaultPresetIfNeeded(Engine& engine) {
     auto const default_preset = ResolveDefaultPreset(engine.shared_engine_systems.prefs);
     if (!default_preset) return;
 
-    // The file might have been moved or be on an unmounted drive. That's not worth nagging about.
-    if (GetFileType(default_preset->path).ValueOr(FileType::Directory) != FileType::File) return;
-
-    // Clearing first means the preset's undo anchor replaces the initial blank state, so undo can't step
-    // back to blank.
-    engine.undo_history.Clear();
-    LoadPresetFromFile(engine, default_preset->path);
-    engine.loading_default_preset = engine.pending_state_change.HasValue();
+    RequestPresetFileLoad(engine, default_preset->path, true);
 }
 
 void SaveCurrentStateToFile(Engine& engine, String path) {
+    ASSERT(g_is_logical_main_thread);
     ASSERT(path.size);
     ASSERT(IsValidUtf8(path));
     ASSERT(path::IsAbsolute(path));
 
-    auto state = CurrentStateSnapshot(engine);
+    Engine::PresetFileSave request {
+        .state = CurrentStateSnapshot(engine),
+        .state_generation = engine.state_generation,
+        .write_experimental_params =
+            prefs::GetBool(engine.shared_engine_systems.prefs, ExperimentalParamsPreferenceDescriptor()),
+    };
+    dyn::Assign(request.path, path);
 
     // Mint a new UUID only when the snapshot has none, or the user is saving to a different
     // file than the currently-pinned one. An empty pinned preset_path is treated as "unknown",
@@ -894,30 +972,12 @@ void SaveCurrentStateToFile(Engine& engine, String path) {
     // path lookup runs, and overwriting the UUID would orphan favourites and sibling instances.
     auto const save_to_different_file =
         engine.pinned_snapshot.preset_path.size && !path::Equal(engine.pinned_snapshot.preset_path, path);
-    if (save_to_different_file || state.extras.preset_uuid == 0) {
+    if (save_to_different_file || request.state.extras.preset_uuid == 0) {
         auto seed = RandomSeed();
-        state.extras.preset_uuid = RandomU64(seed);
+        request.state.extras.preset_uuid = RandomU64(seed);
     }
 
-    auto const error_id = HashMultiple(Array {"preset-save"_s, path});
-    if (auto const outcome = SavePresetFile(
-            path,
-            state,
-            prefs::GetBool(engine.shared_engine_systems.prefs, ExperimentalParamsPreferenceDescriptor()));
-        outcome.Succeeded()) {
-        // The file we just wrote is now this snapshot's origin: clear the modified flag so the GUI
-        // no longer shows "modified". preset_uuid was set above and is what's embedded in the file.
-        state.extras.modified_from_preset = false;
-        FillStateExtrasFromPath(state, path);
-        SetPinnedSnapshot(engine, state, path);
-        RecordUndoableStep(engine, path::FilenameWithoutExtension(path), true);
-        engine.error_notifications.RemoveError(error_id);
-    } else if (auto err = engine.error_notifications.BeginWriteError(error_id)) {
-        DEFER { engine.error_notifications.EndWriteError(*err); };
-        WriteAdvanceTruncating(err->title, "Failed to save preset"_s);
-        WriteAdvanceTruncating(err->message, path);
-        err->error_code = outcome.Error();
-    };
+    Submit(engine.preset_file_save, engine.shared_engine_systems.thread_pool, Move(request));
 }
 
 void RunFunctionOnMainThread(Engine& engine, ThreadsafeFunctionQueue::Function function) {
@@ -956,6 +1016,14 @@ static void OnMainThread(Engine& engine) {
     ArenaAllocatorWithInlineStorage<4000> scratch_arena {PageAllocator::Instance()};
     while (auto f = engine.main_thread_callbacks.TryPop(scratch_arena))
         (*f)();
+
+    {
+        auto& thread_pool = engine.shared_engine_systems.thread_pool;
+        if (auto done = TryCollect(engine.preset_file_load, thread_pool))
+            OnPresetFileLoaded(engine, done->request, done->result);
+        if (auto done = TryCollect(engine.preset_file_save, thread_pool))
+            OnPresetFileSaved(engine, done->request, done->result);
+    }
 
     while (auto r = engine.sample_lib_server_async_channel.results.TryPop()) {
         SampleLibraryResourceLoaded(engine, *r);
@@ -1021,7 +1089,17 @@ Engine::Engine(clap_host const& host,
                       engine.main_thread_callbacks.Push(
                           [lib_id, &engine]() { SampleLibraryChanged(engine, lib_id); });
                   },
-          })} {
+          })}
+    , preset_file_load {
+          .policy = AsyncOperationPolicy::NewestWins,
+          .work = ReadPresetFile,
+          .wake = [this]() { this->host.request_callback(&this->host); },
+      }
+    , preset_file_save {
+          .policy = AsyncOperationPolicy::InOrder,
+          .work = WritePresetFile,
+          .wake = [this]() { this->host.request_callback(&this->host); },
+      } {
 
     InitAutosaveState(autosave_state, shared_engine_systems.prefs, random_seed, pinned_snapshot.state);
 
@@ -1046,6 +1124,9 @@ Engine::Engine(clap_host const& host,
 
 Engine::~Engine() {
     ArenaAllocatorWithInlineStorage<1000> scratch_arena {PageAllocator::Instance()};
+    Shutdown(preset_file_load, shared_engine_systems.thread_pool);
+    Shutdown(preset_file_save,
+             shared_engine_systems.thread_pool); // Finishes every save: they're the user's work.
     DeinitAttributionRequirements(attribution_requirements, scratch_arena);
     package::ShutdownJobs(package_install_jobs);
 

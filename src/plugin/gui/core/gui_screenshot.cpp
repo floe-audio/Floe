@@ -25,6 +25,7 @@ bool IsScreenshotRequest(String id_name) {
 bool IsAnyScreenshotInProgress() { return GuiIo().in.requested_screenshot_id_name.size != 0; }
 
 static bool AsyncLoadsInProgress(GuiState& g) {
+    if (PresetFileLoadInProgress(g.engine)) return true;
     if (sample_lib_server::AreLibrariesScanning(g.shared_engine_systems.sample_library_server)) return true;
     auto& preset_server = g.shared_engine_systems.preset_server;
     if (preset_server.enable_scanning.Load(LoadMemoryOrder::Acquire) && AreFoldersScanning(preset_server))

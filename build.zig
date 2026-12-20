@@ -3097,6 +3097,7 @@ fn buildTests(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
             "src/utils/error_notifications.cpp",
             "src/utils/json/json_reader.cpp",
             "src/utils/json/json_writer.cpp",
+            "src/utils/thread_extra/async_operation.cpp",
             "src/utils/thread_extra/atomic_queue.cpp",
             "src/utils/thread_extra/atomic_ref_list.cpp",
             "src/utils/thread_extra/atomic_swap_buffer.cpp",

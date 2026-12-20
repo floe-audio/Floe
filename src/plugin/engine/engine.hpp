@@ -3,6 +3,7 @@
 
 #pragma once
 #include "foundation/foundation.hpp"
+#include "utils/thread_extra/async_operation.hpp"
 
 #include "common_infrastructure/autosave.hpp"
 #include "common_infrastructure/constants.hpp"
@@ -48,6 +49,24 @@ struct Engine : ProcessorListener {
         bool preset_path_needs_lookup {};
     };
 
+    struct PresetFileLoad {
+        DynamicArray<char> path {Malloc::Instance()};
+        bool is_default_preset {};
+    };
+    // Nullopt when a default preset's file is missing: not worth an error.
+    using PresetFileLoadResult = Optional<ErrorCodeOr<StateSnapshot>>;
+
+    struct PresetFileSave {
+        DynamicArray<char> path {Malloc::Instance()};
+        StateSnapshot state {};
+        u32 state_generation {};
+        bool write_experimental_params {};
+    };
+
+    // Worker thread.
+    static PresetFileLoadResult ReadPresetFile(PresetFileLoad const& request);
+    static ErrorCodeOr<void> WritePresetFile(PresetFileSave const& request);
+
     Engine(clap_host const& host,
            SharedEngineSystems& shared_engine_systems,
            FloeInstanceIndex instance_index);
@@ -86,6 +105,10 @@ struct Engine : ProcessorListener {
     Optional<PendingStateChange> pending_state_change {};
     PinnedSnapshot pinned_snapshot {};
 
+    // Incremented whenever the whole state is replaced or a preset load is requested. A save that was
+    // requested under an older generation doesn't pin its state.
+    u32 state_generation {};
+
     // A fresh instance opens on the default preset, if there is one: when the GUI opens, or shortly after
     // activation if the GUI hasn't opened by then. The DAW sending us state takes precedence. The
     // attempt-latch lives here rather than on the GUI because the GUI is recreated every time the window is
@@ -116,6 +139,9 @@ struct Engine : ProcessorListener {
     EngineListener* listener {};
 
     sample_lib_server::AsyncCommsChannel& sample_lib_server_async_channel;
+
+    AsyncOperation<PresetFileLoad, PresetFileLoadResult> preset_file_load;
+    AsyncOperation<PresetFileSave, ErrorCodeOr<void>> preset_file_save;
 
     UndoHistory undo_history {PageAllocator::Instance()};
     u32 undoable_step_depth {};
@@ -189,11 +215,17 @@ bool ViewingPinnedSnapshot(Engine const& engine);
 // Editing while auditioning the pinned snapshot discards the stash (auto-promote).
 void TogglePinnedView(Engine& engine);
 
+// The file is read asynchronously. Errors are reported via the engine's error notifications.
 void LoadPresetFromFile(Engine& engine, String path);
+
+// The newest requested preset file that hasn't been read and applied yet.
+Optional<String> PendingPresetFilePath(Engine const& engine);
+bool PresetFileLoadInProgress(Engine const& engine);
 
 // [main thread] Does nothing unless this is a fresh instance with a default preset.
 void LoadDefaultPresetIfNeeded(Engine& engine);
 
+// The file is written asynchronously. Errors are reported via the engine's error notifications.
 void SaveCurrentStateToFile(Engine& engine, String path);
 
 void SetToDefaultState(Engine& engine);

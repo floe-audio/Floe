@@ -1348,7 +1348,7 @@ static FloeClapExtension const floe_custom_ext {
                 return false;
             DEFER { LeaveLogicalMainThread(); };
             if (!floe.engine) return false;
-            return floe.engine->pending_state_change.HasValue();
+            return floe.engine->pending_state_change.HasValue() || PresetFileLoadInProgress(*floe.engine);
         } catch (PanicException) {
             return false;
         }

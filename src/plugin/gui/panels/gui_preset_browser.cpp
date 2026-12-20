@@ -47,6 +47,20 @@ static u64 CurrentLoadedPresetUuid(PresetBrowserContext const& context) {
 }
 
 static Optional<PresetCursor> ResolveCurrentLoadedCursor(PresetBrowserContext const& context) {
+    // The file's UUID isn't known until it's been read, so match by path.
+    if (auto const pending_path = PendingPresetFilePath(context.engine)) {
+        PathArena scratch {Malloc::Instance()};
+        for (auto const [folder_index, folder_listing] : Enumerate(context.presets_snapshot.folders)) {
+            auto const& folder = *folder_listing->folder;
+            for (auto const [preset_index, preset] : Enumerate(folder.presets)) {
+                scratch.ResetCursorAndConsolidateRegions();
+                if (path::Equal(folder.FullPathForPreset(preset, scratch), *pending_path))
+                    return PresetCursor {folder_index, preset_index};
+            }
+        }
+        return k_nullopt;
+    }
+
     auto const uuid = CurrentLoadedPresetUuid(context);
     if (uuid == 0) return k_nullopt;
 

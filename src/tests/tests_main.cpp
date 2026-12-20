@@ -105,6 +105,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterStringTests)                                                                                   \
     X(RegisterTaggedUnionTests)                                                                              \
     X(RegisterThreadPoolTests)                                                                               \
+    X(RegisterAsyncOperationTests)                                                                           \
     X(RegisterThreadingTests)                                                                                \
     X(RegisterTruePeakDetectorTests)                                                                         \
     X(RegisterVersionTests)                                                                                  \

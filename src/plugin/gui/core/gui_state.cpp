@@ -565,7 +565,8 @@ void GuiUpdate(GuiState& g) {
         GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
 
     DoLoadingOverlay(g.builder,
-                     g.engine.pending_state_change.HasValue() || browser_step_waiting_for_scan,
+                     g.engine.pending_state_change.HasValue() || g.engine.loading_default_preset ||
+                         browser_step_waiting_for_scan,
                      g.engine.loading_default_preset ? "Loading Default Preset"_s : "Loading…"_s);
 
     {
