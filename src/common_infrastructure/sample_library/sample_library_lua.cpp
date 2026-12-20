@@ -1230,11 +1230,12 @@ struct TableFields<Region> {
                     .is_array = LUA_TTABLE,
                     .set =
                         [](SET_FIELD_VALUE_ARGS) {
-                            DynamicArray<Region::Slice> slices {ctx.result_arena};
                             lua_len(ctx.lua, -1);
                             auto const len = lua_tointeger(ctx.lua, -1);
                             lua_pop(ctx.lua, 1);
-                            slices.Reserve(CheckedCast<usize>(len));
+                            auto const slices =
+                                ctx.result_arena.AllocateExactSizeUninitialised<Region::Slice>(
+                                    CheckedCast<usize>(len));
 
                             for (lua_Integer i = 1; i <= len; i++) {
                                 lua_rawgeti(ctx.lua, -1, i);
@@ -1245,7 +1246,7 @@ struct TableFields<Region> {
                                                (int)i);
                                 Region::Slice slice {};
                                 InterpretTable(ctx, -1, slice);
-                                dyn::Append(slices, slice);
+                                slices[(usize)i - 1] = slice;
                                 lua_pop(ctx.lua, 1);
                             }
 
@@ -1255,7 +1256,7 @@ struct TableFields<Region> {
                                                "'%s': slices must be in ascending order of start_frame",
                                                info.name.data);
 
-                            FIELD_OBJ.slices = slices.ToOwnedSpan();
+                            FIELD_OBJ.slices = slices;
                         },
                 };
             case Field::LoopBeats:
@@ -2419,11 +2420,10 @@ LibraryPtrOrError ReadLua(Reader& reader,
         lua_pushcfunction(ctx.lua, ErrorHandler);
         int const traceback_index = lua_gettop(ctx.lua);
 
-        DynamicArray<char> chunkname {path::Filename(lua_filepath), scratch_arena};
         if (auto const r = luaL_loadbuffer(ctx.lua,
                                            (char const*)lua_source_code.data,
                                            lua_source_code.size,
-                                           dyn::NullTerminated(chunkname));
+                                           NullTerminated(path::Filename(lua_filepath), scratch_arena));
             r != LUA_OK) {
             switch (r) {
                 case LUA_ERRSYNTAX: {

@@ -50,8 +50,7 @@ TEST_CASE(TestJsonWriter) {
             TRY(WriteKeyValue(write_ctx, "key2", 0.4));
             TRY(WriteKeyValue(write_ctx, "key", "string"));
 
-            DynamicArray<String> strs {Malloc::Instance()};
-            dyn::Assign(strs, ArrayT<String>({"hey", "ho", "yo"}));
+            auto strs = ArrayT<String>({"hey", "ho", "yo"});
             TRY(WriteKeyValue(write_ctx, "string array", strs.Items()));
 
             {

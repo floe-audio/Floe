@@ -793,9 +793,9 @@ static void UpdateAndRender(AppWindow& window) {
                     LogInfo(ModuleName::Gui, "Saved screenshot");
 
                     auto const ext = path::Extension((String)path);
-                    DynamicArray<char> json_path {scratch};
-                    dyn::AppendSpan(json_path, ((String)path).SubSpan(0, path.size - ext.size));
-                    dyn::AppendSpan(json_path, ".json"_s);
+                    auto const json_path =
+                        fmt::Join(scratch,
+                                  Array {((String)path).SubSpan(0, path.size - ext.size), ".json"_s});
 
                     if (!req.overlays.size) {
                         // A previous capture of this screenshot may have had overlays.

@@ -142,14 +142,12 @@ static WCHAR* NullTermWideString(GuiFramework& framework, String str) {
     return result.Value().data;
 }
 
-static DynamicArray<wchar_t> WindowText(Allocator& a, HWND window) {
-    auto len = GetWindowTextLengthW(window);
-    DynamicArray<wchar_t> buffer {a};
-    if (len <= 0) return buffer;
-    dyn::Resize(buffer, (usize)len + 1);
+static WString WindowText(ArenaAllocator& arena, HWND window) {
+    auto const len = GetWindowTextLengthW(window);
+    if (len <= 0) return {};
+    auto const buffer = arena.AllocateExactSizeUninitialised<wchar_t>((usize)len + 1);
     auto const num_copied = GetWindowTextW(window, buffer.data, len + 1);
-    dyn::Resize(buffer, (usize)Clamp(num_copied, 0, len));
-    return buffer;
+    return buffer.SubSpan(0, (usize)Clamp(num_copied, 0, len));
 }
 
 static constexpr UINT k_label_draw_text_flags = DT_LEFT | DT_TOP | DT_WORDBREAK;

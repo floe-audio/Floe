@@ -89,8 +89,7 @@ TEST_CASE(TestLufsMeterMeasuresFullScaleSine) {
 
     // Long enough to fill both the momentary (400ms) and short-term (3s) windows.
     constexpr auto k_num_frames = (u32)(k_sample_rate * 4);
-    DynamicArray<f32x2> frames {Malloc::Instance()};
-    dyn::Resize(frames, k_num_frames);
+    auto const frames = tester.scratch_arena.AllocateExactSizeUninitialised<f32x2>(k_num_frames);
     for (auto const i : Range(k_num_frames)) {
         auto const s = Sin(k_tau<f32> * 1000.0f * (f32)i / k_sample_rate);
         frames[i] = {s, s};
@@ -114,8 +113,7 @@ TEST_CASE(TestLufsMeterMomentaryReactsFasterThanShortTerm) {
     meter.PrepareToPlay(k_sample_rate);
 
     auto const feed_sine = [&](u32 num_frames) {
-        DynamicArray<f32x2> frames {Malloc::Instance()};
-        dyn::Resize(frames, num_frames);
+        auto const frames = tester.scratch_arena.AllocateExactSizeUninitialised<f32x2>(num_frames);
         for (auto const i : Range(num_frames)) {
             auto const s = Sin(k_tau<f32> * 1000.0f * (f32)i / k_sample_rate);
             frames[i] = {s, s};
@@ -126,8 +124,7 @@ TEST_CASE(TestLufsMeterMomentaryReactsFasterThanShortTerm) {
     feed_sine((u32)(k_sample_rate * 4)); // settle both windows on loud audio
 
     // 1s of silence: enough for the 400ms momentary window to fall to silence, not the 3s short-term one.
-    DynamicArray<f32x2> silence {Malloc::Instance()};
-    dyn::Resize(silence, (u32)(k_sample_rate * 1));
+    auto const silence = tester.scratch_arena.AllocateExactSizeUninitialised<f32x2>((u32)(k_sample_rate * 1));
     for (auto& f : silence)
         f = {};
     meter.AddBuffer(silence);

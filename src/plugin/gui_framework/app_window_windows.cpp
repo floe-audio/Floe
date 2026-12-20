@@ -240,24 +240,21 @@ RunFilePicker(FilePickerDialogOptions const& args, ArenaAllocator& arena, HWND p
 
     if (args.filters.size) {
         PathArena temp_path_arena {Malloc::Instance()};
-        DynamicArray<COMDLG_FILTERSPEC> win32_filters {temp_path_arena};
-        win32_filters.Reserve(args.filters.size);
+        auto const win32_filters =
+            temp_path_arena.AllocateExactSizeUninitialised<COMDLG_FILTERSPEC>(args.filters.size);
 
         // Windows expects semicolon-separated patterns: "*.ext1;*.ext2"
-        for (auto const& filter : args.filters) {
+        for (auto const [filter_index, filter] : Enumerate(args.filters)) {
             AllocatingWriter combined_spec {temp_path_arena};
             for (auto const [index, w] : Enumerate(filter.wildcard_filters)) {
                 if (index) combined_spec.AppendChar(';');
                 combined_spec.Append(w);
             }
 
-            dyn::Append(
-                win32_filters,
-                COMDLG_FILTERSPEC {
-                    .pszName = WidenAllocNullTerm(temp_path_arena, filter.description).Value().data,
-                    .pszSpec =
-                        WidenAllocNullTerm(temp_path_arena, combined_spec.WrittenString()).Value().data,
-                });
+            win32_filters[filter_index] = COMDLG_FILTERSPEC {
+                .pszName = WidenAllocNullTerm(temp_path_arena, filter.description).Value().data,
+                .pszSpec = WidenAllocNullTerm(temp_path_arena, combined_spec.WrittenString()).Value().data,
+            };
         }
         f->SetFileTypes((UINT)win32_filters.size, win32_filters.data);
     }

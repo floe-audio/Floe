@@ -1272,16 +1272,16 @@ static void ServerThread(PresetServer& server) {
 
         if (watcher) {
             auto const dirs_to_watch = ({
-                DynamicArray<DirectoryToWatch> dirs {scratch_arena};
-                for (auto& f : server.scan_folders) {
-                    dyn::Append(dirs,
-                                {
-                                    .path = f.path,
-                                    .recursive = true,
-                                    .user_data = &f,
-                                });
+                auto dirs =
+                    scratch_arena.AllocateExactSizeUninitialised<DirectoryToWatch>(server.scan_folders.size);
+                for (auto const [folder_index, f] : Enumerate(server.scan_folders)) {
+                    dirs[folder_index] = {
+                        .path = f.path,
+                        .recursive = true,
+                        .user_data = &f,
+                    };
                 }
-                dirs.ToOwnedSpan();
+                dirs;
             });
 
             if (auto const outcome = PollDirectoryChanges(*watcher,

@@ -436,10 +436,9 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                                 }
 
                                 auto const rotate_steps = [&](bool forwards) {
-                                    DynamicArray<ArpStep> snap {g.scratch_arena};
-                                    snap.Reserve(active_steps);
+                                    Array<ArpStep, k_arp_max_steps> snap;
                                     for (u32 j = 0; j < active_steps; ++j)
-                                        dyn::Append(snap, arp_state.steps[j].Load(LoadMemoryOrder::Relaxed));
+                                        snap[j] = arp_state.steps[j].Load(LoadMemoryOrder::Relaxed);
                                     for (u32 j = 0; j < active_steps; ++j) {
                                         auto const src = forwards ? (j + active_steps - 1) % active_steps
                                                                   : (j + 1) % active_steps;

@@ -113,8 +113,7 @@ void WriterAddParentFolders(mz_zip_archive& zip, String path) {
 
 bool WriterAddFile(mz_zip_archive& zip, String path, Span<u8 const> data) {
     ArenaAllocatorWithInlineStorage<200> scratch_arena {Malloc::Instance()};
-    DynamicArray<char> archived_path {scratch_arena};
-    dyn::Assign(archived_path, path);
+    auto const archived_path = scratch_arena.CloneNullTerminated(path);
 
     // archive paths use posix separators
     if constexpr (IS_WINDOWS) {
@@ -130,7 +129,7 @@ bool WriterAddFile(mz_zip_archive& zip, String path, Span<u8 const> data) {
 
     if (!mz_zip_writer_add_mem(
             &zip,
-            dyn::NullTerminated(archived_path),
+            archived_path.data,
             data.data,
             data.size,
             (mz_uint)((ext == ".flac" || ext == ".mdata") ? MZ_NO_COMPRESSION : MZ_DEFAULT_COMPRESSION))) {

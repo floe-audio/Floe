@@ -66,9 +66,9 @@ ReadMdataFile(ArenaAllocator& arena, ArenaAllocator& scratch_arena, Reader& read
         if (info_header.size_bytes_of_following_data == 0) return ErrorCode(CommonError::InvalidFileFormat);
         if (info_header.id != mdata::HeaderIdInfoJson) return ErrorCode(CommonError::InvalidFileFormat);
 
-        DynamicArray<char> json_string {scratch_arena};
-        dyn::Resize(json_string, (usize)info_header.size_bytes_of_following_data);
-        TRY(reader.Read(json_string.data, (usize)info_header.size_bytes_of_following_data));
+        auto const json_string = scratch_arena.AllocateExactSizeUninitialised<char>(
+            (usize)info_header.size_bytes_of_following_data);
+        TRY(reader.Read(json_string.data, json_string.size));
 
         using namespace json;
 
