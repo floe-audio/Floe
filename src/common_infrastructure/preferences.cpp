@@ -72,13 +72,12 @@ ErrorCodeOr<void> CustomValueToString(Writer& writer, Key const& key, fmt::Forma
         case KeyType::GlobalInt: return ValueToString(writer, key.Get<s64>(), options);
         case KeyType::Sectioned: {
             auto const k = key.Get<SectionedKey>();
-            BoundedString<32> int_key;
+            Array<char, 32> int_key_buffer;
             String key_str {};
             switch (k.key.tag) {
                 case KeyValueType::String: key_str = k.key.Get<String>(); break;
                 case KeyValueType::Int:
-                    int_key = fmt::IntToString(k.key.Get<s64>());
-                    key_str = int_key;
+                    key_str = {int_key_buffer.data, fmt::IntToString(k.key.Get<s64>(), int_key_buffer.data)};
                     break;
             }
 
@@ -388,7 +387,7 @@ ErrorCodeOr<ReadResult> ReadEntirePreferencesFile(String path, ArenaAllocator& a
 static ErrorCodeOr<void> WriteKeyValLine(KeyValueUnion const& key, ValueUnion const& value, Writer& writer) {
     switch (key.tag) {
         case KeyValueType::String: TRY(writer.WriteChars(key.Get<String>())); break;
-        case KeyValueType::Int: TRY(writer.WriteChars(fmt::IntToString(key.Get<s64>()))); break;
+        case KeyValueType::Int: TRY(fmt::AppendRaw(writer, key.Get<s64>())); break;
     }
     TRY(writer.WriteChars(" = "));
     switch (value.tag) {
@@ -399,7 +398,7 @@ static ErrorCodeOr<void> WriteKeyValLine(KeyValueUnion const& key, ValueUnion co
         }
         case ValueType::Int: {
             auto const i = value.Get<s64>();
-            TRY(writer.WriteChars(fmt::IntToString(i)));
+            TRY(fmt::AppendRaw(writer, i));
             break;
         }
         case ValueType::Bool: {

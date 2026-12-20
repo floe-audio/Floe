@@ -119,7 +119,7 @@ ErrorCodeOr<void> WriteValue(Context& c, bool v) {
 
 ErrorCodeOr<void> WriteValueInteger(Context& c, s64 v) {
     TRY(WriteValueIndent(c));
-    return c.out.WriteChars(fmt::IntToString(v, {.base = fmt::IntToStringOptions::Base::Decimal}));
+    return fmt::AppendRaw(c.out, v);
 }
 
 ErrorCodeOr<void> WriteValueFloat(Context& c, f64 v, bool single_precision) {

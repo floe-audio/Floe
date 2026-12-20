@@ -72,11 +72,6 @@ bool IsRunningUnderWine() { return false; }
 void WindowsRaiseException(u32) {}
 #endif
 
-BoundedString<fmt::k_timestamp_str_size> Timestamp() {
-    return fmt::FormatInline<fmt::k_timestamp_str_size>(
-        "{}",
-        LocalTimeFromNanosecondsSinceEpoch(NanosecondsSinceEpoch()));
-}
 BoundedString<fmt::k_timestamp_str_size> TimestampUtc() {
     return fmt::FormatInline<fmt::k_timestamp_str_size>(
         "{}",

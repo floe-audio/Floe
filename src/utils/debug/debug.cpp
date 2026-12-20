@@ -80,7 +80,7 @@ static void WriteDisasterFile(char const* message_c_str, String additional_messa
     // file:line
     auto _ = writer.WriteChars(FromNullTerminated(loc.file));
     auto _ = writer.WriteChars(":");
-    auto _ = writer.WriteChars(fmt::IntToString(loc.line, fmt::IntToStringOptions {}));
+    auto _ = fmt::AppendRaw(writer, loc.line);
     auto _ = writer.WriteChars("\n");
 
     // os:

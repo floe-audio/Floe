@@ -342,14 +342,14 @@ PUBLIC ErrorCodeOr<void> ValueToString(Writer& writer, T const& value, FormatOpt
         if (value.category->message) TRY(value.category->message(writer, value));
         TRY(writer.WriteChars(" (error "));
         TRY(writer.WriteChars(FromNullTerminated(value.category->category_id)));
-        TRY(writer.WriteChars(IntToString(value.code)));
+        TRY(ValueToString(writer, value.code, FormatOptions {}));
         TRY(writer.WriteChar(')'));
         if (options.error_debug_info) {
             TRY(writer.WriteChar('\n'));
 
             TRY(writer.WriteChars(FromNullTerminated(value.source_location.file)));
             TRY(writer.WriteChar(':'));
-            TRY(writer.WriteChars(IntToString(value.source_location.line)));
+            TRY(ValueToString(writer, value.source_location.line, FormatOptions {}));
 
             TRY(writer.WriteChars(": "));
             TRY(writer.WriteChars(FromNullTerminated(value.source_location.function)));

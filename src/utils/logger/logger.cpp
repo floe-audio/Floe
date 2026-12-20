@@ -121,7 +121,7 @@ ErrorCodeOr<void> WriteLogLine(Writer& writer,
 
     if (options.timestamp) {
         TRY(begin_prefix_item());
-        TRY(writer.WriteChars(Timestamp()));
+        TRY(fmt::AppendRaw(writer, LocalTimeFromNanosecondsSinceEpoch(NanosecondsSinceEpoch())));
     }
 
     TRY(begin_prefix_item());
@@ -152,10 +152,7 @@ ErrorCodeOr<void> WriteLogLine(Writer& writer,
         if (auto const thread_name = ThreadName(thread_name_buffer, false))
             TRY(writer.WriteChars(*thread_name));
         else
-            TRY(writer.WriteChars(fmt::IntToString(CurrentThreadId(),
-                                                   fmt::IntToStringOptions {
-                                                       .base = fmt::IntToStringOptions::Base::Hexadecimal,
-                                                   })));
+            TRY(fmt::FormatToWriter(writer, "{x}", CurrentThreadId()));
     }
 
     auto const prefix_was_written = !needs_open_bracket;

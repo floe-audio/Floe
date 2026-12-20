@@ -1239,8 +1239,11 @@ static StateSnapshot PopulatedSnapshot(u64 seed) {
     }
 
     // macro names
-    for (auto const i : Range<u16>(k_num_macros))
-        s.macro_names[i] = fmt::FormatInline<k_max_macro_name_length>("macro-{}"_s, i);
+    for (auto const i : Range<u16>(k_num_macros)) {
+        auto& macro_name = s.macro_names[i];
+        macro_name.size = 0;
+        fmt::FormatAdvance(macro_name, "macro-{}"_s, i);
+    }
 
     // macro destinations: route macro 0 to first two non-legacy params.
     {
