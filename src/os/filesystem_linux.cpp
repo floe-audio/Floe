@@ -110,9 +110,10 @@ ErrorCodeOr<MutableString> AbsolutePath(Allocator& a, String path) {
             auto const home = username.size ? NamedUserHomeDirectory(username, temp_path_allocator)
                                             : CurrentUserHomeDirectory(temp_path_allocator);
             if (home) {
-                DynamicArray<char> expanded {*home, temp_path_allocator};
-                path::JoinAppend(expanded, path.SubSpan(first_component_end));
-                result = expanded.ToOwnedSpan();
+                result =
+                    path::Join(temp_path_allocator,
+                               Array {(String)*home,
+                                      path::TrimDirectorySeparatorsStart(path.SubSpan(first_component_end))});
             }
         }
         result;
