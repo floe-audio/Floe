@@ -85,9 +85,9 @@ static String CreateJsonBlob(Sentry& sentry,
         .out = blob.writer,
         .add_whitespace = false,
     };
-    auto _ = json::WriteObjectBegin(json_writer);
-    auto _ = write_func(json_writer);
-    auto _ = json::WriteObjectEnd(json_writer);
+    MUST(json::WriteObjectBegin(json_writer));
+    MUST(write_func(json_writer));
+    MUST(json::WriteObjectEnd(json_writer));
     if (blob.truncated) return {};
 
     auto const json = blob.WrittenString();
@@ -237,24 +237,24 @@ TEST_CASE(TestSentry) {
         // build an envelope
         AllocatingWriter envelope {tester.scratch_arena};
         EnvelopeWriter writer = {.writer = &envelope.writer};
-        TRY(EnvelopeAddHeader(sentry, writer, true));
-        TRY(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::Ok));
-        TRY(EnvelopeAddEvent(sentry,
-                             writer,
-                             {
-                                 .level = ErrorEvent::Level::Info,
-                                 .message = "Test event message"_s,
-                                 .stacktrace = CurrentStacktrace(),
-                                 .tags = ArrayT<Tag>({
-                                     {"tag1", "value1"},
-                                     {"tag2", "value2"},
-                                 }),
-                             },
-                             {
-                                 .signal_safe = true,
-                                 .diagnostics = true,
-                             }));
-        TRY(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::EndedNormally));
+        MUST(EnvelopeAddHeader(sentry, writer, true));
+        MUST(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::Ok));
+        MUST(EnvelopeAddEvent(sentry,
+                              writer,
+                              {
+                                  .level = ErrorEvent::Level::Info,
+                                  .message = "Test event message"_s,
+                                  .stacktrace = CurrentStacktrace(),
+                                  .tags = ArrayT<Tag>({
+                                      {"tag1", "value1"},
+                                      {"tag2", "value2"},
+                                  }),
+                              },
+                              {
+                                  .signal_safe = true,
+                                  .diagnostics = true,
+                              }));
+        MUST(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::EndedNormally));
 
         CHECK(envelope.Written().size > 0);
     }
@@ -313,10 +313,10 @@ TEST_CASE(TestSentry) {
 
             AllocatingWriter envelope {tester.scratch_arena};
             EnvelopeWriter writer = {.writer = &envelope.writer};
-            TRY(EnvelopeAddEvent(sentry,
-                                 writer,
-                                 {.level = ErrorEvent::Level::Info, .message = "message"_s},
-                                 {.signal_safe = true, .diagnostics = true}));
+            MUST(EnvelopeAddEvent(sentry,
+                                  writer,
+                                  {.level = ErrorEvent::Level::Info, .message = "message"_s},
+                                  {.signal_safe = true, .diagnostics = true}));
             CHECK(ContainsSpan(envelope.WrittenString(), "\"name\":\"value\""_s));
             CHECK(ContainsSpan(envelope.WrittenString(), "\"contexts\":{\"device\":{"_s));
             CHECK(ContainsSpan(envelope.WrittenString(), "},\"os\":{"_s));

@@ -240,7 +240,7 @@ TEST_CASE(TestPersistentStore) {
         AddValue(store, tester.scratch_arena, 2, "world"_s.ToConstByteSpan());
 
         AllocatingWriter data {tester.scratch_arena};
-        TRY(Write(store, data.writer));
+        MUST(Write(store, data.writer));
 
         CHECK(data.Written().size > 0);
 

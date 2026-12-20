@@ -34,6 +34,15 @@ struct TryHelpers {
 #define TRY(expression)   TRY_X(TryHelpers, expression)
 #define TRY_H(expression) TRY_X(H, expression) // you must define a custom TryHelpers with the name H
 
+// For a call that returns an error type but can't fail in this context, such as a function that takes any
+// Writer being given one that writes to memory. Evaluates to the value, like TRY.
+#define MUST(expression)                                                                                     \
+    ({                                                                                                       \
+        auto&& CONCAT(must_result, __LINE__) = (expression);                                                 \
+        ASSERT(!TryHelpers::IsError(CONCAT(must_result, __LINE__)));                                         \
+        TryHelpers::ExtractValue(CONCAT(must_result, __LINE__));                                             \
+    })
+
 #define TRY_OR(expression, fallback_code)                                                                    \
     ({                                                                                                       \
         auto&& CONCAT(try_result, __LINE__) = (expression);                                                  \

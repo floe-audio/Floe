@@ -827,9 +827,8 @@ static void UpdateAndRender(AppWindow& window) {
                             TRY(json::WriteObjectEnd(ctx));
                             return k_success;
                         };
-                        if (auto const r = write_json(); r.HasError())
-                            LogError(ModuleName::Gui, "Failed to build overlay JSON: {}", r.Error());
-                        else if (auto const w = WriteFile(json_path, json_out.WrittenString()); w.HasError())
+                        MUST(write_json());
+                        if (auto const w = WriteFile(json_path, json_out.WrittenString()); w.HasError())
                             LogError(ModuleName::Gui, "Failed to write overlay JSON: {}", w.Error());
                         else
                             LogInfo(ModuleName::Gui, "Saved overlay JSON");

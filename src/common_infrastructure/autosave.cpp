@@ -341,7 +341,7 @@ void QueueAutosave(AutosaveState& state, StateSnapshot const& snapshot) {
                 if constexpr (!PRODUCTION_BUILD) {
                     Array<char, Kb(4)> diff_storage;
                     FixedWriter diff {diff_storage};
-                    auto _ = WriteDiffDescription(diff.writer, state.snapshot, snapshot);
+                    AppendDiffDescription(diff, state.snapshot, snapshot);
                     auto description = diff.WrittenString();
                     if (EndsWith(description, '\n')) description.RemoveSuffix(1);
                     LogDebug(ModuleName::Main, "Autosave diff: {}", description);

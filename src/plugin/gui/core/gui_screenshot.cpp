@@ -783,10 +783,7 @@ void MaybeWriteUiDump(GuiState& g) {
         TRY(json::WriteObjectEnd(ctx));
         return k_success;
     };
-    if (auto const r = write_json(); r.HasError()) {
-        LogError(ModuleName::Gui, "Failed to build UI dump JSON: {}", r.Error());
-        return;
-    }
+    MUST(write_json());
 
     auto const json = json_out.WrittenString();
     if (json == String {g.last_ui_dump}) return;

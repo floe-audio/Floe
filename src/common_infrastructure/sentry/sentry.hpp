@@ -806,7 +806,7 @@ PUBLIC ErrorCodeOr<fmt::UuidArray> SubmitEnvelope(Sentry& sentry,
     if (existing_writer) writer = *existing_writer;
     writer.writer = &envelope.writer;
 
-    auto _ = EnvelopeAddHeader(sentry, writer, true);
+    MUST(EnvelopeAddHeader(sentry, writer, true));
     auto const online_envelope_header_size = envelope.Written().size;
     envelope.Append(envelope_without_header);
 
@@ -925,20 +925,20 @@ PUBLIC ErrorCodeOr<void> SubmitCrash(Sentry& sentry,
     AllocatingWriter envelope_without_header {scratch_arena};
     EnvelopeWriter writer = {.writer = &envelope_without_header.writer};
 
-    TRY(EnvelopeAddEvent(sentry,
-                         writer,
-                         {
-                             .level = ErrorEvent::Level::Fatal,
-                             .message = message,
-                             .stacktrace = stacktrace,
-                             .thread = thread,
-                             .exception = exception,
-                         },
-                         {
-                             .signal_safe = false,
-                             .diagnostics = true,
-                         }));
-    if constexpr (k_online_reporting) TRY(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::Crashed));
+    MUST(EnvelopeAddEvent(sentry,
+                          writer,
+                          {
+                              .level = ErrorEvent::Level::Fatal,
+                              .message = message,
+                              .stacktrace = stacktrace,
+                              .thread = thread,
+                              .exception = exception,
+                          },
+                          {
+                              .signal_safe = false,
+                              .diagnostics = true,
+                          }));
+    if constexpr (k_online_reporting) MUST(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::Crashed));
     TRY(SubmitEnvelope(sentry, envelope_without_header.WrittenString(), &writer, scratch_arena, options));
 
     return k_success;
@@ -985,22 +985,21 @@ ConsumeAndSubmitDisasterFiles(Sentry& sentry, String folder, ArenaAllocator& scr
 
             AllocatingWriter envelope {scratch_arena};
             EnvelopeWriter writer = {.writer = &envelope.writer};
-            TRY_OR(EnvelopeAddEvent(sentry,
-                                    writer,
-                                    {
-                                        .level = ErrorEvent::Level::Warning,
-                                        .message = file_data,
-                                        .exception =
-                                            ErrorEvent::Exception {
-                                                .type = "Disaster",
-                                                .value = file_data,
-                                            },
-                                    },
-                                    {
-                                        .signal_safe = false,
-                                        .diagnostics = false,
-                                    }),
-                   return detail::SubmitFileResult::LeaveFile);
+            MUST(EnvelopeAddEvent(sentry,
+                                  writer,
+                                  {
+                                      .level = ErrorEvent::Level::Warning,
+                                      .message = file_data,
+                                      .exception =
+                                          ErrorEvent::Exception {
+                                              .type = "Disaster",
+                                              .value = file_data,
+                                          },
+                                  },
+                                  {
+                                      .signal_safe = false,
+                                      .diagnostics = false,
+                                  }));
             AllocatingWriter response {scratch_arena};
             TRY_OR(SubmitEnvelope(sentry,
                                   envelope.WrittenString(),

@@ -63,7 +63,7 @@ static void BackgroundThread(BackgroundQueue& queue) {
     if (!sentry.online_reporting_disabled.Load(LoadMemoryOrder::Relaxed) && k_online_reporting) {
         AllocatingWriter envelope {scratch_arena};
         EnvelopeWriter writer = {.writer = &envelope.writer};
-        auto _ = EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::Ok);
+        MUST(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::Ok));
         if (envelope.Written().size) auto _ = Submit(scratch_arena, sentry, envelope.WrittenString(), writer);
     }
 
@@ -75,13 +75,13 @@ static void BackgroundThread(BackgroundQueue& queue) {
         if (auto error = queue.queue.TryPop()) {
             AllocatingWriter envelope {scratch_arena};
             EnvelopeWriter writer = {.writer = &envelope.writer};
-            auto _ = EnvelopeAddEvent(sentry,
-                                      writer,
-                                      *error,
-                                      {
-                                          .signal_safe = false,
-                                          .diagnostics = true,
-                                      });
+            MUST(EnvelopeAddEvent(sentry,
+                                  writer,
+                                  *error,
+                                  {
+                                      .signal_safe = false,
+                                      .diagnostics = true,
+                                  }));
             auto _ = Submit(scratch_arena, sentry, envelope.WrittenString(), writer);
             repeat = true;
         } else if (auto feedback = queue.feedback_queue.TryPop()) {
@@ -94,23 +94,23 @@ static void BackgroundThread(BackgroundQueue& queue) {
             if (feedback->include_diagnostics) {
                 AllocatingWriter envelope {scratch_arena};
                 EnvelopeWriter writer = {.writer = &envelope.writer};
-                auto _ = EnvelopeAddEvent(sentry,
-                                          writer,
-                                          {
-                                              .level = ErrorEvent::Level::Info,
-                                              .message = "Feedback diagnostics",
-                                              .tags = {},
-                                          },
-                                          {
-                                              .signal_safe = false,
-                                              .diagnostics = feedback->include_diagnostics,
-                                          });
+                MUST(EnvelopeAddEvent(sentry,
+                                      writer,
+                                      {
+                                          .level = ErrorEvent::Level::Info,
+                                          .message = "Feedback diagnostics",
+                                          .tags = {},
+                                      },
+                                      {
+                                          .signal_safe = false,
+                                          .diagnostics = feedback->include_diagnostics,
+                                      }));
                 event_id = Submit(scratch_arena, sentry, envelope.WrittenString(), writer);
             }
             AllocatingWriter envelope {scratch_arena};
             EnvelopeWriter writer = {.writer = &envelope.writer};
             if (event_id) feedback->associated_event_id = *event_id;
-            auto _ = EnvelopeAddFeedback(sentry, writer, *feedback);
+            MUST(EnvelopeAddFeedback(sentry, writer, *feedback));
             auto _ = Submit(scratch_arena, sentry, envelope.WrittenString(), writer);
             repeat = true;
         }
@@ -120,7 +120,7 @@ static void BackgroundThread(BackgroundQueue& queue) {
         if (end && !sentry.online_reporting_disabled.Load(LoadMemoryOrder::Relaxed) && k_online_reporting) {
             AllocatingWriter envelope {scratch_arena};
             EnvelopeWriter writer = {.writer = &envelope.writer};
-            auto _ = EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::EndedNormally);
+            MUST(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::EndedNormally));
             if (envelope.Written().size)
                 auto _ = Submit(scratch_arena, sentry, envelope.WrittenString(), writer);
         }

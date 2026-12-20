@@ -197,45 +197,42 @@ struct FieldInfo {
         f64 max;
     };
 
-    ErrorCodeOr<void> AppendDescription(Writer& writer, bool verbose) const {
-        TRY(writer.WriteChars(description_sentence));
+    void AppendDescription(MemoryWriter& writer, bool verbose) const {
+        writer.Append(description_sentence);
 
-        if (range.Active())
-            TRY(fmt::FormatToWriter(writer, " On a range from {.0} to {.0}.", range.min, range.max));
+        if (range.Active()) fmt::Append(writer, " On a range from {.0} to {.0}.", range.min, range.max);
 
         if (enum_options.size) {
             auto const multiline = verbose && enum_descriptions.size;
-            TRY(fmt::FormatToWriter(writer, " Must be one of: "));
-            if (multiline) TRY(writer.WriteChar('\n'));
+            fmt::Append(writer, " Must be one of: ");
+            if (multiline) writer.AppendChar('\n');
             for (auto const enum_index : ::Range(enum_options.size)) {
                 auto& option = enum_options[enum_index];
                 if (option == nullptr) break;
                 if (enum_options.size != 1 && (&option != Begin(enum_options))) {
                     if (!multiline) {
                         if (&option == (End(enum_options) - 2))
-                            TRY(writer.WriteChars(" or "));
+                            writer.Append(" or "_s);
                         else
-                            TRY(writer.WriteChars(", "));
+                            writer.Append(", "_s);
                     }
                 }
-                TRY(fmt::FormatToWriter(writer, "\"{}\"", option));
+                fmt::Append(writer, "\"{}\"", option);
                 if (multiline) {
                     ASSERT_EQ(enum_options.size, enum_descriptions.size);
-                    TRY(fmt::FormatToWriter(writer, " => {}", enum_descriptions[enum_index]));
-                    if (&option != (End(enum_options) - 2)) TRY(writer.WriteChar('\n'));
+                    fmt::Append(writer, " => {}", enum_descriptions[enum_index]);
+                    if (&option != (End(enum_options) - 2)) writer.AppendChar('\n');
                 }
             }
-            if (!multiline) TRY(writer.WriteChar('.'));
+            if (!multiline) writer.AppendChar('.');
         }
 
         if (verbose) {
             if (required)
-                TRY(fmt::FormatToWriter(writer, " [required]"));
+                fmt::Append(writer, " [required]");
             else
-                TRY(fmt::FormatToWriter(writer, "\n[optional, default: {}]", default_value));
+                fmt::Append(writer, "\n[optional, default: {}]", default_value);
         }
-
-        return k_success;
     }
 
     String name;
@@ -3016,7 +3013,7 @@ struct LuaCodePrinter {
         if (mode_flags & PrintModeFlagsDocumentedExample) {
             Array<char, 4000> comment_storage;
             FixedWriter comment {comment_storage};
-            TRY(f.AppendDescription(comment.writer, true));
+            f.AppendDescription(comment, true);
             TRY(PrintWordwrappedComment(writer, comment.WrittenString(), indent));
         }
 
@@ -3204,7 +3201,7 @@ bool CheckAllReferencedFilesExist(Library const& lib, Writer& error_writer) {
 
 TEST_CASE(TestWordWrap) {
     AllocatingWriter wrapped {tester.scratch_arena};
-    TRY(WordWrap(
+    MUST(WordWrap(
         "This is a very long sentence that will be split into multiple lines, with any luck at least.",
         wrapped.writer,
         30));
@@ -3214,7 +3211,7 @@ TEST_CASE(TestWordWrap) {
 
 TEST_CASE(TestPrintDefinitions) {
     AllocatingWriter definitions {tester.scratch_arena};
-    TRY(WriteLuaLspDefintionsFile(definitions.writer));
+    MUST(WriteLuaLspDefintionsFile(definitions.writer));
     return k_success;
 }
 
@@ -3224,7 +3221,7 @@ TEST_CASE(TestDocumentedExampleIsValid) {
     AllocatingWriter lua {scratch_arena};
 
     LuaCodePrinter printer;
-    TRY(printer.PrintWholeLua(lua.writer, {.mode_flags = LuaCodePrinter::PrintModeFlagsDocumentedExample}));
+    MUST(printer.PrintWholeLua(lua.writer, {.mode_flags = LuaCodePrinter::PrintModeFlagsDocumentedExample}));
     tester.log.Debug("{}", lua.WrittenString());
     auto o = ReadLua(lua.WrittenString(), FAKE_ABSOLUTE_PATH_PREFIX "doc.lua", result_arena, scratch_arena);
     if (auto err = o.TryGet<Error>()) tester.log.Error("Error: {}, {}", err->code, err->message);
@@ -3256,7 +3253,7 @@ TEST_CASE(TestIncorrectParameters) {
                 DEFER { arena.TryShrinkTotalUsed(arena_pos); };
 
                 AllocatingWriter printed {arena};
-                TRY(printer.PrintWholeLua(
+                MUST(printer.PrintWholeLua(
                     printed.writer,
                     {
                         .mode_flags = LuaCodePrinter::PrintModeFlagsPlaceholderFieldValue,
@@ -3283,11 +3280,11 @@ TEST_CASE(TestIncorrectParameters) {
                   ToInt(TableFields<Region::TimbreLayering>::Field::LayerRange)},
              })) {
             AllocatingWriter printed {arena};
-            TRY(printer.PrintWholeLua(printed.writer,
-                                      {
-                                          .mode_flags = LuaCodePrinter::PrintModeFlagsPlaceholderFieldValue,
-                                          .placeholder_field_index = field,
-                                      }));
+            MUST(printer.PrintWholeLua(printed.writer,
+                                       {
+                                           .mode_flags = LuaCodePrinter::PrintModeFlagsPlaceholderFieldValue,
+                                           .placeholder_field_index = field,
+                                       }));
             auto const lua = fmt::FormatStringReplace(arena,
                                                       printed.WrittenString(),
                                                       ArrayT<fmt::StringReplacement>({

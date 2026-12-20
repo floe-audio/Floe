@@ -686,7 +686,7 @@ bool StateModifiedFromPinned(Engine& engine) {
         engine.state_change_description.size = 0;
         if (changed) {
             FixedWriter description {engine.state_change_description.data};
-            auto _ = WriteDiffDescription(description.writer, last, current);
+            AppendDiffDescription(description, last, current);
             engine.state_change_description.size = description.writer.buffer_used;
         }
     }

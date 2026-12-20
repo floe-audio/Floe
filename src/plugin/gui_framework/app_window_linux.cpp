@@ -51,15 +51,14 @@ Optional<UiSize> ScreenSizePhysicalPixels(PuglWorld* world, void*) {
 }
 
 // Single-quoted so the shell treats everything literally; a ' is written as '\''.
-static ErrorCodeOr<void> WriteShellQuoted(Writer& command, String str) {
-    TRY(command.WriteChar('\''));
+static void AppendShellQuoted(MemoryWriter& command, String str) {
+    command.AppendChar('\'');
     for (auto const c : str)
         if (c == '\'')
-            TRY(command.WriteChars("'\\''"_s));
+            command.Append("'\\''"_s);
         else
-            TRY(command.WriteChar(c));
-    TRY(command.WriteChar('\''));
-    return k_success;
+            command.AppendChar(c);
+    command.AppendChar('\'');
 }
 
 ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOptions const& args) {
@@ -85,11 +84,11 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
     FixedWriter command {command_storage};
     command.Append("zenity --file-selection "_s);
     command.Append("--title="_s);
-    TRY(WriteShellQuoted(command.writer, args.title));
+    AppendShellQuoted(command, args.title);
     command.AppendChar(' ');
     if (args.default_folder) {
         command.Append("--filename="_s);
-        TRY(WriteShellQuoted(command.writer, *args.default_folder));
+        AppendShellQuoted(command, *args.default_folder);
         // Trailing slash is necessary for Zenity to set the folder.
         command.Append("/ "_s);
     }
@@ -103,7 +102,7 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
             filter_arg.Append(w);
         }
         command.Append("--file-filter="_s);
-        TRY(WriteShellQuoted(command.writer, filter_arg.WrittenString()));
+        AppendShellQuoted(command, filter_arg.WrittenString());
         command.AppendChar(' ');
     }
 

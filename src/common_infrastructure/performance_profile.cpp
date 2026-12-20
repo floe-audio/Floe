@@ -303,7 +303,7 @@ TEST_CASE(TestPerformanceProfiles) {
         // The profile is serialised as a "performance-profile.<id>" section.
         {
             AllocatingWriter table {tester.scratch_arena};
-            TRY(prefs::WritePreferencesTable(prefs, table.writer));
+            MUST(prefs::WritePreferencesTable(prefs, table.writer));
             CHECK(ContainsSpan(table.WrittenString(), "[performance-profile."_s));
             CHECK(ContainsSpan(table.WrittenString(), "master.timbre"_s));
             CHECK(ContainsSpan(table.WrittenString(), "cc-11"_s));

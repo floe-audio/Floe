@@ -247,7 +247,7 @@ static ErrorCodeOr<void> PrintShape() {
 
 static ErrorCodeOr<void> PrintParamsJson(ArenaAllocator& arena) {
     AllocatingWriter json {arena};
-    TRY(WriteParamsJson(json.writer));
+    MUST(WriteParamsJson(json.writer));
     json.AppendChar('\n');
     StdPrintF(StdStream::Out, "{}", json.WrittenString());
     return k_success;

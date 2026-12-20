@@ -100,29 +100,36 @@ PUBLIC Writer WriterForSink(void* object, Span<u8> buffer = {}) {
     return result;
 }
 
-// Writing to memory can't fail, so code that knows it has one of the memory-backed writers below uses these
-// rather than the error-returning functions on its writer.
-#define INFALLIBLE_APPEND_FUNCTIONS                                                                          \
-    void AppendBytes(Span<u8 const> bytes) {                                                                 \
-        auto const outcome = writer.WriteBytes(bytes);                                                       \
-        ASSERT_HOT(!outcome.HasError());                                                                     \
-    }                                                                                                        \
-    void AppendByte(u8 byte) {                                                                               \
-        auto const outcome = writer.WriteByte(byte);                                                         \
-        ASSERT_HOT(!outcome.HasError());                                                                     \
-    }                                                                                                        \
-    void Append(Span<char const> chars) { AppendBytes(chars.ToByteSpan()); }                                 \
-    void AppendChar(char c) { AppendByte((u8)c); }                                                           \
-    void AppendCharRepeated(char c, usize count) {                                                           \
-        auto const outcome = writer.WriteCharRepeated(c, count);                                             \
-        ASSERT_HOT(!outcome.HasError());                                                                     \
+// Writing to memory can't fail, so the writers that do so share this base: code that knows it has one uses
+// these functions rather than the error-returning ones on its writer, and a function that only ever writes
+// to memory takes a MemoryWriter& and has no error to return.
+struct MemoryWriter {
+    Span<u8> Written() const { return {writer.buffer.data, writer.buffer_used}; }
+    String WrittenString() const { return {(char const*)writer.buffer.data, writer.buffer_used}; }
+
+    void AppendBytes(Span<u8 const> bytes) {
+        auto const outcome = writer.WriteBytes(bytes);
+        ASSERT_HOT(!outcome.HasError());
     }
+    void AppendByte(u8 byte) {
+        auto const outcome = writer.WriteByte(byte);
+        ASSERT_HOT(!outcome.HasError());
+    }
+    void Append(Span<char const> chars) { AppendBytes(chars.ToByteSpan()); }
+    void AppendChar(char c) { AppendByte((u8)c); }
+    void AppendCharRepeated(char c, usize count) {
+        auto const outcome = writer.WriteCharRepeated(c, count);
+        ASSERT_HOT(!outcome.HasError());
+    }
+
+    Writer writer {};
+};
 
 // Based on Zig's std.Io.Writer.Allocating. Owns a growing allocation, and the writer's buffer is that whole
 // allocation, so writes are an inline copy and drain only runs to grow it. buffer_used is the length of
 // what's been written: Flush() is a no-op and DiscardBuffered() clears everything. Pass &writer to anything
 // taking a Writer&, then read back with Written().
-struct AllocatingWriter {
+struct AllocatingWriter : MemoryWriter {
     explicit AllocatingWriter(Allocator& allocator) : allocator(allocator) {
         writer.object = this;
         writer.drain = Drain;
@@ -137,11 +144,6 @@ struct AllocatingWriter {
     NON_COPYABLE_AND_MOVEABLE(AllocatingWriter);
 
     ~AllocatingWriter() { FreeAllocation(); }
-
-    Span<u8> Written() const { return {writer.buffer.data, writer.buffer_used}; }
-    String WrittenString() const { return {(char const*)writer.buffer.data, writer.buffer_used}; }
-
-    INFALLIBLE_APPEND_FUNCTIONS
 
     void Clear() { writer.buffer_used = 0; }
 
@@ -217,14 +219,13 @@ struct AllocatingWriter {
     }
 
     Allocator& allocator;
-    Writer writer {};
 };
 
 // Based on Zig's std.Io.Writer.fixed. The writer's buffer is the caller's storage, so writes are an inline
 // copy and buffer_used is the length of what's been written: Flush() is a no-op and DiscardBuffered() clears
 // everything. Bytes that don't fit are dropped and 'truncated' is set. Pass &writer to anything taking a
 // Writer&, then read back with Written().
-struct FixedWriter {
+struct FixedWriter : MemoryWriter {
     explicit FixedWriter(Span<u8> storage) {
         writer.buffer = storage;
         writer.object = this;
@@ -234,11 +235,6 @@ struct FixedWriter {
     NON_COPYABLE_AND_MOVEABLE(FixedWriter);
 
     ~FixedWriter() { writer.buffer_used = 0; }
-
-    Span<u8> Written() const { return {writer.buffer.data, writer.buffer_used}; }
-    String WrittenString() const { return {(char const*)writer.buffer.data, writer.buffer_used}; }
-
-    INFALLIBLE_APPEND_FUNCTIONS
 
     void Clear() {
         writer.buffer_used = 0;
@@ -255,11 +251,5 @@ struct FixedWriter {
         return k_success;
     }
 
-    Writer writer {};
     bool truncated {};
 };
-
-#undef INFALLIBLE_APPEND_FUNCTIONS
-
-template <typename T>
-concept MemoryWriter = Same<T, AllocatingWriter> || Same<T, FixedWriter>;

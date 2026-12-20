@@ -11,7 +11,7 @@ TEST_CASE(TestWriter) {
         CHECK_EQ(fw.WrittenString(), ""_s);
 
         fw.Append("0123"_s);
-        TRY(fw.writer.Flush());
+        MUST(fw.writer.Flush());
         CHECK_EQ(fw.WrittenString(), "0123"_s);
         CHECK(!fw.truncated);
 
@@ -52,7 +52,7 @@ TEST_CASE(TestWriter) {
             TRY(writer.WriteChar(' '));
             return writer.Flush();
         };
-        TRY(write_through_interface(aw.writer));
+        MUST(write_through_interface(aw.writer));
         CHECK_EQ(aw.WrittenString(), "hello "_s);
 
         // grows past the initial allocation without losing bytes

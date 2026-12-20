@@ -637,8 +637,8 @@ PUBLIC inline void Append(DynCharArray& output, String format, Args const&... ar
     details::AppendFormatted(output, format, args...);
 }
 
-template <MemoryWriter WriterType, typename... Args>
-PUBLIC inline void Append(WriterType& output, String format, Args const&... args) {
+template <typename... Args>
+PUBLIC inline void Append(MemoryWriter& output, String format, Args const&... args) {
     auto const outcome = FormatToWriter(output.writer, format, args...);
     ASSERT_HOT(!outcome.HasError());
 }

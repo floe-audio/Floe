@@ -1126,7 +1126,7 @@ RoundTrip(tests::Tester& tester, StateSnapshot const& original, RoundTripVia via
 
     if (roundtripped != original) {
         AllocatingWriter diff {tester.scratch_arena};
-        TRY(WriteDiffDescription(diff.writer, original, roundtripped));
+        AppendDiffDescription(diff, original, roundtripped);
         tester.log.Error("round-trip diff:\n{}", diff.WrittenString());
         for (auto const i : Range<u16>(k_num_parameters)) {
             if (roundtripped.param_values[i] != original.param_values[i]) {

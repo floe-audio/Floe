@@ -1280,7 +1280,7 @@ TEST_CASE(TestPreferences) {
             Preferences prefs;
             for (auto const& kv : keyvals)
                 AddValue(prefs, kv.key, kv.value, {});
-            TRY(WritePreferencesTable(prefs, file_data.writer));
+            MUST(WritePreferencesTable(prefs, file_data.writer));
             tester.log.Debug("file_data: {}", file_data.WrittenString());
         }
 

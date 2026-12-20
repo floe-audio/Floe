@@ -513,28 +513,24 @@ void EventCallback([[maybe_unused]] ConstFSEventStreamRef stream_ref,
             {kFSEventStreamEventFlagOwnEvent, "OwnEvent"},
             {kFSEventStreamEventFlagItemCloned, "ItemCloned"},
         };
-        auto& writer = info.writer;
-
-        auto _ = fmt::AppendLine(writer, "FSEvent received {} events:", num_events);
+        fmt::Append(info, "FSEvent received {} events:\n", num_events);
 
         for (size_t i = 0; i < num_events; i++) {
-            MAYBE_UNUSED auto u1 = fmt::AppendLine(writer, "  {{");
-            MAYBE_UNUSED auto u2 = fmt::AppendLine(writer, "    path: {}", paths[i]);
+            info.Append("  {\n"_s);
+            fmt::Append(info, "    path: {}\n", paths[i]);
 
-            MAYBE_UNUSED auto u3 = writer.WriteChars("    flags: "_s);
-            auto const flags_start = writer.buffer_used;
+            info.Append("    flags: "_s);
+            auto const flags_start = info.writer.buffer_used;
             for (auto const& flag : k_flags)
-                if (event_flags[i] & flag.flag) {
-                    MAYBE_UNUSED auto u_flag =
-                        fmt::FormatToWriter(writer,
-                                            "{}{}",
-                                            writer.buffer_used != flags_start ? ", "_s : ""_s,
-                                            flag.name);
-                }
-            MAYBE_UNUSED auto u_flags_end = writer.WriteChar('\n');
-            MAYBE_UNUSED auto u4 = fmt::AppendLine(writer, "    id: {}", event_ids[i]);
+                if (event_flags[i] & flag.flag)
+                    fmt::Append(info,
+                                "{}{}",
+                                info.writer.buffer_used != flags_start ? ", "_s : ""_s,
+                                flag.name);
+            info.AppendChar('\n');
+            fmt::Append(info, "    id: {}\n", event_ids[i]);
 
-            MAYBE_UNUSED auto u5 = fmt::AppendLine(writer, "  }}");
+            info.Append("  }\n"_s);
         }
 
         LogDebug(ModuleName::Filesystem, info.WrittenString());

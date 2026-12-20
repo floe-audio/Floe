@@ -54,21 +54,21 @@ static ErrorCodeOr<void> WriteLuaData(json::WriteContext& ctx) {
     // Lua examples with sections
     {
         lua.Clear();
-        TRY(sample_lib::WriteDocumentedLuaExample(lua.writer, true));
+        MUST(sample_lib::WriteDocumentedLuaExample(lua.writer, true));
         TRY(WriteLuaSectionValues(ctx, lua.WrittenString(), "sample-library-example-lua", scratch));
     }
 
     // Lua LSP definitions
     {
         lua.Clear();
-        TRY(sample_lib::WriteLuaLspDefintionsFile(lua.writer));
+        MUST(sample_lib::WriteLuaLspDefintionsFile(lua.writer));
         TRY(json::WriteKeyValue(ctx, "floe-lua-lsp-defs", lua.WrittenString()));
     }
 
     // Lua example without comments
     {
         lua.Clear();
-        TRY(sample_lib::WriteDocumentedLuaExample(lua.writer, false));
+        MUST(sample_lib::WriteDocumentedLuaExample(lua.writer, false));
         TRY(json::WriteKeyValue(ctx, "sample-library-example-lua-no-comments", lua.WrittenString()));
     }
 
@@ -319,13 +319,12 @@ static ErrorCodeOr<void> WriteGithubReleaseData(json::WriteContext& ctx) {
 static ErrorCodeOr<void> WritePackagerData(json::WriteContext& ctx) {
     ArenaAllocator scratch {PageAllocator::Instance()};
     AllocatingWriter packager_help {scratch};
-    auto& writer = packager_help.writer;
     auto subcommands = PackagerSubcommands();
-    TRY(PrintSubcommandsUsage(writer, "floe-packager", k_packager_description, subcommands));
+    MUST(PrintSubcommandsUsage(packager_help.writer, "floe-packager", k_packager_description, subcommands));
     for (auto const& sub : subcommands) {
         packager_help.AppendChar('\n');
         auto const sub_name = fmt::Join(scratch, Array {"floe-packager "_s, sub.name});
-        TRY(PrintUsage(writer, sub_name, sub.description, sub.args, {}, sub.positionals));
+        MUST(PrintUsage(packager_help.writer, sub_name, sub.description, sub.args, {}, sub.positionals));
     }
     TRY(json::WriteKeyValue(ctx, "packager-help", WhitespaceStrippedEnd(packager_help.WrittenString())));
     return k_success;
@@ -334,10 +333,10 @@ static ErrorCodeOr<void> WritePackagerData(json::WriteContext& ctx) {
 static ErrorCodeOr<void> WriteLibraryInspectorData(json::WriteContext& ctx) {
     ArenaAllocator scratch {PageAllocator::Instance()};
     AllocatingWriter help {scratch};
-    TRY(PrintUsage(help.writer,
-                   "floe-library-inspector",
-                   k_library_inspector_description,
-                   k_library_inspector_command_line_args_defs));
+    MUST(PrintUsage(help.writer,
+                    "floe-library-inspector",
+                    k_library_inspector_description,
+                    k_library_inspector_command_line_args_defs));
     TRY(json::WriteKeyValue(ctx, "library-inspector-help", WhitespaceStrippedEnd(help.WrittenString())));
     return k_success;
 }
