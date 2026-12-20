@@ -1605,18 +1605,16 @@ TextInputResult Context::TextInputBehaviour(TextInputBehaviourArgs const& args) 
         }
 
         if (frame_input.clipboard_text.size) {
-            ArenaAllocatorWithInlineStorage<2000> allocator {Malloc::Instance()};
-            DynamicArray<Char32> w_text {allocator};
-            dyn::Resize(w_text, frame_input.clipboard_text.size + 1);
-            dyn::Resize(
-                w_text,
-                (usize)imstring::Widen(w_text.data,
-                                       (int)w_text.size,
-                                       frame_input.clipboard_text.data,
-                                       frame_input.clipboard_text.data + frame_input.clipboard_text.size,
-                                       nullptr));
+            auto const w_text =
+                scratch_arena.AllocateExactSizeUninitialised<Char32>(frame_input.clipboard_text.size + 1);
+            auto const w_text_size =
+                imstring::Widen(w_text.data,
+                                (int)w_text.size,
+                                frame_input.clipboard_text.data,
+                                frame_input.clipboard_text.data + frame_input.clipboard_text.size,
+                                nullptr);
 
-            stb_textedit_paste(this, &stb_state, w_text.data, (int)w_text.size);
+            stb_textedit_paste(this, &stb_state, w_text.data, w_text_size);
             result.buffer_changed = true;
         }
 
