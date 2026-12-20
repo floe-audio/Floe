@@ -156,12 +156,12 @@ WriteProfileToSection(prefs::Preferences& prefs, String section, Profile const& 
     }
 }
 
-DynamicArray<String> ListProfileNames(prefs::PreferencesTable const& prefs, ArenaAllocator& arena) {
+Span<String> ListProfileNames(prefs::PreferencesTable const& prefs, ArenaAllocator& arena) {
     DynamicArray<String> result {arena};
     ForEachProfileName(prefs,
                        [&](String, String name) { dyn::AppendIfNotAlreadyThere(result, arena.Clone(name)); });
     Sort(result);
-    return result;
+    return result.ToOwnedSpan();
 }
 
 Optional<Profile> LookupProfile(prefs::PreferencesTable const& prefs, String name) {
