@@ -28,6 +28,7 @@ struct IrBrowserContext {
     prefs::Preferences& prefs;
     Notifications& notifications;
     persistent_store::Store& persistent_store;
+    FileTrasher& file_trasher;
     ConfirmationDialogState& confirmation_dialog_state;
     GuiFrameContext const& frame_context;
 };

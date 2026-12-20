@@ -213,7 +213,15 @@ GuiState::GuiState(Engine& engine)
                       gui.main_thread_callbacks.Push([&gui, lib_id]() { SampleLibraryChanged(gui, lib_id); });
                       RequestGuiUpdate(gui.engine.instance_index);
                   },
-          })) {
+          }))
+    , file_trasher {
+          .operation {
+              .policy = AsyncOperationPolicy::InOrder,
+              .work = TrashFile,
+              .wake = [instance_index = engine.instance_index]() { RequestGuiUpdate(instance_index); },
+          },
+          .thread_pool = engine.shared_engine_systems.thread_pool,
+      } {
     Trace(ModuleName::Gui);
 
     ASSERT(!engine.listener);
@@ -229,6 +237,7 @@ GuiState::GuiState(Engine& engine)
 
 GuiState::~GuiState() {
     CancelConfirmationDialog(confirmation_dialog_state);
+    ShutdownFileTrasher(file_trasher);
     Shutdown(library_images);
     Shutdown(waveform_images);
 
@@ -345,6 +354,13 @@ void GuiUpdate(GuiState& g) {
 
     while (auto function = g.main_thread_callbacks.TryPop(g.scratch_arena))
         (*function)();
+
+    CollectTrashOutcomes(g.file_trasher,
+                         {
+                             .notifications = g.notifications,
+                             .error_notifications = g.engine.error_notifications,
+                             .preset_server = g.shared_engine_systems.preset_server,
+                         });
 
     GuiFrameContext frame_context;
     DEFER { sample_lib_server::ReleaseAll(frame_context.libraries); };
@@ -485,8 +501,7 @@ void GuiUpdate(GuiState& g) {
             .libraries =
                 sample_lib_server::AllLibrariesRetained(g.shared_engine_systems.sample_library_server,
                                                         g.scratch_arena),
-            .error_notifications = g.engine.error_notifications,
-            .notifications = g.notifications,
+            .file_trasher = g.file_trasher,
             .confirmation_dialog_state = g.confirmation_dialog_state,
         };
         DEFER { sample_lib_server::ReleaseAll(context.libraries); };
@@ -514,6 +529,7 @@ void GuiUpdate(GuiState& g) {
                 .prefs = g.prefs,
                 .notifications = g.notifications,
                 .persistent_store = g.shared_engine_systems.persistent_store,
+                .file_trasher = g.file_trasher,
                 .confirmation_dialog_state = g.confirmation_dialog_state,
                 .frame_context = frame_context,
             };
@@ -532,6 +548,7 @@ void GuiUpdate(GuiState& g) {
             .engine = g.engine,
             .notifications = g.notifications,
             .persistent_store = g.shared_engine_systems.persistent_store,
+            .file_trasher = g.file_trasher,
             .confirmation_dialog_state = g.confirmation_dialog_state,
             .frame_context = frame_context,
         };
@@ -546,6 +563,7 @@ void GuiUpdate(GuiState& g) {
             .prefs = g.prefs,
             .notifications = g.notifications,
             .persistent_store = g.shared_engine_systems.persistent_store,
+            .file_trasher = g.file_trasher,
             .confirmation_dialog_state = g.confirmation_dialog_state,
             .frame_context = frame_context,
         };
@@ -589,7 +607,8 @@ void GuiUpdate(GuiState& g) {
                                   g.package_install_panel_state,
                                   g.file_picker_state,
                                   g.shared_engine_systems.persistent_store,
-                                  g.prefs);
+                                  g.prefs,
+                                  g.file_trasher);
 
     DoDeveloperPanel(g.dev_gui);
 

@@ -36,6 +36,7 @@ struct PresetBrowserContext {
     Engine& engine;
     Notifications& notifications;
     persistent_store::Store& persistent_store;
+    FileTrasher& file_trasher;
     ConfirmationDialogState& confirmation_dialog_state;
     GuiFrameContext const& frame_context;
 

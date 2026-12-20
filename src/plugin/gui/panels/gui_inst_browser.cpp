@@ -774,8 +774,7 @@ void DoInstBrowserPopup(GuiBuilder& builder, InstBrowserContext& context, InstBr
                     .folders = folders,
                     .additional_pseudo_collection = &waveform_collection,
                     .additional_pseudo_collection_info = &waveform_info,
-                    .error_notifications = context.engine.error_notifications,
-                    .notifications = context.notifications,
+                    .file_trasher = context.file_trasher,
                     .confirmation_dialog_state = context.confirmation_dialog_state,
                 };
                 f;

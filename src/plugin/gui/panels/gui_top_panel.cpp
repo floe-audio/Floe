@@ -463,6 +463,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                     .engine = g.engine,
                     .notifications = g.notifications,
                     .persistent_store = g.shared_engine_systems.persistent_store,
+                    .file_trasher = g.file_trasher,
                     .confirmation_dialog_state = g.confirmation_dialog_state,
                     .frame_context = frame_context,
                 };
@@ -492,6 +493,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                     .engine = g.engine,
                     .notifications = g.notifications,
                     .persistent_store = g.shared_engine_systems.persistent_store,
+                    .file_trasher = g.file_trasher,
                     .confirmation_dialog_state = g.confirmation_dialog_state,
                     .frame_context = frame_context,
                 };
@@ -521,6 +523,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                     .engine = g.engine,
                     .notifications = g.notifications,
                     .persistent_store = g.shared_engine_systems.persistent_store,
+                    .file_trasher = g.file_trasher,
                     .confirmation_dialog_state = g.confirmation_dialog_state,
                     .frame_context = frame_context,
                 };

@@ -2989,8 +2989,7 @@ static void DoLibraryRightClickMenu(GuiBuilder& builder,
                 UninstallSampleLibrary(builder.imgui,
                                        *lib,
                                        library_filters.confirmation_dialog_state,
-                                       library_filters.error_notifications,
-                                       library_filters.notifications);
+                                       library_filters.file_trasher);
             }
         }
     }

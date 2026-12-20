@@ -15,6 +15,7 @@
 #include "gui_framework/gui_builder.hpp"
 
 struct Notifications;
+struct FileTrasher;
 
 constexpr auto k_browser_item_height = 20.0f;
 constexpr auto k_browser_spacing = 7.0f;
@@ -645,8 +646,7 @@ struct LibraryFilters {
     FolderFilterItemInfoLookupTable folders;
     FilterCollectionOptions const* additional_pseudo_collection {};
     FilterItemInfo const* additional_pseudo_collection_info {};
-    ThreadsafeErrorNotifications& error_notifications;
-    Notifications& notifications;
+    FileTrasher& file_trasher;
     ConfirmationDialogState& confirmation_dialog_state;
 };
 

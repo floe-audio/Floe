@@ -11,6 +11,7 @@
 #include "gui/controls/gui_distortion_display.hpp"
 #include "gui/controls/gui_envelope.hpp"
 #include "gui/controls/gui_waveform.hpp"
+#include "gui/core/gui_actions.hpp"
 #include "gui/core/gui_file_picker.hpp"
 #include "gui/core/gui_library_images.hpp"
 #include "gui/core/gui_preset_description.hpp"
@@ -160,6 +161,7 @@ struct GuiState : EngineListener {
 
     ThreadsafeFunctionQueue main_thread_callbacks {.arena = {PageAllocator::Instance()}};
     sample_lib_server::AsyncCommsChannel& sample_lib_server_async_channel;
+    FileTrasher file_trasher;
 };
 
 void GuiUpdate(GuiState& g);

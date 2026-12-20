@@ -181,8 +181,7 @@ static void LibrariesInfoPanel(GuiBuilder& builder, InfoPanelContext& context, I
             UninstallSampleLibrary(builder.imgui,
                                    *lib,
                                    context.confirmation_dialog_state,
-                                   context.error_notifications,
-                                   context.notifications);
+                                   context.file_trasher);
         }
     }
 

@@ -84,6 +84,7 @@ void MidPanelLayersContent(GuiBuilder& builder,
                     .prefs = g.prefs,
                     .notifications = g.notifications,
                     .persistent_store = g.shared_engine_systems.persistent_store,
+                    .file_trasher = g.file_trasher,
                     .confirmation_dialog_state = g.confirmation_dialog_state,
                     .frame_context = frame_context,
                 };

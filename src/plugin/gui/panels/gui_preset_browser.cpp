@@ -350,22 +350,9 @@ void PresetRightClickMenu(GuiBuilder& builder,
                  })
             .button_fired) {
         if (auto const preset = find_preset(menu_state.item_hash)) {
-            auto const outcome =
-                TrashFileOrDirectory(preset->folder.FullPathForPreset(preset->preset, builder.arena),
-                                     builder.arena);
-            auto const error_id = ({
-                auto id = HashInit();
-                HashUpdate(id, "preset-trash"_s);
-                HashUpdate(id, preset->preset.full_path_hash);
-                id;
-            });
-            if (outcome.HasValue()) {
-                context.engine.error_notifications.RemoveError(error_id);
-            } else if (auto item = context.engine.error_notifications.BeginWriteError(error_id)) {
-                DEFER { context.engine.error_notifications.EndWriteError(*item); };
-                WriteAdvanceTruncating(item->title, "Failed to send preset to trash"_s);
-                item->error_code = outcome.Error();
-            }
+            RequestTrash(context.file_trasher,
+                         TrashItemType::PresetFile,
+                         preset->folder.FullPathForPreset(preset->preset, builder.arena));
         }
     }
     // TODO: add rename option
@@ -427,30 +414,10 @@ void PresetFolderRightClickMenu(GuiBuilder& builder,
                 path::Filename(*folder_path),
                 TRASH_NAME);
 
-            context.confirmation_dialog_state.callback = [&error_notifications =
-                                                              context.engine.error_notifications,
-                                                          &gui_notifications = context.notifications,
-                                                          &preset_server = context.preset_server,
+            context.confirmation_dialog_state.callback = [&file_trasher = context.file_trasher,
                                                           cloned_path](ConfirmationDialogResult result) {
-                if (result == ConfirmationDialogResult::Ok) {
-                    ArenaAllocatorWithInlineStorage<Kb(1)> scratch_arena {Malloc::Instance()};
-                    auto const outcome = TrashFileOrDirectory(cloned_path, scratch_arena);
-                    auto const id = HashMultiple(Array {"preset-folder-delete"_s, cloned_path});
-
-                    if (outcome.HasValue()) {
-                        error_notifications.RemoveError(id);
-                        auto& notification = gui_notifications.AddOrUpdate(id);
-                        notification.icon = Notification::IconType::Success;
-                        AssignTruncating(notification.title, "Preset Folder Deleted"_s);
-                        AssignTruncating(notification.message, path::Filename(cloned_path));
-                        if (auto const d = path::Directory(cloned_path)) RescanFolder(preset_server, *d);
-
-                    } else if (auto item = error_notifications.BeginWriteError(id)) {
-                        DEFER { error_notifications.EndWriteError(*item); };
-                        WriteAdvanceTruncating(item->title, "Failed to send preset folder to trash"_s);
-                        item->error_code = outcome.Error();
-                    }
-                }
+                if (result == ConfirmationDialogResult::Ok)
+                    RequestTrash(file_trasher, TrashItemType::PresetFolder, cloned_path);
             };
 
             builder.imgui.OpenModalViewport(context.confirmation_dialog_state.k_id);
@@ -1231,8 +1198,7 @@ void DoPresetBrowser(GuiBuilder& builder, PresetBrowserContext& context, PresetB
                                .instance_index = context.engine.instance_index,
                                .libraries = libraries,
                                .library_authors = library_authors,
-                               .error_notifications = context.engine.error_notifications,
-                               .notifications = context.notifications,
+                               .file_trasher = context.file_trasher,
                                .confirmation_dialog_state = context.confirmation_dialog_state,
                            },
                        .tags_filters = tags_filters,

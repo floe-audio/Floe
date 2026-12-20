@@ -4,12 +4,86 @@
 #include "gui_actions.hpp"
 
 #include "gui_framework/gui_imgui.hpp"
+#include "preset_server/preset_server.hpp"
+
+ErrorCodeOr<void> TrashFile(TrashRequest const& request) {
+    ArenaAllocatorWithInlineStorage<Kb(1)> scratch_arena {Malloc::Instance()};
+    TRY(TrashFileOrDirectory(request.path, scratch_arena));
+    return k_success;
+}
+
+void RequestTrash(FileTrasher& trasher, TrashItemType type, String path) {
+    ASSERT(g_is_logical_main_thread);
+    ASSERT(path.size);
+    TrashRequest request {.type = type};
+    Assign(request.path, path);
+    Submit(trasher.operation, trasher.thread_pool, Move(request));
+}
+
+static void OnTrashCompleted(TrashRequest const& request,
+                             ErrorCodeOr<void> const& outcome,
+                             TrashOutcomeContext const& context) {
+    String const path = request.path;
+
+    struct Wording {
+        String id_prefix;
+        String success_title; // Empty for no success notification.
+        String failure_title;
+    };
+    auto const wording = ({
+        Wording w {};
+        switch (request.type) {
+            case TrashItemType::SampleLibrary:
+                w = {"library-delete"_s, "Library Deleted"_s, "Failed to send library to trash"_s};
+                break;
+            case TrashItemType::PresetFile:
+                w = {"preset-trash"_s, {}, "Failed to send preset to trash"_s};
+                break;
+            case TrashItemType::PresetFolder:
+                w = {"preset-folder-delete"_s,
+                     "Preset Folder Deleted"_s,
+                     "Failed to send preset folder to trash"_s};
+                break;
+            case TrashItemType::PackageFile:
+                w = {"package-file-trash"_s,
+                     "Package File Sent to " TRASH_NAME ""_s,
+                     "Failed to send package file to " TRASH_NAME ""_s};
+                break;
+        }
+        w;
+    });
+
+    auto const id = HashMultiple(Array {wording.id_prefix, path});
+
+    if (outcome.Succeeded()) {
+        context.error_notifications.RemoveError(id);
+        if (wording.success_title.size) {
+            auto& notification = context.notifications.AddOrUpdate(id);
+            notification.icon = Notification::IconType::Success;
+            AssignTruncating(notification.title, wording.success_title);
+            AssignTruncating(notification.message, path::Filename(path));
+        }
+        if (request.type == TrashItemType::PresetFolder)
+            if (auto const parent = path::Directory(path)) RescanFolder(context.preset_server, *parent);
+    } else if (auto item = context.error_notifications.BeginWriteError(id)) {
+        DEFER { context.error_notifications.EndWriteError(*item); };
+        WriteAdvanceTruncating(item->title, wording.failure_title);
+        item->error_code = outcome.Error();
+    }
+}
+
+void CollectTrashOutcomes(FileTrasher& trasher, TrashOutcomeContext const& context) {
+    ASSERT(g_is_logical_main_thread);
+    while (auto completed = TryCollect(trasher.operation, trasher.thread_pool))
+        OnTrashCompleted(completed->request, completed->result, context);
+}
+
+void ShutdownFileTrasher(FileTrasher& trasher) { Shutdown(trasher.operation, trasher.thread_pool); }
 
 void UninstallSampleLibrary(imgui::Context& imgui,
                             sample_lib::Library const& lib,
                             ConfirmationDialogState& confirmation_dialog_state,
-                            ThreadsafeErrorNotifications& error_notifications,
-                            Notifications& notifications) {
+                            FileTrasher& file_trasher) {
     auto const library_path =
         lib.file_format_specifics.tag == sample_lib::FileFormat::Lua ? path::Directory(lib.path) : lib.path;
     if (library_path) {
@@ -25,26 +99,9 @@ void UninstallSampleLibrary(imgui::Context& imgui,
                                                                          : "file",
             TRASH_NAME);
 
-        confirmation_dialog_state.callback = [&error_notifications = error_notifications,
-                                              &gui_notifications = notifications,
-                                              cloned_path](ConfirmationDialogResult result) {
-            if (result == ConfirmationDialogResult::Ok) {
-                ArenaAllocatorWithInlineStorage<Kb(1)> scratch_arena {Malloc::Instance()};
-                auto const outcome = TrashFileOrDirectory(cloned_path, scratch_arena);
-                auto const id = HashMultiple(Array {"library-delete"_s, cloned_path});
-
-                if (outcome.HasValue()) {
-                    error_notifications.RemoveError(id);
-                    auto& notification = gui_notifications.AddOrUpdate(id);
-                    notification.icon = Notification::IconType::Success;
-                    AssignTruncating(notification.title, "Library Deleted"_s);
-                    AssignTruncating(notification.message, path::Filename(cloned_path));
-                } else if (auto item = error_notifications.BeginWriteError(id)) {
-                    DEFER { error_notifications.EndWriteError(*item); };
-                    WriteAdvanceTruncating(item->title, "Failed to send library to trash"_s);
-                    item->error_code = outcome.Error();
-                }
-            }
+        confirmation_dialog_state.callback = [&file_trasher, cloned_path](ConfirmationDialogResult result) {
+            if (result == ConfirmationDialogResult::Ok)
+                RequestTrash(file_trasher, TrashItemType::SampleLibrary, cloned_path);
         };
 
         imgui.OpenModalViewport(confirmation_dialog_state.k_id);

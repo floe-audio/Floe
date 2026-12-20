@@ -15,6 +15,7 @@
 #include "gui/overlays/gui_notifications.hpp"
 
 struct VoicePool;
+struct FileTrasher;
 
 struct InfoPanelState {
     enum class Tab : u8 {
@@ -37,8 +38,7 @@ struct InfoPanelContext {
     check_for_update::State& check_for_update_state;
     prefs::Preferences& prefs;
     Span<sample_lib_server::ResourcePointer<sample_lib::Library>> libraries;
-    ThreadsafeErrorNotifications& error_notifications;
-    Notifications& notifications;
+    FileTrasher& file_trasher;
     ConfirmationDialogState& confirmation_dialog_state;
 };
 

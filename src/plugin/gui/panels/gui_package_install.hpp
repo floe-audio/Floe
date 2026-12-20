@@ -12,6 +12,7 @@
 #include "engine/default_preset.hpp"
 #include "engine/engine.hpp"
 #include "engine/package_installation.hpp"
+#include "gui/core/gui_actions.hpp"
 #include "gui/core/gui_file_picker.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_modal.hpp"
@@ -685,31 +686,10 @@ PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job, Threa
         package::OnAllUserInputReceived(job, thread_pool);
 }
 
-static void TrashPackageFile(String package_path,
-                             Notifications& notifications,
-                             ThreadsafeErrorNotifications& error_notifs) {
-    ArenaAllocatorWithInlineStorage<Kb(1)> scratch_arena {Malloc::Instance()};
-    auto const outcome = TrashFileOrDirectory(package_path, scratch_arena);
-    auto const id = HashMultiple(Array {"package-file-trash"_s, package_path});
-
-    if (outcome.HasValue()) {
-        error_notifs.RemoveError(id);
-        auto& notification = notifications.AddOrUpdate(id);
-        notification.icon = Notification::IconType::Success;
-        AssignTruncating(notification.title, "Package File Sent to " TRASH_NAME ""_s);
-        AssignTruncating(notification.message, path::Filename(package_path));
-    } else if (auto item = error_notifs.BeginWriteError(id)) {
-        DEFER { error_notifs.EndWriteError(*item); };
-        WriteAdvanceTruncating(item->title, "Failed to send package file to " TRASH_NAME ""_s);
-        item->error_code = outcome.Error();
-    }
-}
-
 PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
                                        Engine& engine,
                                        PackageInstallPanelState& panel_state,
-                                       Notifications& notifications,
-                                       ThreadsafeErrorNotifications& error_notifs) {
+                                       FileTrasher& file_trasher) {
     auto& record = panel_state.successful_installs[0];
 
     auto const anything_installed = ({
@@ -894,7 +874,8 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
 
     if (TextButton(builder, button_row, {.text = "Done", .is_default = true})) {
         if (record.load_default_preset) LoadPresetFromFile(engine, record.default_preset_path);
-        if (record.trash_package_file) TrashPackageFile(record.package_path, notifications, error_notifs);
+        if (record.trash_package_file)
+            RequestTrash(file_trasher, TrashItemType::PackageFile, record.package_path);
         Remove(panel_state.successful_installs, 0);
         builder.imgui.CloseModal(PreferencesPanelState::k_panel_id);
     }
@@ -907,7 +888,8 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                                           PackageInstallPanelState& panel_state,
                                           FilePickerState& file_picker_state,
                                           persistent_store::Store& persistent_store,
-                                          prefs::Preferences& prefs) {
+                                          prefs::Preferences& prefs,
+                                          FileTrasher& file_trasher) {
     auto& package_install_jobs = engine.package_install_jobs;
     auto& error_notifs = engine.error_notifications;
 
@@ -1137,25 +1119,24 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
     // exclusive-focus viewports at the same z-order, so two at once fight over focus and can
     // deadlock the whole GUI.
     if (panel_state.successful_installs.size && !license_key_needed && !job_awaiting_user_input) {
-        DoBoxViewport(
-            builder,
-            {
-                .run =
-                    [&engine, &panel_state, &notifications, &error_notifs](GuiBuilder& b) {
-                        PackageInstallSuccessPanel(b, engine, panel_state, notifications, error_notifs);
-                    },
-                .bounds = Rect {},
-                .imgui_id = builder.imgui.MakeId("install success"),
-                .viewport_config = ({
-                    auto cfg = k_default_modal_viewport;
-                    cfg.mode = imgui::ViewportMode::Floating;
-                    cfg.positioning = imgui::ViewportPositioning::WindowCentred;
-                    cfg.auto_size = true;
-                    cfg.exclusive_focus = true;
-                    cfg.z_order = 200;
-                    cfg;
-                }),
-                .debug_name = "pkg-install-success-dialog",
-            });
+        DoBoxViewport(builder,
+                      {
+                          .run =
+                              [&engine, &panel_state, &file_trasher](GuiBuilder& b) {
+                                  PackageInstallSuccessPanel(b, engine, panel_state, file_trasher);
+                              },
+                          .bounds = Rect {},
+                          .imgui_id = builder.imgui.MakeId("install success"),
+                          .viewport_config = ({
+                              auto cfg = k_default_modal_viewport;
+                              cfg.mode = imgui::ViewportMode::Floating;
+                              cfg.positioning = imgui::ViewportPositioning::WindowCentred;
+                              cfg.auto_size = true;
+                              cfg.exclusive_focus = true;
+                              cfg.z_order = 200;
+                              cfg;
+                          }),
+                          .debug_name = "pkg-install-success-dialog",
+                      });
     }
 }
