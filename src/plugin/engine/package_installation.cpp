@@ -2414,37 +2414,37 @@ TEST_CASE(TestWriteFilenameWithSuffix) {
 
     SUBCASE("basic filename") {
         auto const size = WriteFilenameWithSuffix("file"_s, ".txt"_s, 1, buffer);
-        CHECK_EQ((String {buffer.data, size}), "file (1).txt"_s);
+        CHECK_EQ(String(buffer.data, size), "file (1).txt"_s);
     }
 
     SUBCASE("with larger suffix") {
         auto const size = WriteFilenameWithSuffix("file"_s, ".txt"_s, 999, buffer);
-        CHECK_EQ((String {buffer.data, size}), "file (999).txt"_s);
+        CHECK_EQ(String(buffer.data, size), "file (999).txt"_s);
     }
 
     SUBCASE("with zero suffix") {
         auto const size = WriteFilenameWithSuffix("file"_s, ".txt"_s, 0, buffer);
-        CHECK_EQ((String {buffer.data, size}), "file (0).txt"_s);
+        CHECK_EQ(String(buffer.data, size), "file (0).txt"_s);
     }
 
     SUBCASE("without extension") {
         auto const size = WriteFilenameWithSuffix("file"_s, ""_s, 5, buffer);
-        CHECK_EQ((String {buffer.data, size}), "file (5)"_s);
+        CHECK_EQ(String(buffer.data, size), "file (5)"_s);
     }
 
     SUBCASE("empty filename") {
         auto const size = WriteFilenameWithSuffix(""_s, ".txt"_s, 3, buffer);
-        CHECK_EQ((String {buffer.data, size}), "(3).txt"_s);
+        CHECK_EQ(String(buffer.data, size), "(3).txt"_s);
     }
 
     SUBCASE("complex filename") {
         auto const size = WriteFilenameWithSuffix("my-file_v2.final"_s, ".txt"_s, 42, buffer);
-        CHECK_EQ((String {buffer.data, size}), "my-file_v2.final (42).txt"_s);
+        CHECK_EQ(String(buffer.data, size), "my-file_v2.final (42).txt"_s);
     }
 
     SUBCASE("long extension") {
         auto const size = WriteFilenameWithSuffix("file"_s, ".tar.gz"_s, 10, buffer);
-        CHECK_EQ((String {buffer.data, size}), "file (10).tar.gz"_s);
+        CHECK_EQ(String(buffer.data, size), "file (10).tar.gz"_s);
     }
 
     return k_success;

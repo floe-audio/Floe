@@ -25,11 +25,8 @@ pkgs.mkShell rec {
       ];
     })
     pkgs.rcodesign
-    # clang-format 22 strips the parentheses that protect commas in macro arguments, so it stays on 19.
-    (pkgs.writeShellScriptBin "clang-format" ''exec ${pkgs.llvmPackages_19.clang-unwrapped}/bin/clang-format "$@"'')
-    # clangd and clang-tidy must match Zig's clang version to parse Zig's bundled headers.
     pkgs.llvmPackages_22.bintools-unwrapped # llvm-lipo, llvm-addr2line, dsymutil
-    pkgs.llvmPackages_22.clang-unwrapped # clangd, clang-tidy
+    pkgs.llvmPackages_22.clang-unwrapped # clangd, clang-tidy, clang-format
     pkgs.gnused
     pkgs.coreutils
     pkgs.jq

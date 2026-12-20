@@ -83,8 +83,8 @@ struct Result {
 struct Tester;
 struct CaptureScope;
 using TestFunction = Result (*)(Tester&);
-using CreateFixturePointer = void* (*)(Allocator& a, Tester& tester);
-using DeleteFixturePointer = void (*)(void*, Allocator& a);
+using CreateFixturePointer = void* (*)(Allocator&, Tester&);
+using DeleteFixturePointer = void (*)(void*, Allocator&);
 
 struct TestCase {
     TestFunction f;
@@ -353,7 +353,7 @@ Type& CreateOrFetchFixtureObject(Tester& tester) {
         *ptr_require_deref;                                                                                  \
     })
 
-#define CHECK(...)                     tests::Check(tester, !!(__VA_ARGS__), #__VA_ARGS__, tests::FailureAction::FailAndContinue)
+#define CHECK(...) tests::Check(tester, !!(__VA_ARGS__), #__VA_ARGS__, tests::FailureAction::FailAndContinue)
 #define CHECK_OP(a, op, b)             REQUIRE_HELPER(a, b, op, FailAndContinue)
 #define CHECK_EQ(a, b)                 REQUIRE_HELPER(a, b, ==, FailAndContinue)
 #define CHECK_NEQ(a, b)                REQUIRE_HELPER(a, b, !=, FailAndContinue)
