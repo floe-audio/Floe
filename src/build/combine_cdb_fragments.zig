@@ -85,15 +85,16 @@ pub fn combineCdbFragments(io: std.Io, options: CombineOptions) !void {
                         index = index + 1;
                     }
 
-                    // clang-tidy doesn't like this when cross-compiling macos, it's a sequence we need to look
-                    // for and remove, it's no good just removing the '+pan' by itself
+                    // Clang tooling strips anything that looks like an output option, including disabled target
+                    // features such as '-Xclang -target-feature -Xclang -olympus'. That leaves the surrounding
+                    // -Xclang pairs misaligned, so we remove these whole sequences.
                     index = 0;
                     for (args.items) |arg| {
                         if (std.mem.eql(u8, arg, "-Xclang")) {
                             if (index + 3 < args.items.len) {
                                 if (std.mem.eql(u8, args.items[index + 1], "-target-feature") and
                                     std.mem.eql(u8, args.items[index + 2], "-Xclang") and
-                                    std.mem.eql(u8, args.items[index + 3], "+pan"))
+                                    std.mem.startsWith(u8, args.items[index + 3], "-o"))
                                 {
                                     try to_remove.append(arena.allocator(), index);
                                     try to_remove.append(arena.allocator(), index + 1);
