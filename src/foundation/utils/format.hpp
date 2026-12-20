@@ -5,7 +5,7 @@
 #include <stb_sprintf.h>
 
 #include "foundation/container/array_list.hpp"
-#include "foundation/container/fixed_string.hpp"
+#include "foundation/container/bounded_string.hpp"
 #include "foundation/container/span.hpp"
 #include "foundation/container/tagged_union.hpp"
 #include "foundation/error/error_code.hpp"

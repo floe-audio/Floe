@@ -3,7 +3,7 @@
 
 #pragma once
 #include "foundation/container/array_list.hpp"
-#include "foundation/container/fixed_string.hpp"
+#include "foundation/container/bounded_string.hpp"
 #include "foundation/container/span.hpp"
 #include "foundation/utils/string.hpp"
 

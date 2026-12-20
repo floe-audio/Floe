@@ -25,6 +25,8 @@
 // - 'AssumeCapacity': it's a bug for it not to fit; nothing is allocated.
 // - none of those: it always succeeds. An allocated array grows; for a BoundedArray it's a bug for it not to
 //   fit.
+//
+// For text in inline storage, use BoundedString (bounded_string.hpp) rather than a BoundedArray of chars.
 
 // All allocations must use the same allocator. Items must be trivially destructible.
 template <typename Type>
