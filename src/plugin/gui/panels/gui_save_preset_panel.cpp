@@ -351,7 +351,7 @@ void DoSavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, Sav
                                                    context.engine.pinned_snapshot.state.extras.preset_uuid,
                                                    builder.arena);
                         if (path) {
-                            dyn::Assign(context.engine.pinned_snapshot.preset_path, *path);
+                            Assign(context.engine.pinned_snapshot.preset_path, *path);
                             context.engine.pinned_snapshot.preset_path_needs_lookup = false;
                         } else if (!AreFoldersScanning(preset_server)) {
                             // Not found in preset index, and no scanning is occurring.

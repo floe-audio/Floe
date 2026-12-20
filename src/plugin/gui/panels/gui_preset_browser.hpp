@@ -68,8 +68,8 @@ struct PresetBrowserState {
     CommonBrowserState common_state = [] {
         CommonBrowserState s {};
         InitCommonFilters(s);
-        dyn::Append(s.filters, FilterSelection::Hashes("Author"_s));
-        dyn::Append(s.filters, FilterSelection::Hashes("Preset Type"_s));
+        Append(s.filters, FilterSelection::Hashes("Author"_s));
+        Append(s.filters, FilterSelection::Hashes("Preset Type"_s));
         return s;
     }();
 };

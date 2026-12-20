@@ -541,12 +541,12 @@ void DoInstrumentInfoStrip(GuiState& g, u8 layer_index, Box parent) {
     if (layer_processor.instrument.tag == InstrumentType::None) return;
 
     // Collect info segments to display, separated by dot dividers
-    DynamicArrayBounded<String, 6> segments {};
+    BoundedArray<String, 6> segments {};
 
     switch (layer_processor.instrument.tag) {
         case InstrumentType::WaveformSynth: {
-            dyn::Append(segments, "Oscillator waveform"_s);
-            dyn::Append(segments, "Play mode, reverse and loop don't apply"_s);
+            Append(segments, "Oscillator waveform"_s);
+            Append(segments, "Play mode, reverse and loop don't apply"_s);
             break;
         }
         case InstrumentType::Sampler: {
@@ -554,31 +554,28 @@ void DoInstrumentInfoStrip(GuiState& g, u8 layer_index, Box parent) {
                                    .Get<sample_lib_server::ResourcePointer<sample_lib::LoadedInstrument>>();
             auto const num_regions = inst->instrument.regions.size;
             if (inst->instrument.category == sample_lib::SamplerCategory::Empty) {
-                dyn::Append(segments, "Empty instrument"_s);
+                Append(segments, "Empty instrument"_s);
             } else if (inst->instrument.category == sample_lib::SamplerCategory::Sliced) {
-                dyn::Append(segments, "Sliced"_s);
+                Append(segments, "Sliced"_s);
                 auto const& smpl = *inst->audio_datas[0];
-                dyn::Append(
-                    segments,
-                    fmt::Format(g.scratch_arena, "{} slices", inst->instrument.regions[0].slices.size));
-                if (smpl.channels == 1) dyn::Append(segments, "Mono"_s);
-                dyn::Append(
-                    segments,
-                    fmt::Format(g.scratch_arena, "{.2} s", (f64)smpl.num_frames / (f64)smpl.sample_rate));
+                Append(segments,
+                       fmt::Format(g.scratch_arena, "{} slices", inst->instrument.regions[0].slices.size));
+                if (smpl.channels == 1) Append(segments, "Mono"_s);
+                Append(segments,
+                       fmt::Format(g.scratch_arena, "{.2} s", (f64)smpl.num_frames / (f64)smpl.sample_rate));
             } else if (inst->instrument.category == sample_lib::SamplerCategory::SingleSample) {
-                dyn::Append(segments, "Single sample"_s);
+                Append(segments, "Single sample"_s);
                 auto const& smpl = *inst->audio_datas[0];
-                if (smpl.channels == 1) dyn::Append(segments, "Mono"_s);
-                dyn::Append(
-                    segments,
-                    fmt::Format(g.scratch_arena, "{.2} s", (f64)smpl.num_frames / (f64)smpl.sample_rate));
-                dyn::Append(segments,
-                            fmt::Format(g.scratch_arena,
-                                        "Root key {}",
-                                        NoteName((u7)inst->instrument.regions[0].root_key)));
+                if (smpl.channels == 1) Append(segments, "Mono"_s);
+                Append(segments,
+                       fmt::Format(g.scratch_arena, "{.2} s", (f64)smpl.num_frames / (f64)smpl.sample_rate));
+                Append(segments,
+                       fmt::Format(g.scratch_arena,
+                                   "Root key {}",
+                                   NoteName((u7)inst->instrument.regions[0].root_key)));
             } else {
-                dyn::Append(segments, "Multisample instrument"_s);
-                dyn::Append(segments, fmt::Format(g.scratch_arena, "{} samples", num_regions));
+                Append(segments, "Multisample instrument"_s);
+                Append(segments, fmt::Format(g.scratch_arena, "{} samples", num_regions));
             }
             break;
         }

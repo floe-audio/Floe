@@ -98,17 +98,17 @@ SharedEngineSystems::SharedEngineSystems()
         ASSERT(g_is_logical_main_thread);
 
         if (key == prefs::key::k_extra_libraries_folder) {
-            DynamicArrayBounded<String, k_max_extra_scan_folders> extra_scan_folders;
+            BoundedArray<String, k_max_extra_scan_folders> extra_scan_folders;
             for (auto v = value; v; v = v->next) {
                 if (extra_scan_folders.size == k_max_extra_scan_folders) break;
-                dyn::AppendIfNotAlreadyThere(extra_scan_folders, v->Get<String>());
+                AppendIfNotAlreadyThere(extra_scan_folders, v->Get<String>());
             }
             sample_lib_server::SetExtraScanFolders(sample_library_server, extra_scan_folders);
         } else if (key == prefs::key::k_extra_presets_folder) {
-            DynamicArrayBounded<String, k_max_extra_scan_folders> extra_scan_folders;
+            BoundedArray<String, k_max_extra_scan_folders> extra_scan_folders;
             for (auto v = value; v; v = v->next) {
                 if (extra_scan_folders.size == k_max_extra_scan_folders) break;
-                dyn::AppendIfNotAlreadyThere(extra_scan_folders, v->Get<String>());
+                AppendIfNotAlreadyThere(extra_scan_folders, v->Get<String>());
             }
             SetExtraScanFolders(preset_server, extra_scan_folders);
         }
@@ -168,12 +168,12 @@ void SharedEngineSystems::RegisterFloeInstance(FloeInstanceIndex index) {
     registered_floe_instances_mutex.Lock();
     DEFER { registered_floe_instances_mutex.Unlock(); };
     ASSERT(!Contains(registered_floe_instances, index));
-    dyn::Append(registered_floe_instances, index);
+    Append(registered_floe_instances, index);
 }
 
 void SharedEngineSystems::UnregisterFloeInstance(FloeInstanceIndex index) {
     registered_floe_instances_mutex.Lock();
     DEFER { registered_floe_instances_mutex.Unlock(); };
-    auto const num_removed = dyn::RemoveValueSwapLast(registered_floe_instances, index);
+    auto const num_removed = RemoveValueSwapLast(registered_floe_instances, index);
     ASSERT_EQ(num_removed, 1u);
 }

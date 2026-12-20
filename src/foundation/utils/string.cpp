@@ -368,20 +368,20 @@ TEST_CASE(TestNarrowWiden) {
     }
 
     SUBCASE("widen append") {
-        DynamicArray<wchar_t> str {a};
-        CHECK(WidenAppend(str, utf8_str));
+        ArrayList<wchar_t> str {};
+        CHECK(WidenAppend(str, a, utf8_str));
         CHECK(str.size == wstr.size);
-        CHECK(str == wstr);
-        CHECK(WidenAppend(str, utf8_str));
+        CHECK(str.Items() == wstr);
+        CHECK(WidenAppend(str, a, utf8_str));
         CHECK(str.size == wstr.size * 2);
     }
 
     SUBCASE("narrow append") {
-        DynamicArray<char> str {a};
-        CHECK(NarrowAppend(str, wstr));
+        ArrayList<char> str {};
+        CHECK(NarrowAppend(str, a, wstr));
         CHECK(str.size == utf8_str.size);
-        CHECK(str == utf8_str);
-        CHECK(NarrowAppend(str, wstr));
+        CHECK(str.Items() == utf8_str);
+        CHECK(NarrowAppend(str, a, wstr));
         CHECK(str.size == utf8_str.size * 2);
     }
     return k_success;

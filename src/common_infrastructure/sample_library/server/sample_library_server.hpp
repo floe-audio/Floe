@@ -141,7 +141,7 @@ struct LoadResult {
     }
 
     RequestId id;
-    Result result;
+    Result result {ResultType::Cancelled};
 };
 
 namespace detail {

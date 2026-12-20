@@ -31,7 +31,7 @@ using StacktraceSkipOptions = TaggedUnion<StacktraceSkipType,
                                           TypeAndTag<ProgramCounter, StacktraceSkipType::UntilProgramCounter>,
                                           TypeAndTag<StacktraceFrames, StacktraceSkipType::Frames>>;
 
-using StacktraceStack = DynamicArrayBounded<uintptr, 32>;
+using StacktraceStack = BoundedArray<uintptr, 32>;
 Optional<StacktraceStack> CurrentStacktrace(StacktraceSkipOptions skip = StacktraceFrames {1});
 Optional<String> InitStacktraceState(); // returns error message if failed
 void ShutdownStacktraceState();

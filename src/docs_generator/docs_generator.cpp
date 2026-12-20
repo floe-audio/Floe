@@ -201,11 +201,11 @@ static ErrorCodeOr<String> GetGitHubReleaseJson(ArenaAllocator& arena) {
     if (cached_response) {
         json_data = *cached_response;
     } else {
-        DynamicArrayBounded<String, 1> headers {};
+        BoundedArray<String, 1> headers {};
 
         // If we have a GitHub token in the environment, use it to increase our rate limit.
         if (auto const token = GetEnvironmentVariable("GITHUB_TOKEN"_s, arena))
-            dyn::Append(headers, fmt::Format(arena, "Authorization: Bearer {}", *token));
+            Append(headers, fmt::Format(arena, "Authorization: Bearer {}", *token));
 
         AllocatingWriter response {arena};
         TRY(HttpsGet("https://api.github.com/repos/floe-audio/Floe/releases",
@@ -220,11 +220,11 @@ static ErrorCodeOr<String> GetGitHubReleaseJson(ArenaAllocator& arena) {
 
 static ErrorCodeOr<void>
 WriteGithubReleaseData(json::WriteContext& ctx, GithubRelease const& release, ArenaAllocator& scratch) {
-    DynamicArrayBounded<char, 250> name {};
+    ArrayList<char> name {};
     for (auto& asset : release.assets) {
         // Generate base key name
-        dyn::Assign(name, asset.name);
-        dyn::Replace(name, fmt::Join(scratch, Array {"-v"_s, release.version_string}), ""_s);
+        Assign(name, scratch, asset.name);
+        ReplaceSpan(name, scratch, fmt::Join(scratch, Array {"-v"_s, release.version_string}), ""_s);
         name.size -= path::Extension(name).size;
 
         // Write as object with name, url, and size fields
@@ -246,21 +246,20 @@ static ErrorCodeOr<void> WriteGithubReleaseData(json::WriteContext& ctx) {
     // Get all releases from the list endpoint
     auto const list_json_data = TRY(GetGitHubReleaseJson(scratch));
 
-    DynamicArray<GithubRelease> releases {scratch};
-    auto const o = json::Parse(list_json_data,
-                               [&](json::EventHandlerStack& handler_stack, json::Event const& event) {
-                                   if (event.type == json::EventType::ObjectStart) {
-                                       dyn::Append(releases, {});
-                                       dyn::Emplace(handler_stack,
-                                                    ReleaseJsonParser(Last(releases), scratch),
-                                                    handler_stack.allocator);
-                                       Last(handler_stack).HandleEvent(handler_stack, event);
-                                       return true;
-                                   }
-                                   return false;
-                               },
-                               scratch,
-                               {});
+    ArrayList<GithubRelease> releases {};
+    auto const o =
+        json::Parse(list_json_data,
+                    [&](json::EventHandlerStack& handler_stack, json::Event const& event) {
+                        if (event.type == json::EventType::ObjectStart) {
+                            Append(releases, scratch, {});
+                            json::PushHandler(handler_stack, ReleaseJsonParser(Last(releases), scratch));
+                            Last(handler_stack.handlers).HandleEvent(handler_stack, event);
+                            return true;
+                        }
+                        return false;
+                    },
+                    scratch,
+                    {});
 
     if (o.HasError()) return ErrorCode {CommonError::InvalidFileFormat};
     if (releases.size == 0) {

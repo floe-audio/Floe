@@ -186,14 +186,14 @@ void DoBitCrushDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     auto const step_width_px = window_r.w / num_steps;
     auto const smooth = step_width_px < k_min_grid_line_spacing_px;
 
-    DynamicArrayBounded<f32x2, (k_max_steps + 1) * 2> points;
+    BoundedArray<f32x2, (k_max_steps + 1) * 2> points;
     if (smooth) {
         for (auto const step_index : Range(num_whole_steps + 1)) {
             auto const t = Min((f32)step_index / num_steps, 1.0f);
             auto const value = quantise(Sweep(t)) / k_full_scale_amplitude;
             auto const y = snap_to_pixel_centre(zero_y - (value * half_h));
             auto const x = snap_to_pixel_centre(window_r.x + (t * window_r.w));
-            dyn::Append(points, f32x2 {x, y});
+            Append(points, f32x2 {x, y});
         }
     } else {
         // Each held sample becomes a flat run: the tone is read at the start of the run, quantised, then
@@ -211,8 +211,8 @@ void DoBitCrushDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
             if (points.size && points[points.size - 1].y == y) {
                 points[points.size - 1].x = x1;
             } else {
-                dyn::Append(points, f32x2 {x0, y});
-                dyn::Append(points, f32x2 {x1, y});
+                Append(points, f32x2 {x0, y});
+                Append(points, f32x2 {x1, y});
             }
         }
     }

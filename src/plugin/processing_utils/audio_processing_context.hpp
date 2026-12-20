@@ -121,5 +121,5 @@ struct ProcessBlockChanges {
     ChangedParams changed_params;
     bool tempo_changed;
     Bitset<16> pitchwheel_changed;
-    DynamicArrayBounded<NoteEvent, k_max_note_events> note_events;
+    BoundedArray<NoteEvent, k_max_note_events> note_events;
 };

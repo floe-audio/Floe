@@ -151,11 +151,12 @@ int Narrow(char* out_buf, int out_buf_size, Char32 const* in_text, Char32 const*
 } // namespace imstring
 
 // The result is null-terminated, which IncrementUTF8Characters relies on.
-static void NarrowTextEditText(DynamicArray<char>& out_utf8, DynamicArray<Char32> const& text, int text_len) {
+static void
+NarrowTextEditText(MallocArrayList<char>& out_utf8, MallocArrayList<Char32> const& text, int text_len) {
     // 1 utf32 could at most be 4 utf8 bytes, plus the null-terminator.
-    dyn::Resize(out_utf8, ((usize)text_len * 4) + 1);
-    dyn::Resize(out_utf8,
-                (usize)imstring::Narrow(out_utf8.data, (int)out_utf8.size, text.data, text.data + text_len));
+    Resize(out_utf8, ((usize)text_len * 4) + 1);
+    Resize(out_utf8,
+           (usize)imstring::Narrow(out_utf8.data, (int)out_utf8.size, text.data, text.data + text_len));
 }
 
 // namespace stb is based on dear imgui code
@@ -645,11 +646,11 @@ static bool InputTextFilterCharacter(unsigned int* p_char, TextInputConfig cfg) 
     return true;
 }
 
-void Context::PushId(String str) { dyn::Append(id_stack, MakeId(str)); }
+void Context::PushId(String str) { Append(id_stack, MakeId(str)); }
 
-void Context::PushId(uintptr num) { dyn::Append(id_stack, MakeId(num)); }
+void Context::PushId(uintptr num) { Append(id_stack, MakeId(num)); }
 
-void Context::PopId() { dyn::Pop(id_stack); }
+void Context::PopId() { Pop(id_stack); }
 
 static u64 SeededHash(Span<u8 const> data, u64 seed) { return RapidHash64(seed, data.data, data.size); }
 
@@ -668,13 +669,13 @@ Id Context::MakeId(uintptr i) const {
 }
 
 Context::Context(ArenaAllocator& scratch) : scratch_arena(scratch) {
-    dyn::Append(id_stack, 0u);
-    clip_stack.Reserve(32);
-    dyn::Append(clip_stack, k_nullopt);
-    viewports.Reserve(64);
+    Append(id_stack, 0u);
+    Reserve(clip_stack, 32);
+    Append(clip_stack, k_nullopt);
+    Reserve(viewports, 64);
     stb_textedit_initialize_state(&stb_state, true);
-    dyn::Resize(textedit_text, Kb(4));
-    textedit_text_utf8.Reserve(Kb(4));
+    Resize(textedit_text, Kb(4));
+    Reserve(textedit_text_utf8, Kb(4));
 }
 
 bool Context::IsRectVisible(Rect r) const {
@@ -720,14 +721,14 @@ void Context::StartAnimation(Id id, f32 initial, f32 duration_seconds, bool rest
             return;
         }
     }
-    dyn::Append(animation_items,
-                AnimationItem {
-                    .id = id,
-                    .progress = 0,
-                    .duration = duration_seconds,
-                    .initial = initial,
-                    .prev = initial,
-                });
+    AppendOrDrop(animation_items,
+                 AnimationItem {
+                     .id = id,
+                     .progress = 0,
+                     .duration = duration_seconds,
+                     .initial = initial,
+                     .prev = initial,
+                 });
 }
 
 f32 Context::GetAnimatedValue(Id id, f32 target) {
@@ -749,13 +750,13 @@ void Context::BeginFrame(ViewportConfig cfg, Fonts& fonts) {
         f32 const dt = GuiIo().in.delta_time;
         for (usize i = animation_items.size; i-- > 0;) {
             animation_items[i].progress += dt / animation_items[i].duration;
-            if (animation_items[i].progress >= 1.0f) dyn::RemoveSwapLast(animation_items, i);
+            if (animation_items[i].progress >= 1.0f) RemoveSwapLast(animation_items, i);
         }
         if (animation_items.size) GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
     }
 
     named_rects.DeleteAll();
-    dyn::Clear(interactive_elements);
+    Clear(interactive_elements);
     interactive_element_indices.DeleteAll();
     interactive_elements_arena.ResetCursorAndConsolidateRegions();
     tab_just_used_to_focus = false;
@@ -783,7 +784,7 @@ void Context::BeginFrame(ViewportConfig cfg, Fonts& fonts) {
             break;
         }
     }
-    dyn::Clear(sorted_viewports);
+    Clear(sorted_viewports);
 
     bool scroll_consumed_by_widget = false;
     for (auto const& r : scroll_consumer_rects_last_frame)
@@ -868,15 +869,14 @@ void Context::BeginFrame(ViewportConfig cfg, Fonts& fonts) {
 }
 
 void Context::ConsumeScrollAtRect(Rect rect_in_window_coords) {
-    if (scroll_consumer_rects.size < scroll_consumer_rects.Capacity())
-        dyn::Append(scroll_consumer_rects, rect_in_window_coords);
+    AppendOrDrop(scroll_consumer_rects, rect_in_window_coords);
 }
 
 void Context::EndFrame() {
     EndViewport(); // k_root_viewport_id
 
     scroll_consumer_rects_last_frame = scroll_consumer_rects;
-    dyn::Clear(scroll_consumer_rects);
+    Clear(scroll_consumer_rects);
 
     ASSERT_EQ(viewport_stack.size, 0u); // All BeginViewport calls must have an EndViewport.
     ASSERT_EQ(current_popup_stack.size, 0u);
@@ -904,25 +904,25 @@ void Context::EndFrame() {
     auto const confirm_viewport = [&](Viewport* viewport) {
         auto const viewport_ptr_hash = has_been_sorted.Hash(viewport);
         if (!has_been_sorted.Contains(viewport, viewport_ptr_hash)) {
-            dyn::Append(sorted_viewports, viewport);
-            dyn::AppendIfNotAlreadyThere(GuiIo().out.draw_lists, viewport->draw_list);
+            Append(sorted_viewports, viewport);
+            AppendIfNotAlreadyThere(GuiIo().out.draw_lists, viewport->draw_list);
             has_been_sorted.InsertWithoutGrowing(viewport, viewport_ptr_hash);
         }
     };
 
     // We group all viewports that are root viewports.
-    DynamicArray<Viewport*> nesting_roots {scratch_arena};
+    ArrayList<Viewport*> nesting_roots {};
     for (auto& viewport : viewports)
-        if (viewport->active && viewport->root_viewport == viewport) dyn::Append(nesting_roots, viewport);
+        if (viewport->active && viewport->root_viewport == viewport)
+            Append(nesting_roots, scratch_arena, viewport);
 
     // For each of the root viewports, we find all the viewports that are children of them.
-    DynamicArray<DynamicArray<Viewport*>> nested_sorting_bins {scratch_arena};
-    dyn::AssignRepeated(nested_sorting_bins, nesting_roots.size, scratch_arena);
+    auto const nested_sorting_bins = scratch_arena.NewMultiple<ArrayList<Viewport*>>(nesting_roots.size);
     for (auto const root : Range(nesting_roots.size)) {
         for (auto& viewport : viewports)
             if (viewport->active && viewport->root_viewport == nesting_roots[root] &&
                 viewport->root_viewport != viewport)
-                dyn::Append(nested_sorting_bins[root], viewport);
+                Append(nested_sorting_bins[root], scratch_arena, viewport);
     }
 
     // For each bin that contains a whole load of unsorted viewports with the same root, we
@@ -940,13 +940,13 @@ void Context::EndFrame() {
             confirm_viewport(viewport);
     }
 
-    DynamicArray<Viewport*> floating {scratch_arena};
+    ArrayList<Viewport*> floating {};
 
     for (auto const i : Range(nested_sorting_bins.size)) {
         if (nesting_roots[i]->cfg.mode == ViewportMode::Contained) continue;
         if (Contains(open_modals, nesting_roots[i])) continue;
         if (Contains(open_popups, nesting_roots[i])) continue;
-        dyn::AppendIfNotAlreadyThere(floating, nesting_roots[i]);
+        AppendIfNotAlreadyThere(floating, scratch_arena, nesting_roots[i]);
     }
 
     for (auto& modal : open_modals) {
@@ -954,7 +954,7 @@ void Context::EndFrame() {
 
         for (auto const j : Range(nesting_roots.size)) {
             if (modal == nesting_roots[j]) {
-                dyn::AppendIfNotAlreadyThere(floating, nesting_roots[j]);
+                AppendIfNotAlreadyThere(floating, scratch_arena, nesting_roots[j]);
                 break;
             }
         }
@@ -987,7 +987,7 @@ void Context::EndFrame() {
         }
     }
 
-    dyn::Append(GuiIo().out.draw_lists, overlay_draw_list);
+    Append(GuiIo().out.draw_lists, overlay_draw_list);
 
     if (GuiIo().in.Mouse(MouseButton::Left).presses.size && temp_active_item.id == k_null_id &&
         temp_hot_item == k_null_id) {
@@ -1199,11 +1199,11 @@ bool Context::RegisterRectForMouseTracking(Rect r_in_window_coords, bool check_i
     if (IsBlockedByExclusiveFocus(curr_viewport)) return false;
     if (check_intersection && !IsRectVisible(r_in_window_coords)) return false;
 
-    dyn::Append(GuiIo().out.mouse_tracked_rects,
-                {
-                    .rect = r_in_window_coords,
-                    .mouse_over = r_in_window_coords.Contains(GuiIo().in.cursor_pos),
-                });
+    Append(GuiIo().out.mouse_tracked_rects,
+           {
+               .rect = r_in_window_coords,
+               .mouse_over = r_in_window_coords.Contains(GuiIo().in.cursor_pos),
+           });
 
     // overlay_draw_list->AddRect(r_in_window_coords, 0xff0000ff);
 
@@ -1259,7 +1259,7 @@ void Context::SetHot(Rect r, Id id, bool32 is_not_viewport_content) {
         auto visible_r = r;
         if (Rect::Intersection(visible_r, curr_viewport->clipping_rect) && All(visible_r.size > 0.0f)) {
             interactive_element_indices.Insert(id, interactive_elements.size);
-            dyn::Append(interactive_elements, {.id = id, .rect = visible_r});
+            Append(interactive_elements, {.id = id, .rect = visible_r});
         }
     }
 
@@ -1339,13 +1339,13 @@ TextInputResult Context::TextInputBehaviour(TextInputBehaviourArgs const& args) 
 
         auto& clipboard = GuiIo().out.set_clipboard_text;
 
-        dyn::Resize(clipboard, size * 4); // 1 UTF32 could at most be 4 UTF8 bytes
+        Resize(clipboard, size * 4); // 1 UTF32 could at most be 4 UTF8 bytes
 
-        dyn::Resize(clipboard,
-                    (usize)imstring::Narrow(clipboard.data,
-                                            (int)clipboard.size,
-                                            textedit_text.data + start,
-                                            textedit_text.data + end));
+        Resize(clipboard,
+               (usize)imstring::Narrow(clipboard.data,
+                                       (int)clipboard.size,
+                                       textedit_text.data + start,
+                                       textedit_text.data + end));
     };
 
     auto const& frame_input = GuiIo().in;
@@ -1654,7 +1654,7 @@ TextInputResult Context::TextInputBehaviour(TextInputBehaviourArgs const& args) 
     // Build the visual rows (the result of word-wrapping) so the caller can render each row, and so cursor
     // and selection geometry agrees with what's rendered.
     if (cfg.multiline) {
-        dyn::Clear(textedit_visual_rows);
+        Clear(textedit_visual_rows);
         auto const* utf8 = result.text.data;
         int pos = 0;
         while (pos < textedit_len) {
@@ -1663,11 +1663,11 @@ TextInputResult Context::TextInputBehaviour(TextInputBehaviourArgs const& args) 
             auto const* const utf8_next = IncrementUTF8Characters(utf8, row.num_chars);
             auto const ends_with_newline = textedit_text[(usize)(pos + row.num_chars - 1)] == '\n';
             auto const render_len = (usize)(utf8_next - utf8) - (ends_with_newline ? 1 : 0);
-            dyn::Append(textedit_visual_rows, String {utf8, render_len});
+            Append(textedit_visual_rows, String {utf8, render_len});
             utf8 = utf8_next;
             pos += row.num_chars;
         }
-        if (textedit_visual_rows.size == 0) dyn::Append(textedit_visual_rows, String {result.text.data, 0});
+        if (textedit_visual_rows.size == 0) Append(textedit_visual_rows, String {result.text.data, 0});
         result.visual_rows = textedit_visual_rows.Items();
     }
 
@@ -1914,7 +1914,7 @@ Viewport* Context::FindOrCreateViewport(Id id) {
     auto* w = viewport_arena.New<Viewport>();
     viewport_just_created = w;
     w->id = id;
-    dyn::Append(viewports, w);
+    Append(viewports, w);
     return Last(viewports);
 }
 
@@ -2117,7 +2117,7 @@ void Context::BeginViewport(ViewportConfig const& cfg, Viewport* viewport, Rect 
         else if (cfg.z_order >= floating_exclusive_viewport->cfg.z_order)
             floating_exclusive_viewport = viewport;
     }
-    dyn::Append(viewport_stack, viewport);
+    Append(viewport_stack, viewport);
 
     //
     // > Scrollbars and background
@@ -2257,7 +2257,7 @@ void Context::BeginViewport(ViewportConfig const& cfg, Viewport* viewport, Rect 
     } else {
         PushScissorStack();
     }
-    if (cfg.mode == ViewportMode::PopupMenu) dyn::Append(current_popup_stack, viewport);
+    if (cfg.mode == ViewportMode::PopupMenu) Append(current_popup_stack, viewport);
     PushRectToCurrentScissorStack(viewport->clipping_rect);
 
     viewport->prev_content_size = f32x2 {0, 0};
@@ -2293,9 +2293,9 @@ void Context::EndViewport() {
     PopRectFromCurrentScissorStack();
     PopId();
     if (!viewport->parent_viewport) PopScissorStack();
-    if (viewport->cfg.mode == ViewportMode::PopupMenu) dyn::Pop(current_popup_stack);
+    if (viewport->cfg.mode == ViewportMode::PopupMenu) Pop(current_popup_stack);
     if (viewport->draw_list == viewport->owned_draw_list) viewport->draw_list->EndDraw();
-    dyn::Pop(viewport_stack);
+    Pop(viewport_stack);
     if (viewport_stack.size) {
         curr_viewport = Last(viewport_stack);
         draw_list = curr_viewport->draw_list;
@@ -2324,12 +2324,12 @@ bool Context::ScrollViewportToShowRectangle(Rect r) {
     return scrolled;
 }
 
-void Context::PushScissorStack() { dyn::Append(clip_stack, k_nullopt); }
+void Context::PushScissorStack() { Append(clip_stack, k_nullopt); }
 
 void Context::PopScissorStack() {
     ASSERT(clip_stack.size > 1);
     ASSERT(!Last(clip_stack), "unbalanced: rects still pushed to this scissor stack");
-    dyn::Pop(clip_stack);
+    Pop(clip_stack);
     ApplyCurrentClipToDrawList();
 }
 
@@ -2342,13 +2342,13 @@ void Context::PushRectToCurrentScissorStack(Rect const& new_r) {
         }
         r;
     });
-    dyn::Append(clip_stack, clip);
+    Append(clip_stack, clip);
     ApplyCurrentClipToDrawList();
 }
 
 void Context::PopRectFromCurrentScissorStack() {
     ASSERT(Last(clip_stack), "unbalanced: no rect pushed to this scissor stack");
-    dyn::Pop(clip_stack);
+    Pop(clip_stack);
     ApplyCurrentClipToDrawList();
 }
 
@@ -2455,7 +2455,7 @@ void Context::OpenPopupMenu(Id id, Id creator_of_this_popup) {
     popup->is_submenu = false;
 
     popup_menu_just_opened = id;
-    dyn::Append(open_popups, popup);
+    Append(open_popups, popup);
     UpdateExclusiveFocusViewport();
     GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
 }
@@ -2470,7 +2470,7 @@ bool Context::IsAnyPopupMenuOpen() { return open_popups.size; }
 
 void Context::ClosePopupToLevel(usize level) {
     ASSERT(level <= open_popups.size);
-    dyn::Resize(open_popups, level);
+    Resize(open_popups, level);
     UpdateExclusiveFocusViewport();
 }
 
@@ -2496,7 +2496,7 @@ void Context::OpenModalViewport(Id id) {
     viewport->prev_content_size = f32x2 {0, 0};
     viewport->size_resolution = Viewport::SizeResolutionState::PendingSizeResolution;
     modal_just_opened = id;
-    dyn::Append(open_modals, viewport);
+    Append(open_modals, viewport);
     UpdateExclusiveFocusViewport();
     if (GuiIoValid()) GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
 }
@@ -2515,7 +2515,7 @@ void Context::CloseModal(Id id) {
     for (auto const i : Range(open_modals.size)) {
         if (open_modals[i]->id == id) {
             ClosePopupToLevel(0);
-            dyn::Resize(open_modals, i);
+            Resize(open_modals, i);
             UpdateExclusiveFocusViewport();
             return;
         }
@@ -2525,13 +2525,13 @@ void Context::CloseModal(Id id) {
 void Context::CloseTopModal() {
     ASSERT(open_modals.size != 0);
     ClosePopupToLevel(0);
-    dyn::Pop(open_modals);
+    Pop(open_modals);
     UpdateExclusiveFocusViewport();
 }
 
 void Context::CloseAllModals() {
     ClosePopupToLevel(0);
-    dyn::Clear(open_modals);
+    Clear(open_modals);
     UpdateExclusiveFocusViewport();
 }
 

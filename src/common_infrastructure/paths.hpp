@@ -28,7 +28,7 @@ InstallLocationDescriptor(FloePaths const& paths, prefs::PreferencesTable const&
 // String list. Use this with prefs::GetValues and prefs::AddValue, prefs::RemoveValue
 prefs::Descriptor ExtraScanFolderDescriptor(FloePaths const& paths, ScanFolderType type);
 
-inline DynamicArrayBounded<String, k_max_extra_scan_folders>
+inline BoundedArray<String, k_max_extra_scan_folders>
 ExtraScanFolders(FloePaths const& paths, prefs::PreferencesTable const& prefs, ScanFolderType type) {
     return prefs::GetValues<String, k_max_extra_scan_folders>(prefs, ExtraScanFolderDescriptor(paths, type));
 }

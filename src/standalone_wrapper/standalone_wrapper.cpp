@@ -100,7 +100,7 @@ struct PluginInstance {
         f64 period_seconds;
         TimePoint next_fire;
     };
-    DynamicArrayBounded<HostTimer, 4> timers {};
+    BoundedArray<HostTimer, 4> timers {};
     clap_id next_timer_id {};
 
     clap_host_timer_support const host_timer_support {
@@ -110,12 +110,12 @@ struct PluginInstance {
                 ASSERT(inst.plugin_created);
                 ASSERT(timer_id);
                 auto const period_seconds = (f64)period_ms / 1000.0;
-                if (!dyn::Append(inst.timers,
-                                 {
-                                     .id = inst.next_timer_id,
-                                     .period_seconds = period_seconds,
-                                     .next_fire = TimePoint::Now() + period_seconds,
-                                 }))
+                if (!TryAppend(inst.timers,
+                               {
+                                   .id = inst.next_timer_id,
+                                   .period_seconds = period_seconds,
+                                   .next_fire = TimePoint::Now() + period_seconds,
+                               }))
                     return false;
                 *timer_id = inst.next_timer_id++;
                 return true;
@@ -124,8 +124,7 @@ struct PluginInstance {
             [](clap_host_t const* h, clap_id timer_id) {
                 auto& inst = *(PluginInstance*)h->host_data;
                 ASSERT(inst.plugin_created);
-                return dyn::RemoveValueIf(inst.timers,
-                                          [&](HostTimer const& t) { return t.id == timer_id; }) != 0;
+                return RemoveValueIf(inst.timers, [&](HostTimer const& t) { return t.id == timer_id; }) != 0;
             },
     };
 
@@ -997,7 +996,7 @@ static void RenderOfflineAudio(Standalone& standalone,
                                Span<OfflineRenderEvent const> events,
                                OfflineRenderOptions const& options,
                                RenderTail tail,
-                               DynamicArray<f32>& output) {
+                               PageArrayList<f32>& output) {
     constexpr u32 k_block_frames = 512;
 
     auto const last_event_frame = events.size ? events[events.size - 1].frame : 0;
@@ -1013,7 +1012,7 @@ static void RenderOfflineAudio(Standalone& standalone,
     });
     auto& output_level = standalone.output_level;
 
-    DynamicArray<clap_event_midi> block_events {PageAllocator::Instance()};
+    PageArrayList<clap_event_midi> block_events {};
     alignas(16) f32 block_output[k_block_frames * 2];
 
     u64 frame_pos = 0;
@@ -1029,35 +1028,35 @@ static void RenderOfflineAudio(Standalone& standalone,
             fixed_end_frame ? (u32)Min<u64>(k_block_frames, *fixed_end_frame - frame_pos) : k_block_frames;
         auto const block_end_frame = frame_pos + block_frames;
 
-        dyn::Clear(block_events);
+        Clear(block_events);
         for (; event_index < events.size && events[event_index].frame < block_end_frame; ++event_index) {
             auto const& event = events[event_index];
-            dyn::Append(block_events,
-                        {
-                            .header =
-                                {
-                                    .size = sizeof(clap_event_midi),
-                                    .time = (u32)(event.frame - frame_pos),
-                                    .space_id = CLAP_CORE_EVENT_SPACE_ID,
-                                    .type = CLAP_EVENT_MIDI,
-                                    .flags = CLAP_EVENT_IS_LIVE,
-                                },
-                            .port_index = 0,
-                            .data = {event.midi[0], event.midi[1], event.midi[2]},
-                        });
+            Append(block_events,
+                   {
+                       .header =
+                           {
+                               .size = sizeof(clap_event_midi),
+                               .time = (u32)(event.frame - frame_pos),
+                               .space_id = CLAP_CORE_EVENT_SPACE_ID,
+                               .type = CLAP_EVENT_MIDI,
+                               .flags = CLAP_EVENT_IS_LIVE,
+                           },
+                       .port_index = 0,
+                       .data = {event.midi[0], event.midi[1], event.midi[2]},
+                   });
         }
 
         auto const rendered =
             RenderAudio(&standalone, block_output, block_frames, block_events.data, (u32)block_events.size);
         ASSERT(rendered);
 
-        dyn::AppendSpan(output, Span<f32 const> {block_output, block_frames * 2});
+        AppendSpan(output, Span<f32 const> {block_output, block_frames * 2});
         frame_pos = block_end_frame;
     }
 
     if (!fixed_end_frame) {
         auto const audible_end_frame = output_level.audible_end_frame.Load(LoadMemoryOrder::Relaxed);
-        dyn::Resize(output, Min(output.size, (usize)(Max(audible_end_frame, last_event_frame) * 2)));
+        Resize(output, Min(output.size, (usize)(Max(audible_end_frame, last_event_frame) * 2)));
     }
 }
 
@@ -1135,7 +1134,7 @@ RunOfflineRender(Standalone& standalone, RunOptions const& run_options, ArenaAll
     }
 
     auto const render_start = TimePoint::Now();
-    DynamicArray<f32> output {PageAllocator::Instance()};
+    PageArrayList<f32> output {};
     Atomic<bool> render_done {false};
     Thread render_thread {};
     render_thread.Start(

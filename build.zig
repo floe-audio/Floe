@@ -3066,10 +3066,10 @@ fn buildTests(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     exe.root_module.addCSourceFiles(.{
         .files = &.{
             "src/common_infrastructure/final_binary_type.cpp",
+            "src/foundation/container/array_list.cpp",
             "src/foundation/container/bitset.cpp",
             "src/foundation/container/bounded_list.cpp",
             "src/foundation/container/circular_buffer.cpp",
-            "src/foundation/container/dynamic_array.cpp",
             "src/foundation/container/fixed_string.cpp",
             "src/foundation/container/function.cpp",
             "src/foundation/container/function_queue.cpp",

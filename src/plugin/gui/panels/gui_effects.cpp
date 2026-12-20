@@ -5,7 +5,7 @@
 
 #include <IconsFontAwesome6.h>
 
-#include "foundation/container/dynamic_array.hpp"
+#include "foundation/container/array_list.hpp"
 #include "os/threading.hpp"
 
 #include "common_infrastructure/descriptors/param_descriptors.hpp"
@@ -1908,11 +1908,11 @@ static void DrawFxDividerLine(GuiState& g, Rect window_r, u32 colour, Edges edge
 }
 
 // Effect sections: heading + params + divider for each active effect.
-static DynamicArrayBounded<EffectSectionInfo, k_num_effect_types>
+static BoundedArray<EffectSectionInfo, k_num_effect_types>
 DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, EffectsArray& ordered_effects) {
     auto& params = g.engine.processor.main_params;
     auto& dragging_fx_unit = g.dragging_fx_unit;
-    DynamicArrayBounded<EffectSectionInfo, k_num_effect_types> effect_sections;
+    BoundedArray<EffectSectionInfo, k_num_effect_types> effect_sections;
 
     for (auto fx : ordered_effects) {
         if (!g.engine.fx_visible.Get(ToInt(fx->type))) continue;
@@ -2132,7 +2132,7 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
             }
         }
 
-        dyn::Append(effect_sections, EffectSectionInfo {fx, section});
+        Append(effect_sections, EffectSectionInfo {fx, section});
     }
 
     return effect_sections;

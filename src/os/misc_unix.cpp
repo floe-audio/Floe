@@ -547,7 +547,7 @@ static StacktraceStack GetInterruptedStackTrace(ucontext_t* uctx) {
 #error "Unsupported platform"
 #endif
 
-    dyn::Append(result, crash_pc);
+    Append(result, crash_pc);
 
     while (fp != 0 && result.size < result.Capacity()) {
         if (fp < sp || fp > sp + 0x100000) break;
@@ -560,7 +560,7 @@ static StacktraceStack GetInterruptedStackTrace(ucontext_t* uctx) {
         auto return_addr = frame[1];
         if (return_addr == 0) break;
 
-        dyn::Append(result, return_addr - 1);
+        Append(result, return_addr - 1);
 
         // Move to previous frame
         auto prev_fp = frame[0];

@@ -75,15 +75,11 @@ static Optional<PresetCursor> ResolveCurrentLoadedCursor(PresetBrowserContext co
     // copy-pasted preset files via the OS file manager will multiple matches exist (the copies
     // share the UUID embedded in the file). In that rare case, we tiebreak by path equality
     // below — so no path comparison happens on the normal path.
-    DynamicArrayBounded<PresetCursor, 4> matches;
+    BoundedArray<PresetCursor, 4> matches;
     for (auto const [folder_index, folder_listing] : Enumerate(context.presets_snapshot.folders)) {
         ASSERT(folder_listing->folder);
-        for (auto const [preset_index, preset] : Enumerate(folder_listing->folder->presets)) {
-            if (preset.preset_uuid == uuid) {
-                if (matches.size < matches.Capacity())
-                    dyn::Append(matches, PresetCursor {folder_index, preset_index});
-            }
-        }
+        for (auto const [preset_index, preset] : Enumerate(folder_listing->folder->presets))
+            if (preset.preset_uuid == uuid) AppendOrDrop(matches, PresetCursor {folder_index, preset_index});
     }
 
     Optional<PresetCursor> result;
@@ -602,16 +598,16 @@ void PresetBrowserItems(GuiBuilder& builder, PresetBrowserContext& context, Pres
                             else if (lib_id == sample_lib::k_mirage_compat_library_id)
                                 mirage_compat_icon = imgs.icon;
                             else
-                                dyn::Emplace(icons, *imgs.icon);
+                                AppendOrDrop(icons, ItemIcon {*imgs.icon});
                         }
                         for (auto const _ : Range(num_unknown))
-                            dyn::Emplace(icons, String(ICON_FA_CIRCLE_QUESTION));
-                        if (mirage_compat_icon) dyn::Emplace(icons, *mirage_compat_icon);
+                            AppendOrDrop(icons, ItemIcon {String(ICON_FA_CIRCLE_QUESTION)});
+                        if (mirage_compat_icon) AppendOrDrop(icons, ItemIcon {*mirage_compat_icon});
 
                         if (!PRODUCTION_BUILD && preset.file_format == PresetFormat::Floe &&
                             (preset.metadata.tags.NumSet() <= 3 || preset.metadata.author.size == 0 ||
                              preset.metadata.description.size == 0))
-                            dyn::Emplace(icons, String(ICON_FA_TRIANGLE_EXCLAMATION));
+                            AppendOrDrop(icons, ItemIcon {String(ICON_FA_TRIANGLE_EXCLAMATION)});
 
                         icons;
                     }),
@@ -793,7 +789,7 @@ void DoPresetBrowser(GuiBuilder& builder, PresetBrowserContext& context, PresetB
         if (!builder.imgui.IsModalOpen(state.k_panel_id)) builder.imgui.OpenModalViewport(state.k_panel_id);
         for (auto const id : Array {k_factory_banks_section_id, k_user_banks_section_id})
             if (!Contains(state.common_state.expanded_filter_headers, id))
-                dyn::Append(state.common_state.expanded_filter_headers, id);
+                Append(state.common_state.expanded_filter_headers, id);
     }
 
     if (state.common_state.step_waiting_for_scan) {
@@ -878,7 +874,7 @@ void DoPresetBrowser(GuiBuilder& builder, PresetBrowserContext& context, PresetB
                 ++i.total_available;
             }
 
-            DynamicArrayBounded<Pair<String, u64>, k_num_layers + 1> library_authors_used;
+            BoundedArray<Pair<String, u64>, k_num_layers + 1> library_authors_used;
 
             for (auto const [lib_id, lib_id_hash] : preset.used_libraries) {
                 auto& i = libraries.FindOrInsertWithoutGrowing(lib_id, {}, lib_id_hash).element.data;
@@ -889,7 +885,7 @@ void DoPresetBrowser(GuiBuilder& builder, PresetBrowserContext& context, PresetB
                     if (!FindIf(library_authors_used, [&](Pair<String, u64> const& la) {
                             return la.second == (*lib)->author_hash;
                         })) {
-                        dyn::Append(library_authors_used, {(*lib)->author, (*lib)->author_hash});
+                        AppendOrDrop(library_authors_used, {(*lib)->author, (*lib)->author_hash});
                     }
             }
 
@@ -1008,7 +1004,7 @@ void DoPresetBrowser(GuiBuilder& builder, PresetBrowserContext& context, PresetB
         DoPresetAuthorValues(builder, preset_authors, state, [&]() -> Optional<Box> { return parent; });
     };
 
-    DynamicArrayBounded<BrowseAttribute, 2> extra_browse_attributes {};
+    BoundedArray<BrowseAttribute, 2> extra_browse_attributes {};
     {
         auto const num_types = ({
             u32 n = 0;
@@ -1017,7 +1013,7 @@ void DoPresetBrowser(GuiBuilder& builder, PresetBrowserContext& context, PresetB
             n;
         });
         if (context.presets_snapshot.has_preset_type.NumSet() > 1 && num_types) {
-            dyn::Append(
+            Append(
                 extra_browse_attributes,
                 {
                     .filter_index = (u8)PresetBrowserFilter::PresetType,
@@ -1033,18 +1029,18 @@ void DoPresetBrowser(GuiBuilder& builder, PresetBrowserContext& context, PresetB
                 });
         }
         if (preset_authors.size) {
-            dyn::Append(extra_browse_attributes,
-                        {
-                            .filter_index = (u8)PresetBrowserFilter::Author,
-                            .entry =
-                                {
-                                    .name = "Preset authors"_s,
-                                    .icon = ICON_FA_PEN,
-                                    .count = (u32)preset_authors.size,
-                                    .tooltip = "Find presets by who made them."_s,
-                                },
-                            .do_values = do_preset_author_values,
-                        });
+            Append(extra_browse_attributes,
+                   {
+                       .filter_index = (u8)PresetBrowserFilter::Author,
+                       .entry =
+                           {
+                               .name = "Preset authors"_s,
+                               .icon = ICON_FA_PEN,
+                               .count = (u32)preset_authors.size,
+                               .tooltip = "Find presets by who made them."_s,
+                           },
+                       .do_values = do_preset_author_values,
+                   });
         }
     }
 
@@ -1157,36 +1153,36 @@ void DoPresetBrowser(GuiBuilder& builder, PresetBrowserContext& context, PresetB
     };
 
     auto const browse_collection_sections = ({
-        DynamicArrayBounded<BrowseCollectionSection, 2> sections {};
+        BoundedArray<BrowseCollectionSection, 2> sections {};
         if (bank_kinds_present.factory) {
-            dyn::Append(sections,
-                        {
-                            .id = k_factory_banks_section_id,
-                            .entry =
-                                {
-                                    .name = "Factory preset banks"_s,
-                                    .icon = ICON_FA_INDUSTRY,
-                                    .count = num_banks(true),
-                                    .tooltip = "Preset banks that came with your libraries."_s,
-                                },
-                            .right_click_menu = PresetFolderRightClickMenu,
-                            .do_collections = do_factory_banks,
-                        });
+            Append(sections,
+                   {
+                       .id = k_factory_banks_section_id,
+                       .entry =
+                           {
+                               .name = "Factory preset banks"_s,
+                               .icon = ICON_FA_INDUSTRY,
+                               .count = num_banks(true),
+                               .tooltip = "Preset banks that came with your libraries."_s,
+                           },
+                       .right_click_menu = PresetFolderRightClickMenu,
+                       .do_collections = do_factory_banks,
+                   });
         }
-        dyn::Append(sections,
-                    {
-                        .id = k_user_banks_section_id,
-                        .entry =
-                            {
-                                .name = "User presets"_s,
-                                .icon = ICON_FA_USER,
-                                .count = num_banks(false),
-                                .tooltip = "Preset banks you've made or installed yourself."_s,
-                            },
-                        .right_click_menu = PresetFolderRightClickMenu,
-                        .do_collections = do_user_banks,
-                        .listed_when_empty = true,
-                    });
+        Append(sections,
+               {
+                   .id = k_user_banks_section_id,
+                   .entry =
+                       {
+                           .name = "User presets"_s,
+                           .icon = ICON_FA_USER,
+                           .count = num_banks(false),
+                           .tooltip = "Preset banks you've made or installed yourself."_s,
+                       },
+                   .right_click_menu = PresetFolderRightClickMenu,
+                   .do_collections = do_user_banks,
+                   .listed_when_empty = true,
+               });
         sections;
     });
 

@@ -3,7 +3,7 @@
 
 #include "gui/panels/gui_inst_browser.hpp"
 
-#include "foundation/container/dynamic_array.hpp"
+#include "foundation/container/array_list.hpp"
 
 #include "engine/favourite_items.hpp"
 #include "gui/core/gui_state.hpp"
@@ -288,7 +288,7 @@ static bool InstBrowserWaveformItems(GuiBuilder& builder,
                                            context.engine.instance_index,
                                            LibraryImagesTypes::Icon);
         decltype(BrowserItemOptions::icons) result {};
-        dyn::Emplace(result, imgs.icon ? ItemIcon {*imgs.icon} : ItemIcon {ItemIconType::None});
+        Emplace(result, imgs.icon ? ItemIcon {*imgs.icon} : ItemIcon {ItemIconType::None});
         result;
     });
 
@@ -447,7 +447,7 @@ static void InstBrowserItems(GuiBuilder& builder, InstBrowserContext& context, I
                                 lib_icon = ItemIconType::None;
                         }
                         decltype(BrowserItemOptions::icons) result {};
-                        dyn::Emplace(result, lib_icon);
+                        Emplace(result, lib_icon);
                         result;
                     }),
                 });
@@ -517,12 +517,11 @@ void DoInstBrowserPopup(GuiBuilder& builder, InstBrowserContext& context, InstBr
         if (loaded_inst) {
             usize const num_filters = 2;
             auto const max_tags = is_browser_screenshot ? num_filters - 1 : num_filters;
-            DynamicArrayBounded<TagType, num_filters> tags;
+            BoundedArray<TagType, num_filters> tags;
             for (auto const preferred : Array {TagType::Ambient, TagType::Warm})
-                if (tags.size != max_tags && loaded_inst->tags.Get(ToInt(preferred)))
-                    dyn::Append(tags, preferred);
+                if (tags.size != max_tags && loaded_inst->tags.Get(ToInt(preferred))) Append(tags, preferred);
             loaded_inst->tags.ForEachSetBit([&](usize bit) {
-                if (tags.size != max_tags && !Contains(tags, (TagType)bit)) dyn::Append(tags, (TagType)bit);
+                if (tags.size != max_tags && !Contains(tags, (TagType)bit)) Append(tags, (TagType)bit);
             });
 
             auto& tag_filter = state.common_state.Filter(BrowserFilter::Tags);

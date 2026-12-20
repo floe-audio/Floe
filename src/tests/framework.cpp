@@ -16,7 +16,7 @@ namespace tests {
 struct TestFailed {};
 
 void RegisterTest(Tester& tester, TestFunction f, String title) {
-    dyn::Append(tester.test_cases, TestCase {f, title});
+    Append(tester.test_cases, tester.arena, TestCase {f, title});
 }
 
 String TempFolder(Tester& tester) {
@@ -465,7 +465,7 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
                 tester.scratch_arena.ResetCursorAndConsolidateRegions();
                 tester.should_reenter = false;
                 tester.subcases_current_max_level = 0;
-                dyn::Clear(tester.subcases_stack);
+                Clear(tester.subcases_stack);
 
                 try {
                     auto const result = test_case.f(tester);
@@ -644,10 +644,10 @@ Subcase::Subcase(Tester& tester, String name, String file, int line) : tester(te
 
     // push the current signature to the stack so we can check if the
     // current stack + the current new subcase have been traversed
-    dyn::Append(tester.subcases_stack, SubcaseSignature {.name {name}, .file = file, .line = line});
+    Append(tester.subcases_stack, tester.arena, SubcaseSignature {.name {name}, .file = file, .line = line});
     if (tester.subcases_passed.Contains(tester.subcases_stack)) {
         // pop - revert to previous stack since we've already passed this
-        dyn::Pop(tester.subcases_stack);
+        Pop(tester.subcases_stack);
         return;
     }
 
@@ -666,7 +666,7 @@ Subcase::~Subcase() {
     if (entered) {
         // only mark the subcase stack as passed if no subcases have been skipped
         if (tester.should_reenter == false) tester.subcases_passed.Add(tester.subcases_stack);
-        dyn::Pop(tester.subcases_stack);
+        Pop(tester.subcases_stack);
     }
 }
 

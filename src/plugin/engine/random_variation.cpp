@@ -26,9 +26,9 @@ static void VarySubsetOfParams(u64& seed,
                                StateSnapshot& target,
                                Span<ParamIndex const> active,
                                f32 curve) {
-    DynamicArrayBounded<ParamIndex, 32> shuffled {};
+    BoundedArray<ParamIndex, 32> shuffled {};
     for (auto const p : active)
-        dyn::Append(shuffled, p);
+        Append(shuffled, p);
 
     auto const num = (u32)Round(curve * (f32)shuffled.size);
     for (auto const i : Range(num)) {
@@ -52,9 +52,9 @@ static void VaryEffects(u64& seed, StateSnapshot const& source, StateSnapshot& t
     auto const num_to_vary = (u32)Round(amount * 4.0f);
     if (num_to_vary == 0) return;
 
-    DynamicArrayBounded<EffectType, k_num_effect_types> shuffled {};
+    BoundedArray<EffectType, k_num_effect_types> shuffled {};
     for (auto const i : Range<u32>(k_num_effect_types))
-        dyn::Append(shuffled, (EffectType)i);
+        Append(shuffled, (EffectType)i);
     for (auto const i : Range(num_to_vary)) {
         auto const swap_idx = RandomIntInRange<usize>(seed, i, shuffled.size - 1);
         Swap(shuffled[i], shuffled[swap_idx]);
@@ -193,7 +193,7 @@ static Optional<sample_lib::InstrumentId> PickRandomInstrument(u64& seed,
         sample_lib::Instrument const* inst;
         f32 distance;
     };
-    DynamicArray<Candidate> candidates {arena};
+    ArrayList<Candidate> candidates {};
     for (auto const& lib : libraries)
         for (auto const* inst : lib->sorted_instruments) {
             auto const d = InstrumentDistance(*origin_inst, *inst);
@@ -202,12 +202,12 @@ static Optional<sample_lib::InstrumentId> PickRandomInstrument(u64& seed,
             // and the bucket-normalisation prevents large libraries from drowning small ones.
             constexpr f32 k_quantum = 0.1f;
             auto const quantised = Round(d / k_quantum) * k_quantum;
-            dyn::Append(candidates, {inst, quantised});
+            Append(candidates, arena, {inst, quantised});
         }
 
     if (candidates.size == 0) return k_nullopt;
 
-    DynamicArrayBounded<f32, 16> distance_levels {};
+    BoundedArray<f32, 16> distance_levels {};
     for (auto const& c : candidates) {
         bool present = false;
         for (auto const d : distance_levels)
@@ -215,7 +215,7 @@ static Optional<sample_lib::InstrumentId> PickRandomInstrument(u64& seed,
                 present = true;
                 break;
             }
-        if (!present) dyn::Append(distance_levels, c.distance);
+        if (!present) AppendOrDrop(distance_levels, c.distance);
     }
 
     f32 total_weight = 0;
@@ -234,9 +234,9 @@ static Optional<sample_lib::InstrumentId> PickRandomInstrument(u64& seed,
         }
     }
 
-    DynamicArray<sample_lib::Instrument const*> at_level {arena};
+    ArrayList<sample_lib::Instrument const*> at_level {};
     for (auto const& c : candidates)
-        if (c.distance == picked_distance) dyn::Append(at_level, c.inst);
+        if (c.distance == picked_distance) Append(at_level, arena, c.inst);
     if (at_level.size == 0) return k_nullopt;
 
     auto const pick = RandomIntInRange<usize>(seed, 0, at_level.size - 1);
@@ -270,10 +270,10 @@ void LoadRandomVariation(Engine& engine, f32 amount) {
     // instrument, then derive any additional layers from it via the usual distance-based
     // pick. Without this branch, every layer would skip for lack of an origin.
     if (pinned_sampler_count == 0) {
-        DynamicArrayBounded<u32, k_num_layers> eligible_layers {};
+        BoundedArray<u32, k_num_layers> eligible_layers {};
         for (auto const layer_index : Range<u32>(k_num_layers))
             if (pinned.inst_ids[layer_index].tag != InstrumentType::WaveformSynth)
-                dyn::Append(eligible_layers, layer_index);
+                Append(eligible_layers, layer_index);
 
         if (eligible_layers.size != 0) {
             if (auto const seed_inst = PickAnyInstrument(seed, libraries)) {
@@ -313,9 +313,9 @@ void LoadRandomVariation(Engine& engine, f32 amount) {
         for (auto const v : will_have_sampler)
             if (v) any_will = true;
         if (!any_will) {
-            DynamicArrayBounded<u32, k_num_layers> restorable_layers {};
+            BoundedArray<u32, k_num_layers> restorable_layers {};
             for (auto const layer_index : Range<u32>(k_num_layers))
-                if (pinned_was_sampler[layer_index]) dyn::Append(restorable_layers, layer_index);
+                if (pinned_was_sampler[layer_index]) Append(restorable_layers, layer_index);
             auto const pick = RandomIntInRange<usize>(seed, 0, restorable_layers.size - 1);
             will_have_sampler[restorable_layers[pick]] = true;
         }
@@ -359,16 +359,16 @@ void LoadRandomVariation(Engine& engine, f32 amount) {
     // Ease-out curve so subset variations ramp up faster across the lower-mid range.
     auto const subset_curve = EaseOutQuad(amount);
 
-    DynamicArrayBounded<ParamIndex, k_num_macros> active_macros {};
+    BoundedArray<ParamIndex, k_num_macros> active_macros {};
     for (auto const [macro_index, param_index] : Enumerate<u32>(k_macro_params))
         if (engine.processor.main_macro_destinations[macro_index].Size() != 0)
-            dyn::Append(active_macros, param_index);
+            Append(active_macros, param_index);
     VarySubsetOfParams(seed, pinned, snapshot, active_macros, subset_curve);
 
-    DynamicArrayBounded<ParamIndex, k_num_effect_types> active_fx_mix {};
+    BoundedArray<ParamIndex, k_num_effect_types> active_fx_mix {};
     for (auto const& info : k_effect_info)
         if (pinned.param_values[ToInt(info.on_param_index)] > 0.5f)
-            dyn::Append(active_fx_mix, info.mix_param_index);
+            Append(active_fx_mix, info.mix_param_index);
     VarySubsetOfParams(seed, pinned, snapshot, active_fx_mix, subset_curve);
 
     VaryEffects(seed, pinned, snapshot, amount);

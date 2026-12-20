@@ -394,11 +394,11 @@ static bool ApplyOrDeferMouseEvent(AppWindow& window, PuglEvent const& event) {
 
     // Once one event is deferred, all following ones must be too to keep them in order.
     if (window.deferred_mouse_events.size || ConflictsWithUnprocessedInput(window.frame_state, event)) {
-        if (dyn::Append(window.deferred_mouse_events, mouse_event)) return true;
+        if (TryAppend(window.deferred_mouse_events, mouse_event)) return true;
 
         for (auto const& deferred : window.deferred_mouse_events)
             ApplyMouseEvent(window, deferred);
-        dyn::Clear(window.deferred_mouse_events);
+        Clear(window.deferred_mouse_events);
     }
 
     return ApplyMouseEvent(window, mouse_event);
@@ -412,7 +412,7 @@ static bool ApplyDeferredMouseEvents(AppWindow& window) {
         ApplyMouseEvent(window, deferred);
         ++num_applied;
     }
-    dyn::Remove(window.deferred_mouse_events, 0, num_applied);
+    Remove(window.deferred_mouse_events, 0, num_applied);
     return num_applied != 0;
 }
 
@@ -477,7 +477,7 @@ static bool EventKey(AppWindow& window, PuglKeyEvent const& key_event, bool is_d
 static bool EventText(AppWindow& window, PuglTextEvent const& text_event) {
     LogDebug(ModuleName::Gui, "char event: {}", text_event.character);
     window.frame_state.modifiers = CreateModifierFlags(text_event.state);
-    dyn::Append(window.frame_state.input_utf32_chars, text_event.character);
+    AppendOrDrop(window.frame_state.input_utf32_chars, text_event.character);
     if (window.last_result.wants.text_input) return true;
     return false;
 }
@@ -534,7 +534,7 @@ static bool EventData(AppWindow& window, PuglDataEvent const& data_event) {
         usize size = 0;
         void const* data = puglGetClipboard(window.view, type_index, &size);
         if (data && size) {
-            dyn::Assign(window.frame_state.clipboard_text, String {(char const*)data, size});
+            Assign(window.frame_state.clipboard_text, String {(char const*)data, size});
             return true;
         }
     }
@@ -580,18 +580,18 @@ static void ClearImpermanentState(GuiFrameInput& frame_state) {
     frame_state.file_picker_results.Clear();
     frame_state.input_utf32_chars = {};
     frame_state.mouse_scroll_delta_in_lines = 0;
-    dyn::Clear(frame_state.clipboard_text);
+    Clear(frame_state.clipboard_text);
     frame_state.event_arena.ResetCursorAndConsolidateRegions();
     ++frame_state.update_count;
 }
 
 static void ClearImpermanentState(GuiFrameOutput& frame_output) {
     frame_output.wants = {};
-    dyn::Clear(frame_output.mouse_tracked_rects);
-    dyn::Clear(frame_output.set_clipboard_text);
+    Clear(frame_output.mouse_tracked_rects);
+    Clear(frame_output.set_clipboard_text);
     frame_output.file_picker_dialog = k_nullopt;
     frame_output.file_picker_options_arena.ResetCursorAndConsolidateRegions();
-    dyn::Clear(frame_output.draw_lists);
+    Clear(frame_output.draw_lists);
 }
 
 static bool WantsKeyboardFocus(GuiFrameOutput& frame_output) {
@@ -764,25 +764,26 @@ static void UpdateAndRender(AppWindow& window) {
                                                               req.rect,
                                                               window_size,
                                                               scratch)) {
-                DynamicArray<char> path {scratch};
+                ArrayList<char> path {};
                 if (req.output_path.size) {
-                    dyn::AppendSpan(path, (String)req.output_path);
+                    AppendSpan(path, scratch, (String)req.output_path);
                 } else {
-                    dyn::AppendSpan(path,
-                                    KnownDirectoryWithSubdirectories(scratch,
-                                                                     KnownDirectoryType::Documents,
-                                                                     Array {"Floe"_s, "Screenshots"},
-                                                                     k_nullopt,
-                                                                     {.create = true}));
+                    AppendSpan(path,
+                               scratch,
+                               KnownDirectoryWithSubdirectories(scratch,
+                                                                KnownDirectoryType::Documents,
+                                                                Array {"Floe"_s, "Screenshots"},
+                                                                k_nullopt,
+                                                                {.create = true}));
                     auto const initial_size = path.size;
                     for (int n = 1;; ++n) {
-                        dyn::Resize(path, initial_size);
-                        fmt::Append(path, "/floe-{}.png", n);
+                        Resize(path, scratch, initial_size);
+                        fmt::Append(path, scratch, "/floe-{}.png", n);
                         auto const t = GetFileType(path);
                         if (!t.HasValue() || t.Value() != FileType::File) break;
                     }
                 }
-                if (!stbi_write_png(dyn::NullTerminated(path),
+                if (!stbi_write_png(NullTerminated(path, scratch),
                                     shot->size.width,
                                     shot->size.height,
                                     3,
@@ -1281,7 +1282,7 @@ ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine) {
 
     } else {
         window.frame_state.Reset();
-        dyn::Clear(window.deferred_mouse_events);
+        Clear(window.deferred_mouse_events);
         native::CloseNativeFilePicker(window);
         SetTimers(window, SetTimerType::Stop);
     }

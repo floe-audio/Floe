@@ -500,7 +500,7 @@ struct Iterator {
 struct RecursiveIterator {
     ArenaAllocator& arena;
     ArenaList<Iterator> stack;
-    DynamicArray<char> dir_path_to_iterate;
+    ArrayList<char> dir_path_to_iterate;
     String base_path;
     Options options;
 };
@@ -724,10 +724,10 @@ struct DirectoryWatcher {
 
     // private
     Span<DirectoryChanges const> AllDirectoryChanges(ArenaAllocator& result_arena) const {
-        DynamicArray<DirectoryChanges> result(result_arena);
+        ArrayList<DirectoryChanges> result {};
         for (auto const& dir : watched_dirs)
-            if (dir.directory_changes.HasContent()) dyn::Append(result, dir.directory_changes);
-        return result.ToOwnedSpan();
+            if (dir.directory_changes.HasContent()) Append(result, result_arena, dir.directory_changes);
+        return ToOwnedSpan(result, result_arena);
     }
 
     // private

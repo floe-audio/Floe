@@ -837,13 +837,13 @@ struct Context {
     bool text_cursor_is_shown = true;
     bool tab_to_focus_next_input = false;
     bool tab_just_used_to_focus = false;
-    DynamicArray<Char32> textedit_text {Malloc::Instance()};
-    DynamicArray<char> textedit_text_utf8 {Malloc::Instance()};
+    MallocArrayList<Char32> textedit_text {};
+    MallocArrayList<char> textedit_text_utf8 {};
     int textedit_len = 0;
     // The width that the focused multi-line input wraps at; read by the stb_textedit row-layout callback.
     // 0 disables wrapping (single-line inputs).
     f32 textedit_wrap_width = 0;
-    DynamicArray<String> textedit_visual_rows {Malloc::Instance()};
+    MallocArrayList<String> textedit_visual_rows {};
     // When the cursor sits at a buffer position that is both the end of a soft-wrapped row and the start of
     // the next visual row, this flag biases rendering to place it at the end of the previous row. Set by
     // mouse clicks past the end of a soft-wrap; cleared by keyboard navigation.
@@ -854,17 +854,17 @@ struct Context {
     // widget id. The widget handles its own scrolling so we don't need an enclosing viewport.
     DynamicHashTable<Id, f32> multiline_scroll_offsets {Malloc::Instance()};
 
-    DynamicArray<Viewport*> sorted_viewports {Malloc::Instance()};
+    MallocArrayList<Viewport*> sorted_viewports {};
 
     ArenaAllocator viewport_arena {Malloc::Instance(), 0, sizeof(Viewport) * 12};
 
     // Storage of viewports, grows whenever a different BeginViewport is called for the first time
     // this array actually owns each viewport pointer.
-    DynamicArray<Viewport*> viewports {Malloc::Instance()};
+    MallocArrayList<Viewport*> viewports {};
 
     // Grows to show the layering of the viewports. Should always start and end frames empty if you are using
     // correct matching begin/end calls.
-    DynamicArray<Viewport*> viewport_stack {Malloc::Instance()};
+    MallocArrayList<Viewport*> viewport_stack {};
 
     // At the beginning of the frame, find which layer the mouse is over using the rects from last frame.
     Viewport* hovered_viewport = nullptr;
@@ -876,8 +876,8 @@ struct Context {
     Viewport* floating_exclusive_viewport = nullptr;
     Viewport* floating_exclusive_viewport_last_frame = nullptr;
 
-    DynamicArray<Viewport*> open_popups {Malloc::Instance()};
-    DynamicArray<Viewport*> current_popup_stack {Malloc::Instance()};
+    MallocArrayList<Viewport*> open_popups {};
+    MallocArrayList<Viewport*> current_popup_stack {};
     Id popup_menu_just_opened = k_null_id;
 
     // Where the cursor was just before it last moved, and when. Frames can run without the cursor moving
@@ -885,12 +885,12 @@ struct Context {
     f32x2 cursor_pos_before_last_move = {};
     TimePoint time_of_last_cursor_move = {};
 
-    DynamicArray<Viewport*> open_modals {Malloc::Instance()};
+    MallocArrayList<Viewport*> open_modals {};
     Id modal_just_opened = k_null_id;
 
     // Each entry is already intersected with every entry below it, back to the nearest nullopt. A nullopt
     // entry starts an unclipped scope that ignores everything below it (used by root viewports).
-    DynamicArray<Optional<Rect>> clip_stack {Malloc::Instance()};
+    MallocArrayList<Optional<Rect>> clip_stack {};
 
     // Name → window-space rect registry. Populated by callers wanting a way to look up the rect of a box,
     // viewport, or any other element from elsewhere in the frame. Cleared at the start of every frame; keys
@@ -917,7 +917,7 @@ struct Context {
     };
     bool record_interactive_elements = false;
     ArenaAllocator interactive_elements_arena {Malloc::Instance()};
-    DynamicArray<InteractiveElement> interactive_elements {Malloc::Instance()};
+    MallocArrayList<InteractiveElement> interactive_elements {};
     DynamicHashTable<Id, usize, NoHash> interactive_element_indices {Malloc::Instance()};
 
     // Returns null if recording is disabled or the element wasn't recorded this frame.
@@ -942,8 +942,8 @@ struct Context {
 
     // Filled during a frame by widgets that want to eat mouse scroll. Checked at the start of the
     // next frame before applying scroll to a viewport.
-    DynamicArrayBounded<Rect, 16> scroll_consumer_rects = {};
-    DynamicArrayBounded<Rect, 16> scroll_consumer_rects_last_frame = {};
+    BoundedArray<Rect, 16> scroll_consumer_rects = {};
+    BoundedArray<Rect, 16> scroll_consumer_rects_last_frame = {};
 
     Id hot_item = k_null_id;
     Id temp_hot_item = k_null_id;
@@ -984,7 +984,7 @@ struct Context {
     Id temp_keyboard_focus_item = {};
     bool temp_keyboard_focus_item_is_popup = false;
 
-    DynamicArray<Id> id_stack {Malloc::Instance()};
+    MallocArrayList<Id> id_stack {};
 
     struct AnimationItem {
         Id id;
@@ -994,7 +994,7 @@ struct Context {
         f32 prev;
     };
     static constexpr usize k_max_animation_items = 32;
-    DynamicArrayBounded<AnimationItem, k_max_animation_items> animation_items {};
+    BoundedArray<AnimationItem, k_max_animation_items> animation_items {};
 };
 
 } // namespace imgui

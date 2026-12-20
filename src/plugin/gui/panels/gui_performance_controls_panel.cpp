@@ -1085,7 +1085,7 @@ static void PerformanceControlsPanel(GuiBuilder& builder,
         }
     }
 
-    DynamicArrayBounded<ModalTabConfig, ToInt(PerformanceControlsPanelState::Tab::Count)> tabs {};
+    BoundedArray<ModalTabConfig, ToInt(PerformanceControlsPanelState::Tab::Count)> tabs {};
     for (auto const tab : EnumIterator<PerformanceControlsPanelState::Tab>()) {
         ModalTabConfig cfg {};
         switch (tab) {
@@ -1099,7 +1099,7 @@ static void PerformanceControlsPanel(GuiBuilder& builder,
             case PerformanceControlsPanelState::Tab::Count: continue;
         }
         cfg.index = ToInt(tab);
-        dyn::Append(tabs, cfg);
+        Append(tabs, cfg);
     }
     auto const tab_bar =
         DoModalTabBar(builder, {.parent = root, .tabs = tabs, .current_tab_index = ToIntRef(state.tab)});

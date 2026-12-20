@@ -134,8 +134,8 @@ struct GuiFrameInput {
         mouse_buttons = {};
         modifiers = {};
         keys = {};
-        dyn::Clear(clipboard_text);
-        dyn::Clear(input_utf32_chars);
+        Clear(clipboard_text);
+        Clear(input_utf32_chars);
     }
 
     Renderer* renderer {};
@@ -148,8 +148,8 @@ struct GuiFrameInput {
     Array<KeyState, ToInt(KeyCode::Count)> keys {};
     ModifierFlags modifiers {};
     // may contain text from the OS clipboard if you requested it
-    DynamicArray<char> clipboard_text {PageAllocator::Instance()};
-    DynamicArrayBounded<u32, 16> input_utf32_chars {};
+    PageArrayList<char> clipboard_text {};
+    BoundedArray<u32, 16> input_utf32_chars {};
 
     // A list of filepaths that the user selected in the (now closed) file picker dialog. Cleared every frame.
     // If needed, you will need to have stored what these relate to - what GuiFrameResult::file_picker_dialog
@@ -273,10 +273,10 @@ struct GuiFrameOutput {
     DynamicHashTable<u64, TimePoint> timed_wakeups {Malloc::Instance()};
 
     // Rectangles that will wake up the GUI when the mouse enters/leaves it.
-    DynamicArray<MouseTrackedRect> mouse_tracked_rects {Malloc::Instance()};
+    MallocArrayList<MouseTrackedRect> mouse_tracked_rects {};
 
     // Set this to the text that you want put into the OS clipboard.
-    DynamicArray<char> set_clipboard_text {Malloc::Instance()};
+    MallocArrayList<char> set_clipboard_text {};
 
     // Set this to request a file picker dialog be opened. It's rejected if a dialog is already open. You will
     // receive the results in GuiFrameInput::file_picker_results - check that variable every frame. Allocate
@@ -285,7 +285,7 @@ struct GuiFrameOutput {
     ArenaAllocator file_picker_options_arena {Malloc::Instance()};
 
     // Add draw lists to render.
-    DynamicArray<DrawList*> draw_lists {Malloc::Instance()};
+    MallocArrayList<DrawList*> draw_lists {};
     DrawListAllocator draw_list_allocator {};
 
     // Set this to request the next rendered frame be saved to disk as a PNG. Region is in framebuffer
@@ -301,7 +301,7 @@ struct GuiFrameOutput {
         BoundedString<256> output_path {};
         // If non-empty, a JSON adjacent (output_path with .json extension) is written with overlay rects
         // normalised to 0-1 fractions of `rect`.
-        DynamicArrayBounded<Overlay, 32> overlays {};
+        BoundedArray<Overlay, 32> overlays {};
     };
     Optional<ScreenshotRequest> request_screenshot {};
 

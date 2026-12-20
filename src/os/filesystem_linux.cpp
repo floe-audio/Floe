@@ -521,18 +521,19 @@ ErrorCodeOr<void> Delete(String path, DeleteOptions options) {
 
 ErrorCodeOr<void> CreateDirectory(String path, CreateDirectoryOptions options) {
     PathArena temp_path_allocator {Malloc::Instance()};
-    DynamicArray<char> buffer {path, temp_path_allocator};
+    ArrayList<char> buffer {};
+    Assign(buffer, temp_path_allocator, path);
 
-    if (mkdir(dyn::NullTerminated(buffer), 0700) == 0) {
+    if (mkdir(NullTerminated(buffer, temp_path_allocator), 0700) == 0) {
         return k_success;
     } else {
         if (errno == EEXIST && !options.fail_if_exists) return k_success;
         if (errno == ENOENT && options.create_intermediate_directories) {
-            dyn::Clear(buffer);
+            Clear(buffer);
             for (auto const part : SplitIterator {path, '/'}) {
-                dyn::Append(buffer, '/');
-                dyn::AppendSpan(buffer, part);
-                if (mkdir(dyn::NullTerminated(buffer), 0700) != 0) {
+                Append(buffer, temp_path_allocator, '/');
+                AppendSpan(buffer, temp_path_allocator, part);
+                if (mkdir(NullTerminated(buffer, temp_path_allocator), 0700) != 0) {
                     if (errno == EEXIST)
                         continue;
                     else
@@ -787,16 +788,17 @@ static ErrorCodeOr<LinuxWatchedDirectory*> WatchDirectory(DirectoryWatcher::Watc
                                                             .get_file_size = false,
                                                         }));
             DEFER { dir_iterator::Destroy(it); };
-            DynamicArray<char> full_subpath {dir.path, scratch_arena};
+            ArrayList<char> full_subpath {};
+            Assign(full_subpath, scratch_arena, dir.path);
             while (auto const entry = TRY(dir_iterator::Next(it, scratch_arena))) {
                 if (entry->type == FileType::Directory) {
                     String subpath = entry->subpath;
 
-                    dyn::Resize(full_subpath, dir.path.size);
-                    path::JoinAppend(full_subpath, subpath);
+                    Resize(full_subpath, scratch_arena, dir.path.size);
+                    path::JoinAppend(full_subpath, scratch_arena, subpath);
 
                     auto const subdir_watch_id =
-                        TRY(InotifyWatch(inotify_id, dyn::NullTerminated(full_subpath)));
+                        TRY(InotifyWatch(inotify_id, NullTerminated(full_subpath, scratch_arena)));
                     auto subdir = subdirs.PrependUninitialised(dir.arena);
                     PLACEMENT_NEW(subdir)
                     LinuxWatchedDirectory::SubDir {
@@ -1027,9 +1029,10 @@ PollDirectoryChanges(DirectoryWatcher& watcher, PollDirectoryChangesArgs args) {
             if (this_dir.dir.recursive && event.mask & IN_ISDIR) {
                 // NOTE: we handle the 'deleted' case under IN_IGNORED above
 
-                DynamicArray<char> subpath {args.scratch_arena};
-                if (!this_dir.IsForRoot()) path::JoinAppend(subpath, this_dir.SubDirPath());
-                if (event.len) path::JoinAppend(subpath, FromNullTerminated(event.name));
+                ArrayList<char> subpath {};
+                if (!this_dir.IsForRoot())
+                    path::JoinAppend(subpath, args.scratch_arena, this_dir.SubDirPath());
+                if (event.len) path::JoinAppend(subpath, args.scratch_arena, FromNullTerminated(event.name));
 
                 // If a folder has changed it's name we need to update that.
                 // NOTE: IN_MOVED_TO and IN_MOVED_FROM are given to the parent directory of the thing that was
@@ -1052,13 +1055,15 @@ PollDirectoryChanges(DirectoryWatcher& watcher, PollDirectoryChangesArgs args) {
 
                 // A new directory was created, we need to watch it if we are watching recursively
                 if (event.mask & IN_CREATE) {
-                    DynamicArray<char> full_path {this_dir.RootDirPath(), args.scratch_arena};
-                    path::JoinAppend(full_path, ArrayT<String>({subpath}));
+                    ArrayList<char> full_path {};
+                    Assign(full_path, args.scratch_arena, this_dir.RootDirPath());
+                    path::JoinAppend(full_path, args.scratch_arena, ArrayT<String>({subpath}));
 
                     // watch the created dir
                     {
                         auto const watch_id_outcome =
-                            InotifyWatch(watcher.native_data.int_id, dyn::NullTerminated(full_path));
+                            InotifyWatch(watcher.native_data.int_id,
+                                         NullTerminated(full_path, args.scratch_arena));
                         if (watch_id_outcome.HasError()) {
                             auto const err = watch_id_outcome.Error();
                             if (err == FilesystemError::PathDoesNotExist) {
@@ -1088,8 +1093,9 @@ PollDirectoryChanges(DirectoryWatcher& watcher, PollDirectoryChangesArgs args) {
                                                                     }));
                         DEFER { dir_iterator::Destroy(it); };
                         while (auto const entry = TRY(dir_iterator::Next(it, args.scratch_arena))) {
-                            DynamicArray<char> entry_full_path {String(full_path), args.scratch_arena};
-                            path::JoinAppend(entry_full_path, entry->subpath);
+                            ArrayList<char> entry_full_path {};
+                            Assign(entry_full_path, args.scratch_arena, full_path);
+                            path::JoinAppend(entry_full_path, args.scratch_arena, entry->subpath);
 
                             ASSERT(StartsWithSpan(entry_full_path, this_dir.RootDirPath()));
                             auto subsubpath = entry_full_path.Items().SubSpan(this_dir.RootDirPath().size);
@@ -1106,7 +1112,7 @@ PollDirectoryChanges(DirectoryWatcher& watcher, PollDirectoryChangesArgs args) {
                             if (entry->type == FileType::Directory) {
                                 auto const sub_watch_id_outcome =
                                     InotifyWatch(watcher.native_data.int_id,
-                                                 dyn::NullTerminated(entry_full_path));
+                                                 NullTerminated(entry_full_path, args.scratch_arena));
                                 bool skip = false;
                                 if (sub_watch_id_outcome.HasError()) {
                                     auto const err = sub_watch_id_outcome.Error();

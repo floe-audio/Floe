@@ -344,11 +344,11 @@ static ErrorCodeOr<void> ProcessPreset(ArenaAllocator& arena, ProcessPresetOptio
 // any .mirage-* variant). We can't express that with the single-string wildcard so scan all files and
 // filter via PresetFormatFromPath.
 static ErrorCodeOr<void>
-CollectPresetFiles(ArenaAllocator& arena, String input_path, DynamicArray<String>& out_files) {
+CollectPresetFiles(ArenaAllocator& arena, String input_path, ArrayList<String>& out_files) {
     auto const abs = TRY(CanonicalizePath(arena, input_path));
     auto const ft = TRY(GetFileType(abs));
     switch (ft) {
-        case FileType::File: dyn::Append(out_files, (String)abs); break;
+        case FileType::File: Append(out_files, arena, (String)abs); break;
         case FileType::Directory: {
             auto entries = TRY(FindEntriesInFolder(arena,
                                                    abs,
@@ -359,7 +359,7 @@ CollectPresetFiles(ArenaAllocator& arena, String input_path, DynamicArray<String
                                                    }));
             for (auto const& e : entries) {
                 if (!PresetFormatFromPath(e.subpath)) continue;
-                dyn::Append(out_files, (String)path::Join(arena, Array {(String)abs, (String)e.subpath}));
+                Append(out_files, arena, (String)path::Join(arena, Array {(String)abs, (String)e.subpath}));
             }
             break;
         }
@@ -379,22 +379,22 @@ static ErrorCodeOr<Span<String>> ResolvePresetPathInputs(ArenaAllocator& arena, 
         StdPrintF(StdStream::Err, "Error: failed to read stdin: {}\n", error);
         return error;
     });
-    DynamicArray<String> paths {arena};
+    ArrayList<String> paths {};
     for (auto line : SplitIterator {.whole = stdin_data, .token = '\n'}) {
         if (line.size && Last(line) == '\r') line.RemoveSuffix(1);
         line = WhitespaceStripped(line);
         if (line.size == 0) continue;
-        dyn::Append(paths, line);
+        Append(paths, arena, line);
     }
     if (paths.size == 0) {
         StdPrintF(StdStream::Err, "Error: no preset paths provided on stdin\n");
         return ErrorCode {CommonError::InvalidFileFormat};
     }
-    return paths.ToOwnedSpan();
+    return ToOwnedSpan(paths, arena);
 }
 
 static ErrorCodeOr<Span<String>> ExpandPresetFiles(ArenaAllocator& arena, Span<String> inputs) {
-    DynamicArray<String> files {arena};
+    ArrayList<String> files {};
     for (auto const& p : inputs) {
         if (auto const r = CollectPresetFiles(arena, p, files); r.HasError()) {
             StdPrintF(StdStream::Err, "Error: cannot read '{}': {}\n", p, r.Error());
@@ -405,7 +405,7 @@ static ErrorCodeOr<Span<String>> ExpandPresetFiles(ArenaAllocator& arena, Span<S
         StdPrintF(StdStream::Err, "Error: no preset files found in the given paths\n");
         return ErrorCode {CommonError::InvalidFileFormat};
     }
-    return files.ToOwnedSpan();
+    return ToOwnedSpan(files, arena);
 }
 
 struct RunOverPresetsOptions {

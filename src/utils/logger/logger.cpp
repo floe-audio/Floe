@@ -67,7 +67,7 @@ LogRingBuffer::Snapshot LogRingBuffer::TakeSnapshot() {
 
     Snapshot snapshot {};
 
-    dyn::Resize(snapshot.buffer, CheckedCast<usize>(size));
+    Resize(snapshot.buffer, CheckedCast<usize>(size));
 
     // We copy it so that there is no ring-buffer wrap-around issues.
     u32 out_index = 0;
@@ -200,7 +200,7 @@ ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(ArenaAllocator& scratch_arena) {
         dir_iterator::Entry const* entry;
         s128 last_modified;
     };
-    DynamicArray<Entry> entries_with_last_modified {scratch_arena};
+    ArrayList<Entry> entries_with_last_modified {};
 
     for (auto const& entry : entries) {
         if (entry.subpath == k_latest_log_filename) continue;
@@ -212,7 +212,7 @@ ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(ArenaAllocator& scratch_arena) {
         // when it was renamed. But that's still a good enough approximation.
         auto const last_modified = TRY(LastModifiedTimeNsSinceEpoch(full_path));
 
-        dyn::Append(entries_with_last_modified, Entry {&entry, last_modified});
+        Append(entries_with_last_modified, scratch_arena, Entry {&entry, last_modified});
     }
 
     if (entries_with_last_modified.size <= k_max_log_files) return k_success;

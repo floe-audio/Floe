@@ -72,7 +72,7 @@ void FilterSelection::Add(u64 key, String display_name) {
             } else {
                 WriteAdvance(n, display_name);
             }
-            dyn::Append(hashes.items, {.hash = key, .display_name = n});
+            Append(hashes.items, {.hash = key, .display_name = n});
             break;
         }
         case Type::Tags: {
@@ -90,8 +90,8 @@ void FilterSelection::Add(u64 key, String display_name) {
 void FilterSelection::Remove(u64 key) {
     switch (data.tag) {
         case Type::Hashes:
-            dyn::RemoveValueIfSwapLast(data.Get<HashesData>().items,
-                                       [key](SelectedHash const& h) { return h.hash == key; });
+            RemoveValueIfSwapLast(data.Get<HashesData>().items,
+                                  [key](SelectedHash const& h) { return h.hash == key; });
             break;
         case Type::Tags: {
             auto& tags = data.Get<TagsData>();
@@ -114,7 +114,7 @@ void FilterSelection::Toggle(u64 key, String display_name) {
 
 void FilterSelection::Clear() {
     switch (data.tag) {
-        case Type::Hashes: dyn::Clear(data.Get<HashesData>().items); break;
+        case Type::Hashes: ::Clear(data.Get<HashesData>().items); break;
         case Type::Tags: {
             auto& tags = data.Get<TagsData>();
             tags.bitset.ClearAll();
@@ -129,7 +129,7 @@ void FilterSelection::ClearToOne() {
     switch (data.tag) {
         case Type::Hashes: {
             auto& hashes = data.Get<HashesData>();
-            if (hashes.items.size > 1) dyn::Resize(hashes.items, 1);
+            if (hashes.items.size > 1) Resize(hashes.items, 1);
             break;
         }
         case Type::Tags: {
@@ -1791,7 +1791,7 @@ constexpr f32 k_breadcrumb_home_icon_scale = 0.75f;
 struct BreadcrumbLayout {
     // Crumbs between the home crumb and this index are folded into a single '…' crumb.
     usize first_shown_index;
-    DynamicArrayBounded<f32, k_max_breadcrumb_segments> label_widths;
+    BoundedArray<f32, k_max_breadcrumb_segments> label_widths;
 };
 
 // Each label takes what it needs up to an equal share of the available width, and whatever the short ones
@@ -1849,12 +1849,12 @@ static BreadcrumbLayout FitBreadcrumb(GuiBuilder& builder, Span<String const> up
     auto const separator_width = text_width("›"_s, FontType::Body);
     auto const folded_cell_width = separator_width + cell_padding + text_width("…"_s, FontType::Heading3);
 
-    DynamicArrayBounded<f32, k_max_breadcrumb_segments> natural_widths {};
+    BoundedArray<f32, k_max_breadcrumb_segments> natural_widths {};
     for (auto const label : upper_labels)
-        dyn::Append(natural_widths, text_width(label, FontType::Heading3));
+        Append(natural_widths, text_width(label, FontType::Heading3));
 
     BreadcrumbLayout layout {.first_shown_index = 1};
-    dyn::Resize(layout.label_widths, upper_labels.size);
+    Resize(layout.label_widths, upper_labels.size);
     for (;; ++layout.first_shown_index) {
         auto const first = layout.first_shown_index;
         auto const num_shown = upper_labels.size - first;
@@ -1877,43 +1877,42 @@ static String BrowseRootName(ArenaAllocator& arena, BrowserPopupOptions const& o
     return fmt::Format(arena, "All {}", options.plural_item_type_name);
 }
 
-static DynamicArrayBounded<BreadcrumbSegment, k_max_breadcrumb_segments>
+static BoundedArray<BreadcrumbSegment, k_max_breadcrumb_segments>
 BreadcrumbSegments(ArenaAllocator& arena,
                    BrowserPopupContext const& context,
                    BrowserPopupOptions const& options) {
     auto const& state = context.state;
-    DynamicArrayBounded<BreadcrumbSegment, k_max_breadcrumb_segments> segments {};
+    BoundedArray<BreadcrumbSegment, k_max_breadcrumb_segments> segments {};
     auto const level = CurrentBrowseLevel(state);
-    dyn::Append(segments,
-                {.label = BrowseRootName(arena, options),
-                 .action = level == BrowseLevel::Root ? k_nullopt
-                                                      : Optional<BreadcrumbAction> {BreadcrumbAction::Home}});
+    Append(segments,
+           {.label = BrowseRootName(arena, options),
+            .action = level == BrowseLevel::Root ? k_nullopt
+                                                 : Optional<BreadcrumbAction> {BreadcrumbAction::Home}});
 
     switch (level) {
         case BrowseLevel::Root: break;
         case BrowseLevel::CollectionSection:
         case BrowseLevel::Collection: {
             auto const in_collection = level == BrowseLevel::Collection;
-            dyn::Append(
-                segments,
-                {.label =
-                     CollectionSectionTitle(context, options, *state.browse.open_collection_section).text,
-                 .action =
-                     in_collection ? Optional<BreadcrumbAction> {BreadcrumbAction::SectionRoot} : k_nullopt});
+            Append(segments,
+                   {.label =
+                        CollectionSectionTitle(context, options, *state.browse.open_collection_section).text,
+                    .action = in_collection ? Optional<BreadcrumbAction> {BreadcrumbAction::SectionRoot}
+                                            : k_nullopt});
             if (in_collection)
-                dyn::Append(segments,
-                            {.label = options.browse_scope.collection ? options.browse_scope.collection->name
-                                                                      : String {}});
+                Append(segments,
+                       {.label = options.browse_scope.collection ? options.browse_scope.collection->name
+                                                                 : String {}});
             break;
         }
         case BrowseLevel::Attribute:
         case BrowseLevel::TagCategory: {
             auto const in_category = level == BrowseLevel::TagCategory;
-            dyn::Append(segments,
-                        {.label = AttributeTitle(options, *state.browse.open_attribute).text,
-                         .action = in_category ? Optional<BreadcrumbAction> {BreadcrumbAction::AttributeRoot}
-                                               : k_nullopt});
-            if (in_category) dyn::Append(segments, {.label = Tags(*state.browse.open_tag_category).name});
+            Append(segments,
+                   {.label = AttributeTitle(options, *state.browse.open_attribute).text,
+                    .action = in_category ? Optional<BreadcrumbAction> {BreadcrumbAction::AttributeRoot}
+                                          : k_nullopt});
+            if (in_category) Append(segments, {.label = Tags(*state.browse.open_tag_category).name});
             break;
         }
     }
@@ -2081,8 +2080,8 @@ void ApplyBrowserSettings(CommonBrowserState& state,
 
 static void BrowseBack(CommonBrowserState& state, BreadcrumbAction action) {
     if (state.browse_forward_levels.size == state.browse_forward_levels.Capacity())
-        dyn::Remove(state.browse_forward_levels, 0);
-    dyn::Append(state.browse_forward_levels, {.filters = state.filters, .location = state.browse});
+        Remove(state.browse_forward_levels, 0);
+    Append(state.browse_forward_levels, {.filters = state.filters, .location = state.browse});
     ApplyBreadcrumbAction(state, action);
     state.browse_navigation_hash = BrowseNavigationHash(state);
 }
@@ -2091,7 +2090,7 @@ static void BrowseForward(CommonBrowserState& state) {
     auto const& level = Last(state.browse_forward_levels);
     state.filters = level.filters;
     state.browse = level.location;
-    dyn::Pop(state.browse_forward_levels);
+    Pop(state.browse_forward_levels);
     state.browse_navigation_hash = BrowseNavigationHash(state);
     state.scroll_items_to_start = true;
     state.scroll_filters_to_start = true;
@@ -2112,9 +2111,9 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
 
     // Every crumb (clickable or not) shares the same font, size, case and padding. The home crumb is the
     // icon alone.
-    DynamicArrayBounded<String, k_max_breadcrumb_segments> upper_labels {};
+    BoundedArray<String, k_max_breadcrumb_segments> upper_labels {};
     for (auto const [index, segment] : Enumerate(segments))
-        dyn::Append(upper_labels, index ? UppercaseAscii(builder.arena, segment.label) : String {});
+        Append(upper_labels, index ? UppercaseAscii(builder.arena, segment.label) : String {});
     auto const fit = FitBreadcrumb(builder, upper_labels, row_width);
 
     // Every element owns its own horizontal padding rather than the row spacing them out, so hit boxes run
@@ -2186,7 +2185,7 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
         Kind kind;
         BreadcrumbAction action {}; // Back and Jump only.
     };
-    DynamicArrayBounded<ClickableCell, 3 + k_max_breadcrumb_segments> cells {};
+    BoundedArray<ClickableCell, 3 + k_max_breadcrumb_segments> cells {};
 
     auto const do_arrow_button = [&](String icon, String tooltip, bool enabled, u64 id_extra) {
         auto const button = do_cell(id_extra, enabled, tooltip);
@@ -2207,7 +2206,7 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
                                             back_action.HasValue(),
                                             HashFnv1a("back"));
         if (back_action)
-            dyn::Append(cells, {.box = button, .kind = ClickableCell::Kind::Back, .action = *back_action});
+            Append(cells, {.box = button, .kind = ClickableCell::Kind::Back, .action = *back_action});
     }
 
     {
@@ -2218,11 +2217,11 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
                                            : "Forward is only available after stepping back"_s,
                             can_go_forward,
                             HashFnv1a("forward"));
-        if (can_go_forward) dyn::Append(cells, {.box = button, .kind = ClickableCell::Kind::Forward});
+        if (can_go_forward) Append(cells, {.box = button, .kind = ClickableCell::Kind::Forward});
     }
 
     auto const handle_crumb_click = [&](Box const& crumb, BreadcrumbAction action) {
-        dyn::Append(cells, {.box = crumb, .kind = ClickableCell::Kind::Jump, .action = action});
+        Append(cells, {.box = crumb, .kind = ClickableCell::Kind::Jump, .action = action});
     };
 
     auto const do_separator = [&](u64 id_extra) {
@@ -2370,7 +2369,7 @@ struct BrowseRootRow {
 constexpr usize k_max_browse_root_rows = k_max_browse_collection_sections + k_max_browser_filters;
 
 struct BrowseRootRowList {
-    DynamicArrayBounded<BrowseRootRow, k_max_browse_root_rows> rows {};
+    BoundedArray<BrowseRootRow, k_max_browse_root_rows> rows {};
     usize num_collection_sections {}; // The first rows; the rest are attributes.
 };
 
@@ -2555,9 +2554,9 @@ static void DoFilterModeCollection(GuiBuilder& builder,
 
     if (header.button_fired || fired_via_keyboard) {
         if (Contains(collection_toggled_ids, collapse_id))
-            dyn::RemoveValue(collection_toggled_ids, collapse_id);
+            RemoveValue(collection_toggled_ids, collapse_id);
         else
-            dyn::Append(collection_toggled_ids, collapse_id);
+            Append(collection_toggled_ids, collapse_id);
 
         if (options.store) SaveCollapseStateToStore(*options.store, collection_toggled_ids, collapse_id);
     }
@@ -2783,9 +2782,9 @@ BrowserSection::Result BrowserSection::Do(GuiBuilder& builder) {
             auto& toggled_ids =
                 default_collapsed ? state.expanded_filter_headers : state.collapsed_filter_headers;
             if (Contains(toggled_ids, id))
-                dyn::RemoveValue(toggled_ids, id);
+                RemoveValue(toggled_ids, id);
             else
-                dyn::Append(toggled_ids, id);
+                Append(toggled_ids, id);
 
             if (store) SaveCollapseStateToStore(*store, toggled_ids, id);
         }
@@ -2818,18 +2817,18 @@ BrowserSection::Result BrowserSection::Do(GuiBuilder& builder) {
             if (capitalise) {
                 text = UppercaseAscii(builder.arena, text);
             } else if (folder) {
-                DynamicArrayBounded<String, sample_lib::k_max_folders + 1> parts;
+                BoundedArray<String, sample_lib::k_max_folders + 1> parts;
                 for (auto f = folder; f; f = f->parent)
-                    dyn::Append(parts, f->display_name.size ? f->display_name : f->name);
+                    AppendOrDrop(parts, f->display_name.size ? f->display_name : f->name);
 
-                if (skip_root_folder && parts.size > 1) dyn::Pop(parts);
+                if (skip_root_folder && parts.size > 1) Pop(parts);
 
                 // We want to display the last part in a less prominent way. Drilled in, it's the library or
                 // bank already shown in the filters panel, so it's dropped.
                 Optional<String> top_folder_name {};
                 if (parts.size > 1) {
                     if (!state.browse_collection_open) top_folder_name = Last(parts);
-                    dyn::Pop(parts);
+                    Pop(parts);
                 }
 
                 auto const last_index = (s32)parts.size - 1;
@@ -3218,17 +3217,17 @@ static BrowseRootRowList BrowseRootRows(BrowserPopupContext const& context,
 
     for (auto const& section : options.browse_collection_sections) {
         if (!section.entry.count && !section.listed_when_empty) continue;
-        dyn::Append(result.rows,
-                    {.id = section.id, .entry = section.entry, .right_click_menu = section.right_click_menu});
+        Append(result.rows,
+               {.id = section.id, .entry = section.entry, .right_click_menu = section.right_click_menu});
     }
 
     if (options.library_filters && options.library_filters->collection_view) {
         if (auto const count = NumListedLibraries(context.state, *options.library_filters)) {
-            dyn::Append(result.rows,
-                        {
-                            .id = LibrariesCollectionSectionId(context.browser_id),
-                            .entry = LibrariesCollectionSectionEntry(count),
-                        });
+            Append(result.rows,
+                   {
+                       .id = LibrariesCollectionSectionId(context.browser_id),
+                       .entry = LibrariesCollectionSectionEntry(count),
+                   });
         }
     }
 
@@ -3236,12 +3235,12 @@ static BrowseRootRowList BrowseRootRows(BrowserPopupContext const& context,
 
     auto const add_attribute = [&](u8 filter_index, BrowseEntry const& entry) {
         if (!entry.count) return;
-        dyn::Append(result.rows,
-                    {
-                        .id = HashFnv1a("browse-attribute") ^ filter_index,
-                        .entry = entry,
-                        .attribute_filter_index = filter_index,
-                    });
+        Append(result.rows,
+               {
+                   .id = HashFnv1a("browse-attribute") ^ filter_index,
+                   .entry = entry,
+                   .attribute_filter_index = filter_index,
+               });
     };
 
     if (options.tags_filters) {
@@ -4465,7 +4464,7 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
 
     if (context.state.mode != BrowserMode::Browse) {
         browse = {};
-        dyn::Clear(context.state.browse_forward_levels);
+        Clear(context.state.browse_forward_levels);
     }
 
     // A tag can become the selection without its category page having been opened, most often by
@@ -4514,8 +4513,7 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
     auto const navigation_hash = BrowseNavigationHash(context.state);
 
     // Forward only undoes back: any other navigation since then makes the stacked levels stale.
-    if (navigation_hash != context.state.browse_navigation_hash)
-        dyn::Clear(context.state.browse_forward_levels);
+    if (navigation_hash != context.state.browse_navigation_hash) Clear(context.state.browse_forward_levels);
 
     if (context.state.mode == BrowserMode::Browse && !IsAnyScreenshotInProgress() &&
         !context.state.items_still_loading && navigation_hash != context.state.browse_place_saved_hash) {
@@ -5062,14 +5060,14 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                 switch (current_item.visibility) {
                     case Visibility::Shown:
                     case Visibility::InCollapsedSection:
-                        dyn::RemoveValue(context.state.collapsed_filter_headers, current_item.section_id);
+                        RemoveValue(context.state.collapsed_filter_headers, current_item.section_id);
                         break;
                     case Visibility::HiddenByFilters:
                         context.state.ClearAll();
                         context.state.browse = {};
                         context.state.favourites.Clear();
                         context.state.search.size = 0;
-                        dyn::RemoveValue(context.state.collapsed_filter_headers, current_item.section_id);
+                        RemoveValue(context.state.collapsed_filter_headers, current_item.section_id);
                         break;
                     case Visibility::Loading:
                     case Visibility::NotInList:
@@ -5443,7 +5441,7 @@ TEST_CASE(TestBrowsePlaceCoding) {
     auto const make_state = [] {
         CommonBrowserState state {};
         InitCommonFilters(state);
-        dyn::Append(state.filters, FilterSelection::Bool("Extra"_s));
+        Append(state.filters, FilterSelection::Bool("Extra"_s));
         return state;
     };
 
@@ -5514,7 +5512,7 @@ TEST_CASE(TestBrowsePlaceCoding) {
             CHECK(!DecodeBrowsePlace(other, decoded));
         }
         SUBCASE("filter the state doesn't have") {
-            dyn::Pop(decoded.filters);
+            Pop(decoded.filters);
             CHECK(!DecodeBrowsePlace(encoded, decoded));
         }
 

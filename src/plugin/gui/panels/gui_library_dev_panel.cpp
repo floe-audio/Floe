@@ -72,7 +72,7 @@ static void DoUtilitiesPanel(GuiBuilder& builder, LibraryDevPanelContext& contex
                    {.text = "Copy Lua definitions path",
                     .tooltip = "Copy the path to the Lua definitions file to the clipboard"_s})) {
         auto const path = sample_lib::LuaDefinitionsFilepath(builder.arena);
-        dyn::Assign(GuiIo().out.set_clipboard_text, path);
+        Assign(GuiIo().out.set_clipboard_text, path);
         auto& notification = context.notifications.AddOrUpdate(SourceLocationHash());
         notification.icon = Notification::IconType::Success;
         AssignTruncating(notification.title, "Copied to clipboard"_s);

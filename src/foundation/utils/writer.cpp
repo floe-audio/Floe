@@ -56,16 +56,17 @@ TEST_CASE(TestWriter) {
         CHECK_EQ(aw.WrittenString(), "hello "_s);
 
         // grows past the initial allocation without losing bytes
-        DynamicArray<char> expected {a};
-        dyn::AppendSpan(expected, "hello "_s);
+        ArrayList<char> expected {};
+        DEFER { ClearAndFree(expected, a); };
+        AppendSpan(expected, a, "hello "_s);
         for (auto _ : Range(50)) {
             for (auto ch : Range<char>('a', 'z' + 1)) {
                 aw.AppendChar(ch);
-                dyn::Append(expected, ch);
+                Append(expected, a, ch);
             }
         }
         aw.AppendCharRepeated('-', 100);
-        dyn::InsertRepeated(expected, expected.size, 100, '-');
+        InsertRepeated(expected, a, expected.size, 100, '-');
         CHECK_EQ(aw.WrittenString(), expected.Items());
 
         aw.writer.DiscardBuffered();
@@ -135,25 +136,27 @@ TEST_CASE(TestWriter) {
 
     SUBCASE("format appends to a growing array") {
         LeakDetectingAllocator a;
-        DynamicArray<char> buf {a};
-        fmt::Append(buf, "{}", 1);
+        ArrayList<char> buf {};
+        DEFER { ClearAndFree(buf, a); };
+        fmt::Append(buf, a, "{}", 1);
         CHECK_EQ(buf.Items(), "1"_s);
 
-        buf.Reserve(64);
+        Reserve(buf, a, 64);
         auto const reserved_data = buf.data;
-        fmt::Append(buf, " {} {}", "two"_s, 3);
+        fmt::Append(buf, a, " {} {}", "two"_s, 3);
         CHECK_EQ(buf.Items(), "1 two 3"_s);
         CHECK(buf.data == reserved_data);
 
-        DynamicArray<char> expected {a};
-        dyn::Assign(expected, buf.Items());
+        ArrayList<char> expected {};
+        DEFER { ClearAndFree(expected, a); };
+        Assign(expected, a, buf.Items());
         for (auto _ : Range(40)) {
-            fmt::Append(buf, "{}", "0123456789"_s);
-            dyn::AppendSpan(expected, "0123456789"_s);
+            fmt::Append(buf, a, "{}", "0123456789"_s);
+            AppendSpan(expected, a, "0123456789"_s);
         }
         CHECK_EQ(buf.Items(), expected.Items());
 
-        fmt::Assign(buf, "{}", "reset"_s);
+        fmt::Assign(buf, a, "{}", "reset"_s);
         CHECK_EQ(buf.Items(), "reset"_s);
     }
     return k_success;

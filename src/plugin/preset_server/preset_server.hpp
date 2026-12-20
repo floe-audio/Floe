@@ -34,7 +34,7 @@ struct PresetFolder {
 
     String scan_folder {};
     String folder {}; // subpath of scan_folder, if any
-    DynamicArrayUnmanaged<Preset> presets {};
+    ArrayList<Preset> presets {};
     Set<sample_lib::LibraryId, NoHash> used_libraries {};
     TagsBitset used_tags {};
 
@@ -62,7 +62,7 @@ struct PresetServer {
     Mutex scan_folders_request_mutex;
     ArenaAllocator scan_folders_request_arena {Malloc::Instance(), 0, 128};
     Optional<Span<String>> scan_folders_request {};
-    MutexProtected<DynamicArray<char>> rescan_folder_requests {Malloc::Instance()};
+    MutexProtected<MallocArrayList<char>> rescan_folder_requests {};
 
     // Preset thread. Only used by free-list allocators so it's bounded by peak usage.
     ArenaAllocator arena {PageAllocator::Instance()};
@@ -77,11 +77,11 @@ struct PresetServer {
     Atomic<u64> published_version {};
 
     // Multiple readers support: track all active reader versions and maintain the oldest
-    MutexProtected<DynamicArray<u64>> active_reader_versions {Malloc::Instance()};
+    MutexProtected<MallocArrayList<u64>> active_reader_versions {};
     Atomic<u64> oldest_version_in_use = k_no_version;
 
     // The next fields are versioned and mutex protected
-    DynamicArray<PresetFolder*> folders {Malloc::Instance()};
+    MallocArrayList<PresetFolder*> folders {};
 
     // Aggregate info rebuilt from scratch on every publish. Only read under the mutex (readers copy it), so
     // the arena can be reset each time.
@@ -97,7 +97,7 @@ struct PresetServer {
     DynamicSet<u64, NoHash> preset_file_hashes {Malloc::Instance()};
     Bitset<ToInt(PresetFormat::Count)> has_preset_type {};
 
-    DynamicArrayBounded<ScanFolder, k_max_extra_scan_folders + 1> scan_folders {};
+    BoundedArray<ScanFolder, k_max_extra_scan_folders + 1> scan_folders {};
 
     Thread thread;
     WorkSignaller work_signaller;

@@ -41,7 +41,7 @@ struct Widget {
     GuiFramework* framework {};
     u32 id {};
 
-    DynamicArrayBounded<Widget*, k_max_children> children {};
+    BoundedArray<Widget*, k_max_children> children {};
 
     WidgetOptions options {};
 
@@ -62,7 +62,7 @@ struct GuiFramework {
     AllocedWidget AllocWidget() {
         auto const id = (u32)widgets.size;
         ASSERT(id != widgets.Capacity());
-        dyn::Emplace(widgets, Widget {.framework = this, .id = id});
+        Emplace(widgets, Widget {.framework = this, .id = id});
         return {Last(widgets), id};
     }
 
@@ -73,11 +73,11 @@ struct GuiFramework {
     HFONT heading_font {};
     HBRUSH static_background_brush {};
     Application* app {};
-    DynamicArrayBounded<Widget, k_max_widgets> widgets {};
+    BoundedArray<Widget, k_max_widgets> widgets {};
     PageAllocator page_allocator;
     ArenaAllocator scratch_arena {page_allocator};
     ArenaAllocator arena {PageAllocator::Instance()};
-    DynamicArray<char> buffer {arena};
+    ArrayList<char> buffer {};
     bool in_timer = false;
     bool autorun_mode = false;
 };
@@ -223,7 +223,7 @@ static UiSize GetSizeAndLayoutChildren(Widget& widget, UiSize max_size_allowed) 
 
             int num_of_expand = 0;
             int used = 0;
-            DynamicArrayBounded<Child, Widget::k_max_children> visible_children;
+            BoundedArray<Child, Widget::k_max_children> visible_children;
             for (auto [i, c] : Enumerate(widget.children)) {
                 if (!IsWindowVisible(c->window)) continue;
 
@@ -236,7 +236,7 @@ static UiSize GetSizeAndLayoutChildren(Widget& widget, UiSize max_size_allowed) 
                     ++num_of_expand;
                 }
 
-                dyn::Append(visible_children, child);
+                Append(visible_children, child);
             }
 
             UiSize max_contents {};
@@ -410,8 +410,8 @@ void RecalculateLayout(GuiFramework& framework) {
 
 String GetText(GuiFramework& framework, u32 id) {
     auto wide_text = WindowText(framework.scratch_arena, framework.widgets[id].window);
-    framework.buffer.Reserve(512);
-    dyn::Assign(framework.buffer, Narrow(framework.scratch_arena, wide_text).ValueOr({}));
+    Reserve(framework.buffer, framework.arena, 512);
+    Assign(framework.buffer, framework.arena, Narrow(framework.scratch_arena, wide_text).ValueOr({}));
     return framework.buffer.Items();
 }
 
@@ -505,7 +505,7 @@ u32 CreateStackLayoutWidget(GuiFramework& framework, Optional<u32> parent_id, Wi
     widget.window = CreatePageWindow(widget, parent ? parent->window : nullptr);
     widget.options = options;
     if (parent) {
-        dyn::Append(parent->children, &widget);
+        AppendOrDrop(parent->children, &widget);
 
         if (auto parent_options = parent->options.type.TryGet<WidgetOptions::Container>()) {
             if (parent_options->type == WidgetOptions::Container::Type::Tabs) {
@@ -627,7 +627,7 @@ u32 CreateWidget(GuiFramework& framework, u32 page, WidgetOptions options) {
 
                 button_widget.options.expand_x = true;
                 button_widget.options.type = WidgetType::RadioButtons;
-                dyn::Append(widget.children, &button_widget);
+                AppendOrDrop(widget.children, &button_widget);
             }
 
             break;
@@ -796,7 +796,7 @@ u32 CreateWidget(GuiFramework& framework, u32 page, WidgetOptions options) {
         }
     }
 
-    dyn::Append(parent.children, &widget);
+    AppendOrDrop(parent.children, &widget);
     return id;
 }
 

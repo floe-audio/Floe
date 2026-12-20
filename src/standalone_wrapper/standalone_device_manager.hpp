@@ -49,8 +49,8 @@ struct DeviceManager {
         Span<HostDeviceInfo> backends {};
         Span<ma_backend> backend_ids {};
 
-        DynamicArray<char> selected_name {Malloc::Instance()};
-        DynamicArray<char> selected_backend_name {Malloc::Instance()};
+        MallocArrayList<char> selected_name {};
+        MallocArrayList<char> selected_backend_name {};
 
         bool failed = false;
 
@@ -89,11 +89,11 @@ struct DeviceManager {
         // The names of the inputs that should be open. Until the user changes it, it's whichever input is
         // the system default.
         ArenaAllocator enabled_names_arena {Malloc::Instance()};
-        DynamicArray<String> enabled_names {Malloc::Instance()};
+        MallocArrayList<String> enabled_names {};
         bool enabled_names_chosen_by_user = false;
 
         // One per unique name: the connected inputs followed by enabled ones that aren't connected.
-        DynamicArrayBounded<HostDeviceInfo, 64> devices {};
+        BoundedArray<HostDeviceInfo, 64> devices {};
 
         bool failed = false;
 

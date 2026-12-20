@@ -41,18 +41,18 @@ void DrawBackground(imgui::Context& imgui, Rect viewport_r, ParamDescriptor cons
     }
 }
 
-static DynamicArrayBounded<f32x2, k_curve_points>
+static BoundedArray<f32x2, k_curve_points>
 CurvePointsInWindow(imgui::Context& imgui,
                     Rect viewport_r,
                     TrivialFunctionRef<f32(f32 freq_hz)> magnitude_db,
                     ParamDescriptor const& freq_param_info) {
-    DynamicArrayBounded<f32x2, k_curve_points> curve_points;
+    BoundedArray<f32x2, k_curve_points> curve_points;
     for (auto const i : Range(k_curve_points)) {
         auto const t = (f32)i / (f32)(k_curve_points - 1);
         auto const x = viewport_r.x + (t * viewport_r.w);
         auto const freq_hz = freq_param_info.ProjectValue(t);
         auto const y = DbToY(magnitude_db(freq_hz), viewport_r);
-        dyn::Append(curve_points, imgui.ViewportPosToWindowPos({x, y}));
+        Append(curve_points, imgui.ViewportPosToWindowPos({x, y}));
     }
     return curve_points;
 }

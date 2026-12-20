@@ -379,10 +379,10 @@ void GuiUpdate(GuiState& g) {
 
     auto& imgui = g.imgui;
 
-    DynamicArrayBounded<Instrument const*, k_num_layers> available_instruments;
+    BoundedArray<Instrument const*, k_num_layers> available_instruments;
     for (auto const layer_index : Range<u32>(k_num_layers)) {
         auto& l = g.engine.Layer(layer_index);
-        dyn::Append(available_instruments, &l.instrument);
+        Append(available_instruments, &l.instrument);
     }
 
     StartFrame(g.waveform_images, *frame_input.renderer);
@@ -573,10 +573,10 @@ void GuiUpdate(GuiState& g) {
         auto const& host = g.engine.host;
         auto const floe_ext =
             (FloeClapExtensionHost const*)host.get_extension(&host, k_floe_clap_extension_id);
-        DynamicArrayBounded<ThreadsafeErrorNotifications*, 3> notifs {};
-        dyn::Append(notifs, &g.engine.error_notifications);
-        dyn::Append(notifs, &g.shared_engine_systems.error_notifications);
-        if (floe_ext && floe_ext->error_notifications) dyn::Append(notifs, floe_ext->error_notifications);
+        BoundedArray<ThreadsafeErrorNotifications*, 3> notifs {};
+        Append(notifs, &g.engine.error_notifications);
+        Append(notifs, &g.shared_engine_systems.error_notifications);
+        if (floe_ext && floe_ext->error_notifications) Append(notifs, floe_ext->error_notifications);
         DoErrorsPanel(g.builder, notifs);
     }
 

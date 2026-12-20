@@ -25,7 +25,7 @@ struct MacrosGuiState {
     };
     Optional<DestinationKnob> active_destination_knob {};
 
-    DynamicArrayBounded<TrivialFixedSizeFunction<64, void(GuiState&)>, 4> draw_overlays {};
+    BoundedArray<TrivialFixedSizeFunction<64, void(GuiState&)>, 4> draw_overlays {};
 
     struct HotDestinationParam {
         Rect r {};

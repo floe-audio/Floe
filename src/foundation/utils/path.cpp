@@ -118,46 +118,46 @@ TEST_CASE(TestPath) {
     }
 
     SUBCASE("Join") {
-        DynamicArrayBounded<char, 128> s;
-        s = "foo"_s;
-        JoinAppend(s, "bar"_s, Format::Posix);
-        CHECK_EQ(s, "foo/bar"_s);
+        ArrayList<char> s {};
+        Assign(s, scratch_arena, "foo"_s);
+        JoinAppend(s, scratch_arena, "bar"_s, Format::Posix);
+        CHECK_EQ(s.Items(), "foo/bar"_s);
 
-        s = "foo/"_s;
-        JoinAppend(s, "bar"_s, Format::Posix);
-        CHECK_EQ(s, "foo/bar"_s);
+        Assign(s, scratch_arena, "foo/"_s);
+        JoinAppend(s, scratch_arena, "bar"_s, Format::Posix);
+        CHECK_EQ(s.Items(), "foo/bar"_s);
 
-        s = "foo"_s;
-        JoinAppend(s, "/bar"_s, Format::Posix);
-        CHECK_EQ(s, "foo/bar"_s);
+        Assign(s, scratch_arena, "foo"_s);
+        JoinAppend(s, scratch_arena, "/bar"_s, Format::Posix);
+        CHECK_EQ(s.Items(), "foo/bar"_s);
 
-        s = "foo/"_s;
-        JoinAppend(s, "/bar"_s, Format::Posix);
-        CHECK_EQ(s, "foo/bar"_s);
+        Assign(s, scratch_arena, "foo/"_s);
+        JoinAppend(s, scratch_arena, "/bar"_s, Format::Posix);
+        CHECK_EQ(s.Items(), "foo/bar"_s);
 
-        s = ""_s;
-        JoinAppend(s, "/bar"_s, Format::Posix);
-        CHECK_EQ(s, "bar"_s);
+        Assign(s, scratch_arena, ""_s);
+        JoinAppend(s, scratch_arena, "/bar"_s, Format::Posix);
+        CHECK_EQ(s.Items(), "bar"_s);
 
-        s = "foo"_s;
-        JoinAppend(s, ""_s, Format::Posix);
-        CHECK_EQ(s, "foo"_s);
+        Assign(s, scratch_arena, "foo"_s);
+        JoinAppend(s, scratch_arena, ""_s, Format::Posix);
+        CHECK_EQ(s.Items(), "foo"_s);
 
-        s = "foo"_s;
-        JoinAppend(s, "/"_s, Format::Posix);
-        CHECK_EQ(s, "foo"_s);
+        Assign(s, scratch_arena, "foo"_s);
+        JoinAppend(s, scratch_arena, "/"_s, Format::Posix);
+        CHECK_EQ(s.Items(), "foo"_s);
 
-        s = ""_s;
-        JoinAppend(s, ""_s, Format::Posix);
-        CHECK_EQ(s, ""_s);
+        Assign(s, scratch_arena, ""_s);
+        JoinAppend(s, scratch_arena, ""_s, Format::Posix);
+        CHECK_EQ(s.Items(), ""_s);
 
-        s = "C:/"_s;
-        JoinAppend(s, "foo"_s, Format::Windows);
-        CHECK_EQ(s, "C:/foo"_s);
+        Assign(s, scratch_arena, "C:/"_s);
+        JoinAppend(s, scratch_arena, "foo"_s, Format::Windows);
+        CHECK_EQ(s.Items(), "C:/foo"_s);
 
-        s = "/"_s;
-        JoinAppend(s, "foo"_s, Format::Posix);
-        CHECK_EQ(s, "/foo"_s);
+        Assign(s, scratch_arena, "/"_s);
+        JoinAppend(s, scratch_arena, "foo"_s, Format::Posix);
+        CHECK_EQ(s.Items(), "/foo"_s);
 
         {
             auto result = Join(scratch_arena, Array {"foo"_s, "bar"_s, "baz"_s}, Format::Posix);

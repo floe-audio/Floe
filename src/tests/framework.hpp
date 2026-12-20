@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/container/dynamic_array.hpp"
+#include "foundation/container/array_list.hpp"
 #include "foundation/container/span.hpp"
 #include "foundation/utils/maths.hpp"
 #include "foundation/utils/string.hpp"
@@ -114,13 +114,13 @@ enum class FailureAction : u8 { FailAndExitTest, FailAndContinue, LogWarningAndC
 
 class PassedSubcaseStacks {
   public:
-    PassedSubcaseStacks(Allocator& a) : m_hashes(a) {}
-    void Clear() { dyn::Clear(m_hashes); }
-    void Add(DynamicArray<SubcaseSignature> const& v) { dyn::Append(m_hashes, Hash(v)); }
-    bool Contains(DynamicArray<SubcaseSignature> const& v) const { return ::Contains(m_hashes, Hash(v)); }
+    PassedSubcaseStacks(Allocator& a) : m_allocator(a) {}
+    void Clear() { ::Clear(m_hashes); }
+    void Add(ArrayList<SubcaseSignature> const& v) { Append(m_hashes, m_allocator, Hash(v)); }
+    bool Contains(ArrayList<SubcaseSignature> const& v) const { return ::Contains(m_hashes, Hash(v)); }
 
   private:
-    static u64 Hash(DynamicArray<SubcaseSignature> const& v) {
+    static u64 Hash(ArrayList<SubcaseSignature> const& v) {
         u64 hash = HashInit();
         for (auto const& s : v) {
             HashUpdate(hash, s.name.Items());
@@ -130,7 +130,8 @@ class PassedSubcaseStacks {
         return hash;
     }
 
-    DynamicArray<u64> m_hashes;
+    Allocator& m_allocator;
+    ArrayList<u64> m_hashes {};
 };
 
 struct Tester {
@@ -201,8 +202,8 @@ struct Tester {
 
     // private
     ArenaAllocator arena {PageAllocator::Instance()};
-    DynamicArray<TestCase> test_cases {arena};
-    DynamicArray<SubcaseSignature> subcases_stack {arena};
+    ArrayList<TestCase> test_cases {};
+    ArrayList<SubcaseSignature> subcases_stack {};
     PassedSubcaseStacks subcases_passed {arena};
     usize subcases_current_max_level {};
     bool should_reenter {};

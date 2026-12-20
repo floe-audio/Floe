@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/container/dynamic_array.hpp"
+#include "foundation/container/array_list.hpp"
 #include "foundation/container/span.hpp"
 #include "os/misc.hpp"
 
@@ -27,7 +27,7 @@ struct BenchmarkCase {
 
 struct Benchmarker {
     ArenaAllocator arena {PageAllocator::Instance()};
-    DynamicArrayUnmanaged<BenchmarkCase> benchmark_cases {};
+    ArrayList<BenchmarkCase> benchmark_cases {};
 };
 
 void RegisterBenchmark(Benchmarker& benchmarker, BenchmarkFunction f, String name);

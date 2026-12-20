@@ -111,12 +111,12 @@ void SetAlwaysScannedFolder(ScanFolders& sf, Optional<String> always_scanned_fol
 
     if (sf.has_always_scanned_folder) {
         sf.path_pool.Free(sf.folders[0].path);
-        dyn::Remove(sf.folders, (usize)0);
+        Remove(sf.folders, (usize)0);
         sf.has_always_scanned_folder = false;
     }
 
     if (always_scanned_folder) {
-        dyn::Prepend(sf.folders, {.path = sf.path_pool.Clone(*always_scanned_folder, sf.arena)});
+        Prepend(sf.folders, {.path = sf.path_pool.Clone(*always_scanned_folder, sf.arena)});
         sf.has_always_scanned_folder = true;
     }
 }
@@ -141,18 +141,21 @@ void SetFolders(ScanFolders& sf, Span<String const> new_folders) {
     for (usize i = sf.has_always_scanned_folder ? 1 : 0; i < sf.folders.size;) {
         if (!Find(new_folders, sf.folders[i].path)) {
             sf.path_pool.Free(sf.folders[i].path);
-            dyn::Remove(sf.folders, i);
+            Remove(sf.folders, i);
         } else {
             ++i;
         }
     }
 
-    // Add new folders.
+    // Add new folders. A slot is always kept free for the always-scanned folder.
     for (auto const f : new_folders) {
         ASSERT(path::IsAbsolute(f));
 
-        if (!FindIf(sf.folders, [f](auto const scan_folder) { return f == scan_folder.path; }))
-            dyn::Append(sf.folders, {.path = sf.path_pool.Clone(f, sf.arena), .scan_issued = false});
+        if (FindIf(sf.folders, [f](auto const scan_folder) { return f == scan_folder.path; })) continue;
+
+        auto const num_extra_folders = sf.folders.size - (sf.has_always_scanned_folder ? 1 : 0);
+        if (num_extra_folders == k_max_extra_scan_folders) break;
+        Append(sf.folders, {.path = sf.path_pool.Clone(f, sf.arena), .scan_issued = false});
     }
 }
 

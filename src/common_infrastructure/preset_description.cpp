@@ -376,7 +376,7 @@ String WriteAutoDescription(AutoDescriptionBuffer& text,
         // Index into fx_entries (below) if this phrase mentions an FX, else -1.
         s32 fx_entry_index = -1;
     };
-    DynamicArrayBounded<Phrase, 16> phrases {};
+    BoundedArray<Phrase, 16> phrases {};
 
     // Attack character
     bool const all_slow = envelope_layer_count > 0 && slow_attack_count == envelope_layer_count;
@@ -391,9 +391,9 @@ String WriteAutoDescription(AutoDescriptionBuffer& text,
             }
             return m;
         }();
-        dyn::Append(phrases, Phrase {PhraseKind::SlowAttack, 0.3f + (max_attack * 0.4f)});
+        Append(phrases, Phrase {PhraseKind::SlowAttack, 0.3f + (max_attack * 0.4f)});
     } else if (envelope_layer_count > 0 && percussive_count == envelope_layer_count) {
-        dyn::Append(phrases, Phrase {PhraseKind::Percussive, 0.7f});
+        Append(phrases, Phrase {PhraseKind::Percussive, 0.7f});
     }
 
     // Layering - only mention the same-instrument stacked case. Plain layer counts ("2 layers", "3 layers")
@@ -405,38 +405,38 @@ String WriteAutoDescription(AutoDescriptionBuffer& text,
     auto const granular_total = granular_speed_count + granular_position_count;
     if (granular_total > 0)
         if (granular_position_count >= granular_speed_count)
-            dyn::Append(phrases, Phrase {PhraseKind::GranularPosition, 0.8f});
+            Append(phrases, Phrase {PhraseKind::GranularPosition, 0.8f});
         else
-            dyn::Append(phrases, Phrase {PhraseKind::GranularSpeed, 0.75f});
+            Append(phrases, Phrase {PhraseKind::GranularSpeed, 0.75f});
     else if (any_micro_loop)
-        dyn::Append(phrases, Phrase {PhraseKind::MicroLoop, 0.85f});
+        Append(phrases, Phrase {PhraseKind::MicroLoop, 0.85f});
     else if (any_looping)
-        dyn::Append(phrases, Phrase {PhraseKind::Looping, 0.15f});
+        Append(phrases, Phrase {PhraseKind::Looping, 0.15f});
 
     // Arpeggiator: if every active layer is arpeggiated it's the defining feature; if only some are
     // arpeggiated it's a textural element layered over the rest.
     if (arp_layer_count > 0) {
         bool const all_arp = arp_layer_count == num_layers;
         if (any_arp_fixed && all_arp)
-            dyn::Append(phrases, Phrase {PhraseKind::FixedArpeggio, 0.85f});
+            Append(phrases, Phrase {PhraseKind::FixedArpeggio, 0.85f});
         else if (all_arp)
-            dyn::Append(phrases, Phrase {PhraseKind::Arpeggiated, 0.8f});
+            Append(phrases, Phrase {PhraseKind::Arpeggiated, 0.8f});
         else
-            dyn::Append(phrases, Phrase {PhraseKind::ArpeggiatedLayer, 0.45f});
+            Append(phrases, Phrase {PhraseKind::ArpeggiatedLayer, 0.45f});
     }
 
     // Monophonic (all active layers)
     if (mono_layer_count > 0 && mono_layer_count == num_layers)
-        dyn::Append(phrases, Phrase {PhraseKind::Monophonic, 0.8f});
+        Append(phrases, Phrase {PhraseKind::Monophonic, 0.8f});
 
     // Filter character (skip if LFO is targeting filter, since we'll describe that instead)
     bool const lfo_targets_filter =
         any_lfo_active && lfo_dest && *lfo_dest == param_values::LfoDestination::Filter;
     if (!lfo_targets_filter) {
         if (any_filter_sweep)
-            dyn::Append(phrases, Phrase {PhraseKind::FilterSwept, 0.55f});
+            Append(phrases, Phrase {PhraseKind::FilterSwept, 0.55f});
         else if (any_filter_active)
-            dyn::Append(phrases, Phrase {PhraseKind::Filtered, 0.25f});
+            Append(phrases, Phrase {PhraseKind::Filtered, 0.25f});
     }
 
     // LFO
@@ -456,30 +456,30 @@ String WriteAutoDescription(AutoDescriptionBuffer& text,
         switch (*lfo_dest) {
             case param_values::LfoDestination::Volume:
                 if (fast_lfo)
-                    dyn::Append(phrases, Phrase {PhraseKind::LfoGated, 0.75f});
+                    Append(phrases, Phrase {PhraseKind::LfoGated, 0.75f});
                 else if (harsh_shape)
-                    dyn::Append(phrases, Phrase {PhraseKind::LfoStuttering, 0.65f});
+                    Append(phrases, Phrase {PhraseKind::LfoStuttering, 0.65f});
                 else if (!slow_lfo)
-                    dyn::Append(phrases, Phrase {PhraseKind::LfoTremolo, lfo_salience});
+                    Append(phrases, Phrase {PhraseKind::LfoTremolo, lfo_salience});
                 else
-                    dyn::Append(phrases, Phrase {PhraseKind::LfoVolumeSwell, 0.35f});
+                    Append(phrases, Phrase {PhraseKind::LfoVolumeSwell, 0.35f});
                 break;
             case param_values::LfoDestination::Filter:
                 if (harsh_shape)
-                    dyn::Append(phrases, Phrase {PhraseKind::LfoSteppedFilter, 0.6f});
+                    Append(phrases, Phrase {PhraseKind::LfoSteppedFilter, 0.6f});
                 else
-                    dyn::Append(phrases, Phrase {PhraseKind::LfoFilterWobble, 0.5f});
+                    Append(phrases, Phrase {PhraseKind::LfoFilterWobble, 0.5f});
                 break;
             case param_values::LfoDestination::Pan:
-                dyn::Append(phrases, Phrase {PhraseKind::LfoAutoPan, 0.3f});
+                Append(phrases, Phrase {PhraseKind::LfoAutoPan, 0.3f});
                 break;
             case param_values::LfoDestination::Pitch:
                 if (fast_lfo)
-                    dyn::Append(phrases, Phrase {PhraseKind::LfoPitchModulation, 0.7f});
+                    Append(phrases, Phrase {PhraseKind::LfoPitchModulation, 0.7f});
                 else if (smooth_shape)
-                    dyn::Append(phrases, Phrase {PhraseKind::LfoVibrato, 0.4f});
+                    Append(phrases, Phrase {PhraseKind::LfoVibrato, 0.4f});
                 else
-                    dyn::Append(phrases, Phrase {PhraseKind::LfoPitchWarping, 0.6f});
+                    Append(phrases, Phrase {PhraseKind::LfoPitchWarping, 0.6f});
                 break;
             case param_values::LfoDestination::GranularPosition: break;
             case param_values::LfoDestination::Count: break;
@@ -524,7 +524,7 @@ String WriteAutoDescription(AutoDescriptionBuffer& text,
                 fx_entries[i].mentioned = true;
                 fx_index = i;
             }
-        dyn::Append(phrases, Phrase {kind, salience, fx_index});
+        Append(phrases, Phrase {kind, salience, fx_index});
         mentioned_fx++;
     };
 
@@ -564,7 +564,7 @@ String WriteAutoDescription(AutoDescriptionBuffer& text,
         for (s32 i = 0; i < (s32)ArraySize(fx_entries); i++) {
             auto& e = fx_entries[i];
             if (is_on(e.on_param) && !e.mentioned) {
-                dyn::Append(phrases, Phrase {e.generic_kind, 0.2f, i});
+                Append(phrases, Phrase {e.generic_kind, 0.2f, i});
                 mentioned_fx++;
             }
         }

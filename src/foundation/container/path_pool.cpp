@@ -9,14 +9,14 @@ TEST_CASE(TestPathPool) {
     PathPool pool;
 
     SUBCASE("all allocations are freed") {
-        DynamicArrayBounded<String, 10> paths;
-        dyn::Append(paths, pool.Clone("abcde", a));
-        dyn::Append(paths, pool.Clone("a", a));
-        dyn::Append(paths, pool.Clone("b", a));
-        dyn::Append(paths, pool.Clone("c", a));
-        dyn::Append(paths, pool.Clone("abc", a));
-        dyn::Append(paths, pool.Clone("ab", a));
-        dyn::Append(paths, pool.Clone("a", a));
+        BoundedArray<String, 10> paths;
+        Append(paths, pool.Clone("abcde", a));
+        Append(paths, pool.Clone("a", a));
+        Append(paths, pool.Clone("b", a));
+        Append(paths, pool.Clone("c", a));
+        Append(paths, pool.Clone("abc", a));
+        Append(paths, pool.Clone("ab", a));
+        Append(paths, pool.Clone("a", a));
 
         for (auto p : paths)
             pool.Free(p);

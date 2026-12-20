@@ -82,11 +82,9 @@ bool IsFactoryPresetBank(FolderNode const& bank_node) {
 Optional<String> FolderPath(FolderNode const* folder, ArenaAllocator& arena) {
     if (!folder) return k_nullopt;
 
-    DynamicArrayBounded<String, 20> parts;
-    for (auto f = folder; f; f = f->parent) {
-        auto const appended = dyn::Append(parts, f->name);
-        ASSERT(appended);
-    }
+    BoundedArray<String, 20> parts;
+    for (auto f = folder; f; f = f->parent)
+        Append(parts, f->name);
     Reverse(parts);
 
     return path::Join(arena, parts);
@@ -204,21 +202,21 @@ static u64 OldestVersion(Span<u64> versions) {
 }
 
 // Reader thread
-static void BeginReaderUsingVersion(MutexProtected<DynamicArray<u64>>& active_versions,
+static void BeginReaderUsingVersion(MutexProtected<MallocArrayList<u64>>& active_versions,
                                     Atomic<u64>& oldest_version_in_use,
                                     u64 version) {
     active_versions.Use([&](auto& array) {
-        dyn::Append(array, version);
+        Append(array, version);
         oldest_version_in_use.Store(OldestVersion(array), StoreMemoryOrder::Release);
     });
 }
 
 // Reader thread
-static void EndReaderUsingVersion(MutexProtected<DynamicArray<u64>>& active_versions,
+static void EndReaderUsingVersion(MutexProtected<MallocArrayList<u64>>& active_versions,
                                   Atomic<u64>& oldest_version_in_use,
                                   u64 version) {
     active_versions.Use([&](auto& array) {
-        dyn::RemoveValueSwapLast(array, version);
+        RemoveValueSwapLast(array, version);
         if (array.size == 0)
             oldest_version_in_use.Store(PresetServer::k_no_version, StoreMemoryOrder::Release);
         else
@@ -343,29 +341,28 @@ static void AddPresetToFolder(PresetFolder& folder,
 
     ASSERT(state.extras.preset_uuid);
 
-    dyn::AppendUnmanaged(
-        folder.presets,
-        folder.arena,
-        PresetFolder::Preset {
-            .name = folder.arena.Clone(path::FilenameWithoutExtension(entry.subpath)),
-            .metadata {
-                .tags = ({
-                    folder.used_tags |= state.metadata.tags;
-                    state.metadata.tags;
-                }),
-                .author = folder.arena.Clone(state.metadata.author),
-                .description = folder.arena.Clone(state.metadata.description),
-            },
-            .author_hash = Hash(state.metadata.author.Items()),
-            .used_libraries = used_libraries,
-            .file_hash = file_hash,
-            .preset_uuid = state.extras.preset_uuid,
-            .full_path_hash = full_path_hash,
-            .file_extension = file_format == PresetFormat::Mirage
-                                  ? (String)folder.arena.Clone(path::Extension(entry.subpath))
-                                  : ""_s,
-            .file_format = file_format,
-        });
+    Append(folder.presets,
+           folder.arena,
+           PresetFolder::Preset {
+               .name = folder.arena.Clone(path::FilenameWithoutExtension(entry.subpath)),
+               .metadata {
+                   .tags = ({
+                       folder.used_tags |= state.metadata.tags;
+                       state.metadata.tags;
+                   }),
+                   .author = folder.arena.Clone(state.metadata.author),
+                   .description = folder.arena.Clone(state.metadata.description),
+               },
+               .author_hash = Hash(state.metadata.author.Items()),
+               .used_libraries = used_libraries,
+               .file_hash = file_hash,
+               .preset_uuid = state.extras.preset_uuid,
+               .full_path_hash = full_path_hash,
+               .file_extension = file_format == PresetFormat::Mirage
+                                     ? (String)folder.arena.Clone(path::Extension(entry.subpath))
+                                     : ""_s,
+               .file_format = file_format,
+           });
 }
 
 constexpr usize k_max_nested_folders = 10;
@@ -430,11 +427,7 @@ struct FoldersAggregateInfo {
         usize used = 0;
     };
 
-    FoldersAggregateInfo(ArenaAllocator& arena, usize folders_used)
-        : arena {arena}
-        , folder_node_indices {arena}
-        , folder_node_preset_bank_indices {arena}
-        , folder_display_order {arena} {
+    FoldersAggregateInfo(ArenaAllocator& arena, usize folders_used) : arena {arena} {
         // We must know the full size up front so no reallocation happens.
         folder_node_allocator.folders = arena.AllocateExactSizeUninitialised<FolderNode>(folders_used);
         listing_allocator.folders = arena.AllocateExactSizeUninitialised<PresetFolderListing>(folders_used);
@@ -488,7 +481,7 @@ struct FoldersAggregateInfo {
 
             auto const index = CheckedCast<usize>(node - folder_node_allocator.folders.data);
             ASSERT(index < folder_node_allocator.used);
-            dyn::Append(folder_node_indices, index);
+            Append(folder_node_indices, arena, index);
         }
 
         for (auto const& preset : folder.presets)
@@ -759,7 +752,7 @@ struct FoldersAggregateInfo {
                 }
             }
 
-            DynamicArray<FolderNode*> miscellaneous_banks {scratch_arena};
+            ArrayList<FolderNode*> miscellaneous_banks {};
 
             // Add orphaned PresetFolder nodes to new "Miscellaneous" banks.
             ForEachNode(root, [&](FolderNode* node) {
@@ -771,15 +764,15 @@ struct FoldersAggregateInfo {
                 // The node is not part of any bank. We should see if we should create metadata for it
                 // by again walking up the tree, this time looking for the topmost parent that has a
                 // PresetFolder; we will put the metadata there.
-                DynamicArrayBounded<FolderNode*, k_max_nested_folders> lineage {};
+                BoundedArray<FolderNode*, k_max_nested_folders> lineage {};
                 for (auto n = node; n; n = n->parent)
-                    dyn::Append(lineage, n);
+                    AppendOrDrop(lineage, n);
 
                 // Walk back down the lineage looking for a PresetFolder, we use the topmost one we find.
                 for (usize i = lineage.size; i-- > 0;) {
                     if (auto const listing = lineage[i]->user_data.As<PresetFolderListing>();
                         listing->folder) {
-                        dyn::AppendIfNotAlreadyThere(miscellaneous_banks, lineage[i]);
+                        AppendIfNotAlreadyThere(miscellaneous_banks, scratch_arena, lineage[i]);
                         break;
                     }
                 }
@@ -805,7 +798,7 @@ struct FoldersAggregateInfo {
                     for (; node->parent && PresetBankAtNode(*node->parent) == m; node = node->parent)
                         ;
                     auto const index = CheckedCast<usize>(node - folder_node_allocator.folders.data);
-                    dyn::AppendIfNotAlreadyThere(folder_node_preset_bank_indices, index);
+                    AppendIfNotAlreadyThere(folder_node_preset_bank_indices, arena, index);
                 }
             });
 
@@ -876,7 +869,7 @@ struct FoldersAggregateInfo {
             }
             ranks;
         });
-        dyn::Resize(folder_display_order, folder_node_indices.size);
+        Resize(folder_display_order, arena, folder_node_indices.size);
         for (auto const folder_index : Range(folder_display_order.size))
             folder_display_order[folder_index] = folder_index;
         Sort(folder_display_order, [&](usize a, usize b) {
@@ -910,9 +903,9 @@ struct FoldersAggregateInfo {
     FolderNodeAllocator folder_node_allocator;
     ListingAllocator listing_allocator;
     OrderedHashTable<String, FolderNode*> scan_folder_nodes;
-    DynamicArray<usize> folder_node_indices;
-    DynamicArray<usize> folder_node_preset_bank_indices;
-    DynamicArray<usize> folder_display_order;
+    ArrayList<usize> folder_node_indices {};
+    ArrayList<usize> folder_node_preset_bank_indices {};
+    ArrayList<usize> folder_display_order {};
     Bitset<ToInt(PresetFormat::Count)> has_preset_type {};
 };
 
@@ -943,8 +936,7 @@ AppendFolderAndPublish(PresetServer& server, PresetFolder* new_preset_folder, Ar
     server.mutex.Lock();
     DEFER { server.mutex.Unlock(); };
 
-    dyn::MakeUninitialisedGap(server.folders, insert_point, 1);
-    server.folders[insert_point] = new_preset_folder;
+    Insert(server.folders, insert_point, new_preset_folder);
 
     info.CopyToServer(server);
     ASSERT_EQ(server.folders.size, server.folder_node_order_indices.size);
@@ -972,7 +964,7 @@ static void RemoveFolderAndPublish(PresetServer& server, usize index, ArenaAlloc
     server.mutex.Lock();
     DEFER { server.mutex.Unlock(); };
 
-    dyn::Remove(server.folders, index);
+    Remove(server.folders, index);
 
     info.CopyToServer(server);
 
@@ -1031,7 +1023,7 @@ ReadPresetBankFile(String path, ArenaAllocator& arena, ArenaAllocator& scratch_a
     return ParsePresetBankFile(file_data, arena);
 }
 
-using AncestorFolderIdentities = DynamicArrayBounded<FileIdentity, k_max_nested_folders + 1>;
+using AncestorFolderIdentities = BoundedArray<FileIdentity, k_max_nested_folders + 1>;
 
 static ErrorCodeOr<void> ScanFolder(PresetServer& server,
                                     String subfolder_of_scan_folder,
@@ -1146,9 +1138,9 @@ static ErrorCodeOr<void> ScanFolder(PresetServer& server,
             AppendFolderAndPublish(server, preset_folder, scratch_arena);
     }
 
-    if (folder_identity) dyn::Append(ancestor_folders, *folder_identity);
+    if (folder_identity) Append(ancestor_folders, *folder_identity);
     DEFER {
-        if (folder_identity) dyn::Pop(ancestor_folders);
+        if (folder_identity) Pop(ancestor_folders);
     };
 
     for (auto const& entry : entries) {
@@ -1204,28 +1196,26 @@ static void ServerThread(PresetServer& server) {
             DEFER { server.scan_folders_request_mutex.Unlock(); };
 
             if (server.scan_folders_request) {
-                dyn::RemoveValueIfSwapLast(
-                    server.scan_folders,
-                    [&](PresetServer::ScanFolder const& scan_folder) {
-                        // Never remove the always scanned folder.
-                        if (scan_folder.always_scanned_folder) return false;
+                RemoveValueIfSwapLast(server.scan_folders, [&](PresetServer::ScanFolder const& scan_folder) {
+                    // Never remove the always scanned folder.
+                    if (scan_folder.always_scanned_folder) return false;
 
-                        // We don't remove the folder if it's in the new set of folders.
-                        if (path::Contains(*server.scan_folders_request, scan_folder.path)) return false;
+                    // We don't remove the folder if it's in the new set of folders.
+                    if (path::Contains(*server.scan_folders_request, scan_folder.path)) return false;
 
-                        // The folder is not in the new set of folders. We should remove the preset
-                        // folders that relate to it so they disappear from the listing.
-                        for (usize i = 0; i < server.folders.size;) {
-                            auto& preset_folder = *server.folders[i];
-                            if (preset_folder.scan_folder == scan_folder.path)
-                                RemoveFolderAndPublish(server, i, scratch_arena);
-                            else
-                                ++i;
-                        }
+                    // The folder is not in the new set of folders. We should remove the preset
+                    // folders that relate to it so they disappear from the listing.
+                    for (usize i = 0; i < server.folders.size;) {
+                        auto& preset_folder = *server.folders[i];
+                        if (preset_folder.scan_folder == scan_folder.path)
+                            RemoveFolderAndPublish(server, i, scratch_arena);
+                        else
+                            ++i;
+                    }
 
-                        server.scan_folder_path_pool.Free(scan_folder.path);
-                        return true;
-                    });
+                    server.scan_folder_path_pool.Free(scan_folder.path);
+                    return true;
+                });
 
                 for (auto const& path : *server.scan_folders_request) {
                     bool already_exists = false;
@@ -1238,12 +1228,12 @@ static void ServerThread(PresetServer& server) {
 
                     if (already_exists) continue;
 
-                    dyn::Append(server.scan_folders,
-                                PresetServer::ScanFolder {
-                                    .path = server.scan_folder_path_pool.Clone(path, server.arena),
-                                    .always_scanned_folder = false,
-                                    .scanned = false,
-                                });
+                    Append(server.scan_folders,
+                           PresetServer::ScanFolder {
+                               .path = server.scan_folder_path_pool.Clone(path, server.arena),
+                               .always_scanned_folder = false,
+                               .scanned = false,
+                           });
                 }
 
                 server.scan_folders_request = k_nullopt;
@@ -1253,7 +1243,7 @@ static void ServerThread(PresetServer& server) {
         }
 
         // Batch up changes.
-        DynamicArray<PresetServer::ScanFolder*> rescan_folders {scratch_arena};
+        ArrayList<PresetServer::ScanFolder*> rescan_folders {};
 
         // Consume rescan-requests
         server.rescan_folder_requests.Use([&](auto& buf) {
@@ -1261,14 +1251,14 @@ static void ServerThread(PresetServer& server) {
                  SplitIterator {.whole = buf, .token = '\0', .skip_consecutive = true}) {
                 for (auto& f : server.scan_folders)
                     if (path::Equal(f.path, rescan_folder) || path::IsWithinDirectory(rescan_folder, f.path))
-                        dyn::AppendIfNotAlreadyThere(rescan_folders, &f);
+                        AppendIfNotAlreadyThere(rescan_folders, scratch_arena, &f);
             }
-            dyn::Clear(buf);
+            Clear(buf);
         });
 
         if (server.rescan_all_requested.Exchange(false, RmwMemoryOrder::AcquireRelease))
             for (auto& f : server.scan_folders)
-                dyn::AppendIfNotAlreadyThere(rescan_folders, &f);
+                AppendIfNotAlreadyThere(rescan_folders, scratch_arena, &f);
 
         if (watcher) {
             auto const dirs_to_watch = ({
@@ -1326,7 +1316,7 @@ static void ServerThread(PresetServer& server) {
 
                         // For now, we ignore the granularity of the changes and just rescan the whole
                         // folder. IMPROVE: handle changes more granularly.
-                        dyn::AppendIfNotAlreadyThere(rescan_folders, &scan_folder);
+                        AppendIfNotAlreadyThere(rescan_folders, scratch_arena, &scan_folder);
                     }
                 }
             }
@@ -1414,8 +1404,8 @@ bool AreFoldersScanning(PresetServer& server) { return !WaitIfFoldersAreScanning
 
 void RescanFolder(PresetServer& server, String folder) {
     server.rescan_folder_requests.Use([&](auto& buf) {
-        dyn::AppendSpan(buf, folder);
-        dyn::Append(buf, '\0');
+        AppendSpan(buf, folder);
+        Append(buf, '\0');
         server.is_scanning.Store(true, StoreMemoryOrder::Release);
     });
     server.work_signaller.Signal();
@@ -1440,12 +1430,12 @@ void SetExtraScanFolders(PresetServer& server, Span<String const> folders) {
 }
 
 void InitPresetServer(PresetServer& server, String always_scanned_folder) {
-    dyn::Append(server.scan_folders,
-                {
-                    // We can use the server arena directly because the server thread isn't running yet.
-                    .path = server.scan_folder_path_pool.Clone(always_scanned_folder, server.arena),
-                    .always_scanned_folder = true,
-                });
+    Append(server.scan_folders,
+           {
+               // We can use the server arena directly because the server thread isn't running yet.
+               .path = server.scan_folder_path_pool.Clone(always_scanned_folder, server.arena),
+               .always_scanned_folder = true,
+           });
     server.is_scanning.Store(true, StoreMemoryOrder::Release);
 
     server.thread.Start([&server]() { ServerThread(server); }, "presets");

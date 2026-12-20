@@ -47,7 +47,7 @@ struct AsyncOperation {
     // Private.
     Request in_flight {}; // Read by the worker while the future is in progress.
     bool in_flight_discarded {};
-    DynamicArray<Request> queued {Malloc::Instance()};
+    MallocArrayList<Request> queued {};
     Future<Result> future {};
 };
 
@@ -57,7 +57,7 @@ template <typename Op>
 void StartNextIfIdle(Op& op, ThreadPool& thread_pool) {
     if (!op.future.IsInactive() || !op.queued.size) return;
     op.in_flight = Move(op.queued[0]);
-    dyn::Remove(op.queued, 0);
+    Remove(op.queued, 0);
     op.in_flight_discarded = false;
     thread_pool.Async(op.future,
                       ThreadPool::AsyncJob {
@@ -72,12 +72,12 @@ template <typename Op>
 PUBLIC void Submit(Op& op, ThreadPool& thread_pool, typename Op::Request request) {
     switch (op.policy) {
         case AsyncOperationPolicy::NewestWins:
-            dyn::Clear(op.queued);
+            Clear(op.queued);
             if (!op.future.IsInactive()) op.in_flight_discarded = true;
             break;
         case AsyncOperationPolicy::InOrder: break;
     }
-    dyn::Append(op.queued, Move(request));
+    Append(op.queued, Move(request));
     detail::StartNextIfIdle(op, thread_pool);
 }
 
@@ -97,7 +97,7 @@ PUBLIC Optional<typename Op::Completed> TryCollect(Op& op, ThreadPool& thread_po
 template <typename Op>
 PUBLIC void DiscardPending(Op& op) {
     ASSERT(op.policy == AsyncOperationPolicy::NewestWins);
-    dyn::Clear(op.queued);
+    Clear(op.queued);
     if (!op.future.IsInactive()) op.in_flight_discarded = true;
 }
 
@@ -113,7 +113,7 @@ template <typename Op>
 PUBLIC void Shutdown(Op& op, ThreadPool& thread_pool) {
     switch (op.policy) {
         case AsyncOperationPolicy::NewestWins: {
-            dyn::Clear(op.queued);
+            Clear(op.queued);
             auto _ = op.future.ShutdownAndRelease();
             break;
         }

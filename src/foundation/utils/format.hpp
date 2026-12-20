@@ -4,7 +4,7 @@
 #pragma once
 #include <stb_sprintf.h>
 
-#include "foundation/container/dynamic_array.hpp"
+#include "foundation/container/array_list.hpp"
 #include "foundation/container/fixed_string.hpp"
 #include "foundation/container/span.hpp"
 #include "foundation/container/tagged_union.hpp"
@@ -605,35 +605,55 @@ PUBLIC inline ErrorCodeOr<void> AppendLineRaw(Writer& writer, Arg const& arg) {
 //=================================================
 namespace details {
 
-// The array's allocation is lent to the writer for the duration, so the array is empty while formatting.
-template <typename... Args>
-PUBLIC inline void AppendFormatted(DynamicArray<char>& output, String format, Args const&... args) {
-    auto const lent = output.ToOwnedSpanUnchangedCapacity();
-    AllocatingWriter writer {output.allocator, {(u8*)lent.items.data, lent.capacity}, lent.items.size};
+// The list's allocation is lent to the writer for the duration, so the list is empty while formatting.
+template <AllocatedList ListType, typename... Args>
+requires(Same<typename ListType::ValueType, char>)
+PUBLIC inline void
+AppendFormatted(ListType& output, Allocator& allocator, String format, Args const&... args) {
+    auto const lent_allocation = output.AllocatedSpan();
+    auto const lent_used = output.size;
+    output.items = {};
+    output.capacity_bytes = 0;
+    AllocatingWriter writer {allocator, lent_allocation, lent_used};
     MUST_HOT(FormatToWriter(writer.writer, format, args...));
     auto const returned = writer.ToOwnedAllocation();
-    output.TakeOwnership({(char*)returned.allocation.data, returned.used}, returned.allocation.size);
+    output.items = {(char*)returned.allocation.data, returned.used};
+    output.capacity_bytes = returned.allocation.size;
 }
 
 } // namespace details
 
-template <dyn::DynArray DynCharArray, typename... Args>
-PUBLIC inline void Append(DynCharArray& output, String format, Args const&... args) {
-    output.Reserve(output.size + (format.size * 2));
-    details::AppendFormatted(output, format, args...);
+template <typename... Args>
+PUBLIC inline void Append(ArrayList<char>& output, Allocator& allocator, String format, Args const&... args) {
+    Reserve(output, allocator, output.size + (format.size * 2));
+    details::AppendFormatted(output, allocator, format, args...);
+}
+
+template <typename AllocatorSource, typename... Args>
+PUBLIC inline void
+Append(OwningArrayList<char, AllocatorSource>& output, String format, Args const&... args) {
+    Reserve(output, output.size + (format.size * 2));
+    details::AppendFormatted(output, AllocatorSource::Instance(), format, args...);
+}
+
+// Replaces the contents.
+template <typename... Args>
+PUBLIC inline void Assign(ArrayList<char>& output, Allocator& allocator, String format, Args const&... args) {
+    Clear(output);
+    Append(output, allocator, format, args...);
+}
+
+// Replaces the contents.
+template <typename AllocatorSource, typename... Args>
+PUBLIC inline void
+Assign(OwningArrayList<char, AllocatorSource>& output, String format, Args const&... args) {
+    Clear(output);
+    Append(output, format, args...);
 }
 
 template <typename... Args>
 PUBLIC inline void Append(MemoryWriter& output, String format, Args const&... args) {
     MUST_HOT(FormatToWriter(output.writer, format, args...));
-}
-
-template <dyn::DynArray DynCharArray, typename... Args>
-PUBLIC inline auto& Assign(DynCharArray& output, String format, Args const&... args) {
-    dyn::Clear(output);
-    output.Reserve(format.size * 2);
-    details::AppendFormatted(output, format, args...);
-    return output;
 }
 
 // The formatted text must fit.
@@ -671,25 +691,25 @@ PUBLIC MutableString FormatStringReplace(Allocator& a,
                                          Span<StringReplacement const> replacements) {
     if (replacements.size == 0) return a.Clone(text);
 
-    DynamicArray<char> result {a};
-    result.Reserve(text.size * 2 / 3);
+    ArrayList<char> result {};
+    Reserve(result, a, text.size * 2 / 3);
 
     while (text.size) {
         bool found = false;
         for (auto r : replacements) {
             if (StartsWithSpan(text, r.find)) {
-                dyn::AppendSpan(result, r.replacement);
+                AppendSpan(result, a, r.replacement);
                 text.RemovePrefix(r.find.size);
                 found = true;
             }
         }
         if (!found) {
-            dyn::Append(result, text[0]);
+            Append(result, a, text[0]);
             text.RemovePrefix(1);
         }
     }
 
-    return result.ToOwnedSpan();
+    return ToOwnedSpan(result, a);
 }
 
 PUBLIC MutableString Join(Allocator& a, Span<String const> strings, String separator = {}) {

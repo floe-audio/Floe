@@ -250,10 +250,10 @@ TEST_CASE(TestPersistentStore) {
             auto const* values = read_store.Find(1);
             REQUIRE(values);
             CHECK_EQ(SinglyLinkedListSize(*values), 2u);
-            DynamicArrayBounded<String, 2> values_array {};
+            BoundedArray<String, 2> values_array {};
             for (auto const* value = *values; value; value = value->next) {
-                dyn::AppendIfNotAlreadyThere(values_array,
-                                             String {(char const*)value->data.data, value->data.size});
+                auto const value_string = String {(char const*)value->data.data, value->data.size};
+                if (!Contains(values_array, value_string)) AppendOrDrop(values_array, value_string);
             }
             CHECK(Contains(values_array, "hello"_s));
             CHECK(Contains(values_array, "hello2"_s));

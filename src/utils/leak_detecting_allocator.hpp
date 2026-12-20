@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/container/dynamic_array.hpp"
+#include "foundation/container/array_list.hpp"
 #include "foundation/memory/allocators.hpp"
 #include "foundation/universal_defs.hpp"
 #include "os/threading.hpp"
@@ -21,5 +21,5 @@ class LeakDetectingAllocator : public Allocator {
 
   private:
     Mutex m_lock {};
-    DynamicArray<Allocation> m_allocations {Malloc::Instance()};
+    MallocArrayList<Allocation> m_allocations {};
 };

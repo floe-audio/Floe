@@ -30,7 +30,7 @@ struct SharedEngineSystems {
     void UnregisterFloeInstance(FloeInstanceIndex index);
 
     RecursiveMutex registered_floe_instances_mutex {};
-    DynamicArrayBounded<FloeInstanceIndex, k_max_num_floe_instances> registered_floe_instances {};
+    BoundedArray<FloeInstanceIndex, k_max_num_floe_instances> registered_floe_instances {};
 
     ArenaAllocator arena;
     ThreadsafeErrorNotifications error_notifications {};

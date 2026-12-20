@@ -374,10 +374,11 @@ static ErrorCodeOr<String> ReaderInstallComponent(PackageReader& package,
     if (!allow_overwrite && install_type == FileType::File)
         installed_name = TRY(FindNextNonExistentFilename(config.folder, installed_name, scratch_arena));
 
-    DynamicArray<char> full_dest {config.folder, scratch_arena};
+    ArrayList<char> full_dest {};
+    Assign(full_dest, scratch_arena, config.folder);
     for (auto const _ : Range(50)) {
-        dyn::Resize(full_dest, config.folder.size);
-        path::JoinAppend(full_dest, installed_name);
+        Resize(full_dest, scratch_arena, config.folder.size);
+        path::JoinAppend(full_dest, scratch_arena, installed_name);
         if (auto const rename_o = Rename(temp_path, full_dest); rename_o.Succeeded()) {
             break;
         } else if (rename_o.Error() == FilesystemError::NotEmpty) {
@@ -485,12 +486,12 @@ static ErrorCodeOr<String> ReaderInstallComponent(PackageReader& package,
     // remove hidden
     TRY(WindowsSetFileAttributes(full_dest, k_nullopt));
 
-    return full_dest.ToOwnedSpan();
+    return ToOwnedSpan(full_dest, scratch_arena);
 }
 
 #define TRY_J(expression)                                                                                    \
     TRY_OR(expression, {                                                                                     \
-        fmt::Append(job.error_buffer, "{u}\n", error);                                                       \
+        fmt::Append(job.error_buffer, job.arena, "{u}\n", error);                                            \
         return InstallJob::State::DoneError;                                                                 \
     })
 
@@ -556,14 +557,16 @@ static String MacosFileLocationCategory(String path) {
     String cause {};
     if (error == FilesystemError::NotPermittedBySystem) {
         cause = "EPERM"_s;
-        dyn::AppendSpan(job.error_buffer,
-                        "macOS is stopping your DAW from opening files in this folder. Move the file to the "
-                        "Music folder in your home folder, then try again.\n"_s);
+        AppendSpan(job.error_buffer,
+                   job.arena,
+                   "macOS is stopping your DAW from opening files in this folder. Move the file to the "
+                   "Music folder in your home folder, then try again.\n"_s);
     } else if (error == FilesystemError::AccessDenied) {
         cause = "EACCES"_s;
-        dyn::AppendSpan(job.error_buffer,
-                        "Your Mac user account isn't allowed to open this file. Try downloading it "
-                        "again.\n"_s);
+        AppendSpan(job.error_buffer,
+                   job.arena,
+                   "Your Mac user account isn't allowed to open this file. Try downloading it "
+                   "again.\n"_s);
     } else {
         return;
     }
@@ -579,7 +582,7 @@ static String MacosFileLocationCategory(String path) {
 
 static InstallJob::State OpenPackageFile(InstallJob& job) {
     job.file_reader = TRY_OR(Reader::FromFile(job.path), {
-        fmt::Append(job.error_buffer, "Couldn't read file: {u}\n", error);
+        fmt::Append(job.error_buffer, job.arena, "Couldn't read file: {u}\n", error);
         if constexpr (IS_MACOS) HandleMacosPackageFileOpenError(job, error);
         return InstallJob::State::DoneError;
     });
@@ -587,7 +590,7 @@ static InstallJob::State OpenPackageFile(InstallJob& job) {
     if (encrypted_package::HasEncryptedPackageExtension(job.path)) {
         job.is_encrypted = true;
         job.encrypted_header = TRY_OR(encrypted_package::ReadHeader(*job.file_reader), {
-            fmt::Append(job.error_buffer, "Couldn't open this package: {u}\n", error);
+            fmt::Append(job.error_buffer, job.arena, "Couldn't open this package: {u}\n", error);
             return InstallJob::State::DoneError;
         });
         return InstallJob::State::AwaitingLicenseKey;
@@ -607,7 +610,7 @@ static InstallJob::State DoJobPhase1Impl(InstallJob& job) {
     constexpr u32 k_max_components = 4000;
     for (; num_components < k_max_components; ++num_components) {
         if (job.abort.Load(LoadMemoryOrder::Acquire)) {
-            dyn::AppendSpan(job.error_buffer, "aborted\n");
+            AppendSpan(job.error_buffer, job.arena, "aborted\n");
             return InstallJob::State::DoneError;
         }
 
@@ -862,7 +865,7 @@ static InstallJob::State DoJobPhase1Impl(InstallJob& job) {
     }
 
     if (num_components == k_max_components) {
-        dyn::AppendSpan(job.error_buffer, "too many components in package\n");
+        AppendSpan(job.error_buffer, job.arena, "too many components in package\n");
         return InstallJob::State::DoneError;
     }
 
@@ -883,7 +886,7 @@ static String FirstPresetAlphabetically(Component const& component) {
 static InstallJob::State DoJobPhase2Impl(InstallJob& job) {
     for (auto& component : job.components) {
         if (job.abort.Load(LoadMemoryOrder::Acquire)) {
-            dyn::AppendSpan(job.error_buffer, "aborted\n");
+            AppendSpan(job.error_buffer, job.arena, "aborted\n");
             return InstallJob::State::DoneError;
         }
 
@@ -993,7 +996,7 @@ InstallJob* CreateInstallJob(ArenaAllocator& arena, CreateJobOptions opts) {
         }),
         .sample_lib_server = opts.sample_lib_server,
         .preset_server = opts.preset_server,
-        .error_buffer = {arena},
+        .error_buffer = {},
         .components = {},
     };
     return j;
@@ -1053,7 +1056,7 @@ void OnAllUserInputReceived(InstallJob& job, ThreadPool& thread_pool) {
         try {
             package::DoJobPhase2(job);
         } catch (PanicException) {
-            dyn::AppendSpan(job.error_buffer, "fatal error\n");
+            AppendSpan(job.error_buffer, job.arena, "fatal error\n");
             job.state.Store(InstallJob::State::DoneError, StoreMemoryOrder::Release);
         }
     });
@@ -1078,8 +1081,8 @@ ResumeWithMatchedLicense(InstallJob& job, license::LicensePayload const& payload
                                                                job.arena);
     if (dr_result.HasError()) {
         job.file_reader = Move(job.encrypted_file_reader);
-        dyn::Clear(job.error_buffer);
-        fmt::Append(job.error_buffer, "Couldn't unlock this package: {u}", dr_result.Error());
+        Clear(job.error_buffer);
+        fmt::Append(job.error_buffer, job.arena, "Couldn't unlock this package: {u}", dr_result.Error());
         return false;
     }
     job.decrypting_reader = dr_result.Value();
@@ -1098,7 +1101,7 @@ ResumeWithMatchedLicense(InstallJob& job, license::LicensePayload const& payload
             }
             DoJobPhase2(job);
         } catch (PanicException) {
-            dyn::AppendSpan(job.error_buffer, "fatal error\n");
+            AppendSpan(job.error_buffer, job.arena, "fatal error\n");
             job.state.Store(InstallJob::State::DoneError, StoreMemoryOrder::Release);
         }
     });
@@ -1113,8 +1116,10 @@ bool OnLicenseKeyReceived(InstallJob& job, ThreadPool& thread_pool) {
     auto const license_result = license::ParseAndVerify(job.pasted_license_text);
     if (license_result.HasError()) {
         LogInfo(ModuleName::Package, "license key rejected: {}", license_result.Error());
-        dyn::Clear(job.error_buffer);
-        fmt::Append(job.error_buffer, "This license key isn't valid. Check that it was copied in full.");
+        Clear(job.error_buffer);
+        fmt::Append(job.error_buffer,
+                    job.arena,
+                    "This license key isn't valid. Check that it was copied in full.");
         return false;
     }
 
@@ -1123,8 +1128,8 @@ bool OnLicenseKeyReceived(InstallJob& job, ThreadPool& thread_pool) {
     // Verify the content key matches this package
     if (encrypted_package::VerifyContentKey(*job.file_reader, *job.encrypted_header, payload.package_key)
             .HasError()) {
-        dyn::Clear(job.error_buffer);
-        fmt::Append(job.error_buffer, "This license key isn't for this package.");
+        Clear(job.error_buffer);
+        fmt::Append(job.error_buffer, job.arena, "This license key isn't for this package.");
         return false;
     }
 
@@ -1147,18 +1152,18 @@ u32 ApplyCombinedLicenseKeys(InstallJobs& jobs, String combined_license_text, Th
                                                     payload.package_key)
                     .HasError())
                 continue;
-            dyn::Clear(job.error_buffer);
+            Clear(job.error_buffer);
             if (ResumeWithMatchedLicense(job, payload, thread_pool)) ++num_activated;
             matched = true;
             break;
         }
 
         if (!matched) {
-            dyn::Clear(job.error_buffer);
+            Clear(job.error_buffer);
             if (payloads.size == 0)
-                fmt::Append(job.error_buffer, "That file doesn't contain a valid license key.");
+                fmt::Append(job.error_buffer, job.arena, "That file doesn't contain a valid license key.");
             else
-                fmt::Append(job.error_buffer, "That license file isn't for this package.");
+                fmt::Append(job.error_buffer, job.arena, "That license file isn't for this package.");
         }
     }
 
@@ -1256,7 +1261,7 @@ void AddJob(InstallJobs& jobs,
             try {
                 package::DoJobPhase1(*job->job);
             } catch (PanicException) {
-                dyn::AppendSpan(job->job->error_buffer, "fatal error\n");
+                AppendSpan(job->job->error_buffer, job->job->arena, "fatal error\n");
                 job->job->state.Store(InstallJob::State::DoneError, StoreMemoryOrder::Release);
             }
         },

@@ -9,7 +9,7 @@ static CountedInitFlag g_init_flag {};
 static Atomic<sentry::BackgroundQueue*> g_queue = nullptr;
 alignas(sentry::BackgroundQueue) static u8 g_worker_storage[sizeof(sentry::BackgroundQueue)];
 static MutexThin g_reported_error_ids_mutex = {};
-static DynamicArrayBounded<u64, 48> g_reported_error_ids = {};
+static BoundedArray<u64, 48> g_reported_error_ids = {};
 
 constexpr bool k_online_reporting_disabled_default = false;
 constexpr String k_online_reporting_disabled_preference_key = "online_reporting_disabled"_s;
@@ -80,9 +80,7 @@ bool ErrorSentBefore(u64 error_id) {
 [[nodiscard]] static bool SetErrorSent(u64 error_id) {
     g_reported_error_ids_mutex.Lock();
     DEFER { g_reported_error_ids_mutex.Unlock(); };
-    if (g_reported_error_ids.size == g_reported_error_ids.Capacity()) return false;
-    dyn::Append(g_reported_error_ids, error_id);
-    return true;
+    return TryAppend(g_reported_error_ids, error_id);
 }
 
 void ReportError(sentry::Error&& error, Optional<u64> error_id) {

@@ -73,11 +73,11 @@ Optional<sample_lib::LibraryId> LibraryForOverallBackground(Engine const& engine
 static void UpdateAttributionText(Engine& engine, ArenaAllocator& scratch_arena) {
     ASSERT(g_is_logical_main_thread);
 
-    DynamicArrayBounded<sample_lib::Instrument const*, k_num_layers> insts {};
+    BoundedArray<sample_lib::Instrument const*, k_num_layers> insts {};
     for (auto& l : engine.processor.layer_processors)
         if (auto opt_i =
                 l.instrument.TryGet<sample_lib_server::ResourcePointer<sample_lib::LoadedInstrument>>())
-            dyn::Append(insts, &(*opt_i)->instrument);
+            Append(insts, &(*opt_i)->instrument);
 
     sample_lib::ImpulseResponse const* ir = nullptr;
     sample_lib_server::ResourcePointer<sample_lib::Library> ir_lib {};
@@ -107,7 +107,7 @@ static void SetPinnedSnapshot(Engine& engine, StateSnapshot const& state, String
         ASSERT(path::IsAbsolute(preset_path));
     }
     engine.pinned_snapshot.state = state;
-    dyn::Assign(engine.pinned_snapshot.preset_path, preset_path);
+    Assign(engine.pinned_snapshot.preset_path, preset_path);
     engine.pinned_snapshot.preset_path_needs_lookup = preset_path.size == 0;
     ASSERT(engine.pinned_snapshot.state.extras.display_name.size);
 }
@@ -181,7 +181,7 @@ void LoadState(Engine& engine, StateSnapshot const& state, LoadStateOptions cons
         engine.pending_state_change.Emplace();
         auto& pending = *engine.pending_state_change;
         pending.snapshot = state;
-        dyn::Assign(pending.preset_path, preset_path);
+        Assign(pending.preset_path, preset_path);
         pending.source = source;
         pending.update_pinned_snapshot_on_complete = update_pinned_snapshot;
 
@@ -197,8 +197,7 @@ void LoadState(Engine& engine, StateSnapshot const& state, LoadStateOptions cons
                                                             .id = i.Get<sample_lib::InstrumentId>(),
                                                             .layer_index = layer_index,
                                                         });
-            auto const appended1 = dyn::Append(pending.requests, async_id);
-            ASSERT(appended1);
+            Append(pending.requests, async_id);
         }
 
         engine.processor.convo.ir_id = state.ir_id;
@@ -207,8 +206,7 @@ void LoadState(Engine& engine, StateSnapshot const& state, LoadStateOptions cons
                 sample_lib_server::SendAsyncLoadRequest(engine.shared_engine_systems.sample_library_server,
                                                         engine.sample_lib_server_async_channel,
                                                         *state.ir_id);
-            auto const appended2 = dyn::Append(pending.requests, async_id);
-            ASSERT(appended2);
+            Append(pending.requests, async_id);
         }
     }
 }
@@ -318,7 +316,7 @@ static void SampleLibraryResourceLoaded(Engine& engine, sample_lib_server::LoadR
                     return id == result.id;
                 })) {
                 s = Source::PartOfPendingStateChange;
-                dyn::Remove(requests, *opt_index);
+                Remove(requests, *opt_index);
                 if (requests.size == 0) s = Source::LastInPendingStateChange;
             }
         }
@@ -364,14 +362,12 @@ static void SampleLibraryResourceLoaded(Engine& engine, sample_lib_server::LoadR
         }
         case Source::PartOfPendingStateChange: {
             result.Retain();
-            auto const appended = dyn::Append(engine.pending_state_change->retained_results, result);
-            ASSERT(appended);
+            Append(engine.pending_state_change->retained_results, result);
             break;
         }
         case Source::LastInPendingStateChange: {
             result.Retain();
-            auto const appended = dyn::Append(engine.pending_state_change->retained_results, result);
-            ASSERT(appended);
+            Append(engine.pending_state_change->retained_results, result);
             CompletePendingStateLoad(engine);
             break;
         }
@@ -869,7 +865,7 @@ static void RequestPresetFileLoad(Engine& engine, String path, bool is_default_p
     engine.loading_default_preset = is_default_preset;
 
     Engine::PresetFileLoad request {.is_default_preset = is_default_preset};
-    dyn::Assign(request.path, path);
+    Assign(request.path, path);
     Submit(engine.preset_file_load, engine.shared_engine_systems.thread_pool, Move(request));
 }
 
@@ -964,7 +960,7 @@ void SaveCurrentStateToFile(Engine& engine, String path) {
         .write_experimental_params =
             prefs::GetBool(engine.shared_engine_systems.prefs, ExperimentalParamsPreferenceDescriptor()),
     };
-    dyn::Assign(request.path, path);
+    Assign(request.path, path);
 
     // Mint a new UUID only when the snapshot has none, or the user is saving to a different
     // file than the currently-pinned one. An empty pinned preset_path is treated as "unknown",

@@ -117,8 +117,8 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
             add((String)ir_ptr->path);
     }
 
-    DynamicArray<String> orphans {arena};
-    DynamicArray<String> missing {arena};
+    ArrayList<String> orphans {};
+    ArrayList<String> missing {};
     if (lib) {
         auto const lib_dir = path::Directory(library_file);
         if (lib_dir) {
@@ -145,7 +145,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
                     for (auto& c : normalised)
                         if (c == '\\') c = '/';
                     if (!referenced_paths.Contains((String)normalised))
-                        dyn::Append(orphans, (String)normalised);
+                        Append(orphans, arena, (String)normalised);
                 }
             }
         }
@@ -153,7 +153,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
         if (lib->create_file_reader) {
             for (auto const item : referenced_paths) {
                 auto r = lib->create_file_reader(*lib, sample_lib::LibraryPath {item.key});
-                if (r.HasError()) dyn::Append(missing, item.key);
+                if (r.HasError()) Append(missing, arena, item.key);
             }
         }
     }

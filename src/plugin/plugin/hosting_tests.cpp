@@ -76,7 +76,7 @@ struct TestHost {
                 auto& test_host = *(TestHost*)h->host_data;
                 ASSERT(test_host.plugin_created);
                 ASSERT(timer_id);
-                if (!dyn::Append(test_host.timer_ids, test_host.next_timer_id)) return false;
+                if (!TryAppend(test_host.timer_ids, test_host.next_timer_id)) return false;
                 *timer_id = test_host.next_timer_id++;
                 return true;
             },
@@ -84,7 +84,7 @@ struct TestHost {
             [](clap_host_t const* h, clap_id timer_id) {
                 auto& test_host = *(TestHost*)h->host_data;
                 ASSERT(test_host.plugin_created);
-                return dyn::RemoveValue(test_host.timer_ids, timer_id) != 0;
+                return RemoveValue(test_host.timer_ids, timer_id) != 0;
             },
     };
 
@@ -131,7 +131,7 @@ struct TestHost {
     u64 main_thread_id {CurrentThreadId()};
     Atomic<bool> callback_requested {false};
     FloeClapExtensionHost floe_host_ext {};
-    DynamicArrayBounded<clap_id, 4> timer_ids {};
+    BoundedArray<clap_id, 4> timer_ids {};
     clap_id next_timer_id {};
     bool plugin_created = false;
 };
@@ -599,8 +599,8 @@ TEST_CASE(TestHostingClap) {
     struct Fixture {
         [[maybe_unused]] Fixture(tests::Tester&) {}
         [[maybe_unused]] ~Fixture() {}
-        DynamicArrayBounded<char, path::k_max> clap_binary_path {};
-        DynamicArrayBounded<char, path::k_max> clap_dso_or_bundle_path {}; // null terminated
+        BoundedString<path::k_max> clap_binary_path {};
+        BoundedString<path::k_max> clap_dso_or_bundle_path {}; // null terminated
         bool initialised = false;
         Optional<LibraryHandle> handle = {}; // there is no need to unload the library
     };
@@ -610,15 +610,15 @@ TEST_CASE(TestHostingClap) {
     if (!fixture.initialised) {
         fixture.initialised = true;
 
-        fixture.clap_dso_or_bundle_path = tester.clap_plugin_path;
-        dyn::Append(fixture.clap_dso_or_bundle_path, '\0');
+        Assign(fixture.clap_dso_or_bundle_path, tester.clap_plugin_path);
+        WriteAdvance(fixture.clap_dso_or_bundle_path, "\0"_s);
 
         auto const abs_clap_path = (String)TRY(AbsolutePath(tester.scratch_arena, tester.clap_plugin_path));
         if constexpr (IS_MACOS) {
-            fixture.clap_binary_path = abs_clap_path;
-            path::JoinAppend(fixture.clap_binary_path, "Contents/MacOS/Floe"_s);
+            Assign(fixture.clap_binary_path,
+                   path::Join(tester.scratch_arena, Array {abs_clap_path, "Contents/MacOS/Floe"_s}));
         } else {
-            fixture.clap_binary_path = abs_clap_path;
+            Assign(fixture.clap_binary_path, abs_clap_path);
         }
 
         fixture.handle = TRY(LoadLibrary(fixture.clap_binary_path));
@@ -630,9 +630,9 @@ TEST_CASE(TestHostingClap) {
     SUBCASE("no init") { entry->deinit(); }
 
     SUBCASE("reuse init/deinit") {
-        REQUIRE(entry->init(fixture.clap_dso_or_bundle_path.data));
+        REQUIRE(entry->init(fixture.clap_dso_or_bundle_path.data.data));
         entry->deinit();
-        REQUIRE(entry->init(fixture.clap_dso_or_bundle_path.data));
+        REQUIRE(entry->init(fixture.clap_dso_or_bundle_path.data.data));
         entry->deinit();
 
         SUBCASE("no double deinit") {}
@@ -640,7 +640,7 @@ TEST_CASE(TestHostingClap) {
     }
 
     SUBCASE("init") {
-        REQUIRE(entry->init(fixture.clap_dso_or_bundle_path.data));
+        REQUIRE(entry->init(fixture.clap_dso_or_bundle_path.data.data));
         DEFER { entry->deinit(); };
 
         SUBCASE("double init") { REQUIRE(entry->init("plugin-path")); }

@@ -357,10 +357,12 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
     }
 
     if (extra_subdirs.size) {
-        auto p = DynamicArray<char>::FromOwnedSpan(path, a);
+        ArrayList<char> p {};
+        p.items = path;
+        p.capacity_bytes = path.size;
         for (auto const subdir : extra_subdirs) {
-            dyn::Append(p, '/');
-            dyn::AppendSpan(p, subdir);
+            Append(p, a, '/');
+            AppendSpan(p, a, subdir);
             if (options.create) {
                 auto const o =
                     CreateDirectory(p, {.create_intermediate_directories = false, .fail_if_exists = false});
@@ -372,7 +374,7 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
                 }
             }
         }
-        return p.ToOwnedSpan();
+        return ToOwnedSpan(p, a);
     }
 
     return path;

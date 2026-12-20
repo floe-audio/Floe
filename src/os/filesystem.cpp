@@ -151,10 +151,10 @@ MutableString FloeKnownDirectory(Allocator& a,
                                  KnownDirectoryOptions options) {
     if (auto const home = FloeHomeOverride()) {
         if (auto const subdirectory = FloeHomeSubdirectory(type)) {
-            DynamicArrayBounded<String, 3> parts;
-            dyn::Append(parts, *home);
-            dyn::Append(parts, *subdirectory);
-            if (filename) dyn::Append(parts, *filename);
+            BoundedArray<String, 3> parts;
+            Append(parts, *home);
+            Append(parts, *subdirectory);
+            if (filename) Append(parts, *filename);
             auto const result = path::Join(a, parts);
             if (options.create) {
                 auto const dir = filename ? *path::Directory(result) : (String)result;
@@ -298,7 +298,7 @@ ErrorCodeOr<void> MoveIntoFolder(String from, String destination_folder) {
 
 ErrorCodeOr<Span<dir_iterator::Entry>>
 FindEntriesInFolder(ArenaAllocator& a, String folder, FindEntriesInFolderOptions options) {
-    DynamicArray<dir_iterator::Entry> result {a};
+    ArrayList<dir_iterator::Entry> result {};
 
     ArenaAllocatorWithInlineStorage<4000> scratch_arena {Malloc::Instance()};
 
@@ -306,8 +306,7 @@ FindEntriesInFolder(ArenaAllocator& a, String folder, FindEntriesInFolderOptions
         auto it = TRY(create_function(scratch_arena, folder, options.options));
         DEFER { dir_iterator::Destroy(it); };
         while (auto const entry = TRY(dir_iterator::Next(it, a)))
-            if (!options.only_file_type || *options.only_file_type == entry->type)
-                dyn::Append(result, *entry);
+            if (!options.only_file_type || *options.only_file_type == entry->type) Append(result, a, *entry);
         return k_success;
     };
 
@@ -316,7 +315,7 @@ FindEntriesInFolder(ArenaAllocator& a, String folder, FindEntriesInFolderOptions
     else
         TRY(iterate(dir_iterator::Create));
 
-    return result.ToOwnedSpan();
+    return ToOwnedSpan(result, a);
 }
 
 namespace dir_iterator {
@@ -333,13 +332,13 @@ ErrorCodeOr<RecursiveIterator> RecursiveCreate(ArenaAllocator& a, String path, O
     RecursiveIterator result {
         .arena = a,
         .stack = {},
-        .dir_path_to_iterate = {a},
+        .dir_path_to_iterate = {},
         .base_path = a.Clone(it.base_path),
         .options = options,
     };
     result.stack.Prepend(result.arena, it);
     result.options.wildcard = a.Clone(options.wildcard);
-    result.dir_path_to_iterate.Reserve(240);
+    Reserve(result.dir_path_to_iterate, a, 240);
     return result;
 }
 
@@ -352,7 +351,7 @@ ErrorCodeOr<Optional<Entry>> Next(RecursiveIterator& it, ArenaAllocator& result_
     do {
         if (it.dir_path_to_iterate.size) {
             auto sub_iterator = TRY(CreateSubIterator(result_arena, it.dir_path_to_iterate, it.options));
-            dyn::Clear(it.dir_path_to_iterate);
+            Clear(it.dir_path_to_iterate);
 
             // The stack is the chain of ancestors of the new directory. If the new directory is one of them,
             // a symlink has created a loop and descending would never end.
@@ -386,8 +385,8 @@ ErrorCodeOr<Optional<Entry>> Next(RecursiveIterator& it, ArenaAllocator& result_
                     // If it's a directory we will queue it up to be iterated next time. We don't do this here
                     // because if creating the subiterator fails, we have lost this current entry.
                     if (entry.type == FileType::Directory) {
-                        dyn::Assign(it.dir_path_to_iterate, first.base_path);
-                        path::JoinAppend(it.dir_path_to_iterate, entry.subpath);
+                        Assign(it.dir_path_to_iterate, it.arena, first.base_path);
+                        path::JoinAppend(it.dir_path_to_iterate, it.arena, entry.subpath);
                     }
 
                     if (!MatchWildcard(it.options.wildcard, path::Filename(entry.subpath)) ||
@@ -524,8 +523,9 @@ ErrorCodeOr<void> ReadSectionOfFileAndWriteToOtherFile(File& file_to_read_from,
 Optional<String>
 SearchForExistingFolderUpwards(String dir, String folder_name_to_find, Allocator& allocator) {
     ArenaAllocatorWithInlineStorage<4000> scratch_arena {Malloc::Instance()};
-    DynamicArray<char> buf {dir, scratch_arena};
-    dyn::AppendSpan(buf, "/.");
+    ArrayList<char> buf {};
+    Assign(buf, scratch_arena, dir);
+    AppendSpan(buf, scratch_arena, "/."_s);
 
     constexpr usize k_max_folder_heirarchy = 20;
     for (auto _ : Range(k_max_folder_heirarchy)) {
@@ -534,8 +534,8 @@ SearchForExistingFolderUpwards(String dir, String folder_name_to_find, Allocator
         ASSERT(dir.size != opt_dir->size);
         dir = *opt_dir;
 
-        dyn::Resize(buf, dir.size);
-        path::JoinAppend(buf, folder_name_to_find);
+        Resize(buf, scratch_arena, dir.size);
+        path::JoinAppend(buf, scratch_arena, folder_name_to_find);
         if (auto const o = GetFileType(buf); o.HasValue() && o.Value() == FileType::Directory)
             return Optional<String> {allocator.Clone(buf)};
     }
@@ -1119,7 +1119,7 @@ TEST_CASE(TestFilesystemApi) {
                     if (e.subpath == entry.subpath && e.type == entry.type) return true;
                 return false;
             };
-            DynamicArrayBounded<dir_iterator::Entry, 10> entries;
+            BoundedArray<dir_iterator::Entry, 10> entries;
 
             SUBCASE("non-recursive") {
                 SUBCASE("standard options") {
@@ -1133,7 +1133,7 @@ TEST_CASE(TestFilesystemApi) {
                     DEFER { dir_iterator::Destroy(it); };
 
                     while (auto opt_entry = REQUIRE_UNWRAP(dir_iterator::Next(it, a)))
-                        dyn::Append(entries, opt_entry.Value());
+                        Append(entries, opt_entry.Value());
 
                     CHECK_EQ(entries.size, 5u);
                     CHECK(contains(entries, {.subpath = a.Clone("file1.txt"_s), .type = FileType::File}));
@@ -1154,7 +1154,7 @@ TEST_CASE(TestFilesystemApi) {
                     DEFER { dir_iterator::Destroy(it); };
 
                     while (auto opt_entry = REQUIRE_UNWRAP(dir_iterator::Next(it, a)))
-                        dyn::Append(entries, opt_entry.Value());
+                        Append(entries, opt_entry.Value());
 
                     CHECK_EQ(entries.size, 4u);
                     CHECK(contains(entries, {.subpath = a.Clone("file1.txt"_s), .type = FileType::File}));
@@ -1174,7 +1174,7 @@ TEST_CASE(TestFilesystemApi) {
                     DEFER { dir_iterator::Destroy(it); };
 
                     while (auto opt_entry = REQUIRE_UNWRAP(dir_iterator::Next(it, a)))
-                        dyn::Append(entries, opt_entry.Value());
+                        Append(entries, opt_entry.Value());
 
                     CHECK_EQ(entries.size, 2u);
                     CHECK(contains(entries, {.subpath = a.Clone("file1.txt"_s), .type = FileType::File}));
@@ -1235,7 +1235,7 @@ TEST_CASE(TestFilesystemApi) {
                     DEFER { dir_iterator::Destroy(it); };
 
                     while (auto opt_entry = REQUIRE_UNWRAP(dir_iterator::Next(it, a)))
-                        dyn::Append(entries, opt_entry.Value());
+                        Append(entries, opt_entry.Value());
 
                     CHECK_EQ(entries.size, 8u);
                     CHECK(contains(entries, {.subpath = a.Clone("file1.txt"_s), .type = FileType::File}));
@@ -1265,7 +1265,7 @@ TEST_CASE(TestFilesystemApi) {
                     DEFER { dir_iterator::Destroy(it); };
 
                     while (auto opt_entry = REQUIRE_UNWRAP(dir_iterator::Next(it, a)))
-                        dyn::Append(entries, opt_entry.Value());
+                        Append(entries, opt_entry.Value());
 
                     CHECK_EQ(entries.size, 7u);
                     CHECK(contains(entries, {.subpath = a.Clone("file1.txt"_s), .type = FileType::File}));
@@ -1294,7 +1294,7 @@ TEST_CASE(TestFilesystemApi) {
                     DEFER { dir_iterator::Destroy(it); };
 
                     while (auto opt_entry = REQUIRE_UNWRAP(dir_iterator::Next(it, a)))
-                        dyn::Append(entries, opt_entry.Value());
+                        Append(entries, opt_entry.Value());
 
                     CHECK_EQ(entries.size, 4u);
                     CHECK(contains(entries, {.subpath = a.Clone("file1.txt"_s), .type = FileType::File}));
@@ -1355,11 +1355,9 @@ TEST_CASE(TestFilesystemApi) {
             auto it = REQUIRE_UNWRAP(dir_iterator::RecursiveCreate(a, dir, {}));
             DEFER { dir_iterator::Destroy(it); };
 
-            DynamicArrayBounded<String, 10> subpaths;
-            while (auto opt_entry = REQUIRE_UNWRAP(dir_iterator::Next(it, a))) {
-                REQUIRE(subpaths.size != subpaths.Capacity());
-                dyn::Append(subpaths, opt_entry->subpath);
-            }
+            BoundedArray<String, 10> subpaths;
+            while (auto opt_entry = REQUIRE_UNWRAP(dir_iterator::Next(it, a)))
+                REQUIRE(TryAppend(subpaths, opt_entry->subpath));
 
             CHECK_EQ(subpaths.size, 3u);
             CHECK(Contains(subpaths, "subdir"_s));
@@ -1478,16 +1476,17 @@ TEST_CASE(TestFilesystemApi) {
 
             // create files and folders within the dir
             {
-                DynamicArray<char> file = {dir, a};
-                path::JoinAppend(file, "test_file1.txt"_s);
+                ArrayList<char> file {};
+                Assign(file, a, dir);
+                path::JoinAppend(file, a, "test_file1.txt"_s);
                 TRY(WriteFile(file, "data"_s.ToByteSpan()));
 
-                dyn::Resize(file, dir.size);
-                path::JoinAppend(file, "test_file2.txt"_s);
+                Resize(file, a, dir.size);
+                path::JoinAppend(file, a, "test_file2.txt"_s);
                 TRY(WriteFile(file, "data"_s.ToByteSpan()));
 
-                dyn::Resize(file, dir.size);
-                path::JoinAppend(file, "folder"_s);
+                Resize(file, a, dir.size);
+                path::JoinAppend(file, a, "folder"_s);
                 TRY(CreateDirectory(file));
             }
 

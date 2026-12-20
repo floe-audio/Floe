@@ -713,51 +713,51 @@ CurveMap::Points ModerniseVelocityToCurve(param_values::VelocityMappingMode mode
     switch (mode) {
         case param_values::VelocityMappingMode::None:
             // Flat at max volume.
-            dyn::AssignAssumingAlreadyEmpty(points,
-                                            Array {
-                                                CurveMap::Point {0.0f, 1.0f, 0.0f},
-                                                CurveMap::Point {1.0f, 1.0f, 0.0f},
-                                            });
+            Assign(points,
+                   Array {
+                       CurveMap::Point {0.0f, 1.0f, 0.0f},
+                       CurveMap::Point {1.0f, 1.0f, 0.0f},
+                   });
             break;
         case param_values::VelocityMappingMode::TopToBottom:
             // Linear.
-            dyn::AssignAssumingAlreadyEmpty(points,
-                                            Array {
-                                                CurveMap::Point {0.0f, 0.0f, 0.0f},
-                                                CurveMap::Point {1.0f, 1.0f, 0.0f},
-                                            });
+            Assign(points,
+                   Array {
+                       CurveMap::Point {0.0f, 0.0f, 0.0f},
+                       CurveMap::Point {1.0f, 1.0f, 0.0f},
+                   });
             break;
         case param_values::VelocityMappingMode::BottomToTop:
             // Inverse linear.
-            dyn::AssignAssumingAlreadyEmpty(points,
-                                            Array {
-                                                CurveMap::Point {0.0f, 1.0f, 0.0f},
-                                                CurveMap::Point {1.0f, 0.0f, 0.0f},
-                                            });
+            Assign(points,
+                   Array {
+                       CurveMap::Point {0.0f, 1.0f, 0.0f},
+                       CurveMap::Point {1.0f, 0.0f, 0.0f},
+                   });
             break;
         case param_values::VelocityMappingMode::TopToMiddle:
-            dyn::AssignAssumingAlreadyEmpty(points,
-                                            Array {
-                                                CurveMap::Point {0.0f, 0.0f, 0.0f},
-                                                CurveMap::Point {0.5f, 0.0f, 0.0f},
-                                                CurveMap::Point {1.0f, 1.0f, 0.0f},
-                                            });
+            Assign(points,
+                   Array {
+                       CurveMap::Point {0.0f, 0.0f, 0.0f},
+                       CurveMap::Point {0.5f, 0.0f, 0.0f},
+                       CurveMap::Point {1.0f, 1.0f, 0.0f},
+                   });
             break;
         case param_values::VelocityMappingMode::MiddleOutwards:
-            dyn::AssignAssumingAlreadyEmpty(points,
-                                            Array {
-                                                CurveMap::Point {0.0f, 0.0f, 0.0f},
-                                                CurveMap::Point {0.5f, 1.0f, 0.0f},
-                                                CurveMap::Point {1.0f, 0.0f, 0.0f},
-                                            });
+            Assign(points,
+                   Array {
+                       CurveMap::Point {0.0f, 0.0f, 0.0f},
+                       CurveMap::Point {0.5f, 1.0f, 0.0f},
+                       CurveMap::Point {1.0f, 0.0f, 0.0f},
+                   });
             break;
         case param_values::VelocityMappingMode::MiddleToBottom:
-            dyn::AssignAssumingAlreadyEmpty(points,
-                                            Array {
-                                                CurveMap::Point {0.0f, 1.0f, 0.0f},
-                                                CurveMap::Point {0.5f, 0.0f, 0.0f},
-                                                CurveMap::Point {1.0f, 0.0f, 0.0f},
-                                            });
+            Assign(points,
+                   Array {
+                       CurveMap::Point {0.0f, 1.0f, 0.0f},
+                       CurveMap::Point {0.5f, 0.0f, 0.0f},
+                       CurveMap::Point {1.0f, 0.0f, 0.0f},
+                   });
             break;
         case param_values::VelocityMappingMode::Count: PanicIfReached();
     }

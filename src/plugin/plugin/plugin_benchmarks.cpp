@@ -81,23 +81,23 @@ static Span<TimedMidiMessage> MakeNotePattern(ArenaAllocator& arena, u32 num_fra
     auto const interval_frames = (u32)(k_note_interval_seconds * k_sample_rate);
     auto const hold_frames = (u32)(k_note_hold_seconds * k_sample_rate);
 
-    DynamicArray<TimedMidiMessage> result {arena};
+    ArrayList<TimedMidiMessage> result {};
     for (u32 note_index = 0;; ++note_index) {
         auto const on_frame = note_index * interval_frames;
         if (on_frame >= num_frames) break;
 
         auto const note = k_notes[note_index % ArraySize(k_notes)];
-        dyn::Append(result, {.frame = on_frame, .message = MidiMessage::NoteOn(note, k_velocity)});
+        Append(result, arena, {.frame = on_frame, .message = MidiMessage::NoteOn(note, k_velocity)});
 
         auto const off_frame = on_frame + hold_frames;
         if (off_frame < num_frames)
-            dyn::Append(result, {.frame = off_frame, .message = MidiMessage::NoteOff(note)});
+            Append(result, arena, {.frame = off_frame, .message = MidiMessage::NoteOff(note)});
     }
 
     // Events must be given to the plugin in time order.
     Sort(result, [](TimedMidiMessage const& a, TimedMidiMessage const& b) { return a.frame < b.frame; });
 
-    return result.ToOwnedSpan();
+    return ToOwnedSpan(result, arena);
 }
 
 struct BlockEvents {

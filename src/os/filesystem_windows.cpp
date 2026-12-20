@@ -370,24 +370,21 @@ ErrorCodeOr<void> CreateDirectory(String path, CreateDirectoryOptions options) {
     }
 }
 
-static ErrorCodeOr<DynamicArray<wchar_t>> Win32GetRunningProgramName(Allocator& a) {
-    DynamicArray<wchar_t> result(a);
+static ErrorCodeOr<WString> Win32GetRunningProgramName(ArenaAllocator& arena) {
+    ArrayList<wchar_t> result {};
 
     // Long paths (\\?\ prefix) can be up to 32767 characters.
     constexpr usize k_max_path_buffer_size = 32768;
-    result.Reserve(MAX_PATH + 1);
+    Reserve(result, arena, MAX_PATH + 1);
     while (true) {
         auto const buffer_size = (DWORD)Min(result.Capacity(), k_max_path_buffer_size);
         auto const path_len =
             GetModuleFileNameW(CheckedPointerCast<HINSTANCE>(&__ImageBase), result.data, buffer_size);
         if (path_len == 0) return FilesystemWin32ErrorCode(GetLastError(), "GetModuleFileNameW");
-        if (path_len < buffer_size) {
-            dyn::Resize(result, (usize)path_len);
-            return result;
-        }
+        if (path_len < buffer_size) return WString {result.data, (usize)path_len};
         if (buffer_size == k_max_path_buffer_size)
             Panic("GetModuleFileNameW path exceeds the long path limit");
-        result.Reserve(result.Capacity() * 4);
+        Reserve(result, arena, result.Capacity() * 4);
     }
 }
 
@@ -660,13 +657,14 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
     MutableString result;
     if (config.subfolders.size) {
         PathArena temp_path_arena {Malloc::Instance()};
-        DynamicArray<wchar_t> wide_result {wide_path, temp_path_arena};
+        ArrayList<wchar_t> wide_result {};
+        Assign(wide_result, temp_path_arena, wide_path);
         for (auto const subfolder : config.subfolders) {
-            dyn::Append(wide_result, L'\\');
-            dyn::AppendSpan(wide_result, subfolder);
+            Append(wide_result, temp_path_arena, L'\\');
+            AppendSpan(wide_result, temp_path_arena, subfolder);
             if (options.create) {
-                dyn::Append(wide_result, L'\0');
-                DEFER { dyn::Pop(wide_result); };
+                Append(wide_result, temp_path_arena, L'\0');
+                DEFER { Pop(wide_result); };
                 if (!CreateDirectoryW(wide_result.data, nullptr)) {
                     auto const err = GetLastError();
                     if (err != ERROR_ALREADY_EXISTS) {
@@ -680,7 +678,7 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
                 }
             }
         }
-        result = Narrow(a, wide_result).Value();
+        result = Narrow(a, wide_result.Items()).Value();
     } else {
         result = Narrow(a, wide_path).Value();
     }
@@ -747,22 +745,22 @@ ErrorCodeOr<MutableString> AbsolutePath(Allocator& a, String path) {
     // Relative paths cannot start with the long-path prefix: //?/
     auto const wide_path = TRY(path::MakePathForWin32(path, temp_path_arena, false));
 
-    DynamicArray<wchar_t> wide_result {temp_path_arena};
-    wide_result.Reserve(MAX_PATH + 1);
+    ArrayList<wchar_t> wide_result {};
+    Reserve(wide_result, temp_path_arena, MAX_PATH + 1);
 
     auto path_len =
         GetFullPathNameW(wide_path.path.data, (DWORD)wide_result.Capacity(), wide_result.data, nullptr);
     if (path_len == 0) return FilesystemWin32ErrorCode(GetLastError(), "GetFullPathNameW");
 
     if (path_len >= (DWORD)wide_result.Capacity()) {
-        wide_result.Reserve(path_len + 1);
+        Reserve(wide_result, temp_path_arena, path_len + 1);
         path_len =
             GetFullPathNameW(wide_path.path.data, (DWORD)wide_result.Capacity(), wide_result.data, nullptr);
         if (path_len == 0) return FilesystemWin32ErrorCode(GetLastError(), "GetFullPathNameW");
     }
-    dyn::Resize(wide_result, (usize)path_len);
+    Resize(wide_result, temp_path_arena, (usize)path_len);
 
-    auto result = Narrow(a, wide_result).Value();
+    auto result = Narrow(a, wide_result.Items()).Value();
 
     // It's possible that we can have a path ending with a directory separator here (Sentry #cefed9eb). Unsure
     // under what conditions it's possible. Let's just be safe for now.
@@ -781,11 +779,12 @@ ErrorCodeOr<MutableString> CanonicalizePath(Allocator& a, String path) {
 }
 
 static ErrorCodeOr<void> Win32DeleteDirectory(WString windows_path, ArenaAllocator& arena) {
-    DynamicArray<wchar_t> path_buffer {windows_path, arena};
-    dyn::AppendSpan(path_buffer, L"\\*");
+    ArrayList<wchar_t> path_buffer {};
+    Assign(path_buffer, arena, windows_path);
+    AppendSpan(path_buffer, arena, L"\\*");
 
     WIN32_FIND_DATAW data {};
-    auto handle = FindFirstFileW(dyn::NullTerminated(path_buffer), &data);
+    auto handle = FindFirstFileW(NullTerminated(path_buffer, arena), &data);
     if (handle == INVALID_HANDLE_VALUE) return FilesystemWin32ErrorCode(GetLastError(), "FindFirstFileW");
     DEFER { FindClose(handle); };
 
@@ -795,13 +794,13 @@ static ErrorCodeOr<void> Win32DeleteDirectory(WString windows_path, ArenaAllocat
         auto const file_name = FromNullTerminated(data.cFileName);
 
         if (file_name != L"."_s && file_name != L".."_s) {
-            dyn::Resize(path_buffer, windows_path.size);
-            dyn::Append(path_buffer, L'\\');
-            dyn::AppendSpan(path_buffer, file_name);
+            Resize(path_buffer, arena, windows_path.size);
+            Append(path_buffer, arena, L'\\');
+            AppendSpan(path_buffer, arena, file_name);
 
             if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
                 TRY(Win32DeleteDirectory(WString(path_buffer), arena));
-            else if (!DeleteFileW(dyn::NullTerminated(path_buffer)))
+            else if (!DeleteFileW(NullTerminated(path_buffer, arena)))
                 return FilesystemWin32ErrorCode(GetLastError(), "DeleteFileW");
         }
 
@@ -815,8 +814,8 @@ static ErrorCodeOr<void> Win32DeleteDirectory(WString windows_path, ArenaAllocat
     } while (keep_iterating);
 
     {
-        dyn::Resize(path_buffer, windows_path.size);
-        if (!RemoveDirectoryW(dyn::NullTerminated(path_buffer)))
+        Resize(path_buffer, arena, windows_path.size);
+        if (!RemoveDirectoryW(NullTerminated(path_buffer, arena)))
             return FilesystemWin32ErrorCode(GetLastError(), "RemoveDirectoryW");
     }
 
@@ -828,9 +827,10 @@ ErrorCodeOr<String> TrashFileOrDirectory(String path, Allocator&) {
     ASSERT(path::IsAbsolute(path));
 
     PathArena temp_path_arena {Malloc::Instance()};
-    DynamicArray<WCHAR> wide_path {temp_path_arena};
-    WidenAppend(wide_path, path);
-    dyn::AppendSpan(wide_path, L"\0\0"); // double null terminated
+    ArrayList<WCHAR> wide_path {};
+    auto const widened = WidenAppend(wide_path, temp_path_arena, path);
+    ASSERT(widened);
+    AppendSpan(wide_path, temp_path_arena, L"\0\0"); // double null terminated
     Replace(wide_path, L'/', L'\\');
 
     SHFILEOPSTRUCTW file_op {

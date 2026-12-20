@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/container/dynamic_array.hpp"
+#include "foundation/container/array_list.hpp"
 #include "foundation/container/fixed_string.hpp"
 #include "foundation/container/span.hpp"
 #include "foundation/utils/string.hpp"
@@ -288,23 +288,62 @@ PUBLIC constexpr String FilenameWithoutExtension(String path) {
     return filename;
 }
 
-PUBLIC constexpr void
-JoinAppend(dyn::DynArray auto& output, String item_to_append, Format format = Format::Native) {
-    auto trimmed = TrimDirectorySeparatorsEnd(output, format);
-    dyn::Resize(output, trimmed.size);
+namespace detail {
 
-    auto item_to_append_span = TrimDirectorySeparatorsStart(item_to_append, format);
-    if (output.size && item_to_append_span.size) {
-        if (!IsDirectorySeparator(Last(output), format))
-            dyn::Append(output, (format == Format::Windows) ? '\\' : '/');
-    }
-    dyn::AppendSpan(output, item_to_append_span);
+struct JoinAppendPreparation {
+    String item_to_append;
+    bool needs_separator;
+};
+
+// Trims output so that it's ready to have a separator (if needed) and then the item appended.
+PUBLIC constexpr JoinAppendPreparation
+PrepareJoinAppend(AnyList auto& output, String item_to_append, Format format) {
+    auto const trimmed = TrimDirectorySeparatorsEnd(output, format);
+    Pop(output, output.size - trimmed.size);
+
+    auto const item = TrimDirectorySeparatorsStart(item_to_append, format);
+    return {
+        .item_to_append = item,
+        .needs_separator = output.size && item.size && !IsDirectorySeparator(Last(output), format),
+    };
 }
 
-PUBLIC constexpr void
-JoinAppend(dyn::DynArray auto& output, Span<String const> parts, Format format = Format::Native) {
-    for (auto p : parts)
-        JoinAppend(output, p, format);
+PUBLIC constexpr char JoinSeparator(Format format) { return (format == Format::Windows) ? '\\' : '/'; }
+
+} // namespace detail
+
+PUBLIC constexpr void JoinAppend(ArrayList<char>& output,
+                                 Allocator& allocator,
+                                 String item_to_append,
+                                 Format format = Format::Native) {
+    auto const prepared = detail::PrepareJoinAppend(output, item_to_append, format);
+    if (prepared.needs_separator) Append(output, allocator, detail::JoinSeparator(format));
+    AppendSpan(output, allocator, prepared.item_to_append);
+}
+
+PUBLIC constexpr void JoinAppend(ArrayList<char>& output,
+                                 Allocator& allocator,
+                                 Span<String const> parts,
+                                 Format format = Format::Native) {
+    for (auto const part : parts)
+        JoinAppend(output, allocator, part, format);
+}
+
+template <typename AllocatorSource>
+PUBLIC constexpr void JoinAppend(OwningArrayList<char, AllocatorSource>& output,
+                                 String item_to_append,
+                                 Format format = Format::Native) {
+    auto const prepared = detail::PrepareJoinAppend(output, item_to_append, format);
+    if (prepared.needs_separator) Append(output, detail::JoinSeparator(format));
+    AppendSpan(output, prepared.item_to_append);
+}
+
+template <typename AllocatorSource>
+PUBLIC constexpr void JoinAppend(OwningArrayList<char, AllocatorSource>& output,
+                                 Span<String const> parts,
+                                 Format format = Format::Native) {
+    for (auto const part : parts)
+        JoinAppend(output, part, format);
 }
 
 [[nodiscard]] PUBLIC constexpr MutableString JoinAppendResizeAllocation(Allocator& a,
@@ -377,20 +416,20 @@ struct Win32Path {
 PUBLIC Win32Path MakePathForWin32(Span<WString> parts, ArenaAllocator& arena, bool long_path_prefix) {
     if (parts.size == 0) return Win32Path {.path = {arena.New<wchar_t>(L'\0'), 0}, .prefix_size = 0};
 
-    DynamicArray<wchar_t> result(arena);
+    ArrayList<wchar_t> result {};
     auto const root_path = parts[0];
     usize prefix_size = 0;
     if (long_path_prefix && IsNetworkShare(root_path)) {
         constexpr WString k_network_long_path_prefix = L"\\\\?\\UNC\\";
-        dyn::Assign(result, k_network_long_path_prefix);
-        dyn::AppendSpan(result, root_path.SubSpan(2));
+        Assign(result, arena, k_network_long_path_prefix);
+        AppendSpan(result, arena, root_path.SubSpan(2));
         prefix_size = k_network_long_path_prefix.size;
     } else {
         if (long_path_prefix) {
-            dyn::Assign(result, path::k_win32_long_path_prefix);
+            Assign(result, arena, path::k_win32_long_path_prefix);
             prefix_size = path::k_win32_long_path_prefix.size;
         }
-        dyn::AppendSpan(result, root_path);
+        AppendSpan(result, arena, root_path);
     }
     for (auto& c : result)
         if (c == L'/') c = L'\\';
@@ -402,17 +441,17 @@ PUBLIC Win32Path MakePathForWin32(Span<WString> parts, ArenaAllocator& arena, bo
         while (p.size && (p[0] == L'\\' || p[0] == L'/'))
             p.RemovePrefix(1);
         if (p.size) {
-            if (i != 0) dyn::Append(result, L'\\');
+            if (i != 0) Append(result, arena, L'\\');
             for (auto c : p) {
                 if (c == '/') c = '\\';
-                dyn::Append(result, c);
+                Append(result, arena, c);
             }
         }
     }
 
-    dyn::Append(result, L'\0');
+    Append(result, arena, L'\0');
     auto const size = result.size - 1;
-    return {.path = {result.ToOwnedSpan().data, size}, .prefix_size = prefix_size};
+    return {.path = {ToOwnedSpan(result, arena).data, size}, .prefix_size = prefix_size};
 }
 
 PUBLIC ErrorCodeOr<Win32Path> MakePathForWin32(String path, ArenaAllocator& arena, bool long_path_prefix) {

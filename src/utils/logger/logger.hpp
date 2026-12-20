@@ -33,7 +33,7 @@ struct LogRingBuffer {
 
     struct Snapshot {
         Optional<Message> Next(usize& pos) const;
-        DynamicArrayBounded<u8, k_buffer_size> buffer;
+        BoundedArray<u8, k_buffer_size> buffer;
     };
 
     void Write(String message);

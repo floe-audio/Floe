@@ -259,7 +259,7 @@ class JsonStateParser {
     }
 
     Array<bool, k_num_parameters> param_value_is_present {};
-    DynamicArrayBounded<EffectType, k_num_effect_types> fx_order {};
+    BoundedArray<EffectType, k_num_effect_types> fx_order {};
 
     Optional<Version> mirage_version {};
     String last_loaded_preset_name {};
@@ -437,14 +437,14 @@ class JsonStateParser {
 
     bool HandleFxOrder(EventHandlerStack&, Event const& event) {
         if (event.type == EventType::HandlingStarted) {
-            dyn::Clear(fx_order);
+            Clear(fx_order);
             return true;
         }
 
         String fx_name {};
         if (SetIfMatchingRef(event, "", fx_name)) {
             if (auto const e = FindEffectFromLegacyId(fx_name))
-                dyn::AppendIfNotAlreadyThere(fx_order, *e);
+                AppendIfNotAlreadyThere(fx_order, *e);
             else
                 corrupt = true;
             return true;
@@ -1328,13 +1328,13 @@ ErrorCodeOr<void> DecodeMirageJsonState(StateSnapshot& state,
         }
 
         if (parser.fx_order.size) {
-            DynamicArrayBounded<EffectType, k_num_effect_types> effects {};
+            BoundedArray<EffectType, k_num_effect_types> effects {};
             for (auto fx_type : parser.fx_order)
-                dyn::Append(effects, fx_type);
+                Append(effects, fx_type);
 
             if (effects.size != k_num_effect_types)
                 for (auto fx_type : fallback_order_of_effects)
-                    dyn::AppendIfNotAlreadyThere(effects, fx_type);
+                    AppendIfNotAlreadyThere(effects, fx_type);
             ASSERT_EQ(effects.size, k_num_effect_types);
 
             for (auto const i : Range(k_num_effect_types))
@@ -1474,8 +1474,8 @@ struct StateCoder {
         return k_success;
     }
 
-    ErrorCodeOr<void> CodeDynArray(dyn::DynArray auto& arr, StateVersion version_added) {
-        using Type = RemoveReference<decltype(arr)>::ValueType;
+    template <typename Type, usize k_capacity>
+    ErrorCodeOr<void> CodeBoundedArray(BoundedArray<Type, k_capacity>& arr, StateVersion version_added) {
         static_assert(Fundamental<Type>,
                       "structs might have padding between members which are hard to ensure consistency with");
         if (version >= version_added) {
@@ -1485,7 +1485,7 @@ struct StateCoder {
 
             if (size) {
                 if (IsReading())
-                    if (!dyn::Resize(arr, size)) return ErrorCode(CommonError::InvalidFileFormat);
+                    if (!TryResize(arr, size)) return ErrorCode(CommonError::InvalidFileFormat);
                 TRY(ReadOrWriteData((void*)arr.data, size * sizeof(Type)));
             }
         }
@@ -1718,7 +1718,7 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
 
             TRY(coder.CodeNumber(num_points, StateVersion::AddedLayerVelocityCurves));
             if (coder.IsReading()) {
-                if (!dyn::Resize(points, num_points)) return ErrorCode(CommonError::InvalidFileFormat);
+                if (!TryResize(points, num_points)) return ErrorCode(CommonError::InvalidFileFormat);
             }
 
             for (auto& point : points) {
@@ -1768,10 +1768,10 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
     // =======================================================================================================
     {
         u8 num_tags {};
-        DynamicArrayBounded<String, k_max_num_tags> tag_strings {};
+        BoundedArray<String, k_max_num_tags> tag_strings {};
         if (coder.IsWriting()) {
             state.metadata.tags.ForEachSetBit(
-                [&](usize bit) { dyn::Append(tag_strings, GetTagInfo((TagType)bit).name); });
+                [&](usize bit) { AppendOrDrop(tag_strings, GetTagInfo((TagType)bit).name); });
             num_tags = CheckedCast<u8>(tag_strings.size);
         }
         TRY(coder.CodeNumber(num_tags, StateVersion::Initial));
@@ -2005,12 +2005,12 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
         TRY(coder.CodeNumber(num_effects, StateVersion::Initial));
         if (num_effects > k_num_effect_types) return ErrorCode(CommonError::InvalidFileFormat);
 
-        DynamicArrayBounded<u8, k_num_effect_types> fx_ids;
+        BoundedArray<u8, k_num_effect_types> fx_ids;
         // Code the IDs
         {
             if (coder.IsWriting())
                 for (auto const fx_type : state.fx_order)
-                    dyn::Append(fx_ids, k_effect_info[(usize)fx_type].id);
+                    Append(fx_ids, k_effect_info[(usize)fx_type].id);
             else
                 fx_ids.size = num_effects;
 
@@ -2019,16 +2019,16 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
         }
 
         if (coder.IsReading()) {
-            DynamicArrayBounded<EffectType, k_num_effect_types> ordered_effects;
+            BoundedArray<EffectType, k_num_effect_types> ordered_effects;
             for (auto const fx_id : fx_ids) {
                 auto const type =
                     FindIf(k_effect_info, [fx_id](EffectInfo const& info) { return info.id == fx_id; });
-                if (type.HasValue()) dyn::AppendIfNotAlreadyThere(ordered_effects, (EffectType)*type);
+                if (type.HasValue()) AppendIfNotAlreadyThere(ordered_effects, (EffectType)*type);
             }
 
             // Add any that aren't present in the state.
             for (auto const i : Range(k_num_effect_types))
-                dyn::AppendIfNotAlreadyThere(ordered_effects, (EffectType)i);
+                AppendIfNotAlreadyThere(ordered_effects, (EffectType)i);
 
             ASSERT_EQ(ordered_effects.size, k_num_effect_types);
             for (auto const i : Range(k_num_effect_types))
@@ -2039,12 +2039,12 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
     // =======================================================================================================
     {
         u16 num_visible {};
-        DynamicArrayBounded<u8, k_num_effect_types> visible_ids;
+        BoundedArray<u8, k_num_effect_types> visible_ids;
 
         if (coder.IsWriting()) {
             for (auto const i : Range(k_num_effect_types)) {
                 if (state.fx_visible.Get(i)) {
-                    dyn::Append(visible_ids, k_effect_info[i].id);
+                    Append(visible_ids, k_effect_info[i].id);
                     ++num_visible;
                 }
             }
@@ -2076,19 +2076,20 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
         u32 num_mappings = 0;
 
         if (coder.IsWriting() && args.source == StateSource::Daw) {
-            DynamicArray<Mapping> mappings_arr {scratch_arena};
+            ArrayList<Mapping> mappings_arr {};
             for (auto [param_index, ccs] : Enumerate(state.extras.performance_controls.param_learned_ccs)) {
                 for (auto const cc_num : Range(128uz))
                     if (ccs.Get(cc_num)) {
-                        dyn::Append(mappings_arr,
-                                    Mapping {
-                                        .cc_num = (u8)cc_num,
-                                        .param_id = ParamIndexToId(ParamIndex(param_index)),
-                                    });
+                        Append(mappings_arr,
+                               scratch_arena,
+                               Mapping {
+                                   .cc_num = (u8)cc_num,
+                                   .param_id = ParamIndexToId(ParamIndex(param_index)),
+                               });
                     }
             }
             num_mappings = (u32)mappings_arr.size;
-            mappings = mappings_arr.ToOwnedSpan().data;
+            mappings = ToOwnedSpan(mappings_arr, scratch_arena).data;
         }
 
         TRY(coder.CodeNumber(num_mappings, StateVersion::Initial));
@@ -2444,9 +2445,9 @@ static void CheckStateIsValid(tests::Tester& tester, StateSnapshot const& state)
         CHECK_OP(value, >=, info.linear_range.min);
         CHECK_OP(value, <=, info.linear_range.max);
     }
-    DynamicArrayBounded<EffectType, k_num_effect_types> effects {};
+    BoundedArray<EffectType, k_num_effect_types> effects {};
     for (auto fx : state.fx_order)
-        dyn::AppendIfNotAlreadyThere(effects, fx);
+        AppendIfNotAlreadyThere(effects, fx);
     CHECK_EQ(effects.size, k_num_effect_types);
 
     for (auto& i : state.inst_ids) {
@@ -2556,18 +2557,18 @@ TEST_CASE(TestSerialisation) {
             }
 
             {
-                dyn::Assign(state.velocity_curve_points[0],
-                            Array {
-                                CurveMap::Point {0.0f, 0.0f, 0.0f},
-                                CurveMap::Point {0.5f, 0.5f, 0.0f},
-                                CurveMap::Point {1.0f, 1.0f, 0.0f},
-                            });
-                dyn::Assign(state.velocity_curve_points[1],
-                            Array {
-                                CurveMap::Point {0.0f, 1.0f, 0.0f},
-                                CurveMap::Point {0.5f, 0.5f, 0.0f},
-                                CurveMap::Point {1.0f, 1.0f, 0.0f},
-                            });
+                Assign(state.velocity_curve_points[0],
+                       Array {
+                           CurveMap::Point {0.0f, 0.0f, 0.0f},
+                           CurveMap::Point {0.5f, 0.5f, 0.0f},
+                           CurveMap::Point {1.0f, 1.0f, 0.0f},
+                       });
+                Assign(state.velocity_curve_points[1],
+                       Array {
+                           CurveMap::Point {0.0f, 1.0f, 0.0f},
+                           CurveMap::Point {0.5f, 0.5f, 0.0f},
+                           CurveMap::Point {1.0f, 1.0f, 0.0f},
+                       });
             }
 
             {

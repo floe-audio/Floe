@@ -32,20 +32,20 @@ struct PackageInstallPanelState {
             bool installed {};
         };
 
-        DynamicArray<char> package_path {Malloc::Instance()};
-        DynamicArrayBounded<ComponentResult, 8> components {};
+        MallocArrayList<char> package_path {};
+        BoundedArray<ComponentResult, 8> components {};
         u8 num_truncated {};
         BoundedString<license::k_max_email_size> license_email {};
 
         // Empty if the package's preset bank doesn't name a usable default preset.
-        DynamicArray<char> default_preset_path {Malloc::Instance()};
+        MallocArrayList<char> default_preset_path {};
         bool default_preset_auto_loaded {};
 
         // Applied when the dialogue is closed with Done.
         bool load_default_preset {};
         bool trash_package_file {};
     };
-    DynamicArrayBounded<SuccessfulInstall, 16> successful_installs {};
+    MallocArrayList<SuccessfulInstall> successful_installs {};
 };
 
 static ComponentDisplayNameString ComponentDisplayName(package::InstallJob::Component const& component) {
@@ -220,7 +220,7 @@ static void PackageLicensePerProductInputs(GuiBuilder& builder,
                            .disabled = job.job->pasted_license_text.size == 0,
                            .is_default = true,
                        })) {
-            dyn::Clear(job.job->error_buffer);
+            Clear(job.job->error_buffer);
             // On failure the reason is in error_buffer, shown next frame.
             package::OnLicenseKeyReceived(*job.job, thread_pool);
         }
@@ -236,10 +236,10 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
     using Mode = PackageInstallPanelState::LicenseInputMode;
 
     auto const awaiting_jobs = ({
-        DynamicArray<package::InstallJob*> jobs {builder.arena};
+        ArrayList<package::InstallJob*> jobs {};
         for (auto& job : package_install_jobs)
-            if (IsAwaitingLicenseKey(job)) dyn::Append(jobs, job.job);
-        jobs.ToOwnedSpan();
+            if (IsAwaitingLicenseKey(job)) Append(jobs, builder.arena, job.job);
+        ToOwnedSpan(jobs, builder.arena);
     });
     if (!awaiting_jobs.size) return;
     auto const single_package_name = path::FilenameWithoutExtension(awaiting_jobs[0]->path);
@@ -249,7 +249,7 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
     auto const switch_mode = [&](Mode mode) {
         panel_state.license_input_mode = mode;
         for (auto job : awaiting_jobs)
-            dyn::Clear(job->error_buffer);
+            Clear(job->error_buffer);
     };
 
     auto const root = DoBox(builder,
@@ -459,19 +459,19 @@ UserDecisionSegmentedControl(GuiBuilder& builder, Box parent, package::InstallJo
         String label;
         Decision decision;
     };
-    DynamicArrayBounded<Segment, 3> segments {};
+    BoundedArray<Segment, 3> segments {};
     if (component.install_config.allow_overwrite)
-        dyn::Append(segments,
-                    Segment {
-                        .label = component.existing_installation_status.version_difference ==
-                                         package::VersionDifference::InstalledIsOlder
-                                     ? "Update"_s
-                                     : "Replace"_s,
-                        .decision = Decision::Overwrite,
-                    });
-    dyn::Append(segments, Segment {.label = "Skip", .decision = Decision::Skip});
+        Append(segments,
+               Segment {
+                   .label = component.existing_installation_status.version_difference ==
+                                    package::VersionDifference::InstalledIsOlder
+                                ? "Update"_s
+                                : "Replace"_s,
+                   .decision = Decision::Overwrite,
+               });
+    Append(segments, Segment {.label = "Skip", .decision = Decision::Skip});
     if (component.component.type == package::ComponentType::Presets)
-        dyn::Append(segments, Segment {.label = "Keep both", .decision = Decision::InstallCopy});
+        Append(segments, Segment {.label = "Keep both", .decision = Decision::InstallCopy});
 
     auto const trough = DoBox(builder,
                               {
@@ -537,11 +537,11 @@ UserDecisionSegmentedControl(GuiBuilder& builder, Box parent, package::InstallJo
 PUBLIC void
 PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job, ThreadPool& thread_pool) {
     auto const components_to_decide = ({
-        DynamicArray<package::InstallJob::Component*> components {builder.arena};
+        ArrayList<package::InstallJob::Component*> components {};
         for (auto& component : job.components)
             if (package::UserInputIsRequired(component.existing_installation_status))
-                dyn::Append(components, &component);
-        components.ToOwnedSpan();
+                Append(components, builder.arena, &component);
+        ToOwnedSpan(components, builder.arena);
     });
     ASSERT(components_to_decide.size);
     auto const several = components_to_decide.size > 1;
@@ -895,7 +895,7 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
     if (TextButton(builder, button_row, {.text = "Done", .is_default = true})) {
         if (record.load_default_preset) LoadPresetFromFile(engine, record.default_preset_path);
         if (record.trash_package_file) TrashPackageFile(record.package_path, notifications, error_notifs);
-        dyn::Remove(panel_state.successful_installs, 0);
+        Remove(panel_state.successful_installs, 0);
         builder.imgui.CloseModal(PreferencesPanelState::k_panel_id);
     }
 }
@@ -1024,9 +1024,9 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                         auto_loaded = true;
                     }
 
-                    if (panel_state.successful_installs.size != panel_state.successful_installs.Capacity()) {
+                    if (panel_state.successful_installs.size < 16) {
                         PackageInstallPanelState::SuccessfulInstall record {};
-                        dyn::Assign(record.package_path, job.job->path);
+                        Assign(record.package_path, job.job->path);
                         for (auto const& component : job.job->components) {
                             if (record.components.size == record.components.Capacity()) {
                                 if (record.num_truncated !=
@@ -1034,17 +1034,17 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                                     ++record.num_truncated;
                                 continue;
                             }
-                            dyn::Append(record.components,
-                                        {
-                                            .name = ComponentDisplayName(component),
-                                            .action_taken = package::TypeOfActionTaken(component),
-                                            .installed = component.installed_path.size != 0,
-                                        });
+                            Append(record.components,
+                                   {
+                                       .name = ComponentDisplayName(component),
+                                       .action_taken = package::TypeOfActionTaken(component),
+                                       .installed = component.installed_path.size != 0,
+                                   });
                         }
                         AssignTruncating(record.license_email, job.job->license_email);
-                        dyn::Assign(record.default_preset_path, suggested_default_preset);
+                        Assign(record.default_preset_path, suggested_default_preset);
                         record.default_preset_auto_loaded = auto_loaded;
-                        dyn::Append(panel_state.successful_installs, Move(record));
+                        Append(panel_state.successful_installs, Move(record));
                     } else {
                         if (num_truncated)
                             fmt::FormatAdvanceTruncating(notification_message,

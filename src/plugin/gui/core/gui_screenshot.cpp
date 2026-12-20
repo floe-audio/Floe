@@ -59,7 +59,7 @@ static bool ScreenshotPreconditionsMet(GuiState& g) {
 
 struct CaptureSpec {
     Rect rect; // window-coord pixels
-    DynamicArrayBounded<GuiFrameOutput::ScreenshotRequest::Overlay, 16> overlays;
+    BoundedArray<GuiFrameOutput::ScreenshotRequest::Overlay, 16> overlays;
     // Overlays that reach a layer page's side margins are pushed out into those margins so their outlines
     // don't crowd the content.
     Optional<Rect> layer_page_content;
@@ -68,7 +68,7 @@ struct CaptureSpec {
 static void AppendOverlay(CaptureSpec& spec, String name, Rect rect) {
     GuiFrameOutput::ScreenshotRequest::Overlay stored {.rect = rect};
     AssignTruncating(stored.name, name);
-    dyn::Append(spec.overlays, stored);
+    AppendOrDrop(spec.overlays, stored);
 }
 
 // Resolve the capture rect (and any overlay rects) for the currently requested ID name. Returns k_nullopt
@@ -746,7 +746,7 @@ void MaybeFireScreenshot(GuiState& g) {
             o.rect.x = min_x;
             o.rect.w = max_x - min_x;
         }
-        dyn::Append(req.overlays, o);
+        Append(req.overlays, o);
     }
     GuiIo().out.request_screenshot = req;
 }
@@ -788,7 +788,7 @@ void MaybeWriteUiDump(GuiState& g) {
 
     auto const json = json_out.WrittenString();
     if (json == String {g.last_ui_dump}) return;
-    dyn::Assign(g.last_ui_dump, json);
+    Assign(g.last_ui_dump, json);
 
     // Write then rename so that readers never see a partially written file.
     auto const temp_path = fmt::Format(arena, "{}.tmp", out_path);

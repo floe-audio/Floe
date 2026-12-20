@@ -77,7 +77,7 @@ TEST_CASE(TestParseCommandLineArgs) {
     }
 
     SUBCASE("positional args are collected when out param given") {
-        DynamicArray<String> positionals {a};
+        ArrayList<String> positionals {};
         auto args =
             ArgsToKeyValueTable(a, Array {"file1"_s, "dir/", "--flag", "value", "more"}, &positionals);
         CHECK_EQ(args.size, 1uz);
@@ -88,7 +88,7 @@ TEST_CASE(TestParseCommandLineArgs) {
     }
 
     SUBCASE("only-positional args") {
-        DynamicArray<String> positionals {a};
+        ArrayList<String> positionals {};
         auto args = ArgsToKeyValueTable(a, Array {"a"_s, "b", "c"}, &positionals);
         CHECK_EQ(args.size, 0uz);
         CHECK_EQ(positionals.size, 3uz);

@@ -12,7 +12,7 @@
 struct AttributionRequirementsState {
     u64 const instance_id = (u64)NanosecondsSinceEpoch();
     Optional<LockableSharedMemory>& shared_attributions_store;
-    DynamicArray<char> formatted_text {Malloc::Instance()}; // empty if none needed
+    MallocArrayList<char> formatted_text {}; // empty if none needed
     Atomic<TimePoint> last_update_time {};
 };
 
@@ -72,14 +72,14 @@ struct AttributionsStore {
         return true;
     }
 
-    bool Serialise(DynamicArray<Item>& items, ArenaAllocator& arena) {
+    bool Serialise(ArrayList<Item>& items, ArenaAllocator& arena) {
         // In the shared memory we store a block of data that we sequentially read or write.
         // Importantly, the shared memory is zero-initialised, so when it's first created we will read 0 for
         // the number of items.
 
         auto num_items = CheckedCast<u16>(items.size);
         if (!SerialiseNumber(num_items)) return false;
-        if (mode == Mode::Read) dyn::Resize(items, num_items);
+        if (mode == Mode::Read) Resize(items, arena, num_items);
 
         for (auto& item : items) {
             if (!SerialiseNumber(item.instance_id)) return false;
@@ -100,7 +100,8 @@ struct AttributionsStore {
 };
 
 static void AddAttributionItems(AttributionRequirementsState& reqs,
-                                DynamicArray<AttributionsStore::Item>& items,
+                                ArrayList<AttributionsStore::Item>& items,
+                                ArenaAllocator& arena,
                                 Span<sample_lib::Instrument const*> insts,
                                 sample_lib::ImpulseResponse const* ir) {
     auto const timestamp = CheckedCast<u32>(NanosecondsSinceEpoch() / 1'000'000'000);
@@ -111,7 +112,7 @@ static void AddAttributionItems(AttributionRequirementsState& reqs,
                 i.attribution_url == item.attribution_url && i.license_name == item.license_name &&
                 i.license_url == item.license_url)
                 return;
-        dyn::Append(items, item);
+        Append(items, arena, item);
     };
 
     auto attribution_for_path = [&](sample_lib::Library const& lib,
@@ -166,7 +167,7 @@ static void AddAttributionItems(AttributionRequirementsState& reqs,
 }
 
 static void SyncItemsWithSharedMemory(AttributionRequirementsState& reqs,
-                                      DynamicArray<AttributionsStore::Item>& items,
+                                      ArrayList<AttributionsStore::Item>& items,
                                       ArenaAllocator& scratch_arena) {
     if (!reqs.shared_attributions_store) {
         auto o = CreateLockableSharedMemory("floe_attribution", Kb(100));
@@ -183,7 +184,7 @@ static void SyncItemsWithSharedMemory(AttributionRequirementsState& reqs,
         .pos = 0,
     };
 
-    DynamicArray<AttributionsStore::Item> existing_items {scratch_arena};
+    ArrayList<AttributionsStore::Item> existing_items {};
 
     // read
     store.Serialise(existing_items, scratch_arena);
@@ -194,7 +195,7 @@ static void SyncItemsWithSharedMemory(AttributionRequirementsState& reqs,
     auto const now = CheckedCast<u32>(NanosecondsSinceEpoch() / 1'000'000'000);
     for (auto const& i : existing_items)
         if (i.instance_id != reqs.instance_id && now - i.time_seconds_since_epoch <= k_max_age_seconds)
-            dyn::Append(items, i);
+            Append(items, scratch_arena, i);
     store.mode = AttributionsStore::Mode::Write;
     store.pos = 0;
     store.Serialise(items, scratch_arena);
@@ -212,11 +213,11 @@ PUBLIC void DeinitAttributionRequirements(AttributionRequirementsState& engine,
         .data = engine.shared_attributions_store->data,
         .pos = 0,
     };
-    DynamicArray<AttributionsStore::Item> items {scratch_arena};
+    ArrayList<AttributionsStore::Item> items {};
     store.Serialise(items, scratch_arena);
 
-    dyn::RemoveValueIf(items,
-                       [&](AttributionsStore::Item const& i) { return i.instance_id == engine.instance_id; });
+    RemoveValueIf(items,
+                  [&](AttributionsStore::Item const& i) { return i.instance_id == engine.instance_id; });
 
     store.mode = AttributionsStore::Mode::Write;
     store.pos = 0;
@@ -227,13 +228,13 @@ PUBLIC void UpdateAttributionText(AttributionRequirementsState& reqs,
                                   ArenaAllocator& scratch_arena,
                                   Span<sample_lib::Instrument const*> insts,
                                   sample_lib::ImpulseResponse const* ir) {
-    DynamicArray<AttributionsStore::Item> items {scratch_arena};
-    AddAttributionItems(reqs, items, insts, ir);
+    ArrayList<AttributionsStore::Item> items {};
+    AddAttributionItems(reqs, items, scratch_arena, insts, ir);
     SyncItemsWithSharedMemory(reqs, items, scratch_arena);
 
     auto& out = reqs.formatted_text;
 
-    dyn::Clear(out);
+    Clear(out);
 
     auto used = scratch_arena.NewMultiple<bool>(items.size);
 
@@ -242,7 +243,7 @@ PUBLIC void UpdateAttributionText(AttributionRequirementsState& reqs,
         if (out.size)
             fmt::Append(out, "\n");
         else
-            dyn::AppendSpan(out, "Source Material Credits:\n"_s);
+            AppendSpan(out, "Source Material Credits:\n"_s);
 
         fmt::Append(out, "\"{}\"", a.title);
         used[i] = true;

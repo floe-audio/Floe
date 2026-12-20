@@ -49,7 +49,7 @@ static bool ArpIsOnForLayer(LayerProcessor const& layer) {
 void RecomputeSharedArpAutoRateShift(Span<LayerProcessor> layers,
                                      ChangedParams const* changed_params,
                                      AudioProcessingContext& context) {
-    DynamicArrayBounded<Optional<SyncedTimes>, k_num_layers> anchors;
+    BoundedArray<Optional<SyncedTimes>, k_num_layers> anchors;
     ASSERT(layers.size <= k_num_layers);
     for (auto const& layer : layers) {
         auto auto_rate_mode = layer.arp_state.audio.auto_rate;
@@ -59,7 +59,7 @@ void RecomputeSharedArpAutoRateShift(Span<LayerProcessor> layers,
                                                                         LayerParamIndex::ArpAutoRate))
                 auto_rate_mode = *p;
         }
-        dyn::Append(anchors, ArpAutoRateAnchor(SlicesForInstrument(layer.audio_thread_inst), auto_rate_mode));
+        Append(anchors, ArpAutoRateAnchor(SlicesForInstrument(layer.audio_thread_inst), auto_rate_mode));
     }
     context.shared_arp_auto_rate_shift = ComputeSharedArpAutoRateShift(anchors, context.tempo);
 }
@@ -287,12 +287,12 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
                 (!region.trigger.round_robin_index ||
                  *region.trigger.round_robin_index == rr_pos[region.trigger.round_robin_sequencing_group]) &&
                 region.trigger.trigger_event == args.trigger_event) {
-                dyn::Append(sampler_params.voice_sample_params,
-                            VoiceStartParams::SamplerParams::Region {
-                                .region = region,
-                                .audio_data = *audio_data,
-                                .amp = amp,
-                            });
+                AppendOrDrop(sampler_params.voice_sample_params,
+                             VoiceStartParams::SamplerParams::Region {
+                                 .region = &region,
+                                 .audio_data = audio_data,
+                                 .amp = amp,
+                             });
             }
         }
 
@@ -303,7 +303,7 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
             VoiceStartParams::SamplerParams::Region* feather_region_1 = nullptr;
             VoiceStartParams::SamplerParams::Region* feather_region_2 = nullptr;
             for (auto& r : sampler_params.voice_sample_params) {
-                if (r.region.trigger.feather_overlapping_velocity_layers) {
+                if (r.region->trigger.feather_overlapping_velocity_layers) {
                     // NOTE, if there are more than 2 feather regions, then we only cross-fade 2 of them.
                     // Any others will play at normal volume.
                     if (!feather_region_1)
@@ -313,11 +313,11 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
                 }
             }
             if (feather_region_1 && feather_region_2) {
-                if (feather_region_2->region.trigger.velocity_range.start <
-                    feather_region_1->region.trigger.velocity_range.start)
+                if (feather_region_2->region->trigger.velocity_range.start <
+                    feather_region_1->region->trigger.velocity_range.start)
                     Swap(feather_region_1, feather_region_2);
-                auto const overlap_low = feather_region_2->region.trigger.velocity_range.start;
-                auto const overlap_high = feather_region_1->region.trigger.velocity_range.end;
+                auto const overlap_low = feather_region_2->region->trigger.velocity_range.start;
+                auto const overlap_high = feather_region_1->region->trigger.velocity_range.end;
                 ASSERT(overlap_high > overlap_low);
                 auto const overlap_size = overlap_high - overlap_low;
                 auto const pos = (note_vel - overlap_low) / (f32)overlap_size;
@@ -540,7 +540,7 @@ void ProcessLayersPreVoices(Span<LayerProcessor> layers,
         ArpNoteCommands commands;
         for (auto const frame_index : Range(num_frames)) {
             for (auto [layer_index, layer] : Enumerate(layers)) {
-                dyn::Clear(commands);
+                Clear(commands);
                 ArpProcessFrame(layer.arp_state,
                                 blocks[layer_index],
                                 context,

@@ -276,7 +276,7 @@ void IrBrowserItems(GuiBuilder& builder, IrBrowserContext& context, IrBrowserSta
                                               lib_icon = ItemIconType::None;
                                       }
                                       decltype(BrowserItemOptions::icons) result;
-                                      dyn::Emplace(result, lib_icon);
+                                      Emplace(result, lib_icon);
                                       result;
                                   }),
                               });

@@ -1102,7 +1102,10 @@ void PollForExternalChanges(Preferences& prefs, PollForExternalChangesOptions op
 }
 
 TEST_CASE(TestLegacyPreferences) {
-    DynamicArray<char> json {R"foo({
+    ArrayList<char> json {};
+    Assign(json,
+           tester.scratch_arena,
+           R"foo({
     "presets_folder": "{ROOT}Presets",
     "use_old_param_mapping": false,
     "dismiss_all_notifications": false,
@@ -1141,10 +1144,9 @@ TEST_CASE(TestLegacyPreferences) {
         "HighContrast": false,
         "SortLibsAlpha": false
     }
-})foo"_s,
-                             tester.scratch_arena};
+})foo"_s);
     auto const root_dir = IS_WINDOWS ? "C:/"_s : "/";
-    dyn::Replace(json, "{ROOT}"_s, root_dir);
+    ReplaceSpan(json, tester.scratch_arena, "{ROOT}"_s, root_dir);
 
     auto const table = ParseLegacyPreferencesFile(json, tester.scratch_arena);
 
@@ -1196,7 +1198,10 @@ TEST_CASE(TestLegacyPreferences) {
 TEST_CASE(TestLegacyPreferencesEscapedPaths) {
     // Mirage on Windows wrote paths with escaped backslashes. "\/" is used here to exercise the same JSON
     // unescaping on every OS.
-    DynamicArray<char> json {R"foo({
+    ArrayList<char> json {};
+    Assign(json,
+           tester.scratch_arena,
+           R"foo({
     "presets_folder": "{ROOT}\/Mirage Presets",
     "libraries": [
         {
@@ -1208,10 +1213,9 @@ TEST_CASE(TestLegacyPreferencesEscapedPaths) {
             "path": "{ROOT}\/Other Libraries\/wraith.mdata"
         }
     ]
-})foo"_s,
-                             tester.scratch_arena};
+})foo"_s);
     auto const root_dir = IS_WINDOWS ? "C:"_s : ""_s;
-    dyn::Replace(json, "{ROOT}"_s, root_dir);
+    ReplaceSpan(json, tester.scratch_arena, "{ROOT}"_s, root_dir);
 
     auto const table = ParseLegacyPreferencesFile(json, tester.scratch_arena);
 
@@ -1287,9 +1291,10 @@ TEST_CASE(TestPreferences) {
         for (auto const& kv : keyvals) {
             CAPTURE(kv.key);
 
-            DynamicArrayBounded<ValueUnion, 4> expected_values;
+            ArrayList<ValueUnion> expected_values;
             for (auto const& other_kv : keyvals)
-                if (kv.key == other_kv.key) dyn::AppendIfNotAlreadyThere(expected_values, other_kv.value);
+                if (kv.key == other_kv.key)
+                    AppendIfNotAlreadyThere(expected_values, tester.scratch_arena, other_kv.value);
             CAPTURE(expected_values.Items());
 
             auto value_list = LookupValues(prefs, kv.key);
@@ -1398,7 +1403,7 @@ TEST_CASE(TestPreferences) {
         // necessary data into a single object.
         struct OnChangeContext {
             tests::Tester& tester;
-            DynamicArrayBounded<String, 3> expected_values;
+            BoundedArray<String, 3> expected_values;
         } callback_ctx {tester, {}};
 
         prefs.on_change = [&callback_ctx](Key key, Value const* value) {
@@ -1415,7 +1420,7 @@ TEST_CASE(TestPreferences) {
         };
 
         auto const set_expected_callback = [&](Span<String const> expected_values) {
-            callback_ctx.expected_values = expected_values;
+            Assign(callback_ctx.expected_values, expected_values);
         };
 
         SUBCASE("set") {
@@ -1766,7 +1771,7 @@ TEST_CASE(TestPreferences) {
                 SinglyLinkedListPrepend(*v, tester.scratch_arena.New<Value>("foo"_s));
                 SinglyLinkedListPrepend(*v, tester.scratch_arena.New<Value>((s64)100));
 
-                DynamicArrayBounded<s64, 5> buffer {};
+                BoundedArray<s64, 5> buffer {};
                 buffer.size = buffer.Capacity();
                 auto const num_written = GetValues(prefs, int_descriptor, buffer);
                 CHECK_EQ(num_written, 3u);

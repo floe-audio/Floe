@@ -440,7 +440,7 @@ void SetInstrument(AudioProcessor& processor,
     // time.
     if (auto const current =
             layer.instrument.TryGet<sample_lib_server::ResourcePointer<sample_lib::LoadedInstrument>>())
-        dyn::Append(processor.lifetime_extended_insts, *current);
+        Append(processor.lifetime_extended_insts, *current);
 
     // Retain the new instrument
     if (auto sampled_inst =
@@ -743,13 +743,13 @@ static void ForEachExpressionTrackedVoice(VoicePool& pool,
 // layers' note-off handling would check but skipping its extras (release samples, expression tracking).
 static void AppendNoteOffEvent(AudioProcessor& processor, ProcessBlockChanges& changes, NoteEvent event) {
     ASSERT_HOT(event.type == NoteEvent::Type::Off);
-    if (dyn::Append(changes.note_events, event)) return;
+    if (TryAppend(changes.note_events, event)) return;
 
     bool found_pending_note_on = false;
     for (usize event_index = changes.note_events.size; event_index-- > 0;) {
         auto const& pending = changes.note_events[event_index];
         if (pending.type == NoteEvent::Type::On && pending.note == event.note) {
-            dyn::Remove(changes.note_events, event_index);
+            Remove(changes.note_events, event_index);
             found_pending_note_on = true;
         }
     }
@@ -814,13 +814,13 @@ static void ProcessClapNoteOrMidi(AudioProcessor& processor,
 
             processor.uses_fractional_velocity_values.Store(true, StoreMemoryOrder::Relaxed);
 
-            dyn::Append(changes.note_events,
-                        {
-                            .velocity = vel,
-                            .offset = event.time - block_start_frame,
-                            .note = chan_note,
-                            .type = NoteEvent::Type::On,
-                        });
+            AppendOrDrop(changes.note_events,
+                         {
+                             .velocity = vel,
+                             .offset = event.time - block_start_frame,
+                             .note = chan_note,
+                             .type = NoteEvent::Type::On,
+                         });
             break;
         }
 
@@ -944,13 +944,13 @@ static void ProcessClapNoteOrMidi(AudioProcessor& processor,
                     ASSERT_HOT(velocity >= 0 && velocity <= 1);
                     processor.audio_processing_context.midi_note_state.NoteOn(chan_note, velocity);
 
-                    dyn::Append(changes.note_events,
-                                {
-                                    .velocity = velocity,
-                                    .offset = event.time - block_start_frame,
-                                    .note = chan_note,
-                                    .type = NoteEvent::Type::On,
-                                });
+                    AppendOrDrop(changes.note_events,
+                                 {
+                                     .velocity = velocity,
+                                     .offset = event.time - block_start_frame,
+                                     .note = chan_note,
+                                     .type = NoteEvent::Type::On,
+                                 });
                     break;
                 }
                 case MidiMessageType::NoteOff: {
@@ -1255,13 +1255,13 @@ static void SendParamChangesToMainThread(AudioProcessor& processor, ChangedParam
     // Update the main-thread representation of the parameters if they have changed.
     if (!changes_for_main_thread.changed.AnyValuesSet()) return;
 
-    DynamicArrayBounded<AudioProcessor::ChangedParam, k_num_parameters> events {};
+    BoundedArray<AudioProcessor::ChangedParam, k_num_parameters> events {};
     changes_for_main_thread.changed.ForEachSetBit([&](usize param_index) {
-        dyn::Append(events,
-                    {
-                        .value = processor.audio_params.LinearValueIgnoringLegacy((ParamIndex)param_index),
-                        .index = (ParamIndex)param_index,
-                    });
+        Append(events,
+               {
+                   .value = processor.audio_params.LinearValueIgnoringLegacy((ParamIndex)param_index),
+                   .index = (ParamIndex)param_index,
+               });
     });
     processor.param_changes_for_main_thread.Push(events);
 
@@ -1601,15 +1601,15 @@ static clap_process_status ProcessSubBlock(AudioProcessor& processor,
             auto const add_note_events = [&](s8 exclusively_for_layer) {
                 for (auto const note_num : Range<u8>(128)) {
                     if (held_notes.Get(note_num)) {
-                        dyn::Append(changes.note_events,
-                                    NoteEvent {
-                                        .velocity = processor.audio_processing_context.midi_note_state
-                                                        .velocities[chan][note_num],
-                                        .offset = 0,
-                                        .note = {.note = (u7)note_num, .channel = (u4)chan},
-                                        .type = NoteEvent::Type::On,
-                                        .exclusively_for_layer = exclusively_for_layer,
-                                    });
+                        AppendOrDrop(changes.note_events,
+                                     NoteEvent {
+                                         .velocity = processor.audio_processing_context.midi_note_state
+                                                         .velocities[chan][note_num],
+                                         .offset = 0,
+                                         .note = {.note = (u7)note_num, .channel = (u4)chan},
+                                         .type = NoteEvent::Type::On,
+                                         .exclusively_for_layer = exclusively_for_layer,
+                                     });
                     }
                 }
             };
@@ -1884,7 +1884,7 @@ static void OnMainThread(AudioProcessor& processor) {
             OnMainThread(processor.voice_pool);
             for (auto& i : processor.lifetime_extended_insts)
                 i.Release();
-            dyn::Clear(processor.lifetime_extended_insts);
+            Clear(processor.lifetime_extended_insts);
         }
     }
 

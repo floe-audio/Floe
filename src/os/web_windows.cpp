@@ -186,11 +186,11 @@ static ErrorCodeOr<void> HttpRequestImpl(String url,
     // Process response if writer is provided
     if (response_writer) {
         DWORD bytes_available = 0;
-        DynamicArray<u8> out_buffer {PageAllocator::Instance()};
+        PageArrayList<u8> out_buffer {};
         do {
             bytes_available = 0;
             if (WinHttpQueryDataAvailable(request, &bytes_available)) {
-                dyn::Resize(out_buffer, bytes_available);
+                Resize(out_buffer, bytes_available);
                 DWORD bytes_read = 0;
                 if (!WinHttpReadData(request, (LPVOID)(out_buffer.data), bytes_available, &bytes_read))
                     return LogAndReturn(ErrorCode {WebError::NetworkError});

@@ -164,7 +164,7 @@ UpdateLibraryJobs(Server& server, ArenaAllocator& scratch_arena, Optional<Direct
         });
 
         // We buffer these up so we don't spam the channels with notifications.
-        DynamicArray<LibrariesAtomicList::Node*> libraries_that_changed {scratch_arena};
+        ArrayList<LibrariesAtomicList::Node*> libraries_that_changed {};
 
         if (auto const outcome = PollDirectoryChanges(*watcher,
                                                       {
@@ -180,8 +180,8 @@ UpdateLibraryJobs(Server& server, ArenaAllocator& scratch_arena, Optional<Direct
                      outcome.Error());
         } else if (!server.disable_file_watching.Load(LoadMemoryOrder::Relaxed)) {
             // Buffer up the rescans to avoid wasted scans.
-            DynamicArray<String> libraries_to_read {scratch_arena};
-            DynamicArray<String> folders_to_scan {scratch_arena};
+            ArrayList<String> libraries_to_read {};
+            ArrayList<String> folders_to_scan {};
 
             for (auto const& dir_changes : outcome.Value()) {
                 if (dir_changes.error) {
@@ -194,7 +194,9 @@ UpdateLibraryJobs(Server& server, ArenaAllocator& scratch_arena, Optional<Direct
 
                 for (auto const& subpath_changeset : dir_changes.subpath_changesets) {
                     if (subpath_changeset.changes & DirectoryWatcher::ChangeType::ManualRescanNeeded) {
-                        dyn::AppendIfNotAlreadyThere(folders_to_scan, dir_changes.linked_dir_to_watch->path);
+                        AppendIfNotAlreadyThere(folders_to_scan,
+                                                scratch_arena,
+                                                dir_changes.linked_dir_to_watch->path);
                         continue;
                     }
 
@@ -218,13 +220,15 @@ UpdateLibraryJobs(Server& server, ArenaAllocator& scratch_arena, Optional<Direct
                                 t = o.Value();
                             t;
                         }) == FileType::Directory) {
-                        dyn::AppendIfNotAlreadyThere(folders_to_scan, dir_changes.linked_dir_to_watch->path);
+                        AppendIfNotAlreadyThere(folders_to_scan,
+                                                scratch_arena,
+                                                dir_changes.linked_dir_to_watch->path);
                         continue;
                     }
 
                     if (auto const lib_format = sample_lib::DetermineFileFormat(full_path)) {
                         // We queue-up a scan of the file. It will handle new/deleted/modified.
-                        dyn::AppendIfNotAlreadyThere(libraries_to_read, full_path);
+                        AppendIfNotAlreadyThere(libraries_to_read, scratch_arena, full_path);
                     } else {
                         for (auto& node : server.libraries) {
                             auto const& lib = *node.value.lib;
@@ -234,15 +238,15 @@ UpdateLibraryJobs(Server& server, ArenaAllocator& scratch_arena, Optional<Direct
                             if (path::Equal(full_path, lib_dir)) {
                                 // The library folder itself has changed. We queue-up a scan of the library.
                                 // It will handle new/deleted/modified.
-                                dyn::AppendIfNotAlreadyThere(libraries_to_read, lib.path);
+                                AppendIfNotAlreadyThere(libraries_to_read, scratch_arena, lib.path);
                             } else if (path::IsWithinDirectory(full_path, lib_dir)) {
                                 if (path::Equal(path::Extension(full_path), ".lua")) {
                                     // If the file is a Lua file, it's probably a file used by the main Lua
                                     // file. We need to rescan the library.
-                                    dyn::AppendIfNotAlreadyThere(libraries_to_read, lib.path);
+                                    AppendIfNotAlreadyThere(libraries_to_read, scratch_arena, lib.path);
                                 } else {
                                     // Something within the library folder has changed such as an audio file.
-                                    dyn::AppendIfNotAlreadyThere(libraries_that_changed, &node);
+                                    AppendIfNotAlreadyThere(libraries_that_changed, scratch_arena, &node);
 
                                     for (auto& d : node.value.audio_datas) {
                                         auto const full_audio_path =
@@ -332,9 +336,9 @@ UpdateLibraryJobs(Server& server, ArenaAllocator& scratch_arena, Optional<Direct
     // server iteration; comparing the pre/post hash avoids rewriting when nothing changed.
     if constexpr (!PRODUCTION_BUILD) {
         if (libraries_hash() != libraries_hash_before) {
-            DynamicArray<String> id_strings {scratch_arena};
+            ArrayList<String> id_strings {};
             for (auto& node : server.libraries)
-                dyn::Append(id_strings, node.value.lib->id_string);
+                Append(id_strings, scratch_arena, node.value.lib->id_string);
             WriteLibraryIdCache(id_strings);
         }
     }
@@ -549,7 +553,7 @@ static ListedInstrument* FetchOrCreateInstrument(LibrariesAtomicList::Node& lib_
         .ref_count = 0u,
     };
 
-    DynamicArray<ListedAudioData*> audio_data_set {new_inst->arena};
+    ArrayList<ListedAudioData*> audio_data_set {};
 
     new_inst->inst.audio_datas =
         new_inst->arena.AllocateExactSizeUninitialised<AudioData const*>(inst.regions.size);
@@ -561,7 +565,7 @@ static ListedInstrument* FetchOrCreateInstrument(LibrariesAtomicList::Node& lib_
             FetchOrCreateAudioData(lib_node, region_info.path, thread_pool_args, new_inst->debug_id);
         audio_data = &ref_audio_data->audio_data;
 
-        dyn::AppendIfNotAlreadyThere(audio_data_set, ref_audio_data);
+        AppendIfNotAlreadyThere(audio_data_set, new_inst->arena, ref_audio_data);
 
         if (inst.audio_file_path_for_waveform == region_info.path)
             new_inst->inst.file_for_gui_waveform = &ref_audio_data->audio_data;
@@ -571,7 +575,7 @@ static ListedInstrument* FetchOrCreateInstrument(LibrariesAtomicList::Node& lib_
         d->ref_count.FetchAdd(1, RmwMemoryOrder::Relaxed);
 
     ASSERT(audio_data_set.size);
-    new_inst->audio_data_set = audio_data_set.ToOwnedSpan();
+    new_inst->audio_data_set = ToOwnedSpan(audio_data_set, new_inst->arena);
 
     return new_inst;
 }
@@ -1493,15 +1497,15 @@ Span<ResourcePointer<sample_lib::Library>> AllLibrariesRetained(Server& server, 
     // IMPROVE: is this slow to do at every request for a library?
     RequestScanningOfUnscannedFolders(server);
 
-    DynamicArray<ResourcePointer<sample_lib::Library>> result(arena);
+    ArrayList<ResourcePointer<sample_lib::Library>> result {};
     for (auto& i : server.libraries) {
         if (i.TryRetain()) {
             auto ref = ResourcePointer<sample_lib::Library>(*i.value.lib, i.reader_uses);
-            dyn::Append(result, ref);
+            Append(result, arena, ref);
         }
     }
 
-    return result.ToOwnedSpan();
+    return ToOwnedSpan(result, arena);
 }
 
 LibrariesTable AllLibrariesRetainedAsTable(Server& server, ArenaAllocator& arena) {
@@ -1660,209 +1664,217 @@ TEST_CASE(TestSampleLibraryServer) {
             TrivialFixedSizeFunction<24, void(LoadResult const&, LoadRequest const& request)> check_result;
             RequestId request_id; // filled in later
         };
-        DynamicArray<Request> requests {scratch_arena};
+        ArrayList<Request> requests {};
 
         SUBCASE("ir") {
             auto const builtin_ir = GetEmbeddedIrs().irs[0];
-            dyn::Append(requests,
-                        {
-                            .request = sample_lib::IrId {.library = sample_lib::k_builtin_library_id,
-                                                         .ir_id {ToString(builtin_ir.id)}},
-                            .check_result =
-                                [&](LoadResult const& r, LoadRequest const& request) {
-                                    auto ir = ExtractSuccess<ResourcePointer<sample_lib::LoadedIr>>(tester,
-                                                                                                    r,
-                                                                                                    request);
-                                    REQUIRE(ir->audio_data);
-                                    CHECK(ir->audio_data->interleaved_samples.size);
-                                },
-                        });
+            Append(requests,
+                   scratch_arena,
+                   {
+                       .request = sample_lib::IrId {.library = sample_lib::k_builtin_library_id,
+                                                    .ir_id {ToString(builtin_ir.id)}},
+                       .check_result =
+                           [&](LoadResult const& r, LoadRequest const& request) {
+                               auto ir =
+                                   ExtractSuccess<ResourcePointer<sample_lib::LoadedIr>>(tester, r, request);
+                               REQUIRE(ir->audio_data);
+                               CHECK(ir->audio_data->interleaved_samples.size);
+                           },
+                   });
         }
 
         SUBCASE("library and instrument") {
-            dyn::Append(requests,
-                        {
-                            .request =
-                                LoadRequestInstrumentIdWithLayer {
-                                    .id =
-                                        {
-                                            .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
-                                            .inst_id = "Groups And Refs",
-                                        },
-                                    .layer_index = 0,
-                                },
-                            .check_result =
-                                [&](LoadResult const& r, LoadRequest const& request) {
-                                    auto inst = ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(
-                                        tester,
-                                        r,
-                                        request);
-                                    CHECK(inst->audio_datas.size);
-                                },
-                        });
+            Append(requests,
+                   scratch_arena,
+                   {
+                       .request =
+                           LoadRequestInstrumentIdWithLayer {
+                               .id =
+                                   {
+                                       .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
+                                       .inst_id = "Groups And Refs",
+                                   },
+                               .layer_index = 0,
+                           },
+                       .check_result =
+                           [&](LoadResult const& r, LoadRequest const& request) {
+                               auto inst =
+                                   ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(tester,
+                                                                                                 r,
+                                                                                                 request);
+                               CHECK(inst->audio_datas.size);
+                           },
+                   });
         }
 
         SUBCASE("library and instrument (lua)") {
-            dyn::Append(requests,
-                        {
-                            .request =
-                                LoadRequestInstrumentIdWithLayer {
-                                    .id =
-                                        {
-                                            .library = sample_lib::IdFromAuthorAndName("Tester", "Test Lua"),
-                                            .inst_id = "Single Sample",
-                                        },
-                                    .layer_index = 0,
-                                },
-                            .check_result =
-                                [&](LoadResult const& r, LoadRequest const& request) {
-                                    auto inst = ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(
-                                        tester,
-                                        r,
-                                        request);
-                                    CHECK(inst->audio_datas.size);
-                                },
-                        });
+            Append(requests,
+                   scratch_arena,
+                   {
+                       .request =
+                           LoadRequestInstrumentIdWithLayer {
+                               .id =
+                                   {
+                                       .library = sample_lib::IdFromAuthorAndName("Tester", "Test Lua"),
+                                       .inst_id = "Single Sample",
+                                   },
+                               .layer_index = 0,
+                           },
+                       .check_result =
+                           [&](LoadResult const& r, LoadRequest const& request) {
+                               auto inst =
+                                   ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(tester,
+                                                                                                 r,
+                                                                                                 request);
+                               CHECK(inst->audio_datas.size);
+                           },
+                   });
         }
 
         SUBCASE("audio file shared across insts") {
-            dyn::Append(requests,
-                        {
-                            .request =
-                                LoadRequestInstrumentIdWithLayer {
-                                    .id =
-                                        {
-                                            .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
-                                            .inst_id = "Groups And Refs",
-                                        },
-                                    .layer_index = 0,
-                                },
-                            .check_result =
-                                [&](LoadResult const& r, LoadRequest const& request) {
-                                    auto i = ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(
-                                        tester,
-                                        r,
-                                        request);
-                                    CHECK_EQ(i->instrument.name, "Groups And Refs"_s);
-                                    CHECK_EQ(i->audio_datas.size, 4u);
-                                    for (auto& d : i->audio_datas)
-                                        CHECK_NEQ(d->interleaved_samples.size, 0u);
-                                },
-                        });
-            dyn::Append(requests,
-                        {
-                            .request =
-                                LoadRequestInstrumentIdWithLayer {
-                                    .id =
-                                        {
-                                            .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
-                                            .inst_id = "Groups And Refs (copy)",
-                                        },
-                                    .layer_index = 1,
-                                },
-                            .check_result =
-                                [&](LoadResult const& r, LoadRequest const& request) {
-                                    auto i = ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(
-                                        tester,
-                                        r,
-                                        request);
-                                    CHECK_EQ(i->instrument.name, "Groups And Refs (copy)"_s);
-                                    CHECK_EQ(i->audio_datas.size, 4u);
-                                    for (auto& d : i->audio_datas)
-                                        CHECK_NEQ(d->interleaved_samples.size, 0u);
-                                },
-                        });
-            dyn::Append(requests,
-                        {
-                            .request =
-                                LoadRequestInstrumentIdWithLayer {
-                                    .id =
-                                        {
-                                            .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
-                                            .inst_id = "Single Sample",
-                                        },
-                                    .layer_index = 2,
-                                },
-                            .check_result =
-                                [&](LoadResult const& r, LoadRequest const& request) {
-                                    auto i = ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(
-                                        tester,
-                                        r,
-                                        request);
-                                    CHECK_EQ(i->instrument.name, "Single Sample"_s);
-                                    CHECK_EQ(i->audio_datas.size, 1u);
-                                    for (auto& d : i->audio_datas)
-                                        CHECK_NEQ(d->interleaved_samples.size, 0u);
-                                },
-                        });
+            Append(requests,
+                   scratch_arena,
+                   {
+                       .request =
+                           LoadRequestInstrumentIdWithLayer {
+                               .id =
+                                   {
+                                       .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
+                                       .inst_id = "Groups And Refs",
+                                   },
+                               .layer_index = 0,
+                           },
+                       .check_result =
+                           [&](LoadResult const& r, LoadRequest const& request) {
+                               auto i =
+                                   ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(tester,
+                                                                                                 r,
+                                                                                                 request);
+                               CHECK_EQ(i->instrument.name, "Groups And Refs"_s);
+                               CHECK_EQ(i->audio_datas.size, 4u);
+                               for (auto& d : i->audio_datas)
+                                   CHECK_NEQ(d->interleaved_samples.size, 0u);
+                           },
+                   });
+            Append(requests,
+                   scratch_arena,
+                   {
+                       .request =
+                           LoadRequestInstrumentIdWithLayer {
+                               .id =
+                                   {
+                                       .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
+                                       .inst_id = "Groups And Refs (copy)",
+                                   },
+                               .layer_index = 1,
+                           },
+                       .check_result =
+                           [&](LoadResult const& r, LoadRequest const& request) {
+                               auto i =
+                                   ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(tester,
+                                                                                                 r,
+                                                                                                 request);
+                               CHECK_EQ(i->instrument.name, "Groups And Refs (copy)"_s);
+                               CHECK_EQ(i->audio_datas.size, 4u);
+                               for (auto& d : i->audio_datas)
+                                   CHECK_NEQ(d->interleaved_samples.size, 0u);
+                           },
+                   });
+            Append(requests,
+                   scratch_arena,
+                   {
+                       .request =
+                           LoadRequestInstrumentIdWithLayer {
+                               .id =
+                                   {
+                                       .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
+                                       .inst_id = "Single Sample",
+                                   },
+                               .layer_index = 2,
+                           },
+                       .check_result =
+                           [&](LoadResult const& r, LoadRequest const& request) {
+                               auto i =
+                                   ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(tester,
+                                                                                                 r,
+                                                                                                 request);
+                               CHECK_EQ(i->instrument.name, "Single Sample"_s);
+                               CHECK_EQ(i->audio_datas.size, 1u);
+                               for (auto& d : i->audio_datas)
+                                   CHECK_NEQ(d->interleaved_samples.size, 0u);
+                           },
+                   });
         }
 
         SUBCASE("audio files shared within inst") {
-            dyn::Append(requests,
-                        {
-                            .request =
-                                LoadRequestInstrumentIdWithLayer {
-                                    .id =
-                                        {
-                                            .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
-                                            .inst_id = "Same Sample Twice",
-                                        },
-                                    .layer_index = 0,
-                                },
-                            .check_result =
-                                [&](LoadResult const& r, LoadRequest const& request) {
-                                    auto i = ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(
-                                        tester,
-                                        r,
-                                        request);
-                                    CHECK_EQ(i->instrument.name, "Same Sample Twice"_s);
-                                    CHECK_EQ(i->audio_datas.size, 2u);
-                                    for (auto& d : i->audio_datas)
-                                        CHECK_NEQ(d->interleaved_samples.size, 0u);
-                                },
-                        });
+            Append(requests,
+                   scratch_arena,
+                   {
+                       .request =
+                           LoadRequestInstrumentIdWithLayer {
+                               .id =
+                                   {
+                                       .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
+                                       .inst_id = "Same Sample Twice",
+                                   },
+                               .layer_index = 0,
+                           },
+                       .check_result =
+                           [&](LoadResult const& r, LoadRequest const& request) {
+                               auto i =
+                                   ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(tester,
+                                                                                                 r,
+                                                                                                 request);
+                               CHECK_EQ(i->instrument.name, "Same Sample Twice"_s);
+                               CHECK_EQ(i->audio_datas.size, 2u);
+                               for (auto& d : i->audio_datas)
+                                   CHECK_NEQ(d->interleaved_samples.size, 0u);
+                           },
+                   });
         };
 
         SUBCASE("invalid lib+path") {
-            dyn::Append(requests,
-                        {
-                            .request =
-                                LoadRequestInstrumentIdWithLayer {
-                                    .id =
-                                        {
-                                            .library = sample_lib::HashLibraryIdStringWithoutRegistration(
-                                                "foo.bar"_s),
-                                            .inst_id = "bar",
-                                        },
-                                    .layer_index = 0,
-                                },
-                            .check_result =
-                                [&](LoadResult const& r, LoadRequest const&) {
-                                    auto err = r.result.TryGet<ErrorCode>();
-                                    REQUIRE(err);
-                                    REQUIRE(*err == CommonError::NotFound);
-                                },
-                        });
+            Append(requests,
+                   scratch_arena,
+                   {
+                       .request =
+                           LoadRequestInstrumentIdWithLayer {
+                               .id =
+                                   {
+                                       .library =
+                                           sample_lib::HashLibraryIdStringWithoutRegistration("foo.bar"_s),
+                                       .inst_id = "bar",
+                                   },
+                               .layer_index = 0,
+                           },
+                       .check_result =
+                           [&](LoadResult const& r, LoadRequest const&) {
+                               auto err = r.result.TryGet<ErrorCode>();
+                               REQUIRE(err);
+                               REQUIRE(*err == CommonError::NotFound);
+                           },
+                   });
         }
         SUBCASE("invalid path only") {
-            dyn::Append(requests,
-                        {
-                            .request =
-                                LoadRequestInstrumentIdWithLayer {
-                                    .id =
-                                        {
-                                            .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
-                                            .inst_id = "bar",
-                                        },
-                                    .layer_index = 0,
-                                },
-                            .check_result =
-                                [&](LoadResult const& r, LoadRequest const&) {
-                                    auto err = r.result.TryGet<ErrorCode>();
-                                    REQUIRE(err);
-                                    REQUIRE(*err == CommonError::NotFound);
-                                },
-                        });
+            Append(requests,
+                   scratch_arena,
+                   {
+                       .request =
+                           LoadRequestInstrumentIdWithLayer {
+                               .id =
+                                   {
+                                       .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
+                                       .inst_id = "bar",
+                                   },
+                               .layer_index = 0,
+                           },
+                       .check_result =
+                           [&](LoadResult const& r, LoadRequest const&) {
+                               auto err = r.result.TryGet<ErrorCode>();
+                               REQUIRE(err);
+                               REQUIRE(*err == CommonError::NotFound);
+                           },
+                   });
         }
 
         AtomicCountdown countdown {(u32)requests.size};

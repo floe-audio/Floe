@@ -50,7 +50,10 @@ struct JsonParseError {
 };
 
 class EventHandler;
-using EventHandlerStack = DynamicArray<EventHandler>;
+struct EventHandlerStack {
+    ArenaAllocator& arena;
+    ArrayList<EventHandler> handlers;
+};
 using EventCallbackRef = TrivialFunctionRef<bool(EventHandlerStack& handler_stack, Event const& event)>;
 
 using EventCallback = TrivialAllocatedFunction<bool(EventHandlerStack& handler_stack, Event const& event)>;
@@ -61,7 +64,8 @@ using EventCallbackFixedSize =
 
 class EventHandler {
   public:
-    EventHandler(EventCallbackRef callback, Allocator& a) : m_handle_event_callback(callback, a) {
+    EventHandler(EventCallbackRef callback, ArenaAllocator& arena)
+        : m_handle_event_callback(callback.CloneObject(arena)) {
         ASSERT(callback);
     }
 
@@ -78,18 +82,23 @@ class EventHandler {
             --m_nesting;
             if (m_nesting == 0) {
                 m_handle_event_callback(handler_stack, {.key = "", .type = EventType::HandlingEnded});
-                dyn::Pop(handler_stack);
-                if (handler_stack.size) Last(handler_stack).HandleEvent(handler_stack, event);
+                auto const callback = m_handle_event_callback;
+                Pop(handler_stack.handlers);
+                if (callback.function_object_size)
+                    handler_stack.arena.Free({(u8*)callback.function_object, callback.function_object_size});
+                if (handler_stack.handlers.size)
+                    Last(handler_stack.handlers).HandleEvent(handler_stack, event);
                 return;
             }
         }
 
         // The callback can push handlers, which can reallocate the stack and move this object.
-        ASSERT(this >= handler_stack.data && this < handler_stack.data + handler_stack.size);
-        auto const self_index = (usize)(this - handler_stack.data);
+        auto& handlers = handler_stack.handlers;
+        ASSERT(this >= handlers.data && this < handlers.data + handlers.size);
+        auto const self_index = (usize)(this - handlers.data);
         auto const unhandled =
             m_nesting < m_ignore_until_level && !m_handle_event_callback(handler_stack, event);
-        auto& self = handler_stack[self_index];
+        auto& self = handlers[self_index];
 
         if (unhandled) {
             if (self.m_nesting != 1 &&
@@ -104,8 +113,12 @@ class EventHandler {
   private:
     int m_nesting = 0;
     int m_ignore_until_level = LargestRepresentableValue<int>();
-    EventCallback m_handle_event_callback;
+    EventCallbackRef m_handle_event_callback;
 };
+
+PUBLIC void PushHandler(EventHandlerStack& handler_stack, EventCallbackRef callback) {
+    Emplace(handler_stack.handlers, handler_stack.arena, callback, handler_stack.arena);
+}
 
 namespace detail {
 
@@ -439,9 +452,9 @@ constexpr usize k_initial_stack_size = 10;
 class EventHandlerContext {
   public:
     EventHandlerContext(ArenaAllocator& temp_allocator, EventCallbackRef root_callback)
-        : m_handler_stack(temp_allocator) {
-        m_handler_stack.Reserve(k_initial_stack_size);
-        PushHandler(root_callback);
+        : m_handler_stack {.arena = temp_allocator, .handlers = {}} {
+        Reserve(m_handler_stack.handlers, temp_allocator, k_initial_stack_size);
+        PushHandler(m_handler_stack, root_callback);
     }
     ~EventHandlerContext() {}
 
@@ -450,11 +463,7 @@ class EventHandlerContext {
         return true;
     }
 
-    void PushHandler(EventCallbackRef callback) {
-        dyn::Emplace(m_handler_stack, callback, m_handler_stack.allocator);
-    }
-    void PopHandler() { dyn::Pop(m_handler_stack); }
-    EventHandler& CurrentHandler() { return Last(m_handler_stack); }
+    EventHandler& CurrentHandler() { return Last(m_handler_stack.handlers); }
 
   private:
     EventHandlerStack m_handler_stack;
@@ -492,8 +501,8 @@ Parse(String str, EventCallbackRef event_callback, ArenaAllocator& scratch_arena
     tokeniser.settings = &settings;
     EventHandlerContext event_handler_context {scratch_arena, Move(event_callback)};
 
-    DynamicArray<Frame> stack(scratch_arena);
-    stack.Reserve(sizeof(Frame) * k_initial_stack_size);
+    ArrayList<Frame> stack {};
+    Reserve(stack, scratch_arena, sizeof(Frame) * k_initial_stack_size);
 
     String key = {};
     TokenType prev_token_type = {};
@@ -577,7 +586,7 @@ Parse(String str, EventCallbackRef event_callback, ArenaAllocator& scratch_arena
                 if (!(expected & (TypeAnyValue | TypeContainer)))
                     return JsonParseError {"Unexpected open brace"};
 
-                dyn::Append(stack, Frame {ContainerType::Object, TypeKeyOrCloseBrace});
+                Append(stack, scratch_arena, Frame {ContainerType::Object, TypeKeyOrCloseBrace});
                 event_handler_context.HandleEvent(Event {.key = key, .type = EventType::ObjectStart});
                 key = {};
                 break;
@@ -588,7 +597,7 @@ Parse(String str, EventCallbackRef event_callback, ArenaAllocator& scratch_arena
                 else if (prev_token_type == TokenType::Comma && !settings.allow_trailing_commas)
                     return JsonParseError {"Trailing commas are not allowed"};
                 event_handler_context.HandleEvent(Event {.key = {}, .type = EventType::ObjectEnd});
-                dyn::Pop(stack);
+                Pop(stack);
                 if (stack.size) {
                     Last(stack).expected = (Last(stack).container == ContainerType::Array)
                                                ? TypeCommaOrCloseBracket
@@ -601,7 +610,7 @@ Parse(String str, EventCallbackRef event_callback, ArenaAllocator& scratch_arena
                 if (!(expected & (TypeAnyValue | TypeContainer)))
                     return JsonParseError {"Unexpected open bracket"};
 
-                dyn::Append(stack, Frame {ContainerType::Array, TypeValueOrCloseBracket});
+                Append(stack, scratch_arena, Frame {ContainerType::Array, TypeValueOrCloseBracket});
                 event_handler_context.HandleEvent(Event {.key = key, .type = EventType::ArrayStart});
                 key = {};
                 break;
@@ -612,7 +621,7 @@ Parse(String str, EventCallbackRef event_callback, ArenaAllocator& scratch_arena
                 else if (prev_token_type == TokenType::Comma && !settings.allow_trailing_commas)
                     return JsonParseError {"Trailing commas are not allowed"};
                 event_handler_context.HandleEvent(Event {.key = {}, .type = EventType::ArrayEnd});
-                dyn::Pop(stack);
+                Pop(stack);
                 if (stack.size) {
                     Last(stack).expected = (Last(stack).container == ContainerType::Array)
                                                ? TypeCommaOrCloseBracket
@@ -652,9 +661,10 @@ PUBLIC bool SetIfMatching(Event const& event, String expected_key, Integral auto
     return false;
 }
 
-PUBLIC bool SetIfMatching(Event const& event, String expected_key, DynamicArray<char>& result) {
+PUBLIC bool
+SetIfMatching(Event const& event, String expected_key, ArrayList<char>& result, Allocator& allocator) {
     if (event.type == EventType::String && event.key == expected_key) {
-        dyn::Assign(result, event.string);
+        Assign(result, allocator, event.string);
         return true;
     }
     return false;
@@ -707,8 +717,8 @@ PUBLIC bool SetIfMatchingContainer(EventType type,
                                    EventCallbackRef callback) {
     ASSERT(type == EventType::ArrayStart || type == EventType::ObjectStart);
     if (event.type == type && event.key == expected_key) {
-        dyn::Emplace(handler_stack, callback, handler_stack.allocator);
-        Last(handler_stack).HandleEvent(handler_stack, event);
+        PushHandler(handler_stack, callback);
+        Last(handler_stack.handlers).HandleEvent(handler_stack, event);
         return true;
     }
     return false;
@@ -731,15 +741,14 @@ PUBLIC bool SetIfMatchingArray(EventHandlerStack& handler_stack,
 PUBLIC bool SetIfMatchingArray(EventHandlerStack& handler_stack,
                                Event const& event,
                                String expected_key,
-                               DynamicArray<DynamicArray<char>>& string_array,
-                               Allocator& string_allocator) {
+                               ArrayList<String>& string_array,
+                               Allocator& allocator) {
     return SetIfMatchingArray(handler_stack,
                               event,
                               expected_key,
-                              [&string_array, &string_allocator](EventHandlerStack&, Event const& event) {
+                              [&string_array, &allocator](EventHandlerStack&, Event const& event) {
                                   if (event.type == EventType::String) {
-                                      dyn::Append(string_array,
-                                                  DynamicArray<char> {event.string, string_allocator});
+                                      Append(string_array, allocator, (String)allocator.Clone(event.string));
                                       return true;
                                   }
                                   return false;
@@ -750,27 +759,27 @@ template <typename Type>
 PUBLIC bool SetIfMatchingArray(EventHandlerStack& handler_stack,
                                Event const& event,
                                String expected_key,
-                               DynamicArray<Type>& array) {
+                               ArrayList<Type>& array,
+                               Allocator& allocator) {
     return SetIfMatchingArray(handler_stack,
                               event,
                               expected_key,
-                              {[&array](EventHandlerStack&, Event const& event) {
-                                   if constexpr (Integral<Type> || __is_enum(Type)) {
-                                       if (event.type == EventType::Int) {
-                                           array.Append((Type)event.integer);
-                                           return true;
-                                       }
-                                   } else if constexpr (FloatingPoint<Decay<Type>>) {
-                                       if (event.type == EventType::Double) {
-                                           array.Append((Type)event.real);
-                                           return true;
-                                       }
-                                   } else if constexpr (true) {
-                                       throw "todo";
-                                   }
-                                   return false;
-                               },
-                               handler_stack.allocator});
+                              [&array, &allocator](EventHandlerStack&, Event const& event) {
+                                  if constexpr (Integral<Type> || __is_enum(Type)) {
+                                      if (event.type == EventType::Int) {
+                                          Append(array, allocator, (Type)event.integer);
+                                          return true;
+                                      }
+                                  } else if constexpr (FloatingPoint<Decay<Type>>) {
+                                      if (event.type == EventType::Double) {
+                                          Append(array, allocator, (Type)event.real);
+                                          return true;
+                                      }
+                                  } else if constexpr (true) {
+                                      throw "todo";
+                                  }
+                                  return false;
+                              });
 }
 
 template <typename Type>

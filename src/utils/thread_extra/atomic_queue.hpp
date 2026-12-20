@@ -37,11 +37,11 @@ struct AtomicQueue {
         return false;
     }
 
-    DynamicArrayBounded<Type, k_size> PopAll() {
-        DynamicArrayBounded<Type, k_size> result;
-        result.ResizeWithoutCtorDtor(k_size);
+    BoundedArray<Type, k_size> PopAll() {
+        BoundedArray<Type, k_size> result;
+        result.size = k_size;
         auto num = Pop(result.Items());
-        result.ResizeWithoutCtorDtor(num);
+        result.size = num;
         return result;
     }
 

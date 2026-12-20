@@ -39,12 +39,12 @@ TEST_CASE(TestAllocatorTypes) {
 
     SUBCASE("Pointers are unique when no existing data is passed in") {
         constexpr auto k_iterations = 1000;
-        DynamicArrayBounded<Span<u8>, k_iterations> allocs;
-        DynamicArrayBounded<void*, k_iterations> set;
+        BoundedArray<Span<u8>, k_iterations> allocs;
+        BoundedArray<void*, k_iterations> set;
         for (auto _ : Range(k_iterations)) {
-            dyn::Append(allocs, a.Allocate({1, 1, true}));
+            Append(allocs, a.Allocate({1, 1, true}));
             REQUIRE(Last(allocs).data != nullptr);
-            dyn::AppendIfNotAlreadyThere(set, Last(allocs).data);
+            AppendIfNotAlreadyThere(set, (void*)Last(allocs).data);
         }
         REQUIRE(set.size == k_iterations);
         for (auto alloc : allocs)
@@ -55,14 +55,14 @@ TEST_CASE(TestAllocatorTypes) {
         usize const sizes[] = {1, 2, 3, 99, 7000};
         usize const alignments[] = {1, 2, 4, 8, 16, 32, 64};
         auto const total_size = ArraySize(sizes) * ArraySize(alignments);
-        DynamicArrayBounded<Span<u8>, total_size> allocs;
-        DynamicArrayBounded<void*, total_size> set;
+        BoundedArray<Span<u8>, total_size> allocs;
+        BoundedArray<void*, total_size> set;
         for (auto s : sizes) {
             for (auto align : alignments) {
-                dyn::Append(allocs, a.Allocate({s, align, true}));
+                Append(allocs, a.Allocate({s, align, true}));
                 REQUIRE(Last(allocs).data != nullptr);
                 CHECK(IsAligned(Last(allocs).data, align));
-                dyn::AppendIfNotAlreadyThere(set, Last(allocs).data);
+                AppendIfNotAlreadyThere(set, (void*)Last(allocs).data);
             }
         }
         REQUIRE(set.size == total_size);

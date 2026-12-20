@@ -214,26 +214,26 @@ static ErrorCodeOr<void> ConsumeAndSubmitFiles(Sentry& sentry,
         auto const temp_dir = TRY(TemporaryDirectoryOnSameFilesystemAs(folder, scratch_arena));
         DEFER { auto _ = Delete(temp_dir, {.type = DeleteOptions::Type::DirectoryRecursively}); };
 
-        DynamicArray<char> full_path {scratch_arena};
-        dyn::Assign(full_path, folder);
-        dyn::Append(full_path, path::k_dir_separator);
+        ArrayList<char> full_path {};
+        Assign(full_path, scratch_arena, folder);
+        Append(full_path, scratch_arena, path::k_dir_separator);
         auto const full_path_len = full_path.size;
-        full_path.Reserve(full_path.size + 40);
+        Reserve(full_path, scratch_arena, full_path.size + 40);
 
-        DynamicArray<char> temp_full_path {scratch_arena};
-        dyn::Assign(temp_full_path, temp_dir);
-        dyn::Append(temp_full_path, path::k_dir_separator);
+        ArrayList<char> temp_full_path {};
+        Assign(temp_full_path, scratch_arena, temp_dir);
+        Append(temp_full_path, scratch_arena, path::k_dir_separator);
         auto const temp_full_path_len = temp_full_path.size;
-        temp_full_path.Reserve(temp_full_path.size + 40);
+        Reserve(temp_full_path, scratch_arena, temp_full_path.size + 40);
 
         for (auto const entry : entries) {
             // construct the full path
-            dyn::Resize(full_path, full_path_len);
-            dyn::AppendSpan(full_path, entry.subpath);
+            Resize(full_path, scratch_arena, full_path_len);
+            AppendSpan(full_path, scratch_arena, entry.subpath);
 
             // construct the new temp path
-            dyn::Resize(temp_full_path, temp_full_path_len);
-            dyn::AppendSpan(temp_full_path, entry.subpath);
+            Resize(temp_full_path, scratch_arena, temp_full_path_len);
+            AppendSpan(temp_full_path, scratch_arena, entry.subpath);
 
             // Move the file into the temporary directory, this will be atomic so that other processes don't
             // try and submit the same report file.

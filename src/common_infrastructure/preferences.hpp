@@ -142,22 +142,37 @@ PUBLIC void ForEachSubsectionLeaf(PreferencesTable const& table, String prefix, 
     }
 }
 
-template <dyn::DynArray DynArrayType>
-PUBLIC void ValuesToArray(Value const* value_list, DynArrayType& array) {
+// Values that don't fit are dropped.
+template <typename Type, usize k_size>
+PUBLIC void ValuesToArray(Value const* value_list, BoundedArray<Type, k_size>& array) {
     for (auto value = value_list; value; value = value->next)
-        if (auto const v = value->TryGet<typename DynArrayType::ValueType>())
-            dyn::AppendIfNotAlreadyThere(array, *v);
+        if (auto const v = value->TryGet<Type>())
+            if (!Contains(array, *v)) AppendOrDrop(array, *v);
 }
 
-template <dyn::DynArray DynArrayType>
-PUBLIC void LookupValues(PreferencesTable const& table, Key const& key, DynArrayType& array) {
-    dyn::Clear(array);
+template <typename Type>
+PUBLIC void ValuesToArray(Value const* value_list, ArrayList<Type>& array, Allocator& allocator) {
+    for (auto value = value_list; value; value = value->next)
+        if (auto const v = value->TryGet<Type>()) AppendIfNotAlreadyThere(array, allocator, *v);
+}
+
+// Values that don't fit are dropped.
+template <typename Type, usize k_size>
+PUBLIC void LookupValues(PreferencesTable const& table, Key const& key, BoundedArray<Type, k_size>& array) {
+    Clear(array);
     if (auto v = LookupValues(table, key)) ValuesToArray(v, array);
 }
 
+template <typename Type>
+PUBLIC void
+LookupValues(PreferencesTable const& table, Key const& key, ArrayList<Type>& array, Allocator& allocator) {
+    Clear(array);
+    if (auto v = LookupValues(table, key)) ValuesToArray(v, array, allocator);
+}
+
 template <typename Type, usize k_size>
-PUBLIC DynamicArrayBounded<Type, k_size> LookupValues(PreferencesTable const& table, Key const& key) {
-    DynamicArrayBounded<Type, k_size> result;
+PUBLIC BoundedArray<Type, k_size> LookupValues(PreferencesTable const& table, Key const& key) {
+    BoundedArray<Type, k_size> result;
     LookupValues(table, key, result);
     return result;
 }
@@ -220,9 +235,8 @@ usize GetValues(PreferencesTable const& table, Descriptor const& descriptor, Spa
 usize GetValues(PreferencesTable const& table, Descriptor const& descriptor, Span<String> out);
 
 template <typename Type, usize k_size>
-PUBLIC DynamicArrayBounded<Type, k_size> GetValues(PreferencesTable const& table,
-                                                   Descriptor const& descriptor) {
-    DynamicArrayBounded<Type, k_size> result;
+PUBLIC BoundedArray<Type, k_size> GetValues(PreferencesTable const& table, Descriptor const& descriptor) {
+    BoundedArray<Type, k_size> result;
     result.size = k_size - 1;
     result.size = GetValues(table, descriptor, result);
     return result;

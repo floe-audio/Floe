@@ -8,12 +8,12 @@
 #include "error_reporting.hpp"
 
 static Span<String> PossiblePrefFilePaths(ArenaAllocator& arena) {
-    DynamicArrayBounded<String, 4> result {};
+    BoundedArray<String, 4> result {};
 
     // Best path
     {
         String error_log {};
-        dyn::Append(result, PreferencesFilepath(&error_log));
+        Append(result, PreferencesFilepath(&error_log));
         if (error_log.size) {
             ReportError(ErrorLevel::Warning,
                         SourceLocationHash(),
@@ -27,12 +27,12 @@ static Span<String> PossiblePrefFilePaths(ArenaAllocator& arena) {
     // matter for this case. We're just doing our best to retain any existing preferences.
     if (!FloeHomeOverride()) {
         auto add_path = [&](KnownDirectoryType known_dir, Span<String const> sub_paths, String filename) {
-            dyn::Append(result,
-                        KnownDirectoryWithSubdirectories(arena,
-                                                         known_dir,
-                                                         sub_paths,
-                                                         filename,
-                                                         {.create = false, .error_log = nullptr}));
+            Append(result,
+                   KnownDirectoryWithSubdirectories(arena,
+                                                    known_dir,
+                                                    sub_paths,
+                                                    filename,
+                                                    {.create = false, .error_log = nullptr}));
         };
 
         // Mirage used its per-user file if it existed, and only fell back to the global one otherwise.
@@ -40,9 +40,9 @@ static Span<String> PossiblePrefFilePaths(ArenaAllocator& arena) {
         // ~/AppData/Local/FrozenPlain/Mirage/mirage.json
         // ~/Music/Audio Music Apps/Plug-In Settings/FrozenPlain/mirage.json
         {
-            DynamicArrayBounded<String, 2> sub_paths;
-            dyn::Append(sub_paths, "FrozenPlain"_s);
-            if constexpr (IS_WINDOWS) dyn::Append(sub_paths, "Mirage");
+            BoundedArray<String, 2> sub_paths;
+            Append(sub_paths, "FrozenPlain"_s);
+            if constexpr (IS_WINDOWS) Append(sub_paths, "Mirage"_s);
             add_path(KnownDirectoryType::MiragePreferences, sub_paths, "mirage.json"_s);
         }
 

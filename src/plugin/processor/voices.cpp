@@ -586,13 +586,13 @@ void StartVoice(VoicePool& pool,
                 auto const& s_params = sampler.voice_sample_params[i];
 
                 s.is_active = true;
-                s.amp = s_params.amp * (f32)DbToAmpApprox((f64)s_params.region.audio_props.gain_db);
+                s.amp = s_params.amp * (f32)DbToAmpApprox((f64)s_params.region->audio_props.gain_db);
 
                 s.source_data = VoiceSoundSource::SampleSource {};
                 auto& s_sampler = s.source_data.Get<VoiceSoundSource::SampleSource>();
 
-                s_sampler.region = &s_params.region;
-                s_sampler.data = &s_params.audio_data;
+                s_sampler.region = s_params.region;
+                s_sampler.data = s_params.audio_data;
                 ASSERT(s_sampler.data != nullptr);
 
                 s.pitch_ratio = CalculatePitchRatio(RootKey(voice, s), s, initial_pitch, sample_rate);
@@ -617,7 +617,7 @@ void StartVoice(VoicePool& pool,
                                   voice_controller.reverse,
                                   num_frames);
                 } else if (voice_controller.play_mode == param_values::PlayMode::GranularFixed &&
-                           !sample_lib::IsOneShotTriggerEvent(s_params.region.trigger.trigger_event)) {
+                           !sample_lib::IsOneShotTriggerEvent(s_params.region->trigger.trigger_event)) {
                     // GranularFixed ignores loops and sample offset; position is user-controlled.
                     // One-shot (release) samples use the standard playback path instead.
                     ResetPlayhead(s_sampler.playhead,
@@ -627,14 +627,14 @@ void StartVoice(VoicePool& pool,
                                   s_sampler.data->num_frames);
                 } else {
                     auto const offs = EffectiveStartOffset(voice_controller.sample_offset_01,
-                                                           s_params.region.audio_props.start_offset_frames,
+                                                           s_params.region->audio_props.start_offset_frames,
                                                            s_sampler.data->num_frames);
 
                     // One-shot samples never loop: with no envelope to end them, a loop would sustain
                     // them forever.
                     auto const loop = ({
                         Optional<BoundsCheckedLoop> l {};
-                        if (!sample_lib::IsOneShotTriggerEvent(s_params.region.trigger.trigger_event))
+                        if (!sample_lib::IsOneShotTriggerEvent(s_params.region->trigger.trigger_event))
                             l = LoopForSource(voice_controller, s_sampler);
                         l;
                     });
@@ -656,21 +656,21 @@ void StartVoice(VoicePool& pool,
             if (IsGranular(voice_controller.play_mode)) voice.grain_pool.Reset(sample_rate);
 
             if (sampler.voice_sample_params.size) {
-                if (sampler.voice_sample_params[0].region.trigger.trigger_event ==
+                if (sampler.voice_sample_params[0].region->trigger.trigger_event ==
                     sample_lib::TriggerEvent::NoteOn)
                     pool.last_activated_audio_data_hash[voice_controller.layer_index].Store(
-                        sampler.voice_sample_params[0].audio_data.hash,
+                        sampler.voice_sample_params[0].audio_data->hash,
                         StoreMemoryOrder::Relaxed);
             }
 
             if (g_final_binary_type == FinalBinaryType::Standalone) {
-                DynamicArrayBounded<SampleLogItem, k_max_num_voice_sound_sources> sample_log_items;
+                BoundedArray<SampleLogItem, k_max_num_voice_sound_sources> sample_log_items;
                 for (auto const& s : voice.sound_sources) {
                     if (!s.is_active) continue;
-                    dyn::Append(sample_log_items,
-                                SampleLogItem {
-                                    .region = s.source_data.Get<VoiceSoundSource::SampleSource>().region,
-                                });
+                    Append(sample_log_items,
+                           SampleLogItem {
+                               .region = s.source_data.Get<VoiceSoundSource::SampleSource>().region,
+                           });
                 }
                 pool.sample_log_queue.Push(sample_log_items);
                 audio_processing_context.host.request_callback(&audio_processing_context.host);
@@ -1810,7 +1810,7 @@ static void ScheduleSharedGrainClockSpawns(VoicePool& pool, u32 num_frames, f32 
             u32 start_frame;
             f32 weight;
         };
-        DynamicArrayBounded<Candidate, k_num_voices> candidates;
+        BoundedArray<Candidate, k_num_voices> candidates;
         for (auto& v : pool.voices) {
             if (!v.is_active || v.controller->layer_index != layer_index) continue;
             if (!IsGranular(v.controller->play_mode) || !v.controller->granular.share_grains) continue;
@@ -1838,12 +1838,12 @@ static void ScheduleSharedGrainClockSpawns(VoicePool& pool, u32 num_frames, f32 
                 w;
             });
 
-            dyn::Append(candidates,
-                        Candidate {
-                            .voice = &v,
-                            .start_frame = v.frames_before_starting,
-                            .weight = weight,
-                        });
+            Append(candidates,
+                   Candidate {
+                       .voice = &v,
+                       .start_frame = v.frames_before_starting,
+                       .weight = weight,
+                   });
         }
 
         // Voice slot order depends on what else is sounding and the order of a chord's note-ons, so order by
@@ -2107,12 +2107,12 @@ static void StartTestSamplerVoice(VoiceTestFixture& fix,
                                   f32 velocity = 0.8f,
                                   bool disable_vol_env = true) {
     VoiceStartParams::SamplerParams sampler_params {};
-    dyn::Append(sampler_params.voice_sample_params,
-                VoiceStartParams::SamplerParams::Region {
-                    .region = region,
-                    .audio_data = audio_data,
-                    .amp = 1.0f,
-                });
+    Append(sampler_params.voice_sample_params,
+           VoiceStartParams::SamplerParams::Region {
+               .region = &region,
+               .audio_data = &audio_data,
+               .amp = 1.0f,
+           });
 
     VoiceStartParams start_params {
         .initial_pitch = 0,
@@ -2419,12 +2419,12 @@ TEST_CASE(TestVoiceProcessingGranular) {
         // Start the voice with num_frames_before_starting == k_block_size_max so the first
         // processing block produces a zero-length output buffer for the granular code path.
         VoiceStartParams::SamplerParams sampler_params {};
-        dyn::Append(sampler_params.voice_sample_params,
-                    VoiceStartParams::SamplerParams::Region {
-                        .region = region,
-                        .audio_data = audio_data,
-                        .amp = 1.0f,
-                    });
+        Append(sampler_params.voice_sample_params,
+               VoiceStartParams::SamplerParams::Region {
+                   .region = &region,
+                   .audio_data = &audio_data,
+                   .amp = 1.0f,
+               });
         VoiceStartParams start_params {
             .initial_pitch = 0,
             .midi_key_trigger = {.note = 60, .channel = 0},
@@ -2511,12 +2511,12 @@ TEST_CASE(TestVoiceProcessingNonTypicalBufferSizes) {
                 };
 
                 VoiceStartParams::SamplerParams sampler_params {};
-                dyn::Append(sampler_params.voice_sample_params,
-                            VoiceStartParams::SamplerParams::Region {
-                                .region = region,
-                                .audio_data = audio_data,
-                                .amp = 1.0f,
-                            });
+                Append(sampler_params.voice_sample_params,
+                       VoiceStartParams::SamplerParams::Region {
+                           .region = &region,
+                           .audio_data = &audio_data,
+                           .amp = 1.0f,
+                       });
                 VoiceStartParams start_params {
                     .initial_pitch = 0,
                     .midi_key_trigger = {.note = 60, .channel = 0},
@@ -2578,12 +2578,12 @@ TEST_CASE(TestVoiceRandomDrawsAreStable) {
     SUBCASE("voice start inheriting free-running LFO state") {
         fix.master_random_seed = 1234;
         VoiceStartParams::SamplerParams sampler_params {};
-        dyn::Append(sampler_params.voice_sample_params,
-                    VoiceStartParams::SamplerParams::Region {
-                        .region = region,
-                        .audio_data = audio_data,
-                        .amp = 1.0f,
-                    });
+        Append(sampler_params.voice_sample_params,
+               VoiceStartParams::SamplerParams::Region {
+                   .region = &region,
+                   .audio_data = &audio_data,
+                   .amp = 1.0f,
+               });
         StartVoice(*fix.pool,
                    fix.controller,
                    {

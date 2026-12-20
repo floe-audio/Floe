@@ -862,7 +862,7 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
                 if (g.macros_gui_state.hot_destination_param &&
                     g.macros_gui_state.macro_destination_select_mode == macro_index) {
                     auto const hot_param = *g.macros_gui_state.hot_destination_param;
-                    dyn::Append(
+                    AppendOrDrop(
                         g.macros_gui_state.draw_overlays,
                         [hot_param, p2 = knob_r.Centre(), macro_param = param_index](GuiState& g) {
                             DrawLinkLine(g, hot_param.r.Centre(), p2);
@@ -1016,9 +1016,11 @@ void OverlayMacroDestinationRegion(GuiState& g, Rect window_r, ParamIndex param_
 
     if (!g.macros_gui_state.macro_destination_select_mode) {
         if (active_dest_knob_linked) {
-            dyn::Append(g.macros_gui_state.draw_overlays,
-                        [p1 = window_r.Centre(), p2 = g.macros_gui_state.active_destination_knob->r.Centre()](
-                            GuiState& g) { DrawLinkLine(g, p1, p2); });
+            AppendOrDrop(g.macros_gui_state.draw_overlays,
+                         [p1 = window_r.Centre(),
+                          p2 = g.macros_gui_state.active_destination_knob->r.Centre()](GuiState& g) {
+                             DrawLinkLine(g, p1, p2);
+                         });
 
             g.imgui.ScrollViewportToShowRectangle(g.imgui.WindowRectToViewportRect(window_r));
         }
@@ -1081,7 +1083,7 @@ void OverlayMacroDestinationRegion(GuiState& g, Rect window_r, ParamIndex param_
 
 void MacroGuiBeginFrame(GuiState& g) {
     g.macros_gui_state.hot_destination_param.Clear();
-    dyn::Clear(g.macros_gui_state.draw_overlays);
+    Clear(g.macros_gui_state.draw_overlays);
     g.macros_gui_state.macro_audition_request.Clear();
 }
 

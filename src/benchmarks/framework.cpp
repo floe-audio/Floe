@@ -6,15 +6,11 @@
 namespace benchmarks {
 
 void RegisterBenchmark(Benchmarker& benchmarker, BenchmarkFunction f, String name) {
-    dyn::AppendUnmanaged(benchmarker.benchmark_cases,
-                         benchmarker.arena,
-                         BenchmarkCase {.f = f, .name = name});
+    Append(benchmarker.benchmark_cases, benchmarker.arena, BenchmarkCase {.f = f, .name = name});
 }
 
 void RegisterBenchmark(Benchmarker& benchmarker, ContextualBenchmarkFunction f, String name) {
-    dyn::AppendUnmanaged(benchmarker.benchmark_cases,
-                         benchmarker.arena,
-                         BenchmarkCase {.contextual_f = f, .name = name});
+    Append(benchmarker.benchmark_cases, benchmarker.arena, BenchmarkCase {.contextual_f = f, .name = name});
 }
 
 static bool MatchesFilter(Span<String> filter_patterns, String name) {
@@ -34,10 +30,9 @@ int RunBenchmarks(Benchmarker& benchmarker, RunConfig const& config) {
         return 0;
     }
 
-    DynamicArrayUnmanaged<BenchmarkCase*> matched {};
+    ArrayList<BenchmarkCase*> matched {};
     for (auto& bench : benchmarker.benchmark_cases)
-        if (MatchesFilter(config.filter_patterns, bench.name))
-            dyn::AppendUnmanaged(matched, benchmarker.arena, &bench);
+        if (MatchesFilter(config.filter_patterns, bench.name)) Append(matched, benchmarker.arena, &bench);
 
     if (matched.size == 0) {
         StdPrintF(StdStream::Err, "No benchmarks matched the filter\n");

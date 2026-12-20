@@ -510,7 +510,7 @@ struct VelocityCurvePointsH {
             if (lua_isinteger(lua, -2) && lua_istable(lua, -1)) {
                 auto const layer_index = (u32)lua_tointeger(lua, -2) - 1;
                 if (layer_index < k_num_layers) {
-                    dyn::Clear(curves[layer_index]);
+                    Clear(curves[layer_index]);
                     lua_pushnil(lua);
                     while (lua_next(lua, -2) != 0) {
                         if (lua_istable(lua, -1)) {
@@ -525,7 +525,7 @@ struct VelocityCurvePointsH {
                             if (lua_isnumber(lua, -1)) point.curve = (f32)lua_tonumber(lua, -1);
                             lua_pop(lua, 1);
                             if (curves[layer_index].size < curves[layer_index].Capacity())
-                                dyn::AppendAssumeCapacity(curves[layer_index], point);
+                                AppendAssumeCapacity(curves[layer_index], point);
                         }
                         lua_pop(lua, 1);
                     }
@@ -1205,10 +1205,10 @@ static StateSnapshot PopulatedSnapshot(u64 seed) {
 
     // velocity curve points
     for (auto const layer : Range<u16>(k_num_layers)) {
-        dyn::Clear(s.velocity_curve_points[layer]);
-        dyn::Append(s.velocity_curve_points[layer], CurveMap::Point {0.0f, 0.0f, 0.0f});
-        dyn::Append(s.velocity_curve_points[layer], CurveMap::Point {0.5f, 0.7f, 0.25f});
-        dyn::Append(s.velocity_curve_points[layer], CurveMap::Point {1.0f, 1.0f, -0.1f});
+        Clear(s.velocity_curve_points[layer]);
+        Append(s.velocity_curve_points[layer], CurveMap::Point {0.0f, 0.0f, 0.0f});
+        Append(s.velocity_curve_points[layer], CurveMap::Point {0.5f, 0.7f, 0.25f});
+        Append(s.velocity_curve_points[layer], CurveMap::Point {1.0f, 1.0f, -0.1f});
     }
 
     // harmony intervals

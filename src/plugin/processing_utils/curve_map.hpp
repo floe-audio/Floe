@@ -26,13 +26,13 @@ struct CurveMap {
     static constexpr float k_curve_exponent_multiplier = 6.0f;
 
     using FloatArray = Array<f32, 200>;
-    using Points = DynamicArrayBounded<Point, 8>;
+    using Points = BoundedArray<Point, 8>;
 
     struct WorkingPoint : Point {
         s8 real_index; // Negative if it's a virtual point.
     };
 
-    using WorkingPoints = DynamicArrayBounded<WorkingPoint, Points::Capacity() + 2>;
+    using WorkingPoints = BoundedArray<WorkingPoint, Points::Capacity() + 2>;
 
     // Producer thread.
     static WorkingPoints CreateWorkingPoints(Points const& user_points) {
@@ -43,7 +43,7 @@ struct CurveMap {
 
         if (user_points.size) {
             // Add virtual (0,0) if first point isn't at origin
-            if (user_points[0].x > 0.0f) dyn::Append(working, k_origin); // curve=0 for linear
+            if (user_points[0].x > 0.0f) Append(working, k_origin); // curve=0 for linear
 
             // Add all user points
             for (auto const [index, p] : Enumerate<s8>(user_points)) {
@@ -51,13 +51,13 @@ struct CurveMap {
                     if (&p == &other_p) continue;
                     ASSERT(other_p.unique_id != p.unique_id);
                 }
-                dyn::Append(working, {p, index});
+                Append(working, {p, index});
             }
 
             // Add virtual (1,1) if last point isn't at end
-            if (user_points[user_points.size - 1].x < 1.0f) dyn::Append(working, k_end);
+            if (user_points[user_points.size - 1].x < 1.0f) Append(working, k_end);
         } else {
-            dyn::AppendSpan(working, Array {k_origin, k_end});
+            AppendSpan(working, Array {k_origin, k_end});
         }
 
         return working;
@@ -72,16 +72,16 @@ struct CurveMap {
     }
 
     void RemoveIndex(usize i) {
-        dyn::Remove(points, i);
+        Remove(points, i);
         RenderCurveToLookupTable();
     }
     void Clear() {
-        dyn::Clear(points);
+        ::Clear(points);
         RenderCurveToLookupTable();
     }
     void AddPoint(Point p) {
         p.unique_id = id_counter++;
-        dyn::Append(points, p);
+        AppendOrDrop(points, p);
         Sort(points, [](auto const& a, auto const& b) { return a.x < b.x; });
         RenderCurveToLookupTable();
     }

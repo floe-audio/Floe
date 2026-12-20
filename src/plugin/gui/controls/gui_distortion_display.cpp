@@ -127,13 +127,13 @@ void DoDistortionDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
 
     auto const half_h = viewport_r.h * 0.5f;
     auto const trace_points = [&](auto sample_value) {
-        DynamicArrayBounded<f32x2, k_drawn_samples> points;
+        BoundedArray<f32x2, k_drawn_samples> points;
         for (auto const sample_index : Range(k_drawn_samples)) {
             auto const t = (f32)sample_index / (f32)(k_drawn_samples - 1);
             auto const value = Clamp(sample_value(sample_index) / k_full_scale_amplitude, -1.0f, 1.0f);
             auto const x = viewport_r.x + (t * viewport_r.w);
             auto const y = centre_y - (value * half_h);
-            dyn::Append(points, imgui.ViewportPosToWindowPos({x, y}));
+            Append(points, imgui.ViewportPosToWindowPos({x, y}));
         }
         return points;
     };

@@ -51,8 +51,8 @@ TEST_CASE(TestFormat) {
     auto& a = tester.scratch_arena;
 
     SUBCASE("basics") {
-        DynamicArray<char> buf {a};
-        fmt::Assign(buf, "text {}, end", 100);
+        ArrayList<char> buf {};
+        fmt::Assign(buf, a, "text {}, end", 100);
         CHECK_EQ(buf.Items(), "text 100, end"_s);
     }
 

@@ -494,11 +494,11 @@ static void AppendMacroAdjustedValueLine(GuiState const& g,
                                          DescribedParamValue const& param,
                                          bool show_cutoff_in_semitones) {
     auto const& macro_destinations = g.engine.processor.main_macro_destinations;
-    DynamicArrayBounded<usize, k_num_macros> macro_numbers {};
+    BoundedArray<usize, k_num_macros> macro_numbers {};
     for (auto const [macro_index, dests] : Enumerate(macro_destinations)) {
         for (auto const& dest : dests.items) {
             if (dest.param_index != param.info.index) continue;
-            dyn::Append(macro_numbers, macro_index + 1);
+            Append(macro_numbers, macro_index + 1);
             break;
         }
     }
@@ -811,7 +811,7 @@ Span<f32 const> VoiceBlips01(GuiState& g,
     auto& params = g.engine.processor.main_params;
     auto const& markers = g.voice_blip_markers;
 
-    DynamicArray<f32> blips {g.builder.arena};
+    ArrayList<f32> blips {};
     for (auto const& marker : markers) {
         if (!marker.on) continue;
         if (layer_index && marker.layer_index != *layer_index) continue;
@@ -876,14 +876,15 @@ Span<f32 const> VoiceBlips01(GuiState& g,
         });
         if (!knob_linear) continue;
 
-        dyn::Append(blips,
-                    Clamp01(MapTo01(*knob_linear,
-                                    dest_knob_param.info.linear_range.min,
-                                    dest_knob_param.info.linear_range.max)));
+        Append(blips,
+               g.builder.arena,
+               Clamp01(MapTo01(*knob_linear,
+                               dest_knob_param.info.linear_range.min,
+                               dest_knob_param.info.linear_range.max)));
     }
 
     if (blips.size) GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
-    return blips.ToOwnedSpan();
+    return ToOwnedSpan(blips, g.builder.arena);
 }
 
 Box DoKnobParameter(GuiState& g,

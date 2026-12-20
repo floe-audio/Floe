@@ -359,13 +359,13 @@ static Type NumberFromTop(LuaState& ctx, FieldInfo field_info) {
     return (Type)val;
 }
 
-static DynamicArrayBounded<long long, 4> ListOfInts(LuaState& ctx, usize num_expected, FieldInfo field_info) {
-    DynamicArrayBounded<long long, 4> result;
+static BoundedArray<long long, 4> ListOfInts(LuaState& ctx, usize num_expected, FieldInfo field_info) {
+    BoundedArray<long long, 4> result;
     for (auto const i : ::Range(num_expected)) {
         bool success = false;
         lua_geti(ctx.lua, -1, (int)i + 1);
         if (lua_isinteger(ctx.lua, -1)) {
-            dyn::Append(result, lua_tointeger(ctx.lua, -1));
+            Append(result, lua_tointeger(ctx.lua, -1));
             success = true;
         }
         lua_pop(ctx.lua, 1);
@@ -379,10 +379,10 @@ static DynamicArrayBounded<long long, 4> ListOfInts(LuaState& ctx, usize num_exp
 }
 
 static Span<String> SetArrayOfStrings(LuaState& ctx, FieldInfo field_info, bool case_insentive) {
-    DynamicArray<String> list {ctx.result_arena};
+    ArrayList<String> list {};
     {
         lua_len(ctx.lua, -1);
-        list.Reserve(CheckedCast<usize>(lua_tointeger(ctx.lua, -1)));
+        Reserve(list, ctx.result_arena, CheckedCast<usize>(lua_tointeger(ctx.lua, -1)));
         lua_pop(ctx.lua, 1);
     }
 
@@ -409,10 +409,10 @@ static Span<String> SetArrayOfStrings(LuaState& ctx, FieldInfo field_info, bool 
         if (case_insentive)
             for (auto& c : str)
                 c = ToLowercaseAscii(c);
-        dyn::Append(list, str);
+        Append(list, ctx.result_arena, str);
     });
 
-    return list.ToOwnedSpan();
+    return ToOwnedSpan(list, ctx.result_arena);
 }
 
 static void SetTagsFromStrings(LuaState& ctx, FieldInfo const& info, TagsBitset& tags) {
@@ -2060,7 +2060,7 @@ static int AddRegion(lua_State* lua) {
     auto instrument = LuaCheckUserdata<Instrument>(lua, 1, UserdataTypes::Instrument);
     luaL_checktype(lua, 2, LUA_TTABLE);
 
-    dyn::ResizeUnmanaged(instrument->regions, ctx.result_arena, instrument->regions.size + 1);
+    Resize(instrument->regions, ctx.result_arena, instrument->regions.size + 1);
     auto& region = Last(instrument->regions);
 
     InterpretTable(ctx, 2, region);
@@ -2079,9 +2079,7 @@ static int AddNamedKeyRange(lua_State* lua) {
     auto instrument = LuaCheckUserdata<Instrument>(lua, 1, UserdataTypes::Instrument);
     luaL_checktype(lua, 2, LUA_TTABLE);
 
-    dyn::ResizeUnmanaged(instrument->named_key_ranges,
-                         ctx.result_arena,
-                         instrument->named_key_ranges.size + 1);
+    Resize(instrument->named_key_ranges, ctx.result_arena, instrument->named_key_ranges.size + 1);
     auto& named_key_range = Last(instrument->named_key_ranges);
 
     InterpretTable(ctx, 2, named_key_range);
@@ -2138,12 +2136,13 @@ static VoidOrError<Error> TryRunLuaCode(LuaState& ctx, int r) {
             if (!lua_isstring(ctx.lua, -1))
                 return ErrorAndNotify(ctx, LuaErrorCode::Runtime, "\nUnknown error");
 
-            DynamicArray<char> lua_error {LuaString(ctx.lua, -1), ctx.lua_arena};
+            ArrayList<char> lua_error {};
+            Assign(lua_error, ctx.lua_arena, LuaString(ctx.lua, -1));
             // Because we are running from a string rather than file (we read the file into memory),
             // the chunkname is in a confusing format. We replace it will the actual filename.
             auto const filename = path::Filename(ctx.filepath);
             auto const chunk_msg = fmt::Format(ctx.lua_arena, "[string \"{}\"]", filename);
-            dyn::Replace(lua_error, chunk_msg, filename);
+            ReplaceSpan(lua_error, ctx.lua_arena, chunk_msg, filename);
 
             return ErrorAndNotify(ctx, LuaErrorCode::Runtime, "\n{}", lua_error);
         }
@@ -2600,7 +2599,7 @@ struct LuaCodePrinter {
 
     struct Function {
         String name;
-        DynamicArrayBounded<FieldInfo, 3> args;
+        BoundedArray<FieldInfo, 3> args;
         Optional<FieldInfo> return_type;
         String description;
     };

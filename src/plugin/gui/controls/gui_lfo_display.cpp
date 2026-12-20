@@ -269,7 +269,7 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
                                         ? raw_cycles
                                         : k_cycle_soft_cap + (Log2(raw_cycles / k_cycle_soft_cap) * 1.5f);
 
-        DynamicArrayBounded<f32x2, k_lfo_curve_points> curve_points;
+        BoundedArray<f32x2, k_lfo_curve_points> curve_points;
         for (auto const i : Range(k_lfo_curve_points)) {
             auto const t = (f32)i / (f32)(k_lfo_curve_points - 1);
             auto const phase = t * cycles_to_draw;
@@ -278,7 +278,7 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
             auto const value = -LfoShapeValue(shape, phase) * amount;
             auto const x = viewport_r.x + (t * viewport_r.w);
             auto const y = centre_y - (value * half_h);
-            dyn::Append(curve_points, imgui.ViewportPosToWindowPos({x, y}));
+            Append(curve_points, imgui.ViewportPosToWindowPos({x, y}));
         }
         return curve_points;
     };

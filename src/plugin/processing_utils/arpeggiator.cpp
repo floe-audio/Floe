@@ -19,7 +19,7 @@ ComputeArpSliceMapping(Span<sample_lib::Region::Slice const> slices, u8 start_of
         auto const slice_i = ((u32)start_offset + i) % num_slices;
         for (auto const _ : Range(slices[slice_i].length_proportion)) {
             if (mapping.size >= k_arp_max_steps) break;
-            dyn::Append(mapping, (u8)slice_i);
+            Append(mapping, (u8)slice_i);
         }
     }
     return mapping;
@@ -154,16 +154,16 @@ static void EmitReleaseNotes(Array<Array<u8, 128>, 16>& notes, ArpNoteCommands& 
         for (auto const note : Range<u16>(128)) {
             auto const encoded = notes[chan][note];
             if (!encoded) continue;
-            dyn::Append(out_commands,
-                        ArpNoteCommand {
-                            {
-                                .velocity = DecodeTriggerVelocity(encoded),
-                                .offset = 0,
-                                .note = {.note = (u7)note, .channel = (u4)chan},
-                                .type = NoteEvent::Type::Off,
-                            },
-                            k_nullopt,
-                        });
+            AppendOrDrop(out_commands,
+                         ArpNoteCommand {
+                             {
+                                 .velocity = DecodeTriggerVelocity(encoded),
+                                 .offset = 0,
+                                 .note = {.note = (u7)note, .channel = (u4)chan},
+                                 .type = NoteEvent::Type::Off,
+                             },
+                             k_nullopt,
+                         });
         }
     notes = {};
 }
@@ -262,33 +262,33 @@ static void ArpExecuteStep(ArpeggiatorState& arp, ArpExecuteStepArgs args, ArpNo
     };
 
     auto const emit_note_on = [&](MidiChannelNote note, f32 velocity) {
-        dyn::Append(out_commands,
-                    ArpNoteCommand {
-                        {
-                            .velocity = velocity,
-                            .offset = args.frame_offset + ({
-                                          u32 humanise_delay = 0;
-                                          if (arp.audio.humanise > 0) {
-                                              constexpr f32 k_max_ms = 80;
-                                              constexpr f32 k_max_fraction_of_rate = 0.2f;
-                                              auto const max_delay_frames =
-                                                  args.context.sample_rate * (k_max_ms / 1000.0f);
-                                              auto const max_delay_humanise_param =
-                                                  (f32)head.frames_per_step * k_max_fraction_of_rate *
-                                                  arp.audio.humanise;
-                                              auto const max_delay =
-                                                  (u32)Min(max_delay_frames, max_delay_humanise_param);
-                                              if (max_delay)
-                                                  humanise_delay =
-                                                      RandomIntInRange<u32>(args.random_seed, 0, max_delay);
-                                          }
-                                          humanise_delay;
-                                      }),
-                            .note = note,
-                            .type = NoteEvent::Type::On,
-                        },
-                        slice,
-                    });
+        AppendOrDrop(out_commands,
+                     ArpNoteCommand {
+                         {
+                             .velocity = velocity,
+                             .offset = args.frame_offset + ({
+                                           u32 humanise_delay = 0;
+                                           if (arp.audio.humanise > 0) {
+                                               constexpr f32 k_max_ms = 80;
+                                               constexpr f32 k_max_fraction_of_rate = 0.2f;
+                                               auto const max_delay_frames =
+                                                   args.context.sample_rate * (k_max_ms / 1000.0f);
+                                               auto const max_delay_humanise_param =
+                                                   (f32)head.frames_per_step * k_max_fraction_of_rate *
+                                                   arp.audio.humanise;
+                                               auto const max_delay =
+                                                   (u32)Min(max_delay_frames, max_delay_humanise_param);
+                                               if (max_delay)
+                                                   humanise_delay =
+                                                       RandomIntInRange<u32>(args.random_seed, 0, max_delay);
+                                           }
+                                           humanise_delay;
+                                       }),
+                             .note = note,
+                             .type = NoteEvent::Type::On,
+                         },
+                         slice,
+                     });
         head.last_triggered_notes[note.channel][note.note] = EncodeTriggerVelocity(velocity);
     };
 
@@ -559,7 +559,7 @@ static void ArpProcessFramePolyrate(ArpeggiatorState& arp,
 
         if (!head.one_shot_finished && head.frames_until_next_step == 0) {
             auto const oct_notes = ({
-                DynamicArrayBounded<MidiChannelNote, 12 * 16> n;
+                BoundedArray<MidiChannelNote, 12 * 16> n;
                 auto const low = (u7)(oct * 12);
                 auto const high = (u7)Min(127u, ((oct + 1) * 12) - 1);
                 for (auto const note_index : Range(block.held_notes.size))
@@ -657,7 +657,7 @@ void ArpBeginBlock(ArpeggiatorState& arp,
     block.active = ArpIsOn(arp.audio.on, sliced_region) && arp.audio.any_notes_held;
     if (!block.active) return;
 
-    dyn::Clear(block.held_notes);
+    Clear(block.held_notes);
     for (auto const chan : Range<u8>(16)) {
         auto const held = context.midi_note_state.NotesHeldIncludingSustained((u4)chan);
         held.ForEachSetBit([&](usize bit) {
@@ -1231,13 +1231,13 @@ TEST_CASE(TestArpRandomDrawsAreStable) {
         context.midi_note_state.NoteOn({.note = (u7)note, .channel = 0}, 0.8f);
 
     u64 random_seed = 1234;
-    DynamicArrayBounded<u32, 64> note_on_values {};
+    BoundedArray<u32, 64> note_on_values {};
     for (auto _ : Range(128)) {
         ArpNoteCommands commands {};
         ArpProcessBlock(arp, context, no_sliced_region, random_seed, 512, commands);
         for (auto const& c : commands)
             if (c.type == NoteEvent::Type::On)
-                dyn::Append(note_on_values, (u32)c.note.note | (c.offset << 7));
+                AppendOrDrop(note_on_values, (u32)c.note.note | (c.offset << 7));
     }
     REQUIRE(note_on_values.size > 8);
 

@@ -30,7 +30,7 @@ Span<u8> LeakDetectingAllocator::DoCommand(AllocatorCommandUnion const& command_
             auto result = Malloc::Instance().DoCommand(cmd);
             {
                 ScopedMutexLock const lock(m_lock);
-                dyn::Append(m_allocations, {result, CurrentStacktrace().ReleaseValueOr({})});
+                Append(m_allocations, {result, CurrentStacktrace().ReleaseValueOr({})});
             }
             FillMemory(result.ToByteSpan(), 0xcd); // fill it with unusual data
             return result;
@@ -40,10 +40,9 @@ Span<u8> LeakDetectingAllocator::DoCommand(AllocatorCommandUnion const& command_
             auto const& cmd = command_union.Get<FreeCommand>();
             Malloc::Instance().DoCommand(cmd);
             ScopedMutexLock const lock(m_lock);
-            auto const removed =
-                dyn::RemoveValueIf(m_allocations, [memory = cmd.allocation](Allocation const& v) {
-                    return memory.data == v.data.data;
-                });
+            auto const removed = RemoveValueIf(m_allocations, [memory = cmd.allocation](Allocation const& v) {
+                return memory.data == v.data.data;
+            });
             ASSERT(removed != 0);
             return {};
         }
@@ -53,7 +52,7 @@ Span<u8> LeakDetectingAllocator::DoCommand(AllocatorCommandUnion const& command_
             {
                 ScopedMutexLock const lock(m_lock);
                 auto const removed =
-                    dyn::RemoveValueIf(m_allocations, [memory = cmd.allocation](Allocation const& v) {
+                    RemoveValueIf(m_allocations, [memory = cmd.allocation](Allocation const& v) {
                         return memory.data == v.data.data;
                     });
                 ASSERT(removed != 0);
@@ -63,7 +62,7 @@ Span<u8> LeakDetectingAllocator::DoCommand(AllocatorCommandUnion const& command_
 
             {
                 ScopedMutexLock const lock(m_lock);
-                dyn::Append(m_allocations, {result, CurrentStacktrace()});
+                Append(m_allocations, {result, CurrentStacktrace()});
             }
 
             return result;

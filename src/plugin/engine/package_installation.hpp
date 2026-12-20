@@ -82,7 +82,7 @@ struct InstallJob {
 
     Optional<Reader> file_reader {};
     Optional<PackageReader> reader {}; // NOTE: needs uninit
-    DynamicArray<char> error_buffer {arena};
+    ArrayList<char> error_buffer {};
 
     // Encrypted package support
     bool is_encrypted {};

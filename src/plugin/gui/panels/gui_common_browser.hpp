@@ -107,7 +107,7 @@ struct FilterSelection {
     };
 
     struct HashesData {
-        DynamicArrayBounded<SelectedHash, 16> items {};
+        BoundedArray<SelectedHash, 16> items {};
     };
 
     struct TagsData {
@@ -160,8 +160,8 @@ struct FilterSelection {
     static FilterSelection Tags(String name) { return {.name = name, .data = TagsData {}}; }
     static FilterSelection Bool(String name) { return {.name = name, .data = false}; }
 
-    String name;
-    Union data;
+    String name {};
+    Union data = false;
 };
 
 struct BrowserKeyboardNavigation {
@@ -290,7 +290,7 @@ struct CommonBrowserState {
     }
 
     Rect absolute_button_rect {}; // Absolute rectangle of the button that opened the browser.
-    DynamicArrayBounded<FilterSelection, k_max_browser_filters> filters {};
+    BoundedArray<FilterSelection, k_max_browser_filters> filters {};
 
     // Like the search box, favourites is a refinement of the current results rather than a filter: it
     // always composes with the current selection (AND), in every mode. Keeping it out of the filters
@@ -298,8 +298,8 @@ struct CommonBrowserState {
     FilterSelection favourites = FilterSelection::Bool("Favourites"_s);
 
     // We track both states so we know how to handle default_collapsed requests.
-    DynamicArray<u64> collapsed_filter_headers {Malloc::Instance()};
-    DynamicArray<u64> expanded_filter_headers {Malloc::Instance()};
+    MallocArrayList<u64> collapsed_filter_headers {};
+    MallocArrayList<u64> expanded_filter_headers {};
 
     BoundedString<100> search {};
     BoundedString<100> filter_search {};
@@ -325,10 +325,10 @@ struct CommonBrowserState {
     // onto this stack; forward pops it. There's no wider history: navigating anywhere else clears the
     // stack, detected by the navigation hash no longer matching the level back or forward last landed on.
     struct ForwardLevel {
-        DynamicArrayBounded<FilterSelection, k_max_browser_filters> filters {};
+        BoundedArray<FilterSelection, k_max_browser_filters> filters {};
         BrowseLocation location {};
     };
-    DynamicArrayBounded<ForwardLevel, 4> browse_forward_levels {};
+    BoundedArray<ForwardLevel, 4> browse_forward_levels {};
     u64 browse_navigation_hash {};
 
     // Browse mode's place (location and selection) is kept in the persistent store so a new instance opens
@@ -504,10 +504,10 @@ inline BrowserStep StepForDirection(SearchDirection direction) {
 }
 
 inline void InitCommonFilters(CommonBrowserState& state) {
-    dyn::Append(state.filters, FilterSelection::Hashes("Library"_s));
-    dyn::Append(state.filters, FilterSelection::Hashes("Library Author"_s));
-    dyn::Append(state.filters, FilterSelection::Hashes("Folder"_s));
-    dyn::Append(state.filters, FilterSelection::Tags("Tag"_s));
+    Append(state.filters, FilterSelection::Hashes("Library"_s));
+    Append(state.filters, FilterSelection::Hashes("Library Author"_s));
+    Append(state.filters, FilterSelection::Hashes("Folder"_s));
+    Append(state.filters, FilterSelection::Tags("Tag"_s));
 }
 
 // Ephemeral
@@ -768,16 +768,17 @@ static constexpr u64 k_browser_collapse_store_id = HashFnv1a("browser-section-co
 inline u64 CollectionCollapseId(u64 collection_key) { return collection_key ^ HashFnv1a("card-collapse"); }
 
 // Load a persisted section-collapse override into the in-memory toggled_ids array.
-inline void
-LoadCollapseStateFromStore(persistent_store::Store& store, DynamicArray<u64>& toggled_ids, u64 section_id) {
+inline void LoadCollapseStateFromStore(persistent_store::Store& store,
+                                       MallocArrayList<u64>& toggled_ids,
+                                       u64 section_id) {
     if (persistent_store::GetFlag(store, k_browser_collapse_store_id ^ section_id)) {
-        if (!Contains(toggled_ids, section_id)) dyn::Append(toggled_ids, section_id);
+        if (!Contains(toggled_ids, section_id)) Append(toggled_ids, section_id);
     }
 }
 
 // Persist the current section-collapse state after a toggle.
 inline void SaveCollapseStateToStore(persistent_store::Store& store,
-                                     DynamicArray<u64> const& toggled_ids,
+                                     MallocArrayList<u64> const& toggled_ids,
                                      u64 section_id) {
     persistent_store::SetFlag(store,
                               k_browser_collapse_store_id ^ section_id,
@@ -826,6 +827,10 @@ struct BrowserSection {
 };
 
 enum class ItemIconType : u8 { None, Image, Font };
+
+// BoundedArray requires items to be default constructible.
+constexpr auto TaggedUnionDefaultValue(ItemIconType) { return ItemIconType::None; }
+
 using ItemIcon = TaggedUnion<ItemIconType,
                              TypeAndTag<String, ItemIconType::Font>,
                              TypeAndTag<ImageID, ItemIconType::Image>>;
@@ -842,7 +847,7 @@ struct BrowserItemOptions {
     bool is_favourite;
     bool is_default; // Shown with a marker; only presets use this.
     bool is_tab_item; // Is a point where pressing Tab jumps to.
-    DynamicArrayBounded<ItemIcon, k_num_layers + 2> icons;
+    BoundedArray<ItemIcon, k_num_layers + 2> icons;
 };
 
 struct BrowserItemResult {

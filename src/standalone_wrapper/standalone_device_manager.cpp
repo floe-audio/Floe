@@ -195,7 +195,7 @@ static bool MidiInputIsEnabled(DeviceManager const& dm, String name) {
 
 static void RebuildMidiDeviceList(DeviceManager& dm) {
     ASSERT(g_is_logical_main_thread);
-    dyn::Clear(dm.midi.devices);
+    Clear(dm.midi.devices);
     auto const find_listed = [&dm](String name) -> HostDeviceInfo* {
         for (auto& device : dm.midi.devices)
             if (device.name == name) return &device;
@@ -207,26 +207,25 @@ static void RebuildMidiDeviceList(DeviceManager& dm) {
             if (input.open_failed) listed->status = HostDeviceStatus::Unavailable;
             continue;
         }
-        if (!dyn::Append(
-                dm.midi.devices,
-                HostDeviceInfo {
-                    .id = Hash(input.name),
-                    .name = input.name,
-                    .is_default = input.is_system_default,
-                    .is_enabled = MidiInputIsEnabled(dm, input.name),
-                    .status = input.open_failed ? HostDeviceStatus::Unavailable : HostDeviceStatus::Ok,
-                }))
+        if (!TryAppend(dm.midi.devices,
+                       HostDeviceInfo {
+                           .id = Hash(input.name),
+                           .name = input.name,
+                           .is_default = input.is_system_default,
+                           .is_enabled = MidiInputIsEnabled(dm, input.name),
+                           .status = input.open_failed ? HostDeviceStatus::Unavailable : HostDeviceStatus::Ok,
+                       }))
             return;
     }
     for (auto const name : dm.midi.enabled_names) {
         if (find_listed(name)) continue;
-        if (!dyn::Append(dm.midi.devices,
-                         HostDeviceInfo {
-                             .id = Hash(name),
-                             .name = name,
-                             .is_enabled = true,
-                             .status = HostDeviceStatus::NotConnected,
-                         }))
+        if (!TryAppend(dm.midi.devices,
+                       HostDeviceInfo {
+                           .id = Hash(name),
+                           .name = name,
+                           .is_enabled = true,
+                           .status = HostDeviceStatus::NotConnected,
+                       }))
             return;
     }
 }
@@ -318,7 +317,7 @@ static void EnumerateMidiInputs(DeviceManager& dm) {
     }
 
     if (!dm.midi.enabled_names_chosen_by_user) {
-        dyn::Clear(dm.midi.enabled_names);
+        Clear(dm.midi.enabled_names);
         dm.midi.enabled_names_arena.ResetCursorAndConsolidateRegions();
         if (dm.midi.inputs.size) {
             auto fallback_name = dm.midi.inputs[0].name;
@@ -327,7 +326,7 @@ static void EnumerateMidiInputs(DeviceManager& dm) {
                     fallback_name = input.name;
                     break;
                 }
-            dyn::Append(dm.midi.enabled_names, dm.midi.enabled_names_arena.Clone(fallback_name));
+            Append(dm.midi.enabled_names, dm.midi.enabled_names_arena.Clone(fallback_name));
         }
     }
 
@@ -551,10 +550,10 @@ static void SyncMidiStreamsWithEnabledInputs(DeviceManager& dm) {
 static void SaveEnabledMidiInputs(DeviceManager& dm) {
     ASSERT(g_is_logical_main_thread);
     if (!dm.store) return;
-    DynamicArray<char> joined_names {Malloc::Instance()};
+    MallocArrayList<char> joined_names {};
     for (auto const name : dm.midi.enabled_names) {
-        if (joined_names.size) dyn::Append(joined_names, '\n');
-        dyn::AppendSpan(joined_names, name);
+        if (joined_names.size) Append(joined_names, '\n');
+        AppendSpan(joined_names, name);
     }
     persistent_store::SetValue(*dm.store, k_midi_inputs_store_key, joined_names.Items().ToConstByteSpan());
 }
@@ -600,19 +599,19 @@ static void SetupDeviceStore(DeviceManager& dm, ArenaAllocator& arena) {
         for (auto const name : SplitIterator {.whole = String {(char const*)data.data, data.size},
                                               .token = '\n',
                                               .skip_consecutive = true})
-            dyn::Append(dm.midi.enabled_names, dm.midi.enabled_names_arena.Clone(name));
+            Append(dm.midi.enabled_names, dm.midi.enabled_names_arena.Clone(name));
         dm.midi.enabled_names_chosen_by_user = true;
     }
     if (dm.audio.use_null_backend) return;
     if (auto const r = persistent_store::Get(*dm.store, k_audio_device_store_key);
         r.tag == persistent_store::GetResult::Found) {
         auto const data = r.Get<persistent_store::Value const*>()->data;
-        dyn::Assign(dm.audio.selected_name, String {(char const*)data.data, data.size});
+        Assign(dm.audio.selected_name, String {(char const*)data.data, data.size});
     }
     if (auto const r = persistent_store::Get(*dm.store, k_audio_backend_store_key);
         r.tag == persistent_store::GetResult::Found) {
         auto const data = r.Get<persistent_store::Value const*>()->data;
-        dyn::Assign(dm.audio.selected_backend_name, String {(char const*)data.data, data.size});
+        Assign(dm.audio.selected_backend_name, String {(char const*)data.data, data.size});
     }
 }
 
@@ -647,7 +646,7 @@ void DeinitDevices(DeviceManager& dm) {
 
 static void ApplyAudioSelection(DeviceManager& dm, String name) {
     ASSERT(g_is_logical_main_thread);
-    dyn::Assign(dm.audio.selected_name, name);
+    Assign(dm.audio.selected_name, name);
     SaveDeviceSelection(dm, k_audio_device_store_key, name);
 
     CloseAudio(dm);
@@ -661,8 +660,8 @@ static void ApplyMidiInputEnabled(DeviceManager& dm, String name, bool enabled) 
     ASSERT(g_is_logical_main_thread);
     if (dm.midi.skip_device_input) return;
     // `name` might point at the entry being removed, but the arena keeps the characters alive.
-    dyn::RemoveValueIf(dm.midi.enabled_names, [name](String enabled_name) { return enabled_name == name; });
-    if (enabled) dyn::Append(dm.midi.enabled_names, dm.midi.enabled_names_arena.Clone(name));
+    RemoveValueIf(dm.midi.enabled_names, [name](String enabled_name) { return enabled_name == name; });
+    if (enabled) Append(dm.midi.enabled_names, dm.midi.enabled_names_arena.Clone(name));
     dm.midi.enabled_names_chosen_by_user = true;
     SaveEnabledMidiInputs(dm);
     SyncMidiStreamsWithEnabledInputs(dm);
@@ -671,7 +670,7 @@ static void ApplyMidiInputEnabled(DeviceManager& dm, String name, bool enabled) 
 
 static void ApplyBackendSelection(DeviceManager& dm, String name) {
     ASSERT(g_is_logical_main_thread);
-    dyn::Assign(dm.audio.selected_backend_name, name);
+    Assign(dm.audio.selected_backend_name, name);
     SaveDeviceSelection(dm, k_audio_backend_store_key, name);
 
     CloseAudio(dm);
@@ -806,7 +805,7 @@ void SetupHostDeviceCallbacks(FloeClapExtensionHost& ext, DeviceManager& dm) {
         ASSERT(g_is_logical_main_thread);
         ASSERT(host->context);
         auto& dm = *(DeviceManager*)host->context;
-        DynamicArray<char> const* name = nullptr;
+        MallocArrayList<char> const* name = nullptr;
         Span<HostDeviceInfo const> list {};
         switch (type) {
             case HostDeviceType::AudioOutput:

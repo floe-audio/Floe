@@ -324,7 +324,7 @@ ReadMdataFile(ArenaAllocator& arena, ArenaAllocator& scratch_arena, Reader& read
         u32 max_rr_pos = 0;
         bool discard_inst = false;
 
-        dyn::ResizeUnmanaged(inst->regions, arena, CheckedCast<usize>(i.total_num_regions));
+        Resize(inst->regions, arena, CheckedCast<usize>(i.total_num_regions));
         usize regions_span_index = 0;
         for (auto [group_index, group_info] : Enumerate(i.Groups())) {
             ASSERT_EQ(group_index, (usize)group_info.index);
@@ -519,26 +519,26 @@ ReadMdata(Reader& reader, String filepath, ArenaAllocator& result_arena, ArenaAl
         for (auto const trigger_event_index : ::Range(ToInt(TriggerEvent::Count))) {
             for (auto const rr_group : inst.round_robin_sequence_groups[trigger_event_index]) {
                 for (auto const rr_index : ::Range(rr_group.max_rr_pos + 1)) {
-                    DynamicArray<Region*> group {scratch_arena};
+                    ArrayList<Region*> group {};
                     for (auto& region : inst.regions)
                         if (!region.trigger.round_robin_index ||
                             region.trigger.round_robin_index.Value() == rr_index)
-                            dyn::Append(group, &region);
+                            Append(group, scratch_arena, &region);
 
-                    DynamicArray<DynamicArray<Region*>> key_range_bins {scratch_arena};
+                    ArrayList<ArrayList<Region*>> key_range_bins {};
                     for (auto& region : group) {
                         bool was_put_in_bin = false;
                         for (auto& bin : key_range_bins) {
                             if (region->trigger.key_range == bin[0]->trigger.key_range) {
-                                dyn::Append(bin, region);
+                                Append(bin, scratch_arena, region);
                                 was_put_in_bin = true;
                                 break;
                             }
                         }
                         if (!was_put_in_bin) {
-                            DynamicArray<Region*> bin {scratch_arena};
-                            dyn::Append(bin, region);
-                            dyn::Emplace(key_range_bins, Move(bin));
+                            ArrayList<Region*> bin {};
+                            Append(bin, scratch_arena, region);
+                            Emplace(key_range_bins, scratch_arena, Move(bin));
                         }
                     }
 
@@ -551,7 +551,7 @@ ReadMdata(Reader& reader, String filepath, ArenaAllocator& result_arena, ArenaAl
                         // the Lua format anyways.
                         if (regions[0]->trigger.key_range == Range<u8> {1, 2}) continue;
 
-                        DynamicArray<Range<u16>> new_ranges {scratch_arena};
+                        ArrayList<Range<u16>> new_ranges {};
 
                         for (auto const i : ::Range(regions.size)) {
                             auto& region = regions[i];
@@ -581,7 +581,7 @@ ReadMdata(Reader& reader, String filepath, ArenaAllocator& result_arena, ArenaAl
                                 }
                             }
 
-                            dyn::Append(new_ranges, new_range);
+                            Append(new_ranges, scratch_arena, new_range);
                         }
 
                         auto regions_it = regions.begin();

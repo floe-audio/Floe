@@ -43,7 +43,7 @@ struct ScanFolders {
     mutable Mutex mutex {};
     ArenaAllocator arena {PageAllocator::Instance()};
     PathPool path_pool {};
-    DynamicArrayBounded<ScanFolder, k_max_extra_scan_folders + 1> folders {};
+    BoundedArray<ScanFolder, k_max_extra_scan_folders + 1> folders {};
     ArenaList<Future<ScanFolderResult>> folder_scan_results {};
     ArenaList<Future<LibraryReadResult>> library_read_results {};
     Atomic<u32> is_scanning {false};

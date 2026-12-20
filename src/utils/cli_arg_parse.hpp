@@ -204,10 +204,10 @@ PUBLIC KeyVal SplitKeyAndInlineValue(String arg) {
 // GNU-style mixing of positionals and flags.)
 PUBLIC HashTable<String, Span<String>> ArgsToKeyValueTable(ArenaAllocator& arena,
                                                            Span<String const> args,
-                                                           DynamicArray<String>* positionals_out = nullptr) {
+                                                           ArrayList<String>* positionals_out = nullptr) {
     DynamicHashTable<String, Span<String>> result {arena};
     String current_key {};
-    DynamicArray<String> current_values {arena};
+    ArrayList<String> current_values {};
 
     for (auto const arg_index : Range(args.size)) {
         if (auto const type = detail::ClassifyArg(args[arg_index]); type != detail::ArgType::None) {
@@ -216,26 +216,26 @@ PUBLIC HashTable<String, Span<String>> ArgsToKeyValueTable(ArenaAllocator& arena
 
             if (key != current_key) {
                 // it's a new key, flush the values of the previous
-                if (current_key.size) result.Insert(current_key, current_values.ToOwnedSpan());
+                if (current_key.size) result.Insert(current_key, ToOwnedSpan(current_values, arena));
                 current_key = key;
             }
 
-            if (value.size) dyn::Append(current_values, value);
+            if (value.size) Append(current_values, arena, value);
         } else {
             if (current_key.size)
-                dyn::Append(current_values, args[arg_index]);
+                Append(current_values, arena, args[arg_index]);
             else if (positionals_out)
-                dyn::Append(*positionals_out, args[arg_index]);
+                Append(*positionals_out, arena, args[arg_index]);
         }
     }
 
-    if (current_key.size) result.Insert(current_key, current_values.ToOwnedSpan());
+    if (current_key.size) result.Insert(current_key, ToOwnedSpan(current_values, arena));
 
     return result.ToOwnedTable();
 }
 
 PUBLIC HashTable<String, Span<String>>
-ArgsToKeyValueTable(ArenaAllocator& arena, ArgsCstr args, DynamicArray<String>* positionals_out = nullptr) {
+ArgsToKeyValueTable(ArenaAllocator& arena, ArgsCstr args, ArrayList<String>* positionals_out = nullptr) {
     return ArgsToKeyValueTable(arena, ArgsToStringsSpan(arena, args, false), positionals_out);
 }
 
@@ -291,7 +291,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
         };
     }
 
-    DynamicArray<String> positionals {arena};
+    ArrayList<String> positionals {};
     bool end_of_flags = false; // true after seeing "--"
     usize cursor = 0;
     while (cursor < args.size) {
@@ -309,7 +309,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
                 TRY(fmt::FormatToWriter(writer, "Positional arguments must be non-empty\n"));
                 return error(CliError::InvalidArguments);
             }
-            dyn::Append(positionals, cur);
+            Append(positionals, arena, cur);
             ++cursor;
             continue;
         }
@@ -353,15 +353,15 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
         }
 
         // Collect values
-        DynamicArray<String> values {arena};
-        if (inline_value.size) dyn::Append(values, inline_value);
+        ArrayList<String> values {};
+        if (inline_value.size) Append(values, arena, inline_value);
 
         if (expected_num_values == -1) {
             // greedy: consume non-flag args until next flag or "--"
             while (cursor < args.size) {
                 if (args[cursor] == "--"_s) break;
                 if (detail::ClassifyArg(args[cursor]) != detail::ArgType::None) break;
-                dyn::Append(values, args[cursor]);
+                Append(values, arena, args[cursor]);
                 ++cursor;
             }
         } else if (expected_num_values > 0) {
@@ -370,7 +370,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
             while (needed > 0 && cursor < args.size) {
                 if (args[cursor] == "--"_s) break;
                 if (detail::ClassifyArg(args[cursor]) != detail::ArgType::None) break;
-                dyn::Append(values, args[cursor]);
+                Append(values, arena, args[cursor]);
                 ++cursor;
                 --needed;
             }
@@ -414,7 +414,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
             return error(CliError::InvalidArguments);
         }
 
-        result[*def_index].values = values.ToOwnedSpan();
+        result[*def_index].values = ToOwnedSpan(values, arena);
         result[*def_index].was_provided = true;
     }
 
@@ -439,7 +439,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
                                     positionals.size));
             return error(CliError::InvalidArguments);
         }
-        *options.positionals.out = positionals.ToOwnedSpan();
+        *options.positionals.out = ToOwnedSpan(positionals, arena);
     } else if (positionals.size) {
         TRY(fmt::FormatToWriter(writer, "Unexpected positional argument: {}\n", positionals[0]));
         return error(CliError::InvalidArguments);

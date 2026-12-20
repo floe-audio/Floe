@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "foundation/container/dynamic_array.hpp"
+#include "foundation/container/array_list.hpp"
 #include "foundation/universal_defs.hpp"
 
 // Widen/narrow code from stb.h:
@@ -101,19 +101,39 @@ PUBLIC constexpr Optional<usize> NarrowToBuffer(char* out, WString wstr) {
     return out_size;
 }
 
-PUBLIC constexpr bool WidenAppend(DynamicArray<wchar_t>& out, String utf8_str) {
-    auto const reserved = out.Reserve(out.size + MaxWidenedStringSize(utf8_str));
-    ASSERT(reserved);
+// Returns false, leaving out as it was, if utf8_str isn't valid UTF-8.
+[[nodiscard]] PUBLIC constexpr bool
+WidenAppend(ArrayList<wchar_t>& out, Allocator& allocator, String utf8_str) {
+    Reserve(out, allocator, out.size + MaxWidenedStringSize(utf8_str));
     auto const size = TRY_OPT_OR(WidenToBuffer(out.data + out.size, utf8_str), return false);
-    out.ResizeWithoutCtorDtor(out.size + size);
+    out.size += size;
     return true;
 }
 
-PUBLIC constexpr bool NarrowAppend(DynamicArray<char>& out, WString wstr) {
-    auto const reserved = out.Reserve(out.size + MaxNarrowedStringSize(wstr));
-    ASSERT(reserved);
+// Returns false, leaving out as it was, if utf8_str isn't valid UTF-8.
+template <typename AllocatorSource>
+[[nodiscard]] PUBLIC constexpr bool WidenAppend(OwningArrayList<wchar_t, AllocatorSource>& out,
+                                                String utf8_str) {
+    Reserve(out, out.size + MaxWidenedStringSize(utf8_str));
+    auto const size = TRY_OPT_OR(WidenToBuffer(out.data + out.size, utf8_str), return false);
+    out.size += size;
+    return true;
+}
+
+// Returns false, leaving out as it was, if wstr isn't valid UTF-16.
+[[nodiscard]] PUBLIC constexpr bool NarrowAppend(ArrayList<char>& out, Allocator& allocator, WString wstr) {
+    Reserve(out, allocator, out.size + MaxNarrowedStringSize(wstr));
     auto const size = TRY_OPT_OR(NarrowToBuffer(out.data + out.size, wstr), return false);
-    out.ResizeWithoutCtorDtor(out.size + size);
+    out.size += size;
+    return true;
+}
+
+// Returns false, leaving out as it was, if wstr isn't valid UTF-16.
+template <typename AllocatorSource>
+[[nodiscard]] PUBLIC constexpr bool NarrowAppend(OwningArrayList<char, AllocatorSource>& out, WString wstr) {
+    Reserve(out, out.size + MaxNarrowedStringSize(wstr));
+    auto const size = TRY_OPT_OR(NarrowToBuffer(out.data + out.size, wstr), return false);
+    out.size += size;
     return true;
 }
 
@@ -409,22 +429,22 @@ struct SplitIterator {
     Iterator end() { return {this, k_nullopt}; }
 };
 
-PUBLIC constexpr DynamicArray<String> Split(String str, char token, Allocator& allocator) {
-    DynamicArray<String> result {allocator};
+// The result must be freed with the allocator.
+PUBLIC constexpr Span<String> Split(String str, char token, Allocator& allocator) {
+    ArrayList<String> result {};
     usize cursor {};
     while (auto part = SplitWithIterator(str, cursor, token))
-        dyn::Append(result, *part);
-    return result;
+        Append(result, allocator, *part);
+    return ToOwnedSpan(result, allocator);
 }
 
+// Parts beyond the first k_size are dropped.
 template <usize k_size>
-PUBLIC constexpr DynamicArrayBounded<String, k_size> SplitBounded(String str, char token) {
-    DynamicArrayBounded<String, k_size> result {};
+PUBLIC constexpr BoundedArray<String, k_size> SplitBoundedTruncating(String str, char token) {
+    BoundedArray<String, k_size> result {};
     usize cursor {};
-    while (auto part = SplitWithIterator(str, cursor, token)) {
-        if (result.size == k_size) break;
-        dyn::Append(result, *part);
-    }
+    while (auto part = SplitWithIterator(str, cursor, token))
+        if (!TryAppend(result, *part)) break;
     return result;
 }
 

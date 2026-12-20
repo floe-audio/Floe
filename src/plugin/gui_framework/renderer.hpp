@@ -83,7 +83,7 @@ struct Renderer {
         auto tex = TRY(CreateTexture(data, size, bytes_per_pixel));
         ASSERT(tex != invalid_texture);
         auto const id = ImageID {image_id_counter++, size};
-        dyn::Append(textures, IdAndTexture {id, tex});
+        Append(textures, IdAndTexture {id, tex});
         return id;
     }
 
@@ -92,7 +92,7 @@ struct Renderer {
         if (!index) return;
         auto item = textures[*index];
         DestroyTexture(item.texture);
-        dyn::RemoveSwapLast(textures, *index);
+        RemoveSwapLast(textures, *index);
     }
 
     void DestroyAllTextures() {
@@ -100,7 +100,7 @@ struct Renderer {
             ASSERT(i.texture != invalid_texture);
             DestroyTexture(i.texture);
         }
-        dyn::Clear(textures);
+        Clear(textures);
     }
 
     TextureHandle const invalid_texture;
@@ -116,7 +116,7 @@ struct Renderer {
 
     TextureHandle font_texture {invalid_texture};
 
-    DynamicArray<IdAndTexture> textures {Malloc::Instance()};
+    MallocArrayList<IdAndTexture> textures {};
 
     bool anti_aliased_lines = true;
     bool anti_aliased_shapes = true;

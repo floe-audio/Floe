@@ -5,7 +5,7 @@
 
 #include <ebur128.h>
 
-#include "foundation/container/dynamic_array.hpp"
+#include "foundation/container/array_list.hpp"
 
 // libebur128 recomputes momentary/short-term loudness by summing its entire 400ms/3s window from scratch on
 // every query, so we only query this often rather than on every AddBuffer call; the readout is for GUI

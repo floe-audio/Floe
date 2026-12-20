@@ -227,6 +227,12 @@ class PageAllocator final : public Allocator {
     }
 };
 
+template <typename Type>
+using MallocArrayList = OwningArrayList<Type, Malloc>;
+
+template <typename Type>
+using PageArrayList = OwningArrayList<Type, PageAllocator>;
+
 enum class StdStream : u8 { Out, Err };
 
 // Unbuffered, signal-safe on Unix

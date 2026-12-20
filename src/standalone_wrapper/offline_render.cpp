@@ -37,7 +37,7 @@ ValueOrError<Span<OfflineRenderEvent>, OfflineRenderEventsParseError>
 ParseOfflineRenderEvents(String text, f64 sample_rate, ArenaAllocator& arena) {
     ASSERT(sample_rate > 0);
 
-    DynamicArray<OfflineRenderEvent> events {arena};
+    ArrayList<OfflineRenderEvent> events {};
     u32 line_number = 0;
     usize cursor = 0;
     while (auto const raw_line = SplitWithIterator(text, cursor, '\n')) {
@@ -58,13 +58,13 @@ ParseOfflineRenderEvents(String text, f64 sample_rate, ArenaAllocator& arena) {
             *parsed;
         });
 
-        DynamicArrayBounded<u8, 3> midi_bytes {};
+        BoundedArray<u8, 3> midi_bytes {};
         while (auto const byte_token = NextWhitespaceSeparatedToken(remaining)) {
             if (midi_bytes.size == midi_bytes.Capacity())
                 return OfflineRenderEventsParseError {line_number, "too many MIDI bytes"};
             auto const byte = ParseHexByte(*byte_token);
             if (!byte) return OfflineRenderEventsParseError {line_number, "invalid hex MIDI byte"};
-            dyn::Append(midi_bytes, *byte);
+            Append(midi_bytes, *byte);
         }
 
         if (!midi_bytes.size) return OfflineRenderEventsParseError {line_number, "missing MIDI bytes"};
@@ -85,13 +85,13 @@ ParseOfflineRenderEvents(String text, f64 sample_rate, ArenaAllocator& arena) {
 
         // Insertion from the back keeps events with equal times in file order, and is cheap because most
         // files are already in time order.
-        dyn::Append(events, event);
+        Append(events, arena, event);
         for (auto index = events.size - 1; index > 0 && events[index - 1].frame > events[index].frame;
              --index)
             Swap(events[index - 1], events[index]);
     }
 
-    return events.ToOwnedSpan();
+    return ToOwnedSpan(events, arena);
 }
 
 Optional<RenderTail> ParseRenderTail(String str) {

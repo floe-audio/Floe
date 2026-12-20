@@ -11,17 +11,17 @@ class ThreadsafeListenerArray {
     u64 Add(Function&& f) {
         ScopedMutexLock const lock(m_mutex);
         auto const id = m_id++;
-        dyn::Append(m_listeners,
-                    Item {
-                        .id = id,
-                        .function = Move(f),
-                    });
+        Append(m_listeners,
+               Item {
+                   .id = id,
+                   .function = Move(f),
+               });
         return id;
     }
 
     void Remove(u64 id) {
         ScopedMutexLock const lock(m_mutex);
-        dyn::RemoveValueIfSwapLast(m_listeners, [id](Item const& l) { return l.id == id; });
+        RemoveValueIfSwapLast(m_listeners, [id](Item const& l) { return l.id == id; });
     }
 
     template <typename... Args>
@@ -39,5 +39,5 @@ class ThreadsafeListenerArray {
 
     Mutex m_mutex {};
     u64 m_id = 1;
-    DynamicArray<Item> m_listeners {Malloc::Instance()};
+    MallocArrayList<Item> m_listeners {};
 };

@@ -23,6 +23,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterAllocatorTests)                                                                                \
     X(RegisterAppWindowSizeTests)                                                                            \
     X(RegisterArpeggiatorTests)                                                                              \
+    X(RegisterArrayListTests)                                                                                \
     X(RegisterAssertFTests)                                                                                  \
     X(RegisterAtomicQueueTests)                                                                              \
     X(RegisterAtomicRefListTests)                                                                            \
@@ -41,7 +42,6 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterDebugTests)                                                                                    \
     X(RegisterDefaultPresetTests)                                                                            \
     X(RegisterDistortionTests)                                                                               \
-    X(RegisterDynamicArrayTests)                                                                             \
     X(RegisterUndoHistoryTests)                                                                              \
     X(RegisterEncryptedPackageTests)                                                                         \
     X(RegisterErrorCodeTests)                                                                                \

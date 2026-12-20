@@ -21,10 +21,11 @@ static u32 TestWork(AsyncOperationTestRequest const& request) {
 
 using TestOperation = AsyncOperation<AsyncOperationTestRequest, u32>;
 
-static void WaitAndCollectAll(TestOperation& op, ThreadPool& pool, DynamicArray<u32>& results) {
+static void
+WaitAndCollectAll(TestOperation& op, ThreadPool& pool, ArrayList<u32>& results, Allocator& allocator) {
     while (true) {
         op.future.WaitUntilProducerDone();
-        if (auto completed = TryCollect(op, pool)) dyn::Append(results, completed->result);
+        if (auto completed = TryCollect(op, pool)) Append(results, allocator, completed->result);
         if (op.future.IsInactive() && !op.queued.size) break;
     }
 }
@@ -32,7 +33,7 @@ static void WaitAndCollectAll(TestOperation& op, ThreadPool& pool, DynamicArray<
 TEST_CASE(TestAsyncOperation) {
     ThreadPool pool;
     pool.Init("test", 2u);
-    DynamicArray<u32> results {tester.scratch_arena};
+    ArrayList<u32> results {};
 
     SUBCASE("in order: every request runs, in submission order") {
         TestOperation op {.policy = AsyncOperationPolicy::InOrder, .work = TestWork, .wake = []() {}};
@@ -44,7 +45,7 @@ TEST_CASE(TestAsyncOperation) {
         CHECK_EQ(PendingRequest(op)->value, 3u);
         gate.Store(true, StoreMemoryOrder::Release);
 
-        WaitAndCollectAll(op, pool, results);
+        WaitAndCollectAll(op, pool, results, tester.scratch_arena);
         REQUIRE_EQ(results.size, 3u);
         CHECK_EQ(results[0], 10u);
         CHECK_EQ(results[1], 20u);
@@ -64,7 +65,7 @@ TEST_CASE(TestAsyncOperation) {
         CHECK_EQ(PendingRequest(op)->value, 3u);
         gate.Store(true, StoreMemoryOrder::Release);
 
-        WaitAndCollectAll(op, pool, results);
+        WaitAndCollectAll(op, pool, results, tester.scratch_arena);
         REQUIRE_EQ(results.size, 1u);
         CHECK_EQ(results[0], 30u);
         CHECK_EQ(num_runs.Load(LoadMemoryOrder::Acquire), 2u); // Request 2 never started.
@@ -80,7 +81,7 @@ TEST_CASE(TestAsyncOperation) {
         CHECK(!PendingRequest(op));
         gate.Store(true, StoreMemoryOrder::Release);
 
-        WaitAndCollectAll(op, pool, results);
+        WaitAndCollectAll(op, pool, results, tester.scratch_arena);
         CHECK_EQ(results.size, 0u);
         Shutdown(op, pool);
     }
@@ -94,7 +95,7 @@ TEST_CASE(TestAsyncOperation) {
             .wake = []() { num_wakes.FetchAdd(1, RmwMemoryOrder::AcquireRelease); },
         };
         Submit(op, pool, {.value = 1});
-        WaitAndCollectAll(op, pool, results);
+        WaitAndCollectAll(op, pool, results, tester.scratch_arena);
         CHECK_EQ(num_wakes.Load(LoadMemoryOrder::Acquire), 1u);
         Shutdown(op, pool);
     }

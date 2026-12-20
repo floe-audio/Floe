@@ -432,11 +432,11 @@ static void AddLibrary(PackageInfo& info,
                 .next = nullptr,
             });
 
-            DynamicArray<char> folder {scratch};
+            ArrayList<char> folder {};
             for (auto f = inst->folder; f; f = f->parent) {
                 if (!f->parent) continue; // skip the root folder
-                if (folder.size) dyn::Prepend(folder, '/');
-                if (f->parent) dyn::PrependSpan(folder, f->name);
+                if (folder.size) Prepend(folder, scratch, '/');
+                if (f->parent) PrependSpan(folder, scratch, f->name);
             }
 
             auto inst_result = insts.FindOrInsertGrowIfNeeded(arena, folder, instrument);
@@ -544,9 +544,9 @@ static ErrorCodeOr<void> WriteTagGroups(json::WriteContext& json,
 
     TRY(json::WriteKeyArrayBegin(json, key));
     for (auto const group : EnumIterator<TagCategoryGroup>()) {
-        DynamicArray<Entry> group_tags {scratch};
+        ArrayList<Entry> group_tags {};
         for (auto const& [name, tc, _] : tags)
-            if (tc.group == group) dyn::Append(group_tags, Entry {name, tc.count});
+            if (tc.group == group) Append(group_tags, scratch, Entry {name, tc.count});
         if (group_tags.size == 0) continue;
 
         Sort(group_tags, [](Entry const& a, Entry const& b) { return a.count > b.count; });
@@ -620,16 +620,16 @@ static ErrorCodeOr<String> ToJson(PackageInfo const& info, ArenaAllocator& arena
     // Presets are grouped by the bank they belong to (the nearest ancestor folder with a preset bank file).
     // Presets with no such ancestor are grouped by their own folder, without bank metadata.
     {
-        DynamicArray<String> bank_folders {scratch};
+        ArrayList<String> bank_folders {};
         for (auto const& [folder, bank, _] : info.preset_banks)
-            dyn::Append(bank_folders, folder);
+            Append(bank_folders, scratch, folder);
         Set<String> seen_bankless;
         for (auto p = info.presets_head; p; p = p->next) {
             if (ContainingBankFolder(info, p->folder)) continue;
             auto r = seen_bankless.FindOrInsertGrowIfNeeded(scratch, p->folder);
             if (r.inserted) {
                 r.element.key = p->folder;
-                dyn::Append(bank_folders, p->folder);
+                Append(bank_folders, scratch, p->folder);
             }
         }
 

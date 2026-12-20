@@ -109,9 +109,9 @@ static bool AnyProfileExists(prefs::PreferencesTable const& prefs) {
 
 static void ClearSection(prefs::Preferences& prefs, String section) {
     ArenaAllocatorWithInlineStorage<2000> scratch {PageAllocator::Instance()};
-    DynamicArray<prefs::Key> to_remove {scratch};
+    ArrayList<prefs::Key> to_remove {};
     ForEachKeyInSection(prefs, section, [&](prefs::KeyValueUnion const& key, prefs::Value const*) {
-        dyn::Append(to_remove, prefs::Key {prefs::SectionedKey {section, key}});
+        Append(to_remove, scratch, prefs::Key {prefs::SectionedKey {section, key}});
     });
     for (auto const& key : to_remove)
         prefs::Remove(prefs, key);
@@ -157,11 +157,12 @@ WriteProfileToSection(prefs::Preferences& prefs, String section, Profile const& 
 }
 
 Span<String> ListProfileNames(prefs::PreferencesTable const& prefs, ArenaAllocator& arena) {
-    DynamicArray<String> result {arena};
-    ForEachProfileName(prefs,
-                       [&](String, String name) { dyn::AppendIfNotAlreadyThere(result, arena.Clone(name)); });
+    ArrayList<String> result {};
+    ForEachProfileName(prefs, [&](String, String name) {
+        AppendIfNotAlreadyThere(result, arena, arena.Clone(name));
+    });
     Sort(result);
-    return result.ToOwnedSpan();
+    return ToOwnedSpan(result, arena);
 }
 
 Optional<Profile> LookupProfile(prefs::PreferencesTable const& prefs, String name) {

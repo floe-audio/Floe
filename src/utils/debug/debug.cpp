@@ -441,7 +441,7 @@ void ShutdownStacktraceState() {
 static void SkipUntil(StacktraceStack& stack, uintptr pc) {
     for (auto const i : Range(stack.size))
         if (stack[i] == pc) {
-            dyn::Remove(stack, 0, i);
+            Remove(stack, 0, i);
             return;
         }
 }
@@ -456,14 +456,14 @@ Optional<StacktraceStack> CurrentStacktrace(StacktraceSkipOptions skip) {
             if (pc == 0) return _URC_END_OF_STACK;
             if (!ip_before) --pc;
 
-            if (stack.size != stack.Capacity()) dyn::Append(stack, pc);
+            AppendOrDrop(stack, pc);
 
             return _URC_NO_REASON;
         },
         &result);
 
     switch (skip.tag) {
-        case StacktraceSkipType::Frames: dyn::Remove(result, 0, ToInt(skip.Get<StacktraceFrames>())); break;
+        case StacktraceSkipType::Frames: Remove(result, 0, ToInt(skip.Get<StacktraceFrames>())); break;
         case StacktraceSkipType::UntilProgramCounter:
             SkipUntil(result, ToInt(skip.Get<ProgramCounter>()));
             break;

@@ -284,15 +284,15 @@ static void HandleStandaloneScreenshotHotkey(GuiState& g, GuiFrameContext const&
 
     ArenaAllocator scratch {PageAllocator::Instance()};
 
-    DynamicArray<char> slug {scratch};
+    ArrayList<char> slug {};
     for (auto const c : lib_name)
         if (IsAlphanum(c))
-            dyn::Append(slug, ToLowercaseAscii(c));
+            Append(slug, scratch, ToLowercaseAscii(c));
         else if (slug.size && Last(slug) != '-')
-            dyn::Append(slug, '-');
+            Append(slug, scratch, '-');
     while (slug.size && Last(slug) == '-')
-        dyn::Pop(slug);
-    if (slug.size == 0) dyn::AppendSpan(slug, "floe"_s);
+        Pop(slug);
+    if (slug.size == 0) AppendSpan(slug, scratch, "floe"_s);
 
     auto const dir = KnownDirectoryWithSubdirectories(scratch,
                                                       KnownDirectoryType::Documents,
@@ -300,12 +300,12 @@ static void HandleStandaloneScreenshotHotkey(GuiState& g, GuiFrameContext const&
                                                       k_nullopt,
                                                       {.create = true});
 
-    DynamicArray<char> path {scratch};
-    dyn::AppendSpan(path, dir);
+    ArrayList<char> path {};
+    AppendSpan(path, scratch, dir);
     auto const initial_size = path.size;
     for (int n = 1;; ++n) {
-        dyn::Resize(path, initial_size);
-        fmt::Append(path, "/{}-gui-{}.png", (String)slug, n);
+        Resize(path, scratch, initial_size);
+        fmt::Append(path, scratch, "/{}-gui-{}.png", (String)slug, n);
         auto const t = GetFileType(path);
         if (!t.HasValue() || t.Value() != FileType::File) break;
     }

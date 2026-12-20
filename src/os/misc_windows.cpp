@@ -353,7 +353,7 @@ static void AppendInterruptedStackTraceWindows(PEXCEPTION_POINTERS exception_inf
     CONTEXT context = *exception_info->ContextRecord;
 
 #if defined(_M_X64) || defined(__x86_64__)
-    dyn::Append(result, (uintptr)context.Rip);
+    AppendOrDrop(result, (uintptr)context.Rip);
 
     while (result.size < result.Capacity()) {
         auto const prev_sp = context.Rsp;
@@ -381,7 +381,7 @@ static void AppendInterruptedStackTraceWindows(PEXCEPTION_POINTERS exception_inf
         if (context.Rsp <= prev_sp) break; // Prevent infinite loops.
 
         // -1 so that the address lands on the call instruction rather than the one after it.
-        dyn::Append(result, (uintptr)context.Rip - 1);
+        Append(result, (uintptr)context.Rip - 1);
     }
 #else
 #error "Unsupported architecture on Windows"
@@ -624,13 +624,13 @@ SystemStats GetSystemStats() {
 }
 
 static void WindowsShellExecute(String arg) {
-    DynamicArray<wchar_t> wide_arg {Malloc::Instance()};
+    MallocArrayList<wchar_t> wide_arg {};
     if (WidenAppend(wide_arg, arg)) {
-        dyn::Append(wide_arg, L'\0');
+        Append(wide_arg, L'\0');
         // We do this in a separate thread because ShellExecuteW is really slow
         Thread thread;
         thread.Start(
-            [wide_arg = wide_arg.ToOwnedSpan()]() mutable {
+            [wide_arg = ToOwnedSpan(wide_arg)]() mutable {
                 try {
                     DEFER { Malloc::Instance().Free(wide_arg.ToByteSpan()); };
 

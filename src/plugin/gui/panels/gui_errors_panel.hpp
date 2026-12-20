@@ -109,13 +109,13 @@ PUBLIC void DoErrorsPanel(GuiBuilder& builder,
 
                                       if (TextButton(builder, button_container, {.text = "Copy message"_s})) {
                                           auto& clipboard = GuiIo().out.set_clipboard_text;
-                                          dyn::Assign(clipboard, e.title);
+                                          Assign(clipboard, e.title);
                                           if (e.message.size) {
-                                              dyn::Append(clipboard, '\n');
-                                              dyn::AppendSpan(clipboard, e.message);
+                                              Append(clipboard, '\n');
+                                              AppendSpan(clipboard, e.message);
                                           }
                                           if (e.error_code) {
-                                              dyn::Append(clipboard, '\n');
+                                              Append(clipboard, '\n');
                                               fmt::Append(clipboard, "{u}.", *e.error_code);
                                           }
                                       }

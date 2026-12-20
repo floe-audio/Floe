@@ -109,7 +109,7 @@ struct ArpeggiatorState {
     } audio;
 };
 
-using ArpSliceMapping = DynamicArrayBounded<u8, k_arp_max_steps>;
+using ArpSliceMapping = BoundedArray<u8, k_arp_max_steps>;
 
 // Helper for the GUI to understand what needs to be shown/editable.
 struct ArpGuiSnapshot {
@@ -155,7 +155,7 @@ struct ArpNoteCommand : NoteEvent {
     Optional<SliceRange> slice;
 };
 
-using ArpNoteCommands = DynamicArrayBounded<ArpNoteCommand, k_max_note_events>;
+using ArpNoteCommands = BoundedArray<ArpNoteCommand, k_max_note_events>;
 
 bool ArpIsOn(bool on, sample_lib::Region const* sliced_region);
 
@@ -177,7 +177,7 @@ Optional<SyncedTimes> ArpAutoRateAnchor(sample_lib::Region const* sliced_region,
 int ComputeSharedArpAutoRateShift(Span<Optional<SyncedTimes> const> anchors, f64 tempo);
 
 struct ArpBlock {
-    DynamicArrayBounded<MidiChannelNote, 128 * 16> held_notes;
+    BoundedArray<MidiChannelNote, 128 * 16> held_notes;
     Span<sample_lib::Region::Slice const> slices;
     param_values::ArpMode effective_type;
     Bitset<ArpeggiatorState::k_octave_polyrate_num_playheads> active_octaves;

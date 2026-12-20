@@ -894,7 +894,7 @@ PreferencesPanel(GuiBuilder& builder, PreferencesPanelContext& context, Preferen
     if (state.tab == PreferencesPanelState::Tab::Devices && !show_devices)
         state.tab = PreferencesPanelState::Tab::General;
 
-    DynamicArrayBounded<ModalTabConfig, ToInt(PreferencesPanelState::Tab::Count)> tabs {};
+    BoundedArray<ModalTabConfig, ToInt(PreferencesPanelState::Tab::Count)> tabs {};
     for (auto const tab : EnumIterator<PreferencesPanelState::Tab>()) {
         ModalTabConfig cfg {};
         switch (tab) {
@@ -914,7 +914,7 @@ PreferencesPanel(GuiBuilder& builder, PreferencesPanelContext& context, Preferen
             case PreferencesPanelState::Tab::Count: continue;
         }
         cfg.index = ToInt(tab);
-        dyn::Append(tabs, cfg);
+        Append(tabs, cfg);
     }
 
     auto const root = DoModal(builder,
