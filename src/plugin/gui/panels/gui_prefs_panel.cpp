@@ -779,7 +779,6 @@ static void DevicesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
     for (auto const& device_row : Array {
              DeviceRow {HostDeviceType::AudioBackend, "Audio backend"},
              DeviceRow {HostDeviceType::AudioOutput, "Audio output"},
-             DeviceRow {HostDeviceType::MidiInput, "MIDI input"},
          }) {
         builder.imgui.PushId((u64)device_row.type);
         DEFER { builder.imgui.PopId(); };
@@ -818,6 +817,54 @@ static void DevicesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
 
         if (host->device_has_error && host->device_has_error(host, device_row.type))
             PreferencesRhsText(builder, rhs, "Device unavailable"_s);
+    }
+
+    {
+        auto const row = PreferencesRow(builder, root);
+        PreferencesLhsTextWidget(builder, row, "MIDI inputs");
+        auto const rhs = PreferencesRhsColumn(builder, row, k_small_gap);
+
+        auto const count = host->num_devices ? host->num_devices(host, HostDeviceType::MidiInput) : 0;
+        for (auto const index : Range(count)) {
+            HostDeviceInfo info {};
+            if (!host->device_info || !host->device_info(host, HostDeviceType::MidiInput, index, &info))
+                continue;
+            builder.imgui.PushId(info.id);
+            DEFER { builder.imgui.PopId(); };
+
+            auto const input_row = DoBox(builder,
+                                         {
+                                             .parent = rhs,
+                                             .layout {
+                                                 .size = layout::k_hug_contents,
+                                                 .contents_gap = k_medium_gap,
+                                                 .contents_direction = layout::Direction::Row,
+                                                 .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
+                                             },
+                                         });
+            if (CheckboxButton(builder,
+                               input_row,
+                               info.name,
+                               info.is_enabled,
+                               "Receive MIDI from this input"_s))
+                if (host->set_midi_input_enabled)
+                    host->set_midi_input_enabled(host, info.id, !info.is_enabled);
+
+            String status_text {};
+            switch (info.status) {
+                case HostDeviceStatus::Ok:
+                    status_text = info.is_default ? "System default"_s : String {};
+                    break;
+                case HostDeviceStatus::NotConnected: status_text = "Not connected"_s; break;
+                case HostDeviceStatus::Unavailable: status_text = "Unavailable"_s; break;
+            }
+            if (status_text.size) PreferencesRhsText(builder, input_row, status_text);
+        }
+
+        if (host->device_has_error && host->device_has_error(host, HostDeviceType::MidiInput))
+            PreferencesRhsText(builder, rhs, "MIDI unavailable"_s);
+        else if (!count)
+            PreferencesRhsText(builder, rhs, "No MIDI inputs found"_s);
     }
 
     if (TextButton(builder, root, {.text = "Refresh devices", .tooltip = "Rescan for connected devices"_s}))

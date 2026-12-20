@@ -74,12 +74,26 @@ struct DeviceManager {
             u8 status, data1, data2;
         };
 
+        struct Input {
+            PmDeviceID id;
+            String name;
+            bool is_system_default;
+            bool open_failed;
+        };
+
         bool portmidi_initialised = false;
 
-        Span<HostDeviceInfo> devices {};
-        Span<PmDeviceID> device_ids {};
+        ArenaAllocator enum_arena {PageAllocator::Instance()};
+        Span<Input> inputs {};
 
-        DynamicArray<char> selected_name {Malloc::Instance()};
+        // The names of the inputs that should be open. Until the user changes it, it's whichever input is
+        // the system default.
+        ArenaAllocator enabled_names_arena {Malloc::Instance()};
+        DynamicArray<String> enabled_names {Malloc::Instance()};
+        bool enabled_names_chosen_by_user = false;
+
+        // One per unique name: the connected inputs followed by enabled ones that aren't connected.
+        DynamicArrayBounded<HostDeviceInfo, 64> devices {};
 
         bool failed = false;
 
@@ -95,7 +109,9 @@ struct DeviceManager {
             PortMidiStream* handle {};
             enum class State : u8 { Closed, Open, Reading };
             Atomic<State> state {State::Closed};
-        } stream;
+            PmDeviceID device_id {}; // Main thread.
+        };
+        Array<Stream, 16> streams {};
     } midi;
 
     Atomic<f64> tempo {120.0};
@@ -104,9 +120,10 @@ struct DeviceManager {
 
     ArenaAllocator enum_arena {PageAllocator::Instance()};
 
-    enum class PendingCommand : u8 { None, SelectAudio, SelectMidi, SelectBackend, Refresh };
+    enum class PendingCommand : u8 { None, SelectAudio, SetMidiEnabled, SelectBackend, Refresh };
     PendingCommand pending_command = PendingCommand::None;
     u64 pending_id {0}; // 0 = default; resolved against the enumerated lists in PollDeviceChanges.
+    bool pending_enabled {};
 
     ThreadsafeErrorNotifications error_notifications {};
 

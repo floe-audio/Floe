@@ -142,10 +142,16 @@ static constexpr char k_floe_standalone_default_app_id[] = "org.floe-audio.floe"
 
 enum class HostDeviceType : u8 { AudioOutput, MidiInput, AudioBackend };
 
+enum class HostDeviceStatus : u8 { Ok, NotConnected, Unavailable };
+
 struct HostDeviceInfo {
     u64 id; // Session-scoped hash of the platform identifier; never 0 for enumerated devices.
     String name; // Display name.
     bool is_default; // Enumerated devices: is the system default. current_device: no explicit selection.
+
+    // MidiInput only: any number of them can be enabled at once.
+    bool is_enabled;
+    HostDeviceStatus status;
 };
 
 struct FloeClapExtensionHost {
@@ -163,10 +169,12 @@ struct FloeClapExtensionHost {
                         HostDeviceType type,
                         u32 index,
                         HostDeviceInfo* out);
+    // AudioOutput and AudioBackend only.
     void (*current_device)(FloeClapExtensionHost const* host, HostDeviceType type, HostDeviceInfo* out);
     bool (*device_has_error)(FloeClapExtensionHost const* host, HostDeviceType type);
-    // id == 0 means default device
+    // AudioOutput and AudioBackend only. id == 0 means default device
     void (*set_device)(FloeClapExtensionHost const* host, HostDeviceType type, u64 id);
+    void (*set_midi_input_enabled)(FloeClapExtensionHost const* host, u64 id, bool enabled);
     void (*refresh_devices)(FloeClapExtensionHost const* host);
 
     f64 (*get_tempo)(FloeClapExtensionHost const* host);

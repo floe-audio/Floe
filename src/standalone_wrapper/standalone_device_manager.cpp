@@ -9,7 +9,8 @@
 #include "common_infrastructure/error_reporting.hpp"
 
 constexpr persistent_store::Id k_audio_device_store_key = HashFnv1a("standalone-audio-output-device");
-constexpr persistent_store::Id k_midi_device_store_key = HashFnv1a("standalone-midi-input-device");
+// A single value: the enabled names separated by newlines. Only exists once the user has chosen.
+constexpr persistent_store::Id k_midi_inputs_store_key = HashFnv1a("standalone-midi-enabled-inputs");
 constexpr persistent_store::Id k_audio_backend_store_key = HashFnv1a("standalone-audio-backend");
 
 constexpr u64 k_audio_error_id = HashFnv1a("standalone-audio-error");
@@ -37,25 +38,23 @@ static void ClearAudioError(DeviceManager& dm) {
     dm.error_notifications.RemoveError(k_audio_error_id);
 }
 
-static void ReportMidiError(DeviceManager& dm, String selected_name, String cause) {
+static void ReportMidiError(DeviceManager& dm, String input_name, String cause) {
     ASSERT(g_is_logical_main_thread);
-    dm.midi.failed = true;
     if (auto* item = dm.error_notifications.BeginWriteError(k_midi_error_id)) {
-        WriteAdvanceTruncating(item->title, "No MIDI input"_s);
-        if (selected_name.size)
+        WriteAdvanceTruncating(item->title, "MIDI input unavailable"_s);
+        if (input_name.size)
             fmt::FormatAdvanceTruncating(item->message,
                                          "Could not open MIDI input \"{}\". {}",
-                                         selected_name,
+                                         input_name,
                                          cause);
         else
-            fmt::FormatAdvanceTruncating(item->message, "No MIDI input device available. {}", cause);
+            fmt::FormatAdvanceTruncating(item->message, "MIDI inputs can't be used. {}", cause);
         ThreadsafeErrorNotifications::EndWriteError(*item);
     }
 }
 
 static void ClearMidiError(DeviceManager& dm) {
     ASSERT(g_is_logical_main_thread);
-    dm.midi.failed = false;
     dm.error_notifications.RemoveError(k_midi_error_id);
 }
 
@@ -98,16 +97,19 @@ AudioCallback(ma_device* device, void* output_buffer, void const* input, ma_uint
         ++num_events;
     };
 
-    // Claim the stream for the duration of the read; CloseMidiStream waits for the claim to clear
-    // before Pm_Close. CAS failure means the stream is closed (or being closed) — skip.
-    auto midi_state = MidiState::Open;
-    if (dm->midi.stream.state.CompareExchangeStrong(midi_state,
-                                                    MidiState::Reading,
-                                                    RmwMemoryOrder::AcquireRelease,
-                                                    LoadMemoryOrder::Relaxed)) {
-        ASSERT_HOT(dm->midi.stream.handle);
-        auto const n = Pm_Read(dm->midi.stream.handle, pm_events, (int)k_max_events);
-        dm->midi.stream.state.Store(MidiState::Open, StoreMemoryOrder::Release);
+    for (auto& stream : dm->midi.streams) {
+        if (num_events >= (int)k_max_events) break;
+        // Claim the stream for the duration of the read; CloseMidiStream waits for the claim to clear
+        // before Pm_Close. CAS failure means the stream is closed (or being closed) — skip.
+        auto midi_state = MidiState::Open;
+        if (!stream.state.CompareExchangeStrong(midi_state,
+                                                MidiState::Reading,
+                                                RmwMemoryOrder::AcquireRelease,
+                                                LoadMemoryOrder::Relaxed))
+            continue;
+        ASSERT_HOT(stream.handle);
+        auto const n = Pm_Read(stream.handle, pm_events, (int)k_max_events - num_events);
+        stream.state.Store(MidiState::Open, StoreMemoryOrder::Release);
         // Errors are recoverable: pmBufferOverflow is expected when nothing drained the stream for
         // a while (e.g. MIDI played during an audio device swap). Drop the data and carry on.
         for (auto const i : Range(n < 0 ? 0 : n))
@@ -185,12 +187,48 @@ static Optional<ma_device_id> FindAudioDeviceId(DeviceManager& dm, String name) 
     return k_nullopt;
 }
 
-static Optional<PmDeviceID> FindMidiDeviceId(DeviceManager& dm, String name) {
+static bool MidiInputIsEnabled(DeviceManager const& dm, String name) {
+    for (auto const enabled_name : dm.midi.enabled_names)
+        if (enabled_name == name) return true;
+    return false;
+}
+
+static void RebuildMidiDeviceList(DeviceManager& dm) {
     ASSERT(g_is_logical_main_thread);
-    if (name.size == 0) return k_nullopt;
-    for (auto const i : Range(dm.midi.devices.size))
-        if (dm.midi.devices[i].name == name) return dm.midi.device_ids[i];
-    return k_nullopt;
+    dyn::Clear(dm.midi.devices);
+    auto const find_listed = [&dm](String name) -> HostDeviceInfo* {
+        for (auto& device : dm.midi.devices)
+            if (device.name == name) return &device;
+        return nullptr;
+    };
+    for (auto const& input : dm.midi.inputs) {
+        if (auto* listed = find_listed(input.name)) {
+            listed->is_default |= input.is_system_default;
+            if (input.open_failed) listed->status = HostDeviceStatus::Unavailable;
+            continue;
+        }
+        if (!dyn::Append(
+                dm.midi.devices,
+                HostDeviceInfo {
+                    .id = Hash(input.name),
+                    .name = input.name,
+                    .is_default = input.is_system_default,
+                    .is_enabled = MidiInputIsEnabled(dm, input.name),
+                    .status = input.open_failed ? HostDeviceStatus::Unavailable : HostDeviceStatus::Ok,
+                }))
+            return;
+    }
+    for (auto const name : dm.midi.enabled_names) {
+        if (find_listed(name)) continue;
+        if (!dyn::Append(dm.midi.devices,
+                         HostDeviceInfo {
+                             .id = Hash(name),
+                             .name = name,
+                             .is_enabled = true,
+                             .status = HostDeviceStatus::NotConnected,
+                         }))
+            return;
+    }
 }
 
 static void EnumerateAudioDevices(DeviceManager& dm) {
@@ -245,41 +283,62 @@ static void EnumerateAudioDevices(DeviceManager& dm) {
     dm.audio.device_ids = ids;
 }
 
-static void EnumerateMidiDevices(DeviceManager& dm) {
+// PortMidi's device list is fixed between Pm_Initialize and Pm_Terminate, so this only needs calling after
+// Pm_Initialize.
+static void EnumerateMidiInputs(DeviceManager& dm) {
     ASSERT(g_is_logical_main_thread);
-    if (!dm.midi.portmidi_initialised) {
-        dm.midi.devices = {};
-        dm.midi.device_ids = {};
-        return;
-    }
-    auto const count = Pm_CountDevices();
-    auto const default_id = Pm_GetDefaultInputDeviceID();
+    for (auto const& stream : dm.midi.streams)
+        ASSERT(stream.handle == nullptr);
 
-    u32 num_inputs = 0;
-    for (auto const i : Range(count))
-        if (auto const info = Pm_GetDeviceInfo(i); info && info->input) ++num_inputs;
+    dm.midi.enum_arena.ResetCursorAndConsolidateRegions();
+    dm.midi.inputs = {};
 
-    auto infos = dm.enum_arena.AllocateExactSizeUninitialised<HostDeviceInfo>(num_inputs);
-    auto ids = dm.enum_arena.AllocateExactSizeUninitialised<PmDeviceID>(num_inputs);
-    u32 n = 0;
-    for (auto const i : Range(count)) {
-        auto const info = Pm_GetDeviceInfo(i);
-        if (!info || !info->input) continue;
-        auto const name = dm.enum_arena.Clone(FromNullTerminated(info->name));
-        infos[n] = {.id = Hash(i), .name = name, .is_default = i == default_id};
-        ids[n] = i;
-        ++n;
+    if (dm.midi.portmidi_initialised) {
+        auto const count = Pm_CountDevices();
+        auto const default_id = Pm_GetDefaultInputDeviceID();
+
+        u32 num_inputs = 0;
+        for (auto const i : Range(count))
+            if (auto const info = Pm_GetDeviceInfo(i); info && info->input) ++num_inputs;
+
+        auto inputs =
+            dm.midi.enum_arena.AllocateExactSizeUninitialised<DeviceManager::Midi::Input>(num_inputs);
+        u32 n = 0;
+        for (auto const i : Range(count)) {
+            auto const info = Pm_GetDeviceInfo(i);
+            if (!info || !info->input) continue;
+            inputs[n++] = {
+                .id = i,
+                .name = dm.midi.enum_arena.Clone(FromNullTerminated(info->name)),
+                .is_system_default = i == default_id,
+                .open_failed = false,
+            };
+        }
+        dm.midi.inputs = inputs;
     }
-    dm.midi.devices = infos;
-    dm.midi.device_ids = ids;
+
+    if (!dm.midi.enabled_names_chosen_by_user) {
+        dyn::Clear(dm.midi.enabled_names);
+        dm.midi.enabled_names_arena.ResetCursorAndConsolidateRegions();
+        if (dm.midi.inputs.size) {
+            auto fallback_name = dm.midi.inputs[0].name;
+            for (auto const& input : dm.midi.inputs)
+                if (input.is_system_default) {
+                    fallback_name = input.name;
+                    break;
+                }
+            dyn::Append(dm.midi.enabled_names, dm.midi.enabled_names_arena.Clone(fallback_name));
+        }
+    }
+
+    RebuildMidiDeviceList(dm);
 }
 
-static void EnumerateAllDevices(DeviceManager& dm) {
+static void EnumerateAudioBackendsAndDevices(DeviceManager& dm) {
     ASSERT(g_is_logical_main_thread);
     dm.enum_arena.ResetCursorAndConsolidateRegions();
     EnumerateAudioBackends(dm);
     EnumerateAudioDevices(dm);
-    EnumerateMidiDevices(dm);
 }
 
 static void AudioNotificationCallback(ma_device_notification const* notification) {
@@ -384,58 +443,120 @@ static void ActivatePluginAndStartAudio(DeviceManager& dm) {
     }
 }
 
-static void OpenMidiStream(DeviceManager& dm, String name) {
+static void CloseMidiStream(DeviceManager::Midi::Stream& stream) {
     ASSERT(g_is_logical_main_thread);
-    if (dm.midi.skip_device_input) return;
-    if (!dm.midi.portmidi_initialised) return;
-    ASSERT(dm.midi.stream.handle == nullptr);
-    ASSERT(dm.midi.stream.state.Load(LoadMemoryOrder::Relaxed) == DeviceManager::Midi::Stream::State::Closed);
-
-    Optional<PmDeviceID> id {};
-    if (name.size) {
-        id = FindMidiDeviceId(dm, name);
-        if (!id) {
-            ReportMidiError(dm, name, "Selected MIDI device is not connected."_s);
-            return;
-        }
-    } else {
-        if (auto const def = Pm_GetDefaultInputDeviceID(); def != pmNoDevice) {
-            if (auto const info = Pm_GetDeviceInfo(def); info && info->input) id = def;
-        }
-        if (!id && dm.midi.device_ids.size) id = dm.midi.device_ids[0];
-        if (!id) {
-            ReportMidiError(dm, name, "No MIDI input devices were found."_s);
-            return;
-        }
-    }
-
-    if (auto result = Pm_OpenInput(&dm.midi.stream.handle, *id, nullptr, 200, nullptr, nullptr);
-        result != pmNoError) {
-        dm.midi.stream.handle = nullptr;
-        ReportMidiError(dm, name, FromNullTerminated(Pm_GetErrorText(result)));
-        return;
-    }
-    ClearMidiError(dm);
-    using MidiState = DeviceManager::Midi::Stream::State;
-    dm.midi.stream.state.Store(MidiState::Open, StoreMemoryOrder::Release);
-}
-
-static void CloseMidiStream(DeviceManager& dm) {
-    ASSERT(g_is_logical_main_thread);
-    if (!dm.midi.stream.handle) return;
+    if (!stream.handle) return;
     using MidiState = DeviceManager::Midi::Stream::State;
     while (true) {
         auto expected = MidiState::Open;
-        if (dm.midi.stream.state.CompareExchangeStrong(expected,
-                                                       MidiState::Closed,
-                                                       RmwMemoryOrder::AcquireRelease,
-                                                       LoadMemoryOrder::Relaxed))
+        if (stream.state.CompareExchangeStrong(expected,
+                                               MidiState::Closed,
+                                               RmwMemoryOrder::AcquireRelease,
+                                               LoadMemoryOrder::Relaxed))
             break;
         ASSERT(expected == MidiState::Reading);
         SleepThisThread(1u);
     }
-    Pm_Close(dm.midi.stream.handle);
-    dm.midi.stream.handle = nullptr;
+    Pm_Close(stream.handle);
+    stream.handle = nullptr;
+}
+
+static void CloseAllMidiStreams(DeviceManager& dm) {
+    ASSERT(g_is_logical_main_thread);
+    for (auto& stream : dm.midi.streams)
+        CloseMidiStream(stream);
+}
+
+// Opens and closes streams so that the open ones match the enabled inputs. Streams that are already
+// open for an enabled input are left alone so that their notes carry on uninterrupted.
+static void SyncMidiStreamsWithEnabledInputs(DeviceManager& dm) {
+    ASSERT(g_is_logical_main_thread);
+    if (!dm.midi.portmidi_initialised) return;
+    using Midi = DeviceManager::Midi;
+
+    auto closed_a_stream = false;
+    for (auto& stream : dm.midi.streams) {
+        if (!stream.handle) continue;
+        auto const input_is_enabled = ({
+            auto enabled = false;
+            for (auto const& input : dm.midi.inputs)
+                if (input.id == stream.device_id) {
+                    enabled = MidiInputIsEnabled(dm, input.name);
+                    break;
+                }
+            enabled;
+        });
+        if (input_is_enabled) continue;
+        CloseMidiStream(stream);
+        closed_a_stream = true;
+    }
+
+    if (closed_a_stream) {
+        // The closed input can no longer send the note-offs or pedal-up for whatever it was holding. The
+        // stdin reader is the queue's only other producer and it never runs alongside device input.
+        ASSERT(!dm.midi.skip_device_input);
+        for (auto const channel : Range<u8>(16)) {
+            dm.midi.injected.Push(Midi::RawMessage {.status = (u8)(0xB0 | channel), .data1 = 64, .data2 = 0});
+            dm.midi.injected.Push(
+                Midi::RawMessage {.status = (u8)(0xB0 | channel), .data1 = 123, .data2 = 0});
+        }
+    }
+
+    String failed_input_name {};
+    String failure_cause {};
+    for (auto& input : dm.midi.inputs) {
+        input.open_failed = false;
+        if (!MidiInputIsEnabled(dm, input.name)) continue;
+
+        Midi::Stream* free_stream = nullptr;
+        auto already_open = false;
+        for (auto& stream : dm.midi.streams) {
+            if (!stream.handle) {
+                if (!free_stream) free_stream = &stream;
+            } else if (stream.device_id == input.id) {
+                already_open = true;
+                break;
+            }
+        }
+        if (already_open) continue;
+
+        if (!free_stream) {
+            input.open_failed = true;
+            failed_input_name = input.name;
+            failure_cause = "Too many MIDI inputs are enabled."_s;
+            continue;
+        }
+
+        ASSERT(free_stream->state.Load(LoadMemoryOrder::Relaxed) == Midi::Stream::State::Closed);
+        if (auto const result = Pm_OpenInput(&free_stream->handle, input.id, nullptr, 200, nullptr, nullptr);
+            result != pmNoError) {
+            free_stream->handle = nullptr;
+            input.open_failed = true;
+            failed_input_name = input.name;
+            failure_cause = FromNullTerminated(Pm_GetErrorText(result));
+            continue;
+        }
+        free_stream->device_id = input.id;
+        free_stream->state.Store(Midi::Stream::State::Open, StoreMemoryOrder::Release);
+    }
+
+    if (failed_input_name.size)
+        ReportMidiError(dm, failed_input_name, failure_cause);
+    else
+        ClearMidiError(dm);
+
+    RebuildMidiDeviceList(dm);
+}
+
+static void SaveEnabledMidiInputs(DeviceManager& dm) {
+    ASSERT(g_is_logical_main_thread);
+    if (!dm.store) return;
+    DynamicArray<char> joined_names {Malloc::Instance()};
+    for (auto const name : dm.midi.enabled_names) {
+        if (joined_names.size) dyn::Append(joined_names, '\n');
+        dyn::AppendSpan(joined_names, name);
+    }
+    persistent_store::SetValue(*dm.store, k_midi_inputs_store_key, joined_names.Items().ToConstByteSpan());
 }
 
 static void SaveDeviceSelection(DeviceManager& dm, persistent_store::Id key, String name) {
@@ -473,10 +594,14 @@ static void SetupDeviceStore(DeviceManager& dm, ArenaAllocator& arena) {
     PLACEMENT_NEW(&dm.store.storage) persistent_store::Store {.filepath = *path};
     dm.store.has_value = true;
 
-    if (auto const r = persistent_store::Get(*dm.store, k_midi_device_store_key);
-        r.tag == persistent_store::GetResult::Found) {
+    if (auto const r = persistent_store::Get(*dm.store, k_midi_inputs_store_key);
+        !dm.midi.skip_device_input && r.tag == persistent_store::GetResult::Found) {
         auto const data = r.Get<persistent_store::Value const*>()->data;
-        dyn::Assign(dm.midi.selected_name, String {(char const*)data.data, data.size});
+        for (auto const name : SplitIterator {.whole = String {(char const*)data.data, data.size},
+                                              .token = '\n',
+                                              .skip_consecutive = true})
+            dyn::Append(dm.midi.enabled_names, dm.midi.enabled_names_arena.Clone(name));
+        dm.midi.enabled_names_chosen_by_user = true;
     }
     if (dm.audio.use_null_backend) return;
     if (auto const r = persistent_store::Get(*dm.store, k_audio_device_store_key);
@@ -504,18 +629,19 @@ void InitDevices(DeviceManager& dm, ArenaAllocator& arena) {
 
     SetupDeviceStore(dm, arena);
     InitPortMidi(dm);
-    EnumerateAllDevices(dm);
+    EnumerateAudioBackendsAndDevices(dm);
+    EnumerateMidiInputs(dm);
 
     if (OpenAudioDeviceWithFallback(dm, dm.audio.selected_name)) ActivatePluginAndStartAudio(dm);
 
-    OpenMidiStream(dm, dm.midi.selected_name);
+    SyncMidiStreamsWithEnabledInputs(dm);
 }
 
 void DeinitDevices(DeviceManager& dm) {
     ASSERT(g_is_logical_main_thread);
     CloseAudio(dm);
     if (dm.audio.context_initialised) ma_context_uninit(&dm.audio.context);
-    CloseMidiStream(dm);
+    CloseAllMidiStreams(dm);
     if (dm.midi.portmidi_initialised) Pm_Terminate();
 }
 
@@ -531,13 +657,16 @@ static void ApplyAudioSelection(DeviceManager& dm, String name) {
     if (OpenAudioDeviceWithFallback(dm, name)) ActivatePluginAndStartAudio(dm);
 }
 
-static void ApplyMidiSelection(DeviceManager& dm, String name) {
+static void ApplyMidiInputEnabled(DeviceManager& dm, String name, bool enabled) {
     ASSERT(g_is_logical_main_thread);
     if (dm.midi.skip_device_input) return;
-    dyn::Assign(dm.midi.selected_name, name);
-    SaveDeviceSelection(dm, k_midi_device_store_key, name);
-    CloseMidiStream(dm);
-    OpenMidiStream(dm, name);
+    // `name` might point at the entry being removed, but the arena keeps the characters alive.
+    dyn::RemoveValueIf(dm.midi.enabled_names, [name](String enabled_name) { return enabled_name == name; });
+    if (enabled) dyn::Append(dm.midi.enabled_names, dm.midi.enabled_names_arena.Clone(name));
+    dm.midi.enabled_names_chosen_by_user = true;
+    SaveEnabledMidiInputs(dm);
+    SyncMidiStreamsWithEnabledInputs(dm);
+    RebuildMidiDeviceList(dm);
 }
 
 static void ApplyBackendSelection(DeviceManager& dm, String name) {
@@ -554,7 +683,7 @@ static void ApplyBackendSelection(DeviceManager& dm, String name) {
         dm.audio.context_initialised = false;
     }
 
-    EnumerateAllDevices(dm);
+    EnumerateAudioBackendsAndDevices(dm);
 
     if (dm.audio.context_initialised && OpenAudioDeviceWithFallback(dm, dm.audio.selected_name))
         ActivatePluginAndStartAudio(dm);
@@ -572,21 +701,22 @@ static void ApplyRefresh(DeviceManager& dm) {
     }
 
     if (!dm.midi.skip_device_input) {
-        CloseMidiStream(dm);
+        CloseAllMidiStreams(dm);
         ClearMidiError(dm);
         if (dm.midi.portmidi_initialised) {
             Pm_Terminate();
             dm.midi.portmidi_initialised = false;
         }
         InitPortMidi(dm);
+        EnumerateMidiInputs(dm);
     }
 
-    EnumerateAllDevices(dm);
+    EnumerateAudioBackendsAndDevices(dm);
 
     if (dm.audio.context_initialised && OpenAudioDeviceWithFallback(dm, dm.audio.selected_name))
         ActivatePluginAndStartAudio(dm);
 
-    OpenMidiStream(dm, dm.midi.selected_name);
+    SyncMidiStreamsWithEnabledInputs(dm);
 }
 
 static void HandleAudioDeviceLost(DeviceManager& dm) {
@@ -598,7 +728,7 @@ static void HandleAudioDeviceLost(DeviceManager& dm) {
     if (dm.host_callbacks.deactivate_for_device_swap)
         dm.host_callbacks.deactivate_for_device_swap(dm.host_callbacks.ctx);
 
-    EnumerateAllDevices(dm);
+    EnumerateAudioBackendsAndDevices(dm);
 
     ReportAudioError(dm, selected, "Audio device disconnected."_s);
 }
@@ -627,9 +757,12 @@ void PollDeviceChanges(DeviceManager& dm) {
                 ApplyAudioSelection(dm, *name);
             dm.pending_id = 0;
             break;
-        case DeviceManager::PendingCommand::SelectMidi:
-            if (auto const name = DeviceNameForId(dm.midi.devices, dm.pending_id))
-                ApplyMidiSelection(dm, *name);
+        case DeviceManager::PendingCommand::SetMidiEnabled:
+            for (auto const& device : dm.midi.devices)
+                if (device.id == dm.pending_id) {
+                    ApplyMidiInputEnabled(dm, device.name, dm.pending_enabled);
+                    break;
+                }
             dm.pending_id = 0;
             break;
         case DeviceManager::PendingCommand::SelectBackend:
@@ -680,10 +813,7 @@ void SetupHostDeviceCallbacks(FloeClapExtensionHost& ext, DeviceManager& dm) {
                 name = &dm.audio.selected_name;
                 list = dm.audio.devices;
                 break;
-            case HostDeviceType::MidiInput:
-                name = &dm.midi.selected_name;
-                list = dm.midi.devices;
-                break;
+            case HostDeviceType::MidiInput: PanicIfReached();
             case HostDeviceType::AudioBackend:
                 name = &dm.audio.selected_backend_name;
                 list = dm.audio.backends;
@@ -704,7 +834,8 @@ void SetupHostDeviceCallbacks(FloeClapExtensionHost& ext, DeviceManager& dm) {
         auto& dm = *(DeviceManager*)host->context;
         switch (type) {
             case HostDeviceType::AudioOutput: return dm.audio.failed;
-            case HostDeviceType::MidiInput: return dm.midi.failed;
+            case HostDeviceType::MidiInput:
+                return !dm.midi.skip_device_input && !dm.midi.portmidi_initialised;
             case HostDeviceType::AudioBackend: return false;
         }
         return false;
@@ -718,13 +849,19 @@ void SetupHostDeviceCallbacks(FloeClapExtensionHost& ext, DeviceManager& dm) {
             case HostDeviceType::AudioOutput:
                 dm.pending_command = DeviceManager::PendingCommand::SelectAudio;
                 break;
-            case HostDeviceType::MidiInput:
-                dm.pending_command = DeviceManager::PendingCommand::SelectMidi;
-                break;
+            case HostDeviceType::MidiInput: PanicIfReached();
             case HostDeviceType::AudioBackend:
                 dm.pending_command = DeviceManager::PendingCommand::SelectBackend;
                 break;
         }
+    };
+    ext.set_midi_input_enabled = [](FloeClapExtensionHost const* host, u64 id, bool enabled) {
+        ASSERT(g_is_logical_main_thread);
+        ASSERT(host->context);
+        auto& dm = *(DeviceManager*)host->context;
+        dm.pending_command = DeviceManager::PendingCommand::SetMidiEnabled;
+        dm.pending_id = id;
+        dm.pending_enabled = enabled;
     };
     ext.refresh_devices = [](FloeClapExtensionHost const* host) {
         ASSERT(g_is_logical_main_thread);
