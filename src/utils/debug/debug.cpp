@@ -592,7 +592,9 @@ void CurrentStacktraceToCallback(FunctionRef<void(FrameInfo const&)> callback,
 
 ErrorCodeOr<void>
 PrintCurrentStacktrace(StdStream stream, StacktracePrintOptions options, StacktraceSkipOptions skip) {
-    auto writer = StdWriter(stream);
+    Array<u8, Kb(4)> buffer;
+    auto writer = StdWriter(stream, buffer);
+    DEFER { writer.FlushOrDiscard(); };
     return WriteCurrentStacktrace(writer, options, skip);
 }
 

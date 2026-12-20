@@ -469,8 +469,10 @@ ParseCommandLineArgsStandard(ArenaAllocator& arena,
                                  .handle_help_option = true,
                                  .print_usage_on_error = true,
                              }) {
-    auto writer = StdWriter(StdStream::Err);
+    Array<u8, Kb(4)> buffer;
+    auto writer = StdWriter(StdStream::Err, buffer);
     auto result = ParseCommandLineArgs(writer, arena, args, arg_defs, options);
+    writer.FlushOrDiscard();
     if (result.HasError()) {
         if (result.Error() == CliError::HelpRequested)
             return 0;
@@ -605,8 +607,10 @@ ParseCommandLineSubcommandsStandard(ArenaAllocator& arena,
                                     ArgsCstr argv,
                                     Span<CommandLineSubcommand const> subs,
                                     ParseSubcommandsOptions options = {}) {
-    auto writer = StdWriter(StdStream::Err);
+    Array<u8, Kb(4)> buffer;
+    auto writer = StdWriter(StdStream::Err, buffer);
     auto result = ParseCommandLineSubcommands(writer, arena, argv, subs, options);
+    writer.FlushOrDiscard();
     if (result.HasError()) {
         if (result.Error() == CliError::HelpRequested) return 0;
         if (result.Error() == CliError::VersionRequested) return 0;

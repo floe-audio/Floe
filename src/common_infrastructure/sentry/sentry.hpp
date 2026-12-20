@@ -865,7 +865,9 @@ PUBLIC ErrorCodeOr<fmt::UuidArray> SubmitEnvelope(Sentry& sentry,
         auto file = TRY(OpenFile(detail::UniqueErrorFilepath(*LogFolder(), sentry.seed, scratch_arena),
                                  FileMode::WriteNoOverwrite()));
         EnvelopeWriter file_writer = writer;
-        auto file_byte_writer = file.Writer();
+        Array<u8, Kb(4)> buffer;
+        auto file_byte_writer = file.Writer(buffer);
+        DEFER { file_byte_writer.DiscardBuffered(); };
         file_writer.writer = &file_byte_writer;
 
         // Write a head to the file. Since we're writing to file we shouldn't include sent_at.
@@ -873,7 +875,8 @@ PUBLIC ErrorCodeOr<fmt::UuidArray> SubmitEnvelope(Sentry& sentry,
 
         // Write the envelope items to the file, _excluding_ the already existing header since we just wrote a
         // new one.
-        TRY(file.Write(envelope.Written().SubSpan(online_envelope_header_size)));
+        TRY(file_byte_writer.WriteBytes(envelope.Written().SubSpan(online_envelope_header_size)));
+        TRY(file_byte_writer.Flush());
 
         return *writer.top_level_event_id;
     }
@@ -892,7 +895,9 @@ PUBLIC ErrorCodeOr<void> WriteCrashToFile(Sentry& sentry,
                                           Allocator& scratch_allocator) {
     auto file = TRY(OpenFile(detail::UniqueErrorFilepath(folder, sentry.seed, scratch_allocator),
                              FileMode::WriteNoOverwrite()));
-    auto file_writer = file.Writer();
+    Array<u8, Kb(4)> buffer;
+    auto file_writer = file.Writer(buffer);
+    DEFER { file_writer.DiscardBuffered(); };
     EnvelopeWriter writer {.writer = &file_writer};
 
     TRY(EnvelopeAddHeader(sentry, writer, false));
@@ -911,7 +916,7 @@ PUBLIC ErrorCodeOr<void> WriteCrashToFile(Sentry& sentry,
                          }));
     if constexpr (k_online_reporting) TRY(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::Crashed));
 
-    return k_success;
+    return file_writer.Flush();
 }
 
 // thread-safe, not signal-safe
@@ -949,27 +954,34 @@ static ErrorCodeOr<File> OpenEnvelopeFileAndAddHeader(Sentry& sentry) {
     InitLogFolderIfNeeded();
     auto file = TRY(OpenFile(detail::UniqueErrorFilepath(*LogFolder(), sentry.seed, path_arena),
                              FileMode::WriteNoOverwrite()));
-    auto file_writer = file.Writer();
+    Array<u8, 256> buffer;
+    auto file_writer = file.Writer(buffer);
+    DEFER { file_writer.DiscardBuffered(); };
     EnvelopeWriter writer {.writer = &file_writer};
     TRY(EnvelopeAddHeader(sentry, writer, false));
+    TRY(file_writer.Flush());
     return file;
 }
 
 // thread-safe, not signal-safe
 PUBLIC ErrorCodeOr<void> WriteErrorToFile(Sentry& sentry, ErrorEvent const& event) {
     auto file = TRY(OpenEnvelopeFileAndAddHeader(sentry));
-    auto file_writer = file.Writer();
+    Array<u8, Kb(4)> buffer;
+    auto file_writer = file.Writer(buffer);
+    DEFER { file_writer.DiscardBuffered(); };
     EnvelopeWriter writer {.writer = &file_writer};
     TRY(EnvelopeAddEvent(sentry, writer, event, {.signal_safe = false, .diagnostics = true}));
-    return k_success;
+    return file_writer.Flush();
 }
 
 PUBLIC ErrorCodeOr<void> WriteFeedbackToFile(Sentry& sentry, FeedbackEvent const& feedback) {
     auto file = TRY(OpenEnvelopeFileAndAddHeader(sentry));
-    auto file_writer = file.Writer();
+    Array<u8, Kb(4)> buffer;
+    auto file_writer = file.Writer(buffer);
+    DEFER { file_writer.DiscardBuffered(); };
     EnvelopeWriter writer {.writer = &file_writer};
     TRY(EnvelopeAddFeedback(sentry, writer, feedback));
-    return k_success;
+    return file_writer.Flush();
 }
 
 PUBLIC ErrorCodeOr<void>

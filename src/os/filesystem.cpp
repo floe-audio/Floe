@@ -240,7 +240,9 @@ static CallOnceFlag g_log_folder_flag {};
 void InitLogFolderIfNeeded() {
     static FixedSizeAllocator<500> g_log_folder_allocator {&PageAllocator::Instance()};
     CallOnce(g_log_folder_flag, [] {
-        auto writer = StdWriter(StdStream::Err);
+        Array<u8, Kb(4)> buffer;
+        auto writer = StdWriter(StdStream::Err, buffer);
+        DEFER { writer.FlushOrDiscard(); };
         g_log_folder_path = FloeKnownDirectory(g_log_folder_allocator,
                                                FloeKnownDirectoryType::Logs,
                                                k_nullopt,
@@ -1450,7 +1452,9 @@ TEST_CASE(TestFilesystemApi) {
     }
 
     SUBCASE("KnownDirectory") {
-        auto error_writer = StdWriter(StdStream::Err);
+        Array<u8, Kb(4)> buffer;
+        auto error_writer = StdWriter(StdStream::Err, buffer);
+        DEFER { error_writer.FlushOrDiscard(); };
         for (auto const i : Range(ToInt(KnownDirectoryType::Count))) {
             auto type = (KnownDirectoryType)i;
             auto known_folder = KnownDirectory(a, type, {.create = false, .error_log = &error_writer});

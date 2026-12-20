@@ -2229,8 +2229,10 @@ static int LuaPrint(lua_State* lua) {
         auto& mutex = StdStreamMutex(StdStream::Out);
         mutex.Lock();
         DEFER { mutex.Unlock(); };
-        auto writer = StdWriter(StdStream::Out);
+        Array<u8, Kb(4)> buffer;
+        auto writer = StdWriter(StdStream::Out, buffer);
         write_to(writer);
+        writer.FlushOrDiscard();
     }
     lua_settop(lua, 0);
     return 0;
@@ -3162,9 +3164,11 @@ String LuaDefinitionsFilepath(ArenaAllocator& arena) {
 ErrorCodeOr<void> WriteLuaLspDefintionsFile(ArenaAllocator& scratch) {
     auto const path = LuaDefinitionsFilepath(scratch);
     auto file = TRY(OpenFile(path, FileMode::Write()));
-    auto writer = file.Writer();
+    Array<u8, Kb(4)> buffer;
+    auto writer = file.Writer(buffer);
+    DEFER { writer.DiscardBuffered(); };
     TRY(WriteLuaLspDefintionsFile(writer));
-    return k_success;
+    return writer.Flush();
 }
 
 ErrorCodeOr<void> WriteLuaLspDefintionsFile(Writer& writer) {

@@ -167,7 +167,9 @@ static ErrorCodeOr<bool> ValidateSourcePathsPortability(String folder, ArenaAllo
                                                 }));
     DEFER { dir_iterator::Destroy(it); };
     bool all_valid = true;
-    auto stderr_writer = StdWriter(StdStream::Err);
+    Array<u8, Kb(4)> buffer;
+    auto stderr_writer = StdWriter(StdStream::Err, buffer);
+    DEFER { stderr_writer.FlushOrDiscard(); };
     while (auto const entry = TRY(dir_iterator::Next(it, scratch))) {
         if (entry->type != FileType::File) continue;
         if (path::IgnorableSystemFile(entry->subpath)) continue;
@@ -831,8 +833,13 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
 
         AddLibrary(package_info, *lib, arena, scratch);
 
-        auto stderr_writer = StdWriter(StdStream::Err);
-        if (!sample_lib::CheckAllReferencedFilesExist(*lib, stderr_writer)) {
+        auto const all_files_exist = ({
+            Array<u8, Kb(4)> buffer;
+            auto stderr_writer = StdWriter(StdStream::Err, buffer);
+            DEFER { stderr_writer.FlushOrDiscard(); };
+            sample_lib::CheckAllReferencedFilesExist(*lib, stderr_writer);
+        });
+        if (!all_files_exist) {
             StdPrintF(StdStream::Err,
                       "Error: library {} has missing files, cannot create package\n",
                       lib->name);

@@ -21,7 +21,9 @@ void RegisterTest(Tester& tester, TestFunction f, String title) {
 
 String TempFolder(Tester& tester) {
     if (!tester.temp_folder) {
-        auto error_log = StdWriter(StdStream::Err);
+        Array<u8, Kb(4)> buffer;
+        auto error_log = StdWriter(StdStream::Err, buffer);
+        DEFER { error_log.FlushOrDiscard(); };
         tester.temp_folder =
             KnownDirectoryWithSubdirectories(tester.arena,
                                              KnownDirectoryType::Temporary,
