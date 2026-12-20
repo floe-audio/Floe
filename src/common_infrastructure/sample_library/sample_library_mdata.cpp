@@ -525,25 +525,26 @@ ReadMdata(Reader& reader, String filepath, ArenaAllocator& result_arena, ArenaAl
                             region.trigger.round_robin_index.Value() == rr_index)
                             Append(group, scratch_arena, &region);
 
-                    ArrayList<ArrayList<Region*>> key_range_bins {};
+                    ArrayList<ArrayList<Region*>*> key_range_bins {};
                     for (auto& region : group) {
                         bool was_put_in_bin = false;
-                        for (auto& bin : key_range_bins) {
-                            if (region->trigger.key_range == bin[0]->trigger.key_range) {
-                                Append(bin, scratch_arena, region);
+                        for (auto const bin : key_range_bins) {
+                            if (region->trigger.key_range == (*bin)[0]->trigger.key_range) {
+                                Append(*bin, scratch_arena, region);
                                 was_put_in_bin = true;
                                 break;
                             }
                         }
                         if (!was_put_in_bin) {
-                            ArrayList<Region*> bin {};
-                            Append(bin, scratch_arena, region);
-                            Emplace(key_range_bins, scratch_arena, Move(bin));
+                            auto const bin = scratch_arena.New<ArrayList<Region*>>();
+                            Append(*bin, scratch_arena, region);
+                            Append(key_range_bins, scratch_arena, bin);
                         }
                     }
 
                     constexpr f32 k_overlap_percent = 0.33f;
-                    for (auto& regions : key_range_bins) {
+                    for (auto const bin : key_range_bins) {
+                        auto& regions = *bin;
                         if (regions.size == 1) continue;
 
                         // I don't know why this is the case, but some in-development MDATAs have this region

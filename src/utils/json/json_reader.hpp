@@ -117,7 +117,7 @@ class EventHandler {
 };
 
 PUBLIC void PushHandler(EventHandlerStack& handler_stack, EventCallbackRef callback) {
-    Emplace(handler_stack.handlers, handler_stack.arena, callback, handler_stack.arena);
+    Append(handler_stack.handlers, handler_stack.arena, EventHandler(callback, handler_stack.arena));
 }
 
 namespace detail {

@@ -30,7 +30,7 @@ struct ThreadPool {
 
         LogInfo(ModuleName::Main, "Starting thread pool with {} threads", num_threads);
 
-        Resize(m_workers, *num_threads);
+        ResizeDefaultConstructed(m_workers, *num_threads);
         for (auto [i, w] : Enumerate(m_workers)) {
             auto const name = fmt::FormatInline<k_max_thread_name_size>("{}:{}", pool_name, i);
             w.Start([this]() { WorkerProc(this); }, name, {});
@@ -144,7 +144,7 @@ struct ThreadPool {
         }
     }
 
-    MallocArrayList<Thread> m_workers {};
+    MallocObjectList<Thread> m_workers {};
     Atomic<bool> m_thread_stop_requested {};
     Mutex m_mutex {};
     ConditionVariable m_cond_var {};

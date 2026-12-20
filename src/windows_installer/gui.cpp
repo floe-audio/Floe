@@ -62,7 +62,7 @@ struct GuiFramework {
     AllocedWidget AllocWidget() {
         auto const id = (u32)widgets.size;
         ASSERT(id != widgets.Capacity());
-        Emplace(widgets, Widget {.framework = this, .id = id});
+        Append(widgets, Widget {.framework = this, .id = id});
         return {Last(widgets), id};
     }
 

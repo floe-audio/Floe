@@ -47,7 +47,7 @@ struct AsyncOperation {
     // Private.
     Request in_flight {}; // Read by the worker while the future is in progress.
     bool in_flight_discarded {};
-    MallocArrayList<Request> queued {};
+    MallocObjectList<Request> queued {};
     Future<Result> future {};
 };
 

@@ -390,7 +390,7 @@ struct DrawList {
 
     u32 channels_current;
     u32 channels_count;
-    MallocArrayList<DrawChannel> channels;
+    MallocObjectList<DrawChannel> channels;
 };
 
 struct DrawListAllocator {

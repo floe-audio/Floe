@@ -46,7 +46,7 @@ struct PackageInstallPanelState {
         bool load_default_preset {};
         bool trash_package_file {};
     };
-    MallocArrayList<SuccessfulInstall> successful_installs {};
+    MallocObjectList<SuccessfulInstall> successful_installs {};
 };
 
 static ComponentDisplayNameString ComponentDisplayName(package::InstallJob::Component const& component) {

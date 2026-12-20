@@ -16,8 +16,11 @@
 // - ArrayList: allocated, and you pass the allocator to every function that might allocate. It never frees or
 //   destroys anything on its own, so it suits arena-owned data.
 // - OwningArrayList: allocated from an allocator that is known from the type alone (such as
-//   MallocArrayList). It frees its memory and destroys its items when it goes out of scope.
+//   MallocArrayList). It frees its memory when it goes out of scope.
 // - BoundedArray: a fixed amount of inline storage.
+//
+// Items are plain data: they must be trivially copyable, and are copied and discarded as bytes. For items
+// that own resources, use ObjectList (object_list.hpp).
 //
 // Every function that adds items says in its name what happens when there isn't enough space:
 // - 'Try': returns false and leaves the array as it was.
@@ -28,7 +31,7 @@
 //
 // For text in inline storage, use BoundedString (bounded_string.hpp) rather than a BoundedArray of chars.
 
-// All allocations must use the same allocator. Items must be trivially destructible.
+// All allocations must use the same allocator.
 template <typename Type>
 requires(!Const<Type>)
 struct ArrayList {
@@ -79,7 +82,7 @@ struct OwningArrayList {
 
     constexpr OwningArrayList& operator=(OwningArrayList&& other) {
         if (this == &other) return *this;
-        DestroyItemsAndFree();
+        ClearAndFree();
         items = other.items;
         capacity_bytes = other.capacity_bytes;
         other.items = {};
@@ -87,12 +90,9 @@ struct OwningArrayList {
         return *this;
     }
 
-    constexpr ~OwningArrayList() { DestroyItemsAndFree(); }
+    constexpr ~OwningArrayList() { ClearAndFree(); }
 
-    constexpr void DestroyItemsAndFree() {
-        if constexpr (!TriviallyDestructible<Type>)
-            for (auto& item : items)
-                item.~Type();
+    constexpr void ClearAndFree() {
         if (capacity_bytes) AllocatorSource::Instance().Free(AllocatedSpan());
         items = {};
         capacity_bytes = {};
@@ -176,43 +176,42 @@ using NonDeduced = typename detail::NonDeducedHelper<Type>::Result;
 
 namespace detail {
 
-// Placement-new can't be used at compile-time. Only a BoundedArray is usable at compile-time, and its storage
-// always holds live items, so assignment does the job there.
-template <typename Type, class... Args>
-constexpr void Construct(Type* ptr, Args&&... args) {
-    if consteval {
-        if constexpr (requires { *ptr = Type(Forward<Args>(args)...); })
-            *ptr = Type(Forward<Args>(args)...);
-        else
-            ASSERT(false);
-    } else {
-        PLACEMENT_NEW(ptr) Type(Forward<Args>(args)...);
-    }
-}
-
+// Removed items are filled with a recognisable pattern so that stale reads stand out.
 template <typename Type>
-constexpr void Destroy(Type* ptr) {
-    if !consteval {
-        ptr->~Type();
-    }
-}
-
-template <typename Type>
-constexpr void CallDestructors(Span<Type> items) {
+constexpr void PoisonRemovedItems(Span<Type> items) {
     if consteval {
         return;
     }
-    if constexpr (!TriviallyDestructible<Type>)
-        for (auto& item : items)
-            item.~Type();
     if constexpr (RUNTIME_SAFETY_CHECKS_ON) FillMemory(items.ToByteSpan(), 0xd0);
 }
 
+// The source must not be inside the destination's buffer.
 template <typename Type>
-constexpr void CallConstructors(Span<Type> items) {
-    if constexpr (!Fundamental<Type>)
-        for (auto& item : items)
-            detail::Construct(&item);
+constexpr void CopyItems(Type* destination, Type const* source, usize count) {
+    if consteval {
+        for (auto const item_index : Range(count))
+            destination[item_index] = source[item_index];
+    } else {
+        if (count) __builtin_memcpy((void*)destination, (void const*)source, count * sizeof(Type));
+    }
+}
+
+// Moves a run of items to another position in the same buffer. The 2 runs may overlap.
+template <typename Type>
+constexpr void ShiftItems(Type* data, usize from_index, usize to_index, usize count) {
+    if consteval {
+        if (to_index < from_index)
+            for (auto const item_index : Range(count))
+                data[to_index + item_index] = data[from_index + item_index];
+        else
+            for (usize item_index = count; item_index-- > 0;)
+                data[to_index + item_index] = data[from_index + item_index];
+    } else {
+        if (count)
+            __builtin_memmove((void*)(data + to_index),
+                              (void const*)(data + from_index),
+                              count * sizeof(Type));
+    }
 }
 
 template <AnyList ListType>
@@ -224,6 +223,8 @@ constexpr void SetSize(ListType& list, usize new_size) {
 template <AllocatedList ListType>
 constexpr void Reserve(ListType& list, Allocator& allocator, usize new_capacity) {
     using Type = typename ListType::ValueType;
+    static_assert(TriviallyCopyable<Type>,
+                  "items are copied and discarded as bytes; use an ObjectList for items that own resources");
 
     auto const current_capacity = list.Capacity();
     if (new_capacity <= current_capacity) return;
@@ -238,7 +239,6 @@ constexpr void Reserve(ListType& list, Allocator& allocator, usize new_capacity)
 
 template <AllocatedList ListType>
 constexpr void ClearAndFree(ListType& list, Allocator& allocator) {
-    CallDestructors(list.Items());
     if (list.capacity_bytes) allocator.Free(list.AllocatedSpan());
     list.items = {};
     list.capacity_bytes = {};
@@ -263,7 +263,7 @@ constexpr void ShrinkToFit(ListType& list, Allocator& allocator) {
     list.capacity_bytes = shrunk.size;
 }
 
-// The result must be freed with the same allocator. Items in it are not destroyed.
+// The result must be freed with the same allocator.
 template <AllocatedList ListType>
 constexpr Span<typename ListType::ValueType> ToOwnedSpan(ListType& list, Allocator& allocator) {
     detail::ShrinkToFit(list, allocator);
@@ -273,21 +273,14 @@ constexpr Span<typename ListType::ValueType> ToOwnedSpan(ListType& list, Allocat
     return result;
 }
 
-// You must initialise the items in the gap that this creates (using placement-new).
+// You must set the items in the gap that this creates.
 template <AnyList ListType>
 constexpr void MakeUninitialisedGapAssumeCapacity(ListType& list, usize pos, usize count) {
-    using Type = typename ListType::ValueType;
-
     auto const initial_size = list.size;
     ASSERT(pos <= initial_size);
     ASSERT(count <= list.Capacity() - initial_size);
     list.size = initial_size + count;
-
-    Type* const data = list.data;
-    for (usize item_index = initial_size; item_index-- > pos;) {
-        detail::Construct(data + item_index + count, Move(data[item_index]));
-        detail::Destroy(data + item_index);
-    }
+    detail::ShiftItems(list.data, pos, pos + count, initial_size - pos);
 }
 
 template <AnyList ListType>
@@ -306,7 +299,7 @@ constexpr bool OverlapsItems(ListType const& list, Span<typename ListType::Value
 template <AnyList ListType>
 PUBLIC constexpr void Clear(ListType& list) {
     if (!list.size) return;
-    detail::CallDestructors(list.Items());
+    detail::PoisonRemovedItems(list.Items());
     list.size = 0;
 }
 
@@ -315,43 +308,28 @@ PUBLIC constexpr void Pop(ListType& list, usize num_to_pop_from_end = 1) {
     ASSERT(list.size >= num_to_pop_from_end);
     if (num_to_pop_from_end == 0) return;
     auto const new_size = list.size - num_to_pop_from_end;
-    detail::CallDestructors(list.Items().SubSpan(new_size));
+    detail::PoisonRemovedItems(list.Items().SubSpan(new_size));
     list.size = new_size;
 }
 
 // Does nothing if index is out of range. Removes fewer if count goes past the end.
 template <AnyList ListType>
 PUBLIC constexpr void Remove(ListType& list, usize index, usize count = 1) {
-    using Type = typename ListType::ValueType;
-
     if (count == 0) return;
     if (index >= list.size) return;
     if (count > list.size - index) count = list.size - index;
 
-    Type* const data = list.data;
-
-    for (auto const item_index : Range(index, index + count))
-        detail::Destroy(data + item_index);
-
-    for (auto const item_index : Range(index + count, list.size)) {
-        detail::Construct(data + (item_index - count), Move(data[item_index]));
-        detail::Destroy(data + item_index);
-    }
+    detail::ShiftItems(list.data, index + count, index, list.size - (index + count));
     list.size = list.size - count;
 }
 
 // Does nothing if index is out of range. Doesn't keep the order of the items.
 template <AnyList ListType>
 PUBLIC constexpr void RemoveSwapLast(ListType& list, usize index) {
-    using Type = typename ListType::ValueType;
-
     if (index >= list.size) return;
 
-    Type* const data = list.data;
     auto const last_index = list.size - 1;
-    if (index != last_index) Swap(data[index], data[last_index]);
-
-    detail::Destroy(data + last_index);
+    if (index != last_index) detail::CopyItems(list.data + index, list.data + last_index, 1);
     list.size = last_index;
 }
 
@@ -410,17 +388,11 @@ PUBLIC constexpr void TrimWhitespace(ListType& list) {
 // AssumeCapacity: it's a bug for it not to fit
 // ==========================================================================================================
 
-template <AnyList ListType, typename ArgumentType = typename ListType::ValueType>
-PUBLIC constexpr void AppendAssumeCapacity(ListType& list, ArgumentType&& value) {
+template <AnyList ListType>
+PUBLIC constexpr void AppendAssumeCapacity(ListType& list,
+                                           NonDeduced<typename ListType::ValueType> const& value) {
     ASSERT(list.size < list.Capacity());
-    detail::Construct(list.data + list.size, Forward<ArgumentType>(value));
-    list.size = list.size + 1;
-}
-
-template <AnyList ListType, class... Args>
-PUBLIC constexpr void EmplaceAssumeCapacity(ListType& list, Args&&... args) {
-    ASSERT(list.size < list.Capacity());
-    detail::Construct(list.data + list.size, Forward<Args>(args)...);
+    detail::CopyItems(list.data + list.size, &value, 1);
     list.size = list.size + 1;
 }
 
@@ -428,24 +400,22 @@ template <AnyList ListType>
 PUBLIC constexpr void AppendSpanAssumeCapacity(ListType& list,
                                                Span<typename ListType::ValueType const> new_items) {
     ASSERT(new_items.size <= list.Capacity() - list.size);
-    auto const write_ptr = list.data + list.size;
-    for (auto const item_index : Range(new_items.size))
-        detail::Construct(write_ptr + item_index, new_items[item_index]);
+    detail::CopyItems(list.data + list.size, new_items.data, new_items.size);
     list.size = list.size + new_items.size;
 }
 
-template <AnyList ListType, typename ArgumentType = typename ListType::ValueType>
-PUBLIC constexpr void InsertAssumeCapacity(ListType& list, usize pos, ArgumentType&& value) {
+template <AnyList ListType>
+PUBLIC constexpr void
+InsertAssumeCapacity(ListType& list, usize pos, NonDeduced<typename ListType::ValueType> const& value) {
     detail::MakeUninitialisedGapAssumeCapacity(list, pos, 1);
-    detail::Construct(list.data + pos, Forward<ArgumentType>(value));
+    detail::CopyItems(list.data + pos, &value, 1);
 }
 
 template <AnyList ListType>
 PUBLIC constexpr void
 InsertSpanAssumeCapacity(ListType& list, usize pos, Span<typename ListType::ValueType const> new_items) {
     detail::MakeUninitialisedGapAssumeCapacity(list, pos, new_items.size);
-    for (auto const item_index : Range(new_items.size))
-        detail::Construct(list.data + pos + item_index, new_items[item_index]);
+    detail::CopyItems(list.data + pos, new_items.data, new_items.size);
 }
 
 template <AnyList ListType>
@@ -455,19 +425,25 @@ PUBLIC constexpr void InsertRepeatedAssumeCapacity(ListType& list,
                                                    NonDeduced<typename ListType::ValueType> const& value) {
     detail::MakeUninitialisedGapAssumeCapacity(list, pos, count);
     for (auto const item_index : Range(count))
-        detail::Construct(list.data + pos + item_index, value);
+        detail::CopyItems(list.data + pos + item_index, &value, 1);
 }
 
-// New items are default-constructed, except for fundamental types, which are left uninitialised.
+// New items are set to their default value, except for fundamental types, which are left uninitialised.
 template <AnyList ListType>
 PUBLIC constexpr void ResizeAssumeCapacity(ListType& list, usize new_size) {
+    using Type = typename ListType::ValueType;
+
     auto const initial_size = list.size;
     if (new_size < initial_size) {
-        detail::CallDestructors(list.Items().SubSpan(new_size));
+        detail::PoisonRemovedItems(list.Items().SubSpan(new_size));
         list.size = new_size;
     } else if (new_size > initial_size) {
         detail::SetSize(list, new_size);
-        detail::CallConstructors(list.Items().SubSpan(initial_size));
+        if constexpr (!Fundamental<Type>) {
+            Type const default_value {};
+            for (auto const item_index : Range(initial_size, new_size))
+                detail::CopyItems(list.data + item_index, &default_value, 1);
+        }
     }
 }
 
@@ -483,22 +459,15 @@ PUBLIC constexpr void AssignAssumeCapacity(ListType& list,
     AppendSpanAssumeCapacity(list, new_items);
 }
 
-// Replaces the contents with count items, each constructed from args.
-template <AnyList ListType, class... Args>
-PUBLIC constexpr void AssignRepeatedAssumeCapacity(ListType& list, usize count, Args const&... args) {
+// Replaces the contents with count copies of value.
+template <AnyList ListType>
+PUBLIC constexpr void AssignRepeatedAssumeCapacity(ListType& list,
+                                                   usize count,
+                                                   NonDeduced<typename ListType::ValueType> const& value) {
     Clear(list);
     detail::SetSize(list, count);
     for (auto const item_index : Range(count))
-        detail::Construct(list.data + item_index, args...);
-}
-
-// Replaces the contents by moving from new_items.
-template <AnyList ListType>
-PUBLIC constexpr void MoveAssignAssumeCapacity(ListType& list, Span<typename ListType::ValueType> new_items) {
-    Clear(list);
-    detail::SetSize(list, new_items.size);
-    for (auto const item_index : Range(new_items.size))
-        detail::Construct(list.data + item_index, Move(new_items[item_index]));
+        detail::CopyItems(list.data + item_index, &value, 1);
 }
 
 namespace detail {
@@ -543,10 +512,11 @@ constexpr usize ReplaceSpan(ListType& list,
 // Try: returns false, leaving the list as it was, if there isn't enough capacity. Nothing is allocated.
 // ==========================================================================================================
 
-template <AnyList ListType, typename ArgumentType = typename ListType::ValueType>
-[[nodiscard]] PUBLIC constexpr bool TryAppend(ListType& list, ArgumentType&& value) {
+template <AnyList ListType>
+[[nodiscard]] PUBLIC constexpr bool TryAppend(ListType& list,
+                                              NonDeduced<typename ListType::ValueType> const& value) {
     if (list.size == list.Capacity()) return false;
-    AppendAssumeCapacity(list, Forward<ArgumentType>(value));
+    AppendAssumeCapacity(list, value);
     return true;
 }
 
@@ -558,10 +528,11 @@ template <AnyList ListType>
     return true;
 }
 
-template <AnyList ListType, typename ArgumentType = typename ListType::ValueType>
-[[nodiscard]] PUBLIC constexpr bool TryInsert(ListType& list, usize pos, ArgumentType&& value) {
+template <AnyList ListType>
+[[nodiscard]] PUBLIC constexpr bool
+TryInsert(ListType& list, usize pos, NonDeduced<typename ListType::ValueType> const& value) {
     if (list.size == list.Capacity()) return false;
-    InsertAssumeCapacity(list, pos, Forward<ArgumentType>(value));
+    InsertAssumeCapacity(list, pos, value);
     return true;
 }
 
@@ -583,10 +554,10 @@ template <AnyList ListType>
 // OrDrop/Truncating: whatever doesn't fit in the capacity is dropped. Nothing is allocated.
 // ==========================================================================================================
 
-template <AnyList ListType, typename ArgumentType = typename ListType::ValueType>
-PUBLIC constexpr void AppendOrDrop(ListType& list, ArgumentType&& value) {
+template <AnyList ListType>
+PUBLIC constexpr void AppendOrDrop(ListType& list, NonDeduced<typename ListType::ValueType> const& value) {
     if (list.size == list.Capacity()) return;
-    AppendAssumeCapacity(list, Forward<ArgumentType>(value));
+    AppendAssumeCapacity(list, value);
 }
 
 template <AnyList ListType>
@@ -605,8 +576,6 @@ PUBLIC constexpr void AssignTruncating(ListType& list, Span<typename ListType::V
 
 template <typename Type>
 PUBLIC constexpr void Reserve(ArrayList<Type>& list, Allocator& allocator, usize capacity) {
-    static_assert(TriviallyDestructible<Type>,
-                  "ArrayList never destroys its items; use an OwningArrayList or redesign the item type");
     detail::Reserve(list, allocator, capacity);
 }
 
@@ -626,16 +595,10 @@ template <typename Type>
     return detail::ToOwnedSpan(list, allocator);
 }
 
-template <typename Type, typename ArgumentType = Type>
-PUBLIC constexpr void Append(ArrayList<Type>& list, Allocator& allocator, ArgumentType&& value) {
+template <typename Type>
+PUBLIC constexpr void Append(ArrayList<Type>& list, Allocator& allocator, NonDeduced<Type> const& value) {
     Reserve(list, allocator, list.size + 1);
-    AppendAssumeCapacity(list, Forward<ArgumentType>(value));
-}
-
-template <typename Type, class... Args>
-PUBLIC constexpr void Emplace(ArrayList<Type>& list, Allocator& allocator, Args&&... args) {
-    Reserve(list, allocator, list.size + 1);
-    EmplaceAssumeCapacity(list, Forward<Args>(args)...);
+    AppendAssumeCapacity(list, value);
 }
 
 template <typename Type>
@@ -654,10 +617,11 @@ AppendIfNotAlreadyThere(ArrayList<Type>& list, Allocator& allocator, NonDeduced<
     return true;
 }
 
-template <typename Type, typename ArgumentType = Type>
-PUBLIC constexpr void Insert(ArrayList<Type>& list, Allocator& allocator, usize pos, ArgumentType&& value) {
+template <typename Type>
+PUBLIC constexpr void
+Insert(ArrayList<Type>& list, Allocator& allocator, usize pos, NonDeduced<Type> const& value) {
     Reserve(list, allocator, list.size + 1);
-    InsertAssumeCapacity(list, pos, Forward<ArgumentType>(value));
+    InsertAssumeCapacity(list, pos, value);
 }
 
 template <typename Type>
@@ -677,9 +641,9 @@ PUBLIC constexpr void InsertRepeated(ArrayList<Type>& list,
     InsertRepeatedAssumeCapacity(list, pos, count, value);
 }
 
-template <typename Type, typename ArgumentType = Type>
-PUBLIC constexpr void Prepend(ArrayList<Type>& list, Allocator& allocator, ArgumentType&& value) {
-    Insert(list, allocator, 0, Forward<ArgumentType>(value));
+template <typename Type>
+PUBLIC constexpr void Prepend(ArrayList<Type>& list, Allocator& allocator, NonDeduced<Type> const& value) {
+    Insert(list, allocator, 0, value);
 }
 
 template <typename Type>
@@ -688,7 +652,7 @@ PrependSpan(ArrayList<Type>& list, Allocator& allocator, Span<NonDeduced<Type> c
     InsertSpan(list, allocator, 0, new_items);
 }
 
-// New items are default-constructed, except for fundamental types, which are left uninitialised.
+// New items are set to their default value, except for fundamental types, which are left uninitialised.
 template <typename Type>
 PUBLIC constexpr void Resize(ArrayList<Type>& list, Allocator& allocator, usize new_size) {
     Reserve(list, allocator, new_size);
@@ -708,12 +672,12 @@ Assign(ArrayList<Type>& list, Allocator& allocator, Span<NonDeduced<Type> const>
     AppendSpanAssumeCapacity(list, new_items);
 }
 
-template <typename Type, class... Args>
+template <typename Type>
 PUBLIC constexpr void
-AssignRepeated(ArrayList<Type>& list, Allocator& allocator, usize count, Args const&... args) {
+AssignRepeated(ArrayList<Type>& list, Allocator& allocator, usize count, NonDeduced<Type> const& value) {
     Clear(list);
     Reserve(list, allocator, count);
-    AssignRepeatedAssumeCapacity(list, count, args...);
+    AssignRepeatedAssumeCapacity(list, count, value);
 }
 
 // Returns the number of replacements made.
@@ -748,7 +712,7 @@ PUBLIC constexpr void Reserve(OwningArrayList<Type, AllocatorSource>& list, usiz
 
 template <typename Type, typename AllocatorSource>
 PUBLIC constexpr void ClearAndFree(OwningArrayList<Type, AllocatorSource>& list) {
-    list.DestroyItemsAndFree();
+    list.ClearAndFree();
 }
 
 template <typename Type, typename AllocatorSource>
@@ -756,23 +720,16 @@ PUBLIC constexpr void ShrinkToFit(OwningArrayList<Type, AllocatorSource>& list) 
     detail::ShrinkToFit(list, AllocatorSource::Instance());
 }
 
-// The list is left empty. The result must be freed with the list's allocator, and the items in it destroyed
-// if they need it.
+// The list is left empty. The result must be freed with the list's allocator.
 template <typename Type, typename AllocatorSource>
 [[nodiscard]] PUBLIC constexpr Span<Type> ToOwnedSpan(OwningArrayList<Type, AllocatorSource>& list) {
     return detail::ToOwnedSpan(list, AllocatorSource::Instance());
 }
 
-template <typename Type, typename AllocatorSource, typename ArgumentType = Type>
-PUBLIC constexpr void Append(OwningArrayList<Type, AllocatorSource>& list, ArgumentType&& value) {
+template <typename Type, typename AllocatorSource>
+PUBLIC constexpr void Append(OwningArrayList<Type, AllocatorSource>& list, NonDeduced<Type> const& value) {
     Reserve(list, list.size + 1);
-    AppendAssumeCapacity(list, Forward<ArgumentType>(value));
-}
-
-template <typename Type, typename AllocatorSource, class... Args>
-PUBLIC constexpr void Emplace(OwningArrayList<Type, AllocatorSource>& list, Args&&... args) {
-    Reserve(list, list.size + 1);
-    EmplaceAssumeCapacity(list, Forward<Args>(args)...);
+    AppendAssumeCapacity(list, value);
 }
 
 template <typename Type, typename AllocatorSource>
@@ -791,10 +748,11 @@ PUBLIC constexpr bool AppendIfNotAlreadyThere(OwningArrayList<Type, AllocatorSou
     return true;
 }
 
-template <typename Type, typename AllocatorSource, typename ArgumentType = Type>
-PUBLIC constexpr void Insert(OwningArrayList<Type, AllocatorSource>& list, usize pos, ArgumentType&& value) {
+template <typename Type, typename AllocatorSource>
+PUBLIC constexpr void
+Insert(OwningArrayList<Type, AllocatorSource>& list, usize pos, NonDeduced<Type> const& value) {
     Reserve(list, list.size + 1);
-    InsertAssumeCapacity(list, pos, Forward<ArgumentType>(value));
+    InsertAssumeCapacity(list, pos, value);
 }
 
 template <typename Type, typename AllocatorSource>
@@ -813,9 +771,9 @@ PUBLIC constexpr void InsertRepeated(OwningArrayList<Type, AllocatorSource>& lis
     InsertRepeatedAssumeCapacity(list, pos, count, value);
 }
 
-template <typename Type, typename AllocatorSource, typename ArgumentType = Type>
-PUBLIC constexpr void Prepend(OwningArrayList<Type, AllocatorSource>& list, ArgumentType&& value) {
-    Insert(list, 0, Forward<ArgumentType>(value));
+template <typename Type, typename AllocatorSource>
+PUBLIC constexpr void Prepend(OwningArrayList<Type, AllocatorSource>& list, NonDeduced<Type> const& value) {
+    Insert(list, 0, value);
 }
 
 template <typename Type, typename AllocatorSource>
@@ -824,7 +782,7 @@ PUBLIC constexpr void PrependSpan(OwningArrayList<Type, AllocatorSource>& list,
     InsertSpan(list, 0, new_items);
 }
 
-// New items are default-constructed, except for fundamental types, which are left uninitialised.
+// New items are set to their default value, except for fundamental types, which are left uninitialised.
 template <typename Type, typename AllocatorSource>
 PUBLIC constexpr void Resize(OwningArrayList<Type, AllocatorSource>& list, usize new_size) {
     Reserve(list, new_size);
@@ -844,21 +802,12 @@ PUBLIC constexpr void Assign(OwningArrayList<Type, AllocatorSource>& list,
     AppendSpanAssumeCapacity(list, new_items);
 }
 
-template <typename Type, typename AllocatorSource, class... Args>
+template <typename Type, typename AllocatorSource>
 PUBLIC constexpr void
-AssignRepeated(OwningArrayList<Type, AllocatorSource>& list, usize count, Args const&... args) {
+AssignRepeated(OwningArrayList<Type, AllocatorSource>& list, usize count, NonDeduced<Type> const& value) {
     Clear(list);
     Reserve(list, count);
-    AssignRepeatedAssumeCapacity(list, count, args...);
-}
-
-// Replaces the contents by moving from new_items.
-template <typename Type, typename AllocatorSource>
-PUBLIC constexpr void MoveAssign(OwningArrayList<Type, AllocatorSource>& list,
-                                 Span<NonDeduced<Type>> new_items) {
-    Clear(list);
-    Reserve(list, new_items.size);
-    MoveAssignAssumeCapacity(list, new_items);
+    AssignRepeatedAssumeCapacity(list, count, value);
 }
 
 // Returns the number of replacements made.
@@ -882,14 +831,9 @@ PUBLIC constexpr Type* NullTerminated(OwningArrayList<Type, AllocatorSource>& li
 // BoundedArray: it's a bug for it not to fit
 // ==========================================================================================================
 
-template <typename Type, usize k_capacity, typename ArgumentType = Type>
-PUBLIC constexpr void Append(BoundedArray<Type, k_capacity>& list, ArgumentType&& value) {
-    AppendAssumeCapacity(list, Forward<ArgumentType>(value));
-}
-
-template <typename Type, usize k_capacity, class... Args>
-PUBLIC constexpr void Emplace(BoundedArray<Type, k_capacity>& list, Args&&... args) {
-    EmplaceAssumeCapacity(list, Forward<Args>(args)...);
+template <typename Type, usize k_capacity>
+PUBLIC constexpr void Append(BoundedArray<Type, k_capacity>& list, NonDeduced<Type> const& value) {
+    AppendAssumeCapacity(list, value);
 }
 
 template <typename Type, usize k_capacity>
@@ -907,9 +851,9 @@ PUBLIC constexpr bool AppendIfNotAlreadyThere(BoundedArray<Type, k_capacity>& li
     return true;
 }
 
-template <typename Type, usize k_capacity, typename ArgumentType = Type>
-PUBLIC constexpr void Insert(BoundedArray<Type, k_capacity>& list, usize pos, ArgumentType&& value) {
-    InsertAssumeCapacity(list, pos, Forward<ArgumentType>(value));
+template <typename Type, usize k_capacity>
+PUBLIC constexpr void Insert(BoundedArray<Type, k_capacity>& list, usize pos, NonDeduced<Type> const& value) {
+    InsertAssumeCapacity(list, pos, value);
 }
 
 template <typename Type, usize k_capacity>
@@ -918,12 +862,12 @@ InsertSpan(BoundedArray<Type, k_capacity>& list, usize pos, Span<NonDeduced<Type
     InsertSpanAssumeCapacity(list, pos, new_items);
 }
 
-template <typename Type, usize k_capacity, typename ArgumentType = Type>
-PUBLIC constexpr void Prepend(BoundedArray<Type, k_capacity>& list, ArgumentType&& value) {
-    InsertAssumeCapacity(list, 0, Forward<ArgumentType>(value));
+template <typename Type, usize k_capacity>
+PUBLIC constexpr void Prepend(BoundedArray<Type, k_capacity>& list, NonDeduced<Type> const& value) {
+    InsertAssumeCapacity(list, 0, value);
 }
 
-// New items are default-constructed, except for fundamental types, which are left as they were.
+// New items are set to their default value, except for fundamental types, which are left as they were.
 template <typename Type, usize k_capacity>
 PUBLIC constexpr void Resize(BoundedArray<Type, k_capacity>& list, usize new_size) {
     ResizeAssumeCapacity(list, new_size);
@@ -935,9 +879,10 @@ PUBLIC constexpr void Assign(BoundedArray<Type, k_capacity>& list, Span<NonDeduc
     AssignAssumeCapacity(list, new_items);
 }
 
-template <typename Type, usize k_capacity, class... Args>
-PUBLIC constexpr void AssignRepeated(BoundedArray<Type, k_capacity>& list, usize count, Args const&... args) {
-    AssignRepeatedAssumeCapacity(list, count, args...);
+template <typename Type, usize k_capacity>
+PUBLIC constexpr void
+AssignRepeated(BoundedArray<Type, k_capacity>& list, usize count, NonDeduced<Type> const& value) {
+    AssignRepeatedAssumeCapacity(list, count, value);
 }
 
 // Returns the number of replacements made.

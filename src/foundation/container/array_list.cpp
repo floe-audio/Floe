@@ -4,19 +4,6 @@
 #include "tests/framework.hpp"
 #include "utils/leak_detecting_allocator.hpp"
 
-struct ArrayListTestItem {
-    ArrayListTestItem() { ++g_num_alive; }
-    ArrayListTestItem(int value) : value(value) { ++g_num_alive; }
-    ArrayListTestItem(ArrayListTestItem const& other) : value(other.value) { ++g_num_alive; }
-    ArrayListTestItem(ArrayListTestItem&& other) : value(other.value) { ++g_num_alive; }
-    ArrayListTestItem& operator=(ArrayListTestItem const& other) = default;
-    ~ArrayListTestItem() { --g_num_alive; }
-    bool operator==(ArrayListTestItem const& other) const { return value == other.value; }
-
-    static inline int g_num_alive = 0;
-    int value {};
-};
-
 struct TestAllocatorSource {
     static Allocator& Instance() { return *g_allocator; }
     static inline Allocator* g_allocator = nullptr;
@@ -126,89 +113,79 @@ TEST_CASE(TestArrayList) {
 }
 
 TEST_CASE(TestOwningArrayList) {
-    using List = OwningArrayList<ArrayListTestItem, TestAllocatorSource>;
-    ArrayListTestItem::g_num_alive = 0;
+    using List = OwningArrayList<int, TestAllocatorSource>;
     LeakDetectingAllocator a;
     TestAllocatorSource::g_allocator = &a;
     DEFER { TestAllocatorSource::g_allocator = nullptr; };
 
-    SUBCASE("items are destroyed") {
-        {
-            List list {};
-            for (auto const value : Range(20))
-                Append(list, value);
-            Emplace(list, 20);
-            CHECK_EQ(list.size, 21u);
-            CHECK_EQ(ArrayListTestItem::g_num_alive, 21);
+    SUBCASE("frees its memory") {
+        List list {};
+        for (auto const value : Range(20))
+            Append(list, value);
+        CHECK_EQ(list.size, 20u);
 
-            Insert(list, 0, -1);
-            CHECK_EQ(list[0].value, -1);
-            CHECK_EQ(list[21].value, 20);
+        Insert(list, 0, -1);
+        CHECK_EQ(list[0], -1);
+        CHECK_EQ(list[20], 19);
 
-            InsertRepeated(list, 5, 10, ArrayListTestItem {7});
-            CHECK_EQ(list.size, 32u);
-            CHECK_EQ(list[5].value, 7);
-            CHECK_EQ(list[15].value, 4);
+        InsertRepeated(list, 5, 10, 7);
+        CHECK_EQ(list.size, 31u);
+        CHECK_EQ(list[5], 7);
+        CHECK_EQ(list[15], 4);
 
-            Remove(list, 5, 10);
-            RemoveSwapLast(list, 0);
-            CHECK_EQ(list[0].value, 20);
-            Pop(list, 3);
-            CHECK_EQ(ArrayListTestItem::g_num_alive, (int)list.size);
+        Remove(list, 5, 10);
+        RemoveSwapLast(list, 0);
+        CHECK_EQ(list[0], 19);
+        Pop(list, 3);
+        CHECK_EQ(list.size, 17u);
 
-            CHECK_EQ(RemoveValueIf(list, [](ArrayListTestItem const& item) { return item.value % 2 == 0; }),
-                     10u);
-            CHECK_EQ(ArrayListTestItem::g_num_alive, (int)list.size);
+        CHECK_EQ(RemoveValueIf(list, [](int value) { return value % 2 == 0; }), 8u);
+        CHECK_EQ(list.size, 9u);
 
-            Resize(list, 50);
-            CHECK_EQ(ArrayListTestItem::g_num_alive, 50);
-            Resize(list, 2);
-            CHECK_EQ(ArrayListTestItem::g_num_alive, 2);
-        }
-        CHECK_EQ(ArrayListTestItem::g_num_alive, 0);
+        Resize(list, 50);
+        CHECK_EQ(list.size, 50u);
+        Resize(list, 2);
+        CHECK_EQ(list.size, 2u);
+    }
+
+    SUBCASE("resize sets new items to their default value") {
+        struct Item {
+            int value {42};
+        };
+        OwningArrayList<Item, TestAllocatorSource> list {};
+        Resize(list, 3);
+        CHECK_EQ(list[2].value, 42);
     }
 
     SUBCASE("move") {
-        {
-            List list {};
-            Append(list, 1);
-            Append(list, 2);
+        List list {};
+        Append(list, 1);
+        Append(list, 2);
 
-            List moved {Move(list)};
-            CHECK_EQ(moved.size, 2u);
-            CHECK_EQ(list.size, 0u);
+        List moved {Move(list)};
+        CHECK_EQ(moved.size, 2u);
+        CHECK_EQ(list.size, 0u);
 
-            List other {};
-            Append(other, 3);
-            other = Move(moved);
-            CHECK_EQ(other.size, 2u);
-            CHECK_EQ(moved.size, 0u);
-            CHECK_EQ(ArrayListTestItem::g_num_alive, 2);
+        List other {};
+        Append(other, 3);
+        other = Move(moved);
+        CHECK_EQ(other.size, 2u);
+        CHECK_EQ(moved.size, 0u);
 
-            ClearAndFree(other);
-            CHECK_EQ(other.Capacity(), 0u);
-        }
-        CHECK_EQ(ArrayListTestItem::g_num_alive, 0);
+        ClearAndFree(other);
+        CHECK_EQ(other.Capacity(), 0u);
     }
 
     SUBCASE("assign") {
-        {
-            ArrayListTestItem const source[] = {1, 2, 3};
-            List list {};
-            Resize(list, 10);
-            Assign(list, source);
-            CHECK_EQ(list.size, 3u);
-            CHECK_EQ(list[2].value, 3);
-            AssignRepeated(list, 100, 5);
-            CHECK_EQ(list.size, 100u);
-            CHECK_EQ(list[99].value, 5);
-
-            ArrayListTestItem moved_from[] = {7, 8};
-            MoveAssign(list, moved_from);
-            CHECK_EQ(list.size, 2u);
-            CHECK_EQ(list[1].value, 8);
-        }
-        CHECK_EQ(ArrayListTestItem::g_num_alive, 0);
+        int const source[] = {1, 2, 3};
+        List list {};
+        Resize(list, 10);
+        Assign(list, source);
+        CHECK_EQ(list.size, 3u);
+        CHECK_EQ(list[2], 3);
+        AssignRepeated(list, 100, 5);
+        CHECK_EQ(list.size, 100u);
+        CHECK_EQ(list[99], 5);
     }
 
     SUBCASE("malloc and page allocators") {

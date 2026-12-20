@@ -159,7 +159,7 @@ void DrawList::PopTextureHandle() {
 
 void DrawList::ChannelsSplit(u32 chans) {
     ASSERT(channels_current == 0 && chans == 1);
-    if (channels.size < chans) Resize(channels, chans);
+    if (channels.size < chans) ResizeDefaultConstructed(channels, chans);
     channels_count = chans;
 
     // Each channel holds storage that is swapped with cmd_buffer/idx_buffer when it becomes the current
