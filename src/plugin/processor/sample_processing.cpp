@@ -130,7 +130,7 @@ Span<u8> CreateWaveformImage(WaveformAudioSource source,
                 }
                 case WaveformAudioSourceType::WhiteNoise: {
                     levels = {RandomFloat01<f32>(random_seed), RandomFloat01<f32>(random_seed)};
-                    levels = (0.6f + 0.4f * levels) * 0.8f; // arbitrary scaling to make it look better
+                    levels = (0.6f + (0.4f * levels)) * 0.8f; // arbitrary scaling to make it look better
                     break;
                 }
             }

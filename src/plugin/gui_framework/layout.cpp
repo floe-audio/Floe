@@ -604,7 +604,7 @@ NO_UBSAN static ALWAYS_INLINE void ArrangeOverlay(Context& ctx, Id id) {
 
         switch (behaviour_flags & flags::AnchorLeftAndRight) {
             case flags::CentreHorizontal:
-                child_rect[dim] += (space - child_rect[k_size_dim]) / 2 - child_margins[k_size_dim];
+                child_rect[dim] += ((space - child_rect[k_size_dim]) / 2) - child_margins[k_size_dim];
                 break;
             case flags::AnchorRight:
                 child_rect[dim] +=
@@ -642,7 +642,7 @@ ArrangeOverlaySqueezedRange(Context& ctx, Id start_item_id, Id end_item_id, f32 
         switch (behaviour_flags & flags::AnchorLeftAndRight) {
             case flags::CentreHorizontal:
                 rect[k_size_dim] = Min(rect[k_size_dim], min_size);
-                rect[dim] += (space - rect[k_size_dim]) / 2 - margins[k_size_dim];
+                rect[dim] += ((space - rect[k_size_dim]) / 2) - margins[k_size_dim];
                 break;
             case flags::AnchorRight:
                 rect[k_size_dim] = Min(rect[k_size_dim], min_size);

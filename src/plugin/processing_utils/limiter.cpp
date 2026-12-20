@@ -354,7 +354,7 @@ TEST_CASE(TestLimiterAttackRampsUnderSustainedReduction) {
         auto const t = (f32)i / k_sample_rate;
         f32 s = 0;
         for (auto const harmonic : Range(1u, 25u))
-            s += Cos(k_tau<f32> * 55.0f * (f32)harmonic * t) * (1.0f - (f32)harmonic / 25.0f);
+            s += Cos(k_tau<f32> * 55.0f * (f32)harmonic * t) * (1.0f - ((f32)harmonic / 25.0f));
         return s * 0.08f;
     };
 

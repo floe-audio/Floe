@@ -468,7 +468,7 @@ TEST_CASE(TestBlurExtremeAspectRatio) {
     auto rgba_data = tester.scratch_arena.AllocateExactSizeUninitialised<u8>(num_pixels * k_rgba_channels);
 
     for (auto const [i, byte] : Enumerate(rgba_data))
-        byte = (u8)((i * 17 + 42) % 256);
+        byte = (u8)(((i * 17) + 42) % 256);
 
     ImageBytes const original {.rgba = rgba_data.data, .size = {k_width, k_height}};
 
@@ -572,7 +572,7 @@ TEST_CASE(TestBlurRealisticSizes) {
             tester.scratch_arena.AllocateExactSizeUninitialised<u8>(num_pixels * k_rgba_channels);
 
         for (auto const [i, byte] : Enumerate(rgba_data))
-            byte = (u8)((i * 13 + 7) % 256);
+            byte = (u8)(((i * 13) + 7) % 256);
 
         ImageBytes const original {.rgba = rgba_data.data, .size = {size.w, size.h}};
 

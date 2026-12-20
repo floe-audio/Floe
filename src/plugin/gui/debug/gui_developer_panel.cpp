@@ -30,7 +30,7 @@ bool DoBasicTextButton(imgui::Context& imgui, imgui::ButtonConfig cfg, Rect r, i
 
     auto const font_size = imgui.draw_list->fonts.Current()->font_size;
     auto const pad = (f32)GuiIo().in.window_size.width / 200.0f;
-    imgui.draw_list->AddText(f32x2 {r.x + pad, r.y + (r.h / 2 - font_size / 2)}, 0xff000000, str);
+    imgui.draw_list->AddText(f32x2 {r.x + pad, r.y + ((r.h / 2) - (font_size / 2))}, 0xff000000, str);
 
     return clicked;
 }
@@ -55,7 +55,7 @@ static void DrawDevGuiTextButton(imgui::Context const& imgui, Rect r, imgui::Id 
                                    }));
 
     auto const font_size = imgui.draw_list->fonts.Current()->font_size;
-    imgui.draw_list->AddText(f32x2 {r.x + WwToPixels(4.0f), r.y + (r.h / 2 - font_size / 2)},
+    imgui.draw_list->AddText(f32x2 {r.x + WwToPixels(4.0f), r.y + ((r.h / 2) - (font_size / 2))},
                              0xff000000,
                              str);
 }
@@ -323,8 +323,8 @@ void DoDeveloperPanel(DeveloperPanel& g) {
                 .scrollbar_visibility = imgui::ViewportScrollbarVisibility::Never,
                 .z_order = 200,
             },
-            (g_show_dev_gui_on_left) ? Rect {.xywh {half_w + 1, 0, half_w - 1, g.imgui.CurrentVpHeight()}}
-                                     : Rect {.xywh {0, 0, half_w - 1, g.imgui.CurrentVpHeight()}},
+            g_show_dev_gui_on_left ? Rect {.xywh {half_w + 1, 0, half_w - 1, g.imgui.CurrentVpHeight()}}
+                                   : Rect {.xywh {0, 0, half_w - 1, g.imgui.CurrentVpHeight()}},
             "whole-dev-gui");
         DEFER { g.imgui.EndViewport(); };
 

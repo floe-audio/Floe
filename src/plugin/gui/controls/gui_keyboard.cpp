@@ -69,7 +69,7 @@ struct KeyboardLayout {
     Rect NaturalKeyRect(s32 natural_key_index, f32 key_y, f32 key_height) const {
         f32 const gap = 2;
         Rect key_r;
-        key_r.x = keyboard_x + (f32)natural_key_index * natural_key_width;
+        key_r.x = keyboard_x + ((f32)natural_key_index * natural_key_width);
         key_r.y = key_y;
         key_r.w = natural_key_width - gap;
         key_r.h = key_height;
@@ -477,7 +477,7 @@ static void RenderTopDisplayContent(GuiState& g, TopDisplayOptions const& option
                     imgui.ViewportPosToWindowPos({circle_x, circle_y + options.draw_y_offset}),
                     circle_radius,
                     capsule_cols[layer_idx]);
-                x_pos += circle_radius * 2 + WwToPixels(6.0f);
+                x_pos += (circle_radius * 2) + WwToPixels(6.0f);
             }
 
             {

@@ -286,7 +286,7 @@ Process(tests::Tester& tester, clap_plugin const* plugin, ArenaAllocator& arena,
 
         Array<f32*, k_max_test_channels> data_channels {};
         for (auto c : Range(options.num_channels))
-            data_channels[c] = data_blob.data + c * k_max_test_block_size;
+            data_channels[c] = data_blob.data + (c * k_max_test_block_size);
 
         clap_audio_buffer out {
             .data32 = data_channels.data,
