@@ -107,20 +107,11 @@ struct MemoryWriter {
     Span<u8> Written() const { return {writer.buffer.data, writer.buffer_used}; }
     String WrittenString() const { return {(char const*)writer.buffer.data, writer.buffer_used}; }
 
-    void AppendBytes(Span<u8 const> bytes) {
-        auto const outcome = writer.WriteBytes(bytes);
-        ASSERT_HOT(!outcome.HasError());
-    }
-    void AppendByte(u8 byte) {
-        auto const outcome = writer.WriteByte(byte);
-        ASSERT_HOT(!outcome.HasError());
-    }
+    void AppendBytes(Span<u8 const> bytes) { MUST_HOT(writer.WriteBytes(bytes)); }
+    void AppendByte(u8 byte) { MUST_HOT(writer.WriteByte(byte)); }
     void Append(Span<char const> chars) { AppendBytes(chars.ToByteSpan()); }
     void AppendChar(char c) { AppendByte((u8)c); }
-    void AppendCharRepeated(char c, usize count) {
-        auto const outcome = writer.WriteCharRepeated(c, count);
-        ASSERT_HOT(!outcome.HasError());
-    }
+    void AppendCharRepeated(char c, usize count) { MUST_HOT(writer.WriteCharRepeated(c, count)); }
 
     Writer writer {};
 };

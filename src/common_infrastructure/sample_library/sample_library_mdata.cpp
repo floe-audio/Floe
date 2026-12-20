@@ -487,8 +487,7 @@ ReadMdata(Reader& reader, String filepath, ArenaAllocator& result_arena, ArenaAl
     if (reader.memory)
         library->file_format_specifics.Get<MdataSpecifics>().file_data = {reader.memory, reader.size};
 
-    if (auto const o = detail::PostReadBookkeeping(*library, result_arena, scratch_arena); o.HasError())
-        PanicIfReached();
+    MUST(detail::PostReadBookkeeping(*library, result_arena, scratch_arena));
 
     // The PERFORM page didn't used to exist. We need to utilise some vignette on old libraries.
     if (IsAnyOf(HashFnv1a(library->name),

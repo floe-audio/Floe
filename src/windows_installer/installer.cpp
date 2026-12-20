@@ -420,8 +420,7 @@ static void TryInstallUninstaller(u64& seed) {
 
     // Write the uninstaller exe
     {
-        auto const file_data =
-            TRY_OR(GetResource(UNINSTALLER_RESOURCE_ID), Panic("Failed to load uninstaller"));
+        auto const file_data = MUST(GetResource(UNINSTALLER_RESOURCE_ID));
         TRY_OR(WriteFileViaRename(uninstaller_exe_path, file_data, seed, arena), {
             ReportError(ErrorLevel::Warning, k_nullopt, "Failed to install uninstaller: {}", error);
             return;

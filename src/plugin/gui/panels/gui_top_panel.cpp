@@ -30,9 +30,7 @@ static Optional<ImageID> LogoImage(GuiState& g) {
     if (!g.imgui.draw_list->renderer.ImageIdIsValid(g.floe_logo_image)) {
         auto const data = EmbeddedLogoImage();
         if (data.size) {
-            auto outcome = DecodeImage({data.data, data.size}, g.scratch_arena);
-            ASSERT(!outcome.HasError());
-            auto const pixels = outcome.ReleaseValue();
+            auto const pixels = MUST(DecodeImage({data.data, data.size}, g.scratch_arena));
             g.floe_logo_image = CreateImageIdChecked(g.imgui.draw_list->renderer, pixels);
         }
     }

@@ -551,8 +551,7 @@ template <UnsignedInt PosType, typename... Args>
 PUBLIC void FormatAdvanceTruncating(PosType& pos, Span<char> dest, String format, Args const&... args) {
     ASSERT(pos <= dest.size);
     FixedWriter writer {dest.SubSpan(pos)};
-    auto const outcome = FormatToWriter(writer.writer, format, args...);
-    ASSERT_HOT(!outcome.HasError());
+    MUST_HOT(FormatToWriter(writer.writer, format, args...));
     pos += (PosType)writer.writer.buffer_used;
 }
 
@@ -560,8 +559,7 @@ PUBLIC void FormatAdvanceTruncating(PosType& pos, Span<char> dest, String format
 template <usize k_capacity, typename... Args>
 PUBLIC void FormatAdvanceTruncating(BoundedString<k_capacity>& dest, String format, Args const&... args) {
     FixedWriter writer {Span<char> {dest.data}.SubSpan(dest.size)};
-    auto const outcome = FormatToWriter(writer.writer, format, args...);
-    ASSERT_HOT(!outcome.HasError());
+    MUST_HOT(FormatToWriter(writer.writer, format, args...));
     dest.size += writer.writer.buffer_used;
     if (writer.truncated) DropPartialUtf8CharacterAtEnd(dest);
 }
@@ -571,8 +569,7 @@ template <usize k_capacity, typename... Args>
 [[nodiscard]] PUBLIC bool
 TryFormatAdvance(BoundedString<k_capacity>& dest, String format, Args const&... args) {
     FixedWriter writer {Span<char> {dest.data}.SubSpan(dest.size)};
-    auto const outcome = FormatToWriter(writer.writer, format, args...);
-    ASSERT_HOT(!outcome.HasError());
+    MUST_HOT(FormatToWriter(writer.writer, format, args...));
     if (writer.truncated) return false;
     dest.size += writer.writer.buffer_used;
     return true;
@@ -614,8 +611,7 @@ template <typename... Args>
 PUBLIC inline void AppendFormatted(DynamicArray<char>& output, String format, Args const&... args) {
     auto const lent = output.ToOwnedSpanUnchangedCapacity();
     AllocatingWriter writer {output.allocator, {(u8*)lent.items.data, lent.capacity}, lent.items.size};
-    auto const outcome = FormatToWriter(writer.writer, format, args...);
-    ASSERT_HOT(!outcome.HasError());
+    MUST_HOT(FormatToWriter(writer.writer, format, args...));
     auto const returned = writer.ToOwnedAllocation();
     output.TakeOwnership({(char*)returned.allocation.data, returned.used}, returned.allocation.size);
 }
@@ -624,8 +620,7 @@ template <usize k_capacity, typename... Args>
 PUBLIC inline void
 AppendFormatted(DynamicArrayBounded<char, k_capacity>& output, String format, Args const&... args) {
     FixedWriter writer {dyn::UnusedCapacityBytes(output)};
-    auto const outcome = FormatToWriter(writer.writer, format, args...);
-    ASSERT_HOT(!outcome.HasError());
+    MUST_HOT(FormatToWriter(writer.writer, format, args...));
     output.ResizeWithoutCtorDtor(output.size + writer.writer.buffer_used);
 }
 
@@ -639,8 +634,7 @@ PUBLIC inline void Append(DynCharArray& output, String format, Args const&... ar
 
 template <typename... Args>
 PUBLIC inline void Append(MemoryWriter& output, String format, Args const&... args) {
-    auto const outcome = FormatToWriter(output.writer, format, args...);
-    ASSERT_HOT(!outcome.HasError());
+    MUST_HOT(FormatToWriter(output.writer, format, args...));
 }
 
 template <dyn::DynArray DynCharArray, typename... Args>
@@ -662,8 +656,7 @@ template <typename... Args>
 PUBLIC inline MutableString Format(Allocator& a, String format, Args const&... args) {
     AllocatingWriter writer {a};
     writer.Reserve(format.size * 2);
-    auto const outcome = FormatToWriter(writer.writer, format, args...);
-    ASSERT_HOT(!outcome.HasError());
+    MUST_HOT(FormatToWriter(writer.writer, format, args...));
     return writer.ToOwnedString();
 }
 

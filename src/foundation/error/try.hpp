@@ -43,6 +43,13 @@ struct TryHelpers {
         TryHelpers::ExtractValue(CONCAT(must_result, __LINE__));                                             \
     })
 
+#define MUST_HOT(expression)                                                                                 \
+    ({                                                                                                       \
+        auto&& CONCAT(must_result, __LINE__) = (expression);                                                 \
+        ASSERT_HOT(!TryHelpers::IsError(CONCAT(must_result, __LINE__)));                                     \
+        TryHelpers::ExtractValue(CONCAT(must_result, __LINE__));                                             \
+    })
+
 #define TRY_OR(expression, fallback_code)                                                                    \
     ({                                                                                                       \
         auto&& CONCAT(try_result, __LINE__) = (expression);                                                  \

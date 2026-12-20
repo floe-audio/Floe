@@ -193,7 +193,7 @@ static void AsyncLoadBackgrounds(sample_lib::LibraryId lib_id,
                     ImagePixelsOrFailure p = LibraryImages::LoadFailure::Missing;
                     if (lib_id == k_default_background_lib_id) {
                         auto const image_data = EmbeddedDefaultBackground();
-                        p = DecodeImage({image_data.data, image_data.size}, scratch_arena).Value();
+                        p = MUST(DecodeImage({image_data.data, image_data.size}, scratch_arena));
                     } else {
                         p = ImagePixelsFromLibrary(lib_id,
                                                    LibraryImageType::Background,
