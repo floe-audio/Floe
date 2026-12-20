@@ -209,6 +209,23 @@ void OpenFilePickerLoadPreset(FilePickerState& state,
     state.data = FilePickerStateType::LoadPreset;
 }
 
+ErrorCodeOr<MallocArrayList<char>> ReadLicenseFile(LicenseFileRead const& request) {
+    ArenaAllocatorWithInlineStorage<Kb(4)> scratch_arena {Malloc::Instance()};
+    auto const contents = TRY(ReadEntireFile(request.path, scratch_arena));
+    MallocArrayList<char> result {};
+    Assign(result, contents);
+    return result;
+}
+
+void ApplyLicenseFileOnceRead(LicenseFileReadOperation& license_file_read,
+                              package::InstallJobs& package_install_jobs,
+                              ThreadPool& thread_pool) {
+    ASSERT(g_is_logical_main_thread);
+    if (auto const completed = TryCollect(license_file_read, thread_pool))
+        if (completed->result.HasValue())
+            package::ApplyCombinedLicenseKeys(package_install_jobs, completed->result.Value(), thread_pool);
+}
+
 void CheckForFilePickerResults(GuiFrameInput const& frame_input,
                                FilePickerState& state,
                                FilePickerContext const& context) {
@@ -249,11 +266,9 @@ void CheckForFilePickerResults(GuiFrameInput const& frame_input,
         }
         case FilePickerStateType::LoadLicenseFile: {
             auto const& license_path = frame_input.file_picker_results.first->data;
-            if (auto const contents = ReadEntireFile(license_path, context.scratch_arena);
-                !contents.HasError())
-                package::ApplyCombinedLicenseKeys(context.package_install_jobs,
-                                                  contents.Value(),
-                                                  context.thread_pool);
+            LicenseFileRead request {};
+            Assign(request.path, license_path);
+            Submit(context.license_file_read, context.thread_pool, Move(request));
             RememberPickedFileFolder(store, k_load_license_last_path_store_id, license_path);
             break;
         }

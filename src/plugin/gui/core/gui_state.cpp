@@ -221,6 +221,11 @@ GuiState::GuiState(Engine& engine)
               .wake = [instance_index = engine.instance_index]() { RequestGuiUpdate(instance_index); },
           },
           .thread_pool = engine.shared_engine_systems.thread_pool,
+      }
+    , license_file_read {
+          .policy = AsyncOperationPolicy::NewestWins,
+          .work = ReadLicenseFile,
+          .wake = [instance_index = engine.instance_index]() { RequestGuiUpdate(instance_index); },
       } {
     Trace(ModuleName::Gui);
 
@@ -238,6 +243,7 @@ GuiState::GuiState(Engine& engine)
 GuiState::~GuiState() {
     CancelConfirmationDialog(confirmation_dialog_state);
     ShutdownFileTrasher(file_trasher);
+    Shutdown(license_file_read, shared_engine_systems.thread_pool);
     Shutdown(library_images);
     Shutdown(waveform_images);
 
@@ -361,6 +367,9 @@ void GuiUpdate(GuiState& g) {
                              .error_notifications = g.engine.error_notifications,
                              .preset_server = g.shared_engine_systems.preset_server,
                          });
+    ApplyLicenseFileOnceRead(g.license_file_read,
+                             g.engine.package_install_jobs,
+                             g.shared_engine_systems.thread_pool);
 
     GuiFrameContext frame_context;
     DEFER { sample_lib_server::ReleaseAll(frame_context.libraries); };
@@ -384,8 +393,8 @@ void GuiUpdate(GuiState& g) {
                                   .prefs = g.prefs,
                                   .paths = g.shared_engine_systems.paths,
                                   .package_install_jobs = g.engine.package_install_jobs,
+                                  .license_file_read = g.license_file_read,
                                   .thread_pool = g.shared_engine_systems.thread_pool,
-                                  .scratch_arena = g.scratch_arena,
                                   .sample_lib_server = g.shared_engine_systems.sample_library_server,
                                   .preset_server = g.shared_engine_systems.preset_server,
                                   .engine = g.engine,

@@ -3,6 +3,7 @@
 
 #pragma once
 #include "foundation/foundation.hpp"
+#include "utils/thread_extra/async_operation.hpp"
 
 #include "common_infrastructure/paths.hpp"
 #include "common_infrastructure/persistent_store.hpp"
@@ -34,13 +35,25 @@ struct FilePickerState {
     FilePickerUnion data;
 };
 
+struct LicenseFileRead {
+    MallocArrayList<char> path {};
+};
+
+using LicenseFileReadOperation = AsyncOperation<LicenseFileRead, ErrorCodeOr<MallocArrayList<char>>>;
+
+ErrorCodeOr<MallocArrayList<char>> ReadLicenseFile(LicenseFileRead const& request);
+
+void ApplyLicenseFileOnceRead(LicenseFileReadOperation& license_file_read,
+                              package::InstallJobs& package_install_jobs,
+                              ThreadPool& thread_pool);
+
 // Ephemeral
 struct FilePickerContext {
     prefs::Preferences& prefs;
     FloePaths& paths;
     package::InstallJobs& package_install_jobs;
+    LicenseFileReadOperation& license_file_read;
     ThreadPool& thread_pool;
-    ArenaAllocator& scratch_arena;
     sample_lib_server::Server& sample_lib_server;
     PresetServer& preset_server;
     Engine& engine;

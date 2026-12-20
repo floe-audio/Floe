@@ -162,6 +162,7 @@ struct GuiState : EngineListener {
     ThreadsafeFunctionQueue main_thread_callbacks {.arena = {PageAllocator::Instance()}};
     sample_lib_server::AsyncCommsChannel& sample_lib_server_async_channel;
     FileTrasher file_trasher;
+    LicenseFileReadOperation license_file_read;
 };
 
 void GuiUpdate(GuiState& g);
