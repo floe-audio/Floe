@@ -340,6 +340,33 @@ TEST_CASE(TestNarrowWiden) {
         CHECK(original_str.Value() == utf8_str);
     }
 
+    SUBCASE("null-terminated functions") {
+        auto const converted_wstr = WidenAllocNullTerm(a, utf8_str);
+        REQUIRE(converted_wstr.HasValue());
+        CHECK(converted_wstr.Value() == wstr);
+        CHECK(converted_wstr.Value().data[wstr.size] == L'\0');
+        auto const original_str = NarrowAllocNullTerm(a, wstr);
+        REQUIRE(original_str.HasValue());
+        CHECK(original_str.Value() == utf8_str);
+        CHECK(original_str.Value().data[utf8_str.size] == '\0');
+    }
+
+    SUBCASE("empty strings") {
+        auto const narrowed = Narrow(a, WString {});
+        REQUIRE(narrowed.HasValue());
+        CHECK(narrowed.Value().size == 0);
+
+        auto const widened_null_term = WidenAllocNullTerm(a, String {});
+        REQUIRE(widened_null_term.HasValue());
+        CHECK(widened_null_term.Value().size == 0);
+        CHECK(widened_null_term.Value().data[0] == L'\0');
+
+        auto const narrowed_null_term = NarrowAllocNullTerm(a, WString {});
+        REQUIRE(narrowed_null_term.HasValue());
+        CHECK(narrowed_null_term.Value().size == 0);
+        CHECK(narrowed_null_term.Value().data[0] == '\0');
+    }
+
     SUBCASE("widen append") {
         DynamicArray<wchar_t> str {a};
         CHECK(WidenAppend(str, utf8_str));

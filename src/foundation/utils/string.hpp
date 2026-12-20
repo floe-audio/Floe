@@ -124,29 +124,29 @@ PUBLIC constexpr Optional<Span<wchar_t>> Widen(Allocator& a, String utf8_str) {
 }
 
 PUBLIC constexpr Optional<MutableString> Narrow(Allocator& a, WString wstr) {
-    DynamicArray<char> result {a};
-    if (!NarrowAppend(result, wstr)) return k_nullopt;
-    return result.ToOwnedSpan();
+    if (!wstr.size) return MutableString {};
+    auto const result = a.AllocateExactSizeUninitialised<char>(MaxNarrowedStringSize(wstr));
+    auto const size = TRY_OPT_OR(NarrowToBuffer(result.data, wstr), {
+        a.Free(result.ToByteSpan());
+        return k_nullopt;
+    });
+    return a.ResizeType(result, size, size);
 }
 
 // do not Free() the result. Has a null terminator, but it is not included in the size.
 PUBLIC constexpr Optional<Span<wchar_t>> WidenAllocNullTerm(ArenaAllocator& allocator, String utf8_str) {
-    DynamicArray<wchar_t> buffer {allocator};
-    if (!WidenAppend(buffer, utf8_str)) return k_nullopt;
-    dyn::Append(buffer, L'\0');
-    auto result = buffer.ToOwnedSpan();
-    result.RemoveSuffix(1);
-    return result;
+    auto const buffer = allocator.AllocateExactSizeUninitialised<wchar_t>(MaxWidenedStringSize(utf8_str) + 1);
+    auto const size = TRY_OPT_OR(WidenToBuffer(buffer.data, utf8_str), return k_nullopt);
+    buffer[size] = L'\0';
+    return allocator.ResizeType(buffer, size + 1, size + 1).SubSpan(0, size);
 }
 
 // do not Free() the result.
 PUBLIC constexpr Optional<MutableString> NarrowAllocNullTerm(ArenaAllocator& allocator, WString wstr) {
-    DynamicArray<char> buffer {allocator};
-    if (!NarrowAppend(buffer, wstr)) return k_nullopt;
-    dyn::Append(buffer, '\0');
-    auto result = buffer.ToOwnedSpan();
-    result.RemoveSuffix(1);
-    return result;
+    auto const buffer = allocator.AllocateExactSizeUninitialised<char>(MaxNarrowedStringSize(wstr) + 1);
+    auto const size = TRY_OPT_OR(NarrowToBuffer(buffer.data, wstr), return k_nullopt);
+    buffer[size] = '\0';
+    return allocator.ResizeType(buffer, size + 1, size + 1).SubSpan(0, size);
 }
 
 constexpr u32 k_invalid_unicode_codepoint = 0xFFFD;
