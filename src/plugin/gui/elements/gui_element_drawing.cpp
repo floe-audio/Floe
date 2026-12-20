@@ -809,7 +809,7 @@ static void DrawScrollbar(imgui::Context const& imgui,
                              font_size,
                              button.rect.Centre() - (text_size / 2),
                              hot ? colours.arrow_hot : colours.arrow,
-                             imgui.draw_list->clip_rect_stack.Back(),
+                             Last(imgui.draw_list->clip_rect_stack),
                              icon);
         }
     }

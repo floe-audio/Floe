@@ -1057,7 +1057,7 @@ void OverlayMacroDestinationRegion(GuiState& g, Rect window_r, ParamIndex param_
 
     // Draw.
     {
-        auto const clip_rect = g.imgui.draw_list->clip_rect_stack.Back();
+        auto const clip_rect = Last(g.imgui.draw_list->clip_rect_stack);
         g.imgui.overlay_draw_list->PushClipRect(clip_rect.xy, clip_rect.zw);
         DEFER { g.imgui.overlay_draw_list->PopClipRect(); };
 

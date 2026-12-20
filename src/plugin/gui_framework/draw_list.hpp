@@ -5,8 +5,6 @@
 // Copyright (c) 2014-2024 Omar Cornut
 // SPDX-License-Identifier: MIT
 
-#include "utils/basic_dynamic_array.hpp"
-
 #include "fonts.hpp"
 #include "renderer.hpp"
 
@@ -269,12 +267,12 @@ struct DrawList {
 
     // Add points then finish with PathFill() or PathStroke().
 
-    void PathClear() { path.Resize(0); }
+    void PathClear() { ::Clear(path); }
 
-    void PathLineTo(f32x2 pos) { path.PushBack(pos); }
+    void PathLineTo(f32x2 pos) { Append(path, pos); }
 
     void PathLineToMergeDuplicate(f32x2 pos) {
-        if (path.size == 0 || !MemoryIsEqual(&path[path.size - 1], &pos, 8)) path.PushBack(pos);
+        if (path.size == 0 || !MemoryIsEqual(&path[path.size - 1], &pos, 8)) Append(path, pos);
     }
 
     void PathFill(u32 col) {
@@ -369,17 +367,16 @@ struct DrawList {
     //
     //
     struct DrawChannel {
-        using MemcpySafe = void; // Safe: members are just {pointer, size, capacity}
-        BasicDynamicArray<DrawCmd> cmd_buffer;
-        BasicDynamicArray<DrawIdx> idx_buffer;
+        MallocArrayList<DrawCmd> cmd_buffer;
+        MallocArrayList<DrawIdx> idx_buffer;
     };
 
     Renderer& renderer;
     Fonts const& fonts;
 
-    BasicDynamicArray<DrawCmd> cmd_buffer;
-    BasicDynamicArray<DrawIdx> idx_buffer;
-    BasicDynamicArray<DrawVert> vtx_buffer;
+    MallocArrayList<DrawCmd> cmd_buffer;
+    MallocArrayList<DrawIdx> idx_buffer;
+    MallocArrayList<DrawVert> vtx_buffer;
 
     unsigned int vtx_current_idx;
 
@@ -387,13 +384,13 @@ struct DrawList {
     DrawVert* vtx_write_ptr;
     DrawIdx* idx_write_ptr;
 
-    BasicDynamicArray<f32x4> clip_rect_stack;
-    BasicDynamicArray<TextureHandle> texture_id_stack;
-    BasicDynamicArray<f32x2> path;
+    MallocArrayList<f32x4> clip_rect_stack;
+    MallocArrayList<TextureHandle> texture_id_stack;
+    MallocArrayList<f32x2> path;
 
     u32 channels_current;
     u32 channels_count;
-    BasicDynamicArray<DrawChannel> channels;
+    MallocArrayList<DrawChannel> channels;
 };
 
 struct DrawListAllocator {

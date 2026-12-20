@@ -8,7 +8,7 @@
 #pragma once
 
 #include "foundation/foundation.hpp"
-#include "utils/basic_dynamic_array.hpp"
+#include "os/misc.hpp"
 
 using Char16 = u16;
 constexpr u32 k_max_u16_codepoint = 0xFFFF;
@@ -104,10 +104,10 @@ struct FontAtlas {
     // API have texture size restrictions you may want to increase texture width to decrease height.
     int tex_desired_width = 0;
     f32x2 tex_uv_white_pixel = {}; // Texture coordinates to a white pixel
-    BasicDynamicArray<Font*> fonts = {};
+    MallocArrayList<Font*> fonts = {};
 
     // Private
-    BasicDynamicArray<FontConfig> config_data = {};
+    MallocArrayList<FontConfig> config_data = {};
     bool Build(); // Build pixels data. This is automatically called by the GetTexData*** functions.
     void RenderCustomTexData(int pass, void* rects);
 };
@@ -172,14 +172,14 @@ struct Font {
     f32 font_size {};
 
     f32x2 display_offset {0, 1};
-    BasicDynamicArray<Glyph> glyphs {};
+    MallocArrayList<Glyph> glyphs {};
 
     // Sparse. Glyphs->XAdvance in a directly indexable way (more cache-friendly, for CalcTextSize functions
     // which are often bottleneck in large UI).
-    BasicDynamicArray<f32> index_x_advance {};
+    MallocArrayList<f32> index_x_advance {};
 
     // Sparse. Index glyphs by Unicode code-point.
-    BasicDynamicArray<Char16> index_lookup {};
+    MallocArrayList<Char16> index_lookup {};
 
     Glyph const* fallback_glyph {};
     f32 fallback_x_advance {};
@@ -202,8 +202,8 @@ struct Fonts {
     void Pop();
 
     Font* Current() const {
-        if (font_stack.Empty()) return nullptr;
-        return font_stack.Back();
+        if (!font_stack.size) return nullptr;
+        return Last(font_stack);
     }
 
     f32x2 CalcTextSize(String str, Font::TextSizeOptions const& options) const {
@@ -212,7 +212,7 @@ struct Fonts {
 
     // Pushed/popped during a frame to change the currently active font, always returning to empty at the end
     // of the frame.
-    BasicDynamicArray<Font*> font_stack {};
+    MallocArrayList<Font*> font_stack {};
 
     // The atlas that actually owns the font objects.
     FontAtlas atlas {};

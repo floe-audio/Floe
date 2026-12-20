@@ -12,10 +12,10 @@
 
 void Fonts::Push(Font* font) {
     ASSERT(font != nullptr);
-    font_stack.PushBack(font);
+    Append(font_stack, font);
 }
 
-void Fonts::Pop() { font_stack.PopBack(); }
+void Fonts::Pop() { ::Pop(font_stack); }
 
 #define STBTT_ifloor(x)    ((int)Floor(x))
 #define STBTT_iceil(x)     ((int)Ceil(x))
@@ -55,7 +55,7 @@ void FontAtlas::ClearInputData() {
             fonts[i]->config_data < config_data.data + config_data.size) {
             fonts[i]->config_data = nullptr;
         }
-    config_data.Clear();
+    ClearAndFree(config_data);
 }
 
 void FontAtlas::ClearTexData() {
@@ -70,7 +70,7 @@ void FontAtlas::ClearFonts() {
         fonts[i]->~Font();
         GlobalFreeNoSize(fonts[i]);
     }
-    fonts.Clear();
+    ClearAndFree(fonts);
 }
 
 void FontAtlas::Clear() {
@@ -126,12 +126,12 @@ Font* FontAtlas::AddFont(FontConfig const& font_cfg) {
     if (!font_cfg.merge_mode) {
         auto* font = (Font*)GlobalAllocOversizeAllowed({sizeof(Font)}).data;
         PLACEMENT_NEW(font) Font();
-        fonts.PushBack(font);
+        Append(fonts, font);
     }
 
-    config_data.PushBack(font_cfg);
-    FontConfig& new_font_cfg = config_data.Back();
-    if (!new_font_cfg.dst_font) new_font_cfg.dst_font = fonts.Back();
+    Append(config_data, font_cfg);
+    FontConfig& new_font_cfg = Last(config_data);
+    if (!new_font_cfg.dst_font) new_font_cfg.dst_font = Last(fonts);
     if (!new_font_cfg.font_data_reference_only && !new_font_cfg.font_data_owned_by_atlas) {
         new_font_cfg.font_data = GlobalAllocOversizeAllowed({new_font_cfg.font_data_size}).data;
         new_font_cfg.font_data_owned_by_atlas = true;
@@ -207,10 +207,10 @@ bool FontAtlas::Build() {
 
     // Pack our extra data rectangles first, so it will be on the upper-left corner of our texture (UV will
     // have small values).
-    BasicDynamicArray<stbrp_rect> extra_rects;
+    MallocArrayList<stbrp_rect> extra_rects;
     RenderCustomTexData(0, &extra_rects);
     stbtt_PackSetOversampling(&spc, 1, 1);
-    stbrp_pack_rects((stbrp_context*)spc.pack_info, &extra_rects[0], (int)extra_rects.size);
+    stbrp_pack_rects((stbrp_context*)spc.pack_info, extra_rects.data, (int)extra_rects.size);
     for (u32 i = 0; i < extra_rects.size; i++)
         if (extra_rects[i].was_packed) tex_height = Max(tex_height, extra_rects[i].y + extra_rects[i].h);
 
@@ -304,7 +304,7 @@ bool FontAtlas::Build() {
             dst_font->font_size = cfg.size_pixels;
             dst_font->ascent = ascent;
             dst_font->descent = descent;
-            dst_font->glyphs.Resize(0);
+            ::Clear(dst_font->glyphs);
         }
         f32 const off_y =
             (cfg.merge_mode && cfg.merge_glyph_center_v) ? (ascent - dst_font->ascent) * 0.5f : 0.0f;
@@ -331,8 +331,8 @@ bool FontAtlas::Build() {
                                 &q,
                                 0);
 
-            dst_font->glyphs.Resize(dst_font->glyphs.size + 1);
-            Font::Glyph& glyph = dst_font->glyphs.Back();
+            Resize(dst_font->glyphs, dst_font->glyphs.size + 1);
+            Font::Glyph& glyph = Last(dst_font->glyphs);
             glyph.codepoint = (Char16)codepoint;
             glyph.x0 = q.x0;
             glyph.y0 = q.y0;
@@ -368,14 +368,14 @@ void FontAtlas::RenderCustomTexData(int pass, void* p_rects) {
     char const texture_data[(tex_data_w * tex_data_h) + 1] = {".."
                                                               ".."};
 
-    BasicDynamicArray<stbrp_rect>& rects = *(BasicDynamicArray<stbrp_rect>*)p_rects;
+    auto& rects = *(MallocArrayList<stbrp_rect>*)p_rects;
     if (pass == 0) {
         // Request rectangles
         stbrp_rect r;
         ZeroMemory(&r, sizeof(r));
         r.w = (tex_data_w * 2) + 1;
         r.h = tex_data_h + 1;
-        rects.PushBack(r);
+        Append(rects, r);
     } else if (pass == 1) {
         // Render/copy pixels
         stbrp_rect const& r = rects[0];
@@ -421,8 +421,8 @@ void Font::BuildLookupTable() {
         max_codepoint = Max(max_codepoint, glyphs[i].codepoint);
 
     ASSERT(glyphs.size < 0xFFFF);
-    index_x_advance.Clear();
-    index_lookup.Clear();
+    ClearAndFree(index_x_advance);
+    ClearAndFree(index_lookup);
     GrowIndex(max_codepoint + 1);
     for (u32 i = 0; i < glyphs.size; i++) {
         auto const codepoint = glyphs[i].codepoint;
@@ -434,9 +434,9 @@ void Font::BuildLookupTable() {
     // FIXME: Needs proper TAB handling but it needs to be contextualized (or we could arbitrary say that each
     // string starts at "column 0" ?)
     if (FindGlyph(L' ')) {
-        if (glyphs.Back().codepoint != '\t') // So we can call this function multiple times
-            glyphs.Resize(glyphs.size + 1);
-        Font::Glyph& tab_glyph = glyphs.Back();
+        if (Last(glyphs).codepoint != '\t') // So we can call this function multiple times
+            Resize(glyphs, glyphs.size + 1);
+        Font::Glyph& tab_glyph = Last(glyphs);
         tab_glyph = *FindGlyph(L' ');
         tab_glyph.codepoint = '\t';
         tab_glyph.x_advance *= 4;
@@ -455,8 +455,8 @@ void Font::GrowIndex(u32 new_size) {
     ASSERT_EQ(index_x_advance.size, index_lookup.size);
     auto const old_size = index_lookup.size;
     if (new_size <= old_size) return;
-    index_x_advance.Resize(new_size);
-    index_lookup.Resize(new_size);
+    Resize(index_x_advance, new_size);
+    Resize(index_lookup, new_size);
     for (auto i = old_size; i < new_size; i++) {
         index_x_advance[i] = -1.0f;
         index_lookup[i] = k_invalid_codepoint;
@@ -950,8 +950,8 @@ void Font::RenderText(DrawList* draw_list,
     }
 
     // Give back unused vertices
-    draw_list->vtx_buffer.Resize((u32)(vtx_write - draw_list->vtx_buffer.data));
-    draw_list->idx_buffer.Resize((u32)(idx_write - draw_list->idx_buffer.data));
+    Resize(draw_list->vtx_buffer, (u32)(vtx_write - draw_list->vtx_buffer.data));
+    Resize(draw_list->idx_buffer, (u32)(idx_write - draw_list->idx_buffer.data));
     draw_list->cmd_buffer[draw_list->cmd_buffer.size - 1].elem_count -=
         (unsigned)(idx_expected_size - draw_list->idx_buffer.size);
     draw_list->vtx_write_ptr = vtx_write;

@@ -13,41 +13,33 @@
 constexpr f32x4 k_null_clip_rect {-8192.0f, -8192.0f, +8192.0f, +8192.0f};
 
 void DrawList::Clear() {
-    cmd_buffer.Resize(0);
-    idx_buffer.Resize(0);
-    vtx_buffer.Resize(0);
+    ::Clear(cmd_buffer);
+    ::Clear(idx_buffer);
+    ::Clear(vtx_buffer);
     vtx_current_idx = 0;
     vtx_write_ptr = nullptr;
     idx_write_ptr = nullptr;
-    clip_rect_stack.Resize(0);
-    texture_id_stack.Resize(0);
-    path.Resize(0);
+    ::Clear(clip_rect_stack);
+    ::Clear(texture_id_stack);
+    ::Clear(path);
     channels_current = 0;
     channels_count = 1;
     // NB: Do not clear channels so our allocations are re-used after the first frame.
 }
 
 void DrawList::ClearFreeMemory() {
-    cmd_buffer.Clear();
-    idx_buffer.Clear();
-    vtx_buffer.Clear();
+    ClearAndFree(cmd_buffer);
+    ClearAndFree(idx_buffer);
+    ClearAndFree(vtx_buffer);
     vtx_current_idx = 0;
     vtx_write_ptr = nullptr;
     idx_write_ptr = nullptr;
-    clip_rect_stack.Clear();
-    texture_id_stack.Clear();
-    path.Clear();
+    ClearAndFree(clip_rect_stack);
+    ClearAndFree(texture_id_stack);
+    ClearAndFree(path);
     channels_current = 0;
     channels_count = 1;
-    for (u32 i = 0; i < channels.size; i++) {
-        if (i == 0)
-            ZeroMemory(
-                &channels[0],
-                sizeof(channels[0])); // channel 0 is a copy of CmdBuffer/IdxBuffer, don't destruct again
-        channels[i].cmd_buffer.Clear();
-        channels[i].idx_buffer.Clear();
-    }
-    channels.Clear();
+    ClearAndFree(channels);
 }
 
 ALWAYS_INLINE f32x4 GetCurrentClipRect(DrawList const& l) {
@@ -65,7 +57,7 @@ void DrawList::AddDrawCmd() {
     draw_cmd.texture_id = GetCurrentTextureId(*this);
 
     ASSERT(draw_cmd.clip_rect.x <= draw_cmd.clip_rect.z && draw_cmd.clip_rect.y <= draw_cmd.clip_rect.w);
-    cmd_buffer.PushBack(draw_cmd);
+    Append(cmd_buffer, draw_cmd);
 }
 
 // Our scheme may appears a bit unusual, basically we want the most-common calls AddLine AddRect etc. to not
@@ -86,7 +78,7 @@ void DrawList::UpdateClipRect() {
     if (curr_cmd->elem_count == 0 && prev_cmd &&
         MemoryIsEqual(&prev_cmd->clip_rect, &curr_clip_rect, sizeof(f32x4)) &&
         prev_cmd->texture_id == GetCurrentTextureId(*this))
-        cmd_buffer.PopBack();
+        Pop(cmd_buffer);
     else
         curr_cmd->clip_rect = curr_clip_rect;
 }
@@ -94,7 +86,7 @@ void DrawList::UpdateClipRect() {
 void DrawList::UpdateTexturePtr() {
     // If current command is used with different settings we need to add a new command
     TextureHandle const curr_texture_id = GetCurrentTextureId(*this);
-    DrawCmd* curr_cmd = cmd_buffer.size ? &cmd_buffer.Back() : nullptr;
+    DrawCmd* curr_cmd = cmd_buffer.size ? &Last(cmd_buffer) : nullptr;
     if (!curr_cmd || (curr_cmd->elem_count != 0 && curr_cmd->texture_id != curr_texture_id)) {
         AddDrawCmd();
         return;
@@ -105,7 +97,7 @@ void DrawList::UpdateTexturePtr() {
     auto const curr_clip_rect = GetCurrentClipRect(*this);
     if (prev_cmd && prev_cmd->texture_id == curr_texture_id &&
         MemoryIsEqual(&prev_cmd->clip_rect, &curr_clip_rect, sizeof(f32x4)))
-        cmd_buffer.PopBack();
+        Pop(cmd_buffer);
     else
         curr_cmd->texture_id = curr_texture_id;
 }
@@ -124,7 +116,7 @@ void DrawList::PushClipRect(f32x2 cr_min, f32x2 cr_max, bool intersect_with_curr
     cr.z = Max(cr.x, cr.z);
     cr.w = Max(cr.y, cr.w);
 
-    clip_rect_stack.PushBack(cr);
+    Append(clip_rect_stack, cr);
     UpdateClipRect();
 }
 
@@ -133,7 +125,7 @@ void DrawList::SetClipRect(f32x2 cr_min, f32x2 cr_max) {
     cr.z = Max(cr.x, cr.z);
     cr.w = Max(cr.y, cr.w);
 
-    auto& rect = clip_rect_stack.Back();
+    auto& rect = Last(clip_rect_stack);
     rect = cr;
     UpdateClipRect();
 }
@@ -150,45 +142,35 @@ void DrawList::PushClipRectFullScreen() {
 
 void DrawList::PopClipRect() {
     ASSERT(clip_rect_stack.size > 0);
-    clip_rect_stack.PopBack();
+    Pop(clip_rect_stack);
     UpdateClipRect();
 }
 
 void DrawList::PushTextureHandle(TextureHandle const& texture_id) {
-    texture_id_stack.PushBack(texture_id);
+    Append(texture_id_stack, texture_id);
     UpdateTexturePtr();
 }
 
 void DrawList::PopTextureHandle() {
     ASSERT(texture_id_stack.size > 0);
-    texture_id_stack.PopBack();
+    Pop(texture_id_stack);
     UpdateTexturePtr();
 }
 
 void DrawList::ChannelsSplit(u32 chans) {
     ASSERT(channels_current == 0 && chans == 1);
-    auto const old_channels_count = channels.size;
-    if (old_channels_count < chans) channels.Resize(chans);
+    if (channels.size < chans) Resize(channels, chans);
     channels_count = chans;
 
-    // _Channels[] (24 bytes each) hold storage that we'll swap with this->_CmdBuffer/_IdxBuffer
-    // The content of _Channels[0] at this point doesn't matter. We clear it to make state tidy in a debugger
-    // but we don't strictly need to. When we switch to the next channel, we'll copy _CmdBuffer/_IdxBuffer
-    // into _Channels[0] and then _Channels[1] into _CmdBuffer/_IdxBuffer
-    ZeroMemory(&channels[0], sizeof(DrawChannel));
+    // Each channel holds storage that is swapped with cmd_buffer/idx_buffer when it becomes the current
+    // channel. Channel 0 is empty while it's current.
     for (u32 i = 1; i < channels_count; i++) {
-        if (i >= old_channels_count) {
-            PLACEMENT_NEW(&channels[i]) DrawChannel();
-        } else {
-            channels[i].cmd_buffer.Resize(0);
-            channels[i].idx_buffer.Resize(0);
-        }
-        if (channels[i].cmd_buffer.size == 0) {
-            DrawCmd draw_cmd;
-            draw_cmd.clip_rect = clip_rect_stack.Back();
-            draw_cmd.texture_id = texture_id_stack.Back();
-            channels[i].cmd_buffer.PushBack(draw_cmd);
-        }
+        ::Clear(channels[i].cmd_buffer);
+        ::Clear(channels[i].idx_buffer);
+        DrawCmd draw_cmd;
+        draw_cmd.clip_rect = Last(clip_rect_stack);
+        draw_cmd.texture_id = Last(texture_id_stack);
+        Append(channels[i].cmd_buffer, draw_cmd);
     }
 }
 
@@ -198,18 +180,18 @@ void DrawList::ChannelsMerge() {
     if (channels_count <= 1) return;
 
     ChannelsSetCurrent(0);
-    if (cmd_buffer.size && cmd_buffer.Back().elem_count == 0) cmd_buffer.PopBack();
+    if (cmd_buffer.size && Last(cmd_buffer).elem_count == 0) Pop(cmd_buffer);
 
     u32 new_cmd_buffer_count = 0;
     u32 new_idx_buffer_count = 0;
     for (u32 i = 1; i < channels_count; i++) {
         auto& ch = channels[i];
-        if (ch.cmd_buffer.size && ch.cmd_buffer.Back().elem_count == 0) ch.cmd_buffer.PopBack();
+        if (ch.cmd_buffer.size && Last(ch.cmd_buffer).elem_count == 0) Pop(ch.cmd_buffer);
         new_cmd_buffer_count += ch.cmd_buffer.size;
         new_idx_buffer_count += ch.idx_buffer.size;
     }
-    cmd_buffer.Resize(cmd_buffer.size + new_cmd_buffer_count);
-    idx_buffer.Resize(idx_buffer.size + new_idx_buffer_count);
+    Resize(cmd_buffer, cmd_buffer.size + new_cmd_buffer_count);
+    Resize(idx_buffer, idx_buffer.size + new_idx_buffer_count);
 
     auto cmd_write = cmd_buffer.data + cmd_buffer.size - new_cmd_buffer_count;
     idx_write_ptr = idx_buffer.data + idx_buffer.size - new_idx_buffer_count;
@@ -231,28 +213,26 @@ void DrawList::ChannelsMerge() {
 void DrawList::ChannelsSetCurrent(u32 idx) {
     ASSERT(idx < channels_count);
     if (channels_current == idx) return;
-    CopyMemory(&channels.data[channels_current].cmd_buffer,
-               &cmd_buffer,
-               sizeof(cmd_buffer)); // copy 12 bytes, four times
-    CopyMemory(&channels.data[channels_current].idx_buffer, &idx_buffer, sizeof(idx_buffer));
+    channels[channels_current].cmd_buffer = Move(cmd_buffer);
+    channels[channels_current].idx_buffer = Move(idx_buffer);
     channels_current = idx;
-    CopyMemory(&cmd_buffer, &channels.data[channels_current].cmd_buffer, sizeof(cmd_buffer));
-    CopyMemory(&idx_buffer, &channels.data[channels_current].idx_buffer, sizeof(idx_buffer));
+    cmd_buffer = Move(channels[channels_current].cmd_buffer);
+    idx_buffer = Move(channels[channels_current].idx_buffer);
     idx_write_ptr = idx_buffer.data + idx_buffer.size;
 }
 
-// NB: this can be called with negative count for removing primitives (as long as the result does not
-// underflow)
 void DrawList::PrimReserve(u32 idx_count, u32 vtx_count) {
     auto& draw_cmd = cmd_buffer.data[cmd_buffer.size - 1];
     draw_cmd.elem_count += (unsigned)idx_count;
 
     auto const vtx_buffer_size = vtx_buffer.size;
-    vtx_buffer.Resize(vtx_buffer_size + vtx_count);
+    // Not Resize: that would zero the new vertices, and the caller writes all of them.
+    Reserve(vtx_buffer, vtx_buffer_size + vtx_count);
+    vtx_buffer.size = vtx_buffer_size + vtx_count;
     vtx_write_ptr = vtx_buffer.data + vtx_buffer_size;
 
     auto const idx_buffer_size = idx_buffer.size;
-    idx_buffer.Resize(idx_buffer_size + idx_count);
+    Resize(idx_buffer, idx_buffer_size + idx_count);
     idx_write_ptr = idx_buffer.data + idx_buffer_size;
 }
 
@@ -687,26 +667,26 @@ void DrawList::PathArcToFast(f32x2 centre, f32 radius, u32 amin, u32 amax) {
 
     if (amin > amax) return;
     if (radius == 0.0f) {
-        path.PushBack(centre);
+        Append(path, centre);
     } else {
-        path.Reserve(path.size + (amax - amin + 1));
+        Reserve(path, path.size + (amax - amin + 1));
         for (auto a = amin; a <= amax; a++) {
             f32x2 c = circle_vtx[a % circle_vtx_count];
-            path.PushBack(f32x2 {centre.x + (c.x * radius), centre.y + (c.y * radius)});
+            Append(path, f32x2 {centre.x + (c.x * radius), centre.y + (c.y * radius)});
         }
     }
 }
 
 void DrawList::PathArcTo(f32x2 centre, f32 radius, f32 amin, f32 amax, u32 num_segments) {
-    if (radius == 0.0f) path.PushBack(centre);
-    path.Reserve(path.size + (num_segments + 1));
+    if (radius == 0.0f) Append(path, centre);
+    Reserve(path, path.size + (num_segments + 1));
     for (u32 i = 0; i <= num_segments; i++) {
         f32 const a = amin + (((f32)i / (f32)num_segments) * (amax - amin));
-        path.PushBack(f32x2 {centre.x + (Cos(a) * radius), centre.y + (Sin(a) * radius)});
+        Append(path, f32x2 {centre.x + (Cos(a) * radius), centre.y + (Sin(a) * radius)});
     }
 }
 
-static void PathBezierToCasteljau(BasicDynamicArray<f32x2>* path,
+static void PathBezierToCasteljau(MallocArrayList<f32x2>* path,
                                   f32 x1,
                                   f32 y1,
                                   f32 x2,
@@ -724,7 +704,7 @@ static void PathBezierToCasteljau(BasicDynamicArray<f32x2>* path,
     d2 = (d2 >= 0) ? d2 : -d2;
     d3 = (d3 >= 0) ? d3 : -d3;
     if ((d2 + d3) * (d2 + d3) < tess_tol * ((dx * dx) + (dy * dy))) {
-        path->PushBack(f32x2 {x4, y4});
+        Append(*path, f32x2 {x4, y4});
     } else if (level < 10) {
         f32 const x12 = (x1 + x2) * 0.5f;
         f32 const y12 = (y1 + y2) * 0.5f;
@@ -745,7 +725,7 @@ static void PathBezierToCasteljau(BasicDynamicArray<f32x2>* path,
 }
 
 void DrawList::PathBezierCurveTo(f32x2 p2, f32x2 p3, f32x2 p4, u32 num_segments) {
-    f32x2 const p1 = path.Back();
+    f32x2 const p1 = Last(path);
     if (num_segments == 0) {
         // Auto-tessellated
         PathBezierToCasteljau(&path,
@@ -768,8 +748,9 @@ void DrawList::PathBezierCurveTo(f32x2 p2, f32x2 p3, f32x2 p4, u32 num_segments)
             f32 const w2 = 3 * u * u * t;
             f32 const w3 = 3 * u * t * t;
             f32 const w4 = t * t * t;
-            path.PushBack(f32x2 {(w1 * p1.x) + (w2 * p2.x) + (w3 * p3.x) + (w4 * p4.x),
-                                 (w1 * p1.y) + (w2 * p2.y) + (w3 * p3.y) + (w4 * p4.y)});
+            Append(path,
+                   f32x2 {(w1 * p1.x) + (w2 * p2.x) + (w3 * p3.x) + (w4 * p4.x),
+                          (w1 * p1.y) + (w2 * p2.y) + (w3 * p3.y) + (w4 * p4.y)});
         }
     }
 }
@@ -1432,14 +1413,14 @@ void DrawList::AddTextInRect(Rect r, u32 col, String str, AddTextInRectOptions c
         });
     }
 
-    font->RenderText(this, font_size, text_pos, col, clip_rect_stack.Back(), str, wrap_width, false);
+    font->RenderText(this, font_size, text_pos, col, Last(clip_rect_stack), str, wrap_width, false);
 }
 
 void DrawList::AddText(f32x2 pos, u32 col, String str, AddTextOptions const& options) {
     if ((col & k_alpha_mask) == 0) return;
     if (str.size == 0) return;
 
-    auto const clip_rect = clip_rect_stack.Back();
+    auto const clip_rect = Last(clip_rect_stack);
     auto const font = fonts.Current();
     auto const font_size =
         (options.font_size != 0 ? options.font_size : font->font_size) * options.font_scaling;
@@ -1520,7 +1501,7 @@ void DrawList::AddImage(TextureHandle user_texture_id, f32x2 a, f32x2 b, f32x2 u
     if (user_texture_id == renderer.invalid_texture) return;
 
     // FIXME-OPT: This is wasting draw calls.
-    bool const push_texture_id = texture_id_stack.Empty() || user_texture_id != texture_id_stack.Back();
+    bool const push_texture_id = !texture_id_stack.size || user_texture_id != Last(texture_id_stack);
     if (push_texture_id) PushTextureHandle(user_texture_id);
 
     PrimReserve(6, 4);
@@ -1545,13 +1526,13 @@ void DrawList::AddImageRounded(TextureHandle user_texture_id,
         return;
     }
 
-    bool const push_texture_id = texture_id_stack.Empty() || user_texture_id != texture_id_stack.Back();
+    bool const push_texture_id = !texture_id_stack.size || user_texture_id != Last(texture_id_stack);
     if (push_texture_id) PushTextureHandle(user_texture_id);
 
-    auto const vert_start_idx = vtx_buffer.size;
+    auto const vert_start_idx = (u32)vtx_buffer.size;
     PathRect(p_min, p_max, rounding, rounding_corners);
     PathFillConvex(col);
-    auto const vert_end_idx = vtx_buffer.size;
+    auto const vert_end_idx = (u32)vtx_buffer.size;
     ShadeVertsLinearUV(this, vert_start_idx, vert_end_idx, p_min, p_max, uv_min, uv_max, true);
 
     if (push_texture_id) PopTextureHandle();
