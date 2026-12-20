@@ -5,6 +5,8 @@
 
 #include <stb_sprintf.h>
 
+#include "tests/framework.hpp"
+
 #include "common_infrastructure/folder_node.hpp"
 #include "common_infrastructure/tags.hpp"
 
@@ -207,17 +209,23 @@ static String FileFormatString(sample_lib::FileFormat f) {
 // Builds the path "Top/Sub/Leaf" by walking up to (but not including) the root folder, since the root folder
 // just holds the library display name and is not meaningful for navigation.
 static String FolderPathString(FolderNode const* folder, ArenaAllocator& arena) {
-    if (!folder) return ""_s;
-    DynamicArray<String> parts {arena};
-    for (auto f = folder; f && f->parent; f = f->parent)
-        dyn::Append(parts, f->name);
-    if (parts.size == 0) return ""_s;
-    AllocatingWriter result {arena};
-    for (auto i = (ssize)parts.size - 1; i >= 0; --i) {
-        if (result.Written().size) result.AppendChar('/');
-        result.Append(parts[(usize)i]);
+    usize num_parts = 0;
+    usize names_size = 0;
+    for (auto f = folder; f && f->parent; f = f->parent) {
+        ++num_parts;
+        names_size += f->name.size;
     }
-    return result.ToOwnedString();
+    if (num_parts == 0) return ""_s;
+
+    auto const result = arena.AllocateExactSizeUninitialised<char>(names_size + num_parts - 1);
+    auto write_pos = result.size;
+    for (auto f = folder; f && f->parent; f = f->parent) {
+        if (f != folder) result[--write_pos] = '/';
+        write_pos -= f->name.size;
+        CopyMemory(result.data + write_pos, f->name.data, f->name.size);
+    }
+    ASSERT(write_pos == 0);
+    return result;
 }
 
 static ErrorCodeOr<void> WriteTagsArray(Context& ctx, TagsBitset const& tags) {
@@ -435,4 +443,22 @@ ErrorCodeOr<void> Dump(Context& ctx, sample_lib::Library const& lib, ArenaAlloca
     return k_success;
 }
 
+TEST_CASE(TestFolderPathString) {
+    auto& arena = tester.scratch_arena;
+
+    FolderNode root {.name = "Library Name"_s};
+    FolderNode top {.name = "Top"_s, .parent = &root};
+    FolderNode sub {.name = "Sub"_s, .parent = &top};
+    FolderNode leaf {.name = "Leaf"_s, .parent = &sub};
+
+    CHECK_EQ(FolderPathString(nullptr, arena), ""_s);
+    CHECK_EQ(FolderPathString(&root, arena), ""_s);
+    CHECK_EQ(FolderPathString(&top, arena), "Top"_s);
+    CHECK_EQ(FolderPathString(&sub, arena), "Top/Sub"_s);
+    CHECK_EQ(FolderPathString(&leaf, arena), "Top/Sub/Leaf"_s);
+    return k_success;
+}
+
 } // namespace library_dump
+
+TEST_REGISTRATION(RegisterLibraryDumpTests) { REGISTER_TEST(library_dump::TestFolderPathString); }
