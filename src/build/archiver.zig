@@ -5,7 +5,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const c = @cImport(@cInclude("miniz.h"));
+const c = @import("c");
 
 const ArchiveType = enum { zip, tar_gz };
 
@@ -20,14 +20,13 @@ const Archive = union(enum) {
 };
 
 fn createZipArchivePathZ(allocator: std.mem.Allocator, path: []const u8, trailing_slash: bool) ![:0]u8 {
-    const result = try std.fmt.allocPrintSentinel(
-        allocator,
+    const result = try allocator.printSentinel(
         "{s}{s}",
         .{ path, if (trailing_slash and !std.mem.endsWith(u8, path, "/")) "/" else "" },
         0,
     );
 
-    if (builtin.os.tag != .windows)
+    if (builtin.target.os.tag != .windows)
         return result;
 
     for (result[0..result.len]) |*char| {

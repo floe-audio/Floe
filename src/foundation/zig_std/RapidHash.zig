@@ -75,7 +75,8 @@ pub fn hash(seed: u64, input: []const u8) u64 {
 }
 
 test "RapidHash.hash" {
-    const bytes: []const u8 = "abcdefgh" ** 128;
+    const repeated: [128][8]u8 = @splat("abcdefgh".*);
+    const bytes: []const u8 = std.mem.asBytes(&repeated);
 
     const sizes: [13]u64 = .{ 0, 1, 2, 3, 4, 8, 16, 32, 64, 128, 256, 512, 1024 };
 

@@ -36,12 +36,7 @@ pub fn makeRelease(
     const version = b.fmt("{f}", .{sem_version});
     const target_triple = std_extras.archAndOsPair(b, target);
 
-    const step = b.allocator.create(std.Build.Step) catch @panic("OOM");
-    step.* = std.Build.Step.init(.{
-        .id = .custom,
-        .name = b.fmt("make {s} release artifacts", .{target_triple}),
-        .owner = b,
-    });
+    const step = std_extras.addGroupStep(b, b.fmt("make {s} release artifacts", .{target_triple}));
 
     const release_dir = "release";
 
@@ -250,7 +245,7 @@ pub fn makeRelease(
                 step.dependOn(&b.addInstallFile(zip_file, out_filename).step);
             }
 
-            if (builtin.os.tag == .macos) {
+            if (builtin.target.os.tag == .macos) {
                 // Arch-specific suffix to prevent suspected parallel build cache collision.
                 const arch_suffix = @tagName(target.cpu.arch);
 
@@ -301,11 +296,11 @@ pub fn makeRelease(
                     cmd.addArgs(&.{ "--version", version });
 
                     cmd.addArg("--component");
-                    cmd.addDirectoryArg(pkg_config.plugin_path);
+                    cmd.addDirectoryArg2(pkg_config.plugin_path, .{});
 
                     cmd.addArgs(&.{ "--install-location", pkg_config.install_folder });
 
-                    const output_pkg = cmd.addOutputFileArg(pkg_config.pkg_name);
+                    const output_pkg = cmd.addOutputFileArg2(pkg_config.pkg_name, .{});
 
                     cmd.expectExitCode(0);
 
@@ -382,7 +377,7 @@ pub fn makeRelease(
 
                 productbuild_cmd.expectExitCode(0);
 
-                const pkg = productbuild_cmd.addOutputFileArg(b.fmt("installer-{s}.pkg", .{arch_suffix}));
+                const pkg = productbuild_cmd.addOutputFileArg2(b.fmt("installer-{s}.pkg", .{arch_suffix}), .{});
 
                 const signed = maybeAddMacosCodesign(b, pkg, .{
                     .out_filename = b.fmt("signed-installer-{s}.pkg", .{arch_suffix}),
@@ -541,7 +536,7 @@ fn maybeMacosNotarise(
             cmd.run.addArg("--staple");
 
         cmd.run.addArg("--api-key-path");
-        cmd.run.addFileArg(b.addWriteFiles().add("api_key.json", api_key_json));
+        cmd.run.addFileArg2(b.addWriteFiles().add("api_key.json", api_key_json), .{});
 
         cmd.addInputArg(path, args.is_bundle);
 
@@ -590,9 +585,9 @@ fn maybeMacosNotarise(
             const archive = createArchiveCommand(b, args.archiver, .zip, "archive.zip", &[_]FileToArchive{
                 .{ .path = path, .path_in_archive = "notarize_payload.zip", .is_dir = true },
             });
-            cmd.addFileArg(archive);
+            cmd.addFileArg2(archive, .{});
         } else {
-            cmd.addFileArg(path);
+            cmd.addFileArg2(path, .{});
         }
 
         cmd.addArgs(&.{
@@ -684,24 +679,24 @@ fn maybeAddMacosCodesign(
         const run_cmd = b.addSystemCommand(&.{ "rcodesign", "sign", "--for-notarization" });
 
         run_cmd.addArg("--p12-file");
-        run_cmd.addFileArg(cert_lazy_path);
+        run_cmd.addFileArg2(cert_lazy_path, .{});
 
         run_cmd.addArgs(&.{ "--p12-password", cert_password });
 
         if (options.entitlements) {
             run_cmd.addArg("-e");
-            run_cmd.addFileArg(write.add("entitlements.plist", entitlements));
+            run_cmd.addFileArg2(write.add("entitlements.plist", entitlements), .{});
         }
 
         run_cmd.expectExitCode(0);
 
         if (options.kind == .bundle) {
-            run_cmd.addDirectoryArg(path);
+            run_cmd.addDirectoryArg2(path, .{});
         } else {
-            run_cmd.addFileArg(path);
+            run_cmd.addFileArg2(path, .{});
         }
 
-        return run_cmd.addOutputFileArg(options.out_filename);
+        return run_cmd.addOutputFileArg2(options.out_filename, .{});
     } else {
         switch (options.kind) {
             .pkg => {
@@ -722,8 +717,8 @@ fn maybeAddMacosCodesign(
                     cert_identity,
                 });
 
-                cmd.addFileArg(path);
-                return cmd.addOutputFileArg(options.out_filename);
+                cmd.addFileArg2(path, .{});
+                return cmd.addOutputFileArg2(options.out_filename, .{});
             },
             .bundle, .exe => {
                 const cert_identity = std_extras.validEnvVar(
@@ -754,7 +749,7 @@ fn maybeAddMacosCodesign(
 
                 if (options.entitlements) {
                     cmd.run.addArg("--entitlements");
-                    cmd.run.addFileArg(b.addWriteFiles().add("entitlements.plist", entitlements));
+                    cmd.run.addFileArg2(b.addWriteFiles().add("entitlements.plist", entitlements), .{});
                 }
 
                 cmd.addInputArg(path, options.kind == .bundle);
@@ -806,14 +801,14 @@ fn createArchiveCommand(
     const cmd = b.addRunArtifact(archiver);
     cmd.addArg(@tagName(archive_type));
 
-    const out_archive = cmd.addOutputFileArg(out_filename);
+    const out_archive = cmd.addOutputFileArg2(out_filename, .{});
 
     // The archiver now accepts pairs of paths: {source_path, path_in_archive}
     for (input_files) |file| {
         if (file.is_dir) {
-            cmd.addDirectoryArg(file.path);
+            cmd.addDirectoryArg2(file.path, .{});
         } else {
-            cmd.addFileArg(file.path);
+            cmd.addFileArg2(file.path, .{});
         }
         cmd.addArg(file.path_in_archive);
     }
@@ -825,7 +820,7 @@ fn manualInstallReadme(allocator: std.mem.Allocator, args: struct {
     os_name: []const u8,
     version: []const u8,
 }) []const u8 {
-    return std.fmt.allocPrint(allocator,
+    return allocator.print(
         \\These are the manual-install {[os_name]s} plugin files for Floe version {[version]s}.
         \\
         \\It's normally easier to use the installer instead of these manual-install files.

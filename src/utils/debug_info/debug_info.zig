@@ -6,12 +6,10 @@
 // SPDX-License-Identifier: MIT
 
 const std = @import("std");
-const c = @cImport({
-    @cInclude("debug_info.h");
-});
+const c = @import("c");
 const builtin = @import("builtin");
-const native_os = builtin.os.tag;
-const native_endian = builtin.cpu.arch.endian();
+const native_os = builtin.target.os.tag;
+const native_endian = builtin.target.cpu.arch.endian();
 
 const SelfInfo = std.debug.SelfInfo;
 
@@ -85,18 +83,18 @@ fn WriteErrorToErrorBuffer(
 fn formatUuid(
     allocator: std.mem.Allocator,
     bytes: [16]u8,
-    fields_endian: std.builtin.Endian,
+    fields_endian: std.lang.Endian,
     age: ?u32,
 ) ![:0]u8 {
-    const uuid = try std.fmt.allocPrint(allocator, "{x:0>8}-{x:0>4}-{x:0>4}-{x}-{x}", .{
+    const uuid = try allocator.print("{x:0>8}-{x:0>4}-{x:0>4}-{x}-{x}", .{
         std.mem.readInt(u32, bytes[0..4], fields_endian),
         std.mem.readInt(u16, bytes[4..6], fields_endian),
         std.mem.readInt(u16, bytes[6..8], fields_endian),
         @as([]const u8, bytes[8..10]),
         @as([]const u8, bytes[10..16]),
     });
-    if (age) |a| return std.fmt.allocPrintSentinel(allocator, "{s}-{x}", .{ uuid, a }, 0);
-    return std.fmt.allocPrintSentinel(allocator, "{s}", .{uuid}, 0);
+    if (age) |a| return allocator.printSentinel("{s}-{x}", .{ uuid, a }, 0);
+    return allocator.printSentinel("{s}", .{uuid}, 0);
 }
 
 fn basenameZ(allocator: std.mem.Allocator, path: []const u8) ![:0]u8 {
@@ -105,7 +103,7 @@ fn basenameZ(allocator: std.mem.Allocator, path: []const u8) ![:0]u8 {
     for (path, 0..) |ch, i| {
         if (ch == '/' or ch == '\\') start = i + 1;
     }
-    return allocator.dupeZ(u8, path[start..]);
+    return allocator.dupeSentinel(u8, path[start..], 0);
 }
 
 fn addImageAndSegmentsElf(self: *ModuleInfo, address: usize) !void {
@@ -189,11 +187,11 @@ fn addImageAndSegmentsElf(self: *ModuleInfo, address: usize) !void {
             if (build_id) |id| {
                 // Sentry's ELF debug ID is the first 16 bytes of the build ID (zero-padded) formatted as a
                 // little-endian UUID.
-                var uuid_bytes = [_]u8{0} ** 16;
+                var uuid_bytes: [16]u8 = @splat(0);
                 const len = @min(id.len, 16);
                 @memcpy(uuid_bytes[0..len], id[0..len]);
                 image.debug_id = try formatUuid(allocator, uuid_bytes, .little, null);
-                image.code_id = try std.fmt.allocPrintSentinel(allocator, "{x}", .{id}, 0);
+                image.code_id = try allocator.printSentinel("{x}", .{id}, 0);
             }
 
             // The main program has an empty name.
@@ -297,7 +295,7 @@ fn addImageAndSegmentsPe(self: *ModuleInfo, address: usize) !void {
         .addr = base_address,
         .size = size_of_image,
         .vmaddr = @intCast(image_base),
-        .code_id = try std.fmt.allocPrintSentinel(allocator, "{x:0>8}{x}", .{ time_date_stamp, size_of_image }, 0),
+        .code_id = try allocator.printSentinel("{x:0>8}{x}", .{ time_date_stamp, size_of_image }, 0),
     };
 
     const debug_directory_index = 6;
@@ -447,8 +445,9 @@ export fn SymbolInfo(
 
         var temp_arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
         defer temp_arena.deinit();
-        var stack_allocator = std.heap.stackFallback(8000, temp_arena.allocator());
-        var temp_allocator = stack_allocator.get();
+        var stack_buffer: [8000]u8 align(16) = undefined;
+        var stack_allocator: std.heap.BufferFirstAllocator = .init(&stack_buffer, temp_arena.allocator());
+        const temp_allocator = stack_allocator.allocator();
 
         // NOTE: this is actually not 100% signal-safe since we have to use an allocator with a mutex. I think the
         // possiblity for serious problems is low though, and Zig's debug info code is not designed to be signal-safe.
@@ -457,10 +456,10 @@ export fn SymbolInfo(
         if (symbols.items.len == 0) continue;
         const symbol = symbols.items[0];
 
-        const name_ptr = temp_allocator.dupeZ(u8, symbol.name orelse "???") catch continue;
-        const compile_unit_name_ptr = temp_allocator.dupeZ(u8, symbol.compile_unit_name orelse "???") catch continue;
+        const name_ptr = temp_allocator.dupeSentinel(u8, symbol.name orelse "???", 0) catch continue;
+        const compile_unit_name_ptr = temp_allocator.dupeSentinel(u8, symbol.compile_unit_name orelse "???", 0) catch continue;
         const file_ptr: ?[*:0]u8 = if (symbol.source_location) |loc|
-            (temp_allocator.dupeZ(u8, loc.file_name) catch continue)
+            (temp_allocator.dupeSentinel(u8, loc.file_name, 0) catch continue)
         else
             null;
 

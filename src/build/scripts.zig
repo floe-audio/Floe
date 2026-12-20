@@ -225,9 +225,9 @@ fn runUpdateCopyrightYears(context: *Context) !u8 {
 
         // Build new year string and splice into file contents.
         const new_year_part = if (new_first == new_last)
-            try std.fmt.allocPrint(allocator, "{d}", .{new_first})
+            try allocator.print("{d}", .{new_first})
         else
-            try std.fmt.allocPrint(allocator, "{d}-{d}", .{ new_first, new_last });
+            try allocator.print("{d}-{d}", .{ new_first, new_last });
 
         const new_contents = try std.mem.concat(allocator, u8, &.{
             contents[0 .. marker_pos + marker.len],
@@ -259,7 +259,7 @@ fn runCreateGithubRelease(context: *Context) !u8 {
 
     // Read changelog and find version section
     {
-        const version_header = try std.fmt.allocPrint(context.allocator, "## {s}", .{version});
+        const version_header = try context.allocator.print("## {s}", .{version});
         const changelog_content = try std.Io.Dir.cwd().readFileAlloc(
             context.io,
             "website/docs/changelog.mdx",
@@ -318,12 +318,12 @@ fn runCreateGithubRelease(context: *Context) !u8 {
         try gh_args.append(context.allocator, "gh");
         try gh_args.append(context.allocator, "release");
         try gh_args.append(context.allocator, "create");
-        try gh_args.append(context.allocator, try std.fmt.allocPrint(context.allocator, "v{s}", .{version}));
+        try gh_args.append(context.allocator, try context.allocator.print("v{s}", .{version}));
 
         try gh_args.append(context.allocator, "--draft");
 
         try gh_args.append(context.allocator, "--title");
-        try gh_args.append(context.allocator, try std.fmt.allocPrint(context.allocator, "Release v{s}", .{version}));
+        try gh_args.append(context.allocator, try context.allocator.print("Release v{s}", .{version}));
 
         try gh_args.append(context.allocator, "--notes-file");
         try gh_args.append(context.allocator, changes_filepath);
@@ -351,7 +351,7 @@ fn runCreateGithubRelease(context: *Context) !u8 {
 
 fn runUploadErrors(context: *Context) !u8 {
     // Determine the logs directory based on the OS
-    const logs_dir = switch (builtin.os.tag) {
+    const logs_dir = switch (builtin.target.os.tag) {
         .linux => blk: {
             const home = context.env_map.get("HOME") orelse {
                 std.log.err("HOME environment variable not set\n", .{});
@@ -652,7 +652,7 @@ fn tryRunZigBuild(ci_report: *CiReport, args: []const []const u8) !void {
         if (gha_out_file) |path| {
             full_args[pos] = "--";
             pos += 1;
-            full_args[pos] = try std.fmt.allocPrint(allocator, "--gha-annotations-output-path={s}", .{
+            full_args[pos] = try allocator.print("--gha-annotations-output-path={s}", .{
                 path,
             });
             pos += 1;
@@ -707,7 +707,7 @@ fn tryRunZigBuild(ci_report: *CiReport, args: []const []const u8) !void {
         ciLog("Timeout", args, "timed out after {d} seconds, killing", .{timeout_seconds});
         ci_report.any_timed_out.store(true, .release);
         child.kill(io);
-        break :blk if (builtin.os.tag == .windows) .{ .exited = 1 } else .{ .signal = .TERM };
+        break :blk if (builtin.target.os.tag == .windows) .{ .exited = 1 } else .{ .signal = .TERM };
     } else try child.wait(io);
 
     {
@@ -777,7 +777,7 @@ fn spawnZigBuild(group: *std.Io.Group, ci_report: *CiReport, args: []const []con
 
 // On Linux, CI runs inside a Nix devshell, where an unpinned "native" target resolves to Nix's own glibc rather
 // than the runner's, so binaries built that way fail to run.
-const native_glibc_target_arg: ?[]const u8 = if (builtin.os.tag == .linux) "-Dtargets=linux" else null;
+const native_glibc_target_arg: ?[]const u8 = if (builtin.target.os.tag == .linux) "-Dtargets=linux" else null;
 
 // Like spawnZigBuild, but for invocations that build and run native binaries.
 fn spawnZigBuildNative(group: *std.Io.Group, ci_report: *CiReport, args: []const []const u8) void {
@@ -843,7 +843,7 @@ fn runCi(context: *Context, test_level: enum { basic, full }) !u8 {
         }
     }
 
-    switch (builtin.os.tag) {
+    switch (builtin.target.os.tag) {
         .linux => {
             if (test_level == .full) {
                 spawnZigBuildNative(&group, &ci_report, &.{
@@ -921,7 +921,7 @@ fn runCi(context: *Context, test_level: enum { basic, full }) !u8 {
     std.debug.print("[ci] First batch complete.\n", .{});
 
     if (test_level == .full) {
-        switch (builtin.os.tag) {
+        switch (builtin.target.os.tag) {
             .macos => {
                 // AU tests require the plugin to be installed to the AU system location. We therefore cannot run
                 // multiple parallel AU testing with different binaries (such as debug binary and optimised binary).
@@ -1023,7 +1023,7 @@ const WindowsTempDir = struct {
 };
 
 fn tempFilePath(io: std.Io, allocator: std.mem.Allocator, env_map: *const std.process.Environ.Map) ![]const u8 {
-    var dir = switch (builtin.os.tag) {
+    var dir = switch (builtin.target.os.tag) {
         .linux, .macos => env_map.get("TMPDIR") orelse "/tmp",
         .windows => try WindowsTempDir.get(allocator),
         else => return error.UnsupportedOS,
@@ -1151,7 +1151,7 @@ fn runBenchmarkCi(context: *Context) !u8 {
     for (benchmark_names.items) |name| {
         try hyperfine_args.append(allocator, "--command-name");
         try hyperfine_args.append(allocator, name);
-        try hyperfine_args.append(allocator, try std.fmt.allocPrint(allocator, "{s} --filter={s}", .{ benchmarks_exe, name }));
+        try hyperfine_args.append(allocator, try allocator.print("{s} --filter={s}", .{ benchmarks_exe, name }));
     }
 
     // Step 4: Build the bencher run command.

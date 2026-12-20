@@ -38,7 +38,7 @@ pub fn findSourceFiles(io: std.Io, allocator: std.mem.Allocator, options: struct
             var matches = true;
             for (exclude_folder, 0..) |c, i| {
                 const entry_c = entry.path[i];
-                const chars_equal = if (builtin.os.tag == .windows)
+                const chars_equal = if (builtin.target.os.tag == .windows)
                     (c == entry_c) or ((c == '/' or c == '\\') and (entry_c == '/' or entry_c == '\\'))
                 else
                     c == entry_c;
@@ -200,8 +200,8 @@ pub fn createCommandWithStdoutToStderr(
         }),
     }));
 
-    if (builtin.os.tag == .linux and b.enable_wine and target != null and target.?.os.tag == .windows) {
-        run.addArg("wine64");
+    if (builtin.target.os.tag == .linux and target != null and target.?.os.tag == .windows) {
+        run.addThirdPartyEnabledArgWine(.{ .enabled = "wine64" });
         run.setEnvironmentVariable("WINEDEBUG", "-all");
     }
 
@@ -232,9 +232,9 @@ pub const InPlaceCmd = struct {
 
         const output_file =
             if (args.out_file_is_dir)
-                run.addOutputDirectoryArg(args.out_file_name)
+                run.addOutputDirectoryArg2(args.out_file_name, .{})
             else
-                run.addOutputFileArg(args.out_file_name);
+                run.addOutputFileArg2(args.out_file_name, .{});
 
         return .{
             .run = run,
@@ -244,9 +244,9 @@ pub const InPlaceCmd = struct {
 
     pub fn addInputArg(self: *const InPlaceCmd, path: std.Build.LazyPath, is_dir: bool) void {
         if (is_dir) {
-            self.run.addDirectoryArg(path);
+            self.run.addDirectoryArg2(path, .{});
         } else {
-            self.run.addFileArg(path);
+            self.run.addFileArg2(path, .{});
         }
 
         std.debug.assert(std.mem.eql(u8, self.run.argv.items[1].bytes, "PLACEHOLDER-IN-INDEX"));
@@ -265,10 +265,10 @@ pub fn combineFiles(b: *std.Build, out_file_name: []const u8, input_files: []con
         }),
     }));
 
-    const output_file = run.addOutputFileArg(out_file_name);
+    const output_file = run.addOutputFileArg2(out_file_name, .{});
 
     for (input_files) |input_file| {
-        run.addFileArg(input_file);
+        run.addFileArg2(input_file, .{});
     }
 
     return output_file;
@@ -317,14 +317,6 @@ pub fn envAsBool(b: *std.Build, key: []const u8) ?bool {
     return null;
 }
 
-pub fn pathExists(io: std.Io, path: []const u8) bool {
-    std.Io.Dir.accessAbsolute(io, path, .{}) catch |err| switch (err) {
-        error.FileNotFound => return false,
-        else => return true, // Other error - let's just say it exists.
-    };
-    return true;
-}
-
 pub fn decodeBase64(allocator: std.mem.Allocator, name: []const u8, base64: []const u8) []const u8 {
     const size = std.base64.standard.Decoder.calcSizeForSlice(base64) catch {
         std.debug.panic("Invalid base64 in {s}", .{name});
@@ -362,73 +354,49 @@ pub fn validEnvVar(b: *std.Build, name: []const u8, options: struct {
         val;
 }
 
-pub const WarnStep = struct {
-    step: std.Build.Step,
-    warn_msg: []const u8,
-
-    pub fn create(owner: *std.Build, warn_msg: []const u8) *WarnStep {
-        const warn = owner.allocator.create(WarnStep) catch @panic("OOM");
-
-        warn.* = .{
-            .step = std.Build.Step.init(.{
-                .id = .custom,
-                .name = "warn",
-                .owner = owner,
-                .makeFn = make,
+// Runs a subcommand of step_cmds.zig from the repository root. See step_cmds.zig for more information.
+pub fn addStepCmd(b: *std.Build, command: []const u8) *std.Build.Step.Run {
+    const exe = step_cmds_exe orelse blk: {
+        const exe = b.addExecutable(.{
+            .name = "step_cmds",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("src/build/step_cmds.zig"),
+                .target = b.graph.host,
             }),
-            .warn_msg = owner.dupe(warn_msg),
-        };
-
-        return warn;
-    }
-
-    fn make(step: *std.Build.Step, options: std.Build.Step.MakeOptions) !void {
-        _ = options; // No progress to report.
-
-        const warn: *WarnStep = @fieldParentPtr("step", step);
-
-        try step.result_error_msgs.append(step.owner.allocator, warn.warn_msg);
-
-        return;
-    }
-};
-
-pub fn addWarn(owner: *std.Build, warn_msg: []const u8) *WarnStep {
-    return WarnStep.create(owner, warn_msg);
+        });
+        step_cmds_exe = exe;
+        break :blk exe;
+    };
+    const run = b.addRunArtifact(exe);
+    run.setName(b.fmt("step_cmds {s}", .{command}));
+    run.addArg(command);
+    run.setCwd(b.path("."));
+    return run;
 }
 
-// The build runner doesn't pass its arguments to build(), so we fetch them from the OS.
-pub fn isStepRequested(b: *std.Build, step_name: []const u8) bool {
-    switch (builtin.os.tag) {
-        .linux => {
-            const cmdline = std.Io.Dir.cwd().readFileAlloc(
-                b.graph.io,
-                "/proc/self/cmdline",
-                b.allocator,
-                .unlimited,
-            ) catch return false;
-            var it = std.mem.splitScalar(u8, cmdline, 0);
-            while (it.next()) |arg| {
-                if (std.mem.eql(u8, arg, step_name)) return true;
-            }
-        },
-        .windows => {
-            const cmdline = std.os.windows.peb().ProcessParameters.CommandLine;
-            const args: std.process.Args = .{ .vector = cmdline.Buffer.?[0 .. cmdline.Length / 2] };
-            var it = args.iterateAllocator(b.allocator) catch return false;
-            while (it.next()) |arg| {
-                if (std.mem.eql(u8, arg, step_name)) return true;
-            }
-        },
-        .macos => {
-            const NSGetArgc = @extern(*const fn () callconv(.c) *c_int, .{ .name = "_NSGetArgc" });
-            const NSGetArgv = @extern(*const fn () callconv(.c) *[*][*:0]u8, .{ .name = "_NSGetArgv" });
-            const argv = NSGetArgv().*;
-            for (argv[0..@intCast(NSGetArgc().*)]) |arg| {
-                if (std.mem.eql(u8, std.mem.span(arg), step_name)) return true;
-            }
-        },
-        else => @compileError("unsupported OS"),
-    }
-    return false;
+var step_cmds_exe: ?*std.Build.Step.Compile = null;
+
+// A step that prints a warning but doesn't fail.
+pub fn addWarn(b: *std.Build, warn_msg: []const u8) *std.Build.Step.Run {
+    const run = addStepCmd(b, "warn");
+    run.addArg(warn_msg);
+    return run;
+}
+
+// A step that does nothing itself; it just groups its dependencies. Unlike std.Build.step(), it's not listed as
+// a top-level step.
+pub fn addGroupStep(b: *std.Build, name: []const u8) *std.Build.Step {
+    const group = b.graph.create(std.Build.Step.TopLevel);
+    group.* = .{
+        .step = .init(.{ .tag = .top_level, .name = name, .owner = b }),
+        .description = "",
+    };
+    return &group.step;
+}
+
+// The absolute path of a path relative to the build root.
+pub fn pathFromRoot(b: *std.Build, sub_path: []const u8) []u8 {
+    const root = b.root.root_dir.handle.realPathFileAlloc(b.graph.io, ".", b.allocator) catch |err|
+        std.debug.panic("Failed to resolve the build root: {s}", .{@errorName(err)});
+    return b.pathJoin(&.{ root, sub_path });
 }

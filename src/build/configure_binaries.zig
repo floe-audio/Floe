@@ -38,8 +38,8 @@ pub fn splitDebugSymbols(
     switch (compile_step.rootModuleTarget().os.tag) {
         .linux => {
             const cmd = b.addSystemCommand(&.{ "llvm-objcopy", "--strip-debug" });
-            cmd.addFileArg(bin);
-            const stripped = cmd.addOutputFileArg(compile_step.out_filename);
+            cmd.addFileArg2(bin, .{});
+            const stripped = cmd.addOutputFileArg2(compile_step.out_filename, .{});
             // The unstripped binary is a valid debug companion and has the same build ID.
             return .{
                 .bin = stripped,
@@ -50,10 +50,10 @@ pub fn splitDebugSymbols(
             // Mach-O binaries never contain DWARF; instead they reference the object files. dsymutil collects that
             // into a dSYM bundle, which must happen while the object files still exist.
             const cmd = b.addSystemCommand(&.{"dsymutil"});
-            cmd.addFileArg(bin);
+            cmd.addFileArg2(bin, .{});
             cmd.addArg("-o");
             const dsym_name = b.fmt("{s}.dSYM", .{name});
-            const dsym = cmd.addOutputDirectoryArg(dsym_name);
+            const dsym = cmd.addOutputDirectoryArg2(dsym_name, .{});
             return .{
                 .bin = bin,
                 .debug_symbols = .{ .path = dsym, .name = dsym_name, .is_dir = true },
@@ -88,7 +88,7 @@ pub fn maybeAddWindowsCodesign(
     const b = compile_step.step.owner;
 
     // Windows codesigning requires signtool.exe with Azure Code Signing, which is only available on Windows.
-    if (builtin.os.tag != .windows) {
+    if (builtin.target.os.tag != .windows) {
         return binary_path;
     }
 
@@ -157,7 +157,7 @@ pub fn maybeAddWindowsCodesign(
     cmd.run.addArg("/dlib");
     cmd.run.addArg(azure_dlib_path);
     cmd.run.addArg("/dmdf");
-    cmd.run.addFileArg(metadata_path);
+    cmd.run.addFileArg2(metadata_path, .{});
     cmd.addInputArg(binary_path, false);
 
     cmd.run.expectExitCode(0);
@@ -216,9 +216,9 @@ pub const ConfiguredPlugin = struct {
         prefix: []const u8,
     ) void {
         if (self.is_dir) {
-            run_step.addPrefixedDirectoryArg(prefix, self.plugin_path);
+            run_step.addDirectoryArg2(self.plugin_path, .{ .prefix = prefix });
         } else {
-            run_step.addPrefixedFileArg(prefix, self.plugin_path);
+            run_step.addFileArg2(self.plugin_path, .{ .prefix = prefix });
         }
     }
 
@@ -376,7 +376,7 @@ pub fn addConfiguredPlugin(
             {
                 const version = compile_step.version.?;
 
-                const file_content = std.fmt.allocPrint(b.allocator,
+                const file_content = b.allocator.print(
                     \\<?xml version="1.0" encoding="UTF-8"?>
                     \\<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
                     \\<plist version="1.0">

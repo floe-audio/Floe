@@ -7,7 +7,7 @@
   callPackage,
   autoPatchelfHook,
   pkg-config,
-  zig_0_16,
+  zig_0_17,
   alsa-lib,
   curl,
   libGL,
@@ -24,7 +24,7 @@
 let
   deps = callPackage ../build.zig.zon.nix {
     name = "floe-zig-deps";
-    inherit zig_0_16;
+    inherit zig_0_17;
   };
 in
 stdenv.mkDerivation {
@@ -48,7 +48,7 @@ stdenv.mkDerivation {
 
   nativeBuildInputs = [
     pkg-config
-    zig_0_16
+    zig_0_17
     autoPatchelfHook
   ];
 

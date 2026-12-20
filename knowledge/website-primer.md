@@ -16,7 +16,7 @@ Media:
 - Adding/changing: put the file in `static/images` and iterate locally. Only once reviewed and confirmed, run `zig build script:website-upload-assets` (uploads are permanent, never upload while iterating) and commit the manifest with the docs change. Needs `FLOE_ASSETS_ACCESS_KEY_ID`/`FLOE_ASSETS_SECRET_ACCESS_KEY` in the environment or `.env`.
 
 Screenshots:
-- `zig build script:gen-doc-screenshots` renders offscreen into `static/images/screenshots/`. The list is in `build.zig`; capture regions and overlays are in `src/plugin/gui/core/gui_screenshot.cpp`.
+- `zig build script:gen-doc-screenshots -Ddoc-screenshots` renders offscreen into `static/images/screenshots/`. The list is in `build.zig`; capture regions and overlays are in `src/plugin/gui/core/gui_screenshot.cpp`.
 - Each loads `website/screenshot-presets/<output name>.floe-preset`, so tuning one can't change another. Where the preset's name or folder badge is visible, it instead uses the only `.floe-preset` in a `<output name>/` subfolder, e.g. `top-panel/Drones/Faded Silhouettes.floe-preset`. Modals that show nothing from the preset are `no_preset` in `build.zig`.
 - GUI code forces only the minimum state (tab, play mode, effect enabled). Tune everything else by editing the preset, not code.
 - Library manuals need `--library-config <manual.json>`, declaring what the library contains (`src/components/libraryFeatures.mjs`). Docs curate with `<LibraryFeature has|lacks="...">`; library-only wording goes in `<ManualOnly types={['library']}>` (may use `<LibraryName />`), paired with a `<ManualExclude types={['library']}>` general version.
