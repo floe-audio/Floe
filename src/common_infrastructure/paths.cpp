@@ -8,8 +8,7 @@
 #include "error_reporting.hpp"
 
 static Span<String> PossiblePrefFilePaths(ArenaAllocator& arena) {
-    DynamicArray<String> result {arena};
-    result.Reserve(4);
+    DynamicArrayBounded<String, 4> result {};
 
     // Best path
     {
@@ -62,7 +61,7 @@ static Span<String> PossiblePrefFilePaths(ArenaAllocator& arena) {
                  "mirage.json"_s);
     }
 
-    return result.ToOwnedSpan();
+    return arena.Clone(result.Items());
 }
 
 static String AlwaysScannedFolder(ScanFolderType type, ArenaAllocator& allocator, bool create) {
