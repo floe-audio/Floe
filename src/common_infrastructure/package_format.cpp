@@ -162,6 +162,7 @@ static ErrorCodeOr<void> WriterAddAllFiles(mz_zip_archive& zip,
                                                     .skip_dot_files = true,
                                                 }));
     DEFER { dir_iterator::Destroy(it); };
+    auto const subdirs_path = path::Join(scratch_arena, subdirs_in_zip);
     ArenaAllocator inner_arena {PageAllocator::Instance()};
     while (auto entry = TRY(dir_iterator::Next(it, scratch_arena))) {
         inner_arena.ResetCursorAndConsolidateRegions();
@@ -171,9 +172,7 @@ static ErrorCodeOr<void> WriterAddAllFiles(mz_zip_archive& zip,
         if (path::IgnorableSystemFile(entry->subpath)) continue;
         if (include_file && !include_file(entry->subpath)) continue;
 
-        DynamicArray<char> archive_path {inner_arena};
-        path::JoinAppend(archive_path, subdirs_in_zip);
-        path::JoinAppend(archive_path, entry->subpath);
+        auto const archive_path = path::Join(inner_arena, Array {(String)subdirs_path, entry->subpath});
         if (entry->type == FileType::File) {
             auto const file_data =
                 TRY(ReadEntireFile(dir_iterator::FullPath(it, *entry, inner_arena), inner_arena))
