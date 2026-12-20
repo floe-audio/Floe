@@ -19,9 +19,9 @@ const Context = struct {
 
 // TSan tests fail on GitHub's macOS runners due to environment issues, so we skip them there. Whether they
 // work needs re-evaluating whenever we update Zig.
-const skip_macos_tsan_on_github_actions = false;
+const skip_macos_tsan_on_github_actions = true;
 comptime {
-    const evaluated_with_zig = std.SemanticVersion.parse("0.16.0") catch unreachable;
+    const evaluated_with_zig = std.SemanticVersion.parse("0.17.1") catch unreachable;
     if (skip_macos_tsan_on_github_actions and builtin.zig_version.order(evaluated_with_zig) != .eq)
         @compileError("Zig version changed: re-evaluate whether TSan tests work on GitHub's macOS runners, then update skip_macos_tsan_on_github_actions.");
 }
