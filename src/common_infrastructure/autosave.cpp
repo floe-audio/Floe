@@ -162,7 +162,8 @@ void InitAutosaveState(AutosaveState& state,
 
     auto const word_index = RandomIntInRange<u32>(random_seed, 0, k_instance_words.size - 1);
     auto const number = RandomIntInRange<u32>(random_seed, 100, 999);
-    fmt::Assign(state.instance_id, "{}-{}", k_instance_words[word_index], number);
+    state.instance_id =
+        fmt::FormatInline<k_max_instance_id_size>("{}-{}", k_instance_words[word_index], number);
     state.last_save_time = TimePoint::Now();
     state.state = AutosaveState::State::Saved;
     state.snapshot = initial_state;
@@ -299,14 +300,10 @@ void OnPreferenceChanged(AutosaveState& state, prefs::Key const& key, prefs::Val
         state.write_experimental_params.Store(*enabled, StoreMemoryOrder::Relaxed);
 }
 
-DynamicArrayBounded<char, k_max_instance_id_size> InstanceId(AutosaveState& state) {
-    DynamicArrayBounded<char, k_max_instance_id_size> result;
-    {
-        state.instance_id_mutex.Lock();
-        DEFER { state.instance_id_mutex.Unlock(); };
-        result = state.instance_id;
-    }
-    return result;
+BoundedString<k_max_instance_id_size> InstanceId(AutosaveState& state) {
+    state.instance_id_mutex.Lock();
+    DEFER { state.instance_id_mutex.Unlock(); };
+    return state.instance_id;
 }
 
 void SetInstanceId(AutosaveState& state, String instance_id) {
@@ -314,7 +311,7 @@ void SetInstanceId(AutosaveState& state, String instance_id) {
     ASSERT(instance_id.size);
     state.instance_id_mutex.Lock();
     DEFER { state.instance_id_mutex.Unlock(); };
-    dyn::Assign(state.instance_id, instance_id);
+    Assign(state.instance_id, instance_id);
 }
 
 bool AutosaveNeeded(AutosaveState const& state, prefs::Preferences const& preferences) {

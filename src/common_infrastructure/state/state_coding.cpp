@@ -406,7 +406,7 @@ class JsonStateParser {
 
                                 m_state.inst_ids[m_inst_index] = sample_lib::InstrumentId {
                                     .library = {}, // filled in later
-                                    .inst_id = id,
+                                    .inst_id {id},
                                 };
                                 break;
                             }
@@ -1004,10 +1004,10 @@ ErrorCodeOr<void> DecodeMirageJsonState(StateSnapshot& state,
         for (auto& i : state.inst_ids)
             i = sample_lib::InstrumentId {.library =
                                               sample_lib::HashLibraryIdStringWithoutRegistration("foo"_s),
-                                          .inst_id = "bar"_s};
+                                          .inst_id = "bar"};
         state.ir_id = sample_lib::IrId {
             .library = sample_lib::k_mirage_compat_library_id,
-            .ir_id = "Formant 1"_s,
+            .ir_id = "Formant 1",
         };
     }
 
@@ -1071,7 +1071,7 @@ ErrorCodeOr<void> DecodeMirageJsonState(StateSnapshot& state,
             if (ir_name.size && ir_name != "None"_s) {
                 state.ir_id = sample_lib::IrId {
                     .library = sample_lib::k_mirage_compat_library_id,
-                    .ir_id = ir_name,
+                    .ir_id {ir_name},
                 };
             }
         }
@@ -1492,6 +1492,25 @@ struct StateCoder {
         return k_success;
     }
 
+    // An empty string in the data leaves str as it was.
+    template <usize k_capacity>
+    ErrorCodeOr<void> CodeBoundedString(BoundedString<k_capacity>& str, StateVersion version_added) {
+        if (version >= version_added) {
+            u32 size = 0;
+            if (IsWriting()) size = CheckedCast<u32>(str.size);
+            TRY(ReadOrWriteData(&size, sizeof(size)));
+
+            if (size) {
+                if (IsReading()) {
+                    if (size > k_capacity) return ErrorCode(CommonError::InvalidFileFormat);
+                    str.size = size;
+                }
+                TRY(ReadOrWriteData(str.data.data, size));
+            }
+        }
+        return k_success;
+    }
+
     ErrorCodeOr<void> CodeString(String& string, ArenaAllocator& allocator, StateVersion version_added) {
         if (version >= version_added) {
             u16 size = 0;
@@ -1547,17 +1566,17 @@ struct StateCoder {
 
 ErrorCodeOr<void> CodeLibraryId(StateCoder& coder, sample_lib::LibraryId& library_id) {
     if (coder.IsReading() && coder.version < StateVersion::AddLibraryIdInsteadOfNameAndAuthor) {
-        DynamicArrayBounded<char, k_max_library_author_size> library_author;
-        DynamicArrayBounded<char, k_max_library_name_size> library_name;
-        TRY(coder.CodeDynArray(library_author, StateVersion::Initial));
-        TRY(coder.CodeDynArray(library_name, StateVersion::Initial));
+        BoundedString<k_max_library_author_size> library_author;
+        BoundedString<k_max_library_name_size> library_name;
+        TRY(coder.CodeBoundedString(library_author, StateVersion::Initial));
+        TRY(coder.CodeBoundedString(library_name, StateVersion::Initial));
         if (library_author == sample_lib::k_old_mirage_author)
             library_id = sample_lib::IdForMdataLibrary(library_name);
         else
             library_id = sample_lib::IdFromAuthorAndName(library_author, library_name);
     } else if (coder.IsReading() && coder.version < StateVersion::LibraryIdAsHash) {
-        DynamicArrayBounded<char, k_max_library_id_size> library_id_string;
-        TRY(coder.CodeDynArray(library_id_string, StateVersion::AddLibraryIdInsteadOfNameAndAuthor));
+        BoundedString<k_max_library_id_size> library_id_string;
+        TRY(coder.CodeBoundedString(library_id_string, StateVersion::AddLibraryIdInsteadOfNameAndAuthor));
         library_id = sample_lib::HashLibraryIdString(library_id_string);
     } else {
         TRY(coder.CodeNumber(library_id, StateVersion::LibraryIdAsHash));
@@ -1676,7 +1695,7 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
             TRY(coder.CodeNumber((UnderlyingType<Type>&)type, StateVersion::Initial));
             if (type == Type::Sampler) {
                 TRY(CodeLibraryId(coder, sampler_inst_id.library));
-                TRY(coder.CodeDynArray(sampler_inst_id.inst_id, StateVersion::Initial));
+                TRY(coder.CodeBoundedString(sampler_inst_id.inst_id, StateVersion::Initial));
             }
 
             if (coder.IsReading()) {
@@ -1774,17 +1793,15 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
         if (coder.IsWriting()) author = state.metadata.author;
         TRY(coder.CodeString(author, scratch_arena, StateVersion::Initial));
         if (coder.IsReading()) {
-            if (author.size > k_max_preset_author_size) return ErrorCode(CommonError::InvalidFileFormat);
-            state.metadata.author = author;
+            if (!TryAssign(state.metadata.author, author)) return ErrorCode(CommonError::InvalidFileFormat);
         }
 
         String description {};
         if (coder.IsWriting()) description = state.metadata.description;
         TRY(coder.CodeString(description, scratch_arena, StateVersion::Initial));
         if (coder.IsReading()) {
-            if (description.size > k_max_preset_description_size)
+            if (!TryAssign(state.metadata.description, description))
                 return ErrorCode(CommonError::InvalidFileFormat);
-            state.metadata.description = description;
         }
     }
 
@@ -1794,8 +1811,8 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
         if (coder.IsWriting()) instance_id = state.extras.instance_id;
         TRY(coder.CodeString(instance_id, scratch_arena, StateVersion::Initial));
         if (coder.IsReading()) {
-            if (instance_id.size > k_max_instance_id_size) return ErrorCode(CommonError::InvalidFileFormat);
-            state.extras.instance_id = instance_id;
+            if (!TryAssign(state.extras.instance_id, instance_id))
+                return ErrorCode(CommonError::InvalidFileFormat);
         }
     }
 
@@ -1922,7 +1939,7 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
         if (num_macros > k_num_macros) return ErrorCode(CommonError::InvalidFileFormat);
 
         for (auto const macro_index : Range(num_macros)) {
-            TRY(coder.CodeDynArray(state.macro_names[macro_index], k_added));
+            TRY(coder.CodeBoundedString(state.macro_names[macro_index], k_added));
 
             auto& dests = state.macro_destinations[macro_index];
             u8 num_macro_destinations {};
@@ -1976,7 +1993,7 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
         if (has_ir) {
             if (coder.IsReading()) state.ir_id = sample_lib::IrId {};
             TRY(CodeLibraryId(coder, state.ir_id->library));
-            TRY(coder.CodeDynArray(state.ir_id->ir_id, StateVersion::Initial));
+            TRY(coder.CodeBoundedString(state.ir_id->ir_id, StateVersion::Initial));
         }
     }
 
@@ -2140,8 +2157,8 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
     {
         constexpr auto k_added = StateVersion::AddedStateExtras;
 
-        TRY(coder.CodeDynArray(state.extras.display_name, k_added));
-        TRY(coder.CodeDynArray(state.extras.display_category, k_added));
+        TRY(coder.CodeBoundedString(state.extras.display_name, k_added));
+        TRY(coder.CodeBoundedString(state.extras.display_category, k_added));
         // Pre-AddedPresetUuid this field held a hash of the encoded bytes that the loader filled in
         // automatically and DAW state captured. From AddedPresetUuid onward it's a stable UUID embedded
         // in preset files; DAW state continues to carry it across saves.
@@ -2511,13 +2528,13 @@ TEST_CASE(TestSerialisation) {
 
             state.ir_id = sample_lib::IrId {
                 .library = sample_lib::HashLibraryIdStringWithoutRegistration("irlibname.irlib"_s),
-                .ir_id = "irfile"_s,
+                .ir_id = "irfile",
             };
             for (auto [index, inst] : Enumerate(state.inst_ids)) {
                 auto const lib_str = fmt::Format(scratch_arena, "TestAuthor{}.TestLib{}", index, index);
                 inst = sample_lib::InstrumentId {
                     .library = sample_lib::HashLibraryIdStringWithoutRegistration(lib_str),
-                    .inst_id = String(fmt::Format(scratch_arena, "Test/Path{}", index)),
+                    .inst_id = fmt::FormatInline<k_max_instrument_id_size>("Test/Path{}", index),
                 };
             }
 
@@ -2527,18 +2544,15 @@ TEST_CASE(TestSerialisation) {
             }
 
             {
-                DynamicArrayBounded<char, k_max_preset_description_size> description;
-                dyn::Resize(description,
-                            RandomIntInRange<usize>(random_seed, 1, k_max_preset_description_size));
+                auto& description = state.metadata.description;
+                description.size = RandomIntInRange<usize>(random_seed, 1, k_max_preset_description_size);
                 FillRandomAsciiChars(random_seed, description);
-                state.metadata.description = description;
             }
 
             {
-                DynamicArrayBounded<char, k_max_preset_author_size> author;
-                dyn::Resize(author, RandomIntInRange<usize>(random_seed, 1, k_max_preset_author_size));
+                auto& author = state.metadata.author;
+                author.size = RandomIntInRange<usize>(random_seed, 1, k_max_preset_author_size);
                 FillRandomAsciiChars(random_seed, author);
-                state.metadata.author = author;
             }
 
             {
@@ -2558,8 +2572,8 @@ TEST_CASE(TestSerialisation) {
 
             {
                 state.macro_names = DefaultMacroNames();
-                dyn::Assign(state.macro_names[0], "First Macro"_s);
-                dyn::Assign(state.macro_names[1], "Second"_s);
+                state.macro_names[0] = "First Macro";
+                state.macro_names[1] = "Second";
 
                 state.macro_destinations = {};
                 state.macro_destinations[0].items[0] = {
@@ -2603,8 +2617,8 @@ TEST_CASE(TestSerialisation) {
                         state.extras.performance_controls.param_learned_ccs[param] = bits;
                     }
                 }
-                dyn::Assign(state.extras.display_name, "TEST"_s);
-                dyn::Assign(state.extras.display_category, "CATEGORY"_s);
+                state.extras.display_name = "TEST";
+                state.extras.display_category = "CATEGORY";
                 state.extras.preset_uuid = 0x12356789ull;
                 state.extras.modified_from_preset = true;
             } else {
@@ -3351,7 +3365,7 @@ TEST_CASE(TestPresetUuidRoundTrip) {
         StateSnapshot state {};
         constexpr u64 k_uuid = 0x0123456789abcdef;
         state.extras.preset_uuid = k_uuid;
-        dyn::Assign(state.extras.display_name, "ignored-on-write"_s);
+        state.extras.display_name = "ignored-on-write";
         encode(state);
         // After write, the caller's state is unchanged (scrub_extras restores it).
         CHECK_EQ(state.extras.preset_uuid, k_uuid);

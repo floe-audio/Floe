@@ -88,8 +88,8 @@ static String NameErrorString(perf_profile::NameError error) {
 
 static void ClearTextEntry(PerformanceControlsPanelState& state) {
     state.text_entry_mode = PerformanceControlsPanelState::TextEntryMode::None;
-    dyn::Clear(state.name_input);
-    dyn::Clear(state.rename_target);
+    state.name_input.size = 0;
+    state.rename_target.size = 0;
     state.name_error = k_nullopt;
 }
 
@@ -148,7 +148,7 @@ static void TextEntryRow(GuiBuilder& builder,
                                  });
     if (input.result) {
         if (input.result->buffer_changed) {
-            dyn::AssignFitInCapacity(state.name_input, input.result->text);
+            AssignTruncating(state.name_input, input.result->text);
             state.name_error = k_nullopt;
         }
         if (input.result->enter_pressed) submit = true;
@@ -278,8 +278,8 @@ static void ProfileRow(GuiBuilder& builder,
                    f32x2 {k_icon_col_width, k_table_row_height})
             .button_fired) {
         state.text_entry_mode = PerformanceControlsPanelState::TextEntryMode::Rename;
-        dyn::AssignFitInCapacity(state.rename_target, name);
-        dyn::AssignFitInCapacity(state.name_input, name);
+        AssignTruncating(state.rename_target, name);
+        AssignTruncating(state.name_input, name);
         state.name_error = k_nullopt;
     }
 
@@ -352,7 +352,7 @@ static void ProfileMenuContent(GuiBuilder& builder,
     if (MenuItem(builder, root, {.text = "Save current settings as new profile…"_s, .close_on_click = false})
             .button_fired) {
         state.text_entry_mode = PerformanceControlsPanelState::TextEntryMode::SaveAsNew;
-        dyn::Clear(state.name_input);
+        state.name_input.size = 0;
         state.name_error = k_nullopt;
     }
 }
@@ -839,7 +839,7 @@ static void AddCcParamMenuContent(GuiBuilder& builder, PerformanceControlsPanelS
 static void CloseAddCcAssignment(PerformanceControlsPanelState& state) {
     state.add_cc_expanded = false;
     state.add_cc_param = k_nullopt;
-    dyn::Clear(state.add_cc_param_search);
+    state.add_cc_param_search.size = 0;
     state.add_cc_number = 1;
 }
 

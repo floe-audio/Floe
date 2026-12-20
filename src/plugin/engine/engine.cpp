@@ -97,9 +97,8 @@ static void UpdateAttributionText(Engine& engine, ArenaAllocator& scratch_arena)
 }
 
 static void FillStateExtrasFromPath(StateSnapshot& state, String preset_path) {
-    dyn::AssignFitInCapacity(state.extras.display_name, path::FilenameWithoutExtension(preset_path));
-    dyn::AssignFitInCapacity(state.extras.display_category,
-                             path::Filename(path::Directory(preset_path).ValueOr({})));
+    AssignTruncating(state.extras.display_name, path::FilenameWithoutExtension(preset_path));
+    AssignTruncating(state.extras.display_category, path::Filename(path::Directory(preset_path).ValueOr({})));
 }
 
 static void SetPinnedSnapshot(Engine& engine, StateSnapshot const& state, String preset_path) {
@@ -1218,7 +1217,7 @@ static bool PluginLoadState(Engine& engine, clap_istream const& stream) {
 
     engine.error_notifications.RemoveError(error_id);
     // Fallback display name for legacy DAW state that doesn't carry one.
-    if (state.extras.display_name.size == 0) dyn::Assign(state.extras.display_name, "DAW State"_s);
+    if (state.extras.display_name.size == 0) state.extras.display_name = "DAW State";
     engine.host_state_received = true;
     LoadState(engine, state, {.source = StateSource::Daw});
     engine.undo_history.Clear();

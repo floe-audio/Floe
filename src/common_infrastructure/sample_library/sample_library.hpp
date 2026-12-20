@@ -328,17 +328,17 @@ struct InstrumentId {
     bool operator==(LoadedInstrument const& inst) const {
         return inst_id == inst.instrument.id && library == inst.instrument.library.id;
     }
-    u64 Hash() const { return RapidHash64(library, inst_id.data, inst_id.size); }
+    u64 Hash() const { return RapidHash64(library, inst_id.data.data, inst_id.size); }
     LibraryId library;
-    DynamicArrayBounded<char, k_max_instrument_id_size> inst_id;
+    BoundedString<k_max_instrument_id_size> inst_id;
 };
 
 struct IrId {
     bool operator==(IrId const& other) const = default;
     bool operator==(LoadedIr const& ir) const { return library == ir.ir.library.id && ir_id == ir.ir.id; }
-    u64 Hash() const { return RapidHash64(library, ir_id.data, ir_id.size); }
+    u64 Hash() const { return RapidHash64(library, ir_id.data.data, ir_id.size); }
     LibraryId library;
-    DynamicArrayBounded<char, k_max_ir_id_size> ir_id;
+    BoundedString<k_max_ir_id_size> ir_id;
 };
 
 enum class LuaErrorCode : u8 {

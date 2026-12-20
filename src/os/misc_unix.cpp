@@ -178,10 +178,10 @@ ErrorCodeOr<LockableSharedMemory> CreateLockableSharedMemory(String name, usize 
     auto const posix_name = fmt::FormatInline<40>("/{}\0", name);
 
     // open sema for use by all processes, if it already exists, we just open it
-    native.sema = sem_open(posix_name.data, O_CREAT | O_EXCL, 0666, 1);
+    native.sema = sem_open(posix_name.data.data, O_CREAT | O_EXCL, 0666, 1);
     if (native.sema == SEM_FAILED) {
         if (errno == EEXIST) {
-            native.sema = sem_open(posix_name.data, O_RDWR);
+            native.sema = sem_open(posix_name.data.data, O_RDWR);
             if (native.sema == SEM_FAILED) return ErrnoErrorCode(errno, "sem_open");
         } else {
             return ErrnoErrorCode(errno, "sem_open");
@@ -193,11 +193,11 @@ ErrorCodeOr<LockableSharedMemory> CreateLockableSharedMemory(String name, usize 
     DEFER { sem_post(native.sema); };
 
     // create shared memory, if it fails because it already exists, we just open it
-    auto fd = shm_open(posix_name.data, O_CREAT | O_EXCL | O_RDWR, 0666);
+    auto fd = shm_open(posix_name.data.data, O_CREAT | O_EXCL | O_RDWR, 0666);
     bool created = false;
     if (fd == -1) {
         if (errno == EEXIST) {
-            fd = shm_open(posix_name.data, O_RDWR, 0666);
+            fd = shm_open(posix_name.data.data, O_RDWR, 0666);
             if (fd == -1) return ErrnoErrorCode(errno, "shm_open");
         } else {
             return ErrnoErrorCode(errno, "shm_open");
@@ -586,9 +586,10 @@ static void SignalHandler(int signal_num, siginfo_t* info, void* context) {
 #if IS_LINUX
             psiginfo(info, nullptr);
 #else
-            auto _ =
-                StdPrint(k_signal_output_stream,
-                         fmt::FormatInline<200>("Received signal {} ({})\n", signal_num, signal_description));
+            auto _ = StdPrint(k_signal_output_stream,
+                              fmt::FormatInlineTruncating<200>("Received signal {} ({})\n",
+                                                               signal_num,
+                                                               signal_description));
 #endif
         }
 

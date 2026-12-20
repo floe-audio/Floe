@@ -147,8 +147,9 @@ PUBLIC void TracyMessageEx(TracyMessageConfig config, String format, Args const&
 #define ZoneKeyNum(key, num)                                                                                 \
     do {                                                                                                     \
         if constexpr (k_tracy_enable) {                                                                      \
-            const auto CONCAT(zone_key_num, __LINE__) = fmt::FormatInline<100>("{}: {}", key, num);          \
-            ZoneText(CONCAT(zone_key_num, __LINE__).data, CONCAT(zone_key_num, __LINE__).size);              \
+            const auto CONCAT(zone_key_num, __LINE__) =                                                      \
+                fmt::FormatInlineTruncating<100>("{}: {}", key, num);                                        \
+            ZoneText(CONCAT(zone_key_num, __LINE__).data.data, CONCAT(zone_key_num, __LINE__).size);         \
             (void)CONCAT(zone_key_num, __LINE__);                                                            \
         }                                                                                                    \
     } while (0)

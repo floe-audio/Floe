@@ -93,7 +93,7 @@ struct TestCase {
 };
 
 struct SubcaseSignature {
-    DynamicArrayBounded<char, 128> name;
+    BoundedString<128> name;
     String file;
     int line;
 };

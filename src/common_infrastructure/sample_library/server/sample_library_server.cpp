@@ -851,7 +851,7 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
                 case LoadRequestType::Instrument: {
                     auto const& load_inst =
                         pending_resource.request.request.Get<LoadRequestInstrumentIdWithLayer>();
-                    auto const inst_id = load_inst.id.inst_id;
+                    auto const inst_id = load_inst.id.inst_id.Items();
 
                     ASSERT(inst_id.size != 0);
 
@@ -898,7 +898,8 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
                     auto const ir_id = pending_resource.request.request.Get<sample_lib::IrId>();
                     auto const ir = lib->value.lib->irs_by_id.Find(ir_id.ir_id);
 
-                    auto const find_ir_error_id = Hash("sls-find-ir"_s) ^ library_id ^ Hash(ir_id.ir_id);
+                    auto const find_ir_error_id =
+                        Hash("sls-find-ir"_s) ^ library_id ^ Hash(ir_id.ir_id.Items());
 
                     if (ir) {
                         error_notifications.RemoveError(find_ir_error_id);
@@ -1646,7 +1647,7 @@ TEST_CASE(TestSampleLibraryServer) {
                                  .id =
                                      {
                                          .library = sample_lib::IdFromAuthorAndName("Tester", "Test Lua"),
-                                         .inst_id = "Auto Mapped Samples"_s,
+                                         .inst_id = "Auto Mapped Samples",
                                      },
                                  .layer_index = 0,
                              });
@@ -1666,7 +1667,7 @@ TEST_CASE(TestSampleLibraryServer) {
             dyn::Append(requests,
                         {
                             .request = sample_lib::IrId {.library = sample_lib::k_builtin_library_id,
-                                                         .ir_id = ToString(builtin_ir.id)},
+                                                         .ir_id {ToString(builtin_ir.id)}},
                             .check_result =
                                 [&](LoadResult const& r, LoadRequest const& request) {
                                     auto ir = ExtractSuccess<ResourcePointer<sample_lib::LoadedIr>>(tester,
@@ -1686,7 +1687,7 @@ TEST_CASE(TestSampleLibraryServer) {
                                     .id =
                                         {
                                             .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
-                                            .inst_id = "Groups And Refs"_s,
+                                            .inst_id = "Groups And Refs",
                                         },
                                     .layer_index = 0,
                                 },
@@ -1709,7 +1710,7 @@ TEST_CASE(TestSampleLibraryServer) {
                                     .id =
                                         {
                                             .library = sample_lib::IdFromAuthorAndName("Tester", "Test Lua"),
-                                            .inst_id = "Single Sample"_s,
+                                            .inst_id = "Single Sample",
                                         },
                                     .layer_index = 0,
                                 },
@@ -1732,7 +1733,7 @@ TEST_CASE(TestSampleLibraryServer) {
                                     .id =
                                         {
                                             .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
-                                            .inst_id = "Groups And Refs"_s,
+                                            .inst_id = "Groups And Refs",
                                         },
                                     .layer_index = 0,
                                 },
@@ -1755,7 +1756,7 @@ TEST_CASE(TestSampleLibraryServer) {
                                     .id =
                                         {
                                             .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
-                                            .inst_id = "Groups And Refs (copy)"_s,
+                                            .inst_id = "Groups And Refs (copy)",
                                         },
                                     .layer_index = 1,
                                 },
@@ -1778,7 +1779,7 @@ TEST_CASE(TestSampleLibraryServer) {
                                     .id =
                                         {
                                             .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
-                                            .inst_id = "Single Sample"_s,
+                                            .inst_id = "Single Sample",
                                         },
                                     .layer_index = 2,
                                 },
@@ -1804,7 +1805,7 @@ TEST_CASE(TestSampleLibraryServer) {
                                     .id =
                                         {
                                             .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
-                                            .inst_id = "Same Sample Twice"_s,
+                                            .inst_id = "Same Sample Twice",
                                         },
                                     .layer_index = 0,
                                 },
@@ -1831,7 +1832,7 @@ TEST_CASE(TestSampleLibraryServer) {
                                         {
                                             .library = sample_lib::HashLibraryIdStringWithoutRegistration(
                                                 "foo.bar"_s),
-                                            .inst_id = "bar"_s,
+                                            .inst_id = "bar",
                                         },
                                     .layer_index = 0,
                                 },
@@ -1851,7 +1852,7 @@ TEST_CASE(TestSampleLibraryServer) {
                                     .id =
                                         {
                                             .library = sample_lib::IdForMdataLibrary("SharedFilesMdata"_s),
-                                            .inst_id = "bar"_s,
+                                            .inst_id = "bar",
                                         },
                                     .layer_index = 0,
                                 },
@@ -1916,19 +1917,19 @@ TEST_CASE(TestSampleLibraryServer) {
         sample_lib::InstrumentId const inst_ids[] {
             {
                 .library = lib_id,
-                .inst_id = "Groups And Refs"_s,
+                .inst_id = "Groups And Refs",
             },
             {
                 .library = lib_id,
-                .inst_id = "Groups And Refs (copy)"_s,
+                .inst_id = "Groups And Refs (copy)",
             },
             {
                 .library = lib_id,
-                .inst_id = "Single Sample"_s,
+                .inst_id = "Single Sample",
             },
             {
                 .library = lib_id,
-                .inst_id = "Auto Mapped Samples"_s,
+                .inst_id = "Auto Mapped Samples",
             },
         };
         auto const builtin_irs = GetEmbeddedIrs();
@@ -1953,14 +1954,12 @@ TEST_CASE(TestSampleLibraryServer) {
                 server,
                 channel,
                 (RandomIntInRange(random_seed, 0, 2) == 0)
-                    ? LoadRequest {sample_lib::IrId {.library = sample_lib::k_builtin_library_id,
-                                                     .ir_id = ({
-                                                         auto const ele = RandomElement(
-                                                             Span<EmbeddedIr const> {builtin_irs.irs,
-                                                                                     builtin_irs.count},
-                                                             random_seed);
-                                                         ToString(ele.id);
-                                                     })}}
+                    ? LoadRequest {sample_lib::IrId {
+                          .library = sample_lib::k_builtin_library_id,
+                          .ir_id {ToString(
+                              RandomElement(Span<EmbeddedIr const> {builtin_irs.irs, builtin_irs.count},
+                                            random_seed)
+                                  .id)}}}
                     : LoadRequest {LoadRequestInstrumentIdWithLayer {
                           .id = RandomElement(Span<sample_lib::InstrumentId const> {inst_ids}, random_seed),
                           .layer_index = RandomIntInRange<u32>(random_seed, 0, k_num_layers - 1)}});

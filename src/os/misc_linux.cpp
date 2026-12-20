@@ -75,12 +75,10 @@ static bool FillCpuInfo(SystemStats& stats, char const* filename) {
     if (fd == -1) return false;
     DEFER { close(fd); };
 
-    constexpr usize k_max_file_size = Kb(16);
-    DynamicArrayBounded<char, k_max_file_size> file_data {};
-
-    auto const num_read = read(fd, file_data.data, k_max_file_size);
+    Array<char, Kb(16)> buffer;
+    auto const num_read = read(fd, buffer.data, buffer.size);
     if (num_read == -1) return false;
-    file_data.size = (usize)num_read;
+    String const file_data {buffer.data, (usize)num_read};
 
     for (auto const line : SplitIterator {file_data, '\n'}) {
         auto const colon_pos = Find(line, ':');
@@ -103,11 +101,10 @@ static bool FillMemoryInfo(SystemStats& stats, char const* filename) {
     if (fd == -1) return false;
     DEFER { close(fd); };
 
-    constexpr usize k_max_file_size = Kb(4);
-    DynamicArrayBounded<char, k_max_file_size> file_data {};
-    auto const num_read = read(fd, file_data.data, k_max_file_size);
+    Array<char, Kb(4)> buffer;
+    auto const num_read = read(fd, buffer.data, buffer.size);
     if (num_read == -1) return false;
-    file_data.size = (usize)num_read;
+    String const file_data {buffer.data, (usize)num_read};
 
     for (auto const line : SplitIterator {file_data, '\n'}) {
         auto const colon_pos = Find(line, ':');
@@ -149,11 +146,10 @@ bool IsRunningUnderDebugger() {
     if (fd == -1) return false;
     DEFER { close(fd); };
 
-    constexpr usize k_max_file_size = Kb(4);
-    DynamicArrayBounded<char, k_max_file_size> file_data {};
-    auto const num_read = read(fd, file_data.data, k_max_file_size);
+    Array<char, Kb(4)> buffer;
+    auto const num_read = read(fd, buffer.data, buffer.size);
     if (num_read == -1) return false;
-    file_data.size = (usize)num_read;
+    String const file_data {buffer.data, (usize)num_read};
 
     for (auto const line : SplitIterator {file_data, '\n'}) {
         auto const colon_pos = Find(line, ':');

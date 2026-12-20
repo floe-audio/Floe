@@ -82,9 +82,12 @@ static bool AlreadyExists(mz_zip_archive& zip, String path) {
 }
 
 void WriterAddFolder(mz_zip_archive& zip, String path) {
-    DynamicArrayBounded<char, path::k_max> archived_path;
-    dyn::Assign(archived_path, path);
-    if (!EndsWith(archived_path, '/')) dyn::Append(archived_path, '/');
+    Array<char, path::k_max> buffer;
+    usize size = 0;
+    WriteAdvance(size, buffer, path);
+    if (!EndsWith(path, '/')) WriteAdvance(size, buffer, '/');
+    WriteAdvance(size, buffer, '\0');
+    MutableString const archived_path {buffer.data, size - 1};
 
     // archive paths use posix separators
     if constexpr (IS_WINDOWS) {
@@ -94,7 +97,7 @@ void WriterAddFolder(mz_zip_archive& zip, String path) {
 
     if (AlreadyExists(zip, archived_path)) return;
 
-    if (!mz_zip_writer_add_mem(&zip, dyn::NullTerminated(archived_path), nullptr, 0, 0)) {
+    if (!mz_zip_writer_add_mem(&zip, buffer.data, nullptr, 0, 0)) {
         PanicF(SourceLocation::Current(),
                "Failed to add folder to zip: {}",
                mz_zip_get_error_string(mz_zip_get_last_error(&zip)));

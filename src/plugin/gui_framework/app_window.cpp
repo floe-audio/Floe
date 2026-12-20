@@ -839,8 +839,8 @@ static void UpdateAndRender(AppWindow& window) {
             }
             window.last_result.request_screenshot = k_nullopt;
             if (window.gui) {
-                dyn::Clear(window.frame_state.requested_screenshot_id_name);
-                dyn::Clear(window.frame_state.requested_screenshot_output_path);
+                window.frame_state.requested_screenshot_id_name.size = 0;
+                window.frame_state.requested_screenshot_output_path.size = 0;
                 window.frame_state.requested_screenshot_full_window = false;
             }
         }

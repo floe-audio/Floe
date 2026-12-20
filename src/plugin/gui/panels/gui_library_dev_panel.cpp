@@ -80,7 +80,6 @@ static void DoUtilitiesPanel(GuiBuilder& builder, LibraryDevPanelContext& contex
     }
 }
 
-using TagsArray = DynamicArrayBounded<DynamicArrayBounded<char, k_max_tag_size>, k_max_num_tags>;
 using TagsByInstrument = OrderedHashTable<String, OrderedSet<String>>;
 
 static String LuaString(lua_State* lua, int stack_index) {

@@ -290,7 +290,7 @@ static Type* LuaCheckUserdata(lua_State* lua, int stack_index, UserdataTypes t) 
     auto ud = LuaUserdataOrNull<Type>(lua, stack_index, t);
     if (ud == nullptr) {
         auto const msg = fmt::FormatInline<64>("'{}' expected\0", TypeName(t));
-        luaL_argcheck(lua, false, stack_index, msg.data);
+        luaL_argcheck(lua, false, stack_index, msg.data.data);
     }
     return ud;
 }
@@ -1975,11 +1975,11 @@ static int NewInstrument(lua_State* lua) {
     if (!inst.id.size) inst.id = inst.name;
 
     if (!library->insts_by_id.InsertGrowIfNeeded(ctx.result_arena, inst.id, &inst)) {
-        DynamicArrayBounded<char, k_max_instrument_id_size + 1> name {inst.id};
+        auto const name = fmt::FormatInline<k_max_instrument_id_size + 1>("{}\0", inst.id);
         luaL_error(
             lua,
             "Instrument IDs must be unique within a library: %s was found twice. If you didn't specify the 'id' field, the instrument name is used as the ID. Resolve this by changing/setting the ID, or changing the name.",
-            dyn::NullTerminated(name));
+            name.data.data);
     }
 
     return 1;
@@ -2042,11 +2042,11 @@ static int AddIr(lua_State* lua) {
     if (!ir.id.size) ir.id = ir.name;
 
     if (!library->irs_by_id.InsertGrowIfNeeded(ctx.result_arena, ir.id, &ir)) {
-        DynamicArrayBounded<char, k_max_ir_id_size + 1> name {ir.id};
+        auto const name = fmt::FormatInline<k_max_ir_id_size + 1>("{}\0", ir.id);
         luaL_error(
             lua,
             "IR IDs must be unique: %s is found twice. If the 'id' field is not specified, the IR name is used as the ID. Resolve this by changing/setting the ID, or changing the name.",
-            dyn::NullTerminated(name));
+            name.data.data);
     }
 
     return 0;

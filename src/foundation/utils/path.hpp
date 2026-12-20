@@ -3,6 +3,7 @@
 
 #pragma once
 #include "foundation/container/dynamic_array.hpp"
+#include "foundation/container/fixed_string.hpp"
 #include "foundation/container/span.hpp"
 #include "foundation/utils/string.hpp"
 
@@ -338,21 +339,15 @@ PUBLIC constexpr MutableString Join(Allocator& a, Span<String const> parts, Form
 }
 
 template <usize k_size>
-PUBLIC_INLINE DynamicArrayBounded<char, k_size> JoinInline(Span<String const> parts,
-                                                           Format format = Format::Native) {
-    if (!parts.size) return {};
-    DynamicArrayBounded<char, k_size> buffer;
-    ASSERT(TotalSize(parts) + parts.size - 1 <= k_size);
-    buffer.size = TotalSize(parts) + parts.size - 1;
-    usize pos = 0;
+PUBLIC_INLINE BoundedString<k_size> JoinInline(Span<String const> parts, Format format = Format::Native) {
+    BoundedString<k_size> result;
     for (auto const part : parts) {
         if (!part.size) continue;
-        if (pos && !IsDirectorySeparator(buffer[pos - 1], format))
-            WriteAdvance(pos, MutableString {buffer}, format == Format::Windows ? '\\' : '/');
-        WriteAdvance(pos, MutableString {buffer}, part);
+        if (result.size && !IsDirectorySeparator(Last(result), format))
+            WriteAdvance(result, format == Format::Windows ? "\\"_s : "/"_s);
+        WriteAdvance(result, part);
     }
-    buffer.size = pos;
-    return buffer;
+    return result;
 }
 
 PUBLIC bool Contains(Span<String const> paths, String path, Format format = Format::Native) {

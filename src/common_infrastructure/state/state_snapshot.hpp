@@ -17,8 +17,8 @@ struct StateMetadata {
     bool operator==(StateMetadata const& other) const = default;
     bool operator!=(StateMetadata const& other) const = default;
     TagsBitset tags {};
-    DynamicArrayBounded<char, k_max_preset_author_size> author {};
-    DynamicArrayBounded<char, k_max_preset_description_size> description {};
+    BoundedString<k_max_preset_author_size> author {};
+    BoundedString<k_max_preset_description_size> description {};
 };
 
 struct StateMetadataRef {
@@ -54,12 +54,12 @@ struct StateExtras {
     bool operator==(StateExtras const& other) const = default;
     bool operator!=(StateExtras const& other) const = default;
 
-    DynamicArrayBounded<char, k_max_instance_id_size> instance_id;
+    BoundedString<k_max_instance_id_size> instance_id {};
     PerformanceControls performance_controls {};
 
     // For DAW state only. Preset files always get their name from the filename.
-    DynamicArrayBounded<char, k_max_preset_name_size> display_name {};
-    DynamicArrayBounded<char, k_max_preset_name_size> display_category {};
+    BoundedString<k_max_preset_name_size> display_name {};
+    BoundedString<k_max_preset_name_size> display_category {};
 
     // Stable identifier of the preset this state was loaded from - if any. UUID embedded in the preset
     // file when present; otherwise a content-derived fallback. Lets us identify the source preset and
@@ -98,16 +98,16 @@ enum class StateSource : u8 {
 };
 
 [[maybe_unused]] static auto PrintInstrumentId(InstrumentId id) {
-    DynamicArrayBounded<char, 100> result {};
+    BoundedString<100> result;
     switch (id.tag) {
-        case InstrumentType::None: fmt::Append(result, "None"_s); break;
+        case InstrumentType::None: WriteAdvance(result, "None"_s); break;
         case InstrumentType::WaveformSynth:
-            fmt::Append(result, "WaveformSynth: {}"_s, id.Get<WaveformType>());
+            fmt::FormatAdvanceTruncating(result, "WaveformSynth: {}"_s, id.Get<WaveformType>());
             break;
         case InstrumentType::Sampler: {
             auto const& inst = id.Get<sample_lib::InstrumentId>();
             auto const lib_name = sample_lib::LookupLibraryIdString(inst.library).ValueOr("?"_s);
-            fmt::Append(result, "Sampler: {}/{}"_s, lib_name, inst.inst_id);
+            fmt::FormatAdvanceTruncating(result, "Sampler: {}/{}"_s, lib_name, inst.inst_id);
             break;
         }
     }

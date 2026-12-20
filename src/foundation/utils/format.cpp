@@ -24,19 +24,18 @@ TEST_CASE(TestFormatStringReplace) {
 
 TEST_CASE(TestIntToString) {
     auto to_string = [](int value, fmt::IntToStringOptions options) {
-        DynamicArrayBounded<char, 32> result;
-        auto size = IntToString(value, result.data, options);
-        result.ResizeWithoutCtorDtor(size);
+        BoundedString<32> result;
+        result.size = IntToString(value, result.data.data, options);
         return result;
     };
 
     CHECK(to_string(10, {.base = fmt::IntToStringOptions::Base::Decimal}) == "10"_s);
     CHECK(to_string(-99, {.base = fmt::IntToStringOptions::Base::Decimal}) == "-99"_s);
-    CHECK(to_string(10, {.base = fmt::IntToStringOptions::Base::Hexadecimal}) == "a");
-    CHECK(to_string(255, {.base = fmt::IntToStringOptions::Base::Hexadecimal}) == "ff");
+    CHECK(to_string(10, {.base = fmt::IntToStringOptions::Base::Hexadecimal}) == "a"_s);
+    CHECK(to_string(255, {.base = fmt::IntToStringOptions::Base::Hexadecimal}) == "ff"_s);
     CHECK(to_string(0xfedcba, {.base = fmt::IntToStringOptions::Base::Hexadecimal, .capitalize = true}) ==
-          "FEDCBA");
-    CHECK(to_string(-255, {.base = fmt::IntToStringOptions::Base::Hexadecimal}) == "-ff");
+          "FEDCBA"_s);
+    CHECK(to_string(-255, {.base = fmt::IntToStringOptions::Base::Hexadecimal}) == "-ff"_s);
 
     CHECK_EQ(String(fmt::IntToString((s8)-128)), "-128"_s);
     CHECK_EQ(String(fmt::IntToString((s32)(-2147483647 - 1))), "-2147483648"_s);
@@ -52,9 +51,9 @@ TEST_CASE(TestFormat) {
     auto& a = tester.scratch_arena;
 
     SUBCASE("basics") {
-        DynamicArrayBounded<char, 256> buf;
+        DynamicArray<char> buf {a};
         fmt::Assign(buf, "text {}, end", 100);
-        CHECK_EQ(buf, "text 100, end"_s);
+        CHECK_EQ(buf.Items(), "text 100, end"_s);
     }
 
     SUBCASE("basics") {
@@ -182,17 +181,17 @@ TEST_CASE(TestFormat) {
         CHECK_EQ(fmt::Join(a, Array {"a"_s, "b"_s, "c"_s}, ""), "abc"_s);
         CHECK_EQ(fmt::Join(a, Array {"a"_s, "b"_s, "c"_s}, ","), "a,b,c"_s);
 
-        CHECK_EQ(fmt::JoinInline<8>({}, ""), ""_s);
-        CHECK_EQ(fmt::JoinInline<8>({}, ","), ""_s);
-        CHECK_EQ(fmt::JoinInline<8>(Array {"a"_s}, ""), "a"_s);
-        CHECK_EQ(fmt::JoinInline<8>(Array {"a"_s, "b"_s}, ""), "ab"_s);
-        CHECK_EQ(fmt::JoinInline<8>(Array {"a"_s, "b"_s, "c"_s}, ""), "abc"_s);
-        CHECK_EQ(fmt::JoinInline<8>(Array {"a"_s, "b"_s, "c"_s}, ","), "a,b,c"_s);
-        CHECK_EQ(fmt::JoinInline<8>(Array {"a"_s, ""_s, "b"_s}, ","), "a,,b"_s);
-        CHECK_EQ(fmt::JoinInline<4>(Array {"abcdef"_s}, ""), "abcd"_s);
-        CHECK_EQ(fmt::JoinInline<4>(Array {"abc"_s, "d"_s}, " - "), "abc "_s);
-        CHECK_EQ(fmt::JoinInline<4>(Array {"ab"_s, "cd"_s}, ","), "ab,c"_s);
-        CHECK_EQ(fmt::JoinInline<4>(Array {"abcd"_s, "e"_s}, ","), "abcd"_s);
+        CHECK_EQ(fmt::JoinInlineTruncating<8>({}, ""), ""_s);
+        CHECK_EQ(fmt::JoinInlineTruncating<8>({}, ","), ""_s);
+        CHECK_EQ(fmt::JoinInlineTruncating<8>(Array {"a"_s}, ""), "a"_s);
+        CHECK_EQ(fmt::JoinInlineTruncating<8>(Array {"a"_s, "b"_s}, ""), "ab"_s);
+        CHECK_EQ(fmt::JoinInlineTruncating<8>(Array {"a"_s, "b"_s, "c"_s}, ""), "abc"_s);
+        CHECK_EQ(fmt::JoinInlineTruncating<8>(Array {"a"_s, "b"_s, "c"_s}, ","), "a,b,c"_s);
+        CHECK_EQ(fmt::JoinInlineTruncating<8>(Array {"a"_s, ""_s, "b"_s}, ","), "a,,b"_s);
+        CHECK_EQ(fmt::JoinInlineTruncating<4>(Array {"abcdef"_s}, ""), "abcd"_s);
+        CHECK_EQ(fmt::JoinInlineTruncating<4>(Array {"abc"_s, "d"_s}, " - "), "abc "_s);
+        CHECK_EQ(fmt::JoinInlineTruncating<4>(Array {"ab"_s, "cd"_s}, ","), "ab,c"_s);
+        CHECK_EQ(fmt::JoinInlineTruncating<4>(Array {"abcd"_s, "e"_s}, ","), "abcd"_s);
     }
 
     SUBCASE("PrettyFileSize") {

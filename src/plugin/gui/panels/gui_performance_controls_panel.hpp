@@ -28,14 +28,14 @@ struct PerformanceControlsPanelState {
 
     TextEntryMode text_entry_mode {};
     // Only meaningful while text_entry_mode == Rename: the profile the rename applies to.
-    DynamicArrayBounded<char, perf_profile::k_max_name_size> rename_target {};
-    DynamicArrayBounded<char, perf_profile::k_max_name_size> name_input {};
+    BoundedString<perf_profile::k_max_name_size> rename_target {};
+    BoundedString<perf_profile::k_max_name_size> name_input {};
     Optional<perf_profile::NameError> name_error {};
 
     // The "add a new MIDI CC assignment" control at the bottom of the MIDI CC tab.
     bool add_cc_expanded {};
     Optional<ParamIndex> add_cc_param {};
-    DynamicArrayBounded<char, 100> add_cc_param_search {};
+    BoundedString<100> add_cc_param_search {};
     s64 add_cc_number {1};
 };
 

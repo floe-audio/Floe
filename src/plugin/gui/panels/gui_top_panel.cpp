@@ -388,7 +388,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
         {
             // IMPROVE: should this be a text input that changes the description?
             auto const& snapshot = g.engine.pinned_snapshot;
-            auto const seed = Hash(snapshot.state.extras.display_name);
+            auto const seed = Hash(snapshot.state.extras.display_name.Items());
             auto const folder = PinnedPresetFolderName(g.engine);
 
             Array<AutoDescriptionLayerInfo, k_num_layers> layer_info {};

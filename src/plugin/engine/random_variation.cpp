@@ -164,7 +164,7 @@ static Optional<sample_lib::InstrumentId> PickAnyInstrument(u64& seed,
     for (auto const& lib : libraries) {
         if (pick < lib->sorted_instruments.size) {
             auto const* inst = lib->sorted_instruments[pick];
-            return sample_lib::InstrumentId {.library = inst->library.id, .inst_id = inst->id};
+            return sample_lib::InstrumentId {.library = inst->library.id, .inst_id {inst->id}};
         }
         pick -= lib->sorted_instruments.size;
     }
@@ -240,7 +240,7 @@ static Optional<sample_lib::InstrumentId> PickRandomInstrument(u64& seed,
     if (at_level.size == 0) return k_nullopt;
 
     auto const pick = RandomIntInRange<usize>(seed, 0, at_level.size - 1);
-    return sample_lib::InstrumentId {.library = at_level[pick]->library.id, .inst_id = at_level[pick]->id};
+    return sample_lib::InstrumentId {.library = at_level[pick]->library.id, .inst_id {at_level[pick]->id}};
 }
 
 void LoadRandomVariation(Engine& engine, f32 amount) {

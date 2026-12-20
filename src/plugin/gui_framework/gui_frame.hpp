@@ -156,12 +156,12 @@ struct GuiFrameInput {
     // was set to.
     ArenaStack<String> file_picker_results {};
 
-    DynamicArrayBounded<char, 64> requested_screenshot_id_name {};
-    DynamicArrayBounded<char, 256> requested_screenshot_output_path {};
+    BoundedString<64> requested_screenshot_id_name {};
+    BoundedString<256> requested_screenshot_output_path {};
     bool requested_screenshot_full_window {};
 
     // When set, a JSON description of the window's interactive elements is written here after each frame.
-    DynamicArrayBounded<char, 256> ui_dump_output_path {};
+    BoundedString<256> ui_dump_output_path {};
 
     // WW = Window Width.
     // Similar to CSS vw units, we have a concept of 'window width' relative units. They allow us to make our
@@ -298,7 +298,7 @@ struct GuiFrameOutput {
         };
 
         Rect rect;
-        DynamicArrayBounded<char, 256> output_path {};
+        BoundedString<256> output_path {};
         // If non-empty, a JSON adjacent (output_path with .json extension) is written with overlay rects
         // normalised to 0-1 fractions of `rect`.
         DynamicArrayBounded<Overlay, 32> overlays {};

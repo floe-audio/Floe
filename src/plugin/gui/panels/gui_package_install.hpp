@@ -204,7 +204,7 @@ static void PackageLicensePerProductInputs(GuiBuilder& builder,
                           .multiline = true,
                       });
         if (text_input.result && text_input.result->buffer_changed)
-            dyn::Assign(job.job->pasted_license_text, text_input.result->text);
+            AssignTruncating(job.job->pasted_license_text, text_input.result->text);
 
         if (job.job->error_buffer.size) LicenseDialogErrorText(builder, container, job.job->error_buffer);
 

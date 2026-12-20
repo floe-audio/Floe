@@ -154,9 +154,9 @@ PUBLIC constexpr usize IntToString(IntType num, char* buffer, IntToStringOptions
 }
 
 template <Integral IntType>
-PUBLIC constexpr DynamicArrayBounded<char, 32> IntToString(IntType num, IntToStringOptions options = {}) {
-    DynamicArrayBounded<char, 32> result;
-    result.size = IntToString(num, result.data, options);
+PUBLIC constexpr BoundedString<32> IntToString(IntType num, IntToStringOptions options = {}) {
+    BoundedString<32> result {};
+    result.size = IntToString(num, result.data.data, options);
     return result;
 }
 
@@ -616,14 +616,6 @@ PUBLIC inline void AppendFormatted(DynamicArray<char>& output, String format, Ar
     output.TakeOwnership({(char*)returned.allocation.data, returned.used}, returned.allocation.size);
 }
 
-template <usize k_capacity, typename... Args>
-PUBLIC inline void
-AppendFormatted(DynamicArrayBounded<char, k_capacity>& output, String format, Args const&... args) {
-    FixedWriter writer {dyn::UnusedCapacityBytes(output)};
-    MUST_HOT(FormatToWriter(writer.writer, format, args...));
-    output.ResizeWithoutCtorDtor(output.size + writer.writer.buffer_used);
-}
-
 } // namespace details
 
 template <dyn::DynArray DynCharArray, typename... Args>
@@ -645,10 +637,19 @@ PUBLIC inline auto& Assign(DynCharArray& output, String format, Args const&... a
     return output;
 }
 
+// The formatted text must fit.
 template <usize k_size, typename... Args>
-PUBLIC_INLINE DynamicArrayBounded<char, k_size> FormatInline(String format, Args const&... args) {
-    DynamicArrayBounded<char, k_size> result;
-    details::AppendFormatted(result, format, args...);
+PUBLIC_INLINE BoundedString<k_size> FormatInline(String format, Args const&... args) {
+    BoundedString<k_size> result;
+    FormatAdvance(result, format, args...);
+    return result;
+}
+
+// Whatever doesn't fit is dropped.
+template <usize k_size, typename... Args>
+PUBLIC_INLINE BoundedString<k_size> FormatInlineTruncating(String format, Args const&... args) {
+    BoundedString<k_size> result;
+    FormatAdvanceTruncating(result, format, args...);
     return result;
 }
 
@@ -724,18 +725,14 @@ PUBLIC MutableString Join(Allocator& a, Span<String const> strings, String separ
     return result;
 }
 
+// Whatever doesn't fit is dropped.
 template <usize k_size>
-PUBLIC_INLINE DynamicArrayBounded<char, k_size> JoinInline(Span<String const> strings,
-                                                           String separator = {}) {
-    DynamicArrayBounded<char, k_size> result;
-    auto const append_truncated = [&](String str) {
-        dyn::AppendSpanAssumeCapacity(result, str.SubSpan(0, Min(k_size - result.size, str.size)));
-    };
-
+PUBLIC_INLINE BoundedString<k_size> JoinInlineTruncating(Span<String const> strings, String separator = {}) {
+    BoundedString<k_size> result;
     for (auto const [i, part] : Enumerate(strings)) {
         if (result.size == k_size) break;
-        append_truncated(part);
-        if (separator.size && i != strings.size - 1) append_truncated(separator);
+        WriteAdvanceTruncating(result, part);
+        if (separator.size && i != strings.size - 1) WriteAdvanceTruncating(result, separator);
     }
 
     return result;
@@ -761,9 +758,9 @@ PUBLIC usize PrettyFileSize(f64 size, char* buffer) {
     return (usize)num_written;
 }
 
-PUBLIC_INLINE DynamicArrayBounded<char, 16> PrettyFileSize(f64 size) {
-    DynamicArrayBounded<char, 16> result;
-    result.size = PrettyFileSize(size, result.data);
+PUBLIC_INLINE BoundedString<16> PrettyFileSize(f64 size) {
+    BoundedString<16> result;
+    result.size = PrettyFileSize(size, result.data.data);
     return result;
 }
 

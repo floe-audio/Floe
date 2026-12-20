@@ -54,15 +54,15 @@ struct MacroDestinationList {
     Array<MacroDestination, k_max_macro_destinations> items;
 };
 
-using MacroName = DynamicArrayBounded<char, k_max_macro_name_length>;
+using MacroName = BoundedString<k_max_macro_name_length>;
 using MacroNames = Array<MacroName, k_num_macros>;
 
 constexpr auto DefaultMacroNames() {
     static auto const reuslt = ArrayT<MacroName>({
-        "Macro 1"_s,
-        "Macro 2"_s,
-        "Macro 3"_s,
-        "Macro 4"_s,
+        "Macro 1",
+        "Macro 2",
+        "Macro 3",
+        "Macro 4",
     });
     static_assert(reuslt.size == k_num_macros);
     return reuslt;

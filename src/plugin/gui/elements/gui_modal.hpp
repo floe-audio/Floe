@@ -160,7 +160,7 @@ Optional<s64> IntField(GuiBuilder& builder,
                        u64 id_extra = SourceLocationHash());
 
 struct SearchBoxOptions {
-    DynamicArrayBounded<char, 100>& text;
+    BoundedString<100>& text;
     TooltipString tooltip = k_nullopt;
     String placeholder = {};
     f32x2 size;

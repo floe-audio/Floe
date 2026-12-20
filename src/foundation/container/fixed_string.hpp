@@ -23,9 +23,11 @@ struct BoundedString {
     requires(k_literal_size - 1 <= k_capacity)
     consteval BoundedString(char const (&literal)[k_literal_size]) : data {}
                                                                    , size {k_literal_size - 1} {
-        for (usize char_index = 0; char_index < size; ++char_index)
-            data[char_index] = literal[char_index];
+        __builtin_memcpy(data.data, literal, size);
     }
+
+    // str must fit.
+    explicit constexpr BoundedString(String str) { WriteAdvance(size, Span<char> {data}, str); }
 
     DEFINE_BASIC_ARRAY_METHODS(char const, data.data, size, const)
     DEFINE_BASIC_ARRAY_METHODS(char, data.data, size, )

@@ -280,8 +280,8 @@ inline DateAndTime UtcTimeFromMicrosecondsSinceEpoch(s64 microseconds) {
     return UtcTimeFromNanosecondsSinceEpoch((s128)microseconds * 1'000);
 }
 
-DynamicArrayBounded<char, fmt::k_timestamp_str_size> Timestamp(); // not signal-safe
-DynamicArrayBounded<char, fmt::k_timestamp_str_size> TimestampUtc(); // signal-safe
+BoundedString<fmt::k_timestamp_str_size> Timestamp(); // not signal-safe
+BoundedString<fmt::k_timestamp_str_size> TimestampUtc(); // signal-safe
 
 // RFC 3339, YYYY-MM-DDThh:mm:ss.sssZ
 ErrorCodeOr<void> IsoUtcTimestamp(DateAndTime date, Writer& writer);

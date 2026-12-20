@@ -132,7 +132,7 @@ static sample_lib::InstrumentId InstrumentIdFromCursor(InstBrowserContext const&
     auto const& inst = *lib.sorted_instruments[cursor.inst_index];
     return {
         .library = lib.id,
-        .inst_id = inst.id,
+        .inst_id {inst.id},
     };
 }
 
@@ -392,7 +392,7 @@ static void InstBrowserItems(GuiBuilder& builder, InstBrowserContext& context, I
             };
         }
 
-        auto const inst_id = sample_lib::InstrumentId {lib.id, inst.id};
+        auto const inst_id = sample_lib::InstrumentId {.library = lib.id, .inst_id {inst.id}};
         auto const is_current = context.layer.instrument_id == inst_id;
 
         if (folder_section->Do(builder).tag != BrowserSection::State::Collapsed) {

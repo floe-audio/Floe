@@ -338,16 +338,17 @@ String PreferencesFilepath(String* error_log = nullptr);
 void InitLogFolderIfNeeded(); // thread-safe
 Optional<String> LogFolder(); // thread-safe, signal-safe, guaranteed valid after InitLogFolder()
 
-inline DynamicArrayBounded<char, 48> UniqueFilename(String prefix, String suffix, u64& seed) {
+inline BoundedString<48> UniqueFilename(String prefix, String suffix, u64& seed) {
     ASSERT(prefix.size <= 16);
     ASSERT(suffix.size <= 16);
-    DynamicArrayBounded<char, 48> name {prefix};
+    BoundedString<48> name;
+    WriteAdvance(name, prefix);
     auto const chars_added = fmt::IntToString(RandomU64(seed),
-                                              name.data + name.size,
+                                              name.data.data + name.size,
                                               {.base = fmt::IntToStringOptions::Base::Base32});
     ASSERT(chars_added <= 16);
     name.size += chars_added;
-    dyn::AppendSpan(name, suffix);
+    WriteAdvance(name, suffix);
     return name;
 }
 
@@ -613,15 +614,15 @@ struct DirectoryWatcher {
             // if true, ignore all other changes and recursively rescan this directory
             ManualRescanNeeded = 1 << 6,
         };
-        static constexpr DynamicArrayBounded<char, 200> ToString(ChangeTypeFlags c) {
-            DynamicArrayBounded<char, 200> result;
-            if (c & Added) dyn::AppendSpan(result, "Added, ");
-            if (c & Deleted) dyn::AppendSpan(result, "Deleted, ");
-            if (c & Modified) dyn::AppendSpan(result, "Modified, ");
-            if (c & RenamedOldName) dyn::AppendSpan(result, "RenamedOldName, ");
-            if (c & RenamedNewName) dyn::AppendSpan(result, "RenamedNewName, ");
-            if (c & RenamedOldOrNewName) dyn::AppendSpan(result, "RenamedOldOrNewName, ");
-            if (c & ManualRescanNeeded) dyn::AppendSpan(result, "ManualRescanNeeded, ");
+        static constexpr BoundedString<128> ToString(ChangeTypeFlags c) {
+            BoundedString<128> result {};
+            if (c & Added) WriteAdvance(result, "Added, ");
+            if (c & Deleted) WriteAdvance(result, "Deleted, ");
+            if (c & Modified) WriteAdvance(result, "Modified, ");
+            if (c & RenamedOldName) WriteAdvance(result, "RenamedOldName, ");
+            if (c & RenamedNewName) WriteAdvance(result, "RenamedNewName, ");
+            if (c & RenamedOldOrNewName) WriteAdvance(result, "RenamedOldOrNewName, ");
+            if (c & ManualRescanNeeded) WriteAdvance(result, "ManualRescanNeeded, ");
             if (result.size) result.size -= 2;
             return result;
         }

@@ -72,14 +72,13 @@ ErrorCodeOr<void> CustomValueToString(Writer& writer, Key const& key, fmt::Forma
         case KeyType::GlobalInt: return ValueToString(writer, key.Get<s64>(), options);
         case KeyType::Sectioned: {
             auto const k = key.Get<SectionedKey>();
-            DynamicArrayBounded<char, k_max_key_size> buffer;
+            BoundedString<32> int_key;
             String key_str {};
             switch (k.key.tag) {
                 case KeyValueType::String: key_str = k.key.Get<String>(); break;
                 case KeyValueType::Int:
-                    static_assert(k_max_key_size >= 32);
-                    auto const size = fmt::IntToString(k.key.Get<s64>(), buffer.data, {});
-                    key_str = String {buffer.data, size};
+                    int_key = fmt::IntToString(k.key.Get<s64>());
+                    key_str = int_key;
                     break;
             }
 

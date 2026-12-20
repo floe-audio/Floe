@@ -7,7 +7,7 @@
 #include "tests/framework.hpp"
 #include "utils/debug/tracy_wrapped.hpp"
 
-thread_local DynamicArrayBounded<char, k_max_thread_name_size> g_thread_name {};
+thread_local BoundedString<k_max_thread_name_size> g_thread_name {};
 
 // We have 2 possible modes:
 // - No mutex - just check for concurrent access and return false if there is.
@@ -73,8 +73,9 @@ void AssertThreadNameIsValid(String name) {
 
 void SetThreadLocalThreadName(String name) {
     AssertThreadNameIsValid(name);
-    dyn::Assign(g_thread_name, name);
-    tracy::SetThreadName(dyn::NullTerminated(g_thread_name));
+    Assign(g_thread_name, name);
+    g_thread_name.data[g_thread_name.size] = '\0';
+    tracy::SetThreadName(g_thread_name.data.data);
 }
 
 Optional<String> GetThreadLocalThreadName() {

@@ -79,7 +79,7 @@ class Thread {
             : start_function(Move(f))
             , options(o) {
             detail::AssertThreadNameIsValid(name);
-            thread_name = name;
+            Assign(thread_name, name);
         }
         void StartThread() {
             SetThreadName(thread_name, false);
@@ -89,7 +89,7 @@ class Thread {
         // private
         StartFunction start_function;
         ThreadStartOptions options;
-        DynamicArrayBounded<char, k_max_thread_name_size> thread_name {};
+        BoundedString<k_max_thread_name_size> thread_name {};
     };
 
   private:

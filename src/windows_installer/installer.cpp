@@ -63,7 +63,7 @@ struct Component {
     Span<u8 const> data {};
 };
 
-using AppNames = DynamicArrayBounded<char, 250>;
+using AppNames = BoundedString<250>;
 
 struct InstallResult {
     ErrorCodeOr<void> outcome = k_success;
@@ -97,7 +97,7 @@ static FailureGuidance GuidanceForFailure(InstallResult const& result) {
                 String a {};
                 if (!result.apps_using_file.size)
                     a = "Close your DAW and any other music apps, then click Try Again.";
-                else if (Contains(result.apps_using_file, '\n'))
+                else if (Contains(result.apps_using_file.Items(), '\n'))
                     a = "Close these apps, then click Try Again.";
                 else
                     a = "Close this app, then click Try Again.";
@@ -368,10 +368,7 @@ static ErrorCodeOr<AppNames> AppsUsingFile(String file, ArenaAllocator& arena) {
 
         auto const name = TRY_OPT_OR(Narrow(arena, wide_name), continue);
         if (!name.size) continue;
-        auto const separator = names.size ? "\n"_s : ""_s;
-        if (names.size + separator.size + name.size > names.Capacity()) break;
-        dyn::AppendSpan(names, separator);
-        dyn::AppendSpan(names, name);
+        if (!fmt::TryFormatAdvance(names, "{}{}", names.size ? "\n"_s : ""_s, name)) break;
     }
     return names;
 }

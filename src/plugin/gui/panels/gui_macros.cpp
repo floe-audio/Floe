@@ -953,7 +953,7 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
                           });
 
             if (result.enter_pressed || result.buffer_changed)
-                dyn::AssignFitInCapacity(g.engine.macro_names[macro_index], result.text);
+                AssignTruncating(g.engine.macro_names[macro_index], result.text);
 
             if (g.imgui.TextInputJustUnfocused(name_input.imgui_id))
                 RecordUndoableStep(g.engine, "Macro rename");

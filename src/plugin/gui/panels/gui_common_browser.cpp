@@ -63,13 +63,14 @@ void FilterSelection::Add(u64 key, String display_name) {
             DisplayName n;
             if (display_name.size > DisplayName::Capacity()) {
                 constexpr auto k_ellipsis = "…"_s;
-                display_name = display_name.SubSpan(
-                    0,
-                    FindUtf8TruncationPoint(display_name, DisplayName::Capacity() - k_ellipsis.size));
-                n = display_name;
-                dyn::AppendSpan(n, k_ellipsis);
+                WriteAdvance(
+                    n,
+                    display_name.SubSpan(
+                        0,
+                        FindUtf8TruncationPoint(display_name, DisplayName::Capacity() - k_ellipsis.size)));
+                WriteAdvance(n, k_ellipsis);
             } else {
-                n = display_name;
+                WriteAdvance(n, display_name);
             }
             dyn::Append(hashes.items, {.hash = key, .display_name = n});
             break;
@@ -1022,7 +1023,7 @@ static TooltipString FilterValueTooltip(ArenaAllocator& arena,
 }
 
 struct NumUsedForFilterString {
-    DynamicArrayBounded<char, 16> str;
+    BoundedString<16> str;
     f32x2 size;
 };
 
@@ -1391,7 +1392,7 @@ static void SetBrowserMode(CommonBrowserState& state, BrowserMode mode, FilterMo
             state.filter_mode = FilterMode::Single;
             // Browse mode has no filter search box: its root is a short list and an attribute page shows
             // every value it has.
-            dyn::Clear(state.filter_search);
+            state.filter_search.size = 0;
             break;
         case BrowserMode::Filter: state.filter_mode = filter_mode_for_filter; break;
         case BrowserMode::Count: PanicIfReached();
@@ -3883,7 +3884,7 @@ static void DoBrowserToolbarOverflowMenu(GuiBuilder& builder,
 struct ToolbarSearchOptions {
     Box parent;
     imgui::Id text_input_id;
-    DynamicArrayBounded<char, 100>& text;
+    BoundedString<100>& text;
     String placeholder;
     TooltipString tooltip;
     bool dark_mode;
@@ -3982,7 +3983,7 @@ static void DoToolbarSearch(GuiBuilder& builder, ToolbarSearchOptions const& opt
                       });
 
         if (result.buffer_changed) {
-            dyn::AssignFitInCapacity(options.text, result.text);
+            AssignTruncating(options.text, result.text);
             GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
         }
     }
@@ -4015,7 +4016,7 @@ static void DoToolbarSearch(GuiBuilder& builder, ToolbarSearchOptions const& opt
                   .text_colours = Col {.c = Col::Subtext0, .dark_mode = dm},
                   .parent_dictates_hot_and_active = true,
               });
-        if (clear_button.button_fired) dyn::Clear(options.text);
+        if (clear_button.button_fired) options.text.size = 0;
     }
 }
 
@@ -4146,7 +4147,7 @@ static void DoResultsFooter(GuiBuilder& builder,
         auto const text = fmt::Format(builder.arena,
                                       any_refinement ? "matching \"{}\""_s : "matches for \"{}\""_s,
                                       state.search);
-        if (do_removable(text, "Clear the search."_s)) dyn::Clear(state.search);
+        if (do_removable(text, "Clear the search."_s)) state.search.size = 0;
         any_refinement = true;
     }
 
@@ -5067,7 +5068,7 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                         context.state.ClearAll();
                         context.state.browse = {};
                         context.state.favourites.Clear();
-                        dyn::Clear(context.state.search);
+                        context.state.search.size = 0;
                         dyn::RemoveValue(context.state.collapsed_filter_headers, current_item.section_id);
                         break;
                     case Visibility::Loading:

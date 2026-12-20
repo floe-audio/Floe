@@ -206,14 +206,14 @@ ErrorCodeOr<LockableSharedMemory> CreateLockableSharedMemory(String name, usize 
 
     bool success = false;
 
-    auto const mutex_name = fmt::FormatInline<40>("Global\\{}_mutex", name);
+    auto const mutex_name = fmt::FormatInline<48>("Global\\{}_mutex\0", name);
 
     // Global mapping requires SeCreateGlobalPrivilege, which doesn't seems available sometimes. Using Local
     // instead should be fine since I don't think we need to share memory between different terminal server
     // sessions.
-    auto const mapping_name = fmt::FormatInline<40>("Local\\{}_mapping", name);
+    auto const mapping_name = fmt::FormatInline<48>("Local\\{}_mapping\0", name);
 
-    native.mutex = CreateMutexA(nullptr, FALSE, mutex_name.data);
+    native.mutex = CreateMutexA(nullptr, FALSE, mutex_name.data.data);
     if (!native.mutex) return Win32ErrorCode(GetLastError(), "CreateMutexA");
     DEFER {
         if (!success) CloseHandle(native.mutex);
@@ -230,7 +230,7 @@ ErrorCodeOr<LockableSharedMemory> CreateLockableSharedMemory(String name, usize 
                                         PAGE_READWRITE,
                                         (DWORD)((size >> 32) & 0xFFFFFFFF),
                                         (DWORD)(size & 0xFFFFFFFF),
-                                        mapping_name.data);
+                                        mapping_name.data.data);
     if (!native.mapping) return Win32ErrorCode(GetLastError(), "CreateFileMappingA");
     DEFER {
         if (!success) CloseHandle(native.mapping);

@@ -72,12 +72,12 @@ bool IsRunningUnderWine() { return false; }
 void WindowsRaiseException(u32) {}
 #endif
 
-DynamicArrayBounded<char, fmt::k_timestamp_str_size> Timestamp() {
+BoundedString<fmt::k_timestamp_str_size> Timestamp() {
     return fmt::FormatInline<fmt::k_timestamp_str_size>(
         "{}",
         LocalTimeFromNanosecondsSinceEpoch(NanosecondsSinceEpoch()));
 }
-DynamicArrayBounded<char, fmt::k_timestamp_str_size> TimestampUtc() {
+BoundedString<fmt::k_timestamp_str_size> TimestampUtc() {
     return fmt::FormatInline<fmt::k_timestamp_str_size>(
         "{}",
         UtcTimeFromNanosecondsSinceEpoch(NanosecondsSinceEpoch()));

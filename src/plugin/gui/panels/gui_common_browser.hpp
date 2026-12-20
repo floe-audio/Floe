@@ -99,7 +99,7 @@ struct RightClickMenuState {
 };
 
 struct FilterSelection {
-    using DisplayName = DynamicArrayBounded<char, 24>;
+    using DisplayName = BoundedString<24>;
 
     struct SelectedHash {
         u64 hash {};
@@ -301,8 +301,8 @@ struct CommonBrowserState {
     DynamicArray<u64> collapsed_filter_headers {Malloc::Instance()};
     DynamicArray<u64> expanded_filter_headers {Malloc::Instance()};
 
-    DynamicArrayBounded<char, 100> search {};
-    DynamicArrayBounded<char, 100> filter_search {};
+    BoundedString<100> search {};
+    BoundedString<100> filter_search {};
     // Both synced from preferences each frame; filter_mode follows mode.
     BrowserMode mode = BrowserMode::Browse;
     FilterMode filter_mode = FilterMode::Single;

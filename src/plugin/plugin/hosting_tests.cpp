@@ -409,7 +409,7 @@ inline auto operator&(StateProperties a, StateProperties b) { return ToInt(a) & 
 static ErrorCodeOr<Span<u8 const>> MakeState(ArenaAllocator& arena, StateProperties properties) {
     StateSnapshot state;
 
-    state.extras.instance_id = "foo-123"_s;
+    state.extras.instance_id = "foo-123";
 
     for (auto const index : Range(k_num_effect_types))
         state.fx_order[index] = (EffectType)index;
@@ -423,7 +423,7 @@ static ErrorCodeOr<Span<u8 const>> MakeState(ArenaAllocator& arena, StatePropert
         auto const ir_id = GetEmbeddedIrs().irs[0].id;
         state.ir_id = sample_lib::IrId {
             .library = sample_lib::k_builtin_library_id,
-            .ir_id = String {ir_id.data, ir_id.size},
+            .ir_id {String {ir_id.data, ir_id.size}},
         };
     }
 
@@ -443,7 +443,7 @@ static ErrorCodeOr<Span<u8 const>> MakeState(ArenaAllocator& arena, StatePropert
         // TODO: we need to somehow get a library that is widely available: e.g. on CI.
         state.inst_ids[layer_assignment_index] = sample_lib::InstrumentId {
             .library = sample_lib::IdForMdataLibrary("Wraith"),
-            .inst_id = "Endless Stride"_s,
+            .inst_id = "Endless Stride",
         };
         layer_assignment_index = (layer_assignment_index + 1) % k_num_layers;
     }

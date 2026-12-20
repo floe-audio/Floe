@@ -314,7 +314,7 @@ static void HandleStandaloneScreenshotHotkey(GuiState& g, GuiFrameContext const&
     GuiFrameOutput::ScreenshotRequest req {
         .rect = Rect {.xywh {0, 0, (f32)in.window_size.width, (f32)in.window_size.height}},
     };
-    dyn::AssignFitInCapacity(req.output_path, (String)path);
+    if (!TryAssign(req.output_path, path)) return;
     GuiIo().out.request_screenshot = req;
 }
 

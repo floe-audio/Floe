@@ -15,7 +15,7 @@ struct AutosaveState {
     Atomic<u16> autosave_delete_after_days {};
     Atomic<bool> write_experimental_params {};
     Mutex instance_id_mutex {};
-    DynamicArrayBounded<char, k_max_instance_id_size> instance_id;
+    BoundedString<k_max_instance_id_size> instance_id {};
     TimePoint last_save_time {};
     Mutex mutex {};
     StateSnapshot snapshot {};
@@ -35,7 +35,7 @@ ErrorCodeOr<void>
 CleanupOldAutosavesIfNeeded(FloePaths const& paths, ArenaAllocator& scratch_arena, u16 max_age_days);
 
 // threadsafe
-DynamicArrayBounded<char, k_max_instance_id_size> InstanceId(AutosaveState& state);
+BoundedString<k_max_instance_id_size> InstanceId(AutosaveState& state);
 
 enum class AutosaveSetting : u8 {
     AutosaveIntervalSeconds,

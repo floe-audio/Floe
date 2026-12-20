@@ -59,7 +59,7 @@ static void FeedbackPanel(GuiBuilder& builder, FeedbackPanelContext& context, Fe
                                                  .multiline = true,
                                              });
     if (description_field.result && description_field.result->buffer_changed)
-        dyn::AssignFitInCapacity(state.description, description_field.result->text);
+        AssignTruncating(state.description, description_field.result->text);
 
     DoBox(builder,
           {
@@ -76,7 +76,7 @@ static void FeedbackPanel(GuiBuilder& builder, FeedbackPanelContext& context, Fe
                                            .size = f32x2 {layout::k_fill_parent, 30},
                                        });
     if (email_field.result && email_field.result->buffer_changed)
-        dyn::AssignFitInCapacity(state.email, email_field.result->text);
+        AssignTruncating(state.email, email_field.result->text);
 
     if (CheckboxButton(builder, panel, "Include anonymous diagnostic data"_s, state.send_diagnostic_data))
         state.send_diagnostic_data = !state.send_diagnostic_data;
@@ -96,8 +96,8 @@ static void FeedbackPanel(GuiBuilder& builder, FeedbackPanelContext& context, Fe
         switch (return_code) {
             case ReportFeedbackReturnCode::Success: {
                 notification_message = "Feedback submitted successfully"_s;
-                dyn::Clear(state.description);
-                dyn::Clear(state.email);
+                state.description.size = 0;
+                state.email.size = 0;
                 builder.imgui.CloseTopModal();
                 break;
             }

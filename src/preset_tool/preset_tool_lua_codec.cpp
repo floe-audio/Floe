@@ -123,17 +123,13 @@ static int LuaParamLinearRange(lua_State* lua) {
 // In Read functions, the value is on top of the stack on entry. The caller pops it.
 
 struct StringH {
-    template <typename DA>
-    static void Write(lua_State* lua, DA const& s) {
-        lua_pushlstring(lua, s.data, s.size);
-    }
-    template <typename DA>
-    static void Read(lua_State* lua, DA& s) {
+    static void Write(lua_State* lua, String s) { lua_pushlstring(lua, s.data, s.size); }
+    template <usize k_capacity>
+    static void Read(lua_State* lua, BoundedString<k_capacity>& s) {
         if (!lua_isstring(lua, -1)) return;
         size_t len;
         auto str = lua_tolstring(lua, -1, &len);
-        auto copy_len = Min(len, s.Capacity());
-        dyn::Assign(s, {str, copy_len});
+        AssignTruncating(s, {str, len});
     }
     static ErrorCodeOr<void> WriteHelp(Writer& out, String name) {
         return fmt::FormatToWriter(out,
@@ -246,7 +242,7 @@ struct InstIdsH {
                     else
                         lua_pushinteger(lua, (lua_Integer)sid.library);
                     lua_setfield(lua, -2, "library_id");
-                    lua_pushlstring(lua, sid.inst_id.data, sid.inst_id.size);
+                    lua_pushlstring(lua, sid.inst_id.data.data, sid.inst_id.size);
                     lua_setfield(lua, -2, "instrument_id");
                     break;
                 }
@@ -292,8 +288,7 @@ struct InstIdsH {
                                 if (lua_isstring(lua, -1)) {
                                     size_t len;
                                     auto str = lua_tolstring(lua, -1, &len);
-                                    auto copy_len = Min(len, sid.inst_id.Capacity());
-                                    dyn::Assign(sid.inst_id, {str, copy_len});
+                                    AssignTruncating(sid.inst_id, {str, len});
                                 }
                                 lua_pop(lua, 1);
                                 ids[layer_index] = InstrumentId {Move(sid)};
@@ -449,7 +444,7 @@ struct IrIdH {
         else
             lua_pushinteger(lua, (lua_Integer)ir_id.library);
         lua_setfield(lua, -2, "library_id");
-        lua_pushlstring(lua, ir_id.ir_id.data, ir_id.ir_id.size);
+        lua_pushlstring(lua, ir_id.ir_id.data.data, ir_id.ir_id.size);
         lua_setfield(lua, -2, "ir_id");
     }
     static void Read(lua_State* lua, Optional<sample_lib::IrId>& opt) {
@@ -471,8 +466,7 @@ struct IrIdH {
         if (lua_isstring(lua, -1)) {
             size_t len;
             auto str = lua_tolstring(lua, -1, &len);
-            auto copy_len = Min(len, ir_id.ir_id.Capacity());
-            dyn::Assign(ir_id.ir_id, {str, copy_len});
+            AssignTruncating(ir_id.ir_id, {str, len});
         }
         lua_pop(lua, 1);
         opt = Move(ir_id);
@@ -739,7 +733,7 @@ struct MacroNamesH {
         lua_newtable(lua);
         for (u16 i = 0u; i < k_num_macros; ++i) {
             lua_pushinteger(lua, i + 1);
-            lua_pushlstring(lua, names[i].data, names[i].size);
+            lua_pushlstring(lua, names[i].data.data, names[i].size);
             lua_settable(lua, -3);
         }
     }
@@ -752,8 +746,7 @@ struct MacroNamesH {
                 if (macro_index < k_num_macros) {
                     size_t len;
                     auto str = lua_tolstring(lua, -1, &len);
-                    auto copy_len = Min(len, names[macro_index].Capacity());
-                    dyn::Assign(names[macro_index], {str, copy_len});
+                    AssignTruncating(names[macro_index], {str, len});
                 }
             }
             lua_pop(lua, 1);
@@ -1185,7 +1178,7 @@ static StateSnapshot PopulatedSnapshot(u64 seed) {
             case 2: {
                 sample_lib::InstrumentId sid;
                 sid.library = sample_lib::HashLibraryIdString("Test Author/Test Library"_s);
-                dyn::Assign(sid.inst_id, "test_instrument"_s);
+                sid.inst_id = "test_instrument";
                 s.inst_ids[layer] = InstrumentId {Move(sid)};
                 break;
             }
@@ -1193,12 +1186,12 @@ static StateSnapshot PopulatedSnapshot(u64 seed) {
     }
 
     // metadata
-    dyn::Assign(s.metadata.author, "Author Name"_s);
-    dyn::Assign(s.metadata.description, "A description with unicode: \xe2\x9c\x93"_s);
+    s.metadata.author = "Author Name";
+    s.metadata.description = "A description with unicode: \xe2\x9c\x93";
     s.metadata.tags.Set(0);
     if (ToInt(TagType::Count) > 4) s.metadata.tags.Set(4);
 
-    dyn::Assign(s.extras.instance_id, "instance-123"_s);
+    s.extras.instance_id = "instance-123";
     s.extras.preset_uuid = 0x0123456789abcdefull;
 
     // ir_id
@@ -1206,7 +1199,7 @@ static StateSnapshot PopulatedSnapshot(u64 seed) {
         sample_lib::IrId ir;
         // Unregistered, so it's written as a raw 64-bit integer rather than an "Author/Library" string.
         ir.library = sample_lib::HashLibraryIdStringWithoutRegistration("Unregistered Reverb Library"_s);
-        dyn::Assign(ir.ir_id, "hall1"_s);
+        ir.ir_id = "hall1";
         s.ir_id = Move(ir);
     }
 
@@ -1247,7 +1240,7 @@ static StateSnapshot PopulatedSnapshot(u64 seed) {
 
     // macro names
     for (auto const i : Range<u16>(k_num_macros))
-        fmt::Assign(s.macro_names[i], "macro-{}"_s, i);
+        s.macro_names[i] = fmt::FormatInline<k_max_macro_name_length>("macro-{}"_s, i);
 
     // macro destinations: route macro 0 to first two non-legacy params.
     {

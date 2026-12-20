@@ -638,7 +638,7 @@ void SearchBox(GuiBuilder& builder, Box parent, SearchBoxOptions const& options,
     }
 
     if (result && result->buffer_changed) {
-        dyn::AssignFitInCapacity(options.text, result->text);
+        AssignTruncating(options.text, result->text);
         GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
     }
 
@@ -656,7 +656,7 @@ void SearchBox(GuiBuilder& builder, Box parent, SearchBoxOptions const& options,
                       .button_behaviour = imgui::ButtonConfig {},
                   })
                 .button_fired) {
-            dyn::Clear(options.text);
+            options.text.size = 0;
         }
     }
 }

@@ -894,7 +894,7 @@ static bool ClapParamsGetInfo(clap_plugin_t const* plugin, u32 param_index, clap
             auto const name = MutableString {param_info->name, CLAP_NAME_SIZE};
 
             if (module_string.size) {
-                WriteAdvance(pos, name, module_string);
+                WriteAdvance(pos, name, module_string.Items());
                 WriteAdvance(pos, name, ' ');
             }
             WriteAdvance(pos, name, desc.name);
@@ -1430,9 +1430,10 @@ static FloeClapExtension const floe_custom_ext {
                 base = base.SubSpan(0, base.size - k_full_suffix.size);
                 full_window = true;
             }
-            dyn::Assign(floe.app_window->frame_state.requested_screenshot_id_name, base);
-            dyn::Assign(floe.app_window->frame_state.requested_screenshot_output_path, out_path);
-            floe.app_window->frame_state.requested_screenshot_full_window = full_window;
+            auto& frame_state = floe.app_window->frame_state;
+            if (!TryAssign(frame_state.requested_screenshot_output_path, out_path)) return false;
+            if (!TryAssign(frame_state.requested_screenshot_id_name, base)) return false;
+            frame_state.requested_screenshot_full_window = full_window;
             return true;
         } catch (PanicException) {
             return false;
@@ -1512,10 +1513,7 @@ static FloeClapExtension const floe_custom_ext {
                 return false;
             DEFER { LeaveLogicalMainThread(); };
             if (!floe.app_window) return false;
-            auto& dump_path = floe.app_window->frame_state.ui_dump_output_path;
-            if (!dump_path.Reserve(out_path.size)) return false;
-            dyn::Assign(dump_path, out_path);
-            return true;
+            return TryAssign(floe.app_window->frame_state.ui_dump_output_path, out_path);
         } catch (PanicException) {
             return false;
         }

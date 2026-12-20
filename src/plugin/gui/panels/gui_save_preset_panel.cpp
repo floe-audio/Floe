@@ -196,7 +196,7 @@ SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePreset
                                          });
             input.result && input.result->buffer_changed) {
             ASSERT(input.result->text.size < 10000);
-            dyn::AssignFitInCapacity(state.metadata.author, input.result->text);
+            AssignTruncating(state.metadata.author, input.result->text);
         }
 
         if (IconButton(builder,
@@ -218,7 +218,7 @@ SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePreset
                            k_font_body_size,
                            k_font_body_size)
                     .button_fired) {
-                dyn::Assign(state.metadata.author, remembered_name.value.Get<String>());
+                AssignTruncating(state.metadata.author, remembered_name.value.Get<String>());
             }
         }
     }
@@ -251,7 +251,7 @@ SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePreset
                                                          .multiline = true,
                                                      });
             description_field.result && description_field.result->buffer_changed)
-            dyn::AssignFitInCapacity(state.metadata.description, description_field.result->text);
+            AssignTruncating(state.metadata.description, description_field.result->text);
     }
 
     auto const tags_container = DoBox(builder,

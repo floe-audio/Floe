@@ -1752,14 +1752,14 @@ struct ParamDescriptor {
     constexpr bool IsEffectParam() const { return module_parts[0] == ParameterModule::Effect; }
     constexpr bool IsLayerParam() const { return LayerIndexFromModule(module_parts[0]).HasValue(); }
 
-    DynamicArrayBounded<char, 128> ModuleString(String separator = "/", bool abbreviated = false) const {
-        DynamicArrayBounded<char, 128> result {};
+    BoundedString<128> ModuleString(String separator = "/", bool abbreviated = false) const {
+        BoundedString<128> result;
         for (auto m : module_parts) {
             if (m == ParameterModule::None) break;
-            if (result.size != 0) dyn::AppendSpan(result, separator);
-            dyn::AppendSpan(result,
-                            !abbreviated ? k_parameter_module_strings[int(m)].name
-                                         : k_parameter_module_strings[int(m)].abbr);
+            if (result.size != 0) WriteAdvance(result, separator);
+            WriteAdvance(result,
+                         !abbreviated ? k_parameter_module_strings[int(m)].name
+                                      : k_parameter_module_strings[int(m)].abbr);
         }
         return result;
     }

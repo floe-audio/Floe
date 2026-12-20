@@ -496,12 +496,10 @@ TEST_CASE(TestLogRingBuffer) {
     SUBCASE("randomly add strings") {
         u64 seed = RandomSeed();
         for (auto _ : Range(1000)) {
-            DynamicArrayBounded<char, 32> string;
-            auto const string_size = RandomIntInRange<u32>(seed, 1, string.Capacity() - 1);
-            for (auto _ : Range(string_size)) {
-                auto const c = RandomIntInRange<char>(seed, 'a', 'z');
-                dyn::AppendAssumeCapacity(string, c);
-            }
+            BoundedString<32> string;
+            string.size = RandomIntInRange<u32>(seed, 1, string.Capacity() - 1);
+            for (auto& c : string)
+                c = RandomIntInRange<char>(seed, 'a', 'z');
             ring.Write(string);
         }
         snapshot = ring.TakeSnapshot();
