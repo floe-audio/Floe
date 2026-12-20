@@ -556,6 +556,7 @@ static void SaveEnabledMidiInputs(DeviceManager& dm) {
         AppendSpan(joined_names, name);
     }
     persistent_store::SetValue(*dm.store, k_midi_inputs_store_key, joined_names.Items().ToConstByteSpan());
+    persistent_store::WriteIfNeeded(*dm.store);
 }
 
 static void SaveDeviceSelection(DeviceManager& dm, persistent_store::Id key, String name) {
@@ -563,6 +564,7 @@ static void SaveDeviceSelection(DeviceManager& dm, persistent_store::Id key, Str
     if (!dm.store) return;
     persistent_store::RemoveValue(*dm.store, key, k_nullopt);
     if (name.size) persistent_store::AddValue(*dm.store, key, name.ToConstByteSpan());
+    persistent_store::WriteIfNeeded(*dm.store);
 }
 
 static Optional<String> StorePath(ArenaAllocator& arena) {

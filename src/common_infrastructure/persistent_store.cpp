@@ -119,9 +119,9 @@ ErrorCodeOr<ReadResult> ReadEntireStoreFile(String path, ArenaAllocator& arena) 
 
 static bool InitIfNeeded(Store& store) {
     // If the file is newer than the last time we read/wrote it, we need to re-read it; another process may
-    // have updated it.
-    if (store.actual_file_last_modified_microsec.Load(LoadMemoryOrder::Acquire) >
-        store.file_last_modified_microsec)
+    // have updated it. Unwritten changes of our own are probably more recent though, so they win.
+    if (!store.write_to_file_needed && store.actual_file_last_modified_microsec.Load(
+                                           LoadMemoryOrder::Acquire) > store.file_last_modified_microsec)
         store.init = false;
 
     if (store.init) return store.store_valid;
@@ -143,35 +143,48 @@ static bool InitIfNeeded(Store& store) {
     return true;
 }
 
-static void WriteFile(Store& store) {
-    auto const file_last_modified = NanosecondsSinceEpoch();
-    store.file_last_modified_microsec = (u64)(file_last_modified / 1000);
+Optional<FileWrite> TakeFileWriteIfNeeded(Store& store) {
+    if (!store.write_to_file_needed) return k_nullopt;
+    store.write_to_file_needed = false;
 
-    auto file = TRY_OR(OpenFile(store.filepath,
-                                {
-                                    .capability = FileMode::Capability::Write,
-                                    .win32_share = FileMode::Share::ReadWrite,
-                                    .creation = FileMode::Creation::CreateAlways,
-                                    .everyone_read_write = true,
-                                }),
-                       return;);
+    FileWrite result {.last_modified_ns = NanosecondsSinceEpoch()};
+    store.file_last_modified_microsec = (u64)(result.last_modified_ns / 1000);
 
-    TRY_OR(file.Lock({.type = FileLockOptions::Type::Exclusive}), return);
+    ArenaAllocatorWithInlineStorage<Kb(4)> scratch_arena {Malloc::Instance()};
+    AllocatingWriter writer {scratch_arena};
+    MUST(Write(store, writer.writer));
+    Assign(result.data, writer.Written());
+    Assign(result.path, store.filepath);
+    return result;
+}
+
+ErrorCodeOr<void> PerformFileWrite(FileWrite const& write) {
+    auto file = TRY(OpenFile(write.path,
+                             {
+                                 .capability = FileMode::Capability::Write,
+                                 .win32_share = FileMode::Share::ReadWrite,
+                                 .creation = FileMode::Creation::CreateAlways,
+                                 .everyone_read_write = true,
+                             }));
+
+    TRY(file.Lock({.type = FileLockOptions::Type::Exclusive}));
     DEFER { auto _ = file.Unlock(); };
 
-    Array<u8, Kb(4)> buffer;
-    auto writer = file.Writer(buffer);
-    DEFER {
-        writer.FlushOrDiscard();
-        auto _ = file.Flush();
-    };
-    TRY_OR(Write(store, writer), {
-        LogError(ModuleName::PersistentStore, "Failed to write data to persistent store: {}", error);
-        return;
-    });
-    auto _ = writer.Flush();
-    auto _ = file.Flush();
-    auto _ = file.SetLastModifiedTimeNsSinceEpoch(file_last_modified);
+    TRY(file.Write(write.data));
+    TRY(file.Flush());
+    TRY(file.SetLastModifiedTimeNsSinceEpoch(write.last_modified_ns));
+    return k_success;
+}
+
+void ReportFileWriteError(ErrorCode error) {
+    LogError(ModuleName::PersistentStore, "Failed to write persistent store: {}", error);
+}
+
+void WriteIfNeeded(Store& store) {
+    auto const write = TakeFileWriteIfNeeded(store);
+    if (!write) return;
+    if (auto const outcome = PerformFileWrite(*write); outcome.HasError())
+        ReportFileWriteError(outcome.Error());
 }
 
 ErrorCodeOr<s128> ReadStoreFileModifiedTime(String path) {
@@ -216,20 +229,20 @@ Result Get(Store& store, Id id) {
 void AddValue(Store& store, Id id, Span<u8 const> data) {
     if (!InitIfNeeded(store)) return;
     AddValue(store, store.arena, id, data);
-    WriteFile(store);
+    store.write_to_file_needed = true;
 }
 
 void RemoveValue(Store& store, Id id, Optional<Span<u8 const>> value) {
     if (!InitIfNeeded(store)) return;
     RemoveValue((StoreTable&)store, id, value);
-    WriteFile(store);
+    store.write_to_file_needed = true;
 }
 
 void SetValue(Store& store, Id id, Span<u8 const> data) {
     if (!InitIfNeeded(store)) return;
     RemoveValue((StoreTable&)store, id, k_nullopt);
     AddValue(store, store.arena, id, data);
-    WriteFile(store);
+    store.write_to_file_needed = true;
 }
 
 TEST_CASE(TestPersistentStore) {
@@ -288,6 +301,28 @@ TEST_CASE(TestPersistentStore) {
 
         RemoveValue(store, 1, k_nullopt);
         CHECK_EQ(store.size, 0u);
+    }
+
+    SUBCASE("changes are only written when taken") {
+        auto const filepath = tests::TempFilename(tester);
+        {
+            Store store {.filepath = filepath};
+            CHECK(!TakeFileWriteIfNeeded(store));
+
+            SetValue(store, 1, "value1"_s.ToConstByteSpan());
+            CHECK(GetFileType(filepath).HasError());
+
+            auto const write = TakeFileWriteIfNeeded(store);
+            REQUIRE(write);
+            CHECK(!TakeFileWriteIfNeeded(store));
+            REQUIRE(!PerformFileWrite(*write).HasError());
+        }
+        {
+            Store store {.filepath = filepath};
+            auto const r = Get(store, 1);
+            REQUIRE(r.tag == GetResult::Found);
+            CHECK_EQ(r.Get<Value const*>()->data, "value1"_s.ToConstByteSpan());
+        }
     }
 
     return k_success;

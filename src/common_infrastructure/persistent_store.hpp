@@ -95,6 +95,7 @@ struct Store : StoreTable {
     u64 file_last_modified_microsec {};
     bool init = false;
     bool store_valid = false;
+    bool write_to_file_needed = false;
 };
 
 enum class GetResult : u8 {
@@ -105,7 +106,8 @@ enum class GetResult : u8 {
 
 using Result = TaggedUnion<GetResult, TypeAndTag<Value const*, GetResult::Found>>;
 
-// These functions will automatically read/write to the file as needed.
+// These functions will automatically read the file as needed. Changes are only written to the file by
+// WriteIfNeeded, or by passing TakeFileWriteIfNeeded's result to PerformFileWrite.
 // The data is cloned.
 
 // Main-thread.
@@ -144,6 +146,23 @@ PUBLIC void SetFlag(Store& store, Id id, bool state) {
     else
         RemoveFlag(store, id);
 }
+
+struct FileWrite {
+    MallocArrayList<u8> data {};
+    MallocArrayList<char> path {};
+    s128 last_modified_ns {};
+};
+
+// Main-thread. Serialises the store if it has changed, so the file can be written on another thread.
+Optional<FileWrite> TakeFileWriteIfNeeded(Store& store);
+
+// Any thread.
+ErrorCodeOr<void> PerformFileWrite(FileWrite const& write);
+
+void ReportFileWriteError(ErrorCode error);
+
+// Main-thread.
+void WriteIfNeeded(Store& store);
 
 // Background thread.
 void StoreActualFileModifiedTime(Store& store);

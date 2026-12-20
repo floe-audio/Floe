@@ -244,6 +244,7 @@ GuiState::~GuiState() {
     CancelConfirmationDialog(confirmation_dialog_state);
     ShutdownFileTrasher(file_trasher);
     Shutdown(license_file_read, shared_engine_systems.thread_pool);
+    WriteFilesInBackgroundIfNeeded(shared_engine_systems);
     Shutdown(library_images);
     Shutdown(waveform_images);
 
@@ -624,7 +625,7 @@ void GuiUpdate(GuiState& g) {
     MaybeFireScreenshot(g);
     MaybeWriteUiDump(g);
 
-    prefs::WriteIfNeeded(g.prefs);
+    WriteFilesInBackgroundIfNeeded(g.shared_engine_systems);
 }
 
 ErrorCodeOr<void> EncodeGuiState(GuiState& g, Writer& writer) {

@@ -158,10 +158,38 @@ SharedEngineSystems::~SharedEngineSystems() {
 
     ShutdownPresetServer(preset_server);
 
+    Shutdown(prefs_file_write, thread_pool);
+    Shutdown(persistent_store_file_write, thread_pool);
     prefs::WriteIfNeeded(prefs);
+    persistent_store::WriteIfNeeded(persistent_store);
     prefs::Deinit(prefs);
 
     ShutdownBackgroundErrorReporting();
+}
+
+void WriteFilesInBackgroundIfNeeded(SharedEngineSystems& systems) {
+    ASSERT(g_is_logical_main_thread);
+    auto& thread_pool = systems.thread_pool;
+
+    if (auto const done = TryCollect(systems.prefs_file_write, thread_pool); done && done->result.HasError())
+        prefs::ReportFileWriteError(done->result.Error());
+    if (!PendingRequest(systems.prefs_file_write))
+        if (auto write = prefs::TakeFileWriteIfNeeded(systems.prefs))
+            Submit(systems.prefs_file_write, thread_pool, Move(*write));
+
+    if (auto const done = TryCollect(systems.persistent_store_file_write, thread_pool);
+        done && done->result.HasError())
+        persistent_store::ReportFileWriteError(done->result.Error());
+    if (!PendingRequest(systems.persistent_store_file_write))
+        if (auto write = persistent_store::TakeFileWriteIfNeeded(systems.persistent_store))
+            Submit(systems.persistent_store_file_write, thread_pool, Move(*write));
+}
+
+void SharedEngineSystems::RequestGuiUpdateForAllInstances() {
+    registered_floe_instances_mutex.Lock();
+    DEFER { registered_floe_instances_mutex.Unlock(); };
+    for (auto const index : registered_floe_instances)
+        RequestGuiUpdate(index);
 }
 
 void SharedEngineSystems::RegisterFloeInstance(FloeInstanceIndex index) {

@@ -3,6 +3,7 @@
 
 #pragma once
 #include "foundation/foundation.hpp"
+#include "utils/thread_extra/async_operation.hpp"
 #include "utils/thread_extra/thread_pool.hpp"
 
 #include "common_infrastructure/paths.hpp"
@@ -28,6 +29,7 @@ struct SharedEngineSystems {
 
     void RegisterFloeInstance(FloeInstanceIndex index);
     void UnregisterFloeInstance(FloeInstanceIndex index);
+    void RequestGuiUpdateForAllInstances();
 
     RecursiveMutex registered_floe_instances_mutex {};
     BoundedArray<FloeInstanceIndex, k_max_num_floe_instances> registered_floe_instances {};
@@ -46,4 +48,19 @@ struct SharedEngineSystems {
     Thread polling_thread {};
     Mutex polling_mutex {};
     Atomic<u32> polling_running = 0;
+
+    // At most one write of each file is in flight; changes made meanwhile are written once it finishes.
+    AsyncOperation<prefs::FileWrite, ErrorCodeOr<void>> prefs_file_write {
+        .policy = AsyncOperationPolicy::InOrder,
+        .work = prefs::PerformFileWrite,
+        .wake = [this]() { this->RequestGuiUpdateForAllInstances(); },
+    };
+    AsyncOperation<persistent_store::FileWrite, ErrorCodeOr<void>> persistent_store_file_write {
+        .policy = AsyncOperationPolicy::InOrder,
+        .work = persistent_store::PerformFileWrite,
+        .wake = [this]() { this->RequestGuiUpdateForAllInstances(); },
+    };
 };
+
+// Main-thread. Writes changed preferences and persistent store files on the thread pool.
+void WriteFilesInBackgroundIfNeeded(SharedEngineSystems& systems);

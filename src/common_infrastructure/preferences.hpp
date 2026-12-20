@@ -109,6 +109,8 @@ ErrorCodeOr<void> WritePreferencesTable(PreferencesTable const& table, Writer& w
 ErrorCodeOr<void> WritePreferencesFile(PreferencesTable const& table,
                                        String path,
                                        Optional<s128> set_last_modified = NanosecondsSinceEpoch());
+// Any thread.
+ErrorCodeOr<void> WritePreferencesFileData(String data, String path, Optional<s128> set_last_modified);
 
 // NOTE: you shouldn't trust the values you get from any of the Lookup functions. They could be manually
 // modified in the file, or they could be from a different version of Floe that had different uses of the same
@@ -342,6 +344,21 @@ void ReplacePreferences(Preferences& preferences,
 // first is the most preferred. Returns the index of the path that was used, or nullopt if no path was used.
 Optional<usize> Init(Preferences& preferences, Span<String const> possible_paths);
 void Deinit(Preferences& preferences);
+
+struct FileWrite {
+    MallocArrayList<char> data {};
+    MallocArrayList<char> path {};
+    s128 last_modified_ns {};
+};
+
+// Serialises the preferences if they've changed, so the file can be written on another thread.
+Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& preferences,
+                                          Optional<String> override_write_path = {});
+
+// Any thread.
+ErrorCodeOr<void> PerformFileWrite(FileWrite const& write);
+
+void ReportFileWriteError(ErrorCode error);
 
 void WriteIfNeeded(Preferences& preferences, Optional<String> override_write_path = {});
 

@@ -498,6 +498,13 @@ ErrorCodeOr<void> WritePreferencesTable(PreferencesTable const& table, Writer& w
 
 ErrorCodeOr<void>
 WritePreferencesFile(PreferencesTable const& table, String path, Optional<s128> set_last_modified) {
+    ArenaAllocatorWithInlineStorage<Kb(4)> scratch_arena {Malloc::Instance()};
+    AllocatingWriter writer {scratch_arena};
+    MUST(WritePreferencesTable(table, writer.writer));
+    return WritePreferencesFileData(writer.WrittenString(), path, set_last_modified);
+}
+
+ErrorCodeOr<void> WritePreferencesFileData(String data, String path, Optional<s128> set_last_modified) {
     LogDebug(ModuleName::Preferences, "Writing preferences file: {}", path);
 
     // We want to avoid partially-written files and so use the atomic rename approach.
@@ -522,12 +529,7 @@ WritePreferencesFile(PreferencesTable const& table, String path, Optional<s128> 
                                      .everyone_read_write = true,
                                  }));
 
-        Array<u8, Kb(4)> buffer;
-        auto writer = file.Writer(buffer);
-        DEFER { writer.DiscardBuffered(); };
-        TRY(WritePreferencesTable(table, writer));
-
-        TRY(writer.Flush());
+        TRY(file.Write(data));
         TRY(file.Flush());
 
         // Rename preserves mtime: the final file's mtime is exact, and the watcher keeps ignoring our
@@ -974,23 +976,36 @@ void Deinit(Preferences& prefs) {
     if (prefs.watcher.HasValue()) DestoryDirectoryWatcher(prefs.watcher.Value());
 }
 
-void WriteIfNeeded(Preferences& prefs, Optional<String> override_write_path) {
-    if (!prefs.write_to_file_needed) return;
+Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Optional<String> override_write_path) {
+    if (!prefs.write_to_file_needed) return k_nullopt;
+    prefs.write_to_file_needed = false;
 
     prefs.last_known_file_modified_time = NanosecondsSinceEpoch();
-    TRY_OR(WritePreferencesFile(prefs,
-                                override_write_path.ValueOr(PreferencesFilepath()),
-                                prefs.last_known_file_modified_time),
-           {
-               // TODO: show disk-full to the user instead.
-               if (error != FilesystemError::DiskFull)
-                   ReportError(ErrorLevel::Error,
-                               SourceLocationHash(),
-                               "failed to write preferences file: {}",
-                               error);
-           });
+    FileWrite result {.last_modified_ns = prefs.last_known_file_modified_time};
 
-    prefs.write_to_file_needed = false;
+    ArenaAllocatorWithInlineStorage<Kb(4)> scratch_arena {Malloc::Instance()};
+    AllocatingWriter writer {scratch_arena};
+    MUST(WritePreferencesTable(prefs, writer.writer));
+    Assign(result.data, writer.WrittenString());
+    Assign(result.path, override_write_path.ValueOr(PreferencesFilepath()));
+    return result;
+}
+
+ErrorCodeOr<void> PerformFileWrite(FileWrite const& write) {
+    return WritePreferencesFileData(write.data, write.path, write.last_modified_ns);
+}
+
+void ReportFileWriteError(ErrorCode error) {
+    // TODO: show disk-full to the user instead.
+    if (error != FilesystemError::DiskFull)
+        ReportError(ErrorLevel::Error, SourceLocationHash(), "failed to write preferences file: {}", error);
+}
+
+void WriteIfNeeded(Preferences& prefs, Optional<String> override_write_path) {
+    auto const write = TakeFileWriteIfNeeded(prefs, override_write_path);
+    if (!write) return;
+    if (auto const outcome = PerformFileWrite(*write); outcome.HasError())
+        ReportFileWriteError(outcome.Error());
 }
 
 void ReplacePreferences(Preferences& prefs, PreferencesTable const& new_table, ReplaceOptions options) {
