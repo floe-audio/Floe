@@ -887,16 +887,13 @@ static bool ClapParamsGetInfo(clap_plugin_t const* plugin, u32 param_index, clap
 
         // CLAP hosts do not show the module as well as the name - despite this being part of the spec. We
         // have no option but to also put the module in the name.
-        if (auto const module_string = desc.ModuleString(abbreviated_names ? ""_s : " ", abbreviated_names);
+        auto const name = MutableString {param_info->name, CLAP_NAME_SIZE};
+        if (auto const module_string =
+                desc.ModuleString(name, abbreviated_names ? ""_s : " ", abbreviated_names);
             (module_string.size + 1 + desc.name.size + 1 <= CLAP_NAME_SIZE)) {
             // Fill module + name.
-            usize pos = 0;
-            auto const name = MutableString {param_info->name, CLAP_NAME_SIZE};
-
-            if (module_string.size) {
-                WriteAdvance(pos, name, module_string.Items());
-                WriteAdvance(pos, name, ' ');
-            }
+            auto pos = module_string.size;
+            if (pos) WriteAdvance(pos, name, ' ');
             WriteAdvance(pos, name, desc.name);
             WriteAdvance(pos, name, '\0');
 
@@ -906,7 +903,8 @@ static bool ClapParamsGetInfo(clap_plugin_t const* plugin, u32 param_index, clap
             CopyStringIntoBufferWithNullTerm(param_info->name, desc.name);
         }
 
-        CopyStringIntoBufferWithNullTerm(param_info->module, desc.ModuleString());
+        auto const module_string = desc.ModuleString(Span<char> {param_info->module, CLAP_PATH_SIZE - 1});
+        param_info->module[module_string.size] = '\0';
         param_info->cookie = nullptr;
         param_info->flags = 0;
         if (!desc.flags.not_automatable) param_info->flags |= CLAP_PARAM_IS_AUTOMATABLE;

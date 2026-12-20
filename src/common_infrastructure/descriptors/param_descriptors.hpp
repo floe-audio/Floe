@@ -1752,15 +1752,23 @@ struct ParamDescriptor {
     constexpr bool IsEffectParam() const { return module_parts[0] == ParameterModule::Effect; }
     constexpr bool IsLayerParam() const { return LayerIndexFromModule(module_parts[0]).HasValue(); }
 
-    BoundedString<128> ModuleString(String separator = "/", bool abbreviated = false) const {
-        BoundedString<128> result;
+    // The result is a view of the buffer. It must fit.
+    String ModuleString(Span<char> buffer, String separator = "/", bool abbreviated = false) const {
+        usize pos = 0;
         for (auto m : module_parts) {
             if (m == ParameterModule::None) break;
-            if (result.size != 0) WriteAdvance(result, separator);
-            WriteAdvance(result,
+            if (pos != 0) WriteAdvance(pos, buffer, separator);
+            WriteAdvance(pos,
+                         buffer,
                          !abbreviated ? k_parameter_module_strings[int(m)].name
                                       : k_parameter_module_strings[int(m)].abbr);
         }
+        return {buffer.data, pos};
+    }
+
+    BoundedString<128> ModuleString(String separator = "/", bool abbreviated = false) const {
+        BoundedString<128> result;
+        result.size = ModuleString(Span<char> {result.data}, separator, abbreviated).size;
         return result;
     }
 

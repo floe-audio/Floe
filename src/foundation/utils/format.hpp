@@ -738,14 +738,14 @@ PUBLIC_INLINE BoundedString<k_size> JoinInlineTruncating(Span<String const> stri
     return result;
 }
 
-// buffer must be at least 16 bytes
-PUBLIC usize PrettyFileSize(f64 size, char* buffer) {
-    constexpr int k_buffer_size = 16;
+// The result is a view of the buffer, which must be at least 16 bytes.
+PUBLIC String PrettyFileSize(Span<char> buffer, f64 size) {
+    ASSERT(buffer.size >= 16);
     char const* units[] = {"B", "kB", "MB", "GB", "TB", "PB"};
     u32 unit = 0;
 
     // Max string: "1024.00 PB" (10 chars)
-    if (size >= 1024.0 * 1024.0 * 1024.0 * 1024.0 * 1024.0 * 1024.0) return 0;
+    if (size >= 1024.0 * 1024.0 * 1024.0 * 1024.0 * 1024.0 * 1024.0) return {};
 
     while (size >= 1024.0 && unit < 5) {
         size /= 1024.0;
@@ -753,14 +753,14 @@ PUBLIC usize PrettyFileSize(f64 size, char* buffer) {
     }
 
     auto const num_written =
-        stbsp_snprintf(buffer, k_buffer_size, unit >= 3 ? "%.2f %s" : "%.0f %s", size, units[unit]);
-    ASSERT(num_written >= 0 && num_written < k_buffer_size);
-    return (usize)num_written;
+        stbsp_snprintf(buffer.data, 16, unit >= 3 ? "%.2f %s" : "%.0f %s", size, units[unit]);
+    ASSERT(num_written >= 0 && num_written < 16);
+    return {buffer.data, (usize)num_written};
 }
 
 PUBLIC_INLINE BoundedString<16> PrettyFileSize(f64 size) {
     BoundedString<16> result;
-    result.size = PrettyFileSize(size, result.data.data);
+    result.size = PrettyFileSize(Span<char> {result.data}, size).size;
     return result;
 }
 
