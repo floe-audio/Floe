@@ -222,10 +222,8 @@ static String FolderPathString(FolderNode const* folder, ArenaAllocator& arena) 
 
 static ErrorCodeOr<void> WriteTagsArray(Context& ctx, TagsBitset const& tags) {
     TRY(WriteArrayBegin(ctx));
-    tags.ForEachSetBit([&](usize bit) {
-        auto const& info = GetTagInfo((TagType)bit);
-        auto _ = WriteValue(ctx, info.name);
-    });
+    for (auto const tag_index : Range(ToInt(TagType::Count)))
+        if (tags.Get(tag_index)) TRY(WriteValue(ctx, GetTagInfo((TagType)tag_index).name));
     TRY(WriteArrayEnd(ctx));
     return k_success;
 }
