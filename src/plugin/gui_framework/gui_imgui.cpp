@@ -119,7 +119,7 @@ static inline int NarrowCharacter(char* buf, int buf_size, unsigned int c) {
         if (buf_size < 3) return 0;
         buf[0] = (char)(0xe0 + (c >> 12));
         buf[1] = (char)(0x80 + ((c >> 6) & 0x3f));
-        buf[2] = (char)(0x80 + ((c) & 0x3f));
+        buf[2] = (char)(0x80 + (c & 0x3f));
         return 3;
     }
     if (c <= 0x10FFFF) {
@@ -127,7 +127,7 @@ static inline int NarrowCharacter(char* buf, int buf_size, unsigned int c) {
         buf[0] = (char)(0xf0 + (c >> 18));
         buf[1] = (char)(0x80 + ((c >> 12) & 0x3f));
         buf[2] = (char)(0x80 + ((c >> 6) & 0x3f));
-        buf[3] = (char)(0x80 + ((c) & 0x3f));
+        buf[3] = (char)(0x80 + (c & 0x3f));
         return 4;
     }
     // Invalid code point, the max Unicode is 0x10FFFF

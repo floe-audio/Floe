@@ -396,12 +396,12 @@ void DrawList::AddPolyline(Span<f32x2 const> points_span,
 
         if (!thick_line) {
             if (!closed) {
-                temp_points[0] = points[0] + temp_normals[0] * aa_size;
-                temp_points[1] = points[0] - temp_normals[0] * aa_size;
+                temp_points[0] = points[0] + (temp_normals[0] * aa_size);
+                temp_points[1] = points[0] - (temp_normals[0] * aa_size);
                 temp_points[((points_count - 1) * 2) + 0] =
-                    points[points_count - 1] + temp_normals[points_count - 1] * aa_size;
+                    points[points_count - 1] + (temp_normals[points_count - 1] * aa_size);
                 temp_points[((points_count - 1) * 2) + 1] =
-                    points[points_count - 1] - temp_normals[points_count - 1] * aa_size;
+                    points[points_count - 1] - (temp_normals[points_count - 1] * aa_size);
             }
 
             // FIXME-OPT: Merge the different loops, possibly remove the temporary buffer.
@@ -456,20 +456,20 @@ void DrawList::AddPolyline(Span<f32x2 const> points_span,
         } else {
             f32 const half_inner_thickness = (thickness - aa_size) * 0.5f;
             if (!closed) {
-                temp_points[0] = points[0] + temp_normals[0] * (half_inner_thickness + aa_size);
-                temp_points[1] = points[0] + temp_normals[0] * (half_inner_thickness);
-                temp_points[2] = points[0] - temp_normals[0] * (half_inner_thickness);
-                temp_points[3] = points[0] - temp_normals[0] * (half_inner_thickness + aa_size);
+                temp_points[0] = points[0] + (temp_normals[0] * (half_inner_thickness + aa_size));
+                temp_points[1] = points[0] + (temp_normals[0] * half_inner_thickness);
+                temp_points[2] = points[0] - (temp_normals[0] * half_inner_thickness);
+                temp_points[3] = points[0] - (temp_normals[0] * (half_inner_thickness + aa_size));
                 temp_points[((points_count - 1) * 4) + 0] =
                     points[points_count - 1] +
-                    temp_normals[points_count - 1] * (half_inner_thickness + aa_size);
+                    (temp_normals[points_count - 1] * (half_inner_thickness + aa_size));
                 temp_points[((points_count - 1) * 4) + 1] =
-                    points[points_count - 1] + temp_normals[points_count - 1] * (half_inner_thickness);
+                    points[points_count - 1] + (temp_normals[points_count - 1] * half_inner_thickness);
                 temp_points[((points_count - 1) * 4) + 2] =
-                    points[points_count - 1] - temp_normals[points_count - 1] * (half_inner_thickness);
+                    points[points_count - 1] - (temp_normals[points_count - 1] * half_inner_thickness);
                 temp_points[((points_count - 1) * 4) + 3] =
                     points[points_count - 1] -
-                    temp_normals[points_count - 1] * (half_inner_thickness + aa_size);
+                    (temp_normals[points_count - 1] * (half_inner_thickness + aa_size));
             }
 
             // FIXME-OPT: Merge the different loops, possibly remove the temporary buffer.
@@ -600,7 +600,7 @@ void DrawList::AddConvexPolyFilled(Span<f32x2 const> points_span, u32 col, bool 
         auto const vtx_inner_idx = vtx_current_idx;
         auto const vtx_outer_idx = vtx_current_idx + 1;
         for (u32 i = 2; i < points_count; i++) {
-            idx_write_ptr[0] = (DrawIdx)(vtx_inner_idx);
+            idx_write_ptr[0] = (DrawIdx)vtx_inner_idx;
             idx_write_ptr[1] = (DrawIdx)(vtx_inner_idx + (((unsigned)i - 1) << 1));
             idx_write_ptr[2] = (DrawIdx)(vtx_inner_idx + ((unsigned)i << 1));
             idx_write_ptr += 3;
@@ -723,7 +723,7 @@ static void PathBezierToCasteljau(BasicDynamicArray<f32x2>* path,
     f32 d3 = (((x3 - x4) * dy) - ((y3 - y4) * dx));
     d2 = (d2 >= 0) ? d2 : -d2;
     d3 = (d3 >= 0) ? d3 : -d3;
-    if ((d2 + d3) * (d2 + d3) < tess_tol * (dx * dx + dy * dy)) {
+    if ((d2 + d3) * (d2 + d3) < tess_tol * ((dx * dx) + (dy * dy))) {
         path->PushBack(f32x2 {x4, y4});
     } else if (level < 10) {
         f32 const x12 = (x1 + x2) * 0.5f;
@@ -1100,8 +1100,8 @@ void DrawList::AddDropShadow(f32x2 a,
 
     for (auto const ring_index : Range(k_num_rings)) {
         auto const t = (f32)ring_index / (f32)(k_num_rings - 1);
-        auto const distance_from_edge = (t * 2.0f - 1.0f) * half_blur;
-        auto const fade = 1.0f - (t * t * (3.0f - 2.0f * t));
+        auto const distance_from_edge = ((t * 2.0f) - 1.0f) * half_blur;
+        auto const fade = 1.0f - (t * t * (3.0f - (2.0f * t)));
         auto const ring_col = colour_no_alpha | ((u32)(base_alpha * fade) << k_alpha_shift);
 
         for (auto const& c : corners) {
@@ -1109,7 +1109,7 @@ void DrawList::AddDropShadow(f32x2 a,
             for (auto const segment_index : Range(k_segments_per_corner + 1)) {
                 auto const angle =
                     c.start_angle + ((f32)segment_index / (f32)k_segments_per_corner * k_pi<> * 0.5f);
-                vtx_write_ptr->pos = c.centre + f32x2 {Cos(angle), Sin(angle)} * radius;
+                vtx_write_ptr->pos = c.centre + (f32x2 {Cos(angle), Sin(angle)} * radius);
                 vtx_write_ptr->uv = uv;
                 vtx_write_ptr->col = ring_col;
                 ++vtx_write_ptr;
@@ -1157,7 +1157,7 @@ void DrawList::AddVignetteRect(Rect r, u32 colour, f32 inner_radius_fraction, u3
         auto const dist = Sqrt((nx * nx) + (ny * ny));
         // Smoothstep falloff
         auto t = Clamp((dist - inner_radius_fraction) * inv_range, 0.0f, 1.0f);
-        t = t * t * (3.0f - 2.0f * t);
+        t = t * t * (3.0f - (2.0f * t));
         auto const a = (u8)(base_alpha * t);
         return colour_no_alpha | ((u32)a << k_alpha_shift);
     };

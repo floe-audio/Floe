@@ -4,21 +4,21 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-pub fn findSourceFiles(allocator: std.mem.Allocator, options: struct {
+pub fn findSourceFiles(io: std.Io, allocator: std.mem.Allocator, options: struct {
     dir_path: []const u8,
     extensions: []const []const u8,
     exclude_folders: []const []const u8,
     exclude_hidden_folders: bool = true,
     respect_gitignore: bool = true,
 }) ![][]const u8 {
-    var files = std.ArrayList([]const u8).init(allocator);
-    var dir = try std.fs.cwd().openDir(options.dir_path, .{ .iterate = true });
-    defer dir.close();
+    var files: std.ArrayList([]const u8) = .empty;
+    var dir = try std.Io.Dir.cwd().openDir(io, options.dir_path, .{ .iterate = true });
+    defer dir.close(io);
 
     var walker = try dir.walk(allocator);
     defer walker.deinit();
 
-    while (try walker.next()) |entry| {
+    while (try walker.next(io)) |entry| {
         var should_exclude = false;
 
         if (options.exclude_hidden_folders) {
@@ -38,7 +38,7 @@ pub fn findSourceFiles(allocator: std.mem.Allocator, options: struct {
             var matches = true;
             for (exclude_folder, 0..) |c, i| {
                 const entry_c = entry.path[i];
-                const chars_equal = if (builtin.os.tag == .windows)
+                const chars_equal = if (builtin.target.os.tag == .windows)
                     (c == entry_c) or ((c == '/' or c == '\\') and (entry_c == '/' or entry_c == '\\'))
                 else
                     c == entry_c;
@@ -64,17 +64,17 @@ pub fn findSourceFiles(allocator: std.mem.Allocator, options: struct {
             const ext = std.fs.path.extension(entry.path);
             for (options.extensions) |target_ext| {
                 if (std.mem.eql(u8, ext, target_ext)) {
-                    try files.append(try allocator.dupe(u8, entry.path));
+                    try files.append(allocator, try allocator.dupe(u8, entry.path));
                     break;
                 }
             }
         }
     }
 
-    const all_files = try files.toOwnedSlice();
+    const all_files = try files.toOwnedSlice(allocator);
 
     if (options.respect_gitignore) {
-        return filterGitIgnored(allocator, all_files) catch |err| switch (err) {
+        return filterGitIgnored(io, allocator, all_files) catch |err| switch (err) {
             // If git operations fail, just return all files
             error.FileNotFound, error.GitCheckIgnoreFailed => all_files,
             else => return err,
@@ -85,40 +85,39 @@ pub fn findSourceFiles(allocator: std.mem.Allocator, options: struct {
 }
 
 // Rather than parse .gitignore files ourselves, we outsource the work to 'git check-ignore'.
-fn filterGitIgnored(allocator: std.mem.Allocator, files: [][]const u8) ![][]const u8 {
+fn filterGitIgnored(io: std.Io, allocator: std.mem.Allocator, files: [][]const u8) ![][]const u8 {
     if (files.len == 0) return files;
 
-    var input = std.ArrayList(u8).init(allocator);
-    defer input.deinit();
+    var input: std.ArrayList(u8) = .empty;
+    defer input.deinit(allocator);
 
     for (files) |file| {
-        try input.appendSlice(file);
-        try input.append('\n');
+        try input.appendSlice(allocator, file);
+        try input.append(allocator, '\n');
     }
 
-    var child = std.process.Child.init(&.{ "git", "check-ignore", "--stdin", "--no-index" }, allocator);
-    child.stdin_behavior = .Pipe;
-    child.stdout_behavior = .Pipe;
-    child.stderr_behavior = .Pipe;
+    var child = try std.process.spawn(io, .{
+        .argv = &.{ "git", "check-ignore", "--stdin", "--no-index" },
+        .stdin = .pipe,
+        .stdout = .pipe,
+        .stderr = .ignore,
+    });
+    defer child.kill(io);
 
-    try child.spawn();
-
-    try child.stdin.?.writeAll(input.items);
-    child.stdin.?.close();
+    try child.stdin.?.writeStreamingAll(io, input.items);
+    child.stdin.?.close(io);
     child.stdin = null;
 
-    var stdout_buf: std.ArrayListUnmanaged(u8) = .empty;
-    var stderr_buf: std.ArrayListUnmanaged(u8) = .empty;
-    defer stderr_buf.deinit(allocator);
-    defer stdout_buf.deinit(allocator);
+    var stdout_reader = child.stdout.?.readerStreaming(io, &.{});
+    const stdout = try stdout_reader.interface.allocRemaining(allocator, .limited(1024 * 1024));
+    defer allocator.free(stdout);
 
-    try child.collectOutput(allocator, &stdout_buf, &stderr_buf, 1024 * 1024);
-    const term = try child.wait();
+    const term = try child.wait(io);
 
     // Exit code 1 means no files are ignored (normal case)
     // Exit code 0 means some files are ignored
     switch (term) {
-        .Exited => |code| {
+        .exited => |code| {
             if (code != 0 and code != 1) {
                 return error.GitCheckIgnoreFailed;
             }
@@ -131,7 +130,7 @@ fn filterGitIgnored(allocator: std.mem.Allocator, files: [][]const u8) ![][]cons
     var ignored_set = std.StringHashMap(void).init(allocator);
     defer ignored_set.deinit();
 
-    var lines = std.mem.splitScalar(u8, stdout_buf.items, '\n');
+    var lines = std.mem.splitScalar(u8, stdout, '\n');
     while (lines.next()) |line| {
         const trimmed = std.mem.trim(u8, line, " \t\r\n");
         if (trimmed.len > 0) {
@@ -140,7 +139,7 @@ fn filterGitIgnored(allocator: std.mem.Allocator, files: [][]const u8) ![][]cons
     }
 
     // Return files that are NOT ignored
-    var filtered: std.ArrayListUnmanaged([]const u8) = .empty;
+    var filtered: std.ArrayList([]const u8) = .empty;
     try filtered.ensureTotalCapacity(allocator, files.len);
     for (files) |file| {
         if (!ignored_set.contains(file)) {
@@ -153,45 +152,36 @@ fn filterGitIgnored(allocator: std.mem.Allocator, files: [][]const u8) ![][]cons
 
 /// Recursively copies a directory and all its contents from source to destination. If files in the
 /// source and dest are identical, they are not copied again.
-pub fn copyDirRecursive(src_path: []const u8, dest_path: []const u8, allocator: std.mem.Allocator) !void {
-    var src_dir = std.fs.cwd().openDir(src_path, .{ .iterate = true }) catch |err| switch (err) {
+pub fn copyDirRecursive(io: std.Io, src_path: []const u8, dest_path: []const u8, allocator: std.mem.Allocator) !void {
+    var src_dir = std.Io.Dir.cwd().openDir(io, src_path, .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return,
         else => return err,
     };
-    defer src_dir.close();
+    defer src_dir.close(io);
 
-    std.fs.cwd().makePath(dest_path) catch |err| switch (err) {
-        error.PathAlreadyExists => {},
-        else => return err,
-    };
+    try std.Io.Dir.cwd().createDirPath(io, dest_path);
 
-    var dest_dir = try std.fs.cwd().openDir(dest_path, .{});
-    defer dest_dir.close();
+    var dest_dir = try std.Io.Dir.cwd().openDir(io, dest_path, .{});
+    defer dest_dir.close(io);
 
     var walker = try src_dir.walk(allocator);
     defer walker.deinit();
 
-    while (try walker.next()) |entry| {
+    while (try walker.next(io)) |entry| {
         switch (entry.kind) {
             .file => {
-                _ = try entry.dir.updateFile(entry.basename, dest_dir, entry.path, .{});
+                _ = try entry.dir.updateFile(io, entry.basename, dest_dir, entry.path, .{});
             },
             .directory => {
-                try dest_dir.makePath(entry.path);
+                try dest_dir.createDirPath(io, entry.path);
             },
             else => continue, // Skip other types like symlinks
         }
     }
 }
 
-pub fn archAndOsPair(target: std.Target) std.BoundedArray(u8, 32) {
-    var result = std.BoundedArray(u8, 32).init(0) catch @panic("OOM");
-    std.fmt.format(
-        result.writer(),
-        "{s}-{s}",
-        .{ @tagName(target.cpu.arch), @tagName(target.os.tag) },
-    ) catch @panic("OOM");
-    return result;
+pub fn archAndOsPair(b: *std.Build, target: std.Target) []const u8 {
+    return b.fmt("{s}-{s}", .{ @tagName(target.cpu.arch), @tagName(target.os.tag) });
 }
 
 // When using Step.Run, Zig never never prints stdout to the console, only stderr. If the program doesn't put
@@ -210,8 +200,8 @@ pub fn createCommandWithStdoutToStderr(
         }),
     }));
 
-    if (builtin.os.tag == .linux and b.enable_wine and target != null and target.?.os.tag == .windows) {
-        run.addArg("wine64");
+    if (builtin.target.os.tag == .linux and target != null and target.?.os.tag == .windows) {
+        run.addThirdPartyEnabledArgWine(.{ .enabled = "wine64" });
         run.setEnvironmentVariable("WINEDEBUG", "-all");
     }
 
@@ -242,9 +232,9 @@ pub const InPlaceCmd = struct {
 
         const output_file =
             if (args.out_file_is_dir)
-                run.addOutputDirectoryArg(args.out_file_name)
+                run.addOutputDirectoryArg2(args.out_file_name, .{})
             else
-                run.addOutputFileArg(args.out_file_name);
+                run.addOutputFileArg2(args.out_file_name, .{});
 
         return .{
             .run = run,
@@ -254,9 +244,9 @@ pub const InPlaceCmd = struct {
 
     pub fn addInputArg(self: *const InPlaceCmd, path: std.Build.LazyPath, is_dir: bool) void {
         if (is_dir) {
-            self.run.addDirectoryArg(path);
+            self.run.addDirectoryArg2(path, .{});
         } else {
-            self.run.addFileArg(path);
+            self.run.addFileArg2(path, .{});
         }
 
         std.debug.assert(std.mem.eql(u8, self.run.argv.items[1].bytes, "PLACEHOLDER-IN-INDEX"));
@@ -275,10 +265,10 @@ pub fn combineFiles(b: *std.Build, out_file_name: []const u8, input_files: []con
         }),
     }));
 
-    const output_file = run.addOutputFileArg(out_file_name);
+    const output_file = run.addOutputFileArg2(out_file_name, .{});
 
     for (input_files) |input_file| {
-        run.addFileArg(input_file);
+        run.addFileArg2(input_file, .{});
     }
 
     return output_file;
@@ -288,23 +278,23 @@ pub fn combineFiles(b: *std.Build, out_file_name: []const u8, input_files: []con
 // Based on https://github.com/zigster64/dotenv.zig
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2024 Scribe of the Ziggurat
-pub fn loadEnvFile(dir: std.fs.Dir, env_map: *std.process.EnvMap) !void {
-    var file = dir.openFile(".env", .{}) catch {
+pub fn loadEnvFile(io: std.Io, dir: std.Io.Dir, env_map: *std.process.Environ.Map) !void {
+    var file = dir.openFile(io, ".env", .{}) catch {
         return;
     };
-    defer file.close();
+    defer file.close(io);
 
-    var buf_reader = std.io.bufferedReader(file.reader());
-    var in_stream = buf_reader.reader();
     var buf: [1024 * 16]u8 = undefined;
+    var file_reader = file.reader(io, &buf);
+    const in_stream = &file_reader.interface;
 
-    while (try in_stream.readUntilDelimiterOrEof(&buf, '\n')) |line| {
+    while (try in_stream.takeDelimiter('\n')) |line| {
         // ignore commented out lines
         if (line.len > 0 and line[0] == '#') {
             continue;
         }
         // split into KEY and Value
-        if (std.mem.indexOf(u8, line, "=")) |index| {
+        if (std.mem.findScalar(u8, line, '=')) |index| {
             const key = line[0..index];
             var value = line[index + 1 ..];
 
@@ -321,18 +311,10 @@ pub fn loadEnvFile(dir: std.fs.Dir, env_map: *std.process.EnvMap) !void {
 }
 
 pub fn envAsBool(b: *std.Build, key: []const u8) ?bool {
-    const val = b.graph.env_map.get(key) orelse return null;
+    const val = b.graph.environ_map.get(key) orelse return null;
     if (std.mem.eql(u8, val, "true") or std.mem.eql(u8, val, "1")) return true;
     if (std.mem.eql(u8, val, "false") or std.mem.eql(u8, val, "0")) return false;
     return null;
-}
-
-pub fn pathExists(path: []const u8) bool {
-    std.fs.accessAbsolute(path, .{}) catch |err| switch (err) {
-        error.FileNotFound => return false,
-        else => return true, // Other error - let's just say it exists.
-    };
-    return true;
 }
 
 pub fn decodeBase64(allocator: std.mem.Allocator, name: []const u8, base64: []const u8) []const u8 {
@@ -354,7 +336,7 @@ pub fn validEnvVar(b: *std.Build, name: []const u8, options: struct {
     warn_desc: []const u8,
     step_to_put_warn: *std.Build.Step,
 }) ?[]const u8 {
-    const val = b.graph.env_map.get(name) orelse {
+    const val = b.graph.environ_map.get(name) orelse {
         const warn = addWarn(b, b.fmt("{s} not set, {s}", .{ name, options.warn_desc }));
         options.step_to_put_warn.dependOn(&warn.step);
         return null;
@@ -372,45 +354,49 @@ pub fn validEnvVar(b: *std.Build, name: []const u8, options: struct {
         val;
 }
 
-pub const WarnStep = struct {
-    step: std.Build.Step,
-    warn_msg: []const u8,
-
-    pub fn create(owner: *std.Build, warn_msg: []const u8) *WarnStep {
-        const warn = owner.allocator.create(WarnStep) catch @panic("OOM");
-
-        warn.* = .{
-            .step = std.Build.Step.init(.{
-                .id = .custom,
-                .name = "warn",
-                .owner = owner,
-                .makeFn = make,
+// Runs a subcommand of step_cmds.zig from the repository root. See step_cmds.zig for more information.
+pub fn addStepCmd(b: *std.Build, command: []const u8) *std.Build.Step.Run {
+    const exe = step_cmds_exe orelse blk: {
+        const exe = b.addExecutable(.{
+            .name = "step_cmds",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("src/build/step_cmds.zig"),
+                .target = b.graph.host,
             }),
-            .warn_msg = owner.dupe(warn_msg),
-        };
-
-        return warn;
-    }
-
-    fn make(step: *std.Build.Step, options: std.Build.Step.MakeOptions) !void {
-        _ = options; // No progress to report.
-
-        const warn: *WarnStep = @fieldParentPtr("step", step);
-
-        try step.result_error_msgs.append(step.owner.allocator, warn.warn_msg);
-
-        return;
-    }
-};
-
-pub fn addWarn(owner: *std.Build, warn_msg: []const u8) *WarnStep {
-    return WarnStep.create(owner, warn_msg);
+        });
+        step_cmds_exe = exe;
+        break :blk exe;
+    };
+    const run = b.addRunArtifact(exe);
+    run.setName(b.fmt("step_cmds {s}", .{command}));
+    run.addArg(command);
+    run.setCwd(b.path("."));
+    return run;
 }
 
-pub fn isStepRequested(b: *std.Build, step_name: []const u8) bool {
-    const args = std.process.argsAlloc(b.allocator) catch return false;
-    for (args) |arg| {
-        if (std.mem.eql(u8, arg, step_name)) return true;
-    }
-    return false;
+var step_cmds_exe: ?*std.Build.Step.Compile = null;
+
+// A step that prints a warning but doesn't fail.
+pub fn addWarn(b: *std.Build, warn_msg: []const u8) *std.Build.Step.Run {
+    const run = addStepCmd(b, "warn");
+    run.addArg(warn_msg);
+    return run;
+}
+
+// A step that does nothing itself; it just groups its dependencies. Unlike std.Build.step(), it's not listed as
+// a top-level step.
+pub fn addGroupStep(b: *std.Build, name: []const u8) *std.Build.Step {
+    const group = b.graph.create(std.Build.Step.TopLevel);
+    group.* = .{
+        .step = .init(.{ .tag = .top_level, .name = name, .owner = b }),
+        .description = "",
+    };
+    return &group.step;
+}
+
+// The absolute path of a path relative to the build root.
+pub fn pathFromRoot(b: *std.Build, sub_path: []const u8) []u8 {
+    const root = b.root.root_dir.handle.realPathFileAlloc(b.graph.io, ".", b.allocator) catch |err|
+        std.debug.panic("Failed to resolve the build root: {s}", .{@errorName(err)});
+    return b.pathJoin(&.{ root, sub_path });
 }

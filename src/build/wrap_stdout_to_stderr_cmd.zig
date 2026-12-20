@@ -11,29 +11,30 @@
 const builtin = @import("builtin");
 const std = @import("std");
 
-pub fn main() !u8 {
-    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-    const allocator = arena.allocator();
-    var args = try std.process.argsAlloc(allocator);
+pub fn main(init: std.process.Init) !u8 {
+    const allocator = init.arena.allocator();
+    const io = init.io;
+    const args = try init.minimal.args.toSlice(allocator);
 
     std.debug.assert(args.len >= 2);
 
-    const result = try std.process.Child.run(.{
-        .allocator = allocator,
+    const result = try std.process.run(allocator, io, .{
         .argv = args[1..],
-        .max_output_bytes = 10 * 1024 * 1024, // 10 MB
+        .stdout_limit = .limited(10 * 1024 * 1024),
+        .stderr_limit = .limited(10 * 1024 * 1024),
     });
 
     // Redirect stdout to stderr
-    if (result.stdout.len > 0) std.io.getStdErr().writer().writeAll(result.stdout) catch {};
-    if (result.stderr.len > 0) std.io.getStdErr().writer().writeAll(result.stderr) catch {};
+    const stderr = std.Io.File.stderr();
+    if (result.stdout.len > 0) stderr.writeStreamingAll(io, result.stdout) catch {};
+    if (result.stderr.len > 0) stderr.writeStreamingAll(io, result.stderr) catch {};
 
     switch (result.term) {
-        .Exited => |code| {
+        .exited => |code| {
             return code;
         },
-        .Signal, .Stopped, .Unknown => {
-            std.io.getStdErr().writer().writeAll("terminated unexpectedly\n") catch {};
+        .signal, .stopped, .unknown => {
+            stderr.writeStreamingAll(io, "terminated unexpectedly\n") catch {};
             return 1;
         },
     }

@@ -25,8 +25,8 @@ pkgs.mkShell rec {
       ];
     })
     pkgs.rcodesign
-    pkgs.llvmPackages_19.bintools-unwrapped # llvm-lipo, llvm-addr2line, dsymutil
-    pkgs.llvmPackages_19.clang-unwrapped # clangd, clang-tidy, clang-format
+    pkgs.llvmPackages_22.bintools-unwrapped # llvm-lipo, llvm-addr2line, dsymutil
+    pkgs.llvmPackages_22.clang-unwrapped # clangd, clang-tidy, clang-format
     pkgs.gnused
     pkgs.coreutils
     pkgs.jq
@@ -34,8 +34,8 @@ pkgs.mkShell rec {
     pkgs.reuse
     pkgs.wget
     pkgs.lychee # link checker
-    zigpkgs."0.14.0"
-    pkgs.zls_0_14
+    zigpkgs."0.17.1"
+    pkgs.zls_0_17
     pkgs.sentry-cli
     pkgs.nodejs_24 # For Docusaurus website development
     pkgs.rclone # For uploading website images/videos to assets.floe.audio

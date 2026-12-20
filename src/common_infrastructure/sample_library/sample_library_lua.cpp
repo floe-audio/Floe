@@ -2480,7 +2480,7 @@ LibraryPtrOrError ReadLua(Reader& reader,
                 auto const map_sample = [](Region& region, u8 prev_end_before, u8 next_root) {
                     region.trigger.key_range.start = prev_end_before;
                     auto const this_root = region.root_key;
-                    region.trigger.key_range.end = this_root + (next_root - this_root) / 2 + 1;
+                    region.trigger.key_range.end = this_root + ((next_root - this_root) / 2) + 1;
                     if (next_root == 128) region.trigger.key_range.end = 128;
                 };
 

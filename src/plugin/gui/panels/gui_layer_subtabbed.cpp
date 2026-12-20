@@ -2446,9 +2446,9 @@ HarmonySelectionMenu(GuiState& g, LayerProcessor& layer, Box parent, HarmonyInte
                             if (auto const vp_r = BoxRect(g.builder, grid_box)) {
                                 auto const r = g.imgui.ViewportRectToWindowRect(*vp_r);
                                 auto const cell_w =
-                                    (r.w - k_pad * 2 - k_cell_gap * (k_grid_cols - 1)) / (f32)k_grid_cols;
+                                    (r.w - (k_pad * 2) - (k_cell_gap * (k_grid_cols - 1))) / (f32)k_grid_cols;
                                 auto const cell_h =
-                                    (r.h - k_pad * 2 - k_heading_h - k_cell_gap * (k_num_rows - 1)) /
+                                    (r.h - (k_pad * 2) - k_heading_h - (k_cell_gap * (k_num_rows - 1))) /
                                     (f32)k_num_rows;
                                 auto const grid_top = r.y + k_pad + k_heading_h;
 

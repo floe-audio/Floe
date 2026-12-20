@@ -888,19 +888,19 @@ void Font::RenderText(DrawList* draw_list,
                     // does clipping for axis aligned quads.
                     if (cpu_fine_clip) {
                         if (x1 < clip_rect.x) {
-                            u1 = u1 + (1.0f - (x2 - clip_rect.x) / (x2 - x1)) * (u2 - u1);
+                            u1 = u1 + ((1.0f - ((x2 - clip_rect.x) / (x2 - x1))) * (u2 - u1));
                             x1 = clip_rect.x;
                         }
                         if (y1 < clip_rect.y) {
-                            v1 = v1 + (1.0f - (y2 - clip_rect.y) / (y2 - y1)) * (v2 - v1);
+                            v1 = v1 + ((1.0f - ((y2 - clip_rect.y) / (y2 - y1))) * (v2 - v1));
                             y1 = clip_rect.y;
                         }
                         if (x2 > clip_rect.z) {
-                            u2 = u1 + ((clip_rect.z - x1) / (x2 - x1)) * (u2 - u1);
+                            u2 = u1 + (((clip_rect.z - x1) / (x2 - x1)) * (u2 - u1));
                             x2 = clip_rect.z;
                         }
                         if (y2 > clip_rect.w) {
-                            v2 = v1 + ((clip_rect.w - y1) / (y2 - y1)) * (v2 - v1);
+                            v2 = v1 + (((clip_rect.w - y1) / (y2 - y1)) * (v2 - v1));
                             y2 = clip_rect.w;
                         }
                         if (y1 >= y2) {
@@ -912,10 +912,10 @@ void Font::RenderText(DrawList* draw_list,
                     // We are NOT calling PrimRectUV() here because non-inlined causes too much overhead in a
                     // debug build. Inlined here:
                     {
-                        idx_write[0] = (DrawIdx)(vtx_current_idx);
+                        idx_write[0] = (DrawIdx)vtx_current_idx;
                         idx_write[1] = (DrawIdx)(vtx_current_idx + 1);
                         idx_write[2] = (DrawIdx)(vtx_current_idx + 2);
-                        idx_write[3] = (DrawIdx)(vtx_current_idx);
+                        idx_write[3] = (DrawIdx)vtx_current_idx;
                         idx_write[4] = (DrawIdx)(vtx_current_idx + 2);
                         idx_write[5] = (DrawIdx)(vtx_current_idx + 3);
                         vtx_write[0].pos.x = x1;

@@ -6,14 +6,23 @@
 // SPDX-License-Identifier: MIT
 
 const std = @import("std");
-const c = @cImport({
-    @cInclude("debug_info.h");
-});
+const c = @import("c");
 const builtin = @import("builtin");
-const native_os = builtin.os.tag;
-const native_endian = builtin.cpu.arch.endian();
+const native_os = builtin.target.os.tag;
+const native_endian = builtin.target.cpu.arch.endian();
 
-const SelfInfo = @import("SelfInfo.zig");
+const SelfInfo = std.debug.SelfInfo;
+
+// std.debug's default allocator is a global arena which is never freed. We use one that frees, so
+// DestroySelfModuleInfo releases the debug info when the plugin is unloaded.
+pub const debug = struct {
+    pub fn getDebugInfoAllocator() std.mem.Allocator {
+        return std.heap.c_allocator;
+    }
+};
+
+// These are called from C/C++, which has no Io instance to pass in.
+const io = std.Options.debug_io;
 
 pub const panic = std.debug.FullPanic(myPanic);
 
@@ -45,12 +54,10 @@ const Image = struct {
 };
 
 const ModuleInfo = struct {
-    non_threadsafe_arena: std.heap.ArenaAllocator,
-    arena: std.heap.ThreadSafeAllocator,
-    self: ?SelfInfo = null,
+    arena: std.heap.ArenaAllocator,
     // Null if debug info isn't available, such as in a stripped binary.
-    module: ?*SelfInfo.Module = null,
-    segments: std.ArrayListUnmanaged(Segment),
+    self_info: ?SelfInfo = null,
+    segments: std.ArrayList(Segment),
     image: ?Image = null,
 };
 
@@ -64,7 +71,7 @@ fn WriteErrorToErrorBuffer(
 
     var buf: [*c]u8 = @ptrCast(error_buffer.?);
     const buf_slice = buf[0..error_buffer_size];
-    _ = std.fmt.bufPrintZ(buf_slice, "{}", .{err}) catch |print_err| {
+    _ = std.fmt.bufPrintSentinel(buf_slice, "{}", .{err}, 0) catch |print_err| {
         switch (print_err) {
             error.NoSpaceLeft => {
                 buf_slice[buf_slice.len - 1] = 0;
@@ -76,18 +83,18 @@ fn WriteErrorToErrorBuffer(
 fn formatUuid(
     allocator: std.mem.Allocator,
     bytes: [16]u8,
-    fields_endian: std.builtin.Endian,
+    fields_endian: std.lang.Endian,
     age: ?u32,
 ) ![:0]u8 {
-    const uuid = try std.fmt.allocPrint(allocator, "{x:0>8}-{x:0>4}-{x:0>4}-{s}-{s}", .{
+    const uuid = try allocator.print("{x:0>8}-{x:0>4}-{x:0>4}-{x}-{x}", .{
         std.mem.readInt(u32, bytes[0..4], fields_endian),
         std.mem.readInt(u16, bytes[4..6], fields_endian),
         std.mem.readInt(u16, bytes[6..8], fields_endian),
-        std.fmt.fmtSliceHexLower(bytes[8..10]),
-        std.fmt.fmtSliceHexLower(bytes[10..16]),
+        @as([]const u8, bytes[8..10]),
+        @as([]const u8, bytes[10..16]),
     });
-    if (age) |a| return std.fmt.allocPrintZ(allocator, "{s}-{x}", .{ uuid, a });
-    return std.fmt.allocPrintZ(allocator, "{s}", .{uuid});
+    if (age) |a| return allocator.printSentinel("{s}-{x}", .{ uuid, a }, 0);
+    return allocator.printSentinel("{s}", .{uuid}, 0);
 }
 
 fn basenameZ(allocator: std.mem.Allocator, path: []const u8) ![:0]u8 {
@@ -96,7 +103,7 @@ fn basenameZ(allocator: std.mem.Allocator, path: []const u8) ![:0]u8 {
     for (path, 0..) |ch, i| {
         if (ch == '/' or ch == '\\') start = i + 1;
     }
-    return allocator.dupeZ(u8, path[start..]);
+    return allocator.dupeSentinel(u8, path[start..], 0);
 }
 
 fn addImageAndSegmentsElf(self: *ModuleInfo, address: usize) !void {
@@ -114,9 +121,9 @@ fn addImageAndSegmentsElf(self: *ModuleInfo, address: usize) !void {
             const phdrs = info.phdr[0..info.phnum];
 
             const contains_address = for (phdrs) |*phdr| {
-                if (phdr.p_type != std.elf.PT_LOAD) continue;
-                const seg_start = info.addr +% phdr.p_vaddr;
-                if (ctx.address >= seg_start and ctx.address < seg_start + phdr.p_memsz) break true;
+                if (phdr.type != .LOAD) continue;
+                const seg_start = info.addr +% phdr.vaddr;
+                if (ctx.address >= seg_start and ctx.address < seg_start + phdr.memsz) break true;
             } else false;
             if (!contains_address) return;
 
@@ -135,19 +142,19 @@ fn addImageAndSegmentsElf(self: *ModuleInfo, address: usize) !void {
             var max_vaddr: usize = 0;
             var build_id: ?[]const u8 = null;
             for (phdrs) |*phdr| {
-                switch (phdr.p_type) {
-                    std.elf.PT_LOAD => {
-                        const seg_start = info.addr +% phdr.p_vaddr;
+                switch (phdr.type) {
+                    .LOAD => {
+                        const seg_start = info.addr +% phdr.vaddr;
                         try ctx.self.segments.append(allocator, .{
                             .start = seg_start,
-                            .end = seg_start + phdr.p_memsz,
+                            .end = seg_start + phdr.memsz,
                         });
-                        min_vaddr = @min(min_vaddr, phdr.p_vaddr);
-                        max_vaddr = @max(max_vaddr, phdr.p_vaddr + phdr.p_memsz);
+                        min_vaddr = @min(min_vaddr, phdr.vaddr);
+                        max_vaddr = @max(max_vaddr, phdr.vaddr + phdr.memsz);
                     },
-                    std.elf.PT_NOTE => {
+                    .NOTE => {
                         if (build_id != null) continue;
-                        const notes = @as([*]const u8, @ptrFromInt(info.addr +% phdr.p_vaddr))[0..phdr.p_memsz];
+                        const notes = @as([*]const u8, @ptrFromInt(info.addr +% phdr.vaddr))[0..phdr.memsz];
                         var pos: usize = 0;
                         while (pos + 12 <= notes.len) {
                             const name_size = std.mem.readInt(u32, notes[pos..][0..4], native_endian);
@@ -180,11 +187,11 @@ fn addImageAndSegmentsElf(self: *ModuleInfo, address: usize) !void {
             if (build_id) |id| {
                 // Sentry's ELF debug ID is the first 16 bytes of the build ID (zero-padded) formatted as a
                 // little-endian UUID.
-                var uuid_bytes = [_]u8{0} ** 16;
+                var uuid_bytes: [16]u8 = @splat(0);
                 const len = @min(id.len, 16);
                 @memcpy(uuid_bytes[0..len], id[0..len]);
                 image.debug_id = try formatUuid(allocator, uuid_bytes, .little, null);
-                image.code_id = try std.fmt.allocPrintZ(allocator, "{s}", .{std.fmt.fmtSliceHexLower(id)});
+                image.code_id = try allocator.printSentinel("{x}", .{id}, 0);
             }
 
             // The main program has an empty name.
@@ -192,7 +199,7 @@ fn addImageAndSegmentsElf(self: *ModuleInfo, address: usize) !void {
             image.code_file = if (name.len != 0)
                 try basenameZ(allocator, name)
             else
-                try basenameZ(allocator, std.fs.selfExePathAlloc(allocator) catch ""); 
+                try basenameZ(allocator, std.process.executablePathAlloc(io, allocator) catch "");
 
             ctx.self.image = image;
         }
@@ -207,7 +214,7 @@ fn addImageAndSegmentsMacho(self: *ModuleInfo, address: usize) !void {
     const image_count = std.c._dyld_image_count();
 
     var i: u32 = 0;
-    while (i < image_count) : (i += 1) {
+    images: while (i < image_count) : (i += 1) {
         const header = std.c._dyld_get_image_header(i) orelse continue;
         const base_address = @intFromPtr(header);
         if (address < base_address) continue;
@@ -219,14 +226,10 @@ fn addImageAndSegmentsMacho(self: *ModuleInfo, address: usize) !void {
         var max_vmaddr: usize = 0;
         var uuid: ?[16]u8 = null;
 
-        var it = std.macho.LoadCommandIterator{
-            .ncmds = header.ncmds,
-            .buffer = @alignCast(@as(
-                [*]u8,
-                @ptrFromInt(@intFromPtr(header) + @sizeOf(std.macho.mach_header_64)),
-            )[0..header.sizeofcmds]),
-        };
-        while (it.next()) |cmd| switch (cmd.cmd()) {
+        const header_64: *const std.macho.mach_header_64 = @ptrCast(@alignCast(header));
+        const commands: [*]const u8 = @ptrFromInt(@intFromPtr(header) + @sizeOf(std.macho.mach_header_64));
+        var it = std.macho.LoadCommandIterator.init(header_64, commands[0..header.sizeofcmds]) catch continue;
+        while (it.next() catch continue :images) |cmd| switch (cmd.hdr.cmd) {
             .SEGMENT_64 => {
                 const segment_cmd = cmd.cast(std.macho.segment_command_64).?;
                 if (std.mem.eql(u8, "__PAGEZERO", segment_cmd.segName())) continue;
@@ -264,9 +267,13 @@ fn addImageAndSegmentsPe(self: *ModuleInfo, address: usize) !void {
     const windows = std.os.windows;
     const allocator = self.arena.allocator();
 
-    var memory_info: windows.MEMORY_BASIC_INFORMATION = undefined;
-    _ = try windows.VirtualQuery(@ptrFromInt(address), &memory_info, @sizeOf(windows.MEMORY_BASIC_INFORMATION));
-    const base_address = @intFromPtr(memory_info.AllocationBase);
+    var loader_entry: *windows.LDR.DATA_TABLE_ENTRY = undefined;
+    switch (windows.ntdll.LdrFindEntryForAddress(@ptrFromInt(address), &loader_entry)) {
+        .SUCCESS => {},
+        .DLL_NOT_FOUND => return error.ModuleNotFound,
+        else => |status| return windows.unexpectedStatus(status),
+    }
+    const base_address = @intFromPtr(loader_entry.DllBase);
     const base: [*]const u8 = @ptrFromInt(base_address);
 
     if (!std.mem.eql(u8, base[0..2], "MZ")) return error.InvalidPeImage;
@@ -288,7 +295,7 @@ fn addImageAndSegmentsPe(self: *ModuleInfo, address: usize) !void {
         .addr = base_address,
         .size = size_of_image,
         .vmaddr = @intCast(image_base),
-        .code_id = try std.fmt.allocPrintZ(allocator, "{x:0>8}{x}", .{ time_date_stamp, size_of_image }),
+        .code_id = try allocator.printSentinel("{x:0>8}{x}", .{ time_date_stamp, size_of_image }, 0),
     };
 
     const debug_directory_index = 6;
@@ -314,28 +321,27 @@ fn addImageAndSegmentsPe(self: *ModuleInfo, address: usize) !void {
         }
     }
 
-    var name_buffer: [windows.PATH_MAX_WIDE]u16 = undefined;
-    const name_len = windows.kernel32.GetModuleFileNameW(
-        @ptrFromInt(base_address),
-        &name_buffer,
-        name_buffer.len,
-    );
-    if (name_len != 0) {
-        const name = try std.unicode.utf16LeToUtf8Alloc(allocator, name_buffer[0..name_len]);
-        image.code_file = try basenameZ(allocator, name);
-    }
+    const name = try std.unicode.wtf16LeToWtf8Alloc(allocator, loader_entry.FullDllName.slice());
+    image.code_file = try basenameZ(allocator, name);
 
     self.image = image;
 }
 
 fn openSymbolication(self: *ModuleInfo, address: usize) !void {
-    self.self = try SelfInfo.open(self.arena.allocator());
-    const module = try self.self.?.getModuleForAddress(address);
+    if (SelfInfo == void) return error.UnsupportedTarget;
+    if (builtin.strip_debug_info) return error.MissingDebugInfo;
+
+    self.self_info = .init;
+    errdefer {
+        self.self_info.?.deinit(io);
+        self.self_info = null;
+    }
 
     // We populate the cache here so it's not done in SymbolInfo where we want to be thread-safe and signal-safe.
-    _ = try module.getSymbolAtAddress(self.self.?.allocator, address);
-
-    self.module = module;
+    var temp_arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer temp_arena.deinit();
+    var symbols: std.ArrayList(std.debug.Symbol) = .empty;
+    try self.self_info.?.getSymbols(io, temp_arena.allocator(), temp_arena.allocator(), address, false, &symbols);
 }
 
 fn Create(error_buffer: [*c]u8, error_buffer_size: usize) !*ModuleInfo {
@@ -343,11 +349,10 @@ fn Create(error_buffer: [*c]u8, error_buffer_size: usize) !*ModuleInfo {
     errdefer std.heap.c_allocator.destroy(self);
 
     self.* = ModuleInfo{
-        .non_threadsafe_arena = std.heap.ArenaAllocator.init(std.heap.page_allocator),
-        .arena = .{ .child_allocator = self.non_threadsafe_arena.allocator() },
-        .segments = .{},
+        .arena = std.heap.ArenaAllocator.init(std.heap.page_allocator),
+        .segments = .empty,
     };
-    errdefer self.non_threadsafe_arena.deinit();
+    errdefer self.arena.deinit();
 
     // We only need the module for this current binary - we just want stack traces for our own code, not
     // the whole process.
@@ -360,14 +365,27 @@ fn Create(error_buffer: [*c]u8, error_buffer_size: usize) !*ModuleInfo {
         else => {},
     }
 
+    // Zig std's debug info loading needs a lot of stack: Debug builds on Windows have a ~1MB frame for opening
+    // files, which overflows the 1MB main thread stack that Windows hosts typically give us. So we do it on our
+    // own thread with Zig's default 16MB stack.
+    const OpenResult = struct {
+        err: ?anyerror = null,
+        fn run(result: *@This(), module_info: *ModuleInfo, addr: usize) void {
+            openSymbolication(module_info, addr) catch |err| {
+                result.err = err;
+            };
+        }
+    };
+    var open_result: OpenResult = .{};
+    if (std.Thread.spawn(.{}, OpenResult.run, .{ &open_result, self, address })) |thread| {
+        thread.join();
+    } else |err| {
+        open_result.err = err;
+    }
+
     // Missing debug info is expected for stripped binaries: addresses are still reported and can be
     // symbolicated elsewhere using the image info.
-    openSymbolication(self, address) catch |err| {
-        WriteErrorToErrorBuffer(error_buffer, error_buffer_size, err);
-        if (self.self) |*s| s.deinit();
-        self.self = null;
-        self.module = null;
-    };
+    if (open_result.err) |err| WriteErrorToErrorBuffer(error_buffer, error_buffer_size, err);
 
     return self;
 }
@@ -385,10 +403,10 @@ export fn CreateSelfModuleInfo(error_buffer: [*c]u8, error_buffer_size: usize) c
 export fn DestroySelfModuleInfo(module_info: c.SelfModuleHandle) callconv(.c) void {
     if (module_info == null) return;
 
-    const self: *ModuleInfo = @alignCast(@ptrCast(module_info));
+    const self: *ModuleInfo = @ptrCast(@alignCast(module_info));
 
-    if (self.self) |*s| s.deinit();
-    self.non_threadsafe_arena.deinit();
+    if (self.self_info) |*s| s.deinit(io);
+    self.arena.deinit();
     std.heap.c_allocator.destroy(self);
 }
 
@@ -409,7 +427,7 @@ export fn SymbolInfo(
     if (module_info == null or addresses == null or callback == null or num_addresses == 0)
         return;
 
-    const self: *ModuleInfo = @alignCast(@ptrCast(module_info.?));
+    const self: *ModuleInfo = @ptrCast(@alignCast(module_info.?));
     const cb = callback.?;
 
     for (addresses[0..num_addresses]) |address| {
@@ -427,7 +445,7 @@ export fn SymbolInfo(
             continue;
         }
 
-        const module = self.module orelse {
+        const self_info = if (self.self_info) |*s| s else {
             const symbol_info = c.SymbolInfoData{
                 .address = address,
                 .name = "???",
@@ -443,17 +461,23 @@ export fn SymbolInfo(
 
         var temp_arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
         defer temp_arena.deinit();
-        var stack_allocator = std.heap.stackFallback(8000, temp_arena.allocator());
-        var temp_allocator = stack_allocator.get();
+        var stack_buffer: [8000]u8 align(16) = undefined;
+        var stack_allocator: std.heap.BufferFirstAllocator = .init(&stack_buffer, temp_arena.allocator());
+        const temp_allocator = stack_allocator.allocator();
 
         // NOTE: this is actually not 100% signal-safe since we have to use an allocator with a mutex. I think the
         // possiblity for serious problems is low though, and Zig's debug info code is not designed to be signal-safe.
-        const symbol = module.getSymbolAtAddress(self.self.?.allocator, address) catch continue;
+        var symbols: std.ArrayList(std.debug.Symbol) = .empty;
+        // With inline callers resolved, the last symbol is the physical function. Without them, Windows (PDB)
+        // returns only the innermost inlined function, whereas ELF and MachO return the physical function.
+        self_info.getSymbols(io, temp_allocator, temp_allocator, address, true, &symbols) catch continue;
+        if (symbols.items.len == 0) continue;
+        const symbol = symbols.items[symbols.items.len - 1];
 
-        const name_ptr = temp_allocator.dupeZ(u8, symbol.name) catch continue;
-        const compile_unit_name_ptr = temp_allocator.dupeZ(u8, symbol.compile_unit_name) catch continue;
+        const name_ptr = temp_allocator.dupeSentinel(u8, symbol.name orelse "???", 0) catch continue;
+        const compile_unit_name_ptr = temp_allocator.dupeSentinel(u8, symbol.compile_unit_name orelse "???", 0) catch continue;
         const file_ptr: ?[*:0]u8 = if (symbol.source_location) |loc|
-            (temp_allocator.dupeZ(u8, loc.file_name) catch continue)
+            (temp_allocator.dupeSentinel(u8, loc.file_name, 0) catch continue)
         else
             null;
 
@@ -495,14 +519,14 @@ export fn IsAddressInCurrentModule(
 ) callconv(.c) c_int {
     if (module_info == null) return 0;
 
-    const self: *ModuleInfo = @alignCast(@ptrCast(module_info.?));
+    const self: *ModuleInfo = @ptrCast(@alignCast(module_info.?));
 
     return if (InModule(self, address)) 1 else 0;
 }
 
 export fn SelfModuleImage(module_info: c.SelfModuleHandle, out: [*c]c.SelfModuleImageInfo) callconv(.c) c_int {
     if (module_info == null or out == null) return 0;
-    const self: *ModuleInfo = @alignCast(@ptrCast(module_info.?));
+    const self: *ModuleInfo = @ptrCast(@alignCast(module_info.?));
     const image = self.image orelse return 0;
 
     out.* = .{

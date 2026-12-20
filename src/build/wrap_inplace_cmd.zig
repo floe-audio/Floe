@@ -16,10 +16,10 @@ const builtin = @import("builtin");
 const std = @import("std");
 const std_extras = @import("std_extras.zig");
 
-pub fn main() !u8 {
-    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-    const allocator = arena.allocator();
-    var args = try std.process.argsAlloc(allocator);
+pub fn main(init: std.process.Init) !u8 {
+    const allocator = init.arena.allocator();
+    const io = init.io;
+    const args = try allocator.dupe([]const u8, try init.minimal.args.toSlice(allocator));
 
     // args[1] is the index to the arg that is the input path for this command
     const in_path_arg_index = std.fmt.parseInt(u32, args[1], 10) catch @panic("arg[2] must be an int index for input path arg");
@@ -29,9 +29,9 @@ pub fn main() !u8 {
 
     // Copy the input path to the output path.
     {
-        const outcome = std.fs.cwd().updateFile(args[in_path_arg_index], std.fs.cwd(), out_path, .{});
+        const outcome = std.Io.Dir.cwd().updateFile(io, args[in_path_arg_index], std.Io.Dir.cwd(), out_path, .{});
         if (outcome == error.IsDir) {
-            _ = try std_extras.copyDirRecursive(args[in_path_arg_index], out_path, allocator);
+            _ = try std_extras.copyDirRecursive(io, args[in_path_arg_index], out_path, allocator);
         } else {
             _ = try outcome;
         }
@@ -41,8 +41,7 @@ pub fn main() !u8 {
     {
         args[in_path_arg_index] = out_path;
 
-        const result = try std.process.Child.run(.{
-            .allocator = allocator,
+        const result = try std.process.run(allocator, io, .{
             .argv = args[3..],
         });
 
@@ -50,10 +49,10 @@ pub fn main() !u8 {
         if (result.stderr.len > 0) std.debug.print("{s}", .{result.stderr});
 
         switch (result.term) {
-            .Exited => |code| {
+            .exited => |code| {
                 if (code != 0) return code;
             },
-            .Signal, .Stopped, .Unknown => {
+            .signal, .stopped, .unknown => {
                 std.debug.print("terminated unexpectedly\n", .{});
                 return 1;
             },

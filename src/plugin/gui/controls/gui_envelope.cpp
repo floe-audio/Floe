@@ -105,7 +105,7 @@ static void DrawEnvelopeVoiceMarkers(GuiState& g,
             f32 p = 0;
             switch (envelope_marker.state) {
                 case adsr::State::Attack: {
-                    p = bottom_left.x + env_pos * (adsr_points[k_attack_index].x - bottom_left.x);
+                    p = bottom_left.x + (env_pos * (adsr_points[k_attack_index].x - bottom_left.x));
                     break;
                 }
                 case adsr::State::Decay: {
@@ -113,7 +113,7 @@ static void DrawEnvelopeVoiceMarkers(GuiState& g,
                     ASSERT(sustain_level >= 0 && sustain_level <= 1);
                     auto const pos = 1.0f - MapTo01(env_pos, sustain_level, 1.0f);
                     p = adsr_points[k_attack_index].x +
-                        pos * (adsr_points[k_decay_index].x - adsr_points[k_attack_index].x);
+                        (pos * (adsr_points[k_decay_index].x - adsr_points[k_attack_index].x));
                     break;
                 }
                 case adsr::State::Sustain: {
@@ -123,7 +123,7 @@ static void DrawEnvelopeVoiceMarkers(GuiState& g,
                 case adsr::State::Release: {
                     auto const pos = 1.0f - env_pos;
                     p = adsr_points[k_sustain_index].x +
-                        pos * (adsr_points[k_release_index].x - adsr_points[k_sustain_index].x);
+                        (pos * (adsr_points[k_release_index].x - adsr_points[k_sustain_index].x));
                     break;
                 }
                 default: PanicIfReached();

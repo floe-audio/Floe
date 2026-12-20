@@ -6,10 +6,10 @@
 
 const std = @import("std");
 
-pub fn main() !u8 {
-    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-    const allocator = arena.allocator();
-    const args = try std.process.argsAlloc(allocator);
+pub fn main(init: std.process.Init) !u8 {
+    const allocator = init.arena.allocator();
+    const io = init.io;
+    const args = try init.minimal.args.toSlice(allocator);
 
     if (args.len < 3) {
         std.debug.print("Usage: {s} <output_file> <input_file1> <input_file2> ...\n", .{args[0]});
@@ -19,22 +19,16 @@ pub fn main() !u8 {
     const out_path = args[1];
     const input_files = args[2..];
 
-    const out_file = try std.fs.cwd().createFile(out_path, .{});
-    defer out_file.close();
+    const out_file = try std.Io.Dir.cwd().createFile(io, out_path, .{});
+    defer out_file.close(io);
 
     for (input_files) |in_path| {
-        const in_file = std.fs.cwd().openFile(in_path, .{}) catch |err| {
-            std.debug.print("Failed to open input file '{s}': {}\n", .{ in_path, err });
-            return 1;
-        };
-        defer in_file.close();
-
-        const contents = in_file.readToEndAlloc(allocator, std.math.maxInt(usize)) catch |err| {
+        const contents = std.Io.Dir.cwd().readFileAlloc(io, in_path, allocator, .unlimited) catch |err| {
             std.debug.print("Failed to read input file '{s}': {}\n", .{ in_path, err });
             return 1;
         };
 
-        out_file.writeAll(contents) catch |err| {
+        out_file.writeStreamingAll(io, contents) catch |err| {
             std.debug.print("Failed to write to output file '{s}': {}\n", .{ out_path, err });
             return 1;
         };

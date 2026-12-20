@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const constants = @import("constants.zig");
+const std_extras = @import("std_extras.zig");
 
 pub const BuildMode = enum {
     development,
@@ -25,6 +26,7 @@ pub const Options = struct {
     split_debug_symbols: ?bool,
     targets: ?[]const u8,
     screenshot_presets: ?[]const u8,
+    doc_screenshots: bool,
 };
 
 pub const BuildContext = struct {
@@ -36,7 +38,7 @@ pub const BuildContext = struct {
     native_docs_generator: ?*std.Build.Step.Compile,
     enable_tracy: bool,
     build_mode: BuildMode,
-    optimise: std.builtin.OptimizeMode,
+    optimise: std.lang.Optimize,
     windows_installer_require_admin: bool,
     split_debug_symbols: bool,
 
@@ -133,14 +135,20 @@ pub const TargetConfig = struct {
             break :blk hasher.final();
         };
 
+        // Absolute since it's passed to clang.
         const cdb_dir = blk: {
             // To better avoid collisions when multiple 'zig build' processes are running simultaneously we use a
             // unique hash based on the config.
-            const path = ctx.b.fmt("tmp{s}cdb{x}", .{ std.fs.path.sep_str, config_hash });
-            ctx.b.cache_root.handle.makePath(path) catch |err| {
+            const path = ctx.b.fmt("{s}{s}cdb-fragments{s}{x}", .{
+                constants.floe_cache_relative,
+                std.fs.path.sep_str,
+                std.fs.path.sep_str,
+                config_hash,
+            });
+            ctx.b.root.root_dir.handle.createDirPath(ctx.b.graph.io, path) catch |err| {
                 std.debug.print("failed to make fragments path: {any}\n", .{err});
             };
-            break :blk path;
+            break :blk std_extras.pathFromRoot(ctx.b, path);
         };
 
         const bgfx_api: BgfxApi = switch (resolved_target.result.os.tag) {
@@ -154,8 +162,8 @@ pub const TargetConfig = struct {
                 .style = .blank,
             }, .{
                 .PRODUCTION_BUILD = ctx.build_mode == .production,
-                .OPTIMISED_BUILD = ctx.optimise != .Debug,
-                .RUNTIME_SAFETY_CHECKS_ON = ctx.optimise == .Debug or ctx.optimise == .ReleaseSafe,
+                .OPTIMISED_BUILD = ctx.optimise != .debug,
+                .RUNTIME_SAFETY_CHECKS_ON = ctx.optimise == .debug or ctx.optimise == .safe,
                 .FLOE_VERSION_STRING = ctx.floe_version_string,
                 .FLOE_VERSION_HASH = ctx.floe_version_hash,
                 .FLOE_DESCRIPTION = constants.floe_description,
@@ -165,11 +173,8 @@ pub const TargetConfig = struct {
                 .FLOE_CHANGELOG_URL = constants.floe_changelog_url,
                 .FLOE_SOURCE_CODE_URL = constants.floe_source_code_url,
 
-                .FLOE_PROJECT_ROOT_PATH = ctx.b.build_root.path.?,
-                .FLOE_PROJECT_CACHE_PATH = ctx.b.pathJoin(&.{
-                    ctx.b.build_root.path.?,
-                    constants.floe_cache_relative,
-                }),
+                .FLOE_PROJECT_ROOT_PATH = std_extras.pathFromRoot(ctx.b, ""),
+                .FLOE_PROJECT_CACHE_PATH = std_extras.pathFromRoot(ctx.b, constants.floe_cache_relative),
                 .FLOE_VENDOR = constants.floe_vendor,
                 .FLOE_CLAP_ID = constants.floe_clap_id,
                 .FLOE_USE_BGFX_RENDERER = options.bgfx_renderer,
@@ -181,12 +186,12 @@ pub const TargetConfig = struct {
                 .IS_LINUX = target.os.tag == .linux,
                 .OS_DISPLAY_NAME = ctx.b.fmt("{s}", .{@tagName(target.os.tag)}),
                 .ARCH_DISPLAY_NAME = ctx.b.fmt("{s}", .{@tagName(target.cpu.arch)}),
-                .MIN_WINDOWS_NTDDI_VERSION = @intFromEnum(std.Target.Os.WindowsVersion.parse(
+                .MIN_WINDOWS_NTDDI_VERSION = @backingInt(std.Target.Os.WindowsVersion.parse(
                     constants.min_windows_version,
                 ) catch @panic("invalid win ver")),
                 .MIN_MACOS_VERSION = constants.min_macos_version,
                 .SENTRY_DSN = blk: {
-                    const dsn = ctx.b.graph.env_map.get("SENTRY_DSN") orelse break :blk null;
+                    const dsn = ctx.b.graph.environ_map.get("SENTRY_DSN") orelse break :blk null;
                     break :blk if (dsn.len == 0) null else dsn;
                 },
             }),
@@ -204,7 +209,6 @@ pub const TargetConfig = struct {
             .target = resolved_target.result,
             .bgfx_api = bgfx_api,
             .cdb_fragments_dir = cdb_dir,
-            .cdb_fragments_dir_real = ctx.b.cache_root.handle.realpathAlloc(ctx.b.allocator, cdb_dir) catch unreachable,
         };
 
         return result;
@@ -215,6 +219,6 @@ pub const TargetConfig = struct {
     resolved_target: std.Build.ResolvedTarget,
     target: std.Target,
     bgfx_api: BgfxApi,
+    // Absolute.
     cdb_fragments_dir: []const u8,
-    cdb_fragments_dir_real: []const u8,
 };

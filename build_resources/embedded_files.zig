@@ -3,9 +3,7 @@
 
 const std = @import("std");
 
-const c = @cImport({
-    @cInclude("embedded_files.h");
-});
+const c = @import("c");
 
 const build_options = @import("build_options");
 

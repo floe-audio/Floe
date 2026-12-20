@@ -250,7 +250,7 @@ void DoCurveMap(GuiState& g,
 
             auto const this_point_right_edge = grabber_rect.Right();
             auto const& next_working_point = working[working_index + 1];
-            auto const next_point_left_edge = rect.x + (next_working_point.x * rect.w) - (grabber_radius);
+            auto const next_point_left_edge = rect.x + (next_working_point.x * rect.w) - grabber_radius;
 
             if (this_point_right_edge < next_point_left_edge) {
                 Rect const curve_shaper_rect = {

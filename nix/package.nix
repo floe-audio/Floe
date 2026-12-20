@@ -7,7 +7,7 @@
   callPackage,
   autoPatchelfHook,
   pkg-config,
-  zig_0_14,
+  zig_0_17,
   alsa-lib,
   curl,
   libGL,
@@ -24,9 +24,7 @@
 let
   deps = callPackage ../build.zig.zon.nix {
     name = "floe-zig-deps";
-    # build.zig.zon.nix is generated for zig_0_15, but Floe builds with 0.14. Use 0.14 to repack git
-    # dependencies so their artifact hashes match what the build expects.
-    zig_0_15 = zig_0_14;
+    inherit zig_0_17;
   };
 in
 stdenv.mkDerivation {
@@ -50,7 +48,7 @@ stdenv.mkDerivation {
 
   nativeBuildInputs = [
     pkg-config
-    zig_0_14
+    zig_0_17
     autoPatchelfHook
   ];
 

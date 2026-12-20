@@ -17,8 +17,15 @@ struct FunctionRef<ReturnType(Args...)> {
     template <typename F>
     requires(!Same<FunctionRef, RemoveReference<F>> && FunctionWithSignature<F, ReturnType, Args...>)
     constexpr FunctionRef(F&& func) {
-        if constexpr (FunctionPointer<Decay<F>>) {
-            // Store the function's address rather than the address of a possibly-temporary pointer.
+        if constexpr (Convertible<Decay<F>, FunctionPointerType>) {
+            // Store the function's address rather than the address of a possibly-temporary pointer. It's
+            // stored via the union's function pointer member because casting it to void* isn't allowed in a
+            // constant expression.
+            invoke_function = [](void* d, Args... args) -> ReturnType {
+                return ((FunctionPointerType)d)(args...);
+            };
+            function_pointer = func;
+        } else if constexpr (FunctionPointer<Decay<F>>) {
             invoke_function = [](void* d, Args... args) -> ReturnType { return ((Decay<F>)d)(args...); };
             function_object = (void*)(Decay<F>)func;
         } else {
@@ -35,8 +42,13 @@ struct FunctionRef<ReturnType(Args...)> {
 
     constexpr operator bool() const { return invoke_function != nullptr; }
 
+    using FunctionPointerType = ReturnType (*)(Args...);
+
     ReturnType (*invoke_function)(void*, Args...) = nullptr;
-    void* function_object = nullptr;
+    union {
+        void* function_object = nullptr;
+        FunctionPointerType function_pointer;
+    };
 };
 
 template <typename T>
@@ -52,8 +64,16 @@ struct TrivialFunctionRef<ReturnType(Args...)> {
     requires(!Same<TrivialFunctionRef, F> && FunctionWithSignature<F, ReturnType, Args...> &&
              (FunctionPointer<Decay<F>> || TriviallyCopyable<F>))
     constexpr TrivialFunctionRef(F const& func) {
-        if constexpr (FunctionPointer<Decay<F>>) {
-            // Store the function's address rather than the address of a possibly-temporary pointer.
+        if constexpr (Convertible<Decay<F>, FunctionPointerType>) {
+            // Store the function's address rather than the address of a possibly-temporary pointer. It's
+            // stored via the union's function pointer member because casting it to void* isn't allowed in a
+            // constant expression.
+            invoke_function = [](void* d, Args... args) -> ReturnType {
+                return ((FunctionPointerType)d)(args...);
+            };
+            function_pointer = func;
+            function_object_size = 0;
+        } else if constexpr (FunctionPointer<Decay<F>>) {
             invoke_function = [](void* d, Args... args) -> ReturnType { return ((Decay<F>)d)(args...); };
             function_object = (void*)(Decay<F>)func;
             function_object_size = 0;
@@ -87,8 +107,13 @@ struct TrivialFunctionRef<ReturnType(Args...)> {
 
     constexpr operator bool() const { return invoke_function != nullptr; }
 
+    using FunctionPointerType = ReturnType (*)(Args...);
+
     ReturnType (*invoke_function)(void*, Args...) = nullptr;
-    void* function_object = nullptr;
+    union {
+        void* function_object = nullptr;
+        FunctionPointerType function_pointer;
+    };
     usize function_object_size = 0; // Not used for plain function pointers
 };
 

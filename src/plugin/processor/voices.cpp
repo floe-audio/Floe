@@ -1255,7 +1255,7 @@ struct VoiceProcessor {
                                 auto const fade_divisor = Max(0.05f, 1.0f - (smoothing[frame_index] * 0.5f));
                                 constexpr f32 k_length_jitter_amount = 0.0f;
                                 auto const jitter_scale =
-                                    1.0f + ((length_jitter_rand * 2.0f - 1.0f) * k_length_jitter_amount);
+                                    1.0f + (((length_jitter_rand * 2.0f) - 1.0f) * k_length_jitter_amount);
                                 auto const effective_length =
                                     Max(1u, (u32)(jitter_scale * (f32)grain_length_samples / fade_divisor));
 
@@ -1266,7 +1266,7 @@ struct VoiceProcessor {
                             new_grain->steal_fade = 1.0f;
                             new_grain->steal_fade_dec = 0;
 
-                            new_grain->pan_pos = (pan_rand * 2.0f - 1.0f) * ctrl.granular.random_pan;
+                            new_grain->pan_pos = ((pan_rand * 2.0f) - 1.0f) * ctrl.granular.random_pan;
                             new_grain->amp = 1.0f - (amp_jitter_rand * 0.45f);
 
                             new_grain->detune_ratio = ({
@@ -1343,7 +1343,7 @@ struct VoiceProcessor {
                             auto const ratio = GrainSpawnIntervalRatio(ctrl.granular.density);
                             constexpr f32 k_density_jitter_amount = 0.0f;
                             auto const jitter_scale =
-                                1.0f + ((density_jitter_rand * 2.0f - 1.0f) * k_density_jitter_amount);
+                                1.0f + (((density_jitter_rand * 2.0f) - 1.0f) * k_density_jitter_amount);
 
                             Max(1u, (u32)(jitter_scale * (f32)grain_length_samples * ratio));
                         });
@@ -1607,7 +1607,7 @@ struct VoiceProcessor {
             f32 vol_lfo2 = 1.0f;
             if (has_volume_lfo) {
                 vol_lfo1 = 1.0f + lfo_amounts[frame];
-                vol_lfo2 = (frame_p1_is_valid) ? 1.0f + lfo_amounts[frame_p1] : vol_lfo1;
+                vol_lfo2 = frame_p1_is_valid ? 1.0f + lfo_amounts[frame_p1] : vol_lfo1;
             }
 
             auto const expression_gain =

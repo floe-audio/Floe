@@ -537,7 +537,7 @@ String WriteAutoDescription(AutoDescriptionBuffer& text,
         auto const bits_intensity = 1.0f - gp(ParamIndex::BitCrushBits);
         auto const rate_intensity = 1.0f - gp(ParamIndex::BitCrushBitRate);
         auto const crush_intensity = Max(bits_intensity, rate_intensity);
-        auto const salience = mix * (0.3f + crush_intensity * 0.6f);
+        auto const salience = mix * (0.3f + (crush_intensity * 0.6f));
         if (salience > 0.1f) mention(ParamIndex::BitCrushOn, PhraseKind::Bitcrushed, salience);
     }
     if (is_on(ParamIndex::StereoWidenOn) &&

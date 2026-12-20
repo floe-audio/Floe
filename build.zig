@@ -20,16 +20,17 @@ const TargetConfig = build_context.TargetConfig;
 
 comptime {
     const current_zig = builtin.zig_version;
-    const required_zig = std.SemanticVersion.parse("0.14.0") catch unreachable;
+    const required_zig = std.SemanticVersion.parse("0.17.1") catch unreachable;
     if (current_zig.order(required_zig) != .eq) {
         @compileError(std.fmt.comptimePrint(
-            "Floe requires Zig version {}, but you are using version {}.",
+            "Floe requires Zig version {f}, but you are using version {f}.",
             .{ required_zig, current_zig },
         ));
     }
 }
 
 const FlagsBuilder = struct {
+    allocator: std.mem.Allocator,
     flags: std.ArrayList([]const u8),
 
     const Options = struct {
@@ -56,14 +57,15 @@ const FlagsBuilder = struct {
         options: FlagsBuilder.Options,
     ) FlagsBuilder {
         var result = FlagsBuilder{
-            .flags = std.ArrayList([]const u8).init(ctx.b.allocator),
+            .allocator = ctx.b.allocator,
+            .flags = .empty,
         };
         result.addCoreFlags(ctx, cfg, options) catch @panic("OOM");
         return result;
     }
 
     fn addFlag(self: *FlagsBuilder, flag: []const u8) void {
-        self.flags.append(flag) catch @panic("OOM");
+        self.flags.append(self.allocator, flag) catch @panic("OOM");
     }
 
     fn addFlags(self: *FlagsBuilder, flags: []const []const u8) void {
@@ -77,7 +79,7 @@ const FlagsBuilder = struct {
         options: FlagsBuilder.Options,
     ) !void {
         if (options.all_warnings) {
-            try self.flags.appendSlice(&.{
+            try self.flags.appendSlice(self.allocator, &.{
                 "-Werror",
                 "-Wconversion",
                 "-Wexit-time-destructors",
@@ -100,7 +102,7 @@ const FlagsBuilder = struct {
             // Minimise windows.h size for faster compile times:
             // "Define one or more of the NOapi symbols to exclude the API. For example, NOCOMM excludes
             // the serial communication API. For a list of support NOapi symbols, see Windows.h."
-            try self.flags.appendSlice(&.{
+            try self.flags.appendSlice(self.allocator, &.{
                 "-DWIN32_LEAN_AND_MEAN",
                 "-DNOKANJI",
                 "-DNOHELP",
@@ -117,34 +119,34 @@ const FlagsBuilder = struct {
             });
         }
 
-        try self.flags.append("-fchar8_t");
-        try self.flags.append("-D_USE_MATH_DEFINES");
-        try self.flags.append("-D__USE_FILE_OFFSET64");
-        try self.flags.append("-D_FILE_OFFSET_BITS=64");
-        try self.flags.append("-ftime-trace"); // ClangBuildAnalyzer
-        try self.flags.append("-fvisibility=hidden");
+        try self.flags.append(self.allocator, "-fchar8_t");
+        try self.flags.append(self.allocator, "-D_USE_MATH_DEFINES");
+        try self.flags.append(self.allocator, "-D__USE_FILE_OFFSET64");
+        try self.flags.append(self.allocator, "-D_FILE_OFFSET_BITS=64");
+        try self.flags.append(self.allocator, "-ftime-trace"); // ClangBuildAnalyzer
+        try self.flags.append(self.allocator, "-fvisibility=hidden");
 
         // We want __builtin_FILE(), __FILE__ and debug info to be portable because we use this information in
         // stacktraces and logging so we change the absolute paths of all files to be relative to the build root.
         // __FILE__, __builtin_FILE(), and DWARF info should be made relative.
         // -ffile-prefix-map=OLD=NEW is an alias for both -fdebug-prefix-map and -fmacro-prefix-map
-        try self.flags.append(ctx.b.fmt("-ffile-prefix-map={s}{s}=", .{
-            ctx.b.pathFromRoot(""),
+        try self.flags.append(self.allocator, ctx.b.fmt("-ffile-prefix-map={s}{s}=", .{
+            std_extras.pathFromRoot(ctx.b, ""),
             std.fs.path.sep_str,
         }));
 
         switch (cfg.target.os.tag) {
             .windows => {
                 // On Windows, fix compile errors related to deprecated usage of string in mingw.
-                try self.flags.append("-DSTRSAFE_NO_DEPRECATE");
-                try self.flags.append("-DUNICODE");
-                try self.flags.append("-D_UNICODE");
+                try self.flags.append(self.allocator, "-DSTRSAFE_NO_DEPRECATE");
+                try self.flags.append(self.allocator, "-DUNICODE");
+                try self.flags.append(self.allocator, "-D_UNICODE");
             },
             .macos => {
-                try self.flags.append("-DGL_SILENCE_DEPRECATION"); // disable opengl warnings on macos
+                try self.flags.append(self.allocator, "-DGL_SILENCE_DEPRECATION"); // disable opengl warnings on macos
 
                 // Stop errors when compiling macOS obj-c SDK headers.
-                try self.flags.appendSlice(&.{
+                try self.flags.appendSlice(self.allocator, &.{
                     "-Wno-elaborated-enum-base",
                     "-Wno-missing-method-return-type",
                     "-Wno-deprecated-declarations",
@@ -152,6 +154,11 @@ const FlagsBuilder = struct {
                     "-D__kernel_ptr_semantics=",
                     "-Wno-c99-extensions",
                 });
+
+                // Clang reports __has_feature(modules) for C++20 and later, which makes the macOS math.h get
+                // INFINITY and NAN by including float.h in a partial mode. libc++'s float.h has an include
+                // guard, so whichever of math.h or float.h comes first leaves the other's macros undefined.
+                try self.flags.append(self.allocator, "-fno-cxx-modules");
             },
             .linux => {
                 // NOTE(Sam, June 2024): workaround for a bug in Zig (most likely) where our shared library always causes a
@@ -159,7 +166,7 @@ const FlagsBuilder = struct {
                 // The workaround involves adding this flag and also adding a custom bit of code using
                 // __attribute__((destructor)) to manually call __cxa_finalize():
                 // https://stackoverflow.com/questions/34308720/where-is-dso-handle-defined/48256026#48256026
-                try self.flags.append("-fno-use-cxa-atexit");
+                try self.flags.append(self.allocator, "-fno-use-cxa-atexit");
             },
             else => {},
         }
@@ -193,9 +200,9 @@ const FlagsBuilder = struct {
         //
         // We use DWARF 4 because Zig has a problem with version 5: https://github.com/ziglang/zig/issues/23732
         if (!(ctx.build_mode == .production and cfg.target.os.tag == .windows))
-            try self.flags.append("-gdwarf-4");
+            try self.flags.append(self.allocator, "-gdwarf-4");
 
-        if (ctx.optimise != .ReleaseFast) {
+        if (ctx.optimise != .fast) {
             if (options.ubsan) {
                 // By default, zig enables UBSan (unless ReleaseFast mode) in trap mode. Meaning it will catch
                 // undefined behaviour and trigger a trap which can be caught by signal handlers. UBSan also has a
@@ -203,48 +210,52 @@ const FlagsBuilder = struct {
                 // runtime. It's really easy to implement the 'minimal' version of this runtime: we just have to
                 // declare a bunch of functions like __ubsan_handle_x. So that's what we do rather than trying to
                 // link with the system's version. https://github.com/ziglang/zig/issues/5163#issuecomment-811606110
-                try self.flags.append("-fno-sanitize-trap=undefined"); // undo zig's default behaviour (trap mode)
-                try self.flags.append("-fno-sanitize=function");
+                try self.flags.append(self.allocator, "-fno-sanitize-trap=undefined"); // undo zig's default behaviour (trap mode)
+                try self.flags.append(self.allocator, "-fno-sanitize=function");
+                // Zig passes this itself in Debug but not in ReleaseSafe. Without it, clang embeds
+                // /DEFAULTLIB directives for its UBSan runtime which lld-link then fails to find.
+                if (cfg.target.os.tag == .windows)
+                    try self.flags.append(self.allocator, "-fno-rtlib-defaultlib");
                 const minimal_runtime_mode = false; // I think it's better performance. Certainly less information.
                 if (minimal_runtime_mode) {
-                    try self.flags.append("-fsanitize-runtime"); // set it to 'minimal' mode
+                    try self.flags.append(self.allocator, "-fsanitize-runtime"); // set it to 'minimal' mode
                 }
             } else {
-                try self.flags.append("-fno-sanitize=all");
+                try self.flags.append(self.allocator, "-fno-sanitize=all");
             }
         }
 
         // Mostly for third-party libraries.
-        if (ctx.build_mode != .development) try self.flags.append("-DNDEBUG");
+        if (ctx.build_mode != .development) try self.flags.append(self.allocator, "-DNDEBUG");
 
         if (options.cpp) {
-            try self.flags.append("-std=c++2c");
+            try self.flags.append(self.allocator, "-std=c++2c");
         }
 
         if (options.objcpp) {
-            try self.flags.append("-std=c++2b");
-            try self.flags.append("-ObjC++");
-            try self.flags.append("-fobjc-arc");
+            try self.flags.append(self.allocator, "-std=c++2b");
+            try self.flags.append(self.allocator, "-ObjC++");
+            try self.flags.append(self.allocator, "-fobjc-arc");
         }
 
         if (options.gen_cdb_fragments)
-            try cdb.addGenerateCdbFragmentFlags(&self.flags, cfg.cdb_fragments_dir_real);
+            try cdb.addGenerateCdbFragmentFlags(self.allocator, &self.flags, cfg.cdb_fragments_dir);
 
         //
         // Library specific flags.
 
-        try self.flags.appendSlice(&.{
+        try self.flags.appendSlice(self.allocator, &.{
             "-DFLAC__NO_DLL",
         });
 
-        try self.flags.appendSlice(&.{
+        try self.flags.appendSlice(self.allocator, &.{
             "-DPUGL_DISABLE_DEPRECATED",
             "-DPUGL_STATIC",
         });
 
-        try self.flags.append(ctx.b.fmt("-DBX_CONFIG_DEBUG={}", .{@intFromBool(ctx.build_mode == .development)}));
+        try self.flags.append(self.allocator, ctx.b.fmt("-DBX_CONFIG_DEBUG={}", .{@intFromBool(ctx.build_mode == .development)}));
 
-        try self.flags.appendSlice(&.{
+        try self.flags.appendSlice(self.allocator, &.{
             "-DMINIZ_USE_UNALIGNED_LOADS_AND_STORES=0",
             "-DMINIZ_NO_STDIO",
             "-DMINIZ_NO_ZLIB_COMPATIBLE_NAMES",
@@ -252,16 +263,16 @@ const FlagsBuilder = struct {
             "-DMINIZ_HAS_64BIT_REGISTERS=1",
         });
 
-        try self.flags.appendSlice(&.{
+        try self.flags.appendSlice(self.allocator, &.{
             "-DSTBI_NO_STDIO",
             "-DSTBI_MAX_DIMENSIONS=65535", // we use u16 for dimensions
         });
 
         if (ctx.build_mode != .production and ctx.enable_tracy) {
-            try self.flags.append("-DTRACY_ENABLE");
-            try self.flags.append("-DTRACY_MANUAL_LIFETIME");
-            try self.flags.append("-DTRACY_DELAYED_INIT");
-            try self.flags.append("-DTRACY_ONLY_LOCALHOST");
+            try self.flags.append(self.allocator, "-DTRACY_ENABLE");
+            try self.flags.append(self.allocator, "-DTRACY_MANUAL_LIFETIME");
+            try self.flags.append(self.allocator, "-DTRACY_DELAYED_INIT");
+            try self.flags.append(self.allocator, "-DTRACY_ONLY_LOCALHOST");
             // On Linux, sampling and system tracing require:
             //   echo -1 | sudo tee /proc/sys/kernel/perf_event_paranoid
             // Or on NixOS, set: boot.kernel.sysctl."kernel.perf_event_paranoid" = -1;
@@ -276,33 +287,38 @@ fn applyUniversalSettings(
     var b = ctx.b;
     // NOTE (May 2025, Zig 0.14): LTO on Windows results in debug_info generation that fails to parse with Zig's
     // Dwarf parser (InvalidDebugInfo). We've previously had issues on macOS too. So we disable it for now.
-    step.want_lto = false;
+    step.lto = .none;
     step.rdynamic = true;
+    // We define our own UBSan runtime functions; Zig's would be duplicate symbols.
+    step.bundle_ubsan_rt = false;
+    // When targeting an old glibc, system libraries such as libasound reference newer glibc symbol versions than
+    // the target's stubs provide. They resolve against the real glibc at runtime.
+    if (step.rootModuleTarget().os.tag == .linux) step.linker_allow_shlib_undefined = true;
 
     // Sentry identifies ELF debug info by build ID. sha1 rather than uuid keeps builds reproducible.
     if (ctx.build_mode == .production and step.rootModuleTarget().os.tag == .linux) step.build_id = .sha1;
-    step.linkLibC();
+    step.root_module.link_libc = true;
 
-    step.addIncludePath(ctx.dep_xxhash.path(""));
-    step.addIncludePath(ctx.dep_stb.path(""));
-    step.addIncludePath(ctx.dep_clap.path("include"));
-    step.addIncludePath(ctx.dep_icon_font_cpp_headers.path(""));
-    step.addIncludePath(ctx.dep_dr_libs.path(""));
-    step.addIncludePath(ctx.dep_ebur128.path("ebur128"));
-    step.addIncludePath(ctx.dep_flac.path("include"));
-    step.addIncludePath(ctx.dep_lua.path(""));
-    step.addIncludePath(ctx.dep_pugl.path("include"));
-    step.addIncludePath(ctx.dep_pugl.path("src"));
-    step.addIncludePath(ctx.dep_clap_wrapper.path("include"));
-    step.addIncludePath(ctx.dep_tracy.path("public"));
-    step.addIncludePath(ctx.dep_valgrind_h.path(""));
-    step.addIncludePath(ctx.dep_portmidi.path("pm_common"));
-    step.addIncludePath(ctx.dep_miniz.path(""));
-    step.addIncludePath(b.path("third_party_libs/miniz"));
+    step.root_module.addIncludePath(ctx.dep_xxhash.path(""));
+    step.root_module.addIncludePath(ctx.dep_stb.path(""));
+    step.root_module.addIncludePath(ctx.dep_clap.path("include"));
+    step.root_module.addIncludePath(ctx.dep_icon_font_cpp_headers.path(""));
+    step.root_module.addIncludePath(ctx.dep_dr_libs.path(""));
+    step.root_module.addIncludePath(ctx.dep_ebur128.path("ebur128"));
+    step.root_module.addIncludePath(ctx.dep_flac.path("include"));
+    step.root_module.addIncludePath(ctx.dep_lua.path(""));
+    step.root_module.addIncludePath(ctx.dep_pugl.path("include"));
+    step.root_module.addIncludePath(ctx.dep_pugl.path("src"));
+    step.root_module.addIncludePath(ctx.dep_clap_wrapper.path("include"));
+    step.root_module.addIncludePath(ctx.dep_tracy.path("public"));
+    step.root_module.addIncludePath(ctx.dep_valgrind_h.path(""));
+    step.root_module.addIncludePath(ctx.dep_portmidi.path("pm_common"));
+    step.root_module.addIncludePath(ctx.dep_miniz.path(""));
+    step.root_module.addIncludePath(b.path("third_party_libs/miniz"));
 
-    step.addIncludePath(b.path("."));
-    step.addIncludePath(b.path("src"));
-    step.addIncludePath(b.path("third_party_libs"));
+    step.root_module.addIncludePath(b.path("."));
+    step.root_module.addIncludePath(b.path("src"));
+    step.root_module.addIncludePath(b.path("third_party_libs"));
 
     if (step.rootModuleTarget().os.tag == .macos) {
         // When using Apple codesign, the binary can silently become invalid. After much investigation it turned out
@@ -318,9 +334,9 @@ fn applyUniversalSettings(
         step.headerpad_max_install_names = true;
 
         if (b.lazyDependency("macos_sdk", .{})) |sdk| {
-            step.addSystemIncludePath(sdk.path("usr/include"));
-            step.addLibraryPath(sdk.path("usr/lib"));
-            step.addFrameworkPath(sdk.path("System/Library/Frameworks"));
+            step.root_module.addSystemIncludePath(sdk.path("usr/include"));
+            step.root_module.addLibraryPath(sdk.path("usr/lib"));
+            step.root_module.addFrameworkPath(sdk.path("System/Library/Frameworks"));
         }
     }
 
@@ -361,13 +377,13 @@ fn resolveTargets(b: *std.Build, user_given_target_presets: ?[]const u8) !std.Ar
     try target_map.put("linux", &.{.x86_64_linux});
     try target_map.put("mac_x86", &.{.x86_64_macos});
     try target_map.put("mac_arm", &.{.aarch64_macos});
-    if (builtin.os.tag == .linux) {
+    if (builtin.target.os.tag == .linux) {
         try target_map.put("dev", &.{ .native, .x86_64_windows, .aarch64_macos });
-    } else if (builtin.os.tag == .macos) {
+    } else if (builtin.target.os.tag == .macos) {
         try target_map.put("dev", &.{ .native, .x86_64_windows });
     }
 
-    var targets = std.ArrayList(std.Build.ResolvedTarget).init(b.allocator);
+    var targets: std.ArrayList(std.Build.ResolvedTarget) = .empty;
 
     // I think Win10+ and macOS 11+ would allow us to target x86_64_v2 (which includes SSE3 and SSE4), but I can't
     // find definitive information on this. It's not a big deal for now; the baseline x86_64 target includes SSE2
@@ -390,7 +406,7 @@ fn resolveTargets(b: *std.Build, user_given_target_presets: ?[]const u8) !std.Ar
                 .native => {
                     arch_os_abi = "native";
                     // valgrind doesn't like some AVX instructions so we'll target the baseline x86_64 for now
-                    cpu_features = if (builtin.cpu.arch == .x86_64) x86_cpu else "native";
+                    cpu_features = if (builtin.target.cpu.arch == .x86_64) x86_cpu else "native";
                 },
                 .x86_64_windows => {
                     arch_os_abi = "x86_64-windows." ++ constants.min_windows_version;
@@ -410,7 +426,7 @@ fn resolveTargets(b: *std.Build, user_given_target_presets: ?[]const u8) !std.Ar
                 },
             }
 
-            try targets.append(b.resolveTargetQuery(try std.Target.Query.parse(.{
+            try targets.append(b.allocator, b.resolveTargetQuery(try std.Target.Query.parse(.{
                 .arch_os_abi = arch_os_abi,
                 .cpu_features = cpu_features,
             })));
@@ -430,9 +446,11 @@ const generate_manual_step_name = "script:generate-manual";
 const manual_screenshots_dir = "website/build-manual-screenshots/manual-screenshots";
 
 pub fn build(b: *std.Build) void {
-    b.reference_trace = 10; // Improve debugging of build.zig itself.
+    // The configure logic reads environment variables, .env, git and the filesystem, none of which the
+    // configuration cache can track, so we opt out of it and configure on every run.
+    b.graph.poisonCache();
 
-    std_extras.loadEnvFile(b.build_root.handle, &b.graph.env_map) catch {};
+    std_extras.loadEnvFile(b.graph.io, b.root.root_dir.handle, &b.graph.environ_map) catch {};
 
     // Another folder with the same layout can replace website/screenshot-presets, for example one whose presets
     // use a particular sample library. Screenshots that don't use a preset are skipped then, since they'd be the
@@ -445,8 +463,14 @@ pub fn build(b: *std.Build) void {
         "Folder of screenshot presets to use instead of website/screenshot-presets. The screenshots go to " ++
             manual_screenshots_dir ++ ", and " ++ generate_manual_step_name ++ " renders and uses them.",
     );
-    const rendering_doc_screenshots = std_extras.isStepRequested(b, gen_doc_screenshots_step_name) or
-        (screenshot_presets != null and std_extras.isStepRequested(b, generate_manual_step_name));
+    // The build script can't see which steps were requested, so doc screenshot builds are opted into explicitly.
+    // They leave out the git hash and fetch the Floe logos.
+    const doc_screenshots_option = b.option(
+        bool,
+        "doc-screenshots",
+        "Configure the build for " ++ gen_doc_screenshots_step_name ++ ". Implied by -Dscreenshot-presets.",
+    ) orelse false;
+    const rendering_doc_screenshots = doc_screenshots_option or screenshot_presets != null;
 
     // IMPORTANT: if you add options here, you may need to also update the config_hash computation below.
     const options: Options = .{
@@ -488,7 +512,7 @@ pub fn build(b: *std.Build) void {
             bool,
             "use-system-pluginval",
             "Use a pluginval found on PATH rather than the build.zig.zon release artifact",
-        ) orelse onNixOS(),
+        ) orelse onNixOS(b.graph.io),
         .bgfx_renderer = b.option(
             bool,
             "bgfx-renderer",
@@ -501,10 +525,11 @@ pub fn build(b: *std.Build) void {
         ),
         .targets = b.option([]const u8, "targets", "Target operating system"),
         .screenshot_presets = screenshot_presets,
+        .doc_screenshots = rendering_doc_screenshots,
     };
 
     const floe_version_string = blk: {
-        var ver: []const u8 = b.build_root.handle.readFileAlloc(b.allocator, "version.txt", 256) catch @panic("version.txt error");
+        var ver: []const u8 = b.root.root_dir.handle.readFileAlloc(b.graph.io, "version.txt", b.allocator, .limited(256)) catch @panic("version.txt error");
         ver = std.mem.trim(u8, ver, " \r\n\t");
 
         var include_git_hash = options.build_mode != .production and !rendering_doc_screenshots;
@@ -531,8 +556,8 @@ pub fn build(b: *std.Build) void {
         .enable_tracy = options.enable_tracy,
         .build_mode = options.build_mode,
         .optimise = switch (options.build_mode) {
-            .development => std.builtin.OptimizeMode.Debug,
-            .performance_profiling, .production => if (options.no_runtime_safety_checks) std.builtin.OptimizeMode.ReleaseFast else std.builtin.OptimizeMode.ReleaseSafe,
+            .development => std.lang.Optimize.debug,
+            .performance_profiling, .production => if (options.no_runtime_safety_checks) std.lang.Optimize.fast else std.lang.Optimize.safe,
         },
         .windows_installer_require_admin = options.windows_installer_require_admin,
         .split_debug_symbols = options.split_debug_symbols orelse (options.build_mode == .production),
@@ -611,7 +636,7 @@ pub fn build(b: *std.Build) void {
     // The default is to compile everything.
     b.default_step = ctx.compile_all;
 
-    b.build_root.handle.makeDir(constants.floe_cache_relative) catch {};
+    b.root.root_dir.handle.createDir(b.graph.io, constants.floe_cache_relative, .default_dir) catch {};
 
     const targets = resolveTargets(b, options.targets) catch @panic("OOM");
 
@@ -619,14 +644,11 @@ pub fn build(b: *std.Build) void {
     // final compile_commands.json. We just say the first one.
     const target_for_compile_commands = targets.items[0];
 
-    // We do something a little sneaky. We actual replace all the top-level steps with a hidden
-    // combine-CDB step. The rest of the code can carry on as if it's still the top level step, but
-    // it means that the combining of CDG fragments happens as the last step without the rest of the
-    // code having to worry about it.
-    var cdb_steps = std.ArrayList(*cdb.CombineCdbFragmentsStep).init(b.allocator);
+    // Every top-level step is hidden behind a combine-CDB step. See insertHiddenCombineCdbStep.
+    var cdb_steps: std.ArrayList(cdb.CombineCdbStep) = .empty;
     cdb.insertHiddenCombineCdbStep(b, &ctx.compile_all, &cdb_steps);
-    inline for (@typeInfo(TopLevelSteps).@"struct".fields) |field| {
-        cdb.insertHiddenCombineCdbStep(b, &@field(&top_level_steps, field.name), &cdb_steps);
+    inline for (@typeInfo(TopLevelSteps).@"struct".field_names) |field_name| {
+        cdb.insertHiddenCombineCdbStep(b, &@field(&top_level_steps, field_name), &cdb_steps);
     }
 
     // We'll try installing the desired compile_commands.json version here in case any previous build already
@@ -651,7 +673,7 @@ pub fn build(b: *std.Build) void {
                 .fragments_dir = cfg.cdb_fragments_dir,
                 .target = cfg.target,
                 .set_as_active = target.query.eql(target_for_compile_commands.query),
-            }) catch unreachable;
+            });
         }
 
         artifacts_list[i] = doTarget(&ctx, &cfg, &top_level_steps, &options);
@@ -666,11 +688,11 @@ pub fn build(b: *std.Build) void {
             .name = "scripts",
             .root_module = b.createModule(.{
                 .root_source_file = b.path("src/build/scripts.zig"),
-                .optimize = .Debug,
+                .optimize = .debug,
                 .target = b.graph.host,
             }),
         });
-        if (b.graph.host.result.os.tag == .windows) exe.linkLibC(); // GetTempPath2W
+        if (b.graph.host.result.os.tag == .windows) exe.root_module.link_libc = true; // GetTempPath2W
 
         addRunScript(exe, top_level_steps.benchmark_ci, "benchmark-ci");
         addRunScript(exe, top_level_steps.format_step, "format");
@@ -713,7 +735,7 @@ pub fn build(b: *std.Build) void {
             });
         };
 
-        if (builtin.os.tag != .windows) {
+        if (builtin.target.os.tag != .windows) {
             for (targets.items) |target| {
                 if (target.result.os.tag == .windows) {
                     const warn = std_extras.addWarn(b, "building Windows release on a non-Windows host, codesigning will be skipped");
@@ -761,10 +783,10 @@ pub fn build(b: *std.Build) void {
         // Run the docs generator. It takes no args but outputs JSON to stdout.
         {
             const run = std.Build.Step.Run.create(b, b.fmt("run {s}", .{docs_generator.name}));
-            run.addFileArg(docs_generator.getEmittedBin());
+            run.addFileArg2(docs_generator.getEmittedBin(), .{});
 
             const copy = b.addUpdateSourceFiles();
-            copy.addCopyFileToSource(run.captureStdOut(), "website/static/generated-data.json");
+            copy.addCopyFileToSource(run.captureStdOut(.{}), "website/static/generated-data.json");
             top_level_steps.website_gen.dependOn(&copy.step);
         }
 
@@ -789,10 +811,10 @@ pub fn build(b: *std.Build) void {
 
             // Run the generator. It takes no args but outputs the header source to stdout.
             const run = std.Build.Step.Run.create(b, b.fmt("run {s}", .{distortion_table_generator.name}));
-            run.addFileArg(distortion_table_generator.getEmittedBin());
+            run.addFileArg2(distortion_table_generator.getEmittedBin(), .{});
 
             const copy = b.addUpdateSourceFiles();
-            copy.addCopyFileToSource(run.captureStdOut(), "src/plugin/processing_utils/distortion_norm_table.hpp");
+            copy.addCopyFileToSource(run.captureStdOut(.{}), "src/plugin/processing_utils/distortion_norm_table.hpp");
             top_level_steps.gen_distortion_table.dependOn(&copy.step);
         }
 
@@ -803,7 +825,22 @@ pub fn build(b: *std.Build) void {
 
         // Build the site for production
         {
-            const create_api = CreateWebsiteApiFiles.create(b);
+            const create_api = blk: {
+                const latest_release_args = [_][]const u8{
+                    "gh", "release", "list", "--limit", "1", "--json", "tagName", "--jq", ".[].tagName",
+                };
+                const latest_stable = b.addSystemCommand(
+                    latest_release_args ++ &[_][]const u8{"--exclude-pre-releases"},
+                ).captureStdOut(.{});
+                const latest_edge = b.addSystemCommand(&latest_release_args).captureStdOut(.{});
+
+                const run = std_extras.addStepCmd(b, "website-api-version");
+                run.addArg("website/static/api/v1/version");
+                run.addFileArg2(latest_stable, .{});
+                run.addFileArg2(latest_edge, .{});
+                run.has_side_effects = true;
+                break :blk run;
+            };
 
             const run = std_extras.createCommandWithStdoutToStderr(b, builtin.target, "run docusaurus build");
             run.addArgs(&.{ "npm", "run", "build" });
@@ -839,12 +876,13 @@ pub fn build(b: *std.Build) void {
         {
             const run = std_extras.createCommandWithStdoutToStderr(b, builtin.target, "generate manual");
             run.addArg("node");
-            run.addFileArg(b.path("website/scripts/generate-manual.mjs"));
+            run.addFileArg2(b.path("website/scripts/generate-manual.mjs"), .{});
             if (options.screenshot_presets != null) {
-                run.addArgs(&.{ "--screenshots-dir", b.pathFromRoot(manual_screenshots_dir) });
+                run.addArg("--screenshots-dir");
+                run.addDirectoryArg2(b.path(manual_screenshots_dir), .{ .make_absolute = true });
                 run.step.dependOn(top_level_steps.gen_doc_screenshots);
             }
-            if (b.args) |args| run.addArgs(args);
+            run.addPassthruArgs();
             run.step.dependOn(top_level_steps.website_gen);
             run.step.dependOn(&npm_install.step);
             run.expectExitCode(0);
@@ -855,7 +893,9 @@ pub fn build(b: *std.Build) void {
 
     // Regenerate the Nix expression for the Zig dependencies.
     {
-        const run = b.addSystemCommand(&.{ "zon2nix", "build.zig.zon", "--nix", "build.zig.zon.nix" });
+        const run = b.addSystemCommand(&.{ "zon2nix", "--17", "build.zig.zon", "--nix", "build.zig.zon.nix" });
+        // zon2nix panics when the global cache dir is relative, as it is in our dev shell.
+        run.removeEnvironmentVariable("ZIG_GLOBAL_CACHE_DIR");
         run.expectExitCode(0);
         top_level_steps.zon2nix.dependOn(&run.step);
     }
@@ -866,13 +906,13 @@ fn buildStbSprintf(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Buil
         .name = "stb_sprintf",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    obj.addCSourceFile(.{
+    obj.root_module.addCSourceFile(.{
         .file = ctx.b.path("third_party_libs/stb_sprintf.c"),
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .gen_cdb_fragments = true,
         }).flags.items,
     });
-    obj.addIncludePath(ctx.dep_stb.path(""));
+    obj.root_module.addIncludePath(ctx.dep_stb.path(""));
     return obj;
 }
 
@@ -881,13 +921,13 @@ fn buildXxhash(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.St
         .name = "xxhash",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    obj.addCSourceFile(.{
+    obj.root_module.addCSourceFile(.{
         .file = ctx.dep_xxhash.path("xxhash.c"),
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .gen_cdb_fragments = true,
         }).flags.items,
     });
-    obj.linkLibC();
+    obj.root_module.link_libc = true;
     return obj;
 }
 
@@ -896,24 +936,25 @@ fn buildEbur128(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.S
         .name = "ebur128",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    obj.addCSourceFile(.{
+    obj.root_module.addCSourceFile(.{
         .file = ctx.dep_ebur128.path("ebur128/ebur128.c"),
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .gen_cdb_fragments = true,
         }).flags.items,
     });
-    obj.addIncludePath(ctx.dep_ebur128.path("ebur128"));
-    obj.addIncludePath(ctx.dep_ebur128.path("ebur128/queue"));
-    obj.linkLibC();
+    obj.root_module.addIncludePath(ctx.dep_ebur128.path("ebur128"));
+    obj.root_module.addIncludePath(ctx.dep_ebur128.path("ebur128/queue"));
+    obj.root_module.link_libc = true;
     return obj;
 }
 
 fn buildTracy(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "tracy",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    lib.addCSourceFile(.{
+    lib.root_module.addCSourceFile(.{
         .file = ctx.dep_tracy.path("public/TracyClient.cpp"),
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .gen_cdb_fragments = true,
@@ -922,8 +963,8 @@ fn buildTracy(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Ste
 
     switch (cfg.target.os.tag) {
         .windows => {
-            lib.linkSystemLibrary("ws2_32");
-            lib.linkSystemLibrary("secur32");
+            lib.root_module.linkSystemLibrary("ws2_32", .{});
+            lib.root_module.linkSystemLibrary("secur32", .{});
         },
         .macos => {},
         .linux => {},
@@ -931,19 +972,20 @@ fn buildTracy(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Ste
             unreachable;
         },
     }
-    lib.linkLibCpp();
+    lib.root_module.link_libcpp = true;
     applyUniversalSettings(ctx, lib);
 
     return lib;
 }
 
 fn buildVitfx(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "vitfx",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
     const path = "third_party_libs/vitfx";
-    lib.addCSourceFiles(.{
+    lib.root_module.addCSourceFiles(.{
         .root = ctx.b.path(path),
         .files = &.{
             "src/synthesis/effects/reverb.cpp",
@@ -971,20 +1013,21 @@ fn buildVitfx(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Ste
             .gen_cdb_fragments = true,
         }).flags.items,
     });
-    lib.addIncludePath(ctx.b.path(path ++ "/src/synthesis"));
-    lib.addIncludePath(ctx.b.path(path ++ "/src/synthesis/framework"));
-    lib.addIncludePath(ctx.b.path(path ++ "/src/synthesis/filters"));
-    lib.addIncludePath(ctx.b.path(path ++ "/src/synthesis/lookups"));
-    lib.addIncludePath(ctx.b.path(path ++ "/src/common"));
-    lib.linkLibCpp();
+    lib.root_module.addIncludePath(ctx.b.path(path ++ "/src/synthesis"));
+    lib.root_module.addIncludePath(ctx.b.path(path ++ "/src/synthesis/framework"));
+    lib.root_module.addIncludePath(ctx.b.path(path ++ "/src/synthesis/filters"));
+    lib.root_module.addIncludePath(ctx.b.path(path ++ "/src/synthesis/lookups"));
+    lib.root_module.addIncludePath(ctx.b.path(path ++ "/src/common"));
+    lib.root_module.link_libcpp = true;
 
-    lib.addIncludePath(ctx.dep_tracy.path("public"));
+    lib.root_module.addIncludePath(ctx.dep_tracy.path("public"));
 
     return lib;
 }
 
 fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "pugl",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -996,7 +1039,7 @@ fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
         .minimise_windows = false,
     }).flags.items;
 
-    lib.addCSourceFiles(.{
+    lib.root_module.addCSourceFiles(.{
         .root = src_path,
         .files = &.{
             "common.c",
@@ -1008,7 +1051,7 @@ fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
 
     switch (cfg.target.os.tag) {
         .windows => {
-            lib.addCSourceFiles(.{
+            lib.root_module.addCSourceFiles(.{
                 .root = src_path,
                 .files = &.{
                     "win.c",
@@ -1016,12 +1059,12 @@ fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
                 },
                 .flags = pugl_flags,
             });
-            lib.linkSystemLibrary("opengl32");
-            lib.linkSystemLibrary("gdi32");
-            lib.linkSystemLibrary("dwmapi");
+            lib.root_module.linkSystemLibrary("opengl32", .{});
+            lib.root_module.linkSystemLibrary("gdi32", .{});
+            lib.root_module.linkSystemLibrary("dwmapi", .{});
         },
         .macos => {
-            lib.addCSourceFiles(.{
+            lib.root_module.addCSourceFiles(.{
                 .root = src_path,
                 .files = &.{
                     "mac.m",
@@ -1035,11 +1078,11 @@ fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
             lib.root_module.addCMacro("PuglWrapperView", ctx.b.fmt("PuglWrapperView{d}", .{pugl_ver_hash}));
             lib.root_module.addCMacro("PuglOpenGLView", ctx.b.fmt("PuglOpenGLView{d}", .{pugl_ver_hash}));
 
-            lib.linkFramework("OpenGL");
-            lib.linkFramework("CoreVideo");
+            lib.root_module.linkFramework("OpenGL", .{});
+            lib.root_module.linkFramework("CoreVideo", .{});
         },
         .linux => {
-            lib.addCSourceFiles(.{
+            lib.root_module.addCSourceFiles(.{
                 .root = src_path,
                 .files = &[_][]const u8{
                     "x11.c",
@@ -1052,11 +1095,11 @@ fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
             lib.root_module.addCMacro("USE_XSYNC", "1");
             lib.root_module.addCMacro("USE_XCURSOR", "1");
 
-            lib.linkSystemLibrary2("gl", .{ .use_pkg_config = linux_use_pkg_config });
-            lib.linkSystemLibrary2("glx", .{ .use_pkg_config = linux_use_pkg_config });
-            lib.linkSystemLibrary2("x11", .{ .use_pkg_config = linux_use_pkg_config });
-            lib.linkSystemLibrary2("xcursor", .{ .use_pkg_config = linux_use_pkg_config });
-            lib.linkSystemLibrary2("xext", .{ .use_pkg_config = linux_use_pkg_config });
+            lib.root_module.linkSystemLibrary("gl", .{ .use_pkg_config = linux_use_pkg_config });
+            lib.root_module.linkSystemLibrary("glx", .{ .use_pkg_config = linux_use_pkg_config });
+            lib.root_module.linkSystemLibrary("x11", .{ .use_pkg_config = linux_use_pkg_config });
+            lib.root_module.linkSystemLibrary("xcursor", .{ .use_pkg_config = linux_use_pkg_config });
+            lib.root_module.linkSystemLibrary("xext", .{ .use_pkg_config = linux_use_pkg_config });
         },
         else => {},
     }
@@ -1076,9 +1119,18 @@ fn buildDebugInfo(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build
         .name = "debug_info_lib",
         .root_module = ctx.b.createModule(opts),
     });
-    lib.linkLibC(); // Means better debug info on Linux
-    lib.addIncludePath(ctx.b.path("src/utils/debug_info"));
+    lib.root_module.link_libc = true; // Means better debug info on Linux
+    lib.root_module.addImport("c", translateC(ctx, cfg, ctx.b.path("src/utils/debug_info/debug_info.h")));
     return lib;
+}
+
+// A module of Zig declarations for a C header. Import it as "c".
+fn translateC(ctx: *const BuildContext, cfg: *const TargetConfig, header: std.Build.LazyPath) *std.Build.Module {
+    return ctx.b.addTranslateC(.{
+        .root_source_file = header,
+        .target = cfg.resolved_target,
+        .optimize = ctx.optimise,
+    }).createModule();
 }
 
 fn buildZigStd(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
@@ -1088,7 +1140,7 @@ fn buildZigStd(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.St
         .name = "zig_std",
         .root_module = ctx.b.createModule(opts),
     });
-    lib.linkLibC();
+    lib.root_module.link_libc = true;
     return lib;
 }
 
@@ -1099,7 +1151,8 @@ fn buildFloeLibrary(ctx: *const BuildContext, cfg: *const TargetConfig, deps: st
     zig_std: *std.Build.Step.Compile,
     tracy: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "library",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -1155,26 +1208,26 @@ fn buildFloeLibrary(ctx: *const BuildContext, cfg: *const TargetConfig, deps: st
 
     switch (cfg.target.os.tag) {
         .windows => {
-            lib.addCSourceFiles(.{
+            lib.root_module.addCSourceFiles(.{
                 .files = &windows_source_files,
                 .flags = library_flags,
             });
-            lib.linkSystemLibrary("dbghelp");
-            lib.linkSystemLibrary("shlwapi");
-            lib.linkSystemLibrary("ole32");
-            lib.linkSystemLibrary("crypt32");
-            lib.linkSystemLibrary("uuid");
-            lib.linkSystemLibrary("winhttp");
+            lib.root_module.linkSystemLibrary("dbghelp", .{});
+            lib.root_module.linkSystemLibrary("shlwapi", .{});
+            lib.root_module.linkSystemLibrary("ole32", .{});
+            lib.root_module.linkSystemLibrary("crypt32", .{});
+            lib.root_module.linkSystemLibrary("uuid", .{});
+            lib.root_module.linkSystemLibrary("winhttp", .{});
 
             // synchronization.lib (https://github.com/ziglang/zig/issues/14919)
-            lib.linkSystemLibrary("api-ms-win-core-synch-l1-2-0");
+            lib.root_module.linkSystemLibrary("api-ms-win-core-synch-l1-2-0", .{});
         },
         .macos => {
-            lib.addCSourceFiles(.{
+            lib.root_module.addCSourceFiles(.{
                 .files = &unix_source_files,
                 .flags = library_flags,
             });
-            lib.addCSourceFiles(.{
+            lib.root_module.addCSourceFiles(.{
                 .files = &macos_source_files,
                 .flags = FlagsBuilder.init(ctx, cfg, .{
                     .all_warnings = true,
@@ -1183,27 +1236,27 @@ fn buildFloeLibrary(ctx: *const BuildContext, cfg: *const TargetConfig, deps: st
                     .gen_cdb_fragments = true,
                 }).flags.items,
             });
-            lib.linkFramework("Cocoa");
-            lib.linkFramework("CoreFoundation");
-            lib.linkFramework("AppKit");
+            lib.root_module.linkFramework("Cocoa", .{});
+            lib.root_module.linkFramework("CoreFoundation", .{});
+            lib.root_module.linkFramework("AppKit", .{});
         },
         .linux => {
-            lib.addCSourceFiles(.{ .files = &unix_source_files, .flags = library_flags });
-            lib.addCSourceFiles(.{ .files = &linux_source_files, .flags = library_flags });
-            lib.linkSystemLibrary2("libcurl", .{ .use_pkg_config = linux_use_pkg_config });
+            lib.root_module.addCSourceFiles(.{ .files = &unix_source_files, .flags = library_flags });
+            lib.root_module.addCSourceFiles(.{ .files = &linux_source_files, .flags = library_flags });
+            lib.root_module.linkSystemLibrary("libcurl", .{ .use_pkg_config = linux_use_pkg_config });
         },
         else => {
             unreachable;
         },
     }
 
-    lib.addCSourceFiles(.{ .files = &common_source_files, .flags = library_flags });
-    lib.addConfigHeader(cfg.floe_config_h);
-    lib.linkLibC();
-    lib.linkLibrary(deps.tracy);
-    lib.addObject(deps.debug_info_lib);
-    lib.addObject(deps.zig_std);
-    lib.addObject(deps.stb_sprintf);
+    lib.root_module.addCSourceFiles(.{ .files = &common_source_files, .flags = library_flags });
+    lib.root_module.addConfigHeader(cfg.floe_config_h);
+    lib.root_module.link_libc = true;
+    lib.root_module.linkLibrary(deps.tracy);
+    lib.root_module.addObject(deps.debug_info_lib);
+    lib.root_module.addObject(deps.zig_std);
+    lib.root_module.addObject(deps.stb_sprintf);
     applyUniversalSettings(ctx, lib);
 
     return lib;
@@ -1214,14 +1267,14 @@ fn buildStbImage(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.
         .name = "stb_image",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    obj.addCSourceFile(.{
+    obj.root_module.addCSourceFile(.{
         .file = ctx.b.path("third_party_libs/stb_image_impls.c"),
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .gen_cdb_fragments = true,
         }).flags.items,
     });
-    obj.addIncludePath(ctx.dep_stb.path(""));
-    obj.linkLibC();
+    obj.root_module.addIncludePath(ctx.dep_stb.path(""));
+    obj.root_module.link_libc = true;
     return obj;
 }
 
@@ -1230,7 +1283,7 @@ fn buildDrWav(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Ste
         .name = "dr_wav",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    obj.addCSourceFile(
+    obj.root_module.addCSourceFile(
         .{
             .file = ctx.b.path("third_party_libs/dr_wav_implementation.c"),
             .flags = FlagsBuilder.init(ctx, cfg, .{
@@ -1238,17 +1291,18 @@ fn buildDrWav(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Ste
             }).flags.items,
         },
     );
-    obj.addIncludePath(ctx.dep_dr_libs.path(""));
-    obj.linkLibC();
+    obj.root_module.addIncludePath(ctx.dep_dr_libs.path(""));
+    obj.root_module.link_libc = true;
     return obj;
 }
 
 fn buildMiniz(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "miniz",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    lib.addCSourceFiles(.{
+    lib.root_module.addCSourceFiles(.{
         .root = ctx.dep_miniz.path(""),
         .files = &.{
             "miniz.c",
@@ -1260,9 +1314,9 @@ fn buildMiniz(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Ste
             .gen_cdb_fragments = true,
         }).flags.items,
     });
-    lib.addIncludePath(ctx.dep_miniz.path(""));
-    lib.linkLibC();
-    lib.addIncludePath(ctx.b.path("third_party_libs/miniz"));
+    lib.root_module.addIncludePath(ctx.dep_miniz.path(""));
+    lib.root_module.link_libc = true;
+    lib.root_module.addIncludePath(ctx.b.path("third_party_libs/miniz"));
 
     return lib;
 }
@@ -1276,15 +1330,26 @@ fn buildArchiver(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struc
         .name = "archiver",
         .root_module = ctx.b.createModule(opts),
     });
-    exe.linkLibrary(deps.miniz);
-    exe.linkLibC();
+    exe.root_module.linkLibrary(deps.miniz);
+    exe.root_module.link_libc = true;
+    exe.root_module.addImport("c", blk: {
+        const translate_c = ctx.b.addTranslateC(.{
+            .root_source_file = ctx.dep_miniz.path("miniz.h"),
+            .target = cfg.resolved_target,
+            .optimize = ctx.optimise,
+        });
+        translate_c.addIncludePath(ctx.dep_miniz.path(""));
+        translate_c.addIncludePath(ctx.b.path("third_party_libs/miniz"));
+        break :blk translate_c.createModule();
+    });
     applyUniversalSettings(ctx, exe);
 
     return exe;
 }
 
 fn buildFlac(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "flac",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -1292,7 +1357,7 @@ fn buildFlac(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
         .gen_cdb_fragments = true,
     }).flags.items;
 
-    lib.addCSourceFiles(.{
+    lib.root_module.addCSourceFiles(.{
         .root = ctx.dep_flac.path("src/libFLAC"),
         .files = &.{
             "bitmath.c",
@@ -1358,14 +1423,14 @@ fn buildFlac(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
         },
     );
 
-    lib.linkLibC();
+    lib.root_module.link_libc = true;
     lib.root_module.addCMacro("HAVE_CONFIG_H", "");
-    lib.addConfigHeader(config_header);
-    lib.addIncludePath(ctx.dep_flac.path("include"));
-    lib.addIncludePath(ctx.dep_flac.path("src/libFLAC/include"));
+    lib.root_module.addConfigHeader(config_header);
+    lib.root_module.addIncludePath(ctx.dep_flac.path("include"));
+    lib.root_module.addIncludePath(ctx.dep_flac.path("src/libFLAC/include"));
     if (cfg.target.os.tag == .windows) {
         lib.root_module.addCMacro("FLAC__NO_DLL", "");
-        lib.addCSourceFile(.{
+        lib.root_module.addCSourceFile(.{
             .file = ctx.dep_flac.path("src/share/win_utf8_io/win_utf8_io.c"),
             .flags = flags,
         });
@@ -1399,32 +1464,33 @@ fn bgfxFlags(ctx: *const BuildContext, cfg: *const TargetConfig) []const []const
 }
 
 fn buildBx(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "bx",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    lib.addCSourceFile(.{
+    lib.root_module.addCSourceFile(.{
         .file = ctx.dep_bx.path("src/amalgamated.cpp"),
         .flags = bgfxFlags(ctx, cfg),
     });
-    lib.addIncludePath(ctx.dep_bx.path("include"));
-    lib.addIncludePath(ctx.dep_bx.path("3rdparty"));
+    lib.root_module.addIncludePath(ctx.dep_bx.path("include"));
+    lib.root_module.addIncludePath(ctx.dep_bx.path("3rdparty"));
     switch (cfg.target.os.tag) {
         .macos => {
-            lib.linkFramework("CoreFoundation");
-            lib.linkFramework("Foundation");
-            lib.addIncludePath(ctx.dep_bx.path("include/compat/osx"));
+            lib.root_module.linkFramework("CoreFoundation", .{});
+            lib.root_module.linkFramework("Foundation", .{});
+            lib.root_module.addIncludePath(ctx.dep_bx.path("include/compat/osx"));
         },
         .windows => {
-            lib.linkSystemLibrary("gdi32");
-            lib.addIncludePath(ctx.dep_bx.path("include/compat/mingw"));
+            lib.root_module.linkSystemLibrary("gdi32", .{});
+            lib.root_module.addIncludePath(ctx.dep_bx.path("include/compat/mingw"));
         },
         .linux => {
-            lib.addIncludePath(ctx.dep_bx.path("include/compat/linux"));
+            lib.root_module.addIncludePath(ctx.dep_bx.path("include/compat/linux"));
         },
         else => {},
     }
-    lib.linkLibCpp();
+    lib.root_module.link_libcpp = true;
     applyUniversalSettings(ctx, lib);
     return lib;
 }
@@ -1432,14 +1498,15 @@ fn buildBx(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.C
 fn buildBimg(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     bx: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "bimg",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
 
     const flags = bgfxFlags(ctx, cfg);
 
-    lib.addCSourceFiles(.{
+    lib.root_module.addCSourceFiles(.{
         .root = ctx.dep_bimg.path("src"),
         .files = &.{
             "image.cpp",
@@ -1448,7 +1515,7 @@ fn buildBimg(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
         .flags = flags,
     });
 
-    lib.addCSourceFiles(.{
+    lib.root_module.addCSourceFiles(.{
         .root = ctx.dep_bimg.path("3rdparty/astc-encoder/source"),
         .files = &.{
             "astcenc_averages_and_directions.cpp",
@@ -1477,13 +1544,13 @@ fn buildBimg(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
         .flags = flags,
     });
 
-    lib.linkLibrary(deps.bx);
-    lib.addIncludePath(ctx.dep_bx.path("include"));
-    lib.addIncludePath(ctx.dep_bx.path("3rdparty"));
-    lib.addIncludePath(ctx.dep_bimg.path("include"));
-    lib.addIncludePath(ctx.dep_bimg.path("3rdparty"));
-    lib.addIncludePath(ctx.dep_bimg.path("3rdparty/astc-encoder/include"));
-    lib.linkLibCpp();
+    lib.root_module.linkLibrary(deps.bx);
+    lib.root_module.addIncludePath(ctx.dep_bx.path("include"));
+    lib.root_module.addIncludePath(ctx.dep_bx.path("3rdparty"));
+    lib.root_module.addIncludePath(ctx.dep_bimg.path("include"));
+    lib.root_module.addIncludePath(ctx.dep_bimg.path("3rdparty"));
+    lib.root_module.addIncludePath(ctx.dep_bimg.path("3rdparty/astc-encoder/include"));
+    lib.root_module.link_libcpp = true;
     applyUniversalSettings(ctx, lib);
 
     return lib;
@@ -1495,12 +1562,13 @@ fn buildBgfx(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
 }) *std.Build.Step.Compile {
     const flags = bgfxFlags(ctx, cfg);
 
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "bgfx",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
 
-    lib.addCSourceFile(.{
+    lib.root_module.addCSourceFile(.{
         .file = ctx.dep_bgfx.path(
             if (cfg.target.os.tag == .macos) "src/amalgamated.mm" else "src/amalgamated.cpp",
         ),
@@ -1509,36 +1577,37 @@ fn buildBgfx(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
 
     switch (cfg.target.os.tag) {
         .linux => {
-            lib.linkSystemLibrary2("x11", .{ .use_pkg_config = linux_use_pkg_config });
-            lib.linkSystemLibrary2("xcb", .{ .use_pkg_config = linux_use_pkg_config });
-            lib.linkSystemLibrary2("vulkan", .{ .use_pkg_config = linux_use_pkg_config });
+            lib.root_module.linkSystemLibrary("x11", .{ .use_pkg_config = linux_use_pkg_config });
+            lib.root_module.linkSystemLibrary("xcb", .{ .use_pkg_config = linux_use_pkg_config });
+            lib.root_module.linkSystemLibrary("vulkan", .{ .use_pkg_config = linux_use_pkg_config });
         },
         .windows => {
-            lib.addIncludePath(ctx.dep_bgfx.path("3rdparty/directx-headers/include/directx"));
+            lib.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/directx-headers/include/directx"));
         },
         .macos => {
-            lib.linkFramework("QuartzCore");
-            lib.linkFramework("IOKit");
-            lib.linkFramework("Metal");
-            lib.linkFramework("OpenGL");
-            lib.linkFramework("Cocoa");
+            lib.root_module.linkFramework("QuartzCore", .{});
+            lib.root_module.linkFramework("IOKit", .{});
+            lib.root_module.linkFramework("Metal", .{});
+            lib.root_module.linkFramework("OpenGL", .{});
+            lib.root_module.linkFramework("Cocoa", .{});
         },
         else => {},
     }
 
-    lib.linkLibrary(deps.bx);
-    lib.linkLibrary(deps.bimg);
-    lib.addIncludePath(ctx.dep_bx.path("include"));
-    lib.addIncludePath(ctx.dep_bimg.path("include"));
-    lib.addIncludePath(ctx.dep_bgfx.path("include"));
-    lib.addIncludePath(ctx.dep_bgfx.path("3rdparty"));
-    lib.addIncludePath(ctx.dep_bgfx.path("3rdparty/khronos"));
+    lib.root_module.linkLibrary(deps.bx);
+    lib.root_module.linkLibrary(deps.bimg);
+    lib.root_module.addIncludePath(ctx.dep_bx.path("include"));
+    lib.root_module.addIncludePath(ctx.dep_bimg.path("include"));
+    lib.root_module.addIncludePath(ctx.dep_bgfx.path("include"));
+    lib.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty"));
+    lib.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/khronos"));
     applyUniversalSettings(ctx, lib);
     return lib;
 }
 
 fn buildFftConvolver(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "fftconvolver",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -1546,11 +1615,11 @@ fn buildFftConvolver(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Bu
         .gen_cdb_fragments = true,
     });
     if (cfg.target.os.tag == .macos) {
-        lib.linkFramework("Accelerate");
+        lib.root_module.linkFramework("Accelerate", .{});
         flags_builder.addFlag("-DAUDIOFFT_APPLE_ACCELERATE");
         flags_builder.addFlag("-ObjC++");
     } else {
-        lib.addCSourceFile(.{
+        lib.root_module.addCSourceFile(.{
             .file = ctx.dep_pffft.path("pffft.c"),
             .flags = FlagsBuilder.init(ctx, cfg, .{
                 .gen_cdb_fragments = true,
@@ -1559,7 +1628,7 @@ fn buildFftConvolver(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Bu
         flags_builder.addFlag("-DAUDIOFFT_PFFFT");
     }
 
-    lib.addCSourceFiles(.{
+    lib.root_module.addCSourceFiles(.{
         .files = &.{
             "third_party_libs/FFTConvolver/AudioFFT.cpp",
             "third_party_libs/FFTConvolver/FFTConvolver.cpp",
@@ -1569,8 +1638,8 @@ fn buildFftConvolver(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Bu
         },
         .flags = flags_builder.flags.items,
     });
-    lib.linkLibCpp();
-    lib.addIncludePath(ctx.dep_pffft.path(""));
+    lib.root_module.link_libcpp = true;
+    lib.root_module.addIncludePath(ctx.dep_pffft.path(""));
     applyUniversalSettings(ctx, lib);
 
     return lib;
@@ -1585,10 +1654,13 @@ fn buildCommonInfrastructure(ctx: *const BuildContext, cfg: *const TargetConfig,
     miniz: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
     const lua = blk2: {
-        const lib = ctx.b.addStaticLibrary(.{
+        const lib = ctx.b.addLibrary(.{
+            .linkage = .static,
             .name = "lua",
-            .target = cfg.resolved_target,
-            .optimize = ctx.optimise,
+            .root_module = ctx.b.createModule(.{
+                .target = cfg.resolved_target,
+                .optimize = ctx.optimise,
+            }),
         });
         const flags = [_][]const u8{
             switch (cfg.target.os.tag) {
@@ -1597,27 +1669,28 @@ fn buildCommonInfrastructure(ctx: *const BuildContext, cfg: *const TargetConfig,
                 .windows => "-DLUA_USE_WINDOWS",
                 else => "-DLUA_USE_POSIX",
             },
-            if (ctx.optimise == .Debug) "-DLUA_USE_APICHECK" else "",
+            if (ctx.optimise == .debug) "-DLUA_USE_APICHECK" else "",
         };
 
         // compile as C++ so it uses exceptions instead of setjmp/longjmp. we use try/catch when handling lua
-        lib.addCSourceFile(.{
+        lib.root_module.addCSourceFile(.{
             .file = ctx.b.path("third_party_libs/lua.cpp"),
             .flags = &flags,
         });
-        lib.addIncludePath(ctx.dep_lua.path(""));
-        lib.linkLibC();
+        lib.root_module.addIncludePath(ctx.dep_lua.path(""));
+        lib.root_module.link_libc = true;
 
         break :blk2 lib;
     };
 
     const src_root = ctx.b.path("src/common_infrastructure");
 
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "common_infrastructure",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    lib.addCSourceFiles(.{
+    lib.root_module.addCSourceFiles(.{
         .root = src_root,
         .files = &.{
             "audio_utils.cpp",
@@ -1659,15 +1732,15 @@ fn buildCommonInfrastructure(ctx: *const BuildContext, cfg: *const TargetConfig,
         }).flags.items,
     });
 
-    lib.linkLibrary(lua);
-    lib.addObject(deps.dr_wav);
-    lib.addObject(deps.ebur128);
-    lib.linkLibrary(deps.flac);
-    lib.addObject(deps.xxhash);
-    lib.addConfigHeader(cfg.floe_config_h);
-    lib.addIncludePath(src_root);
-    lib.linkLibrary(deps.library);
-    lib.linkLibrary(deps.miniz);
+    lib.root_module.linkLibrary(lua);
+    lib.root_module.addObject(deps.dr_wav);
+    lib.root_module.addObject(deps.ebur128);
+    lib.root_module.linkLibrary(deps.flac);
+    lib.root_module.addObject(deps.xxhash);
+    lib.root_module.addConfigHeader(cfg.floe_config_h);
+    lib.root_module.addIncludePath(src_root);
+    lib.root_module.linkLibrary(deps.library);
+    lib.root_module.linkLibrary(deps.miniz);
     applyUniversalSettings(ctx, lib);
 
     return lib;
@@ -1696,16 +1769,16 @@ fn buildEmbeddedFiles(ctx: *const BuildContext, cfg: *const TargetConfig) *std.B
 
             const root_dir = std.fs.path.dirname(root_path).?;
 
-            embedded_files_options.addOption(?[]const u8, "logo_file", std.fs.path.relative(ctx.b.allocator, root_dir, logo_path) catch unreachable);
-            embedded_files_options.addOption(?[]const u8, "icon_file", std.fs.path.relative(ctx.b.allocator, root_dir, icon_path) catch unreachable);
+            embedded_files_options.addOption(?[]const u8, "logo_file", std.fs.path.relative(ctx.b.allocator, std_extras.pathFromRoot(ctx.b, ""), null, root_dir, logo_path) catch unreachable);
+            embedded_files_options.addOption(?[]const u8, "icon_file", std.fs.path.relative(ctx.b.allocator, std_extras.pathFromRoot(ctx.b, ""), null, root_dir, icon_path) catch unreachable);
         } else {
             embedded_files_options.addOption(?[]const u8, "logo_file", null);
             embedded_files_options.addOption(?[]const u8, "icon_file", null);
         }
         obj.root_module.addOptions("build_options", embedded_files_options);
     }
-    obj.linkLibC();
-    obj.addIncludePath(ctx.b.path("build_resources"));
+    obj.root_module.link_libc = true;
+    obj.root_module.addImport("c", translateC(ctx, cfg, ctx.b.path("build_resources/embedded_files.h")));
     return obj;
 }
 
@@ -1720,7 +1793,8 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
     vitfx: *std.Build.Step.Compile,
     bgfx: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "plugin",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
@@ -1733,7 +1807,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
         .gen_cdb_fragments = true,
     }).flags.items;
 
-    lib.addCSourceFiles(.{
+    lib.root_module.addCSourceFiles(.{
         .root = src_root,
         .files = &(.{
             "engine/check_for_update.cpp",
@@ -1830,7 +1904,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
 
     switch (cfg.target.os.tag) {
         .windows => {
-            lib.addCSourceFiles(.{
+            lib.root_module.addCSourceFiles(.{
                 .root = src_root,
                 .files = &[_][]const u8{
                     "gui_framework/app_window_windows.cpp",
@@ -1839,10 +1913,10 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                 },
                 .flags = flags,
             });
-            lib.linkSystemLibrary("d3d9");
+            lib.root_module.linkSystemLibrary("d3d9", .{});
         },
         .linux => {
-            lib.addCSourceFiles(.{
+            lib.root_module.addCSourceFiles(.{
                 .root = src_root,
                 .files = &[_][]const u8{
                     "gui_framework/app_window_linux.cpp",
@@ -1853,7 +1927,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             });
         },
         .macos => {
-            lib.addCSourceFiles(.{
+            lib.root_module.addCSourceFiles(.{
                 .root = src_root,
                 .files = &[_][]const u8{
                     "gui_framework/app_window_mac.mm",
@@ -1888,12 +1962,11 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             .{ .variable = "mit", .file = "MIT.txt" },
         };
 
-        lib.addCSourceFile(.{
+        lib.root_module.addCSourceFile(.{
             .file = ctx.b.addWriteFiles().add("licenses.c", file_content: {
-                var data = std.ArrayList(u8).init(ctx.b.allocator);
-                const writer = data.writer();
+                var data: std.ArrayList(u8) = .empty;
                 for (license_files) |l| {
-                    std.fmt.format(writer,
+                    data.print(ctx.b.allocator,
                         \\const char {[vari]s}_license[] = {{
                         \\#embed "LICENSES/{[file]s}"
                         \\}};
@@ -1901,41 +1974,40 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                         \\
                     , .{ .vari = l.variable, .file = l.file }) catch @panic("OOM");
                 }
-                break :file_content data.toOwnedSlice() catch @panic("OOM");
+                break :file_content data.toOwnedSlice(ctx.b.allocator) catch @panic("OOM");
             }),
             .flags = &.{"-std=c23"},
         });
 
         const generated_include_dir = ctx.b.addWriteFiles();
         _ = generated_include_dir.add("license_texts.h", file_content: {
-            var data = std.ArrayList(u8).init(ctx.b.allocator);
-            const writer = data.writer();
+            var data: std.ArrayList(u8) = .empty;
             for (license_files) |l| {
-                std.fmt.format(writer,
+                data.print(ctx.b.allocator,
                     \\extern const char {[vari]s}_license[];
                     \\extern const unsigned {[vari]s}_license_size;
                 , .{ .vari = l.variable }) catch @panic("OOM");
             }
-            break :file_content data.toOwnedSlice() catch @panic("OOM");
+            break :file_content data.toOwnedSlice(ctx.b.allocator) catch @panic("OOM");
         });
-        lib.addIncludePath(generated_include_dir.getDirectory());
+        lib.root_module.addIncludePath(generated_include_dir.getDirectory());
     }
 
-    lib.addIncludePath(ctx.b.path("src/plugin"));
-    lib.addIncludePath(ctx.b.path("src"));
-    lib.addConfigHeader(cfg.floe_config_h);
-    lib.linkLibrary(deps.library);
-    lib.linkLibrary(deps.common_infrastructure);
-    lib.linkLibrary(deps.fft_convolver);
-    lib.addObject(deps.embedded_files);
-    lib.linkLibrary(deps.tracy);
-    lib.linkLibrary(deps.pugl);
-    lib.linkLibrary(deps.bgfx);
-    lib.addIncludePath(ctx.dep_bx.path("include"));
-    lib.addIncludePath(ctx.dep_bimg.path("include"));
-    lib.addIncludePath(ctx.dep_bgfx.path("include"));
-    lib.addObject(deps.stb_image);
-    lib.linkLibrary(deps.vitfx);
+    lib.root_module.addIncludePath(ctx.b.path("src/plugin"));
+    lib.root_module.addIncludePath(ctx.b.path("src"));
+    lib.root_module.addConfigHeader(cfg.floe_config_h);
+    lib.root_module.linkLibrary(deps.library);
+    lib.root_module.linkLibrary(deps.common_infrastructure);
+    lib.root_module.linkLibrary(deps.fft_convolver);
+    lib.root_module.addObject(deps.embedded_files);
+    lib.root_module.linkLibrary(deps.tracy);
+    lib.root_module.linkLibrary(deps.pugl);
+    lib.root_module.linkLibrary(deps.bgfx);
+    lib.root_module.addIncludePath(ctx.dep_bx.path("include"));
+    lib.root_module.addIncludePath(ctx.dep_bimg.path("include"));
+    lib.root_module.addIncludePath(ctx.dep_bgfx.path("include"));
+    lib.root_module.addObject(deps.stb_image);
+    lib.root_module.linkLibrary(deps.vitfx);
     applyUniversalSettings(ctx, lib);
 
     return lib;
@@ -1948,7 +2020,7 @@ fn buildDocsGenerator(ctx: *const BuildContext, cfg: *const TargetConfig, deps: 
         .name = "docs_generator",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    exe.addCSourceFiles(.{
+    exe.root_module.addCSourceFiles(.{
         .files = &.{
             "src/docs_generator/docs_generator.cpp",
             "src/common_infrastructure/final_binary_type.cpp",
@@ -1961,9 +2033,9 @@ fn buildDocsGenerator(ctx: *const BuildContext, cfg: *const TargetConfig, deps: 
         }).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "DocsGenerator");
-    exe.linkLibrary(deps.common_infrastructure);
-    exe.addIncludePath(ctx.b.path("src"));
-    exe.addConfigHeader(cfg.floe_config_h);
+    exe.root_module.linkLibrary(deps.common_infrastructure);
+    exe.root_module.addIncludePath(ctx.b.path("src"));
+    exe.root_module.addConfigHeader(cfg.floe_config_h);
     applyUniversalSettings(ctx, exe);
 
     return exe;
@@ -1975,13 +2047,13 @@ fn buildDistortionTableGenerator(ctx: *const BuildContext, cfg: *const TargetCon
     // This tool is a batch of offline DSP measurements, not shipped code, so it always compiles optimised
     // regardless of the top-level build mode: unoptimised it takes minutes to run.
     var fast_module_options = cfg.module_options;
-    fast_module_options.optimize = .ReleaseFast;
+    fast_module_options.optimize = .fast;
 
     const exe = ctx.b.addExecutable(.{
         .name = "distortion_table_generator",
         .root_module = ctx.b.createModule(fast_module_options),
     });
-    exe.addCSourceFiles(.{
+    exe.root_module.addCSourceFiles(.{
         .files = &.{
             "src/plugin/processing_utils/distortion_table_generator.cpp",
             "src/common_infrastructure/final_binary_type.cpp",
@@ -1994,10 +2066,10 @@ fn buildDistortionTableGenerator(ctx: *const BuildContext, cfg: *const TargetCon
         }).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "DistortionTableGenerator");
-    exe.linkLibrary(deps.common_infrastructure);
-    exe.addIncludePath(ctx.b.path("src"));
-    exe.addIncludePath(ctx.b.path("src/plugin"));
-    exe.addConfigHeader(cfg.floe_config_h);
+    exe.root_module.linkLibrary(deps.common_infrastructure);
+    exe.root_module.addIncludePath(ctx.b.path("src"));
+    exe.root_module.addIncludePath(ctx.b.path("src/plugin"));
+    exe.root_module.addConfigHeader(cfg.floe_config_h);
     applyUniversalSettings(ctx, exe);
 
     return exe;
@@ -2012,7 +2084,7 @@ fn buildPackager(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struc
         .root_module = ctx.b.createModule(cfg.module_options),
         .version = ctx.floe_version,
     });
-    exe.addCSourceFiles(.{
+    exe.root_module.addCSourceFiles(.{
         .files = &.{
             "src/packager_tool/packager.cpp",
             "src/common_infrastructure/final_binary_type.cpp",
@@ -2024,16 +2096,16 @@ fn buildPackager(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struc
             .gen_cdb_fragments = true,
         }).flags.items,
     });
-    exe.addCSourceFile(.{
+    exe.root_module.addCSourceFile(.{
         .file = ctx.dep_pdfgen.path("pdfgen.c"),
         .flags = FlagsBuilder.init(ctx, cfg, .{}).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "Packager");
-    exe.linkLibrary(deps.common_infrastructure);
-    exe.addIncludePath(ctx.b.path("src"));
-    exe.addIncludePath(ctx.dep_pdfgen.path(""));
-    exe.addConfigHeader(cfg.floe_config_h);
-    exe.addObject(deps.embedded_files);
+    exe.root_module.linkLibrary(deps.common_infrastructure);
+    exe.root_module.addIncludePath(ctx.b.path("src"));
+    exe.root_module.addIncludePath(ctx.dep_pdfgen.path(""));
+    exe.root_module.addConfigHeader(cfg.floe_config_h);
+    exe.root_module.addObject(deps.embedded_files);
 
     applyUniversalSettings(ctx, exe);
 
@@ -2048,7 +2120,7 @@ fn buildLicenseTool(ctx: *const BuildContext, cfg: *const TargetConfig, deps: st
         .root_module = ctx.b.createModule(cfg.module_options),
         .version = ctx.floe_version,
     });
-    exe.addCSourceFiles(.{
+    exe.root_module.addCSourceFiles(.{
         .files = &.{
             "src/license_tool/license_tool.cpp",
             "src/common_infrastructure/final_binary_type.cpp",
@@ -2061,9 +2133,9 @@ fn buildLicenseTool(ctx: *const BuildContext, cfg: *const TargetConfig, deps: st
         }).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "LicenseTool");
-    exe.linkLibrary(deps.common_infrastructure);
-    exe.addIncludePath(ctx.b.path("src"));
-    exe.addConfigHeader(cfg.floe_config_h);
+    exe.root_module.linkLibrary(deps.common_infrastructure);
+    exe.root_module.addIncludePath(ctx.b.path("src"));
+    exe.root_module.addConfigHeader(cfg.floe_config_h);
 
     applyUniversalSettings(ctx, exe);
 
@@ -2079,7 +2151,7 @@ fn buildPresetTool(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
         .root_module = ctx.b.createModule(cfg.module_options),
         .version = ctx.floe_version,
     });
-    exe.addCSourceFiles(.{
+    exe.root_module.addCSourceFiles(.{
         .files = &.{
             "src/preset_tool/preset_tool.cpp",
             "src/preset_tool/preset_tool_lua_codec.cpp",
@@ -2093,10 +2165,10 @@ fn buildPresetTool(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
         }).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "PresetTool");
-    exe.linkLibrary(deps.common_infrastructure);
-    exe.addIncludePath(ctx.b.path("src"));
-    exe.addConfigHeader(cfg.floe_config_h);
-    exe.addObject(deps.embedded_files);
+    exe.root_module.linkLibrary(deps.common_infrastructure);
+    exe.root_module.addIncludePath(ctx.b.path("src"));
+    exe.root_module.addConfigHeader(cfg.floe_config_h);
+    exe.root_module.addObject(deps.embedded_files);
     applyUniversalSettings(ctx, exe);
     return exe;
 }
@@ -2109,7 +2181,7 @@ fn buildLibraryInspector(ctx: *const BuildContext, cfg: *const TargetConfig, dep
         .root_module = ctx.b.createModule(cfg.module_options),
         .version = ctx.floe_version,
     });
-    exe.addCSourceFiles(.{
+    exe.root_module.addCSourceFiles(.{
         .files = &.{
             "src/library_inspector/library_inspector.cpp",
             "src/common_infrastructure/final_binary_type.cpp",
@@ -2122,9 +2194,9 @@ fn buildLibraryInspector(ctx: *const BuildContext, cfg: *const TargetConfig, dep
         }).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "LibraryInspector");
-    exe.linkLibrary(deps.common_infrastructure);
-    exe.addIncludePath(ctx.b.path("src"));
-    exe.addConfigHeader(cfg.floe_config_h);
+    exe.root_module.linkLibrary(deps.common_infrastructure);
+    exe.root_module.addIncludePath(ctx.b.path("src"));
+    exe.root_module.addConfigHeader(cfg.floe_config_h);
     applyUniversalSettings(ctx, exe);
     return exe;
 }
@@ -2132,12 +2204,13 @@ fn buildLibraryInspector(ctx: *const BuildContext, cfg: *const TargetConfig, dep
 fn buildClap(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     plugin: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
-    const dso = ctx.b.addSharedLibrary(.{
+    const dso = ctx.b.addLibrary(.{
+        .linkage = .dynamic,
         .name = "Floe.clap",
         .root_module = ctx.b.createModule(cfg.module_options),
         .version = ctx.floe_version,
     });
-    dso.addCSourceFiles(.{
+    dso.root_module.addCSourceFiles(.{
         .files = &.{
             "src/plugin/plugin/plugin_entry.cpp",
             "src/common_infrastructure/final_binary_type.cpp",
@@ -2150,9 +2223,9 @@ fn buildClap(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
         }).flags.items,
     });
     dso.root_module.addCMacro("FINAL_BINARY_TYPE", "Clap");
-    dso.addConfigHeader(cfg.floe_config_h);
-    dso.addIncludePath(ctx.b.path("src"));
-    dso.linkLibrary(deps.plugin);
+    dso.root_module.addConfigHeader(cfg.floe_config_h);
+    dso.root_module.addIncludePath(ctx.b.path("src"));
+    dso.root_module.linkLibrary(deps.plugin);
 
     applyUniversalSettings(ctx, dso);
     addWindowsEmbedInfo(dso, .{
@@ -2173,7 +2246,8 @@ fn buildStandalone(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
     };
 
     const miniaudio = blk: {
-        const lib = ctx.b.addStaticLibrary(.{
+        const lib = ctx.b.addLibrary(.{
+            .linkage = .static,
             .name = "miniaudio",
             .root_module = ctx.b.createModule(cfg.module_options),
         });
@@ -2181,21 +2255,21 @@ fn buildStandalone(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
             .gen_cdb_fragments = true,
         });
         flags.addFlags(miniaudio_defines);
-        lib.addCSourceFile(.{
+        lib.root_module.addCSourceFile(.{
             .file = ctx.dep_miniaudio.path("miniaudio.c"),
             .flags = flags.flags.items,
         });
-        lib.linkLibC();
-        lib.addIncludePath(ctx.dep_miniaudio.path(""));
+        lib.root_module.link_libc = true;
+        lib.root_module.addIncludePath(ctx.dep_miniaudio.path(""));
         switch (cfg.target.os.tag) {
             .macos => {
-                lib.linkFramework("CoreAudio");
+                lib.root_module.linkFramework("CoreAudio", .{});
             },
             .windows => {
-                lib.linkSystemLibrary("dsound");
+                lib.root_module.linkSystemLibrary("dsound", .{});
             },
             .linux => {
-                lib.linkSystemLibrary2("alsa", .{ .use_pkg_config = linux_use_pkg_config });
+                lib.root_module.linkSystemLibrary("alsa", .{ .use_pkg_config = linux_use_pkg_config });
             },
             else => {
                 unreachable;
@@ -2207,7 +2281,8 @@ fn buildStandalone(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
     };
 
     const portmidi = blk: {
-        const lib = ctx.b.addStaticLibrary(.{
+        const lib = ctx.b.addLibrary(.{
+            .linkage = .static,
             .name = "portmidi",
             .root_module = ctx.b.createModule(cfg.module_options),
         });
@@ -2216,7 +2291,7 @@ fn buildStandalone(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
             .gen_cdb_fragments = true,
             .minimise_windows = false,
         }).flags.items;
-        lib.addCSourceFiles(.{
+        lib.root_module.addCSourceFiles(.{
             .root = pm_root,
             .files = &.{
                 "pm_common/portmidi.c",
@@ -2227,7 +2302,7 @@ fn buildStandalone(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
         });
         switch (cfg.target.os.tag) {
             .macos => {
-                lib.addCSourceFiles(.{
+                lib.root_module.addCSourceFiles(.{
                     .root = pm_root,
                     .files = &.{
                         "pm_mac/pmmacosxcm.c",
@@ -2237,11 +2312,11 @@ fn buildStandalone(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
                     },
                     .flags = pm_flags,
                 });
-                lib.linkFramework("CoreAudio");
-                lib.linkFramework("CoreMIDI");
+                lib.root_module.linkFramework("CoreAudio", .{});
+                lib.root_module.linkFramework("CoreMIDI", .{});
             },
             .windows => {
-                lib.addCSourceFiles(.{
+                lib.root_module.addCSourceFiles(.{
                     .root = pm_root,
                     .files = &.{
                         "pm_win/pmwin.c",
@@ -2250,10 +2325,10 @@ fn buildStandalone(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
                     },
                     .flags = pm_flags,
                 });
-                lib.linkSystemLibrary("winmm");
+                lib.root_module.linkSystemLibrary("winmm", .{});
             },
             .linux => {
-                lib.addCSourceFiles(.{
+                lib.root_module.addCSourceFiles(.{
                     .root = pm_root,
                     .files = &.{
                         "pm_linux/pmlinux.c",
@@ -2263,16 +2338,16 @@ fn buildStandalone(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
                     .flags = pm_flags,
                 });
                 lib.root_module.addCMacro("PMALSA", "1");
-                lib.linkSystemLibrary2("alsa", .{ .use_pkg_config = linux_use_pkg_config });
+                lib.root_module.linkSystemLibrary("alsa", .{ .use_pkg_config = linux_use_pkg_config });
             },
             else => {
                 unreachable;
             },
         }
 
-        lib.linkLibC();
-        lib.addIncludePath(ctx.dep_portmidi.path("porttime"));
-        lib.addIncludePath(ctx.dep_portmidi.path("pm_common"));
+        lib.root_module.link_libc = true;
+        lib.root_module.addIncludePath(ctx.dep_portmidi.path("porttime"));
+        lib.root_module.addIncludePath(ctx.dep_portmidi.path("pm_common"));
         applyUniversalSettings(ctx, lib);
 
         break :blk lib;
@@ -2291,7 +2366,7 @@ fn buildStandalone(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
     });
     flags.addFlags(miniaudio_defines);
 
-    exe.addCSourceFiles(.{
+    exe.root_module.addCSourceFiles(.{
         .files = &.{
             "src/standalone_wrapper/standalone_wrapper.cpp",
             "src/standalone_wrapper/standalone_device_manager.cpp",
@@ -2303,12 +2378,12 @@ fn buildStandalone(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
     });
 
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "Standalone");
-    exe.addConfigHeader(cfg.floe_config_h);
-    exe.addIncludePath(ctx.b.path("src"));
-    exe.linkLibrary(portmidi);
-    exe.linkLibrary(miniaudio);
-    exe.addIncludePath(ctx.dep_miniaudio.path(""));
-    exe.linkLibrary(deps.plugin);
+    exe.root_module.addConfigHeader(cfg.floe_config_h);
+    exe.root_module.addIncludePath(ctx.b.path("src"));
+    exe.root_module.linkLibrary(portmidi);
+    exe.root_module.linkLibrary(miniaudio);
+    exe.root_module.addIncludePath(ctx.dep_miniaudio.path(""));
+    exe.root_module.linkLibrary(deps.plugin);
     applyUniversalSettings(ctx, exe);
 
     return exe;
@@ -2320,7 +2395,7 @@ fn vst3Flags(ctx: *const BuildContext, cfg: *const TargetConfig) [][]const u8 {
         .gen_cdb_fragments = true,
         .minimise_windows = false,
     });
-    if (ctx.optimise == .Debug) {
+    if (ctx.optimise == .debug) {
         flags.addFlag("-DDEVELOPMENT=1");
     } else {
         flags.addFlag("-DRELEASE=1");
@@ -2332,11 +2407,12 @@ fn vst3Flags(ctx: *const BuildContext, cfg: *const TargetConfig) [][]const u8 {
 }
 
 fn buildVst3Sdk(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addStaticLibrary(.{
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
         .name = "VST3",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    lib.addCSourceFiles(.{
+    lib.root_module.addCSourceFiles(.{
         .root = ctx.dep_vst3_sdk.path(""),
         .files = &.{
             "base/source/baseiids.cpp",
@@ -2389,14 +2465,14 @@ fn buildVst3Sdk(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.S
         .windows => {},
         .linux => {},
         .macos => {
-            lib.linkFramework("CoreFoundation");
-            lib.linkFramework("Foundation");
+            lib.root_module.linkFramework("CoreFoundation", .{});
+            lib.root_module.linkFramework("Foundation", .{});
         },
         else => {},
     }
 
-    lib.addIncludePath(ctx.dep_vst3_sdk.path(""));
-    lib.linkLibCpp();
+    lib.root_module.addIncludePath(ctx.dep_vst3_sdk.path(""));
+    lib.root_module.link_libcpp = true;
     applyUniversalSettings(ctx, lib);
 
     return lib;
@@ -2413,7 +2489,7 @@ fn buildVst3Validator(ctx: *const BuildContext, cfg: *const TargetConfig, deps: 
 
     const flags = vst3Flags(ctx, cfg);
 
-    exe.addCSourceFiles(.{
+    exe.root_module.addCSourceFiles(.{
         .root = ctx.dep_vst3_sdk.path("public.sdk"),
         .files = &.{
             "source/common/memorystream.cpp",
@@ -2481,22 +2557,22 @@ fn buildVst3Validator(ctx: *const BuildContext, cfg: *const TargetConfig, deps: 
 
     switch (cfg.target.os.tag) {
         .windows => {
-            exe.addCSourceFiles(.{
+            exe.root_module.addCSourceFiles(.{
                 .root = ctx.dep_vst3_sdk.path(""),
                 .files = &.{"public.sdk/source/vst/hosting/module_win32.cpp"},
                 .flags = flags,
             });
-            exe.linkSystemLibrary("ole32");
+            exe.root_module.linkSystemLibrary("ole32", .{});
         },
         .linux => {
-            exe.addCSourceFiles(.{
+            exe.root_module.addCSourceFiles(.{
                 .root = ctx.dep_vst3_sdk.path(""),
                 .files = &.{"public.sdk/source/vst/hosting/module_linux.cpp"},
                 .flags = flags,
             });
         },
         .macos => {
-            exe.addCSourceFiles(.{
+            exe.root_module.addCSourceFiles(.{
                 .root = ctx.dep_vst3_sdk.path(""),
                 .files = &.{"public.sdk/source/vst/hosting/module_mac.mm"},
                 .flags = FlagsBuilder.init(ctx, cfg, .{
@@ -2508,10 +2584,10 @@ fn buildVst3Validator(ctx: *const BuildContext, cfg: *const TargetConfig, deps: 
         else => {},
     }
 
-    exe.addIncludePath(ctx.dep_vst3_sdk.path(""));
-    exe.linkLibCpp();
-    exe.linkLibrary(deps.vst3_sdk);
-    exe.linkLibrary(deps.library); // for ubsan runtime
+    exe.root_module.addIncludePath(ctx.dep_vst3_sdk.path(""));
+    exe.root_module.link_libcpp = true;
+    exe.root_module.linkLibrary(deps.vst3_sdk);
+    exe.root_module.linkLibrary(deps.library); // for ubsan runtime
     applyUniversalSettings(ctx, exe);
 
     return exe;
@@ -2521,7 +2597,8 @@ fn buildVst3(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     plugin: *std.Build.Step.Compile,
     vst3_sdk: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
-    const dso = ctx.b.addSharedLibrary(.{
+    const dso = ctx.b.addLibrary(.{
+        .linkage = .dynamic,
         .name = "Floe.vst3",
         .version = ctx.floe_version,
         .root_module = ctx.b.createModule(cfg.module_options),
@@ -2538,7 +2615,7 @@ fn buildVst3(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
         },
         else => {},
     }
-    if (ctx.optimise == .Debug) {
+    if (ctx.optimise == .debug) {
         dso.root_module.addCMacro("DEVELOPMENT", "1");
     } else {
         dso.root_module.addCMacro("RELEASE", "1");
@@ -2554,7 +2631,7 @@ fn buildVst3(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     });
     flags.addFlag("-fno-char8_t");
 
-    dso.addCSourceFiles(.{
+    dso.root_module.addCSourceFiles(.{
         .files = &.{
             "src/plugin/plugin/plugin_entry.cpp",
             "src/common_infrastructure/final_binary_type.cpp",
@@ -2569,7 +2646,7 @@ fn buildVst3(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     dso.root_module.addCMacro("FINAL_BINARY_TYPE", "Vst3");
 
     const wrapper_src_path = ctx.dep_clap_wrapper.path("src");
-    dso.addCSourceFiles(.{
+    dso.root_module.addCSourceFiles(.{
         .root = wrapper_src_path,
         .files = &.{
             "wrapasvst3.cpp",
@@ -2591,29 +2668,29 @@ fn buildVst3(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
 
     switch (cfg.target.os.tag) {
         .windows => {
-            dso.addCSourceFile(.{
+            dso.root_module.addCSourceFile(.{
                 .file = ctx.dep_clap_wrapper.path("src/detail/os/windows.cpp"),
                 .flags = flags.flags.items,
             });
-            dso.addCSourceFiles(.{
+            dso.root_module.addCSourceFiles(.{
                 .root = ctx.dep_vst3_sdk.path(""),
                 .files = &.{"public.sdk/source/main/dllmain.cpp"},
                 .flags = flags.flags.items,
             });
         },
         .linux => {
-            dso.addCSourceFile(.{
+            dso.root_module.addCSourceFile(.{
                 .file = ctx.dep_clap_wrapper.path("src/detail/os/linux.cpp"),
                 .flags = flags.flags.items,
             });
-            dso.addCSourceFiles(.{
+            dso.root_module.addCSourceFiles(.{
                 .root = ctx.dep_vst3_sdk.path(""),
                 .files = &.{"public.sdk/source/main/linuxmain.cpp"},
                 .flags = flags.flags.items,
             });
         },
         .macos => {
-            dso.addCSourceFiles(.{
+            dso.root_module.addCSourceFiles(.{
                 .root = wrapper_src_path,
                 .files = &.{
                     "detail/os/macos.mm",
@@ -2621,7 +2698,7 @@ fn buildVst3(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
                 },
                 .flags = flags.flags.items,
             });
-            dso.addCSourceFiles(.{
+            dso.root_module.addCSourceFiles(.{
                 .root = ctx.dep_vst3_sdk.path(""),
                 .files = &.{"public.sdk/source/main/macmain.cpp"},
                 .flags = flags.flags.items,
@@ -2630,18 +2707,18 @@ fn buildVst3(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
         else => {},
     }
 
-    dso.addIncludePath(ctx.dep_clap_wrapper.path("include"));
-    dso.addIncludePath(ctx.dep_clap_wrapper.path("libs/fmt"));
-    dso.addIncludePath(ctx.dep_clap_wrapper.path("libs/psl"));
-    dso.addIncludePath(ctx.dep_clap_wrapper.path("src"));
-    dso.addIncludePath(ctx.dep_vst3_sdk.path(""));
-    dso.linkLibCpp();
+    dso.root_module.addIncludePath(ctx.dep_clap_wrapper.path("include"));
+    dso.root_module.addIncludePath(ctx.dep_clap_wrapper.path("libs/fmt"));
+    dso.root_module.addIncludePath(ctx.dep_clap_wrapper.path("libs/psl"));
+    dso.root_module.addIncludePath(ctx.dep_clap_wrapper.path("src"));
+    dso.root_module.addIncludePath(ctx.dep_vst3_sdk.path(""));
+    dso.root_module.link_libcpp = true;
 
-    dso.linkLibrary(deps.plugin);
-    dso.linkLibrary(deps.vst3_sdk);
+    dso.root_module.linkLibrary(deps.plugin);
+    dso.root_module.linkLibrary(deps.vst3_sdk);
 
-    dso.addConfigHeader(cfg.floe_config_h);
-    dso.addIncludePath(ctx.b.path("src"));
+    dso.root_module.addConfigHeader(cfg.floe_config_h);
+    dso.root_module.addIncludePath(ctx.b.path("src"));
 
     applyUniversalSettings(ctx, dso);
     addWindowsEmbedInfo(dso, .{
@@ -2657,12 +2734,13 @@ fn buildAu(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     plugin: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
     const au_sdk = blk2: {
-        const lib = ctx.b.addStaticLibrary(.{
+        const lib = ctx.b.addLibrary(.{
+            .linkage = .static,
             .name = "AU",
             .root_module = ctx.b.createModule(cfg.module_options),
         });
 
-        lib.addCSourceFiles(.{
+        lib.root_module.addCSourceFiles(.{
             .root = ctx.dep_au_sdk.path("src/AudioUnitSDK"),
             .files = &.{
                 "AUBuffer.cpp",
@@ -2683,8 +2761,8 @@ fn buildAu(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
                 .gen_cdb_fragments = true,
             }).flags.items,
         });
-        lib.addIncludePath(ctx.dep_au_sdk.path("include"));
-        lib.linkLibCpp();
+        lib.root_module.addIncludePath(ctx.dep_au_sdk.path("include"));
+        lib.root_module.link_libcpp = true;
         applyUniversalSettings(ctx, lib);
 
         break :blk2 lib;
@@ -2706,7 +2784,7 @@ fn buildAu(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
             },
             else => {},
         }
-        if (ctx.optimise == .Debug) {
+        if (ctx.optimise == .debug) {
             flags.addFlag("-DDEVELOPMENT=1");
         } else {
             flags.addFlag("-DRELEASE=1");
@@ -2718,12 +2796,13 @@ fn buildAu(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
         break :blk2 flags.flags.items;
     };
 
-    const dso = ctx.b.addSharedLibrary(.{
+    const dso = ctx.b.addLibrary(.{
+        .linkage = .dynamic,
         .name = "Floe.component",
         .root_module = ctx.b.createModule(cfg.module_options),
         .version = ctx.floe_version,
     });
-    dso.addCSourceFiles(.{
+    dso.root_module.addCSourceFiles(.{
         .files = &.{
             "src/plugin/plugin/plugin_entry.cpp",
             "src/common_infrastructure/final_binary_type.cpp",
@@ -2739,7 +2818,7 @@ fn buildAu(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
 
     const wrapper_src_path = ctx.dep_clap_wrapper.path("src");
 
-    dso.addCSourceFiles(.{
+    dso.root_module.addCSourceFiles(.{
         .root = wrapper_src_path,
         .files = &.{
             "clap_proxy.cpp",
@@ -2807,23 +2886,23 @@ fn buildAu(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
             .clap_id = constants.floe_clap_id,
         }));
 
-        dso.addIncludePath(generated_files.getDirectory());
+        dso.root_module.addIncludePath(generated_files.getDirectory());
     }
 
-    dso.addIncludePath(ctx.b.path("third_party_libs/clap/include"));
-    dso.addIncludePath(ctx.dep_au_sdk.path("include"));
-    dso.addIncludePath(ctx.dep_clap_wrapper.path("include"));
-    dso.addIncludePath(ctx.dep_clap_wrapper.path("libs/fmt"));
-    dso.addIncludePath(ctx.dep_clap_wrapper.path("src"));
-    dso.linkLibCpp();
+    dso.root_module.addIncludePath(ctx.b.path("third_party_libs/clap/include"));
+    dso.root_module.addIncludePath(ctx.dep_au_sdk.path("include"));
+    dso.root_module.addIncludePath(ctx.dep_clap_wrapper.path("include"));
+    dso.root_module.addIncludePath(ctx.dep_clap_wrapper.path("libs/fmt"));
+    dso.root_module.addIncludePath(ctx.dep_clap_wrapper.path("src"));
+    dso.root_module.link_libcpp = true;
 
-    dso.linkLibrary(deps.plugin);
-    dso.linkLibrary(au_sdk);
-    dso.linkFramework("AudioToolbox");
-    dso.linkFramework("CoreMIDI");
+    dso.root_module.linkLibrary(deps.plugin);
+    dso.root_module.linkLibrary(au_sdk);
+    dso.root_module.linkFramework("AudioToolbox", .{});
+    dso.root_module.linkFramework("CoreMIDI", .{});
 
-    dso.addConfigHeader(cfg.floe_config_h);
-    dso.addIncludePath(ctx.b.path("src"));
+    dso.root_module.addConfigHeader(cfg.floe_config_h);
+    dso.root_module.addIncludePath(ctx.b.path("src"));
 
     applyUniversalSettings(ctx, dso);
 
@@ -2845,14 +2924,14 @@ fn buildWindowsUninstaller(ctx: *const BuildContext, cfg: *const TargetConfig, d
             .require_admin = if (ctx.build_mode == .production) true else ctx.windows_installer_require_admin,
         })),
     });
-    exe.subsystem = .Windows;
+    exe.subsystem = .windows;
 
     exe.root_module.addCMacro(
         "UNINSTALLER_BINARY_NAME",
         ctx.b.fmt("\"{s}\"", .{exe.out_filename}),
     );
 
-    exe.addCSourceFiles(.{
+    exe.root_module.addCSourceFiles(.{
         .files = &.{
             "src/windows_installer/uninstaller.cpp",
             "src/windows_installer/gui.cpp",
@@ -2866,14 +2945,14 @@ fn buildWindowsUninstaller(ctx: *const BuildContext, cfg: *const TargetConfig, d
         }).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "WindowsUninstaller");
-    exe.linkSystemLibrary("gdi32");
-    exe.linkSystemLibrary("version");
-    exe.linkSystemLibrary("comctl32");
-    exe.addConfigHeader(cfg.floe_config_h);
-    exe.addIncludePath(ctx.b.path("src"));
-    exe.addObject(deps.stb_image);
-    exe.linkLibrary(deps.library);
-    exe.linkLibrary(deps.common_infrastructure);
+    exe.root_module.linkSystemLibrary("gdi32", .{});
+    exe.root_module.linkSystemLibrary("version", .{});
+    exe.root_module.linkSystemLibrary("comctl32", .{});
+    exe.root_module.addConfigHeader(cfg.floe_config_h);
+    exe.root_module.addIncludePath(ctx.b.path("src"));
+    exe.root_module.addObject(deps.stb_image);
+    exe.root_module.linkLibrary(deps.library);
+    exe.root_module.linkLibrary(deps.common_infrastructure);
     applyUniversalSettings(ctx, exe);
 
     return exe;
@@ -2900,16 +2979,17 @@ fn buildWindowsInstaller(ctx: *const BuildContext, cfg: *const TargetConfig, dep
             .require_admin = if (ctx.build_mode == .production) true else ctx.windows_installer_require_admin,
         })),
     });
-    exe.subsystem = .Windows;
+    exe.subsystem = .windows;
 
     // Add resources.
     {
-        var rc_include_path: std.BoundedArray(std.Build.LazyPath, 5) = .{};
+        var rc_include_path_buffer: [5]std.Build.LazyPath = undefined;
+        var rc_include_path = std.ArrayList(std.Build.LazyPath).initBuffer(&rc_include_path_buffer);
 
         if (ctx.dep_floe_logos) |logos| {
             const sidebar_img = "rasterized/win-installer-sidebar.png";
             const sidebar_img_lazy_path = logos.path(sidebar_img);
-            rc_include_path.append(sidebar_img_lazy_path.dirname()) catch @panic("OOM");
+            rc_include_path.appendBounded(sidebar_img_lazy_path.dirname()) catch @panic("OOM");
             exe.root_module.addCMacro(
                 "SIDEBAR_IMAGE_PATH",
                 ctx.b.fmt("\"{s}\"", .{std.fs.path.basename(sidebar_img)}),
@@ -2918,12 +2998,12 @@ fn buildWindowsInstaller(ctx: *const BuildContext, cfg: *const TargetConfig, dep
 
         if (deps.configured_vst3) |vst3_plugin| {
             exe.root_module.addCMacro("VST3_PLUGIN_BINARY_NAME", "\"Floe.vst3\"");
-            rc_include_path.append(vst3_plugin.plugin_path.dirname()) catch @panic("OOM");
+            rc_include_path.appendBounded(vst3_plugin.plugin_path.dirname()) catch @panic("OOM");
         }
 
         if (deps.configured_clap) |clap_plugin| {
             exe.root_module.addCMacro("CLAP_PLUGIN_BINARY_NAME", "\"Floe.clap\"");
-            rc_include_path.append(clap_plugin.plugin_path.dirname()) catch @panic("OOM");
+            rc_include_path.appendBounded(clap_plugin.plugin_path.dirname()) catch @panic("OOM");
         }
 
         {
@@ -2931,17 +3011,17 @@ fn buildWindowsInstaller(ctx: *const BuildContext, cfg: *const TargetConfig, dep
                 "UNINSTALLER_BINARY_NAME",
                 ctx.b.fmt("\"{s}\"", .{deps.uninstaller.out_filename}),
             );
-            rc_include_path.append(deps.codesigned_uninstaller.dirname()) catch @panic("OOM");
+            rc_include_path.appendBounded(deps.codesigned_uninstaller.dirname()) catch @panic("OOM");
         }
 
-        exe.addWin32ResourceFile(.{
+        exe.root_module.addWin32ResourceFile(.{
             .file = ctx.b.path("src/windows_installer/resources.rc"),
-            .include_paths = rc_include_path.slice(),
+            .include_paths = rc_include_path.items,
             .flags = exe.root_module.c_macros.items,
         });
     }
 
-    exe.addCSourceFiles(.{
+    exe.root_module.addCSourceFiles(.{
         .files = &.{
             "src/windows_installer/installer.cpp",
             "src/windows_installer/gui.cpp",
@@ -2956,21 +3036,21 @@ fn buildWindowsInstaller(ctx: *const BuildContext, cfg: *const TargetConfig, dep
     });
 
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "WindowsInstaller");
-    exe.linkSystemLibrary("gdi32");
-    exe.linkSystemLibrary("version");
-    exe.linkSystemLibrary("comctl32");
-    exe.linkSystemLibrary("rstrtmgr");
+    exe.root_module.linkSystemLibrary("gdi32", .{});
+    exe.root_module.linkSystemLibrary("version", .{});
+    exe.root_module.linkSystemLibrary("comctl32", .{});
+    exe.root_module.linkSystemLibrary("rstrtmgr", .{});
 
     addWindowsEmbedInfo(exe, .{
         .name = "Floe Installer",
         .description = description,
         .icon_path = if (ctx.dep_floe_logos) |logos| logos.path("rasterized/icon.ico") else null,
     }) catch @panic("OOM");
-    exe.addConfigHeader(cfg.floe_config_h);
-    exe.addIncludePath(ctx.b.path("src"));
-    exe.addObject(deps.stb_image);
-    exe.linkLibrary(deps.library);
-    exe.linkLibrary(deps.common_infrastructure);
+    exe.root_module.addConfigHeader(cfg.floe_config_h);
+    exe.root_module.addIncludePath(ctx.b.path("src"));
+    exe.root_module.addObject(deps.stb_image);
+    exe.root_module.linkLibrary(deps.library);
+    exe.root_module.linkLibrary(deps.common_infrastructure);
     applyUniversalSettings(ctx, exe);
 
     return exe;
@@ -2983,7 +3063,7 @@ fn buildTests(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
         .name = "floe-tests",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    exe.addCSourceFiles(.{
+    exe.root_module.addCSourceFiles(.{
         .files = &.{
             "src/common_infrastructure/final_binary_type.cpp",
             "src/foundation/container/bitset.cpp",
@@ -3030,8 +3110,8 @@ fn buildTests(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
         }).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "Tests");
-    exe.addConfigHeader(cfg.floe_config_h);
-    exe.linkLibrary(deps.plugin);
+    exe.root_module.addConfigHeader(cfg.floe_config_h);
+    exe.root_module.linkLibrary(deps.plugin);
     applyUniversalSettings(ctx, exe);
 
     return exe;
@@ -3044,7 +3124,7 @@ fn buildBenchmarks(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
         .name = "floe-benchmarks",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    exe.addCSourceFiles(.{
+    exe.root_module.addCSourceFiles(.{
         .files = &.{
             "src/common_infrastructure/final_binary_type.cpp",
             "src/benchmarks/benchmarks_main.cpp",
@@ -3059,8 +3139,8 @@ fn buildBenchmarks(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
         }).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "Benchmarks");
-    exe.addConfigHeader(cfg.floe_config_h);
-    exe.linkLibrary(deps.plugin);
+    exe.root_module.addConfigHeader(cfg.floe_config_h);
+    exe.root_module.linkLibrary(deps.plugin);
     applyUniversalSettings(ctx, exe);
 
     return exe;
@@ -3070,8 +3150,8 @@ fn debugSymbolsSlice(
     b: *std.Build,
     maybe_debug_symbols: []const ?configure_binaries.DebugSymbols,
 ) []const configure_binaries.DebugSymbols {
-    var result = std.ArrayList(configure_binaries.DebugSymbols).init(b.allocator);
-    for (maybe_debug_symbols) |d| if (d) |debug_symbols| result.append(debug_symbols) catch @panic("OOM");
+    var result: std.ArrayList(configure_binaries.DebugSymbols) = .empty;
+    for (maybe_debug_symbols) |d| if (d) |debug_symbols| result.append(b.allocator, debug_symbols) catch @panic("OOM");
     return result.items;
 }
 
@@ -3234,11 +3314,17 @@ fn doTarget(
                 "screenshot-id",
                 "Only generate the screenshot whose output PNG stem matches this value (default: all)",
             );
+            if (!options.doc_screenshots) {
+                top_level_steps.gen_doc_screenshots.dependOn(&ctx.b.addFail(
+                    gen_doc_screenshots_step_name ++ " needs -Ddoc-screenshots (or -Dscreenshot-presets)",
+                ).step);
+                break :doc_screenshots;
+            }
             const custom_presets_dir = options.screenshot_presets;
             const presets_dir = custom_presets_dir orelse "website/screenshot-presets";
             // Source trees without the website folder, such as the nix package's, can't generate doc screenshots.
             if (custom_presets_dir == null) {
-                ctx.b.build_root.handle.access(presets_dir, .{}) catch break :doc_screenshots;
+                ctx.b.root.root_dir.handle.access(ctx.b.graph.io, presets_dir, .{}) catch break :doc_screenshots;
             }
             const out_dir = if (custom_presets_dir != null) manual_screenshots_dir else "website/static/images/screenshots";
             // Each screenshot loads <presets dir>/<output stem>.floe-preset, or the only preset inside a
@@ -3330,10 +3416,8 @@ fn doTarget(
             const real_home: ?[]const u8 = if (custom_presets_dir == null) realFloeHome(ctx.b) else null;
             const isolated_prefs =
                 if (custom_presets_dir) |dir| screenshotPrefs(ctx.b, dir) else websiteScreenshotPrefs(ctx.b, real_home.?);
-            if (std_extras.isStepRequested(ctx.b, gen_doc_screenshots_step_name) or custom_presets_dir != null) {
-                ctx.b.build_root.handle.makePath(out_dir) catch |err|
-                    std.debug.panic("Failed to create {s}: {s}", .{ out_dir, @errorName(err) });
-            }
+            ctx.b.root.root_dir.handle.createDirPath(ctx.b.graph.io, out_dir) catch |err|
+                std.debug.panic("Failed to create {s}: {s}", .{ out_dir, @errorName(err) });
 
             var matched_any = false;
             for (doc_screenshots) |shot| {
@@ -3343,24 +3427,35 @@ fn doTarget(
                 }
                 matched_any = true;
                 if (shot.no_preset and custom_presets_dir != null) continue;
-                const out_path = ctx.b.pathFromRoot(ctx.b.fmt("{s}/{s}.png", .{ out_dir, out_stem }));
+                const out_path = std_extras.pathFromRoot(ctx.b, ctx.b.fmt("{s}/{s}.png", .{ out_dir, out_stem }));
                 const run = ctx.b.addRunArtifact(exe);
                 run.has_side_effects = true;
                 run.addArg(ctx.b.fmt("--screenshot={s}", .{shot.id_name}));
                 run.addArg(ctx.b.fmt("--screenshot-out={s}", .{out_path}));
                 if (!shot.no_preset) {
                     const preset_path = docScreenshotPresetPath(ctx.b, presets_dir, out_stem);
-                    run.addPrefixedFileArg(
-                        "--preset=",
+                    run.addFileArg2(
                         if (std.fs.path.isAbsolute(preset_path))
-                            .{ .cwd_relative = preset_path }
+                            ctx.b.graph.cwdRelativePath(preset_path)
                         else
                             ctx.b.path(preset_path),
+                        .{ .prefix = "--preset=" },
                     );
                 }
-                const home = ScreenshotFloeHome.create(ctx.b, out_stem, isolated_prefs, real_home);
-                run.step.dependOn(&home.step);
-                run.setEnvironmentVariable("FLOE_HOME", home.path);
+                // Named Floe, like a real home, since some screenshots show its folder paths.
+                const home_path = std_extras.pathFromRoot(ctx.b, ctx.b.pathJoin(&.{
+                    constants.floe_cache_relative,
+                    "screenshot-floe-homes",
+                    out_stem,
+                    "Floe",
+                }));
+                const make_home = std_extras.addStepCmd(ctx.b, "screenshot-home");
+                make_home.setName(ctx.b.fmt("make FLOE_HOME for {s}", .{out_stem}));
+                make_home.addArgs(&.{ home_path, isolated_prefs });
+                if (real_home) |h| make_home.addArg(h);
+                make_home.has_side_effects = true;
+                run.step.dependOn(&make_home.step);
+                run.setEnvironmentVariable("FLOE_HOME", home_path);
                 run.addArg("--fixed-window-size=1800");
                 run.addArg("--log-level=warning");
                 if (shot.chord.len != 0) {
@@ -3413,7 +3508,7 @@ fn doTarget(
                     cfg.target,
                     "run VST3-Validator",
                 );
-                run_tests.addFileArg(vst3_validator.getEmittedBin());
+                run_tests.addFileArg2(vst3_validator.getEmittedBin(), .{});
                 vst3.addToRunStepArgs(run_tests);
                 run_tests.setEnvironmentVariable("FLOE_PANIC_ABORT", "1");
                 run_tests.expectExitCode(0);
@@ -3436,66 +3531,64 @@ fn doTarget(
             top_level_steps.install_plugins.dependOn(au.install_step);
             top_level_steps.install_all.dependOn(au.install_step);
 
-            if (builtin.os.tag == .macos) {
-                if (std.mem.endsWith(u8, std.mem.trimRight(u8, ctx.b.install_path, "/"), "Library/Audio/Plug-Ins")) {
-                    const installed_au_path = ctx.b.pathJoin(&.{ ctx.b.install_path, "Components/Floe.component" });
+            if (builtin.target.os.tag == .macos) {
+                const install_prefix: std.Build.LazyPath = .{ .relative = .{ .base = .install_prefix } };
+                const installed_au_path = install_prefix.path(ctx.b, "Components/Floe.component");
 
-                    // Pluginval AU
-                    {
-                        // Pluginval puts all of it's output in stdout, not stderr.
-                        const run = std_extras.createCommandWithStdoutToStderr(ctx.b, cfg.target, "run pluginval AU");
+                // The install prefix is only known at make time, so it's checked then.
+                const check_prefix = std_extras.addStepCmd(ctx.b, "check-au-prefix");
+                check_prefix.addDirectoryArg2(install_prefix, .{ .make_absolute = true });
 
-                        addPluginvalCommand(run, cfg.target, options.use_system_pluginval);
+                // Pluginval AU
+                {
+                    // Pluginval puts all of it's output in stdout, not stderr.
+                    const run = std_extras.createCommandWithStdoutToStderr(ctx.b, cfg.target, "run pluginval AU");
 
-                        run.addArgs(&.{ "--validate", installed_au_path });
-                        run.setEnvironmentVariable("FLOE_PANIC_ABORT", "1");
+                    addPluginvalCommand(run, cfg.target, options.use_system_pluginval);
 
-                        run.step.dependOn(au.install_step);
-                        run.expectExitCode(0);
+                    run.addArg("--validate");
+                    run.addDirectoryArg2(installed_au_path, .{ .make_absolute = true });
+                    run.setEnvironmentVariable("FLOE_PANIC_ABORT", "1");
 
-                        top_level_steps.pluginval_au.dependOn(&run.step);
-                    }
+                    run.step.dependOn(&check_prefix.step);
+                    run.step.dependOn(au.install_step);
+                    run.expectExitCode(0);
 
-                    // auval
-                    {
-                        const run_auval = std_extras.createCommandWithStdoutToStderr(ctx.b, cfg.target, "run auval");
-                        run_auval.addArgs(&.{
-                            "auval",
-                            "-v",
-                            constants.floe_au_type,
-                            constants.floe_au_subtype,
-                            constants.floe_au_manufacturer_code,
-                        });
-                        run_auval.setEnvironmentVariable("FLOE_PANIC_ABORT", "1");
-                        run_auval.step.dependOn(au.install_step);
-                        run_auval.expectExitCode(0);
+                    top_level_steps.pluginval_au.dependOn(&run.step);
+                }
 
-                        // We need to make sure that the audio component service is aware of the new AU.
-                        // Unfortunately, it doesn't do this automatically sometimes and if we were to run auval
-                        // right now it might say "didn't find the component". We need to kill the service so
-                        // that auval will rescan for installed AUs. The command on the terminal to do this is:
-                        // killall -9 AudioComponentRegistrar. That is, send SIGKILL to the process named
-                        // AudioComponentRegistrar.
-                        if (!std_extras.pathExists(installed_au_path)) {
-                            const cmd = ctx.b.addSystemCommand(&.{ "killall", "-9", "AudioComponentRegistrar" });
+                // auval
+                {
+                    // We need to make sure that the audio component service is aware of the new AU.
+                    // Unfortunately, it doesn't do this automatically sometimes and if we were to run auval
+                    // right now it might say "didn't find the component". We need to kill the service so
+                    // that auval will rescan for installed AUs. The command on the terminal to do this is:
+                    // killall -9 AudioComponentRegistrar. That is, send SIGKILL to the process named
+                    // AudioComponentRegistrar.
+                    const kill_registrar = ctx.b.addSystemCommand(&.{ "killall", "-9", "AudioComponentRegistrar" });
+                    // We explicitly set the 'check' to an empty array which means that we do not care
+                    // about the exit code or output of this command. Sometimes it can fail with: "No
+                    // matching processes belonging to you were found" - which is fine.
+                    kill_registrar.stdio = .{
+                        .check = std.ArrayList(std.Build.Step.Run.StdIo.Check).empty,
+                    };
+                    kill_registrar.has_side_effects = true;
+                    kill_registrar.step.dependOn(&check_prefix.step);
+                    kill_registrar.step.dependOn(au.install_step);
 
-                            // We explicitly set the 'check' to an empty array which means that we do not care
-                            // about the exit code or output of this command. Sometimes it can fail with: "No
-                            // matching processes belonging to you were found" - which is fine.
-                            cmd.stdio = .{
-                                .check = std.ArrayListUnmanaged(std.Build.Step.Run.StdIo.Check).empty,
-                            };
+                    const run_auval = std_extras.createCommandWithStdoutToStderr(ctx.b, cfg.target, "run auval");
+                    run_auval.addArgs(&.{
+                        "auval",
+                        "-v",
+                        constants.floe_au_type,
+                        constants.floe_au_subtype,
+                        constants.floe_au_manufacturer_code,
+                    });
+                    run_auval.setEnvironmentVariable("FLOE_PANIC_ABORT", "1");
+                    run_auval.step.dependOn(&kill_registrar.step);
+                    run_auval.expectExitCode(0);
 
-                            top_level_steps.auval.dependOn(&cmd.step);
-                        }
-
-                        top_level_steps.auval.dependOn(&run_auval.step);
-                    }
-                } else {
-                    const fail = ctx.b.addFail("You must specify a global/user Library/Audio/Plug-Ins " ++
-                        "--prefix to zig build in order to run AU tests");
-                    top_level_steps.pluginval_au.dependOn(&fail.step);
-                    top_level_steps.auval.dependOn(&fail.step);
+                    top_level_steps.auval.dependOn(&run_auval.step);
                 }
             } else {
                 const fail = ctx.b.addFail("AU tests can only be run on macOS hosts");
@@ -3558,7 +3651,7 @@ fn doTarget(
             // Installer tests
             {
                 const run_installer = std.Build.Step.Run.create(ctx.b, ctx.b.fmt("run {s}", .{installer.name}));
-                run_installer.addFileArg(codesigned_path);
+                run_installer.addFileArg2(codesigned_path, .{});
                 run_installer.addArg("--autorun");
                 run_installer.expectExitCode(0);
 
@@ -3568,7 +3661,7 @@ fn doTarget(
                     ctx.b,
                     ctx.b.fmt("run {s}", .{uninstaller.step.name}),
                 );
-                run_uninstaller.addFileArg(uninstaller.codesigned_path);
+                run_uninstaller.addFileArg2(uninstaller.codesigned_path, .{});
                 run_uninstaller.addArg("--autorun");
                 run_uninstaller.expectExitCode(0);
                 run_uninstaller.step.dependOn(&run_installer.step);
@@ -3611,13 +3704,13 @@ fn doTarget(
         // and FLOE_RPATH, bake them into the tests exe at link time via Zig's own --dynamic-linker
         // and DT_RUNPATH support, replacing the patchelf pass we used previously.
         if (cfg.target.os.tag == .linux and options.sanitize_thread) {
-            if (ctx.b.graph.env_map.get("FLOE_DYNAMIC_LINKER")) |dl|
-                exe.root_module.resolved_target.?.query.dynamic_linker.set(dl);
-            if (ctx.b.graph.env_map.get("FLOE_RPATH")) |rpath| {
+            if (ctx.b.graph.environ_map.get("FLOE_DYNAMIC_LINKER")) |dl|
+                exe.root_module.resolved_target.?.query.dynamic_linker = .init(dl);
+            if (ctx.b.graph.environ_map.get("FLOE_RPATH")) |rpath| {
                 var it = std.mem.splitScalar(u8, rpath, ':');
                 while (it.next()) |dir| {
                     if (dir.len == 0) continue;
-                    exe.addRPath(.{ .cwd_relative = dir });
+                    exe.root_module.addRPath(ctx.b.graph.cwdRelativePath(dir));
                 }
             }
         }
@@ -3634,23 +3727,22 @@ fn doTarget(
 
                 // We output JUnit XML in a unique location so test runs don't clobber each other. These files
                 // can be collected by searching the .zig-cache directory for .junit.xml files.
-                _ = run.addPrefixedOutputFileArg("--junit-xml-output-path=", "unit-tests.junit.xml");
+                _ = run.addOutputFileArg2("unit-tests.junit.xml", .{ .prefix = "--junit-xml-output-path=" });
 
                 if (clap_plugin) |p|
                     p.addToRunStepArgsWithPrefix(run, "--clap-plugin-path=");
 
-                run.addPrefixedDirectoryArg("--test-files-folder-path=", b2.path("test_files"));
+                run.addDirectoryArg2(b2.path("test_files"), .{ .prefix = "--test-files-folder-path=" });
 
                 // Add additional arguments to the tests that were given to zig build after "--".
-                if (b2.args) |args|
-                    run.addArgs(args);
+                run.addPassthruArgs();
             }
         }.do;
 
         // Run unit tests
         {
             const run_tests = std.Build.Step.Run.create(ctx.b, "run unit tests");
-            run_tests.addFileArg(test_binary);
+            run_tests.addFileArg2(test_binary, .{});
             add_tests_args(run_tests, configured_clap);
 
             run_tests.expectExitCode(0);
@@ -3659,13 +3751,13 @@ fn doTarget(
         }
 
         // Coverage tests
-        if (builtin.os.tag == .linux) {
+        if (builtin.target.os.tag == .linux) {
             const run_coverage = ctx.b.addSystemCommand(&.{
                 "kcov",
-                ctx.b.fmt("--include-pattern={s}", .{ctx.b.pathFromRoot("src")}),
+                ctx.b.fmt("--include-pattern={s}", .{std_extras.pathFromRoot(ctx.b, "src")}),
                 ctx.b.fmt("{s}/coverage-out", .{constants.floe_cache_relative}),
             });
-            run_coverage.addFileArg(test_binary);
+            run_coverage.addFileArg2(test_binary, .{});
             add_tests_args(run_coverage, configured_clap);
             run_coverage.expectExitCode(0);
             top_level_steps.coverage.dependOn(&run_coverage.step);
@@ -3681,11 +3773,11 @@ fn doTarget(
                 "--fair-sched=yes",
                 "--num-callers=25",
                 "--gen-suppressions=all",
-                ctx.b.fmt("--suppressions={s}", .{ctx.b.pathFromRoot("valgrind.supp")}),
+                ctx.b.fmt("--suppressions={s}", .{std_extras.pathFromRoot(ctx.b, "valgrind.supp")}),
                 "--error-exitcode=1",
                 "--exit-on-first-error=no",
             });
-            run.addFileArg(test_binary);
+            run.addFileArg2(test_binary, .{});
             add_tests_args(run, configured_clap);
             run.expectExitCode(0);
 
@@ -3709,11 +3801,10 @@ fn doTarget(
         // Run benchmarks
         {
             const run_benchmarks = std.Build.Step.Run.create(ctx.b, "run benchmarks");
-            run_benchmarks.addFileArg(benchmark_binary);
+            run_benchmarks.addFileArg2(benchmark_binary, .{});
 
             // Forward user args passed after "--" to zig build.
-            if (ctx.b.args) |args|
-                run_benchmarks.addArgs(args);
+            run_benchmarks.addPassthruArgs();
 
             top_level_steps.benchmark.dependOn(&run_benchmarks.step);
         }
@@ -3722,25 +3813,22 @@ fn doTarget(
     // Clap Validator test
     if (configured_clap) |p| {
         const run = std_extras.createCommandWithStdoutToStderr(ctx.b, cfg.target, "run clap-validator");
-        if (ctx.b.findProgram(
-            &.{if (cfg.target.os.tag != .windows) "clap-validator" else "clap-validator.exe"},
-            &[0][]const u8{},
-        ) catch null) |program| {
+        if (ctx.b.findProgram(.{ .names = &.{"clap-validator"} })) |program| {
             run.addArg(program); // Use system-installed clap-validator.
         } else if (cfg.target.os.tag == .windows) {
             if (ctx.b.lazyDependency("clap_validator_windows", .{})) |dep| {
-                run.addFileArg(dep.path("clap-validator.exe"));
+                run.addFileArg2(dep.path("clap-validator.exe"), .{});
             }
         } else if (cfg.target.os.tag == .macos) {
             if (ctx.b.lazyDependency("clap_validator_macos", .{})) |dep| {
                 const bin_path = dep.path("clap-validator");
-                run.addFileArg(bin_path);
+                run.addFileArg2(bin_path, .{});
                 run.step.dependOn(&chmodExeStep(ctx.b, bin_path).step);
             }
         } else if (cfg.target.os.tag == .linux) {
             if (ctx.b.lazyDependency("clap_validator_linux", .{})) |dep| {
                 const bin_path = dep.path("clap-validator");
-                run.addFileArg(bin_path);
+                run.addFileArg2(bin_path, .{});
                 run.step.dependOn(&chmodExeStep(ctx.b, bin_path).step);
             }
         } else {
@@ -3783,7 +3871,7 @@ fn doTarget(
         addPluginvalCommand(run, cfg.target, options.use_system_pluginval);
 
         // In headless environments such as CI, GUI tests always fail on Linux so we skip them.
-        if (builtin.os.tag == .linux and ctx.b.graph.env_map.get("DISPLAY") == null) {
+        if (builtin.target.os.tag == .linux and ctx.b.graph.environ_map.get("DISPLAY") == null) {
             run.addArg("--skip-gui-tests");
         }
 
@@ -3801,9 +3889,9 @@ fn doTarget(
 
     // clang-tidy
     {
-        const clang_tidy_step = check_steps.ClangTidyStep.create(ctx.b, cfg.target);
-        clang_tidy_step.step.dependOn(ctx.compile_all);
-        top_level_steps.clang_tidy.dependOn(&clang_tidy_step.step);
+        const clang_tidy_step = check_steps.addClangTidyStep(ctx.b, cfg.target);
+        clang_tidy_step.dependOn(ctx.compile_all);
+        top_level_steps.clang_tidy.dependOn(clang_tidy_step);
     }
 
     return .{
@@ -3826,8 +3914,7 @@ fn addRunScript(
     const run_step = b.addRunArtifact(script_exe);
     run_step.addArg(command);
 
-    if (b.args) |args|
-        run_step.addArgs(args);
+    run_step.addPassthruArgs();
 
     // Our scripts assume they are run from the repository root.
     run_step.setCwd(b.path("."));
@@ -3840,40 +3927,37 @@ fn addRunScript(
 
 fn chmodExeStep(b: *std.Build, path: std.Build.LazyPath) *std.Build.Step.Run {
     const mod = b.addSystemCommand(&.{ "chmod", "+x" });
-    mod.addFileArg(path);
+    mod.addFileArg2(path, .{});
     return mod;
 }
 
-fn onNixOS() bool {
-    if (builtin.os.tag != .linux) return false;
-    std.fs.accessAbsolute("/etc/NIXOS", .{}) catch return false;
+fn onNixOS(io: std.Io) bool {
+    if (builtin.target.os.tag != .linux) return false;
+    std.Io.Dir.accessAbsolute(io, "/etc/NIXOS", .{}) catch return false;
     return true;
 }
 
 fn addPluginvalCommand(run: *std.Build.Step.Run, target: std.Target, use_system: bool) void {
     const b = run.step.owner;
 
-    const system_program = if (use_system) b.findProgram(
-        &.{if (target.os.tag != .windows) "pluginval" else "pluginval.exe"},
-        &[0][]const u8{},
-    ) catch null else null;
+    const system_program = if (use_system) b.findProgram(.{ .names = &.{"pluginval"} }) else null;
 
     if (system_program) |program| {
         run.addArg(program); // We found a system installation.
     } else if (target.os.tag == .windows) {
         if (b.lazyDependency("pluginval_windows", .{})) |dep| {
-            run.addFileArg(dep.path("pluginval.exe"));
+            run.addFileArg2(dep.path("pluginval.exe"), .{});
         }
     } else if (target.os.tag == .macos) {
         if (b.lazyDependency("pluginval_macos", .{})) |dep| {
             const bin_path = dep.path("Contents/MacOS/pluginval");
-            run.addFileArg(bin_path);
+            run.addFileArg2(bin_path, .{});
             run.step.dependOn(&chmodExeStep(b, bin_path).step);
         }
     } else if (target.os.tag == .linux) {
         if (b.lazyDependency("pluginval_linux", .{})) |dep| {
             const bin_path = dep.path("pluginval");
-            run.addFileArg(bin_path);
+            run.addFileArg2(bin_path, .{});
             run.step.dependOn(&chmodExeStep(b, bin_path).step);
         }
     } else {
@@ -3955,9 +4039,9 @@ fn addWindowsEmbedInfo(step: *std.Build.Step.Compile, info: struct {
 
     var wf = b.addWriteFiles();
 
-    var data = std.ArrayList(u8).init(arena);
+    var data: std.ArrayList(u8) = .empty;
 
-    try std.fmt.format(data.writer(),
+    try data.print(arena,
         \\ #include <windows.h>
         \\ 
         \\ VS_VERSION_INFO VERSIONINFO
@@ -3987,24 +4071,25 @@ fn addWindowsEmbedInfo(step: *std.Build.Step.Compile, info: struct {
         .patch = if (step.version != null) step.version.?.patch else 0,
         .description = info.description,
         .name = info.name,
-        .this_year = 1970 + @divTrunc(std.time.timestamp(), 60 * 60 * 24 * 365),
+        .this_year = 1970 + @divTrunc(std.Io.Clock.real.now(b.graph.io).toSeconds(), 60 * 60 * 24 * 365),
         .copyright = constants.floe_copyright,
         .vendor = constants.floe_vendor,
     });
 
-    var rc_include_paths: std.BoundedArray(std.Build.LazyPath, 1) = .{};
+    var rc_include_paths_buffer: [1]std.Build.LazyPath = undefined;
+    var rc_include_paths = std.ArrayList(std.Build.LazyPath).initBuffer(&rc_include_paths_buffer);
 
     if (info.icon_path) |p| {
-        try std.fmt.format(data.writer(), "\nicon_id ICON \"icon.ico\"\n", .{});
+        try data.print(arena, "\nicon_id ICON \"icon.ico\"\n", .{});
         _ = wf.addCopyFile(p, "icon.ico");
-        try rc_include_paths.append(p);
+        try rc_include_paths.appendBounded(p);
     }
 
     const rc_path = wf.add(b.fmt("{s}.rc", .{step.name}), data.items);
 
-    step.addWin32ResourceFile(.{
+    step.root_module.addWin32ResourceFile(.{
         .file = rc_path,
-        .include_paths = rc_include_paths.slice(),
+        .include_paths = rc_include_paths.items,
     });
 }
 
@@ -4012,7 +4097,7 @@ fn addWindowsEmbedInfo(step: *std.Build.Step.Compile, info: struct {
 // example, even in 'native' mode on Linux we using a baseline x86_64 CPU so valgrind works well; isNative() would
 // return false even though the target can run natively.
 fn targetCanRunNatively(target: std.Target) bool {
-    return target.cpu.arch == builtin.cpu.arch and target.os.tag == builtin.os.tag;
+    return target.cpu.arch == builtin.target.cpu.arch and target.os.tag == builtin.target.os.tag;
 }
 
 // Returns <presets_dir>/<stem>.floe-preset, or else the single .floe-preset anywhere inside <presets_dir>/<stem>/.
@@ -4020,16 +4105,16 @@ fn targetCanRunNatively(target: std.Target) bool {
 // preset name such as "Drones/Faded Silhouettes".
 fn docScreenshotPresetPath(b: *std.Build, presets_dir: []const u8, stem: []const u8) []const u8 {
     const flat_path = b.fmt("{s}/{s}.floe-preset", .{ presets_dir, stem });
-    if (b.build_root.handle.access(flat_path, .{})) |_| return flat_path else |_| {}
+    if (b.root.root_dir.handle.access(b.graph.io, flat_path, .{})) |_| return flat_path else |_| {}
 
     const subfolder_path = b.fmt("{s}/{s}", .{ presets_dir, stem });
-    var subfolder = b.build_root.handle.openDir(subfolder_path, .{ .iterate = true }) catch
+    var subfolder = b.root.root_dir.handle.openDir(b.graph.io, subfolder_path, .{ .iterate = true }) catch
         std.debug.panic("No screenshot preset: expected {s} or a {s}/ folder", .{ flat_path, subfolder_path });
-    defer subfolder.close();
+    defer subfolder.close(b.graph.io);
     var walker = subfolder.walk(b.allocator) catch @panic("OOM");
     defer walker.deinit();
     var found: ?[]const u8 = null;
-    while (walker.next() catch |err| std.debug.panic("Failed to read {s}/: {s}", .{ subfolder_path, @errorName(err) })) |entry| {
+    while (walker.next(b.graph.io) catch |err| std.debug.panic("Failed to read {s}/: {s}", .{ subfolder_path, @errorName(err) })) |entry| {
         if (entry.kind != .file or !std.mem.endsWith(u8, entry.basename, ".floe-preset")) continue;
         if (found != null) std.debug.panic("More than one .floe-preset inside {s}/", .{subfolder_path});
         found = b.pathJoin(&.{ subfolder_path, entry.path });
@@ -4040,28 +4125,28 @@ fn docScreenshotPresetPath(b: *std.Build, presets_dir: []const u8, stem: []const
 // The presets folder's floe.ini (empty if there's none), with its scan folder paths made absolute.
 fn screenshotPrefs(b: *std.Build, presets_dir: []const u8) []const u8 {
     const ini_path = b.pathJoin(&.{ presets_dir, "floe.ini" });
-    const ini = b.build_root.handle.readFileAlloc(b.allocator, ini_path, 1024 * 1024) catch |err| switch (err) {
+    const ini = b.root.root_dir.handle.readFileAlloc(b.graph.io, ini_path, b.allocator, .limited(1024 * 1024)) catch |err| switch (err) {
         error.FileNotFound => return "",
         else => std.debug.panic("Failed to read {s}: {s}", .{ ini_path, @errorName(err) }),
     };
-    const abs_presets_dir = b.build_root.handle.realpathAlloc(b.allocator, presets_dir) catch |err|
+    const abs_presets_dir = b.root.root_dir.handle.realPathFileAlloc(b.graph.io, presets_dir, b.allocator) catch |err|
         std.debug.panic("Failed to resolve {s}: {s}", .{ presets_dir, @errorName(err) });
 
-    var result = std.ArrayList(u8).init(b.allocator);
+    var result: std.ArrayList(u8) = .empty;
     var lines = std.mem.splitScalar(u8, ini, '\n');
     while (lines.next()) |raw_line| {
-        const line = std.mem.trimRight(u8, raw_line, "\r");
+        const line = std.mem.trimEnd(u8, raw_line, "\r");
         const equals = std.mem.indexOfScalar(u8, line, '=') orelse {
-            result.writer().print("{s}\n", .{line}) catch @panic("OOM");
+            result.print(b.allocator, "{s}\n", .{line}) catch @panic("OOM");
             continue;
         };
         const key = std.mem.trim(u8, line[0..equals], " \t");
         const value = std.mem.trim(u8, line[equals + 1 ..], " \t");
         if (std.mem.eql(u8, key, "extra-libraries-folder") or std.mem.eql(u8, key, "extra-presets-folder")) {
             const abs_value = std.fs.path.resolve(b.allocator, &.{ abs_presets_dir, value }) catch @panic("OOM");
-            result.writer().print("{s} = {s}\n", .{ key, abs_value }) catch @panic("OOM");
+            result.print(b.allocator, "{s} = {s}\n", .{ key, abs_value }) catch @panic("OOM");
         } else {
-            result.writer().print("{s}\n", .{line}) catch @panic("OOM");
+            result.print(b.allocator, "{s}\n", .{line}) catch @panic("OOM");
         }
     }
     return result.items;
@@ -4069,11 +4154,11 @@ fn screenshotPrefs(b: *std.Build, presets_dir: []const u8) []const u8 {
 
 // The real Floe folder, as listed in website/docs/installation/file-locations.mdx. FLOE_HOME uses the same layout.
 fn realFloeHome(b: *std.Build) []const u8 {
-    if (b.graph.env_map.get("FLOE_HOME")) |home| return home;
-    const root = switch (builtin.os.tag) {
-        .linux => b.graph.env_map.get("HOME") orelse @panic("HOME is not set"),
+    if (b.graph.environ_map.get("FLOE_HOME")) |home| return home;
+    const root = switch (builtin.target.os.tag) {
+        .linux => b.graph.environ_map.get("HOME") orelse @panic("HOME is not set"),
         .macos => "/Users/Shared",
-        .windows => b.graph.env_map.get("PUBLIC") orelse "C:\\Users\\Public",
+        .windows => b.graph.environ_map.get("PUBLIC") orelse "C:\\Users\\Public",
         else => @panic("Unsupported OS for doc screenshots"),
     };
     return b.pathJoin(&.{ root, "Floe" });
@@ -4083,130 +4168,21 @@ fn realFloeHome(b: *std.Build) []const u8 {
 // so personal settings can't change how they look. The real default folders are linked in by
 // ScreenshotFloeHome: as extra folders, the preset browser groups their banks differently.
 fn websiteScreenshotPrefs(b: *std.Build, home: []const u8) []const u8 {
-    var result = std.ArrayList(u8).init(b.allocator);
-    const writer = result.writer();
-    writer.print("extra-libraries-folder = {s}\n", .{b.pathFromRoot("test_files/libraries")}) catch @panic("OOM");
+    var result: std.ArrayList(u8) = .empty;
+    result.print(b.allocator, "extra-libraries-folder = {s}\n", .{std_extras.pathFromRoot(b, "test_files/libraries")}) catch @panic("OOM");
 
     const ini_path = b.pathJoin(&.{ home, "Preferences", "floe.ini" });
-    const ini = std.fs.cwd().readFileAlloc(b.allocator, ini_path, 1024 * 1024) catch |err| switch (err) {
+    const ini = std.Io.Dir.cwd().readFileAlloc(b.graph.io, ini_path, b.allocator, .limited(1024 * 1024)) catch |err| switch (err) {
         error.FileNotFound => return result.items,
         else => std.debug.panic("Failed to read {s}: {s}", .{ ini_path, @errorName(err) }),
     };
     var lines = std.mem.splitScalar(u8, ini, '\n');
     while (lines.next()) |raw_line| {
-        const line = std.mem.trimRight(u8, raw_line, "\r");
+        const line = std.mem.trimEnd(u8, raw_line, "\r");
         const equals = std.mem.indexOfScalar(u8, line, '=') orelse continue;
         const key = std.mem.trim(u8, line[0..equals], " \t");
         if (std.mem.eql(u8, key, "extra-libraries-folder") or std.mem.eql(u8, key, "extra-presets-folder"))
-            writer.print("{s}\n", .{line}) catch @panic("OOM");
+            result.print(b.allocator, "{s}\n", .{line}) catch @panic("OOM");
     }
     return result.items;
 }
-
-// An empty FLOE_HOME for one screenshot, recreated on every run so earlier runs leave no state behind. If
-// default_folders_from is set, its Libraries and Presets folders are symlinked in as the default folders.
-const ScreenshotFloeHome = struct {
-    step: std.Build.Step,
-    path: []const u8,
-    prefs: []const u8,
-    default_folders_from: ?[]const u8,
-
-    fn create(b: *std.Build, name: []const u8, prefs: []const u8, default_folders_from: ?[]const u8) *ScreenshotFloeHome {
-        const cache_root = b.cache_root.handle.realpathAlloc(b.allocator, ".") catch |err|
-            std.debug.panic("Failed to resolve the cache folder: {s}", .{@errorName(err)});
-        const self = b.allocator.create(ScreenshotFloeHome) catch @panic("OOM");
-        self.* = .{
-            .step = std.Build.Step.init(.{
-                .id = .custom,
-                .name = b.fmt("Make FLOE_HOME for {s}", .{name}),
-                .owner = b,
-                .makeFn = make,
-            }),
-            // Named Floe, like a real home, since some screenshots show its folder paths.
-            .path = b.pathJoin(&.{ cache_root, "screenshot-floe-homes", name, "Floe" }),
-            .prefs = prefs,
-            .default_folders_from = default_folders_from,
-        };
-        return self;
-    }
-
-    fn make(step: *std.Build.Step, make_options: std.Build.Step.MakeOptions) !void {
-        _ = make_options;
-        const self: *ScreenshotFloeHome = @fieldParentPtr("step", step);
-        try std.fs.cwd().deleteTree(self.path);
-        var prefs_dir = try std.fs.cwd().makeOpenPath(step.owner.pathJoin(&.{ self.path, "Preferences" }), .{});
-        defer prefs_dir.close();
-        if (self.prefs.len != 0) try prefs_dir.writeFile(.{ .sub_path = "floe.ini", .data = self.prefs });
-        if (self.default_folders_from) |real_home| {
-            for ([_][]const u8{ "Libraries", "Presets" }) |folder| {
-                try std.fs.cwd().symLink(
-                    step.owner.pathJoin(&.{ real_home, folder }),
-                    step.owner.pathJoin(&.{ self.path, folder }),
-                    .{ .is_directory = true },
-                );
-            }
-        }
-    }
-};
-
-const CreateWebsiteApiFiles = struct {
-    step: std.Build.Step,
-    latest_stable: std.Build.LazyPath,
-    latest_edge: std.Build.LazyPath,
-    api_dir: std.Build.LazyPath,
-
-    pub fn create(b: *std.Build) *CreateWebsiteApiFiles {
-        const latest_release_args = [_][]const u8{
-            "gh", "release", "list", "--limit", "1", "--json", "tagName", "--jq", ".[].tagName",
-        };
-        const latest_stable = b.addSystemCommand(
-            latest_release_args ++ &[_][]const u8{"--exclude-pre-releases"},
-        ).captureStdOut();
-        const latest_edge = b.addSystemCommand(&latest_release_args).captureStdOut();
-
-        const self = b.allocator.create(CreateWebsiteApiFiles) catch @panic("OOM");
-        self.* = .{
-            .step = std.Build.Step.init(.{
-                .id = .custom,
-                .name = "Make website API files",
-                .owner = b,
-                .makeFn = make,
-            }),
-            .latest_stable = latest_stable,
-            .latest_edge = latest_edge,
-            .api_dir = b.path("website/static/api/v1"),
-        };
-
-        self.latest_stable.addStepDependencies(&self.step);
-        self.latest_edge.addStepDependencies(&self.step);
-        self.api_dir.addStepDependencies(&self.step);
-
-        return self;
-    }
-
-    fn make(step: *std.Build.Step, make_options: std.Build.Step.MakeOptions) !void {
-        _ = make_options;
-        const self: *CreateWebsiteApiFiles = @fieldParentPtr("step", step);
-        const b = step.owner;
-
-        const dir = self.api_dir.getPath3(b, step);
-        try dir.makePath(".");
-
-        try dir.root_dir.handle.writeFile(.{
-            .sub_path = dir.joinString(b.allocator, "version") catch @panic("OOM"),
-            .data = b.fmt(
-                \\latest={s}
-                \\edge={s}
-            , .{
-                try readWholeFile(step, self.latest_stable),
-                try readWholeFile(step, self.latest_edge),
-            }),
-        });
-    }
-
-    fn readWholeFile(step: *std.Build.Step, path: std.Build.LazyPath) ![]const u8 {
-        const p = path.getPath3(step.owner, step);
-        const file_data = try p.root_dir.handle.readFileAlloc(step.owner.allocator, p.sub_path, 100);
-        return std.mem.trim(u8, file_data, "\n\r \t");
-    }
-};

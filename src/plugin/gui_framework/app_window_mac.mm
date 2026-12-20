@@ -182,7 +182,7 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
         DIALOG_DELEGATE_CLASS* delegate = native_file_picker.delegate;
         // [thread-safe]
         auto const completion_handler = ^(NSModalResponse response) {
-          delegate.response = @(response);
+          delegate.response = @(response); // NOLINT(readability-redundant-parentheses): boxed expression
         };
 
         if (NSWindow* parent_window = ((__bridge NSView*)(void*)puglGetNativeView(window.view)).window) {

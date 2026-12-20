@@ -973,7 +973,7 @@ static void ProcessClapNoteOrMidi(AudioProcessor& processor,
                 }
                 case MidiMessageType::PitchWheel: {
                     auto const channel = message.ChannelNum();
-                    auto const pitch_pos = (message.PitchBend() / 16383.0f - 0.5f) * 2.0f;
+                    auto const pitch_pos = ((message.PitchBend() / 16383.0f) - 0.5f) * 2.0f;
                     processor.audio_processing_context.pitchwheel_position[channel] = pitch_pos;
                     changes.pitchwheel_changed.Set(channel);
                     break;

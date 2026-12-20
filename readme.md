@@ -21,7 +21,7 @@ This project is licensed under GPL version 3 or later. See the LICENCES folder f
 
 ## Building
 ### Quick start
-- Download and install [Zig 0.14.0](https://ziglang.org/download/)
+- Download and install [Zig 0.17.1](https://ziglang.org/download/)
 - Clone this repository `git clone https://github.com/floe-audio/Floe.git`
 - Run `zig build install` in the root of the project
 - Binaries are created in the `zig-out` directory

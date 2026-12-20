@@ -1245,7 +1245,7 @@ ErrorCodeOr<void> DecodeMirageJsonState(StateSnapshot& state,
 
         state.LinearParam(ParamIndex::DelayFilterSpread) = 1;
         state.LinearParam(ParamIndex::DelayFilterCutoffSemitones) =
-            0.5f + (-old_settings_bidirectional_filter_01) / 2;
+            0.5f + ((-old_settings_bidirectional_filter_01) / 2);
 
         state.LinearParam(ParamIndex::DelayFeedback) =
             uses_legacy ? old_settings_feedback : Pow(old_settings_feedback, 0.1f);
@@ -2973,10 +2973,10 @@ TEST_CASE(TestLoadingOldFiles) {
         for (auto const layer_index : Range(k_num_layers)) {
             CAPTURE(layer_index);
             auto const legacy = k_on_disk_layer_res[layer_index];
-            auto const legacy_q = 1.0f / (2.0f * (1.0f - 0.95f * Pow(legacy, 4.0f)));
+            auto const legacy_q = 1.0f / (2.0f * (1.0f - (0.95f * Pow(legacy, 4.0f))));
             auto const modern_linear = state.LinearParam(
                 ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::FilterResonance));
-            auto const modern_q = 1.0f / (2.0f * (1.0f - 0.95f * modern_linear));
+            auto const modern_q = 1.0f / (2.0f * (1.0f - (0.95f * modern_linear)));
             CHECK_APPROX_EQ(modern_q, legacy_q, 1e-4f);
         }
     }

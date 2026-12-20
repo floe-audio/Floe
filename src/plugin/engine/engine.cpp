@@ -1137,7 +1137,7 @@ usize MegabytesUsedBySamples(Engine const& engine) {
                 result += d->RamUsageBytes();
     }
 
-    return (result) / (1024 * 1024);
+    return result / (1024 * 1024);
 }
 
 void SetToDefaultState(Engine& engine) {

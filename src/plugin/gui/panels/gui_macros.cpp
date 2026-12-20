@@ -22,8 +22,8 @@ static void DrawLinkLine(GuiState& g, f32x2 p1, f32x2 p2) {
     auto const direction = p2 - p1;
     auto const length = Sqrt((direction.x * direction.x) + (direction.y * direction.y));
     auto const unit_direction = direction / length;
-    p1 = p1 + unit_direction * padding_radius_p1;
-    p2 = p2 - unit_direction * padding_radius_p2;
+    p1 = p1 + (unit_direction * padding_radius_p1);
+    p2 = p2 - (unit_direction * padding_radius_p2);
 
     g.imgui.overlay_draw_list->AddLine(p1,
                                        p2,
