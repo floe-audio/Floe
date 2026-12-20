@@ -452,9 +452,11 @@ export fn SymbolInfo(
         // NOTE: this is actually not 100% signal-safe since we have to use an allocator with a mutex. I think the
         // possiblity for serious problems is low though, and Zig's debug info code is not designed to be signal-safe.
         var symbols: std.ArrayList(std.debug.Symbol) = .empty;
-        self_info.getSymbols(io, temp_allocator, temp_allocator, address, false, &symbols) catch continue;
+        // With inline callers resolved, the last symbol is the physical function. Without them, Windows (PDB)
+        // returns only the innermost inlined function, whereas ELF and MachO return the physical function.
+        self_info.getSymbols(io, temp_allocator, temp_allocator, address, true, &symbols) catch continue;
         if (symbols.items.len == 0) continue;
-        const symbol = symbols.items[0];
+        const symbol = symbols.items[symbols.items.len - 1];
 
         const name_ptr = temp_allocator.dupeSentinel(u8, symbol.name orelse "???", 0) catch continue;
         const compile_unit_name_ptr = temp_allocator.dupeSentinel(u8, symbol.compile_unit_name orelse "???", 0) catch continue;
