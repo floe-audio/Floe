@@ -125,7 +125,7 @@ fn runClangTidy(context: *const Context) !u8 {
 
     // We get all the source files that we compiled by reading the cdb ourselves and selecting our files.
     // This ensures we only check files that were actually compiled.
-    const cdb_contents = try std.Io.Dir.cwd().readFileAlloc(io, cdb_file, allocator, .limited(1024 * 1024 * 10));
+    const cdb_contents = try std.Io.Dir.cwd().readFileAlloc(io, cdb_file, allocator, .limited(1024 * 1024 * 1024));
     const parsed = try std.json.parseFromSlice([]cdb.CompileFragment, allocator, cdb_contents, .{});
 
     const root_dir = try std.Io.Dir.cwd().realPathFileAlloc(io, ".", allocator);
