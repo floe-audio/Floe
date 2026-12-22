@@ -446,7 +446,8 @@ static void SkipUntil(StacktraceStack& stack, uintptr pc) {
         }
 }
 
-Optional<StacktraceStack> CurrentStacktrace(StacktraceSkipOptions skip) {
+// noinline because skipping by frame count relies on this function having its own frame
+__attribute__((noinline)) Optional<StacktraceStack> CurrentStacktrace(StacktraceSkipOptions skip) {
     StacktraceStack result;
     _Unwind_Backtrace(
         [](struct _Unwind_Context* context, void* user) -> _Unwind_Reason_Code {
@@ -583,9 +584,10 @@ void StacktraceToCallback(Span<uintptr const> addresses,
     }
 }
 
-void CurrentStacktraceToCallback(FunctionRef<void(FrameInfo const&)> callback,
-                                 StacktracePrintOptions options,
-                                 StacktraceSkipOptions skip) {
+// noinline because frames are named after the innermost inlined function, which would hide the caller's name
+__attribute__((noinline)) void CurrentStacktraceToCallback(FunctionRef<void(FrameInfo const&)> callback,
+                                                           StacktracePrintOptions options,
+                                                           StacktraceSkipOptions skip) {
     auto stack = CurrentStacktrace(skip);
     if (stack) StacktraceToCallback(*stack, callback, options);
 }
