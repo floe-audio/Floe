@@ -907,13 +907,13 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                                            adj_xfade_line.TopLeft(),
                                            adj_end_line.BottomRight(),
                                            adj_start_line.BottomLeft()};
-                g.imgui.draw_list->AddConvexPolyFilled(points, ToU32(k_region_overlay_col), true);
+                g.imgui.draw_list->AddConvexPolyFilled(points, ToU32(k_region_overlay_col));
             } else {
                 auto const points = Array {other_xfade_line.BottomLeft(),
                                            adj_left_line.TopLeft(),
                                            adj_right_line.TopLeft(),
                                            adj_xfade_line.BottomRight()};
-                g.imgui.draw_list->AddConvexPolyFilled(points, ToU32(k_region_overlay_col), true);
+                g.imgui.draw_list->AddConvexPolyFilled(points, ToU32(k_region_overlay_col));
             }
         } else {
             g.imgui.draw_list->AddRectFilled(
@@ -1218,7 +1218,11 @@ void DoWaveformElement(GuiState& g,
                             auto const top = g.imgui.ViewportPosToWindowPos({x_vp, viewport_r.y});
                             auto const bottom =
                                 g.imgui.ViewportPosToWindowPos({x_vp, viewport_r.y + viewport_r.h});
-                            g.imgui.draw_list->AddLine(top, bottom, slice_col, HairlineThickness());
+                            g.imgui.draw_list->AddVerticalLine(top.x,
+                                                               top.y,
+                                                               bottom.y,
+                                                               slice_col,
+                                                               HairlineThickness());
                         }
                     }
                 }

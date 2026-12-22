@@ -602,11 +602,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                                     label_hot  ? WithAlphaU8(ToU32(k_glass_text_hot_col), 30)
                                     : step_off ? WithAlphaU8(ToU32(k_glass_text_dimmed_col), 10)
                                                : WithAlphaU8(ToU32(k_graph_highlight_col), 15));
-            if (!step_off)
-                draw_list.AddNonAABox(label_rect.Min(),
-                                      label_rect.Max(),
-                                      WithAlphaU8(ToU32(k_graph_highlight_col), 80),
-                                      1);
+            if (!step_off) draw_list.AddRect(label_rect, WithAlphaU8(ToU32(k_graph_highlight_col), 80));
 
             auto const text_rect = imgui.ViewportRectToWindowRect({
                 .x = x_vp,
@@ -989,11 +985,11 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                                                  : ToU32(k_graph_highlight_col));
 
             draw_list.PathClear();
-            draw_list.PathArcTo(center, radius, k_start_angle, k_end_angle, 12);
+            draw_list.PathArcTo(center, radius, k_start_angle, k_end_angle);
             draw_list.PathStroke(track_col, false, WwToPixels(1.5f));
 
             draw_list.PathClear();
-            draw_list.PathArcTo(center, radius, k_start_angle, value_angle, 12);
+            draw_list.PathArcTo(center, radius, k_start_angle, value_angle);
             draw_list.PathStroke(fill_col, false, WwToPixels(1.5f));
 
             if (gate_text_input_result) DrawParameterTextInput(imgui, knob_rect, *gate_text_input_result);

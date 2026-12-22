@@ -333,10 +333,11 @@ static void DoKnobJoiningLine(GuiState& g, Box knob1, Box knob2) {
             auto const thickness = WwToPixels(3.0f);
             auto const pad = WwToPixels(6.0f);
             auto const y = wr1.CentreY() - (thickness / 2) - WwToPixels(7.4f);
-            g.imgui.draw_list->AddLine({wr1.Right() + pad, y},
-                                       {wr2.x - pad, y},
-                                       ToU32({.c = Col::White, .alpha = 37}),
-                                       thickness);
+            g.imgui.draw_list->AddHorizontalLine(wr1.Right() + pad,
+                                                 wr2.x - pad,
+                                                 y,
+                                                 ToU32({.c = Col::White, .alpha = 37}),
+                                                 thickness);
         }
     }
 }

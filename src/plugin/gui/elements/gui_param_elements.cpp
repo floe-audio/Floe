@@ -1374,15 +1374,17 @@ void DoMuteSoloButtons(GuiState& g,
 
         // Divider line between the two buttons
         if (vertical)
-            g.imgui.draw_list->AddLine({window_r.x, window_r.Centre().y},
-                                       {window_r.Right(), window_r.Centre().y},
-                                       ToU32(k_mute_solo_divider_col),
-                                       HairlineThickness());
+            g.imgui.draw_list->AddHorizontalLine(window_r.x,
+                                                 window_r.Right(),
+                                                 window_r.CentreY(),
+                                                 ToU32(k_mute_solo_divider_col),
+                                                 HairlineThickness());
         else
-            g.imgui.draw_list->AddLine({window_r.Centre().x, window_r.y},
-                                       {window_r.Centre().x, window_r.Bottom()},
-                                       ToU32(k_mute_solo_divider_col),
-                                       HairlineThickness());
+            g.imgui.draw_list->AddVerticalLine(window_r.CentreX(),
+                                               window_r.y,
+                                               window_r.Bottom(),
+                                               ToU32(k_mute_solo_divider_col),
+                                               HairlineThickness());
     }
 
     DoMuteSoloButton(g, container, mute_param, false, vertical);

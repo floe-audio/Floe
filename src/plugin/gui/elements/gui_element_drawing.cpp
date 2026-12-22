@@ -43,10 +43,6 @@ void DrawVoiceMarkerLine(imgui::Context const& imgui,
         f32 const tail_size = Min(pos.x - left_min, WwToPixels(8.0f));
 
         if (tail_size > 1) {
-            auto const aa = imgui.draw_list->renderer.anti_aliased_lines;
-            DEFER { imgui.draw_list->renderer.anti_aliased_lines = aa; };
-            imgui.draw_list->renderer.anti_aliased_lines = false;
-
             auto const darkened_col = ChangeBrightness(options.col, 0.7f);
             auto const col = ChangeAlpha(darkened_col, options.opacity * 0.25f);
             auto const transparent_col = WithAlphaU8(darkened_col, 0);
@@ -73,14 +69,8 @@ void DrawVoiceMarkerLine(imgui::Context const& imgui,
         }
     }
 
-    {
-        auto const aa = imgui.draw_list->renderer.anti_aliased_lines;
-        DEFER { imgui.draw_list->renderer.anti_aliased_lines = aa; };
-        imgui.draw_list->renderer.anti_aliased_lines = false;
-
-        auto const col = ChangeAlpha(options.col, options.opacity);
-        imgui.draw_list->AddLine(pos, pos + f32x2 {0, height}, col, HairlineThickness());
-    }
+    auto const col = ChangeAlpha(options.col, options.opacity);
+    imgui.draw_list->AddVerticalLine(pos.x, pos.y, pos.y + height, col, HairlineThickness());
 }
 
 void DrawParameterTextInput(imgui::Context const& imgui,
@@ -182,8 +172,7 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
         imgui.draw_list->PathArcTo(c,
                                    outer_arc_radius_mid - (outer_arc_thickness / 2),
                                    start_radians,
-                                   end_radians,
-                                   32);
+                                   end_radians);
         imgui.draw_list->PathStroke(empty_outer_arc_col, false, outer_arc_thickness);
     } else {
         auto const overload_radians = start_radians + (delta * *options.overload_position);
@@ -195,8 +184,7 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
             imgui.draw_list->PathArcTo(c,
                                        outer_arc_radius_mid - (outer_arc_thickness / 2),
                                        start_radians,
-                                       overload_radians,
-                                       32);
+                                       overload_radians);
             imgui.draw_list->PathStroke(empty_outer_arc_col, false, outer_arc_thickness);
         }
 
@@ -206,8 +194,7 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
                                        outer_arc_radius_mid - (gain_thickness / 2) +
                                            (gain_thickness - outer_arc_thickness),
                                        overload_radians_end,
-                                       end_radians,
-                                       32);
+                                       end_radians);
             imgui.draw_list->PathStroke(ToU32({.c = Col::White, .alpha = 53}), false, gain_thickness);
         }
     }
@@ -217,15 +204,13 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
             imgui.draw_list->PathArcTo(c,
                                        outer_arc_radius_mid - (outer_arc_thickness / 2),
                                        start_radians,
-                                       angle2,
-                                       32);
+                                       angle2);
         } else {
             auto const mid_radians = start_radians + (delta / 2);
             imgui.draw_list->PathArcTo(c,
                                        outer_arc_radius_mid - (outer_arc_thickness / 2),
                                        Min(mid_radians, angle2),
-                                       Max(mid_radians, angle2),
-                                       32);
+                                       Max(mid_radians, angle2));
         }
         imgui.draw_list->PathStroke(bright_arc_col, false, outer_arc_thickness);
     }
@@ -233,7 +218,7 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
     // inner arc
     auto const inner_arc_radius_mid = outer_arc_radius_mid - WwToPixels(9.2f);
     auto const inner_arc_thickness = WwToPixels(5.6f);
-    imgui.draw_list->PathArcTo(c, inner_arc_radius_mid, start_radians, end_radians, 32);
+    imgui.draw_list->PathArcTo(c, inner_arc_radius_mid, start_radians, end_radians);
     imgui.draw_list->PathStroke(inner_arc_col, false, inner_arc_thickness);
 
     // cursor
@@ -376,10 +361,11 @@ void DrawVerticalSlider(imgui::Context& imgui,
         auto const groove_y = handle_r.y + (handle_r.h / 2);
         auto const groove_inset = WwToPixels(1.5f);
         auto const groove_col = WithAlphaU8(channel_col, 120);
-        imgui.draw_list->AddLine({handle_r.x + groove_inset, groove_y},
-                                 {handle_r.Right() - groove_inset, groove_y},
-                                 groove_col,
-                                 WwToPixels(1.0f));
+        imgui.draw_list->AddHorizontalLine(handle_r.x + groove_inset,
+                                           handle_r.Right() - groove_inset,
+                                           groove_y,
+                                           groove_col,
+                                           WwToPixels(1.0f));
     }
 }
 
@@ -417,11 +403,7 @@ void DrawPeakMeter(imgui::Context& imgui,
     s32 const chan_xs[2] = {pad_left, pad_left + chan_w + gap};
 
     auto const rounding_full = WwToPixels(k_corner_rounding);
-    auto const small = chan_w < (s32)(rounding_full * 2);
-    auto const rounding = small ? 0.0f : rounding_full;
-    auto const saved_aa = imgui.draw_list->renderer.anti_aliased_shapes;
-    if (small) imgui.draw_list->renderer.anti_aliased_shapes = false;
-    DEFER { imgui.draw_list->renderer.anti_aliased_shapes = saved_aa; };
+    auto const rounding = chan_w < (s32)(rounding_full * 2) ? 0.0f : rounding_full;
 
     // Segment boundaries as integer y-offsets from origin.
     auto const top_seg_y = (s32)((1 - MapTo01(0.0f, k_min_db, k_max_db)) * (f32)total_h);
@@ -475,14 +457,16 @@ void DrawPeakMeter(imgui::Context& imgui,
         auto draw_marker = [&](f32 db, bool bold) {
             auto const y = (s32)((1 - MapTo01(db, k_min_db, k_max_db)) * (f32)total_h);
             auto const col = ToU32({.c = Col::White, .alpha = (u8)(bold ? 84 : 36)});
-            imgui.draw_list->AddLine(f32x2 {origin_x, origin_y + y},
-                                     f32x2 {origin_x + (marker_w - marker_pad), origin_y + y},
-                                     col,
-                                     HairlineThickness());
-            imgui.draw_list->AddLine(f32x2 {origin_x + total_w - (marker_w - marker_pad), origin_y + y},
-                                     f32x2 {origin_x + total_w, origin_y + y},
-                                     col,
-                                     HairlineThickness());
+            imgui.draw_list->AddHorizontalLine(origin_x,
+                                               origin_x + (f32)(marker_w - marker_pad),
+                                               origin_y + (f32)y,
+                                               col,
+                                               HairlineThickness());
+            imgui.draw_list->AddHorizontalLine(origin_x + (f32)(total_w - (marker_w - marker_pad)),
+                                               origin_x + (f32)total_w,
+                                               origin_y + (f32)y,
+                                               col,
+                                               HairlineThickness());
         };
 
         for (f32 db = 0; db > k_min_db; db -= options.marker_interval_db)
@@ -604,10 +588,11 @@ void DrawPeakMeter(imgui::Context& imgui,
             (s32)((1 - MapTo01(Clamp(*options.marker_db, k_min_db, k_max_db), k_min_db, k_max_db)) *
                   (f32)total_h);
         auto const col = options.marker_col ? options.marker_col : ToU32(k_meter_warning_col);
-        imgui.draw_list->AddLine(f32x2 {origin_x + (f32)chan_xs[0], origin_y + (f32)marker_y},
-                                 f32x2 {origin_x + (f32)(chan_xs[1] + chan_w), origin_y + (f32)marker_y},
-                                 col,
-                                 WwToPixels(1.0f));
+        imgui.draw_list->AddHorizontalLine(origin_x + (f32)chan_xs[0],
+                                           origin_x + (f32)(chan_xs[1] + chan_w),
+                                           origin_y + (f32)marker_y,
+                                           col,
+                                           WwToPixels(1.0f));
     }
 }
 
@@ -625,11 +610,7 @@ void DrawGainReductionMeter(imgui::Context& imgui, Rect r, DrawGainReductionMete
     auto const bar_x1 = bar_x0 + (f32)chan_w;
 
     auto const rounding_full = WwToPixels(k_corner_rounding);
-    auto const small = chan_w < (s32)(rounding_full * 2);
-    auto const rounding = small ? 0.0f : rounding_full;
-    auto const saved_aa = imgui.draw_list->renderer.anti_aliased_shapes;
-    if (small) imgui.draw_list->renderer.anti_aliased_shapes = false;
-    DEFER { imgui.draw_list->renderer.anti_aliased_shapes = saved_aa; };
+    auto const rounding = chan_w < (s32)(rounding_full * 2) ? 0.0f : rounding_full;
 
     imgui.draw_list->AddRectFilled(f32x2 {bar_x0, origin_y},
                                    f32x2 {bar_x1, origin_y + (f32)total_h},
@@ -659,11 +640,7 @@ void DrawLoudnessMeter(imgui::Context& imgui, Rect r, DrawLoudnessMeterOptions c
     auto const bar_x1 = bar_x0 + (f32)bar_w;
 
     auto const rounding_full = WwToPixels(k_corner_rounding);
-    auto const small = bar_w < (s32)(rounding_full * 2);
-    auto const rounding = small ? 0.0f : rounding_full;
-    auto const saved_aa = imgui.draw_list->renderer.anti_aliased_shapes;
-    if (small) imgui.draw_list->renderer.anti_aliased_shapes = false;
-    DEFER { imgui.draw_list->renderer.anti_aliased_shapes = saved_aa; };
+    auto const rounding = bar_w < (s32)(rounding_full * 2) ? 0.0f : rounding_full;
 
     auto const clamp_lufs = [&](f32 lufs) { return Clamp(lufs, options.min_lufs, options.max_lufs); };
     auto const y_for_lufs = [&](f32 lufs) {
@@ -718,10 +695,11 @@ void DrawLoudnessMeter(imgui::Context& imgui, Rect r, DrawLoudnessMeterOptions c
 
     if (options.momentary_lufs > options.min_lufs) {
         auto const marker_y = y_for_lufs(options.momentary_lufs);
-        imgui.draw_list->AddLine(f32x2 {bar_x0, marker_y},
-                                 f32x2 {bar_x1, marker_y},
-                                 ToU32({.c = Col::White, .alpha = 200}),
-                                 WwToPixels(1.0f));
+        imgui.draw_list->AddHorizontalLine(bar_x0,
+                                           bar_x1,
+                                           marker_y,
+                                           ToU32({.c = Col::White, .alpha = 200}),
+                                           WwToPixels(1.0f));
     }
 }
 

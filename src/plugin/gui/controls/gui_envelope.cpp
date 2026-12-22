@@ -59,14 +59,11 @@ static void
 DrawEnvelopeRangeLines(imgui::Context& imgui, EnvelopeXRange range, imgui::Id id, f32 top, f32 bottom) {
     if (imgui.IsActive(id, MouseButton::Left)) {
         auto const col = ToU32({.c = Col::White, .alpha = 104});
-        imgui.draw_list->AddLine(imgui.ViewportPosToWindowPos({range.min, top}),
-                                 imgui.ViewportPosToWindowPos({range.min, bottom}),
-                                 col,
-                                 HairlineThickness());
-        imgui.draw_list->AddLine(imgui.ViewportPosToWindowPos({range.max, top}),
-                                 imgui.ViewportPosToWindowPos({range.max, bottom}),
-                                 col,
-                                 HairlineThickness());
+        for (auto const x : Array {range.min, range.max}) {
+            auto const p0 = imgui.ViewportPosToWindowPos({x, top});
+            auto const p1 = imgui.ViewportPosToWindowPos({x, bottom});
+            imgui.draw_list->AddVerticalLine(p0.x, p0.y, p1.y, col, HairlineThickness());
+        }
     }
 }
 
@@ -568,8 +565,6 @@ void DoEnvelopeGui(GuiState& g,
         });
         auto const bottom_left = imgui.ViewportPosToWindowPos({padded_x, padded_bottom});
 
-        f32x2 const point_below_decay = {adsr_window_points[k_decay_index].x, bottom_left.y};
-
         auto const area_col = ToU32(k_graph_shade_col);
         auto const greyed_out_line_col = ToU32(k_graph_highlight_greyed_out_col);
         auto const line_col = ToU32(k_graph_highlight_col);
@@ -579,21 +574,6 @@ void DoEnvelopeGui(GuiState& g,
         DrawEnvelopeRangeLines(imgui, decay_x_range, dec_sus_imgui_id, padded_y, padded_bottom);
         DrawEnvelopeRangeLines(imgui, release_x_range, release_imgui_id, padded_y, padded_bottom);
 
-        // Area fill.
-        auto const area_points_a = Array {bottom_left,
-                                          adsr_window_points[k_attack_index],
-                                          adsr_window_points[k_decay_index],
-                                          point_below_decay};
-        auto const area_points_b = Array {adsr_window_points[k_decay_index],
-                                          adsr_window_points[k_sustain_index],
-                                          adsr_window_points[k_release_index],
-                                          point_below_decay};
-        imgui.draw_list->AddConvexPolyFilled(area_points_a, area_col, false);
-        imgui.draw_list->AddConvexPolyFilled(area_points_b, area_col, false);
-
-        if (!greyed_out) DrawEnvelopeVoiceMarkers(g, type, layer.index, bottom_left, adsr_window_points);
-
-        // Lines.
         auto const line_points_for = [&](Array<f32x2, k_num_adsr_params> const& points) {
             return Array {bottom_left,
                           points[k_attack_index],
@@ -601,6 +581,13 @@ void DoEnvelopeGui(GuiState& g,
                           points[k_sustain_index],
                           points[k_release_index]};
         };
+
+        // Area fill.
+        imgui.draw_list->AddAreaFilled(line_points_for(adsr_window_points), bottom_left.y, area_col);
+
+        if (!greyed_out) DrawEnvelopeVoiceMarkers(g, type, layer.index, bottom_left, adsr_window_points);
+
+        // Lines.
         auto const active_line_col = greyed_out ? greyed_out_line_col : line_col;
         if (base_differs) {
             auto base_line_col = FromU32(active_line_col);
@@ -608,14 +595,12 @@ void DoEnvelopeGui(GuiState& g,
             imgui.draw_list->AddPolyline(line_points_for(base_window_points),
                                          ToU32(base_line_col),
                                          false,
-                                         CurveLineThickness(1),
-                                         true);
+                                         CurveLineThickness(1));
         }
         imgui.draw_list->AddPolyline(line_points_for(adsr_window_points),
                                      active_line_col,
                                      false,
-                                     CurveLineThickness(1),
-                                     true);
+                                     CurveLineThickness(1));
 
         // Handles.
         DrawEnvelopeHandle(imgui,

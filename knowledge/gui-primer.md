@@ -5,7 +5,7 @@ We use a custom IMGUI system. There's 2 levels to it. The higher-level API is no
 Low-level:
 - The IMGUI machinery is gui_imgui.hpp/cpp: button behaviour, 'hot' and 'active' tracking, viewport handling, scrollbars, provides a draw_list pointers, etc..
 - The rectangle layout 'flexbox style' engine is layout.hpp/cpp: alignment, rows, columns, padding, etc..
-- Drawing primitives: draw_list.hpp/cpp, fonts.hpp/cpp
+- Drawing primitives: draw_list.hpp/cpp, fonts.hpp/cpp. Curves pick their own segment count. AddLine is geometrically exact, for diagonal or moving lines; use AddHorizontalLine, AddVerticalLine or AddBorderEdges for gridlines, dividers and borders because they snap to whole pixels.
 
 Higher-level:
 - The higher-level API is gui_builder.hpp/cpp. It builds on top of gui_imgui and layout to create 'boxes'. You create boxes using large config structs (great with C++ designated initializer syntax), and the box system handles the rest - running the boxes through 2 passes: once to build the layout, and a second time to handle user-interaction and rendering.

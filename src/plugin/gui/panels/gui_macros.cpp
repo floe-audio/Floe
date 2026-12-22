@@ -659,8 +659,7 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
                 if (builder.imgui.IsHotOrActive(imgui_id, MouseButton::Left)) {
                     builder.imgui.draw_list->AddCircleFilled(centre,
                                                              radius - arc_thickness,
-                                                             ToU32({.c = Col::Blue}),
-                                                             12);
+                                                             ToU32({.c = Col::Blue}));
                 }
 
                 if (builder.imgui.WasJustMadeHot(imgui_id))
@@ -752,8 +751,7 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
                     builder.imgui.overlay_draw_list->AddCircleFilled(
                         badge_r.Centre(),
                         badge_r.w * 0.5f,
-                        ToU32(Col {.c = Col::Background0, .dark_mode = true}),
-                        12);
+                        ToU32(Col {.c = Col::Background0, .dark_mode = true}));
 
                     builder.fonts.Push(ToInt(FontType::Icons));
                     DEFER { builder.fonts.Pop(); };
@@ -977,8 +975,7 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
             g.builder.imgui.overlay_draw_list->AddCircleFilled(
                 r.Centre(),
                 r.w * 0.5f,
-                ToU32(Col {.c = Col::Background0, .dark_mode = true}),
-                12);
+                ToU32(Col {.c = Col::Background0, .dark_mode = true}));
             g.builder.imgui.overlay_draw_list->AddTextInRect(
                 r,
                 ({

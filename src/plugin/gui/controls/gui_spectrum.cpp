@@ -206,8 +206,7 @@ static void DoSpectrum(GuiState& g,
     imgui.draw_list->AddPolyline(line,
                                  ToU32({.c = Col::White, .alpha = (u8)style.line_alpha}),
                                  false,
-                                 CurveLineThickness(1.0f),
-                                 true);
+                                 CurveLineThickness(1.0f));
 }
 
 void DoEqSpectrum(GuiState& g,

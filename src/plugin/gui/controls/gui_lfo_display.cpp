@@ -232,7 +232,11 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
     {
         auto const p0 = imgui.ViewportPosToWindowPos({viewport_r.x, centre_y});
         auto const p1 = imgui.ViewportPosToWindowPos({viewport_r.Right(), centre_y});
-        imgui.draw_list->AddLine(p0, p1, ToU32(k_graph_grid_zero_col), HairlineThickness());
+        imgui.draw_list->AddHorizontalLine(p0.x,
+                                           p1.x,
+                                           p0.y,
+                                           ToU32(k_graph_grid_zero_col),
+                                           HairlineThickness());
     }
 
     auto const half_h = viewport_r.h * 0.5f;
@@ -300,17 +304,7 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
 
     auto const zero_y_window = imgui.ViewportPosToWindowPos({viewport_r.x, centre_y}).y;
     auto const area_col = ToU32(k_graph_area_col);
-    for (auto const i : Range(curve_points.size - 1)) {
-        auto const p0 = curve_points[i];
-        auto const p1 = curve_points[i + 1];
-        f32x2 const verts[] = {
-            f32x2 {p0.x, zero_y_window},
-            p0,
-            p1,
-            f32x2 {p1.x, zero_y_window},
-        };
-        imgui.draw_list->AddConvexPolyFilled(verts, area_col, false);
-    }
+    imgui.draw_list->AddAreaFilled(curve_points, zero_y_window, area_col);
 
     auto const line_col = ({
         Col c;
@@ -328,8 +322,7 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
         imgui.draw_list->AddPolyline(base_curve_points,
                                      ToU32(base_line_col),
                                      false,
-                                     CurveLineThickness(1.0f),
-                                     true);
+                                     CurveLineThickness(1.0f));
     }
-    imgui.draw_list->AddPolyline(curve_points, line_col, false, CurveLineThickness(1.5f), true);
+    imgui.draw_list->AddPolyline(curve_points, line_col, false, CurveLineThickness(1.5f));
 }

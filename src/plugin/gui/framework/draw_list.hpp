@@ -128,12 +128,6 @@ struct DrawList {
                                  u32 col_bot_right,
                                  u32 col_bot_left);
 
-    void AddNonAABox(f32x2 a, f32x2 b, u32 colour, f32 thickness);
-
-    void AddQuad(f32x2 a, f32x2 b, f32x2 c, f32x2 d, u32 col, f32 thickness = 1.0f);
-
-    void AddQuadFilled(f32x2 a, f32x2 b, f32x2 c, f32x2 d, u32 col);
-
     void AddQuadFilledMultiColor(f32x2 top_left,
                                  f32x2 top_right,
                                  f32x2 bot_right,
@@ -143,13 +137,7 @@ struct DrawList {
                                  u32 col_bot_right,
                                  u32 col_bot_left);
 
-    void AddTriangle(f32x2 a, f32x2 b, f32x2 c, u32 col, f32 thickness = 1.0f);
-
-    void AddTriangleFilled(f32x2 a, f32x2 b, f32x2 c, u32 col);
-
-    void AddCircle(f32x2 centre, f32 radius, u32 col, u32 num_segments = 12, f32 thickness = 1.0f);
-
-    void AddCircleFilled(f32x2 centre, f32 radius, u32 col, u32 num_segments = 12);
+    void AddCircleFilled(f32x2 centre, f32 radius, u32 col);
 
     // Draws a vignette effect: darkening edges that fade toward the centre. colour is the edge colour
     // (typically black with some alpha). inner_radius_fraction: 0-1, how far from centre the darkening
@@ -163,44 +151,25 @@ struct DrawList {
                        f32 rounding = 0.0f,
                        Corners corners_to_round = 0b1111);
 
+    // The line is centred exactly on the given points, which suits diagonal or moving lines. For gridlines,
+    // dividers and other lines that should be crisp, use AddHorizontalLine or AddVerticalLine.
     void AddLine(f32x2 a, f32x2 b, u32 colour, f32 thickness = 1.0f);
 
-    // Draws inside the rect.
-    void AddBorderEdges(Rect r, u32 colour, Edges edges, f32 thickness = 1.0f) {
-        f32 const l = r.x + 0.5f;
-        f32 const t = r.y + 0.5f;
-        f32 const ri = r.x + r.w - thickness + 0.5f;
-        f32 const b = r.y + r.h - thickness + 0.5f;
-        // Clockwise corners: TL, TR, BR, BL. Each edge connects corner[i] to corner[i+1].
-        f32x2 const corners[] = {{l, t}, {ri, t}, {ri, b}, {l, b}};
-        Edges const edge_bits[] = {0b0100, 0b0010, 0b0001, 0b1000};
-        bool in_path = false;
-        for (int i = 0; i < 4; i++) {
-            if (edges & edge_bits[i]) {
-                if (!in_path) {
-                    PathLineTo(corners[i]);
-                    in_path = true;
-                }
-                PathLineTo(corners[(i + 1) % 4]);
-            } else if (in_path) {
-                PathStroke(colour, false, thickness);
-                in_path = false;
-            }
-        }
-        if (in_path) PathStroke(colour, false, thickness);
-    }
+    // These snap to whole pixels across their thickness, so are always crisp.
+    void AddHorizontalLine(f32 x0, f32 x1, f32 y, u32 colour, f32 thickness = 1.0f);
+    void AddVerticalLine(f32 x, f32 y0, f32 y1, u32 colour, f32 thickness = 1.0f);
 
-    void AddPolyline(Span<f32x2 const> points, u32 col, bool closed, f32 thickness, bool anti_aliased);
+    // Draws inside the rect, snapped to whole pixels.
+    void AddBorderEdges(Rect r, u32 colour, Edges edges, f32 thickness = 1.0f);
 
-    void AddConvexPolyFilled(Span<f32x2 const> points, u32 col, bool anti_aliased);
+    void AddPolyline(Span<f32x2 const> points, u32 col, bool closed, f32 thickness);
 
-    void AddBezierCurve(f32x2 pos0,
-                        f32x2 cp0,
-                        f32x2 cp1,
-                        f32x2 pos1,
-                        u32 col,
-                        f32 thickness,
-                        u32 num_segments = 0);
+    void AddConvexPolyFilled(Span<f32x2 const> points, u32 col);
+
+    // Fills between a graph's line and a horizontal baseline. points must be ordered by x. The edge is not
+    // anti-aliased; it's expected to be covered by an AddPolyline of the same points.
+    void AddAreaFilled(Span<f32x2 const> points, f32 baseline_y, u32 col);
+
     //
     // Text
     //
@@ -271,26 +240,22 @@ struct DrawList {
 
     void PathLineTo(f32x2 pos) { Append(path, pos); }
 
-    void PathLineToMergeDuplicate(f32x2 pos) {
-        if (path.size == 0 || !MemoryIsEqual(&path[path.size - 1], &pos, 8)) Append(path, pos);
-    }
-
     void PathFill(u32 col) {
-        AddConvexPolyFilled(path, col, true);
+        AddConvexPolyFilled(path, col);
         PathClear();
     }
 
     void PathStroke(u32 col, bool closed, f32 thickness = 1.0f) {
-        AddPolyline(path, col, closed, thickness, true);
+        AddPolyline(path, col, closed, thickness);
         PathClear();
     }
 
-    void PathArcTo(f32x2 centre, f32 radius, f32 a_min, f32 a_max, u32 num_segments = 10);
+    // Curves are divided into as many segments as their size needs to look smooth.
+    void PathArcTo(f32x2 centre, f32 radius, f32 start_radians, f32 end_radians);
 
-    // Uses precomputed angles for a 12 steps circle.
-    void PathArcToFast(f32x2 centre, f32 radius, u32 a_min_of_12, u32 a_max_of_12);
-
-    void PathBezierCurveTo(f32x2 p1, f32x2 p2, f32x2 p3, u32 num_segments = 0);
+    // A clockwise arc that rounds off a rectangle's corner, or just the point if radius is 0. corner must be
+    // a single corner.
+    void PathCornerTo(f32x2 point, f32 radius, Corners corner);
 
     void PathRect(f32x2 rect_min, f32x2 rect_max, f32 rounding = 0.0f, Corners corners_to_round = 0b1111);
 
@@ -305,36 +270,10 @@ struct DrawList {
     void Clear();
     void ClearFreeMemory();
     void PrimReserve(u32 idx_count, u32 vtx_count);
+    void PrimUnreserve(u32 idx_count, u32 vtx_count);
     void PrimRect(f32x2 a, f32x2 b,
                   u32 col); // Axis aligned rectangle (composed of two triangles)
     void PrimRectUV(f32x2 a, f32x2 b, f32x2 uv_a, f32x2 uv_b, u32 col);
-    void
-    PrimQuadUV(f32x2 a, f32x2 b, f32x2 c, f32x2 d, f32x2 uv_a, f32x2 uv_b, f32x2 uv_c, f32x2 uv_d, u32 col);
-    void PrimWriteVtx(f32x2 pos, f32x2 uv, u32 col) {
-        vtx_write_ptr->pos = pos;
-        vtx_write_ptr->uv = uv;
-        vtx_write_ptr->col = col;
-        vtx_write_ptr++;
-        vtx_current_idx++;
-    }
-    void PrimWriteIdx(DrawIdx idx) {
-        *idx_write_ptr = idx;
-        idx_write_ptr++;
-    }
-    void PrimVtx(f32x2 pos, f32x2 uv, u32 col) {
-        PrimWriteIdx((DrawIdx)vtx_current_idx);
-        PrimWriteVtx(pos, uv, col);
-    }
-    void PathFillConvex(u32 col) { PathFill(col); }
-
-    static void ShadeVertsLinearColorGradientSetAlpha(DrawList* draw_list,
-                                                      u32 vert_start_idx,
-                                                      u32 vert_end_idx,
-                                                      f32x2 gradient_p0,
-                                                      f32x2 gradient_p1,
-                                                      u32 col0,
-                                                      u32 col1);
-
     void UpdateClipRect();
     void UpdateTexturePtr();
 
@@ -373,6 +312,7 @@ struct DrawList {
     MallocArrayList<f32x4> clip_rect_stack;
     MallocArrayList<TextureHandle> texture_id_stack;
     MallocArrayList<f32x2> path;
+    MallocArrayList<f32x2> distinct_points; // Scratch buffer.
 };
 
 struct DrawListAllocator {

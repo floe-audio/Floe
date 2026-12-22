@@ -85,11 +85,7 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
                 auto const window_rect = builder.imgui.ViewportRectToWindowRect(*r);
                 auto const angle = (f32)seconds_since_added * k_pi<f32>;
                 auto* dl = builder.imgui.draw_list;
-                dl->PathArcTo(window_rect.Centre(),
-                              window_rect.w * 0.4f,
-                              angle,
-                              angle + (k_pi<f32> * 1.5f),
-                              24);
+                dl->PathArcTo(window_rect.Centre(), window_rect.w * 0.4f, angle, angle + (k_pi<f32> * 1.5f));
                 dl->PathStroke(ToU32(Col {.c = Col::Subtext1}), false, 2.0f);
             }
             GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);

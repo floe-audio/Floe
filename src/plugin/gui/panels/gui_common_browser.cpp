@@ -1466,9 +1466,9 @@ static void DoCollectionIcon(GuiBuilder& builder,
             auto const split = -k_pi<f32> / 4.0f;
             auto* dl = builder.imgui.draw_list;
             dl->PathArcTo(centre, radius, split, split + k_pi<f32>);
-            dl->PathFillConvex(ToU32({.c = Col::Overlay2, .dark_mode = true, .alpha = 90}));
+            dl->PathFill(ToU32({.c = Col::Overlay2, .dark_mode = true, .alpha = 90}));
             dl->PathArcTo(centre, radius, split + k_pi<f32>, split + (k_pi<f32> * 2.0f));
-            dl->PathFillConvex(ToU32({.c = Col::Overlay1, .dark_mode = true, .alpha = 70}));
+            dl->PathFill(ToU32({.c = Col::Overlay1, .dark_mode = true, .alpha = 70}));
         }
     }
 }
@@ -5254,53 +5254,41 @@ static void DrawBrowserAndOpenerOutline(imgui::Context const& imgui, Rect opener
     // Growing both rects by the same outset traces the union's contour that distance further out.
     auto const stroke_union = [&](f32 outset, u32 colour) {
         auto const radius = [rounding, outset](Corners corners, Corners corner) {
-            return (corners & corner) ? rounding + outset : 0.0f;
+            return (corners & corner) ? rounding + outset - 0.5f : 0.0f;
         };
 
-        // Pixel centres, so a 1px stroke lands on the edge pixel row/column.
+        // The path is the centre of a 1px stroke that's inside the outset rects.
         auto const u = Rect {.pos = upper.pos + 0.5f - outset, .size = upper.size - 1.0f + (outset * 2)};
         auto const l = Rect {.pos = lower.pos + 0.5f - outset, .size = lower.size - 1.0f + (outset * 2)};
 
         // Clockwise from the upper rect's top-left.
-        {
-            auto const r = radius(upper_corners, k_top_left);
-            draw_list.PathArcToFast({u.x + r, u.y + r}, r, 6, 9);
-        }
-        {
-            auto const r = radius(upper_corners, k_top_right);
-            draw_list.PathArcToFast({u.Right() - r, u.y + r}, r, 9, 12);
-        }
+        draw_list.PathCornerTo({u.x, u.y}, radius(upper_corners, k_top_left), k_top_left);
+        draw_list.PathCornerTo({u.Right(), u.y}, radius(upper_corners, k_top_right), k_top_right);
         if (aligned(upper.Right(), lower.Right())) {
             draw_list.PathLineTo({u.Right(), u.Bottom()});
             draw_list.PathLineTo({l.Right(), l.y});
         } else if (lower.Right() > upper.Right()) {
             draw_list.PathLineTo({u.Right(), l.y});
-            auto const r = radius(lower_corners, k_top_right);
-            draw_list.PathArcToFast({l.Right() - r, l.y + r}, r, 9, 12);
+            draw_list.PathCornerTo({l.Right(), l.y}, radius(lower_corners, k_top_right), k_top_right);
         } else {
-            auto const r = radius(upper_corners, k_bottom_right);
-            draw_list.PathArcToFast({u.Right() - r, u.Bottom() - r}, r, 0, 3);
+            draw_list.PathCornerTo({u.Right(), u.Bottom()},
+                                   radius(upper_corners, k_bottom_right),
+                                   k_bottom_right);
             draw_list.PathLineTo({l.Right(), u.Bottom()});
         }
-        {
-            auto const r = radius(lower_corners, k_bottom_right);
-            draw_list.PathArcToFast({l.Right() - r, l.Bottom() - r}, r, 0, 3);
-        }
-        {
-            auto const r = radius(lower_corners, k_bottom_left);
-            draw_list.PathArcToFast({l.x + r, l.Bottom() - r}, r, 3, 6);
-        }
+        draw_list.PathCornerTo({l.Right(), l.Bottom()},
+                               radius(lower_corners, k_bottom_right),
+                               k_bottom_right);
+        draw_list.PathCornerTo({l.x, l.Bottom()}, radius(lower_corners, k_bottom_left), k_bottom_left);
         if (aligned(upper.x, lower.x)) {
             draw_list.PathLineTo({l.x, l.y});
             draw_list.PathLineTo({u.x, u.Bottom()});
         } else if (lower.x < upper.x) {
-            auto const r = radius(lower_corners, k_top_left);
-            draw_list.PathArcToFast({l.x + r, l.y + r}, r, 6, 9);
+            draw_list.PathCornerTo({l.x, l.y}, radius(lower_corners, k_top_left), k_top_left);
             draw_list.PathLineTo({u.x, l.y});
         } else {
             draw_list.PathLineTo({l.x, u.Bottom()});
-            auto const r = radius(upper_corners, k_bottom_left);
-            draw_list.PathArcToFast({u.x + r, u.Bottom() - r}, r, 3, 6);
+            draw_list.PathCornerTo({u.x, u.Bottom()}, radius(upper_corners, k_bottom_left), k_bottom_left);
         }
         draw_list.PathStroke(colour, true, 1.0f);
     };

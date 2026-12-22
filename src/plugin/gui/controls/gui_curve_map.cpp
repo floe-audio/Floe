@@ -478,8 +478,7 @@ void DoCurveMap(GuiState& g,
                                       point_radius,
                                       imgui.IsHotOrActive(imgui_id, drag_activation_cfg.mouse_button)
                                           ? point_hover_color
-                                          : point_color,
-                                      12);
+                                          : point_color);
 
             Tooltip(g,
                     imgui_id,

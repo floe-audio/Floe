@@ -117,12 +117,6 @@ struct Renderer {
     TextureHandle font_texture {invalid_texture};
 
     MallocArrayList<IdAndTexture> textures {};
-
-    bool anti_aliased_lines = true;
-    bool anti_aliased_shapes = true;
-    f32 curve_tessellation_tol = 1.25f; // increase for better quality
-    f32 fill_anti_alias = 1.0f;
-    f32 stroke_anti_alias = 1.0f;
 };
 
 // Call delete on the result.

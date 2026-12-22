@@ -242,6 +242,21 @@ struct SharedRendererState {
 
 [[clang::no_destroy]] SharedRendererState g_shared_renderer {};
 
+struct ScissorRect {
+    bool IsEmpty() const { return w == 0 || h == 0; }
+    u16 x, y, w, h;
+};
+
+// Layout rounds rects to the nearest pixel, so we do too.
+static ScissorRect ScissorForClipRect(f32x4 clip_rect, UiSize window_size) {
+    auto const to_pixel = [](f32 v, u16 max) { return (u16)Clamp(Round(v), 0.0f, (f32)max); };
+    auto const left = to_pixel(clip_rect.x, window_size.width);
+    auto const top = to_pixel(clip_rect.y, window_size.height);
+    auto const right = Max(left, to_pixel(clip_rect.z, window_size.width));
+    auto const bottom = Max(top, to_pixel(clip_rect.w, window_size.height));
+    return {.x = left, .y = top, .w = (u16)(right - left), .h = (u16)(bottom - top)};
+}
+
 struct BgfxRenderer : public Renderer {
     BgfxRenderer() : Renderer((TextureHandle)BGFX_INVALID_HANDLE) {}
 
@@ -337,7 +352,7 @@ struct BgfxRenderer : public Renderer {
                                                false,
                                                1,
                                                bgfx::TextureFormat::RGBA8,
-                                               0,
+                                               BGFX_SAMPLER_UVW_CLAMP,
                                                bgfx::copy(pixels, (u32)(width * height * 4)));
 
         if (!bgfx::isValid(tex)) return Error("failed to create font texture");
@@ -382,7 +397,7 @@ struct BgfxRenderer : public Renderer {
                                                false,
                                                1,
                                                format,
-                                               0,
+                                               BGFX_SAMPLER_UVW_CLAMP,
                                                bgfx::copy(data, size.width * size.height * bytes_per_pixel));
 
         if (!bgfx::isValid(tex)) return Error("failed to create texture");
@@ -599,15 +614,20 @@ struct BgfxRenderer : public Renderer {
                     bgfx::isValid(cmd_tex))
                     th = {cmd_tex};
 
-                auto const x = (u16)Max(cmd.clip_rect.x, 0.0f);
-                auto const y = (u16)Max(cmd.clip_rect.y, 0.0f);
-                auto const w = (u16)(Min(cmd.clip_rect.z, 65535.0f) - x);
-                auto const h = (u16)(Min(cmd.clip_rect.w, 65535.0f) - y);
-                bgfx::setScissor(x, y, w, h);
+                auto const scissor = ScissorForClipRect(cmd.clip_rect, window_size);
+                if (scissor.IsEmpty()) {
+                    offset += cmd.elem_count;
+                    continue;
+                }
+                bgfx::setScissor(scissor.x, scissor.y, scissor.w, scissor.h);
 
-                bgfx::setState(
-                    BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_MSAA |
-                    BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_INV_SRC_ALPHA));
+                // Alpha accumulates rather than being blended like a colour channel, otherwise drawing
+                // something translucent onto the opaque window would make the window itself translucent.
+                bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_MSAA |
+                               BGFX_STATE_BLEND_FUNC_SEPARATE(BGFX_STATE_BLEND_SRC_ALPHA,
+                                                              BGFX_STATE_BLEND_INV_SRC_ALPHA,
+                                                              BGFX_STATE_BLEND_ONE,
+                                                              BGFX_STATE_BLEND_INV_SRC_ALPHA));
                 bgfx::setTexture(0, g_shared_renderer.texture_uniform, th);
                 bgfx::setVertexBuffer(0, &tvb, 0, num_vertices);
                 bgfx::setIndexBuffer(&tib, offset, cmd.elem_count);

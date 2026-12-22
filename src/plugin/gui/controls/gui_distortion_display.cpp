@@ -122,7 +122,11 @@ void DoDistortionDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     {
         auto const p0 = imgui.ViewportPosToWindowPos({viewport_r.x, centre_y});
         auto const p1 = imgui.ViewportPosToWindowPos({viewport_r.Right(), centre_y});
-        imgui.draw_list->AddLine(p0, p1, ToU32(k_graph_grid_zero_col), HairlineThickness());
+        imgui.draw_list->AddHorizontalLine(p0.x,
+                                           p1.x,
+                                           p0.y,
+                                           ToU32(k_graph_grid_zero_col),
+                                           HairlineThickness());
     }
 
     auto const half_h = viewport_r.h * 0.5f;
@@ -144,16 +148,6 @@ void DoDistortionDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
 
     auto const zero_y_window = imgui.ViewportPosToWindowPos({viewport_r.x, centre_y}).y;
     auto const area_col = ToU32(k_graph_area_col);
-    for (auto const i : Range(wet_points.size - 1)) {
-        auto const p0 = wet_points[i];
-        auto const p1 = wet_points[i + 1];
-        f32x2 const verts[] = {
-            f32x2 {p0.x, zero_y_window},
-            p0,
-            p1,
-            f32x2 {p1.x, zero_y_window},
-        };
-        imgui.draw_list->AddConvexPolyFilled(verts, area_col, false);
-    }
-    imgui.draw_list->AddPolyline(wet_points, line_col, false, CurveLineThickness(1.5f), true);
+    imgui.draw_list->AddAreaFilled(wet_points, zero_y_window, area_col);
+    imgui.draw_list->AddPolyline(wet_points, line_col, false, CurveLineThickness(1.5f));
 }

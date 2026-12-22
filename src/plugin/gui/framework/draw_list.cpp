@@ -34,6 +34,7 @@ void DrawList::ClearFreeMemory() {
     ClearAndFree(clip_rect_stack);
     ClearAndFree(texture_id_stack);
     ClearAndFree(path);
+    ClearAndFree(distinct_points);
 }
 
 ALWAYS_INLINE f32x4 GetCurrentClipRect(DrawList const& l) {
@@ -155,752 +156,515 @@ void DrawList::PrimReserve(u32 idx_count, u32 vtx_count) {
     auto& draw_cmd = cmd_buffer.data[cmd_buffer.size - 1];
     draw_cmd.elem_count += (unsigned)idx_count;
 
+    // Not Resize: that would zero the new elements, and the caller writes all of them.
     auto const vtx_buffer_size = vtx_buffer.size;
-    // Not Resize: that would zero the new vertices, and the caller writes all of them.
     Reserve(vtx_buffer, vtx_buffer_size + vtx_count);
     vtx_buffer.size = vtx_buffer_size + vtx_count;
     vtx_write_ptr = vtx_buffer.data + vtx_buffer_size;
 
     auto const idx_buffer_size = idx_buffer.size;
-    Resize(idx_buffer, idx_buffer_size + idx_count);
+    Reserve(idx_buffer, idx_buffer_size + idx_count);
+    idx_buffer.size = idx_buffer_size + idx_count;
     idx_write_ptr = idx_buffer.data + idx_buffer_size;
 }
 
-// Fully unrolled with inline call to keep our debug builds decently fast.
+// Callers that can't cheaply know their exact size reserve the most they could need and then hand back the
+// rest.
+void DrawList::PrimUnreserve(u32 idx_count, u32 vtx_count) {
+    ASSERT(Last(cmd_buffer).elem_count >= idx_count);
+    Last(cmd_buffer).elem_count -= idx_count;
+    idx_buffer.size -= idx_count;
+    vtx_buffer.size -= vtx_count;
+}
+
+struct QuadCorners {
+    DrawVert top_left;
+    DrawVert top_right;
+    DrawVert bottom_right;
+    DrawVert bottom_left;
+};
+
+static void PrimQuad(DrawList& draw_list, QuadCorners const& quad) {
+    auto const first_idx = (DrawIdx)draw_list.vtx_current_idx;
+    auto* idx = draw_list.idx_write_ptr;
+    idx[0] = first_idx;
+    idx[1] = (DrawIdx)(first_idx + 1);
+    idx[2] = (DrawIdx)(first_idx + 2);
+    idx[3] = first_idx;
+    idx[4] = (DrawIdx)(first_idx + 2);
+    idx[5] = (DrawIdx)(first_idx + 3);
+    auto* vtx = draw_list.vtx_write_ptr;
+    vtx[0] = quad.top_left;
+    vtx[1] = quad.top_right;
+    vtx[2] = quad.bottom_right;
+    vtx[3] = quad.bottom_left;
+    draw_list.idx_write_ptr += 6;
+    draw_list.vtx_write_ptr += 4;
+    draw_list.vtx_current_idx += 4;
+}
+
 void DrawList::PrimRect(f32x2 a, f32x2 c, u32 col) {
-    f32x2 const b {c.x, a.y};
-    f32x2 const d {a.x, c.y};
-    f32x2 const uv(fonts.atlas.tex_uv_white_pixel);
-    auto idx = (DrawIdx)vtx_current_idx;
-    idx_write_ptr[0] = idx;
-    idx_write_ptr[1] = (DrawIdx)(idx + 1);
-    idx_write_ptr[2] = (DrawIdx)(idx + 2);
-    idx_write_ptr[3] = idx;
-    idx_write_ptr[4] = (DrawIdx)(idx + 2);
-    idx_write_ptr[5] = (DrawIdx)(idx + 3);
-    vtx_write_ptr[0].pos = a;
-    vtx_write_ptr[0].uv = uv;
-    vtx_write_ptr[0].col = col;
-    vtx_write_ptr[1].pos = b;
-    vtx_write_ptr[1].uv = uv;
-    vtx_write_ptr[1].col = col;
-    vtx_write_ptr[2].pos = c;
-    vtx_write_ptr[2].uv = uv;
-    vtx_write_ptr[2].col = col;
-    vtx_write_ptr[3].pos = d;
-    vtx_write_ptr[3].uv = uv;
-    vtx_write_ptr[3].col = col;
-    vtx_write_ptr += 4;
-    vtx_current_idx += 4;
-    idx_write_ptr += 6;
+    auto const uv = fonts.atlas.tex_uv_white_pixel;
+    PrimRectUV(a, c, uv, uv, col);
 }
 
 void DrawList::PrimRectUV(f32x2 a, f32x2 c, f32x2 uv_a, f32x2 uv_c, u32 col) {
-    f32x2 const b {c.x, a.y};
-    f32x2 const d {a.x, c.y};
-    f32x2 const uv_b {uv_c.x, uv_a.y};
-    f32x2 const uv_d {uv_a.x, uv_c.y};
-    auto idx = (DrawIdx)vtx_current_idx;
-    idx_write_ptr[0] = idx;
-    idx_write_ptr[1] = (DrawIdx)(idx + 1);
-    idx_write_ptr[2] = (DrawIdx)(idx + 2);
-    idx_write_ptr[3] = idx;
-    idx_write_ptr[4] = (DrawIdx)(idx + 2);
-    idx_write_ptr[5] = (DrawIdx)(idx + 3);
-    vtx_write_ptr[0].pos = a;
-    vtx_write_ptr[0].uv = uv_a;
-    vtx_write_ptr[0].col = col;
-    vtx_write_ptr[1].pos = b;
-    vtx_write_ptr[1].uv = uv_b;
-    vtx_write_ptr[1].col = col;
-    vtx_write_ptr[2].pos = c;
-    vtx_write_ptr[2].uv = uv_c;
-    vtx_write_ptr[2].col = col;
-    vtx_write_ptr[3].pos = d;
-    vtx_write_ptr[3].uv = uv_d;
-    vtx_write_ptr[3].col = col;
-    vtx_write_ptr += 4;
-    vtx_current_idx += 4;
-    idx_write_ptr += 6;
+    PrimQuad(*this,
+             {
+                 .top_left = {.pos = a, .uv = uv_a, .col = col},
+                 .top_right = {.pos = {c.x, a.y}, .uv = {uv_c.x, uv_a.y}, .col = col},
+                 .bottom_right = {.pos = c, .uv = uv_c, .col = col},
+                 .bottom_left = {.pos = {a.x, c.y}, .uv = {uv_a.x, uv_c.y}, .col = col},
+             });
 }
 
-void DrawList::PrimQuadUV(f32x2 a,
-                          f32x2 b,
-                          f32x2 c,
-                          f32x2 d,
-                          f32x2 uv_a,
-                          f32x2 uv_b,
-                          f32x2 uv_c,
-                          f32x2 uv_d,
-                          u32 col) {
-    auto idx = (DrawIdx)vtx_current_idx;
-    idx_write_ptr[0] = idx;
-    idx_write_ptr[1] = (DrawIdx)(idx + 1);
-    idx_write_ptr[2] = (DrawIdx)(idx + 2);
-    idx_write_ptr[3] = idx;
-    idx_write_ptr[4] = (DrawIdx)(idx + 2);
-    idx_write_ptr[5] = (DrawIdx)(idx + 3);
-    vtx_write_ptr[0].pos = a;
-    vtx_write_ptr[0].uv = uv_a;
-    vtx_write_ptr[0].col = col;
-    vtx_write_ptr[1].pos = b;
-    vtx_write_ptr[1].uv = uv_b;
-    vtx_write_ptr[1].col = col;
-    vtx_write_ptr[2].pos = c;
-    vtx_write_ptr[2].uv = uv_c;
-    vtx_write_ptr[2].col = col;
-    vtx_write_ptr[3].pos = d;
-    vtx_write_ptr[3].uv = uv_d;
-    vtx_write_ptr[3].col = col;
-    vtx_write_ptr += 4;
-    vtx_current_idx += 4;
-    idx_write_ptr += 6;
+//
+// Anti-aliasing
+//
+// Anti-aliasing is geometry rather than MSAA or shaders: edges fade from opaque to transparent over a 1px
+// ramp centred on the true edge. For an axis-aligned edge that gives the exact pixel coverage, so shapes on
+// whole pixels stay perfectly crisp. A shape's opacity integrated over its area should equal its true area;
+// the tests check this.
+//
+
+constexpr f32 k_half_fringe = 0.5f;
+
+// The furthest that the straight segments of a curve can be from the true curve.
+constexpr f32 k_curve_tolerance_px = 0.1f;
+
+// Corners whose miter would extend further than this multiple of the half-width are rounded instead. It's
+// above Sqrt(2) so that right-angles are square.
+constexpr f32 k_miter_limit = 1.5f;
+
+constexpr u32 k_max_round_join_segments = 16;
+
+static f32 Dot(f32x2 a, f32x2 b) { return (a.x * b.x) + (a.y * b.y); }
+static f32 Cross(f32x2 a, f32x2 b) { return (a.x * b.y) - (a.y * b.x); }
+static f32 Length(f32x2 v) { return Sqrt(Dot(v, v)); }
+static f32x2 LeftNormal(f32x2 direction) { return {direction.y, -direction.x}; }
+
+static u32 ScaleAlpha(u32 col, f32 scale) {
+    auto const alpha = (f32)((col >> k_alpha_shift) & 0xFF);
+    return (col & k_alpha_mask_inv) | ((u32)((alpha * scale) + 0.5f) << k_alpha_shift);
 }
 
-static inline f32 InvLength(f32x2 lhs, f32 fail_value) {
-    f32 const d = (lhs.x * lhs.x) + (lhs.y * lhs.y);
-    if (d > 0.0f) return 1.0f / Sqrt(d);
-    return fail_value;
+static u32 NumArcSegments(f32 radius, f32 radians) {
+    // Rearranged from the small-angle form of a chord's sagitta: radius * angle^2 / 8.
+    auto const max_angle = Sqrt(8.0f * k_curve_tolerance_px / Max(radius, k_curve_tolerance_px));
+    return Max(1u, (u32)Ceil(Abs(radians) / max_angle));
 }
 
-// IMPROVE: Thickness anti-aliased lines cap are missing their AA fringe.
-void DrawList::AddPolyline(Span<f32x2 const> points_span,
-                           u32 col,
-                           bool closed,
-                           f32 thickness,
-                           bool anti_aliased) {
-    auto const points = points_span.data;
-    auto const points_count = (u32)points_span.size;
-    if (points_count < 2) return;
+// Zero-length segments have no direction, which would corrupt the joins on either side of them.
+static Span<f32x2 const>
+DistinctPoints(MallocArrayList<f32x2>& buffer, Span<f32x2 const> points, bool closed) {
+    constexpr f32 k_min_distance_squared = 0.01f * 0.01f;
+    auto const coincident = [](f32x2 a, f32x2 b) { return Dot(b - a, b - a) < k_min_distance_squared; };
 
-    f32x2 const uv = fonts.atlas.tex_uv_white_pixel;
-    anti_aliased &= renderer.anti_aliased_lines;
+    ::Clear(buffer);
+    Reserve(buffer, points.size);
+    for (auto const point : points)
+        if (!buffer.size || !coincident(Last(buffer), point)) Append(buffer, point);
+    if (closed)
+        while (buffer.size > 1 && coincident(Last(buffer), buffer[0]))
+            Pop(buffer);
+    return buffer;
+}
 
-    auto count = points_count;
-    if (!closed) count = points_count - 1;
+// Scaled so that offsetting a corner by it moves both adjacent edges by 1.
+static f32x2 MiterOffset(f32x2 normal_a, f32x2 normal_b, f32 limit) {
+    auto const average = (normal_a + normal_b) * 0.5f;
+    return average / Max(Dot(average, average), 1.0f / (limit * limit));
+}
 
-    bool const thick_line = thickness > 1.0f;
-    if (anti_aliased) {
-        // Anti-aliased stroke
-        // const f32 AA_SIZE = 1.0f;
-        f32 const aa_size = renderer.stroke_anti_alias;
-        u32 const col_trans = col & Rgba(255, 255, 255, 0);
+// A stroke is a ribbon: a sequence of cross-sections, with consecutive sections joined by quads. Each section
+// has 4 vertices: transparent edge, solid edge, solid edge, transparent edge. Nothing overlaps, so
+// translucent strokes have an even colour.
+struct StrokeWriter {
+    static constexpr u32 k_vtx_per_section = 4;
+    static constexpr u32 k_idx_per_quad_row = 18;
 
-        auto const idx_count = thick_line ? count * 18 : count * 12;
-        auto const vtx_count = thick_line ? points_count * 4 : points_count * 3;
-        PrimReserve(idx_count, vtx_count);
-
-        // Temporary buffer
-        auto* temp_normals =
-            (f32x2*)__builtin_alloca((unsigned)points_count * (thick_line ? 5 : 3) * sizeof(f32x2));
-        f32x2* temp_points = temp_normals + points_count;
-
-        for (u32 i1 = 0; i1 < count; i1++) {
-            auto const i2 = (i1 + 1) == points_count ? 0 : i1 + 1;
-            f32x2 diff = points[i2] - points[i1];
-            diff *= InvLength(diff, 1.0f);
-            temp_normals[i1].x = diff.y;
-            temp_normals[i1].y = -diff.x;
+    void Connect(u32 section_a, u32 section_b) {
+        for (auto const strip : Range(k_vtx_per_section - 1)) {
+            auto const a = section_a + strip;
+            auto const b = section_b + strip;
+            idx[0] = (DrawIdx)a;
+            idx[1] = (DrawIdx)b;
+            idx[2] = (DrawIdx)(b + 1);
+            idx[3] = (DrawIdx)a;
+            idx[4] = (DrawIdx)(b + 1);
+            idx[5] = (DrawIdx)(a + 1);
+            idx += 6;
         }
-        if (!closed) temp_normals[points_count - 1] = temp_normals[points_count - 2];
+    }
 
-        if (!thick_line) {
-            if (!closed) {
-                temp_points[0] = points[0] + (temp_normals[0] * aa_size);
-                temp_points[1] = points[0] - (temp_normals[0] * aa_size);
-                temp_points[((points_count - 1) * 2) + 0] =
-                    points[points_count - 1] + (temp_normals[points_count - 1] * aa_size);
-                temp_points[((points_count - 1) * 2) + 1] =
-                    points[points_count - 1] - (temp_normals[points_count - 1] * aa_size);
+    // left and right are the directions to the ribbon's edges, in multiples of the half-width.
+    void AddSection(f32x2 point, f32x2 left, f32x2 right, u32 section_col) {
+        auto const solid = half_width - k_half_fringe;
+        auto const outer = half_width + k_half_fringe;
+        auto const transparent = section_col & k_alpha_mask_inv;
+        vtx[0] = {.pos = point + (left * outer), .uv = uv, .col = transparent};
+        vtx[1] = {.pos = point + (left * solid), .uv = uv, .col = section_col};
+        vtx[2] = {.pos = point + (right * solid), .uv = uv, .col = section_col};
+        vtx[3] = {.pos = point + (right * outer), .uv = uv, .col = transparent};
+        vtx += k_vtx_per_section;
+        if (num_sections) Connect(next_idx - k_vtx_per_section, next_idx);
+        next_idx += k_vtx_per_section;
+        ++num_sections;
+    }
+
+    // towards_line points from the end into the line.
+    void AddCap(f32x2 point, f32x2 towards_line, f32 segment_length, f32x2 left, bool is_start) {
+        auto const inside = point + (towards_line * Min(k_half_fringe, segment_length * 0.5f));
+        auto const outside = point - (towards_line * k_half_fringe);
+        auto const transparent = col & k_alpha_mask_inv;
+        if (is_start) AddSection(outside, left, -left, transparent);
+        AddSection(inside, left, -left, col);
+        if (!is_start) AddSection(outside, left, -left, transparent);
+    }
+
+    void AddJoin(f32x2 point, f32x2 direction_in, f32x2 direction_out, f32 shortest_segment) {
+        auto const normal_in = LeftNormal(direction_in);
+        auto const normal_out = LeftNormal(direction_out);
+        if (!NeedsRoundJoin(direction_in, direction_out)) {
+            auto const offset = MiterOffset(normal_in, normal_out, k_miter_limit);
+            AddSection(point, offset, -offset, col);
+            return;
+        }
+
+        auto const cos_turn = Clamp(Dot(direction_in, direction_out), -1.0f, 1.0f);
+        auto const outside_sign = Cross(direction_in, direction_out) >= 0 ? 1.0f : -1.0f;
+
+        // The edges on the inside of the turn meet at a single point. It can't be further back than the
+        // segments themselves.
+        auto const inside_direction = direction_out - direction_in;
+        auto const length_ratio = shortest_segment / (half_width + k_half_fringe);
+        auto const max_inside_length = Sqrt(1.0f + (length_ratio * length_ratio));
+        auto const cos_half_turn = Sqrt((1.0f + cos_turn) * 0.5f);
+        auto const inside = inside_direction / Length(inside_direction) *
+                            Min(1.0f / Max(cos_half_turn, 0.0001f), max_inside_length);
+
+        auto const turn = Acos(cos_turn);
+        auto const num_segments =
+            Min(NumArcSegments(half_width + k_half_fringe, turn), k_max_round_join_segments);
+        for (auto const segment_index : Range(num_segments + 1)) {
+            auto const angle = outside_sign * turn * ((f32)segment_index / (f32)num_segments);
+            auto const cos = Cos(angle);
+            auto const sin = Sin(angle);
+            auto const from = normal_in * outside_sign;
+            f32x2 const outside {(from.x * cos) - (from.y * sin), (from.x * sin) + (from.y * cos)};
+            if (outside_sign > 0)
+                AddSection(point, outside, inside, col);
+            else
+                AddSection(point, inside, outside, col);
+        }
+    }
+
+    static bool NeedsRoundJoin(f32x2 direction_in, f32x2 direction_out) {
+        // The miter length is 1 / cos(turn / 2).
+        constexpr auto k_min_cos_turn = (2.0f / (k_miter_limit * k_miter_limit)) - 1.0f;
+        return Dot(direction_in, direction_out) < k_min_cos_turn;
+    }
+
+    DrawVert* vtx;
+    DrawIdx* idx;
+    u32 next_idx;
+    f32x2 uv;
+    u32 col;
+    f32 half_width;
+    u32 num_sections = 0;
+};
+
+void DrawList::AddPolyline(Span<f32x2 const> all_points, u32 col, bool closed, f32 thickness) {
+    // Strokes can't be drawn narrower than a pixel, so fade them out instead.
+    col = ScaleAlpha(col, Clamp01(thickness));
+    if ((col & k_alpha_mask) == 0) return;
+
+    auto const points = DistinctPoints(distinct_points, all_points, closed);
+    if (points.size < 2) return;
+    if (points.size == 2) closed = false;
+
+    auto const num_points = (u32)points.size;
+    auto const num_segments = closed ? num_points : num_points - 1;
+
+    struct Segment {
+        f32x2 direction;
+        f32 length;
+    };
+    auto const segment = [&](u32 index) -> Segment {
+        auto const delta = points[(index + 1) % num_points] - points[index];
+        auto const length = Length(delta);
+        return {.direction = delta / length, .length = length};
+    };
+
+    // Each cap needs an extra section.
+    auto max_sections = num_points + (closed ? 0 : 2);
+    {
+        auto previous = segment(closed ? num_segments - 1 : 0);
+        for (auto const index : Range(closed ? 0u : 1u, num_segments)) {
+            auto const next = segment(index);
+            if (StrokeWriter::NeedsRoundJoin(previous.direction, next.direction))
+                max_sections += k_max_round_join_segments;
+            previous = next;
+        }
+    }
+
+    auto const max_idx = max_sections * StrokeWriter::k_idx_per_quad_row;
+    auto const max_vtx = max_sections * StrokeWriter::k_vtx_per_section;
+    PrimReserve(max_idx, max_vtx);
+    auto const first_idx = vtx_current_idx;
+    StrokeWriter writer {
+        .vtx = vtx_write_ptr,
+        .idx = idx_write_ptr,
+        .next_idx = first_idx,
+        .uv = fonts.atlas.tex_uv_white_pixel,
+        .col = col,
+        .half_width = Max(thickness, 1.0f) * 0.5f,
+    };
+
+    auto previous = segment(closed ? num_segments - 1 : 0);
+    if (!closed)
+        writer.AddCap(points[0], previous.direction, previous.length, LeftNormal(previous.direction), true);
+    for (auto const index : Range(closed ? 0u : 1u, num_segments)) {
+        auto const next = segment(index);
+        writer.AddJoin(points[index], previous.direction, next.direction, Min(previous.length, next.length));
+        previous = next;
+    }
+    if (closed)
+        writer.Connect(writer.next_idx - StrokeWriter::k_vtx_per_section, first_idx);
+    else
+        writer.AddCap(points[num_points - 1],
+                      -previous.direction,
+                      previous.length,
+                      LeftNormal(previous.direction),
+                      false);
+
+    PrimUnreserve((u32)((idx_write_ptr + max_idx) - writer.idx),
+                  (u32)((vtx_write_ptr + max_vtx) - writer.vtx));
+    vtx_write_ptr = writer.vtx;
+    idx_write_ptr = writer.idx;
+    vtx_current_idx = writer.next_idx;
+}
+
+void DrawList::AddConvexPolyFilled(Span<f32x2 const> all_points, u32 col) {
+    auto const points = DistinctPoints(distinct_points, all_points, true);
+    if (points.size < 3) return;
+    auto const num_points = (u32)points.size;
+
+    auto twice_signed_area = 0.0f;
+    auto perimeter = 0.0f;
+    for (auto const index : Range(num_points)) {
+        auto const next = points[(index + 1) % num_points];
+        twice_signed_area += Cross(points[index] - points[0], next - points[0]);
+        perimeter += Length(next - points[index]);
+    }
+    auto const outward_sign = twice_signed_area >= 0 ? 1.0f : -1.0f;
+
+    // Shapes thinner than a pixel don't have room for the solid part of the ramp. This is half the width of a
+    // long thin shape, and is only smaller than the fringe when the shape is tiny. The alpha is reduced so
+    // that the total coverage is still right.
+    auto const inset = Min(k_half_fringe, Abs(twice_signed_area) * 0.5f / perimeter);
+    col = ScaleAlpha(col, 4.0f * inset / (1.0f + (2.0f * inset)));
+    if ((col & k_alpha_mask) == 0) return;
+
+    PrimReserve(((num_points - 2) * 3) + (num_points * 6), num_points * 2);
+    auto const uv = fonts.atlas.tex_uv_white_pixel;
+    auto const solid_idx = [&](u32 index) { return (DrawIdx)(vtx_current_idx + (index * 2)); };
+    auto const outer_idx = [&](u32 index) { return (DrawIdx)(vtx_current_idx + (index * 2) + 1); };
+
+    auto const edge_normal = [&](u32 index) {
+        auto const delta = points[(index + 1) % num_points] - points[index];
+        return LeftNormal(delta) * (outward_sign / Length(delta));
+    };
+
+    auto previous_normal = edge_normal(num_points - 1);
+    for (auto const index : Range(num_points)) {
+        auto const normal = edge_normal(index);
+        auto const offset = MiterOffset(previous_normal, normal, 2.0f);
+        previous_normal = normal;
+        *vtx_write_ptr++ = {.pos = points[index] - (offset * inset), .uv = uv, .col = col};
+        *vtx_write_ptr++ = {
+            .pos = points[index] + (offset * k_half_fringe),
+            .uv = uv,
+            .col = col & k_alpha_mask_inv,
+        };
+
+        auto const next = (index + 1) % num_points;
+        idx_write_ptr[0] = solid_idx(index);
+        idx_write_ptr[1] = outer_idx(index);
+        idx_write_ptr[2] = outer_idx(next);
+        idx_write_ptr[3] = solid_idx(index);
+        idx_write_ptr[4] = outer_idx(next);
+        idx_write_ptr[5] = solid_idx(next);
+        idx_write_ptr += 6;
+    }
+
+    for (auto const index : Range(2u, num_points)) {
+        idx_write_ptr[0] = solid_idx(0);
+        idx_write_ptr[1] = solid_idx(index - 1);
+        idx_write_ptr[2] = solid_idx(index);
+        idx_write_ptr += 3;
+    }
+    vtx_current_idx += num_points * 2;
+}
+
+void DrawList::AddAreaFilled(Span<f32x2 const> points, f32 baseline_y, u32 col) {
+    if ((col & k_alpha_mask) == 0) return;
+    if (points.size < 2) return;
+
+    // Where the line crosses the baseline we need a point, otherwise the quad would be self-intersecting.
+    auto& top_edge = distinct_points;
+    ::Clear(top_edge);
+    Reserve(top_edge, points.size * 2);
+    for (auto const point : points) {
+        if (top_edge.size) {
+            auto const previous = Last(top_edge);
+            auto const previous_height = previous.y - baseline_y;
+            auto const height = point.y - baseline_y;
+            if (previous_height * height < 0) {
+                auto const t = previous_height / (previous_height - height);
+                Append(top_edge, f32x2 {previous.x + ((point.x - previous.x) * t), baseline_y});
             }
-
-            // FIXME-OPT: Merge the different loops, possibly remove the temporary buffer.
-            auto idx1 = vtx_current_idx;
-            for (u32 i1 = 0; i1 < count; i1++) {
-                auto const i2 = (i1 + 1) == points_count ? 0 : i1 + 1;
-                auto const idx2 = (i1 + 1) == points_count ? vtx_current_idx : idx1 + 3;
-
-                // Average normals
-                f32x2 dm = (temp_normals[i1] + temp_normals[i2]) * 0.5f;
-                f32 const dmr2 = (dm.x * dm.x) + (dm.y * dm.y);
-                if (dmr2 > 0.000001f) {
-                    f32 scale = 1.0f / dmr2;
-                    if (scale > 100.0f) scale = 100.0f;
-                    dm *= scale;
-                }
-                dm *= aa_size;
-                temp_points[(i2 * 2) + 0] = points[i2] + dm;
-                temp_points[(i2 * 2) + 1] = points[i2] - dm;
-
-                // Add indexes
-                idx_write_ptr[0] = (DrawIdx)(idx2 + 0);
-                idx_write_ptr[1] = (DrawIdx)(idx1 + 0);
-                idx_write_ptr[2] = (DrawIdx)(idx1 + 2);
-                idx_write_ptr[3] = (DrawIdx)(idx1 + 2);
-                idx_write_ptr[4] = (DrawIdx)(idx2 + 2);
-                idx_write_ptr[5] = (DrawIdx)(idx2 + 0);
-                idx_write_ptr[6] = (DrawIdx)(idx2 + 1);
-                idx_write_ptr[7] = (DrawIdx)(idx1 + 1);
-                idx_write_ptr[8] = (DrawIdx)(idx1 + 0);
-                idx_write_ptr[9] = (DrawIdx)(idx1 + 0);
-                idx_write_ptr[10] = (DrawIdx)(idx2 + 0);
-                idx_write_ptr[11] = (DrawIdx)(idx2 + 1);
-                idx_write_ptr += 12;
-
-                idx1 = idx2;
-            }
-
-            // Add vertices
-            for (u32 i = 0; i < points_count; i++) {
-                vtx_write_ptr[0].pos = points[i];
-                vtx_write_ptr[0].uv = uv;
-                vtx_write_ptr[0].col = col;
-                vtx_write_ptr[1].pos = temp_points[(i * 2) + 0];
-                vtx_write_ptr[1].uv = uv;
-                vtx_write_ptr[1].col = col_trans;
-                vtx_write_ptr[2].pos = temp_points[(i * 2) + 1];
-                vtx_write_ptr[2].uv = uv;
-                vtx_write_ptr[2].col = col_trans;
-                vtx_write_ptr += 3;
-            }
-        } else {
-            f32 const half_inner_thickness = (thickness - aa_size) * 0.5f;
-            if (!closed) {
-                temp_points[0] = points[0] + (temp_normals[0] * (half_inner_thickness + aa_size));
-                temp_points[1] = points[0] + (temp_normals[0] * half_inner_thickness);
-                temp_points[2] = points[0] - (temp_normals[0] * half_inner_thickness);
-                temp_points[3] = points[0] - (temp_normals[0] * (half_inner_thickness + aa_size));
-                temp_points[((points_count - 1) * 4) + 0] =
-                    points[points_count - 1] +
-                    (temp_normals[points_count - 1] * (half_inner_thickness + aa_size));
-                temp_points[((points_count - 1) * 4) + 1] =
-                    points[points_count - 1] + (temp_normals[points_count - 1] * half_inner_thickness);
-                temp_points[((points_count - 1) * 4) + 2] =
-                    points[points_count - 1] - (temp_normals[points_count - 1] * half_inner_thickness);
-                temp_points[((points_count - 1) * 4) + 3] =
-                    points[points_count - 1] -
-                    (temp_normals[points_count - 1] * (half_inner_thickness + aa_size));
-            }
-
-            // FIXME-OPT: Merge the different loops, possibly remove the temporary buffer.
-            auto idx1 = vtx_current_idx;
-            for (u32 i1 = 0; i1 < count; i1++) {
-                auto const i2 = (i1 + 1) == points_count ? 0 : i1 + 1;
-                auto const idx2 = (i1 + 1) == points_count ? vtx_current_idx : idx1 + 4;
-
-                // Average normals
-                f32x2 dm = (temp_normals[i1] + temp_normals[i2]) * 0.5f;
-                f32 const dmr2 = (dm.x * dm.x) + (dm.y * dm.y);
-                if (dmr2 > 0.000001f) {
-                    f32 scale = 1.0f / dmr2;
-                    if (scale > 100.0f) scale = 100.0f;
-                    dm *= scale;
-                }
-                f32x2 const dm_out = dm * (half_inner_thickness + aa_size);
-                f32x2 const dm_in = dm * half_inner_thickness;
-                temp_points[(i2 * 4) + 0] = points[i2] + dm_out;
-                temp_points[(i2 * 4) + 1] = points[i2] + dm_in;
-                temp_points[(i2 * 4) + 2] = points[i2] - dm_in;
-                temp_points[(i2 * 4) + 3] = points[i2] - dm_out;
-
-                // Add indexes
-                idx_write_ptr[0] = (DrawIdx)(idx2 + 1);
-                idx_write_ptr[1] = (DrawIdx)(idx1 + 1);
-                idx_write_ptr[2] = (DrawIdx)(idx1 + 2);
-                idx_write_ptr[3] = (DrawIdx)(idx1 + 2);
-                idx_write_ptr[4] = (DrawIdx)(idx2 + 2);
-                idx_write_ptr[5] = (DrawIdx)(idx2 + 1);
-                idx_write_ptr[6] = (DrawIdx)(idx2 + 1);
-                idx_write_ptr[7] = (DrawIdx)(idx1 + 1);
-                idx_write_ptr[8] = (DrawIdx)(idx1 + 0);
-                idx_write_ptr[9] = (DrawIdx)(idx1 + 0);
-                idx_write_ptr[10] = (DrawIdx)(idx2 + 0);
-                idx_write_ptr[11] = (DrawIdx)(idx2 + 1);
-                idx_write_ptr[12] = (DrawIdx)(idx2 + 2);
-                idx_write_ptr[13] = (DrawIdx)(idx1 + 2);
-                idx_write_ptr[14] = (DrawIdx)(idx1 + 3);
-                idx_write_ptr[15] = (DrawIdx)(idx1 + 3);
-                idx_write_ptr[16] = (DrawIdx)(idx2 + 3);
-                idx_write_ptr[17] = (DrawIdx)(idx2 + 2);
-                idx_write_ptr += 18;
-
-                idx1 = idx2;
-            }
-
-            // Add vertices
-            for (u32 i = 0; i < points_count; i++) {
-                vtx_write_ptr[0].pos = temp_points[(i * 4) + 0];
-                vtx_write_ptr[0].uv = uv;
-                vtx_write_ptr[0].col = col_trans;
-                vtx_write_ptr[1].pos = temp_points[(i * 4) + 1];
-                vtx_write_ptr[1].uv = uv;
-                vtx_write_ptr[1].col = col;
-                vtx_write_ptr[2].pos = temp_points[(i * 4) + 2];
-                vtx_write_ptr[2].uv = uv;
-                vtx_write_ptr[2].col = col;
-                vtx_write_ptr[3].pos = temp_points[(i * 4) + 3];
-                vtx_write_ptr[3].uv = uv;
-                vtx_write_ptr[3].col = col_trans;
-                vtx_write_ptr += 4;
-            }
         }
-        vtx_current_idx += (DrawIdx)vtx_count;
-    } else {
-        // Non Anti-aliased Stroke
-        auto const idx_count = count * 6;
-        auto const vtx_count = count * 4; // FIXME-OPT: Not sharing edges
-        PrimReserve(idx_count, vtx_count);
+        Append(top_edge, point);
+    }
 
-        for (u32 i1 = 0; i1 < count; i1++) {
-            auto const i2 = (i1 + 1) == points_count ? 0 : i1 + 1;
-            f32x2 p1 = points[i1];
-            f32x2 p2 = points[i2];
-            f32x2 diff = p2 - p1;
-            f32 const inv = InvLength(diff, 1.0f);
-            diff *= inv;
+    auto const num_points = (u32)top_edge.size;
+    auto const uv = fonts.atlas.tex_uv_white_pixel;
+    PrimReserve((num_points - 1) * 6, num_points * 2);
+    for (auto const index : Range(num_points)) {
+        *vtx_write_ptr++ = {.pos = top_edge[index], .uv = uv, .col = col};
+        *vtx_write_ptr++ = {.pos = {top_edge[index].x, baseline_y}, .uv = uv, .col = col};
+        if (index == num_points - 1) break;
 
-            f32 const dx = diff.x * (thickness * 0.5f);
-            f32 const dy = diff.y * (thickness * 0.5f);
-            vtx_write_ptr[0].pos.x = p1.x + dy;
-            vtx_write_ptr[0].pos.y = p1.y - dx;
-            vtx_write_ptr[0].uv = uv;
-            vtx_write_ptr[0].col = col;
-            vtx_write_ptr[1].pos.x = p2.x + dy;
-            vtx_write_ptr[1].pos.y = p2.y - dx;
-            vtx_write_ptr[1].uv = uv;
-            vtx_write_ptr[1].col = col;
-            vtx_write_ptr[2].pos.x = p2.x - dy;
-            vtx_write_ptr[2].pos.y = p2.y + dx;
-            vtx_write_ptr[2].uv = uv;
-            vtx_write_ptr[2].col = col;
-            vtx_write_ptr[3].pos.x = p1.x - dy;
-            vtx_write_ptr[3].pos.y = p1.y + dx;
-            vtx_write_ptr[3].uv = uv;
-            vtx_write_ptr[3].col = col;
+        auto const first_idx = vtx_current_idx + (index * 2);
+        idx_write_ptr[0] = (DrawIdx)first_idx;
+        idx_write_ptr[1] = (DrawIdx)(first_idx + 2);
+        idx_write_ptr[2] = (DrawIdx)(first_idx + 3);
+        idx_write_ptr[3] = (DrawIdx)first_idx;
+        idx_write_ptr[4] = (DrawIdx)(first_idx + 3);
+        idx_write_ptr[5] = (DrawIdx)(first_idx + 1);
+        idx_write_ptr += 6;
+    }
+    vtx_current_idx += num_points * 2;
+}
 
-            vtx_write_ptr += 4;
-
-            idx_write_ptr[0] = (DrawIdx)(vtx_current_idx);
-            idx_write_ptr[1] = (DrawIdx)(vtx_current_idx + 1);
-            idx_write_ptr[2] = (DrawIdx)(vtx_current_idx + 2);
-            idx_write_ptr[3] = (DrawIdx)(vtx_current_idx);
-            idx_write_ptr[4] = (DrawIdx)(vtx_current_idx + 2);
-            idx_write_ptr[5] = (DrawIdx)(vtx_current_idx + 3);
-            idx_write_ptr += 6;
-            vtx_current_idx += 4;
-        }
+void DrawList::PathArcTo(f32x2 centre, f32 radius, f32 start_radians, f32 end_radians) {
+    if (radius <= 0) {
+        PathLineTo(centre);
+        return;
+    }
+    auto const num_segments = NumArcSegments(radius, end_radians - start_radians);
+    Reserve(path, path.size + num_segments + 1);
+    for (auto const segment_index : Range(num_segments + 1)) {
+        auto const angle =
+            start_radians + ((end_radians - start_radians) * ((f32)segment_index / (f32)num_segments));
+        PathLineTo(centre + (f32x2 {Cos(angle), Sin(angle)} * radius));
     }
 }
 
-void DrawList::AddConvexPolyFilled(Span<f32x2 const> points_span, u32 col, bool anti_aliased) {
-    auto const points = points_span.data;
-    auto const points_count = (u32)points_span.size;
-    f32x2 const uv = fonts.atlas.tex_uv_white_pixel;
-    anti_aliased &= renderer.anti_aliased_shapes;
+struct CornerGeometry {
+    f32x2 inwards; // Direction from the corner to the centre of its arc, for each axis.
+    f32 start_radians; // The arc is a clockwise quarter-turn from here.
+};
 
-    if (anti_aliased) {
-        // Anti-aliased Fill
-        auto const aa_size = renderer.fill_anti_alias;
-        auto const col_trans = col & Rgba(255, 255, 255, 0);
-        auto const idx_count = ((points_count - 2) * 3) + (points_count * 6);
-        auto const vtx_count = (points_count * 2);
-        PrimReserve(idx_count, vtx_count);
-
-        // Add indexes for fill
-        auto const vtx_inner_idx = vtx_current_idx;
-        auto const vtx_outer_idx = vtx_current_idx + 1;
-        for (u32 i = 2; i < points_count; i++) {
-            idx_write_ptr[0] = (DrawIdx)vtx_inner_idx;
-            idx_write_ptr[1] = (DrawIdx)(vtx_inner_idx + (((unsigned)i - 1) << 1));
-            idx_write_ptr[2] = (DrawIdx)(vtx_inner_idx + ((unsigned)i << 1));
-            idx_write_ptr += 3;
-        }
-
-        // Compute normals
-        auto* temp_normals = (f32x2*)__builtin_alloca((unsigned)points_count * sizeof(f32x2));
-        for (u32 i0 = points_count - 1, i1 = 0; i1 < points_count; i0 = i1++) {
-            f32x2 p0 = points[i0];
-            f32x2 p1 = points[i1];
-            f32x2 diff = p1 - p0;
-            diff *= InvLength(diff, 1.0f);
-            temp_normals[i0].x = diff.y;
-            temp_normals[i0].y = -diff.x;
-        }
-
-        for (u32 i0 = points_count - 1, i1 = 0; i1 < points_count; i0 = i1++) {
-            // Average normals
-            f32x2 n0 = temp_normals[i0];
-            f32x2 n1 = temp_normals[i1];
-            f32x2 dm = (n0 + n1) * 0.5f;
-            f32 const dmr2 = (dm.x * dm.x) + (dm.y * dm.y);
-            if (dmr2 > 0.000001f) {
-                f32 scale = 1.0f / dmr2;
-                if (scale > 100.0f) scale = 100.0f;
-                dm *= scale;
-            }
-            dm *= aa_size * 0.5f;
-
-            // Add vertices
-            vtx_write_ptr[0].pos = (points[i1] - dm);
-            vtx_write_ptr[0].uv = uv;
-            vtx_write_ptr[0].col = col; // Inner
-            vtx_write_ptr[1].pos = (points[i1] + dm);
-            vtx_write_ptr[1].uv = uv;
-            vtx_write_ptr[1].col = col_trans; // Outer
-            vtx_write_ptr += 2;
-
-            // Add indexes for fringes
-            idx_write_ptr[0] = (DrawIdx)(vtx_inner_idx + ((unsigned)i1 << 1));
-            idx_write_ptr[1] = (DrawIdx)(vtx_inner_idx + ((unsigned)i0 << 1));
-            idx_write_ptr[2] = (DrawIdx)(vtx_outer_idx + ((unsigned)i0 << 1));
-            idx_write_ptr[3] = (DrawIdx)(vtx_outer_idx + ((unsigned)i0 << 1));
-            idx_write_ptr[4] = (DrawIdx)(vtx_outer_idx + ((unsigned)i1 << 1));
-            idx_write_ptr[5] = (DrawIdx)(vtx_inner_idx + ((unsigned)i1 << 1));
-            idx_write_ptr += 6;
-        }
-        vtx_current_idx += (DrawIdx)vtx_count;
-    } else {
-        // Non Anti-aliased Fill
-        auto const idx_count = (points_count - 2) * 3;
-        auto const vtx_count = points_count;
-        PrimReserve(idx_count, vtx_count);
-        for (u32 i = 0; i < vtx_count; i++) {
-            vtx_write_ptr[0].pos = points[i];
-            vtx_write_ptr[0].uv = uv;
-            vtx_write_ptr[0].col = col;
-            vtx_write_ptr++;
-        }
-        for (u32 i = 2; i < points_count; i++) {
-            idx_write_ptr[0] = (DrawIdx)(vtx_current_idx);
-            idx_write_ptr[1] = (DrawIdx)(vtx_current_idx + (unsigned)i - 1);
-            idx_write_ptr[2] = (DrawIdx)(vtx_current_idx + (unsigned)i);
-            idx_write_ptr += 3;
-        }
-        vtx_current_idx += (DrawIdx)vtx_count;
+static CornerGeometry GeometryForCorner(Corners corner) {
+    switch ((u8)corner) {
+        case 0b1000: return {.inwards = {1, 1}, .start_radians = k_pi<>};
+        case 0b0100: return {.inwards = {-1, 1}, .start_radians = k_pi<> * 1.5f};
+        case 0b0010: return {.inwards = {-1, -1}, .start_radians = 0};
+        case 0b0001: return {.inwards = {1, -1}, .start_radians = k_pi<> * 0.5f};
+        default: PanicIfReached();
     }
+    return {};
 }
 
-void DrawList::PathArcToFast(f32x2 centre, f32 radius, u32 amin, u32 amax) {
-    static f32x2 circle_vtx[24];
-    amin *= 2;
-    amax *= 2;
-    static bool circle_vtx_builds = false;
-    auto const circle_vtx_count = (int)ArraySize(circle_vtx);
-    if (!circle_vtx_builds) {
-        for (int i = 0; i < circle_vtx_count; i++) {
-            f32 const a = ((f32)i / (f32)circle_vtx_count) * 2 * k_pi<>;
-            circle_vtx[i].x = Cos(a);
-            circle_vtx[i].y = Sin(a);
-        }
-        circle_vtx_builds = true;
+void DrawList::PathCornerTo(f32x2 point, f32 radius, Corners corner) {
+    if (radius <= 0) {
+        PathLineTo(point);
+        return;
     }
-
-    if (amin > amax) return;
-    if (radius == 0.0f) {
-        Append(path, centre);
-    } else {
-        Reserve(path, path.size + (amax - amin + 1));
-        for (auto a = amin; a <= amax; a++) {
-            f32x2 c = circle_vtx[a % circle_vtx_count];
-            Append(path, f32x2 {centre.x + (c.x * radius), centre.y + (c.y * radius)});
-        }
-    }
+    auto const geometry = GeometryForCorner(corner);
+    PathArcTo(point + (geometry.inwards * radius),
+              radius,
+              geometry.start_radians,
+              geometry.start_radians + (k_pi<> * 0.5f));
 }
 
-void DrawList::PathArcTo(f32x2 centre, f32 radius, f32 amin, f32 amax, u32 num_segments) {
-    if (radius == 0.0f) Append(path, centre);
-    Reserve(path, path.size + (num_segments + 1));
-    for (u32 i = 0; i <= num_segments; i++) {
-        f32 const a = amin + (((f32)i / (f32)num_segments) * (amax - amin));
-        Append(path, f32x2 {centre.x + (Cos(a) * radius), centre.y + (Sin(a) * radius)});
-    }
-}
-
-static void PathBezierToCasteljau(MallocArrayList<f32x2>* path,
-                                  f32 x1,
-                                  f32 y1,
-                                  f32 x2,
-                                  f32 y2,
-                                  f32 x3,
-                                  f32 y3,
-                                  f32 x4,
-                                  f32 y4,
-                                  f32 tess_tol,
-                                  int level) {
-    f32 const dx = x4 - x1;
-    f32 const dy = y4 - y1;
-    f32 d2 = (((x2 - x4) * dy) - ((y2 - y4) * dx));
-    f32 d3 = (((x3 - x4) * dy) - ((y3 - y4) * dx));
-    d2 = (d2 >= 0) ? d2 : -d2;
-    d3 = (d3 >= 0) ? d3 : -d3;
-    if ((d2 + d3) * (d2 + d3) < tess_tol * ((dx * dx) + (dy * dy))) {
-        Append(*path, f32x2 {x4, y4});
-    } else if (level < 10) {
-        f32 const x12 = (x1 + x2) * 0.5f;
-        f32 const y12 = (y1 + y2) * 0.5f;
-        f32 const x23 = (x2 + x3) * 0.5f;
-        f32 const y23 = (y2 + y3) * 0.5f;
-        f32 const x34 = (x3 + x4) * 0.5f;
-        f32 const y34 = (y3 + y4) * 0.5f;
-        f32 const x123 = (x12 + x23) * 0.5f;
-        f32 const y123 = (y12 + y23) * 0.5f;
-        f32 const x234 = (x23 + x34) * 0.5f;
-        f32 const y234 = (y23 + y34) * 0.5f;
-        f32 const x1234 = (x123 + x234) * 0.5f;
-        f32 const y1234 = (y123 + y234) * 0.5f;
-
-        PathBezierToCasteljau(path, x1, y1, x12, y12, x123, y123, x1234, y1234, tess_tol, level + 1);
-        PathBezierToCasteljau(path, x1234, y1234, x234, y234, x34, y34, x4, y4, tess_tol, level + 1);
-    }
-}
-
-void DrawList::PathBezierCurveTo(f32x2 p2, f32x2 p3, f32x2 p4, u32 num_segments) {
-    f32x2 const p1 = Last(path);
-    if (num_segments == 0) {
-        // Auto-tessellated
-        PathBezierToCasteljau(&path,
-                              p1.x,
-                              p1.y,
-                              p2.x,
-                              p2.y,
-                              p3.x,
-                              p3.y,
-                              p4.x,
-                              p4.y,
-                              renderer.curve_tessellation_tol,
-                              0);
-    } else {
-        f32 const t_step = 1.0f / (f32)num_segments;
-        for (u32 i_step = 1; i_step <= num_segments; i_step++) {
-            f32 const t = t_step * (f32)i_step;
-            f32 const u = 1.0f - t;
-            f32 const w1 = u * u * u;
-            f32 const w2 = 3 * u * u * t;
-            f32 const w3 = 3 * u * t * t;
-            f32 const w4 = t * t * t;
-            Append(path,
-                   f32x2 {(w1 * p1.x) + (w2 * p2.x) + (w3 * p3.x) + (w4 * p4.x),
-                          (w1 * p1.y) + (w2 * p2.y) + (w3 * p3.y) + (w4 * p4.y)});
-        }
-    }
-}
-
-void DrawList::PathRect(f32x2 a, f32x2 b, f32 rounding, u4 rounding_corners) {
-    constexpr u4 k_bottom_left = 8;
-    constexpr u4 k_bottom_right = 4;
-    constexpr u4 k_top_right = 2;
-    constexpr u4 k_top_left = 1;
-
-    f32 r = rounding;
-    r = Min(r,
-            (Fabs(b.x - a.x) *
-             (((rounding_corners & (k_bottom_left | k_bottom_right)) == (k_bottom_left | k_bottom_right)) ||
-                      ((rounding_corners & (k_top_right | k_top_left)) == (k_top_right | k_top_left))
-                  ? 0.5f
-                  : 1.0f)) -
-                1.0f);
-    r = Min(r,
-            (Fabs(b.y - a.y) *
-             (((rounding_corners & (k_bottom_left | k_top_left)) == (k_bottom_left | k_top_left)) ||
-                      ((rounding_corners & (k_bottom_right | k_top_right)) == (k_bottom_right | k_top_right))
-                  ? 0.5f
-                  : 1.0f)) -
-                1.0f);
-
-    if (r <= 0.0f || rounding_corners == 0) {
-        PathLineTo(a);
-        PathLineTo(f32x2 {b.x + 1, a.y});
-        PathLineTo(f32x2 {b.x, a.y});
-        PathLineTo(b);
-        PathLineTo(f32x2 {a.x, b.y});
-    } else {
-        f32 const r0 = (rounding_corners & k_bottom_left) ? r : 0.0f;
-        f32 const r1 = (rounding_corners & k_bottom_right) ? r : 0.0f;
-        f32 const r2 = (rounding_corners & k_top_right) ? r : 0.0f;
-        f32 const r3 = (rounding_corners & k_top_left) ? r : 0.0f;
-        PathArcToFast(f32x2 {a.x + r0, a.y + r0}, r0, 6, 9);
-        PathArcToFast(f32x2 {b.x - r1, a.y + r1}, r1, 9, 12);
-        PathArcToFast(f32x2 {b.x - r2, b.y - r2}, r2, 0, 3);
-        PathArcToFast(f32x2 {a.x + r3, b.y - r3}, r3, 3, 6);
-    }
+void DrawList::PathRect(f32x2 a, f32x2 b, f32 rounding, Corners corners_to_round) {
+    auto const has_both = [&](u8 corners) { return ((u8)corners_to_round & corners) == corners; };
+    auto const size = b - a;
+    // Two rounded corners on the same side have to share its length.
+    auto const max_x = size.x * ((has_both(0b1100) || has_both(0b0011)) ? 0.5f : 1.0f);
+    auto const max_y = size.y * ((has_both(0b1001) || has_both(0b0110)) ? 0.5f : 1.0f);
+    auto const radius = Min(rounding, max_x, max_y);
+    auto const corner = [&](f32x2 point, Corners flag) {
+        PathCornerTo(point, (corners_to_round & flag) ? radius : 0.0f, flag);
+    };
+    corner(a, 0b1000);
+    corner(f32x2 {b.x, a.y}, 0b0100);
+    corner(b, 0b0010);
+    corner(f32x2 {a.x, b.y}, 0b0001);
 }
 
 void DrawList::AddLine(f32x2 a, f32x2 b, u32 col, f32 thickness) {
-    if ((col & k_alpha_mask) == 0) return;
-    PathLineTo(a + f32x2 {0.5f, 0.5f});
-    PathLineTo(b + f32x2 {0.5f, 0.5f});
-    PathStroke(col, false, thickness);
+    AddPolyline(Array {a, b}, col, false, thickness);
 }
 
-void DrawList::AddNonAABox(f32x2 a, f32x2 b, u32 col, f32 thickness) {
-    f32x2 p1 = a;
-    auto const p2 = f32x2 {b.x, a.y};
-    f32x2 p3 = b;
-    auto const p4 = f32x2 {a.x, b.y};
+// Fractional borders and gridlines would be smeared across an extra row of pixels.
+static f32 WholePixelThickness(f32 thickness) { return Max(1.0f, Round(thickness)); }
 
-    f32x2 const uv = fonts.atlas.tex_uv_white_pixel;
-
-    // Non Anti-aliased Stroke
-    int const idx_count = 4 * 6;
-    int const vtx_count = 4 * 4; // FIXME-OPT: Not sharing edges
-    PrimReserve(idx_count, vtx_count);
-
-    {
-        vtx_write_ptr[0].pos.x = p1.x + thickness;
-        vtx_write_ptr[0].pos.y = p1.y;
-
-        vtx_write_ptr[1].pos.x = p2.x;
-        vtx_write_ptr[1].pos.y = p2.y;
-
-        vtx_write_ptr[2].pos.x = p2.x;
-        vtx_write_ptr[2].pos.y = p2.y + thickness;
-
-        vtx_write_ptr[3].pos.x = p1.x + thickness;
-        vtx_write_ptr[3].pos.y = p1.y + thickness;
-
-        vtx_write_ptr[0].uv = uv;
-        vtx_write_ptr[0].col = col;
-        vtx_write_ptr[1].uv = uv;
-        vtx_write_ptr[1].col = col;
-        vtx_write_ptr[2].uv = uv;
-        vtx_write_ptr[2].col = col;
-        vtx_write_ptr[3].uv = uv;
-        vtx_write_ptr[3].col = col;
-
-        vtx_write_ptr += 4;
-
-        idx_write_ptr[0] = (DrawIdx)(vtx_current_idx);
-        idx_write_ptr[1] = (DrawIdx)(vtx_current_idx + 1);
-        idx_write_ptr[2] = (DrawIdx)(vtx_current_idx + 2);
-
-        idx_write_ptr[3] = (DrawIdx)(vtx_current_idx);
-        idx_write_ptr[4] = (DrawIdx)(vtx_current_idx + 2);
-        idx_write_ptr[5] = (DrawIdx)(vtx_current_idx + 3);
-
-        idx_write_ptr += 6;
-        vtx_current_idx += 4;
-    }
-
-    {
-        vtx_write_ptr[0].pos.x = p2.x;
-        vtx_write_ptr[0].pos.y = p2.y + thickness;
-
-        vtx_write_ptr[1].pos.x = p3.x;
-        vtx_write_ptr[1].pos.y = p3.y;
-
-        vtx_write_ptr[2].pos.x = p3.x - thickness;
-        vtx_write_ptr[2].pos.y = p3.y;
-
-        vtx_write_ptr[3].pos.x = p2.x - thickness;
-        vtx_write_ptr[3].pos.y = p2.y + thickness;
-
-        vtx_write_ptr[0].uv = uv;
-        vtx_write_ptr[0].col = col;
-        vtx_write_ptr[1].uv = uv;
-        vtx_write_ptr[1].col = col;
-        vtx_write_ptr[2].uv = uv;
-        vtx_write_ptr[2].col = col;
-        vtx_write_ptr[3].uv = uv;
-        vtx_write_ptr[3].col = col;
-
-        vtx_write_ptr += 4;
-
-        idx_write_ptr[0] = (DrawIdx)(vtx_current_idx);
-        idx_write_ptr[1] = (DrawIdx)(vtx_current_idx + 1);
-        idx_write_ptr[2] = (DrawIdx)(vtx_current_idx + 2);
-
-        idx_write_ptr[3] = (DrawIdx)(vtx_current_idx);
-        idx_write_ptr[4] = (DrawIdx)(vtx_current_idx + 2);
-        idx_write_ptr[5] = (DrawIdx)(vtx_current_idx + 3);
-
-        idx_write_ptr += 6;
-        vtx_current_idx += 4;
-    }
-
-    {
-        vtx_write_ptr[0].pos.x = p4.x;
-        vtx_write_ptr[0].pos.y = p4.y - thickness;
-
-        vtx_write_ptr[1].pos.x = p3.x - thickness;
-        vtx_write_ptr[1].pos.y = p3.y - thickness;
-
-        vtx_write_ptr[2].pos.x = p3.x - thickness;
-        vtx_write_ptr[2].pos.y = p3.y;
-
-        vtx_write_ptr[3].pos.x = p4.x;
-        vtx_write_ptr[3].pos.y = p4.y;
-
-        vtx_write_ptr[0].uv = uv;
-        vtx_write_ptr[0].col = col;
-        vtx_write_ptr[1].uv = uv;
-        vtx_write_ptr[1].col = col;
-        vtx_write_ptr[2].uv = uv;
-        vtx_write_ptr[2].col = col;
-        vtx_write_ptr[3].uv = uv;
-        vtx_write_ptr[3].col = col;
-
-        vtx_write_ptr += 4;
-
-        idx_write_ptr[0] = (DrawIdx)(vtx_current_idx);
-        idx_write_ptr[1] = (DrawIdx)(vtx_current_idx + 1);
-        idx_write_ptr[2] = (DrawIdx)(vtx_current_idx + 2);
-
-        idx_write_ptr[3] = (DrawIdx)(vtx_current_idx);
-        idx_write_ptr[4] = (DrawIdx)(vtx_current_idx + 2);
-        idx_write_ptr[5] = (DrawIdx)(vtx_current_idx + 3);
-
-        idx_write_ptr += 6;
-        vtx_current_idx += 4;
-    }
-
-    {
-        vtx_write_ptr[0].pos.x = p1.x + thickness;
-        vtx_write_ptr[0].pos.y = p1.y;
-
-        vtx_write_ptr[1].pos.x = p4.x + thickness;
-        vtx_write_ptr[1].pos.y = p4.y - thickness;
-
-        vtx_write_ptr[2].pos.x = p4.x;
-        vtx_write_ptr[2].pos.y = p4.y - thickness;
-
-        vtx_write_ptr[3].pos.x = p1.x;
-        vtx_write_ptr[3].pos.y = p1.y;
-
-        vtx_write_ptr[0].uv = uv;
-        vtx_write_ptr[0].col = col;
-        vtx_write_ptr[1].uv = uv;
-        vtx_write_ptr[1].col = col;
-        vtx_write_ptr[2].uv = uv;
-        vtx_write_ptr[2].col = col;
-        vtx_write_ptr[3].uv = uv;
-        vtx_write_ptr[3].col = col;
-
-        vtx_write_ptr += 4;
-
-        idx_write_ptr[0] = (DrawIdx)(vtx_current_idx);
-        idx_write_ptr[1] = (DrawIdx)(vtx_current_idx + 1);
-        idx_write_ptr[2] = (DrawIdx)(vtx_current_idx + 2);
-
-        idx_write_ptr[3] = (DrawIdx)(vtx_current_idx);
-        idx_write_ptr[4] = (DrawIdx)(vtx_current_idx + 2);
-        idx_write_ptr[5] = (DrawIdx)(vtx_current_idx + 3);
-
-        idx_write_ptr += 6;
-        vtx_current_idx += 4;
-    }
+void DrawList::AddHorizontalLine(f32 x0, f32 x1, f32 y, u32 col, f32 thickness) {
+    auto const height = WholePixelThickness(thickness);
+    auto const top = Floor(y - ((height - 1) * 0.5f));
+    AddRectFilled(f32x2 {x0, top}, f32x2 {x1, top + height}, col);
 }
 
-// a: upper-left, b: lower-right. we don't render 1 px sized rectangles properly.
-void DrawList::AddRect(f32x2 a, f32x2 b, u32 col, f32 rounding, u4 rounding_corners_flags, f32 thickness) {
-    if ((col & k_alpha_mask) == 0) return;
-    PathRect(a + f32x2 {0.5f, 0.5f}, b - f32x2 {0.5f, 0.5f}, rounding, rounding_corners_flags);
-    PathStroke(col, true, thickness);
+void DrawList::AddVerticalLine(f32 x, f32 y0, f32 y1, u32 col, f32 thickness) {
+    auto const width = WholePixelThickness(thickness);
+    auto const left = Floor(x - ((width - 1) * 0.5f));
+    AddRectFilled(f32x2 {left, y0}, f32x2 {left + width, y1}, col);
 }
 
-void DrawList::AddRectFilled(f32x2 a, f32x2 b, u32 col, f32 rounding, u4 rounding_corners_flags) {
+void DrawList::AddBorderEdges(Rect r, u32 col, Edges edges, f32 thickness) {
+    auto const min = Round(r.Min());
+    auto const max = Round(r.Max());
+    auto const size = Min(WholePixelThickness(thickness), max.x - min.x, max.y - min.y);
+    if (size <= 0) return;
+
+    // The top and bottom own the corners so that translucent colours don't overlap.
+    auto const left_right_top = min.y + ((edges & 0b0100) ? size : 0);
+    auto const left_right_bottom = Max(left_right_top, max.y - ((edges & 0b0001) ? size : 0));
+    if (edges & 0b0100) AddRectFilled(min, f32x2 {max.x, min.y + size}, col);
+    if (edges & 0b0001) AddRectFilled(f32x2 {min.x, max.y - size}, max, col);
+    if (edges & 0b1000)
+        AddRectFilled(f32x2 {min.x, left_right_top}, f32x2 {min.x + size, left_right_bottom}, col);
+    if (edges & 0b0010)
+        AddRectFilled(f32x2 {max.x - size, left_right_top}, f32x2 {max.x, left_right_bottom}, col);
+}
+
+void DrawList::AddRect(f32x2 a, f32x2 b, u32 col, f32 rounding, Corners corners_to_round, f32 thickness) {
     if ((col & k_alpha_mask) == 0) return;
-    if (rounding > 0.0f) {
-        PathRect(a, b, rounding, rounding_corners_flags);
+    if (rounding <= 0 || corners_to_round == 0) {
+        AddBorderEdges(Rect::FromMinMax(a, b), col, 0b1111, thickness);
+        return;
+    }
+
+    auto const stroke_width = WholePixelThickness(thickness);
+    if (Min(b.x - a.x, b.y - a.y) <= stroke_width * 2) {
+        AddRectFilled(a, b, col, rounding, corners_to_round);
+        return;
+    }
+
+    // The path is the centre of the stroke, so its corners are tighter than the outside edge's.
+    auto const inset = stroke_width * 0.5f;
+    PathRect(a + inset, b - inset, rounding - inset, corners_to_round);
+    PathStroke(col, true, stroke_width);
+}
+
+void DrawList::AddRectFilled(f32x2 a, f32x2 b, u32 col, f32 rounding, Corners corners_to_round) {
+    if ((col & k_alpha_mask) == 0) return;
+    if (rounding > 0 && corners_to_round != 0) {
+        PathRect(a, b, rounding, corners_to_round);
         PathFill(col);
     } else {
         PrimReserve(6, 4);
@@ -910,48 +674,39 @@ void DrawList::AddRectFilled(f32x2 a, f32x2 b, u32 col, f32 rounding, u4 roundin
 
 void DrawList::AddRectFilledMultiColor(f32x2 a,
                                        f32x2 c,
-                                       u32 col_upr_left,
-                                       u32 col_upr_right,
+                                       u32 col_top_left,
+                                       u32 col_top_right,
                                        u32 col_bot_right,
                                        u32 col_bot_left) {
-    if (((col_upr_left | col_upr_right | col_bot_right | col_bot_left) & k_alpha_mask) == 0) return;
-
-    f32x2 const uv = fonts.atlas.tex_uv_white_pixel;
-    PrimReserve(6, 4);
-    PrimWriteIdx((DrawIdx)(vtx_current_idx));
-    PrimWriteIdx((DrawIdx)(vtx_current_idx + 1));
-    PrimWriteIdx((DrawIdx)(vtx_current_idx + 2));
-    PrimWriteIdx((DrawIdx)(vtx_current_idx));
-    PrimWriteIdx((DrawIdx)(vtx_current_idx + 2));
-    PrimWriteIdx((DrawIdx)(vtx_current_idx + 3));
-    PrimWriteVtx(a, uv, col_upr_left);
-    PrimWriteVtx(f32x2 {c.x, a.y}, uv, col_upr_right);
-    PrimWriteVtx(c, uv, col_bot_right);
-    PrimWriteVtx(f32x2 {a.x, c.y}, uv, col_bot_left);
+    AddQuadFilledMultiColor(a,
+                            f32x2 {c.x, a.y},
+                            c,
+                            f32x2 {a.x, c.y},
+                            col_top_left,
+                            col_top_right,
+                            col_bot_right,
+                            col_bot_left);
 }
 
-void DrawList::AddQuadFilledMultiColor(f32x2 upr_left,
-                                       f32x2 upr_right,
+void DrawList::AddQuadFilledMultiColor(f32x2 top_left,
+                                       f32x2 top_right,
                                        f32x2 bot_right,
                                        f32x2 bot_left,
-                                       u32 col_upr_left,
-                                       u32 col_upr_right,
+                                       u32 col_top_left,
+                                       u32 col_top_right,
                                        u32 col_bot_right,
                                        u32 col_bot_left) {
-    if (((col_upr_left | col_upr_right | col_bot_right | col_bot_left) & k_alpha_mask) == 0) return;
+    if (((col_top_left | col_top_right | col_bot_right | col_bot_left) & k_alpha_mask) == 0) return;
 
-    f32x2 const uv = fonts.atlas.tex_uv_white_pixel;
+    auto const uv = fonts.atlas.tex_uv_white_pixel;
     PrimReserve(6, 4);
-    PrimWriteIdx((DrawIdx)(vtx_current_idx));
-    PrimWriteIdx((DrawIdx)(vtx_current_idx + 1));
-    PrimWriteIdx((DrawIdx)(vtx_current_idx + 2));
-    PrimWriteIdx((DrawIdx)(vtx_current_idx));
-    PrimWriteIdx((DrawIdx)(vtx_current_idx + 2));
-    PrimWriteIdx((DrawIdx)(vtx_current_idx + 3));
-    PrimWriteVtx(upr_left, uv, col_upr_left);
-    PrimWriteVtx(upr_right, uv, col_upr_right);
-    PrimWriteVtx(bot_right, uv, col_bot_right);
-    PrimWriteVtx(bot_left, uv, col_bot_left);
+    PrimQuad(*this,
+             {
+                 .top_left = {.pos = top_left, .uv = uv, .col = col_top_left},
+                 .top_right = {.pos = top_right, .uv = uv, .col = col_top_right},
+                 .bottom_right = {.pos = bot_right, .uv = uv, .col = col_bot_right},
+                 .bottom_left = {.pos = bot_left, .uv = uv, .col = col_bot_left},
+             });
 }
 
 // Each ring is the rect's outline pushed outwards by a distance, with every corner an arc around a fixed
@@ -966,7 +721,7 @@ void DrawList::AddDropShadow(f32x2 a,
     if ((col & k_alpha_mask) == 0) return;
     ASSERT(blur_size >= 0);
 
-    constexpr u32 k_num_rings = 4;
+    constexpr u32 k_num_rings = 8;
     constexpr u32 k_segments_per_corner = 8;
     constexpr u32 k_points_per_ring = 4 * (k_segments_per_corner + 1);
 
@@ -998,8 +753,6 @@ void DrawList::AddDropShadow(f32x2 a,
         corner(f32x2 {a.x, b.y}, f32x2 {1, -1}, 1, k_pi<> * 0.5f),
     };
 
-    auto const colour_no_alpha = col & k_alpha_mask_inv;
-    auto const base_alpha = (f32)((col >> k_alpha_shift) & 0xFF);
     auto const uv = fonts.atlas.tex_uv_white_pixel;
 
     constexpr u32 k_idx_count = ((k_points_per_ring - 2) * 3) + ((k_num_rings - 1) * k_points_per_ring * 6);
@@ -1013,7 +766,7 @@ void DrawList::AddDropShadow(f32x2 a,
         auto const t = (f32)ring_index / (f32)(k_num_rings - 1);
         auto const distance_from_edge = ((t * 2.0f) - 1.0f) * half_blur;
         auto const fade = 1.0f - (t * t * (3.0f - (2.0f * t)));
-        auto const ring_col = colour_no_alpha | ((u32)(base_alpha * fade) << k_alpha_shift);
+        auto const ring_col = ScaleAlpha(col, fade);
 
         for (auto const& c : corners) {
             auto const radius = Max(c.radius_at_edge + distance_from_edge, 0.0f);
@@ -1117,72 +870,11 @@ void DrawList::AddVignetteRect(Rect r, u32 colour, f32 inner_radius_fraction, u3
     }
 }
 
-void DrawList::AddQuad(f32x2 a, f32x2 b, f32x2 c, f32x2 d, u32 col, f32 thickness) {
+void DrawList::AddCircleFilled(f32x2 centre, f32 radius, u32 col) {
     if ((col & k_alpha_mask) == 0) return;
-
-    PathLineTo(a);
-    PathLineTo(b);
-    PathLineTo(c);
-    PathLineTo(d);
-    PathStroke(col, true, thickness);
-}
-
-void DrawList::AddQuadFilled(f32x2 a, f32x2 b, f32x2 c, f32x2 d, u32 col) {
-    if ((col & k_alpha_mask) == 0) return;
-
-    PathLineTo(a);
-    PathLineTo(b);
-    PathLineTo(c);
-    PathLineTo(d);
+    if (radius <= 0) return;
+    PathArcTo(centre, radius, 0, k_tau<>);
     PathFill(col);
-}
-
-void DrawList::AddTriangle(f32x2 a, f32x2 b, f32x2 c, u32 col, f32 thickness) {
-    if ((col & k_alpha_mask) == 0) return;
-
-    PathLineTo(a);
-    PathLineTo(b);
-    PathLineTo(c);
-    PathStroke(col, true, thickness);
-}
-
-void DrawList::AddTriangleFilled(f32x2 a, f32x2 b, f32x2 c, u32 col) {
-    if ((col & k_alpha_mask) == 0) return;
-
-    PathLineTo(a);
-    PathLineTo(b);
-    PathLineTo(c);
-    PathFill(col);
-}
-
-void DrawList::AddCircle(f32x2 centre, f32 radius, u32 col, u32 num_segments, f32 thickness) {
-    if ((col & k_alpha_mask) == 0) return;
-
-    f32 const a_max = k_pi<> * 2.0f * ((f32)num_segments - 1.0f) / (f32)num_segments;
-    PathArcTo(centre, radius - 0.5f, 0.0f, a_max, num_segments);
-    PathStroke(col, true, thickness);
-}
-
-void DrawList::AddCircleFilled(f32x2 centre, f32 radius, u32 col, u32 num_segments) {
-    if ((col & k_alpha_mask) == 0) return;
-
-    f32 const a_max = k_pi<> * 2.0f * ((f32)num_segments - 1.0f) / (f32)num_segments;
-    PathArcTo(centre, radius, 0.0f, a_max, num_segments);
-    PathFill(col);
-}
-
-void DrawList::AddBezierCurve(f32x2 pos0,
-                              f32x2 cp0,
-                              f32x2 cp1,
-                              f32x2 pos1,
-                              u32 col,
-                              f32 thickness,
-                              u32 num_segments) {
-    if ((col & k_alpha_mask) == 0) return;
-
-    PathLineTo(pos0);
-    PathBezierCurveTo(cp0, cp1, pos1, num_segments);
-    PathStroke(col, false, thickness);
 }
 
 static f32x2 CalcTextPosition(Font* font,
@@ -1366,10 +1058,6 @@ void DrawList::AddText(f32x2 pos, u32 col, String str, AddTextOptions const& opt
                      options.multiline_alignment_width);
 }
 
-static inline f32x2 Mul(f32x2 lhs, f32x2 rhs) { return f32x2 {lhs.x * rhs.x, lhs.y * rhs.y}; }
-static inline f32 LengthSqr(f32x2 lhs) { return (lhs.x * lhs.x) + (lhs.y * lhs.y); }
-static inline f32 Dot(f32x2 a, f32x2 b) { return (a.x * b.x) + (a.y * b.y); }
-
 static void ShadeVertsLinearUV(DrawList* draw_list,
                                u32 vert_start_idx,
                                u32 vert_end_idx,
@@ -1389,40 +1077,10 @@ static void ShadeVertsLinearUV(DrawList* draw_list,
         f32x2 const min = Min(uv_a, uv_b);
         f32x2 const max = Max(uv_a, uv_b);
         for (DrawVert* vertex = vert_start; vertex < vert_end; ++vertex)
-            vertex->uv = Clamp(uv_a + Mul(f32x2 {vertex->pos.x, vertex->pos.y} - a, scale), min, max);
+            vertex->uv = Clamp(uv_a + ((vertex->pos - a) * scale), min, max);
     } else {
         for (DrawVert* vertex = vert_start; vertex < vert_end; ++vertex)
-            vertex->uv = uv_a + Mul(f32x2 {vertex->pos.x, vertex->pos.y} - a, scale);
-    }
-}
-
-void DrawList::ShadeVertsLinearColorGradientSetAlpha(DrawList* draw_list,
-                                                     u32 vert_start_idx,
-                                                     u32 vert_end_idx,
-                                                     f32x2 gradient_p0,
-                                                     f32x2 gradient_p1,
-                                                     u32 col0,
-                                                     u32 col1) {
-    auto const gradient_extent = gradient_p1 - gradient_p0;
-    auto const gradient_inv_length2 = 1.0f / LengthSqr(gradient_extent);
-    auto const vert_start = draw_list->vtx_buffer.data + vert_start_idx;
-    auto const vert_end = draw_list->vtx_buffer.data + vert_end_idx;
-    auto const col0_r = (f32)((int)(col0 >> k_red_shift) & 0xFF);
-    auto const col0_g = (f32)((int)(col0 >> k_green_shift) & 0xFF);
-    auto const col0_b = (f32)((int)(col0 >> k_blue_shift) & 0xFF);
-    auto const col0_a = (f32)((int)(col0 >> k_alpha_shift) & 0xFF);
-    auto const col_delta_r = ((f32)((int)(col1 >> k_red_shift) & 0xFF) - col0_r);
-    auto const col_delta_g = ((f32)((int)(col1 >> k_green_shift) & 0xFF) - col0_g);
-    auto const col_delta_b = ((f32)((int)(col1 >> k_blue_shift) & 0xFF) - col0_b);
-    auto const col_delta_a = ((f32)((int)(col1 >> k_alpha_shift) & 0xFF) - col0_a);
-    for (auto vert = vert_start; vert < vert_end; vert++) {
-        auto const d = Dot(vert->pos - gradient_p0, gradient_extent);
-        auto const t = Clamp(d * gradient_inv_length2, 0.0f, 1.0f);
-        auto const r = (u32)(col0_r + (col_delta_r * t));
-        auto const g = (u32)(col0_g + (col_delta_g * t));
-        auto const b = (u32)(col0_b + (col_delta_b * t));
-        auto const a = (u32)(col0_a + (col_delta_a * t));
-        vert->col = (r << k_red_shift) | (g << k_green_shift) | (b << k_blue_shift) | (a << k_alpha_shift);
+            vertex->uv = uv_a + ((vertex->pos - a) * scale);
     }
 }
 
@@ -1461,9 +1119,204 @@ void DrawList::AddImageRounded(TextureHandle user_texture_id,
 
     auto const vert_start_idx = (u32)vtx_buffer.size;
     PathRect(p_min, p_max, rounding, rounding_corners);
-    PathFillConvex(col);
+    PathFill(col);
     auto const vert_end_idx = (u32)vtx_buffer.size;
     ShadeVertsLinearUV(this, vert_start_idx, vert_end_idx, p_min, p_max, uv_min, uv_max, true);
 
     if (push_texture_id) PopTextureHandle();
+}
+
+// Tests
+// ============================================================
+
+#include "base/testing/test_framework.hpp"
+
+struct NullRenderer : public Renderer {
+    NullRenderer() : Renderer((TextureHandle)0) {}
+    ErrorCodeOr<void> Init(UiSize, void*, void*) override { return k_success; }
+    void Deinit() override {}
+    void OnResize(UiSize, void*) override {}
+    ErrorCodeOr<void> CreateFontTexture(FontAtlas&) override { return k_success; }
+    void DestroyFontTexture() override {}
+    ErrorCodeOr<TextureHandle> CreateTexture(u8 const*, UiSize, u16) override { return invalid_texture; }
+    void DestroyTexture(TextureHandle&) override {}
+    ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*) override { return k_success; }
+};
+
+struct DrawnGeometry {
+    f32 coverage; // Opacity integrated over the area, in pixels.
+    f32x2 min;
+    f32x2 max;
+};
+
+static DrawnGeometry MeasureGeometry(tests::Tester& tester, FunctionRef<void(DrawList&)> draw) {
+    NullRenderer renderer;
+    Fonts fonts;
+    DrawList draw_list {renderer, fonts};
+    draw_list.BeginDraw();
+    draw(draw_list);
+    draw_list.EndDraw();
+
+    u32 num_command_indices = 0;
+    for (auto const& cmd : draw_list.cmd_buffer)
+        num_command_indices += cmd.elem_count;
+    CHECK_EQ(num_command_indices, (u32)draw_list.idx_buffer.size);
+    CHECK_EQ(draw_list.vtx_current_idx, (u32)draw_list.vtx_buffer.size);
+
+    DrawnGeometry result {.coverage = 0, .min = 99999, .max = -99999};
+    for (auto const& vertex : draw_list.vtx_buffer) {
+        CHECK(!__builtin_isnan(vertex.pos.x) && !__builtin_isnan(vertex.pos.y));
+        result.min = Min(result.min, vertex.pos);
+        result.max = Max(result.max, vertex.pos);
+    }
+    for (u32 idx = 0; idx < draw_list.idx_buffer.size; idx += 3) {
+        DrawVert corners[3];
+        f32 alpha_sum = 0;
+        for (auto const corner_index : Range(3u)) {
+            auto const vtx_index = draw_list.idx_buffer[idx + corner_index];
+            REQUIRE(vtx_index < draw_list.vtx_buffer.size);
+            corners[corner_index] = draw_list.vtx_buffer[vtx_index];
+            alpha_sum += (f32)(corners[corner_index].col >> k_alpha_shift) / 255.0f;
+        }
+        auto const area = Abs(Cross(corners[1].pos - corners[0].pos, corners[2].pos - corners[0].pos)) * 0.5f;
+        result.coverage += area * alpha_sum / 3.0f;
+    }
+    return result;
+}
+
+constexpr u32 k_test_col = 0xffffffff;
+
+TEST_CASE(TestDrawListStrokes) {
+    auto const stroke_coverage = [&](Span<f32x2 const> points, bool closed, f32 thickness) {
+        return MeasureGeometry(tester,
+                               [&](DrawList& d) { d.AddPolyline(points, k_test_col, closed, thickness); })
+            .coverage;
+    };
+
+    SUBCASE("coverage is length times thickness") {
+        for (auto const thickness : Array {0.5f, 1.0f, 1.5f, 2.0f, 7.3f}) {
+            CAPTURE(thickness);
+            CHECK_APPROX_EQ(stroke_coverage(Array {f32x2 {10, 10}, f32x2 {60, 10}}, false, thickness),
+                            50 * thickness,
+                            0.5f);
+            CHECK_APPROX_EQ(stroke_coverage(Array {f32x2 {10, 10}, f32x2 {40, 50}}, false, thickness),
+                            50 * thickness,
+                            0.5f);
+        }
+    }
+
+    SUBCASE("repeated points change nothing") {
+        auto const without = stroke_coverage(Array {f32x2 {0, 0}, f32x2 {20, 0}, f32x2 {20, 20}}, false, 2);
+        auto const with = stroke_coverage(
+            Array {f32x2 {0, 0}, f32x2 {0, 0}, f32x2 {20, 0}, f32x2 {20, 0}, f32x2 {20, 20}, f32x2 {20, 20}},
+            false,
+            2);
+        CHECK_APPROX_EQ(with, without, 0.001f);
+        CHECK_EQ(stroke_coverage(Array {f32x2 {5, 5}, f32x2 {5, 5}}, false, 2), 0.0f);
+    }
+
+    SUBCASE("sharp turns don't spike") {
+        for (auto const tip_x : Array {48.0f, 50.0f, 50.01f, 55.0f}) {
+            CAPTURE(tip_x);
+            auto const geometry = MeasureGeometry(tester, [&](DrawList& d) {
+                d.AddPolyline(Array {f32x2 {50, 100}, f32x2 {tip_x, 50}, f32x2 {50, 100.5f}},
+                              k_test_col,
+                              false,
+                              4);
+            });
+            CHECK(geometry.min.y >= 50 - 2.5f - 0.01f);
+        }
+    }
+
+    return k_success;
+}
+
+TEST_CASE(TestDrawListFills) {
+    SUBCASE("circles have the right area at any size") {
+        for (auto const radius : Array {1.0f, 3.65f, 10.0f, 50.0f, 200.0f}) {
+            CAPTURE(radius);
+            auto const geometry = MeasureGeometry(tester, [&](DrawList& d) {
+                d.AddCircleFilled(f32x2 {300, 300}, radius, k_test_col);
+            });
+            auto const area = k_pi<> * radius * radius;
+            CHECK(geometry.coverage > area * 0.9f);
+            CHECK(geometry.coverage < area * 1.1f);
+            CHECK_APPROX_EQ(geometry.max.x, 300 + radius + 0.5f, 0.15f);
+        }
+    }
+
+    SUBCASE("winding doesn't matter") {
+        for (auto const& points : Array {
+                 Array {f32x2 {0, 0}, f32x2 {10, 0}, f32x2 {10, 10}, f32x2 {0, 10}},
+                 Array {f32x2 {0, 0}, f32x2 {0, 10}, f32x2 {10, 10}, f32x2 {10, 0}},
+             }) {
+            auto const geometry =
+                MeasureGeometry(tester, [&](DrawList& d) { d.AddConvexPolyFilled(points, k_test_col); });
+            CHECK_APPROX_EQ(geometry.coverage, 100.0f, 0.5f);
+            CHECK_APPROX_EQ(geometry.min.x, -0.5f, 0.001f);
+        }
+    }
+
+    SUBCASE("sub-pixel shapes fade") {
+        auto const geometry = MeasureGeometry(tester, [&](DrawList& d) {
+            d.AddConvexPolyFilled(Array {f32x2 {0, 0}, f32x2 {100, 0}, f32x2 {100, 0.25f}, f32x2 {0, 0.25f}},
+                                  k_test_col);
+        });
+        CHECK_APPROX_EQ(geometry.coverage, 25.0f, 2.0f);
+    }
+
+    SUBCASE("area crossing the baseline") {
+        auto const geometry = MeasureGeometry(tester, [&](DrawList& d) {
+            d.AddAreaFilled(Array {f32x2 {0, -10}, f32x2 {20, 10}}, 0, k_test_col);
+        });
+        CHECK_APPROX_EQ(geometry.coverage, 100.0f, 0.01f);
+    }
+
+    return k_success;
+}
+
+TEST_CASE(TestDrawListRects) {
+    Rect const r {.xywh = {10, 20, 60, 14}};
+
+    SUBCASE("borders are inside the rect") {
+        for (auto const thickness : Array {1.0f, 1.5f, 2.0f, 3.0f}) {
+            CAPTURE(thickness);
+            auto const square =
+                MeasureGeometry(tester, [&](DrawList& d) { d.AddRect(r, k_test_col, 0, 0b1111, thickness); });
+            CHECK(All(square.min == r.Min()));
+            CHECK(All(square.max == r.Max()));
+            auto const width = Round(thickness);
+            CHECK_APPROX_EQ(square.coverage,
+                            (r.w * r.h) - ((r.w - (width * 2)) * (r.h - (width * 2))),
+                            0.01f);
+
+            // The transparent side of the fringe is half a pixel outside.
+            auto const rounded =
+                MeasureGeometry(tester, [&](DrawList& d) { d.AddRect(r, k_test_col, 7, 0b1111, thickness); });
+            CHECK_APPROX_EQ(rounded.min.x, r.x - 0.5f, 0.01f);
+            CHECK_APPROX_EQ(rounded.max.y, r.Bottom() + 0.5f, 0.01f);
+        }
+    }
+
+    SUBCASE("pill") {
+        auto const pill = MeasureGeometry(tester, [&](DrawList& d) { d.AddRectFilled(r, k_test_col, 100); });
+        CHECK_APPROX_EQ(pill.coverage, ((r.w - r.h) * r.h) + (k_pi<> * 7 * 7), 2.0f);
+    }
+
+    SUBCASE("gridlines are whole pixels") {
+        for (auto const y : Array {10.0f, 10.3f, 10.5f, 10.9f}) {
+            auto const line =
+                MeasureGeometry(tester, [&](DrawList& d) { d.AddHorizontalLine(0, 10, y, k_test_col, 1); });
+            CHECK_EQ(line.min.y, 10.0f);
+            CHECK_EQ(line.max.y, 11.0f);
+        }
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterDrawListTests) {
+    REGISTER_TEST(TestDrawListStrokes);
+    REGISTER_TEST(TestDrawListFills);
+    REGISTER_TEST(TestDrawListRects);
 }

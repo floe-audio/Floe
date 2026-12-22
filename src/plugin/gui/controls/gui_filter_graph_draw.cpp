@@ -28,7 +28,11 @@ void DrawBackground(imgui::Context& imgui, Rect viewport_r, ParamDescriptor cons
         auto const y = DbToY(db, viewport_r);
         auto const p0 = imgui.ViewportPosToWindowPos({viewport_r.x, y});
         auto const p1 = imgui.ViewportPosToWindowPos({viewport_r.Right(), y});
-        imgui.draw_list->AddLine(p0, p1, db == 0.0f ? zero_col : grid_col, HairlineThickness());
+        imgui.draw_list->AddHorizontalLine(p0.x,
+                                           p1.x,
+                                           p0.y,
+                                           db == 0.0f ? zero_col : grid_col,
+                                           HairlineThickness());
     }
 
     for (auto const f_hz : Array {100.0f, 1000.0f, 10000.0f}) {
@@ -37,7 +41,7 @@ void DrawBackground(imgui::Context& imgui, Rect viewport_r, ParamDescriptor cons
         auto const x = viewport_r.x + (*linear * viewport_r.w);
         auto const p0 = imgui.ViewportPosToWindowPos({x, viewport_r.y});
         auto const p1 = imgui.ViewportPosToWindowPos({x, viewport_r.Bottom()});
-        imgui.draw_list->AddLine(p0, p1, grid_col, HairlineThickness());
+        imgui.draw_list->AddVerticalLine(p0.x, p0.y, p1.y, grid_col, HairlineThickness());
     }
 }
 
@@ -82,17 +86,7 @@ void DrawResponseCurve(imgui::Context& imgui,
 
     auto const zero_y_window = imgui.ViewportPosToWindowPos({viewport_r.x, DbToY(0.0f, viewport_r)}).y;
     auto const area_col = ToU32(k_graph_area_col);
-    for (auto const i : Range(curve_points.size - 1)) {
-        auto const p0 = curve_points[i];
-        auto const p1 = curve_points[i + 1];
-        f32x2 const verts[] = {
-            f32x2 {p0.x, zero_y_window},
-            p0,
-            p1,
-            f32x2 {p1.x, zero_y_window},
-        };
-        imgui.draw_list->AddConvexPolyFilled(verts, area_col, false);
-    }
+    imgui.draw_list->AddAreaFilled(curve_points, zero_y_window, area_col);
 
     auto const line_col = ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_graph_highlight_col);
     if (base_differs) {
@@ -101,10 +95,9 @@ void DrawResponseCurve(imgui::Context& imgui,
         imgui.draw_list->AddPolyline(base_curve_points,
                                      ToU32(base_line_col),
                                      false,
-                                     CurveLineThickness(1.0f),
-                                     true);
+                                     CurveLineThickness(1.0f));
     }
-    imgui.draw_list->AddPolyline(curve_points, line_col, false, CurveLineThickness(1.5f), true);
+    imgui.draw_list->AddPolyline(curve_points, line_col, false, CurveLineThickness(1.5f));
 }
 
 void DrawHandle(imgui::Context& imgui,

@@ -738,14 +738,12 @@ static void RenderTopDisplayContent(GuiState& g, TopDisplayOptions const& option
                 auto const chevron_right_x = chevron_left_x + chevron_x_delta;
                 auto const chevron_point = f32x2 {chevron_left_x, strip_y + (0.5f * strip_h)};
 
-                imgui.draw_list->AddLine(chevron_point,
-                                         f32x2 {chevron_right_x, stopper_top},
-                                         line_cols[layer_idx],
-                                         k_line_width);
-                imgui.draw_list->AddLine(chevron_point,
-                                         f32x2 {chevron_right_x, stopper_bottom},
-                                         line_cols[layer_idx],
-                                         k_line_width);
+                imgui.draw_list->AddPolyline(Array {f32x2 {chevron_right_x, stopper_top},
+                                                    chevron_point,
+                                                    f32x2 {chevron_right_x, stopper_bottom}},
+                                             line_cols[layer_idx],
+                                             false,
+                                             k_line_width);
             }
 
             if (layer_end_x <= container_right) {
@@ -758,14 +756,12 @@ static void RenderTopDisplayContent(GuiState& g, TopDisplayOptions const& option
                 auto const chevron_left_x = chevron_right_x - chevron_x_delta;
                 auto const chevron_point = f32x2 {chevron_right_x, strip_y + (0.5f * strip_h)};
 
-                imgui.draw_list->AddLine(chevron_point,
-                                         f32x2 {chevron_left_x, stopper_top},
-                                         line_cols[layer_idx],
-                                         k_line_width);
-                imgui.draw_list->AddLine(chevron_point,
-                                         f32x2 {chevron_left_x, stopper_bottom},
-                                         line_cols[layer_idx],
-                                         k_line_width);
+                imgui.draw_list->AddPolyline(Array {f32x2 {chevron_left_x, stopper_top},
+                                                    chevron_point,
+                                                    f32x2 {chevron_left_x, stopper_bottom}},
+                                             line_cols[layer_idx],
+                                             false,
+                                             k_line_width);
             }
         }
     }
