@@ -294,15 +294,6 @@ struct DrawList {
 
     void PathRect(f32x2 rect_min, f32x2 rect_max, f32 rounding = 0.0f, Corners corners_to_round = 0b1111);
 
-    // Channels
-    // - Use to simulate layers. By switching channels to can render out-of-order (e.g. submit foreground
-    //   primitives before background primitives).
-    // - Use to minimize draw calls (e.g. if going back-and-forth between multiple non-overlapping clipping
-    //   rectangles, prefer to append into separate channels then merge at the end).
-    void ChannelsSplit(u32 channels_count);
-    void ChannelsMerge();
-    void ChannelsSetCurrent(u32 channel_index);
-
     //
     // Internal helpers.
     //
@@ -366,11 +357,6 @@ struct DrawList {
     //
     //
     //
-    struct DrawChannel {
-        MallocArrayList<DrawCmd> cmd_buffer;
-        MallocArrayList<DrawIdx> idx_buffer;
-    };
-
     Renderer& renderer;
     Fonts const& fonts;
 
@@ -387,10 +373,6 @@ struct DrawList {
     MallocArrayList<f32x4> clip_rect_stack;
     MallocArrayList<TextureHandle> texture_id_stack;
     MallocArrayList<f32x2> path;
-
-    u32 channels_current;
-    u32 channels_count;
-    MallocObjectList<DrawChannel> channels;
 };
 
 struct DrawListAllocator {

@@ -22,9 +22,6 @@ void DrawList::Clear() {
     ::Clear(clip_rect_stack);
     ::Clear(texture_id_stack);
     ::Clear(path);
-    channels_current = 0;
-    channels_count = 1;
-    // NB: Do not clear channels so our allocations are re-used after the first frame.
 }
 
 void DrawList::ClearFreeMemory() {
@@ -37,9 +34,6 @@ void DrawList::ClearFreeMemory() {
     ClearAndFree(clip_rect_stack);
     ClearAndFree(texture_id_stack);
     ClearAndFree(path);
-    channels_current = 0;
-    channels_count = 1;
-    ClearAndFree(channels);
 }
 
 ALWAYS_INLINE f32x4 GetCurrentClipRect(DrawList const& l) {
@@ -155,70 +149,6 @@ void DrawList::PopTextureHandle() {
     ASSERT(texture_id_stack.size > 0);
     Pop(texture_id_stack);
     UpdateTexturePtr();
-}
-
-void DrawList::ChannelsSplit(u32 chans) {
-    ASSERT(channels_current == 0 && chans == 1);
-    if (channels.size < chans) ResizeDefaultConstructed(channels, chans);
-    channels_count = chans;
-
-    // Each channel holds storage that is swapped with cmd_buffer/idx_buffer when it becomes the current
-    // channel. Channel 0 is empty while it's current.
-    for (u32 i = 1; i < channels_count; i++) {
-        ::Clear(channels[i].cmd_buffer);
-        ::Clear(channels[i].idx_buffer);
-        DrawCmd draw_cmd;
-        draw_cmd.clip_rect = Last(clip_rect_stack);
-        draw_cmd.texture_id = Last(texture_id_stack);
-        Append(channels[i].cmd_buffer, draw_cmd);
-    }
-}
-
-void DrawList::ChannelsMerge() {
-    // Note that we never use or rely on channels.Size because it is merely a buffer that we never shrink back
-    // to 0 to keep all sub-buffers ready for use.
-    if (channels_count <= 1) return;
-
-    ChannelsSetCurrent(0);
-    if (cmd_buffer.size && Last(cmd_buffer).elem_count == 0) Pop(cmd_buffer);
-
-    u32 new_cmd_buffer_count = 0;
-    u32 new_idx_buffer_count = 0;
-    for (u32 i = 1; i < channels_count; i++) {
-        auto& ch = channels[i];
-        if (ch.cmd_buffer.size && Last(ch.cmd_buffer).elem_count == 0) Pop(ch.cmd_buffer);
-        new_cmd_buffer_count += ch.cmd_buffer.size;
-        new_idx_buffer_count += ch.idx_buffer.size;
-    }
-    Resize(cmd_buffer, cmd_buffer.size + new_cmd_buffer_count);
-    Resize(idx_buffer, idx_buffer.size + new_idx_buffer_count);
-
-    auto cmd_write = cmd_buffer.data + cmd_buffer.size - new_cmd_buffer_count;
-    idx_write_ptr = idx_buffer.data + idx_buffer.size - new_idx_buffer_count;
-    for (u32 i = 1; i < channels_count; i++) {
-        DrawChannel const& ch = channels[i];
-        if (auto const sz = ch.cmd_buffer.size) {
-            CopyMemory(cmd_write, ch.cmd_buffer.data, (usize)sz * sizeof(DrawCmd));
-            cmd_write += sz;
-        }
-        if (auto const sz = ch.idx_buffer.size) {
-            CopyMemory(idx_write_ptr, ch.idx_buffer.data, (usize)sz * sizeof(DrawIdx));
-            idx_write_ptr += sz;
-        }
-    }
-    AddDrawCmd();
-    channels_count = 1;
-}
-
-void DrawList::ChannelsSetCurrent(u32 idx) {
-    ASSERT(idx < channels_count);
-    if (channels_current == idx) return;
-    channels[channels_current].cmd_buffer = Move(cmd_buffer);
-    channels[channels_current].idx_buffer = Move(idx_buffer);
-    channels_current = idx;
-    cmd_buffer = Move(channels[channels_current].cmd_buffer);
-    idx_buffer = Move(channels[channels_current].idx_buffer);
-    idx_write_ptr = idx_buffer.data + idx_buffer.size;
 }
 
 void DrawList::PrimReserve(u32 idx_count, u32 vtx_count) {

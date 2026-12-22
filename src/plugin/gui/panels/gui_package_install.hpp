@@ -33,20 +33,21 @@ struct PackageInstallPanelState {
             bool installed {};
         };
 
-        OwnedString package_path {};
+        String package_path {}; // In paths_arena.
         BoundedArray<ComponentResult, 8> components {};
         u8 num_truncated {};
         BoundedString<license::k_max_email_size> license_email {};
 
         // Empty if the package's preset bank doesn't name a usable default preset.
-        OwnedString default_preset_path {};
+        String default_preset_path {}; // In paths_arena.
         bool default_preset_auto_loaded {};
 
         // Applied when the dialogue is closed with Done.
         bool load_default_preset {};
         bool trash_package_file {};
     };
-    MallocObjectList<SuccessfulInstall> successful_installs {};
+    BoundedArray<SuccessfulInstall, 16> successful_installs {};
+    ArenaAllocator paths_arena {Malloc::Instance()}; // Reset when successful_installs empties.
 };
 
 static ComponentDisplayNameString ComponentDisplayName(package::InstallJob::Component const& component) {
@@ -877,6 +878,7 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
         if (record.trash_package_file)
             RequestTrash(file_trasher, TrashItemType::PackageFile, record.package_path);
         Remove(panel_state.successful_installs, 0);
+        if (!panel_state.successful_installs.size) panel_state.paths_arena.ResetCursorAndConsolidateRegions();
         builder.imgui.CloseModal(PreferencesPanelState::k_panel_id);
     }
 }
@@ -1006,9 +1008,9 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                         auto_loaded = true;
                     }
 
-                    if (panel_state.successful_installs.size < 16) {
+                    if (panel_state.successful_installs.size != panel_state.successful_installs.Capacity()) {
                         PackageInstallPanelState::SuccessfulInstall record {};
-                        record.package_path = OwnedString::Clone(job.job->path);
+                        record.package_path = panel_state.paths_arena.Clone(job.job->path);
                         for (auto const& component : job.job->components) {
                             if (record.components.size == record.components.Capacity()) {
                                 if (record.num_truncated !=
@@ -1024,9 +1026,9 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                                    });
                         }
                         AssignTruncating(record.license_email, job.job->license_email);
-                        record.default_preset_path = OwnedString::Clone(suggested_default_preset);
+                        record.default_preset_path = panel_state.paths_arena.Clone(suggested_default_preset);
                         record.default_preset_auto_loaded = auto_loaded;
-                        Append(panel_state.successful_installs, Move(record));
+                        Append(panel_state.successful_installs, record);
                     } else {
                         if (num_truncated)
                             fmt::FormatAdvanceTruncating(notification_message,

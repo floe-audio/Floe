@@ -17,23 +17,22 @@ struct ThreadPool {
 
     void Init(String pool_name, Optional<u32> num_threads) {
         ZoneScoped;
-        ASSERT_EQ(m_workers.size, 0u);
+        ASSERT_EQ(m_num_workers, 0u);
         ASSERT(pool_name.size < k_max_thread_name_size - 4u);
         if (!num_threads) {
             auto const cpus = (s16)CachedSystemStats().num_logical_cpus;
             s16 t = (cpus / 4) * 3; // 75% of CPUs.
             if (t + 2 > cpus) t = cpus - 2; // Leave at least 2 CPUs free.
             if (t < 1) t = 1; // At least 1 thread.
-            ASSERT(t < 9000);
             num_threads = (u32)t;
         }
+        m_num_workers = Min(*num_threads, (u32)m_workers.size);
 
-        LogInfo(ModuleName::Main, "Starting thread pool with {} threads", num_threads);
+        LogInfo(ModuleName::Main, "Starting thread pool with {} threads", m_num_workers);
 
-        ResizeDefaultConstructed(m_workers, *num_threads);
-        for (auto [i, w] : Enumerate(m_workers)) {
-            auto const name = fmt::FormatInline<k_max_thread_name_size>("{}:{}", pool_name, i);
-            w.Start([this]() { WorkerProc(this); }, name, {});
+        for (auto const worker_index : Range(m_num_workers)) {
+            auto const name = fmt::FormatInline<k_max_thread_name_size>("{}:{}", pool_name, worker_index);
+            m_workers[worker_index].Start([this]() { WorkerProc(this); }, name, {});
         }
     }
 
@@ -44,16 +43,16 @@ struct ThreadPool {
             m_thread_stop_requested.Store(true, StoreMemoryOrder::Release);
         }
         m_cond_var.WakeAll();
-        for (auto& t : m_workers)
-            if (t.Joinable()) t.Join();
-        Clear(m_workers);
+        for (auto const worker_index : Range(m_num_workers))
+            if (m_workers[worker_index].Joinable()) m_workers[worker_index].Join();
+        m_num_workers = 0;
         m_thread_stop_requested.Store(false, StoreMemoryOrder::Release);
     }
 
     void AddJob(FunctionType f, JobPriority priority = JobPriority::Normal) {
         ZoneScoped;
         ASSERT(f);
-        ASSERT(m_workers.size > 0);
+        ASSERT(m_num_workers > 0);
         {
             ScopedMutexLock const lock(m_mutex);
             m_job_queues[ToInt(priority)].Push(f);
@@ -88,7 +87,7 @@ struct ThreadPool {
     template <typename Work, typename Cleanup, typename OnResultSet>
     void Async(auto& future, AsyncJob<Work, Cleanup, OnResultSet> job) {
         ZoneScoped;
-        ASSERT(m_workers.size > 0);
+        ASSERT(m_num_workers > 0);
 
         using FutureType = RemoveReference<decltype(future)>;
 
@@ -144,7 +143,8 @@ struct ThreadPool {
         }
     }
 
-    MallocObjectList<Thread> m_workers {};
+    Array<Thread, 128> m_workers {};
+    u32 m_num_workers {};
     Atomic<bool> m_thread_stop_requested {};
     Mutex m_mutex {};
     ConditionVariable m_cond_var {};
