@@ -478,12 +478,6 @@ static String CurrentItemUnlistedTooltip(Arena& arena, String type, CurrentItemS
 
 BrowserItemResult
 DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions const& options) {
-    // Lists can be huge, so a row that was off-screen last frame is only an empty box of the height it had.
-    auto const offscreen_height = ({
-        auto const height = state.offscreen_row_heights.Find(options.item_id);
-        height ? Optional<f32> {*height} : k_nullopt;
-    });
-
     auto item =
         DoBox(builder,
               {
@@ -492,10 +486,11 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                   .background_fill_colours = Col {.c = options.is_current ? Col::Highlight : Col::None},
                   .background_fill_auto_hot_active_overlay = true,
                   .layout {
-                      .size = {layout::k_fill_parent, offscreen_height.ValueOr(layout::k_hug_contents)},
+                      .size = {layout::k_fill_parent, layout::k_hug_contents},
                       .contents_padding = {.l = k_browser_row_pad_x},
                       .contents_direction = layout::Direction::Row,
                   },
+                  .cull_contents_when_offscreen = true,
                   .value_popup = options.value_popup,
                   .value_popup_delay_secs = 0.4,
                   .tooltip = FunctionRef<String()>([&]() -> String {
@@ -523,18 +518,7 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                                });
     };
 
-    auto const is_near_visible = [&](Rect window_rect) {
-        return builder.imgui.IsRectVisible(window_rect.Expanded(WwToPixels(100.0f)));
-    };
-
-    if (offscreen_height) {
-        if (auto const rect = BoxRect(builder, item);
-            rect && is_near_visible(builder.imgui.ViewportRectToWindowRect(*rect))) {
-            state.offscreen_row_heights.Delete(options.item_id);
-            GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
-        }
-        return {item, false, do_keyboard_navigation()};
-    }
+    if (item.contents_culled) return {item, false, do_keyboard_navigation()};
 
     if (options.icons.size) {
         auto const icon_container = DoBox(builder,
@@ -599,9 +583,6 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                                       });
 
         if (options.is_current) DrawLocateFlash(builder, item);
-
-        if (!is_near_visible(window_rect))
-            state.offscreen_row_heights.Insert(options.item_id, PixelsToWw(rect->h));
     }
 
     if (options.is_default) {

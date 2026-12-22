@@ -302,9 +302,6 @@ struct CommonBrowserState {
     MallocArrayList<u64> collapsed_filter_headers {};
     MallocArrayList<u64> expanded_filter_headers {};
 
-    // In WW, keyed by item id. See DoBrowserItem.
-    DynamicHashTable<u64, f32> offscreen_row_heights {Malloc::Instance()};
-
     BoundedString<100> search {};
     BoundedString<100> filter_search {};
     // Both synced from preferences each frame; filter_mode follows mode.

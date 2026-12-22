@@ -76,6 +76,7 @@ struct Box {
     bool32 is_hot : 1 = false;
     bool32 is_active : 1 = false;
     bool32 button_fired : 1 = false;
+    bool32 contents_culled : 1 = false; // See BoxConfig::cull_contents_when_offscreen.
 };
 
 struct BoxViewportConfig {
@@ -199,6 +200,10 @@ struct GuiBuilder {
 
     // Persistent: previous frame's box count per viewport, used to pre-reserve hash tables.
     DynamicHashTable<imgui::Id, u32> prev_box_counts {Malloc::Instance()};
+
+    // Persistent: sizes in WW of boxes whose contents are culled, see
+    // BoxConfig::cull_contents_when_offscreen.
+    DynamicHashTable<imgui::Id, f32x2> culled_box_sizes {Malloc::Instance()};
 };
 
 void BeginFrame(GuiBuilder& builder, GuiBuilder::Config const& config);
@@ -289,6 +294,11 @@ struct BoxConfig {
     Edges border_edges = 0b1111;
 
     layout::ItemOptions layout {}; // Don't set parent here, use BoxConfig::parent instead.
+
+    // For rows of long scrolling lists. While the box is well outside the visible area, the returned Box has
+    // contents_culled set and any hug-contents axis keeps the size it had when it was last built in full:
+    // return early instead of building the box's children.
+    bool cull_contents_when_offscreen = false;
 
     // Shown immediately while hovered or dragged, regardless of preferences. For information the UI doesn't
     // otherwise show: a knob's value, a meter's level, a preset's description.

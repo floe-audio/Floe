@@ -255,6 +255,9 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
 
     switch (builder.state->pass) {
         case GuiBuilderPass::LayoutBoxes: {
+            auto const culled_size =
+                config.cull_contents_when_offscreen ? builder.culled_box_sizes.Find(id) : nullptr;
+
             auto const box = Box {
                 .layout_id =
                     layout::CreateItem(builder.state->layout, builder.arena, ({
@@ -267,6 +270,13 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
                                            // values), convert it to pixels.
                                            if (layout.size[0] > 0) layout.size[0] *= cache.pixels_per_ww;
                                            if (layout.size[1] > 0) layout.size[1] *= cache.pixels_per_ww;
+
+                                           if (culled_size) {
+                                               for (auto const axis : Range(2))
+                                                   if (layout.size[axis] == layout::k_hug_contents)
+                                                       layout.size[axis] =
+                                                           (*culled_size)[axis] * cache.pixels_per_ww;
+                                           }
 
                                            layout.margins.lrtb *= cache.pixels_per_ww;
                                            layout.contents_gap *= cache.pixels_per_ww;
@@ -304,6 +314,7 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
                                            layout;
                                        })),
                 .imgui_id = id,
+                .contents_culled = culled_size != nullptr,
             };
 
             if (config.size_from_text && wrap_width == k_wrap_to_parent) {
@@ -357,6 +368,17 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
                 }
                 bb.size = far_edge - bb.pos;
                 auto _ = builder.imgui.RegisterAndConvertRect(bb);
+            }
+
+            if (config.cull_contents_when_offscreen) {
+                auto const near_visible =
+                    builder.imgui.IsRectVisible(rect.Expanded(100.0f * cache.pixels_per_ww));
+                if (box.contents_culled && near_visible) {
+                    builder.culled_box_sizes.Delete(id);
+                    GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
+                } else if (!box.contents_culled && !near_visible) {
+                    builder.culled_box_sizes.Insert(id, rect.size / cache.pixels_per_ww);
+                }
             }
 
             if (!builder.imgui.IsRectVisible(rect)) return box;
