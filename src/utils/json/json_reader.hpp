@@ -510,7 +510,7 @@ Parse(String str, EventCallbackRef event_callback, ArenaAllocator& scratch_arena
     EventHandlerContext event_handler_context {scratch_arena, Move(event_callback)};
 
     ArrayList<Frame> stack {};
-    Reserve(stack, scratch_arena, sizeof(Frame) * k_initial_stack_size);
+    Reserve(stack, scratch_arena, k_initial_stack_size);
 
     String key = {};
     TokenType prev_token_type = {};

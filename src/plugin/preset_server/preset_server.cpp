@@ -871,7 +871,7 @@ struct FoldersAggregateInfo {
             }
             ranks;
         });
-        Resize(folder_display_order, arena, folder_node_indices.size);
+        folder_display_order = arena.AllocateExactSizeUninitialised<usize>(folder_node_indices.size);
         for (auto const folder_index : Range(folder_display_order.size))
             folder_display_order[folder_index] = folder_index;
         Sort(folder_display_order, [&](usize a, usize b) {
@@ -907,7 +907,7 @@ struct FoldersAggregateInfo {
     OrderedHashTable<String, FolderNode*> scan_folder_nodes;
     ArrayList<usize> folder_node_indices {};
     ArrayList<usize> folder_node_preset_bank_indices {};
-    ArrayList<usize> folder_display_order {};
+    Span<usize> folder_display_order {};
     Bitset<ToInt(PresetFormat::Count)> has_preset_type {};
 };
 

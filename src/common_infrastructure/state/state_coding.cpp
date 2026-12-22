@@ -2068,41 +2068,39 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
 
     // =======================================================================================================
     {
-        struct Mapping {
-            u8 cc_num;
-            u32 param_id;
-        };
-        Mapping* mappings = nullptr;
-        u32 num_mappings = 0;
+        auto& learned_ccs = state.extras.performance_controls.param_learned_ccs;
 
-        if (coder.IsWriting() && args.source == StateSource::Daw) {
-            ArrayList<Mapping> mappings_arr {};
-            for (auto [param_index, ccs] : Enumerate(state.extras.performance_controls.param_learned_ccs)) {
-                for (auto const cc_num : Range(128uz))
-                    if (ccs.Get(cc_num)) {
-                        Append(mappings_arr,
-                               scratch_arena,
-                               Mapping {
-                                   .cc_num = (u8)cc_num,
-                                   .param_id = ParamIndexToId(ParamIndex(param_index)),
-                               });
-                    }
-            }
-            num_mappings = (u32)mappings_arr.size;
-            mappings = ToOwnedSpan(mappings_arr, scratch_arena).data;
-        }
+        u32 num_mappings = 0;
+        if (coder.IsWriting() && args.source == StateSource::Daw)
+            for (auto const& ccs : learned_ccs)
+                num_mappings += (u32)ccs.NumSet();
 
         TRY(coder.CodeNumber(num_mappings, StateVersion::Initial));
-        for (auto i : Range(num_mappings)) {
-            Mapping m {};
-            if (coder.IsWriting()) m = mappings[i];
-            TRY(coder.CodeNumber(m.cc_num, StateVersion::Initial));
-            TRY(coder.CodeNumber(m.param_id, StateVersion::Initial));
-            if (coder.IsReading() && args.source == StateSource::Daw) {
-                auto const index = ParamIdToIndex(m.param_id);
-                if (!index) continue; // Experimental params may be removed
-                if (m.cc_num >= 128) return ErrorCode(CommonError::InvalidFileFormat);
-                state.extras.performance_controls.param_learned_ccs[(usize)*index].Set(m.cc_num);
+
+        if (coder.IsWriting()) {
+            if (num_mappings) {
+                for (auto [param_index, ccs] : Enumerate(learned_ccs)) {
+                    for (auto const cc_index : Range(128uz)) {
+                        if (!ccs.Get(cc_index)) continue;
+                        auto cc_num = (u8)cc_index;
+                        auto param_id = ParamIndexToId(ParamIndex(param_index));
+                        TRY(coder.CodeNumber(cc_num, StateVersion::Initial));
+                        TRY(coder.CodeNumber(param_id, StateVersion::Initial));
+                    }
+                }
+            }
+        } else {
+            for (auto _ : Range(num_mappings)) {
+                u8 cc_num {};
+                u32 param_id {};
+                TRY(coder.CodeNumber(cc_num, StateVersion::Initial));
+                TRY(coder.CodeNumber(param_id, StateVersion::Initial));
+                if (args.source == StateSource::Daw) {
+                    auto const index = ParamIdToIndex(param_id);
+                    if (!index) continue; // Experimental params may be removed
+                    if (cc_num >= 128) return ErrorCode(CommonError::InvalidFileFormat);
+                    learned_ccs[(usize)*index].Set(cc_num);
+                }
             }
         }
     }

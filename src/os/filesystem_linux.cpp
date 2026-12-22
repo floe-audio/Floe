@@ -521,24 +521,21 @@ ErrorCodeOr<void> Delete(String path, DeleteOptions options) {
 
 ErrorCodeOr<void> CreateDirectory(String path, CreateDirectoryOptions options) {
     PathArena temp_path_allocator {Malloc::Instance()};
-    ArrayList<char> buffer {};
-    Assign(buffer, temp_path_allocator, path);
+    auto const null_terminated_path = NullTerminated(path, temp_path_allocator);
 
-    if (mkdir(NullTerminated(buffer, temp_path_allocator), 0700) == 0) {
+    if (mkdir(null_terminated_path, 0700) == 0) {
         return k_success;
     } else {
         if (errno == EEXIST && !options.fail_if_exists) return k_success;
         if (errno == ENOENT && options.create_intermediate_directories) {
-            Clear(buffer);
-            for (auto const part : SplitIterator {path, '/'}) {
-                Append(buffer, temp_path_allocator, '/');
-                AppendSpan(buffer, temp_path_allocator, part);
-                if (mkdir(NullTerminated(buffer, temp_path_allocator), 0700) != 0) {
-                    if (errno == EEXIST)
-                        continue;
-                    else
-                        return FilesystemErrnoErrorCode(errno);
-                }
+            // Create each ancestor in turn by temporarily terminating the path at each separator.
+            for (auto const end_pos : Range(1uz, path.size + 1)) {
+                if (end_pos != path.size && path[end_pos] != '/') continue;
+                null_terminated_path[end_pos] = '\0';
+                auto const mkdir_result = mkdir(null_terminated_path, 0700);
+                auto const mkdir_errno = errno;
+                if (end_pos != path.size) null_terminated_path[end_pos] = '/';
+                if (mkdir_result != 0 && mkdir_errno != EEXIST) return FilesystemErrnoErrorCode(mkdir_errno);
             }
             return k_success;
         }

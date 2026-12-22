@@ -30,22 +30,24 @@ int RunBenchmarks(Benchmarker& benchmarker, RunConfig const& config) {
         return 0;
     }
 
-    ArrayList<BenchmarkCase*> matched {};
-    for (auto& bench : benchmarker.benchmark_cases)
-        if (MatchesFilter(config.filter_patterns, bench.name)) Append(matched, benchmarker.arena, &bench);
+    auto const matches = [&](BenchmarkCase const& bench) {
+        return MatchesFilter(config.filter_patterns, bench.name);
+    };
 
-    if (matched.size == 0) {
+    if (!FindIf(benchmarker.benchmark_cases, matches)) {
         StdPrintF(StdStream::Err, "No benchmarks matched the filter\n");
         return 1;
     }
 
     BenchmarkContext const context {.arena = benchmarker.arena, .args = config.args};
 
-    for (auto* bench : matched)
-        if (bench->f)
-            bench->f();
+    for (auto& bench : benchmarker.benchmark_cases) {
+        if (!matches(bench)) continue;
+        if (bench.f)
+            bench.f();
         else
-            bench->contextual_f(context);
+            bench.contextual_f(context);
+    }
 
     return 0;
 }

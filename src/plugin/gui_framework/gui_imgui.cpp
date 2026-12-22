@@ -911,18 +911,28 @@ void Context::EndFrame() {
     };
 
     // We group all viewports that are root viewports.
-    ArrayList<Viewport*> nesting_roots {};
-    for (auto& viewport : viewports)
-        if (viewport->active && viewport->root_viewport == viewport)
-            Append(nesting_roots, scratch_arena, viewport);
-
-    // For each of the root viewports, we find all the viewports that are children of them.
-    auto const nested_sorting_bins = scratch_arena.NewMultiple<ArrayList<Viewport*>>(nesting_roots.size);
-    for (auto const root : Range(nesting_roots.size)) {
+    auto const nesting_roots = ({
+        auto roots = scratch_arena.AllocateExactSizeUninitialised<Viewport*>(viewports.size);
+        usize num_roots = 0;
         for (auto& viewport : viewports)
-            if (viewport->active && viewport->root_viewport == nesting_roots[root] &&
-                viewport->root_viewport != viewport)
-                Append(nested_sorting_bins[root], scratch_arena, viewport);
+            if (viewport->active && viewport->root_viewport == viewport) roots[num_roots++] = viewport;
+        roots.SubSpan(0, num_roots);
+    });
+
+    // For each of the root viewports, we find all the viewports that are children of them. Every viewport
+    // has exactly one root so the bins are consecutive slices of a single buffer.
+    auto const nested_sorting_bins = scratch_arena.NewMultiple<Span<Viewport*>>(nesting_roots.size);
+    {
+        auto const nested_viewports = scratch_arena.AllocateExactSizeUninitialised<Viewport*>(viewports.size);
+        usize num_nested = 0;
+        for (auto const root : Range(nesting_roots.size)) {
+            auto const bin_start = num_nested;
+            for (auto& viewport : viewports)
+                if (viewport->active && viewport->root_viewport == nesting_roots[root] &&
+                    viewport->root_viewport != viewport)
+                    nested_viewports[num_nested++] = viewport;
+            nested_sorting_bins[root] = nested_viewports.SubSpan(bin_start, num_nested - bin_start);
+        }
     }
 
     // For each bin that contains a whole load of unsorted viewports with the same root, we
@@ -940,25 +950,27 @@ void Context::EndFrame() {
             confirm_viewport(viewport);
     }
 
-    ArrayList<Viewport*> floating {};
+    auto const floating = ({
+        auto buffer = scratch_arena.AllocateExactSizeUninitialised<Viewport*>(nesting_roots.size);
+        usize num_floating = 0;
+        auto const add_if_not_already_there = [&](Viewport* root) {
+            if (!Contains(buffer.SubSpan(0, num_floating), root)) buffer[num_floating++] = root;
+        };
 
-    for (auto const i : Range(nested_sorting_bins.size)) {
-        if (nesting_roots[i]->cfg.mode == ViewportMode::Contained) continue;
-        if (Contains(open_modals, nesting_roots[i])) continue;
-        if (Contains(open_popups, nesting_roots[i])) continue;
-        AppendIfNotAlreadyThere(floating, scratch_arena, nesting_roots[i]);
-    }
-
-    for (auto& modal : open_modals) {
-        if (modal_just_opened == modal->id) continue;
-
-        for (auto const j : Range(nesting_roots.size)) {
-            if (modal == nesting_roots[j]) {
-                AppendIfNotAlreadyThere(floating, scratch_arena, nesting_roots[j]);
-                break;
-            }
+        for (auto const root : nesting_roots) {
+            if (root->cfg.mode == ViewportMode::Contained) continue;
+            if (Contains(open_modals, root)) continue;
+            if (Contains(open_popups, root)) continue;
+            add_if_not_already_there(root);
         }
-    }
+
+        for (auto& modal : open_modals) {
+            if (modal_just_opened == modal->id) continue;
+            if (Contains(nesting_roots, modal)) add_if_not_already_there(modal);
+        }
+
+        buffer.SubSpan(0, num_floating);
+    });
 
     Sort(floating, [](Viewport* a, Viewport* b) { return a->cfg.z_order < b->cfg.z_order; });
 

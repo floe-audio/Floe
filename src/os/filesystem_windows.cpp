@@ -745,22 +745,20 @@ ErrorCodeOr<MutableString> AbsolutePath(Allocator& a, String path) {
     // Relative paths cannot start with the long-path prefix: //?/
     auto const wide_path = TRY(path::MakePathForWin32(path, temp_path_arena, false));
 
-    ArrayList<wchar_t> wide_result {};
-    Reserve(wide_result, temp_path_arena, MAX_PATH + 1);
+    auto wide_buffer = temp_path_arena.AllocateExactSizeUninitialised<wchar_t>(MAX_PATH + 1);
 
-    auto path_len =
-        GetFullPathNameW(wide_path.path.data, (DWORD)wide_result.Capacity(), wide_result.data, nullptr);
+    auto path_len = GetFullPathNameW(wide_path.path.data, (DWORD)wide_buffer.size, wide_buffer.data, nullptr);
     if (path_len == 0) return FilesystemWin32ErrorCode(GetLastError(), "GetFullPathNameW");
 
-    if (path_len >= (DWORD)wide_result.Capacity()) {
-        Reserve(wide_result, temp_path_arena, path_len + 1);
-        path_len =
-            GetFullPathNameW(wide_path.path.data, (DWORD)wide_result.Capacity(), wide_result.data, nullptr);
+    if (path_len >= (DWORD)wide_buffer.size) {
+        // The buffer was too small; path_len is the size needed including the null terminator.
+        wide_buffer = temp_path_arena.ResizeType(wide_buffer, 0, path_len);
+        path_len = GetFullPathNameW(wide_path.path.data, (DWORD)wide_buffer.size, wide_buffer.data, nullptr);
         if (path_len == 0) return FilesystemWin32ErrorCode(GetLastError(), "GetFullPathNameW");
     }
-    Resize(wide_result, temp_path_arena, (usize)path_len);
+    ASSERT(path_len < wide_buffer.size);
 
-    auto result = Narrow(a, wide_result.Items()).Value();
+    auto result = Narrow(a, WString {wide_buffer.data, (usize)path_len}).Value();
 
     // It's possible that we can have a path ending with a directory separator here (Sentry #cefed9eb). Unsure
     // under what conditions it's possible. Let's just be safe for now.

@@ -519,11 +519,16 @@ ReadMdata(Reader& reader, String filepath, ArenaAllocator& result_arena, ArenaAl
         for (auto const trigger_event_index : ::Range(ToInt(TriggerEvent::Count))) {
             for (auto const rr_group : inst.round_robin_sequence_groups[trigger_event_index]) {
                 for (auto const rr_index : ::Range(rr_group.max_rr_pos + 1)) {
-                    ArrayList<Region*> group {};
-                    for (auto& region : inst.regions)
-                        if (!region.trigger.round_robin_index ||
-                            region.trigger.round_robin_index.Value() == rr_index)
-                            Append(group, scratch_arena, &region);
+                    auto const group = ({
+                        auto buffer =
+                            scratch_arena.AllocateExactSizeUninitialised<Region*>(inst.regions.size);
+                        usize num_in_group = 0;
+                        for (auto& region : inst.regions)
+                            if (!region.trigger.round_robin_index ||
+                                region.trigger.round_robin_index.Value() == rr_index)
+                                buffer[num_in_group++] = &region;
+                        buffer.SubSpan(0, num_in_group);
+                    });
 
                     ArrayList<ArrayList<Region*>*> key_range_bins {};
                     for (auto& region : group) {
@@ -552,7 +557,8 @@ ReadMdata(Reader& reader, String filepath, ArenaAllocator& result_arena, ArenaAl
                         // the Lua format anyways.
                         if (regions[0]->trigger.key_range == Range<u8> {1, 2}) continue;
 
-                        ArrayList<Range<u16>> new_ranges {};
+                        auto const new_ranges =
+                            scratch_arena.AllocateExactSizeUninitialised<Range<u16>>(regions.size);
 
                         for (auto const i : ::Range(regions.size)) {
                             auto& region = regions[i];
@@ -582,14 +588,11 @@ ReadMdata(Reader& reader, String filepath, ArenaAllocator& result_arena, ArenaAl
                                 }
                             }
 
-                            Append(new_ranges, scratch_arena, new_range);
+                            new_ranges[i] = new_range;
                         }
 
-                        auto regions_it = regions.begin();
-                        auto new_ranges_it = new_ranges.begin();
-                        for (; regions_it != regions.end() && new_ranges_it != new_ranges.end();
-                             ++regions_it, ++new_ranges_it)
-                            (*regions_it)->trigger.velocity_range = *new_ranges_it;
+                        for (auto const i : ::Range(regions.size))
+                            regions[i]->trigger.velocity_range = new_ranges[i];
 
                         for (auto const vel : ::Range<u16>(1000)) {
                             int num = 0;

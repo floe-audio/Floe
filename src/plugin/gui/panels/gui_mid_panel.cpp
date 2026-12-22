@@ -284,15 +284,18 @@ static void HandleStandaloneScreenshotHotkey(GuiState& g, GuiFrameContext const&
 
     ArenaAllocator scratch {PageAllocator::Instance()};
 
-    ArrayList<char> slug {};
-    for (auto const c : lib_name)
-        if (IsAlphanum(c))
-            Append(slug, scratch, ToLowercaseAscii(c));
-        else if (slug.size && Last(slug) != '-')
-            Append(slug, scratch, '-');
-    while (slug.size && Last(slug) == '-')
-        Pop(slug);
-    if (slug.size == 0) AppendSpan(slug, scratch, "floe"_s);
+    String const slug = ({
+        auto buffer = scratch.AllocateExactSizeUninitialised<char>(lib_name.size);
+        usize size = 0;
+        for (auto const c : lib_name)
+            if (IsAlphanum(c))
+                buffer[size++] = ToLowercaseAscii(c);
+            else if (size && buffer[size - 1] != '-')
+                buffer[size++] = '-';
+        while (size && buffer[size - 1] == '-')
+            --size;
+        size ? (String)buffer.SubSpan(0, size) : "floe"_s;
+    });
 
     auto const dir = KnownDirectoryWithSubdirectories(scratch,
                                                       KnownDirectoryType::Documents,
@@ -303,7 +306,7 @@ static void HandleStandaloneScreenshotHotkey(GuiState& g, GuiFrameContext const&
     auto const path = ({
         String candidate_path {};
         for (int file_number = 1;; ++file_number) {
-            candidate_path = fmt::Format(scratch, "{}/{}-gui-{}.png", dir, (String)slug, file_number);
+            candidate_path = fmt::Format(scratch, "{}/{}-gui-{}.png", dir, slug, file_number);
             auto const t = GetFileType(candidate_path);
             if (!t.HasValue() || t.Value() != FileType::File) break;
         }

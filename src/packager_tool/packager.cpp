@@ -544,9 +544,13 @@ static ErrorCodeOr<void> WriteTagGroups(json::WriteContext& json,
 
     TRY(json::WriteKeyArrayBegin(json, key));
     for (auto const group : EnumIterator<TagCategoryGroup>()) {
-        ArrayList<Entry> group_tags {};
-        for (auto const& [name, tc, _] : tags)
-            if (tc.group == group) Append(group_tags, scratch, Entry {name, tc.count});
+        auto const group_tags = ({
+            auto buffer = scratch.AllocateExactSizeUninitialised<Entry>(tags.size);
+            usize num_in_group = 0;
+            for (auto const& [name, tc, _] : tags)
+                if (tc.group == group) buffer[num_in_group++] = Entry {name, tc.count};
+            buffer.SubSpan(0, num_in_group);
+        });
         if (group_tags.size == 0) continue;
 
         Sort(group_tags, [](Entry const& a, Entry const& b) { return a.count > b.count; });

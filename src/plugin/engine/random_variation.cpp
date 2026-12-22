@@ -193,17 +193,25 @@ static Optional<sample_lib::InstrumentId> PickRandomInstrument(u64& seed,
         sample_lib::Instrument const* inst;
         f32 distance;
     };
-    ArrayList<Candidate> candidates {};
-    for (auto const& lib : libraries)
-        for (auto const* inst : lib->sorted_instruments) {
-            auto const d = InstrumentDistance(*origin_inst, *inst);
-            if (d < 0) continue;
-            // Quantise so instruments with similar (but not identical) distances share a level
-            // and the bucket-normalisation prevents large libraries from drowning small ones.
-            constexpr f32 k_quantum = 0.1f;
-            auto const quantised = Round(d / k_quantum) * k_quantum;
-            Append(candidates, arena, {inst, quantised});
-        }
+    auto const candidates = ({
+        usize num_instruments = 0;
+        for (auto const& lib : libraries)
+            num_instruments += lib->sorted_instruments.size;
+
+        auto buffer = arena.AllocateExactSizeUninitialised<Candidate>(num_instruments);
+        usize num_candidates = 0;
+        for (auto const& lib : libraries)
+            for (auto const* inst : lib->sorted_instruments) {
+                auto const d = InstrumentDistance(*origin_inst, *inst);
+                if (d < 0) continue;
+                // Quantise so instruments with similar (but not identical) distances share a level
+                // and the bucket-normalisation prevents large libraries from drowning small ones.
+                constexpr f32 k_quantum = 0.1f;
+                auto const quantised = Round(d / k_quantum) * k_quantum;
+                buffer[num_candidates++] = {inst, quantised};
+            }
+        buffer.SubSpan(0, num_candidates);
+    });
 
     if (candidates.size == 0) return k_nullopt;
 
@@ -234,13 +242,17 @@ static Optional<sample_lib::InstrumentId> PickRandomInstrument(u64& seed,
         }
     }
 
-    ArrayList<sample_lib::Instrument const*> at_level {};
-    for (auto const& c : candidates)
-        if (c.distance == picked_distance) Append(at_level, arena, c.inst);
-    if (at_level.size == 0) return k_nullopt;
+    auto const is_at_picked_level = [&](Candidate const& c) { return c.distance == picked_distance; };
+    auto const num_at_level = CountIf(candidates, is_at_picked_level);
+    if (num_at_level == 0) return k_nullopt;
 
-    auto const pick = RandomIntInRange<usize>(seed, 0, at_level.size - 1);
-    return sample_lib::InstrumentId {.library = at_level[pick]->library.id, .inst_id {at_level[pick]->id}};
+    auto remaining_to_skip = RandomIntInRange<usize>(seed, 0, num_at_level - 1);
+    for (auto const& c : candidates) {
+        if (!is_at_picked_level(c)) continue;
+        if (remaining_to_skip-- == 0)
+            return sample_lib::InstrumentId {.library = c.inst->library.id, .inst_id {c.inst->id}};
+    }
+    PanicIfReached();
 }
 
 void LoadRandomVariation(Engine& engine, f32 amount) {

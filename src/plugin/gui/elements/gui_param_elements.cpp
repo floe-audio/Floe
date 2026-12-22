@@ -811,7 +811,8 @@ Span<f32 const> VoiceBlips01(GuiState& g,
     auto& params = g.engine.processor.main_params;
     auto const& markers = g.voice_blip_markers;
 
-    ArrayList<f32> blips {};
+    auto const blips = g.builder.arena.AllocateExactSizeUninitialised<f32>(markers.size);
+    usize num_blips = 0;
     for (auto const& marker : markers) {
         if (!marker.on) continue;
         if (layer_index && marker.layer_index != *layer_index) continue;
@@ -876,15 +877,13 @@ Span<f32 const> VoiceBlips01(GuiState& g,
         });
         if (!knob_linear) continue;
 
-        Append(blips,
-               g.builder.arena,
-               Clamp01(MapTo01(*knob_linear,
-                               dest_knob_param.info.linear_range.min,
-                               dest_knob_param.info.linear_range.max)));
+        blips[num_blips++] = Clamp01(MapTo01(*knob_linear,
+                                             dest_knob_param.info.linear_range.min,
+                                             dest_knob_param.info.linear_range.max));
     }
 
-    if (blips.size) GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
-    return ToOwnedSpan(blips, g.builder.arena);
+    if (num_blips) GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
+    return g.builder.arena.ResizeType(blips, num_blips, num_blips);
 }
 
 Box DoKnobParameter(GuiState& g,

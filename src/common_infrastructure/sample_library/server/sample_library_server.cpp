@@ -553,10 +553,12 @@ static ListedInstrument* FetchOrCreateInstrument(LibrariesAtomicList::Node& lib_
         .ref_count = 0u,
     };
 
-    ArrayList<ListedAudioData*> audio_data_set {};
-
     new_inst->inst.audio_datas =
         new_inst->arena.AllocateExactSizeUninitialised<AudioData const*>(inst.regions.size);
+
+    auto audio_data_set = new_inst->arena.AllocateExactSizeUninitialised<ListedAudioData*>(inst.regions.size);
+    usize audio_data_set_size = 0;
+
     for (auto region_index : Range(inst.regions.size)) {
         auto& region_info = inst.regions[region_index];
         auto& audio_data = new_inst->inst.audio_datas[region_index];
@@ -565,17 +567,19 @@ static ListedInstrument* FetchOrCreateInstrument(LibrariesAtomicList::Node& lib_
             FetchOrCreateAudioData(lib_node, region_info.path, thread_pool_args, new_inst->debug_id);
         audio_data = &ref_audio_data->audio_data;
 
-        AppendIfNotAlreadyThere(audio_data_set, new_inst->arena, ref_audio_data);
+        if (!Contains(audio_data_set.SubSpan(0, audio_data_set_size), ref_audio_data))
+            audio_data_set[audio_data_set_size++] = ref_audio_data;
 
         if (inst.audio_file_path_for_waveform == region_info.path)
             new_inst->inst.file_for_gui_waveform = &ref_audio_data->audio_data;
     }
 
-    for (auto d : audio_data_set)
-        d->ref_count.FetchAdd(1, RmwMemoryOrder::Relaxed);
+    ASSERT(audio_data_set_size);
+    new_inst->audio_data_set =
+        new_inst->arena.ResizeType(audio_data_set, audio_data_set_size, audio_data_set_size);
 
-    ASSERT(audio_data_set.size);
-    new_inst->audio_data_set = ToOwnedSpan(audio_data_set, new_inst->arena);
+    for (auto d : new_inst->audio_data_set)
+        d->ref_count.FetchAdd(1, RmwMemoryOrder::Relaxed);
 
     return new_inst;
 }

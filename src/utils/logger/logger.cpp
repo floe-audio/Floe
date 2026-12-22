@@ -200,7 +200,8 @@ ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(ArenaAllocator& scratch_arena) {
         dir_iterator::Entry const* entry;
         s128 last_modified;
     };
-    ArrayList<Entry> entries_with_last_modified {};
+    auto entries_with_last_modified = scratch_arena.AllocateExactSizeUninitialised<Entry>(entries.size);
+    usize num_entries_with_last_modified = 0;
 
     for (auto const& entry : entries) {
         if (entry.subpath == k_latest_log_filename) continue;
@@ -212,8 +213,9 @@ ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(ArenaAllocator& scratch_arena) {
         // when it was renamed. But that's still a good enough approximation.
         auto const last_modified = TRY(LastModifiedTimeNsSinceEpoch(full_path));
 
-        Append(entries_with_last_modified, scratch_arena, Entry {&entry, last_modified});
+        entries_with_last_modified[num_entries_with_last_modified++] = Entry {&entry, last_modified};
     }
+    entries_with_last_modified.size = num_entries_with_last_modified;
 
     if (entries_with_last_modified.size <= k_max_log_files) return k_success;
 
