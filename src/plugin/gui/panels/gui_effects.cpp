@@ -1977,7 +1977,7 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
             if (RequestedEffectScreenshot() == fx->type)
                 g.imgui.RegisterNamedRect("effects.screenshot-section"_s, window_r);
 
-            DrawFxDividerLine(g, window_r, ToU32(k_rack_divider_col), 0b0001);
+            DrawFxDividerLine(g, window_r, ToU32(k_rack_divider_col), 0b0010);
 
             // Jump requested from the switchboard. The request is only cleared once we've actually
             // scrolled, because on the frame an effect is added to the rack it has no section yet.
