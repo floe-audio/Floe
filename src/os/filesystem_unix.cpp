@@ -23,10 +23,18 @@ static_assert(path::k_max >= PATH_MAX);
 
 ErrorCodeOr<void> WindowsSetFileAttributes(String, Optional<WindowsFileAttributes>) { return k_success; }
 
+ErrorCodeOr<char*> NullTerminatedPath(String path, NullTerminatedPathBuffer& buffer) {
+    if (path.size >= buffer.size) return FilesystemErrnoErrorCode(ENAMETOOLONG);
+    CopyMemory(buffer.data, path.data, path.size);
+    buffer[path.size] = '\0';
+    return buffer.data;
+}
+
 ErrorCodeOr<void> Rename(String from, String to) {
-    PathArena temp_path_allocator {Malloc::Instance()};
+    NullTerminatedPathBuffer from_buffer;
+    NullTerminatedPathBuffer to_buffer;
     auto const result =
-        rename(NullTerminated(from, temp_path_allocator), NullTerminated(to, temp_path_allocator));
+        rename(TRY(NullTerminatedPath(from, from_buffer)), TRY(NullTerminatedPath(to, to_buffer)));
     if (result != 0) {
         switch (result) {
             case EINVAL:
@@ -38,9 +46,9 @@ ErrorCodeOr<void> Rename(String from, String to) {
 }
 
 ErrorCodeOr<FileType> GetFileType(String path) {
-    PathArena temp_path_allocator {Malloc::Instance()};
+    NullTerminatedPathBuffer path_buffer;
     struct ::stat info;
-    auto r = ::stat(NullTerminated(path, temp_path_allocator), &info);
+    auto r = ::stat(TRY(NullTerminatedPath(path, path_buffer)), &info);
     if (r != 0) return FilesystemErrnoErrorCode(errno);
 
     if ((info.st_mode & S_IFMT) == S_IFDIR) return FileType::Directory;
@@ -48,9 +56,9 @@ ErrorCodeOr<FileType> GetFileType(String path) {
 }
 
 ErrorCodeOr<FileIdentity> GetFileIdentity(String path) {
-    PathArena temp_path_allocator {Malloc::Instance()};
+    NullTerminatedPathBuffer path_buffer;
     struct ::stat info;
-    auto r = ::stat(NullTerminated(path, temp_path_allocator), &info);
+    auto r = ::stat(TRY(NullTerminatedPath(path, path_buffer)), &info);
     if (r != 0) return FilesystemErrnoErrorCode(errno, "stat");
     return FileIdentity {.device = (u64)info.st_dev, .file_id = {(u64)info.st_ino, 0}};
 }
@@ -61,8 +69,8 @@ ErrorCodeOr<Iterator> Create(ArenaAllocator& arena, String path, Options options
     path = path::TrimDirectorySeparatorsEnd(path);
     auto result = TRY(Iterator::InternalCreate(arena, path, options));
 
-    ArenaAllocatorWithInlineStorage<1024> scratch_arena {Malloc::Instance()};
-    auto handle = opendir(NullTerminated(result.base_path, scratch_arena));
+    NullTerminatedPathBuffer path_buffer;
+    auto handle = opendir(TRY(NullTerminatedPath(result.base_path, path_buffer)));
     if (!handle) return FilesystemErrnoErrorCode(errno, "opendir");
     result.handle = handle;
 
@@ -107,15 +115,7 @@ ErrorCodeOr<Optional<Entry>> Next(Iterator& it, ArenaAllocator& result_arena) {
 
                 struct stat info {};
                 if (needs_stat) {
-                    PathArena temp_path_allocator {Malloc::Instance()};
-                    auto const full_path = FormatJoin(temp_path_allocator,
-                                                      Array {
-                                                          it.base_path,
-                                                          "/"_s,
-                                                          entry_name,
-                                                          "\0"_s,
-                                                      });
-                    if (stat(full_path.data, &info) != 0) {
+                    if (fstatat(dirfd((DIR*)it.handle), entry->d_name, &info, 0) != 0) {
                         if (errno == ENOENT) {
                             // Broken symlink, or the entry vanished between readdir() and stat().
                             skip = true;
@@ -254,7 +254,8 @@ ErrorCodeOr<void> File::Truncate(u64 new_size) {
 }
 
 ErrorCodeOr<File> OpenFile(String filename, FileMode mode) {
-    PathArena temp_allocator {Malloc::Instance()};
+    NullTerminatedPathBuffer filename_buffer;
+    auto const filename_nt = TRY(NullTerminatedPath(filename, filename_buffer));
 
     int flags = 0;
 
@@ -293,8 +294,7 @@ ErrorCodeOr<File> OpenFile(String filename, FileMode mode) {
         case FileMode::Creation::TruncateExisting: flags |= O_TRUNC; break;
     }
 
-    int fd =
-        open(NullTerminated(filename, temp_allocator), flags, CheckedCast<mode_t>(mode.default_permissions));
+    int fd = open(filename_nt, flags, CheckedCast<mode_t>(mode.default_permissions));
     if (fd == -1) return FilesystemErrnoErrorCode(errno, "open");
     ASSERT(fd >= 0);
 

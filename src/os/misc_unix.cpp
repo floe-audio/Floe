@@ -265,15 +265,15 @@ StdinReadResult ReadStdinByte(u8& out, u32 timeout_ms) {
 bool StdinIsTty() { return isatty(STDIN_FILENO) != 0; }
 
 ErrorCodeOr<LibraryHandle> LoadLibrary(String path) {
-    PathArena path_arena {Malloc::Instance()};
-    auto handle = dlopen(NullTerminated(path, path_arena), RTLD_NOW | RTLD_LOCAL);
+    NullTerminatedPathBuffer path_buffer;
+    auto handle = dlopen(TRY(NullTerminatedPath(path, path_buffer)), RTLD_NOW | RTLD_LOCAL);
     if (handle == nullptr) return ErrnoErrorCode(errno, "dlopen");
     return (LibraryHandle)(uintptr)handle;
 }
 
 ErrorCodeOr<void*> SymbolFromLibrary(LibraryHandle library, String symbol_name) {
-    PathArena path_arena {Malloc::Instance()};
-    auto symbol = dlsym((void*)library, NullTerminated(symbol_name, path_arena));
+    ArenaAllocatorWithInlineStorage<200> temp_allocator {Malloc::Instance()};
+    auto symbol = dlsym((void*)library, NullTerminated(symbol_name, temp_allocator));
     if (symbol == nullptr) return ErrnoErrorCode(errno, "dlsym");
     return symbol;
 }

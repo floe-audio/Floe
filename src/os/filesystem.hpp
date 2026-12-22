@@ -252,6 +252,19 @@ ErrorCodeOr<void> ReadSectionOfFileAndWriteToOtherFile(File& file_to_read_from,
 
 using PathArena = ArenaAllocatorWithInlineStorage<2000>;
 
+// Stack buffers for passing a path to the OS without allocating. A path that doesn't fit is an error.
+#if IS_WINDOWS
+// Big: only declare these in functions that don't recurse, and no more than a couple at a time, because we
+// often run on a host's thread with a small stack.
+using Win32PathBuffer = Array<wchar_t, 32767 + 1 + "\\\\?\\UNC\\"_s.size>;
+ErrorCodeOr<path::Win32Path>
+MakePathForWin32(Span<String const> parts, Win32PathBuffer& buffer, bool long_path_prefix);
+ErrorCodeOr<path::Win32Path> MakePathForWin32(String path, Win32PathBuffer& buffer, bool long_path_prefix);
+#else
+using NullTerminatedPathBuffer = Array<char, path::k_max>;
+ErrorCodeOr<char*> NullTerminatedPath(String path, NullTerminatedPathBuffer& buffer);
+#endif
+
 // Generic directories, they won't have a 'Floe' subdirectory
 enum class KnownDirectoryType : u8 {
     Documents,

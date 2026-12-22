@@ -262,8 +262,8 @@ void UnlockSharedMemory(LockableSharedMemory& memory) {
 }
 
 ErrorCodeOr<LibraryHandle> LoadLibrary(String path) {
-    PathArena temp_allocator {Malloc::Instance()};
-    auto const w_path = TRY(path::MakePathForWin32(path, temp_allocator, true));
+    Win32PathBuffer path_buffer;
+    auto const w_path = TRY(MakePathForWin32(path, path_buffer, true));
     auto handle = LoadLibraryW(w_path.path.data);
     if (handle == nullptr) return Win32ErrorCode(GetLastError(), "LoadLibrary");
     return (LibraryHandle)(uintptr)handle;

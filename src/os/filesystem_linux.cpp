@@ -50,9 +50,10 @@ static ErrorCodeOr<ssize> CopyFile(char const* source, char const* destination) 
 }
 
 ErrorCodeOr<void> CopyFile(String from, String to, ExistingDestinationHandling existing) {
-    PathArena temp_path_allocator {Malloc::Instance()};
-    auto from_nt = NullTerminated(from, temp_path_allocator);
-    auto to_nt = NullTerminated(to, temp_path_allocator);
+    NullTerminatedPathBuffer from_buffer;
+    NullTerminatedPathBuffer to_buffer;
+    auto from_nt = TRY(NullTerminatedPath(from, from_buffer));
+    auto to_nt = TRY(NullTerminatedPath(to, to_buffer));
 
     if (access(to_nt, F_OK) == 0) {
         switch (existing) {
@@ -484,8 +485,8 @@ ErrorCodeOr<String> TrashFileOrDirectory(String path, Allocator& allocator) {
 }
 
 ErrorCodeOr<void> Delete(String path, DeleteOptions options) {
-    PathArena temp_path_allocator {Malloc::Instance()};
-    auto const path_ptr = NullTerminated(path, temp_path_allocator);
+    NullTerminatedPathBuffer path_buffer;
+    auto const path_ptr = TRY(NullTerminatedPath(path, path_buffer));
 
     if (remove(path_ptr) == 0)
         return k_success;
@@ -520,8 +521,8 @@ ErrorCodeOr<void> Delete(String path, DeleteOptions options) {
 }
 
 ErrorCodeOr<void> CreateDirectory(String path, CreateDirectoryOptions options) {
-    PathArena temp_path_allocator {Malloc::Instance()};
-    auto const null_terminated_path = NullTerminated(path, temp_path_allocator);
+    NullTerminatedPathBuffer path_buffer;
+    auto const null_terminated_path = TRY(NullTerminatedPath(path, path_buffer));
 
     if (mkdir(null_terminated_path, 0700) == 0) {
         return k_success;

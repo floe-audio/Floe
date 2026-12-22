@@ -49,6 +49,63 @@ static ErrorCode FilesystemWin32ErrorCode(DWORD win32_code,
     return Win32ErrorCode(win32_code, extra_debug_info, loc);
 }
 
+ErrorCodeOr<path::Win32Path>
+MakePathForWin32(Span<String const> parts, Win32PathBuffer& buffer, bool long_path_prefix) {
+    constexpr WString k_network_long_path_prefix = L"\\\\?\\UNC\\";
+    static_assert(buffer.size == 32767 + 1 + k_network_long_path_prefix.size);
+
+    if (!parts.size) {
+        buffer[0] = L'\0';
+        return path::Win32Path {.path = {buffer.data, 0}, .prefix_size = 0};
+    }
+
+    // The path is written after a gap so that whichever prefix turns out to be needed can be put in front.
+    auto start = k_network_long_path_prefix.size;
+    auto end = start;
+    usize root_size = 0;
+
+    for (auto const [part_index, whole_part] : Enumerate(parts)) {
+        auto part = whole_part;
+        if (part_index != 0) {
+            while (part.size && (Last(part) == '\\' || Last(part) == '/'))
+                part.RemoveSuffix(1);
+            while (part.size && (part[0] == '\\' || part[0] == '/'))
+                part.RemovePrefix(1);
+            if (!part.size) continue;
+        }
+
+        // Room for a separator and the null terminator. UTF-8 never widens to more units than it has bytes.
+        if (end + part.size + 2 > buffer.size) return FilesystemWin32ErrorCode(ERROR_FILENAME_EXCED_RANGE);
+
+        if (part_index != 0) buffer[end++] = L'\\';
+        end += WidenToBuffer(buffer.data + end, part).Value();
+        if (part_index == 0) root_size = end - start;
+    }
+
+    usize prefix_size = 0;
+    if (long_path_prefix) {
+        auto prefix = path::k_win32_long_path_prefix;
+        if (path::IsNetworkShare(WString {buffer.data + start, root_size})) {
+            prefix = k_network_long_path_prefix;
+            start += 2; // The prefix replaces the share's 2 leading slashes.
+        }
+        start -= prefix.size;
+        CopyMemory(buffer.data + start, prefix.data, prefix.size * sizeof(wchar_t));
+        prefix_size = prefix.size;
+    }
+
+    auto const result = MutableWString {buffer.data + start, end - start};
+    for (auto& c : result)
+        if (c == L'/') c = L'\\';
+    buffer[end] = L'\0';
+
+    return path::Win32Path {.path = result, .prefix_size = prefix_size};
+}
+
+ErrorCodeOr<path::Win32Path> MakePathForWin32(String path, Win32PathBuffer& buffer, bool long_path_prefix) {
+    return MakePathForWin32(ArrayT<String>({path}), buffer, long_path_prefix);
+}
+
 ErrorCodeOr<bool> File::Lock(FileLockOptions options) {
     DWORD flags = 0;
     switch (options.type) {
@@ -165,10 +222,8 @@ ErrorCodeOr<u64> File::FileSize() {
 
 ErrorCodeOr<File> OpenFile(String filename, FileMode mode) {
     ASSERT(IsValidUtf8(filename));
-    PathArena temp_allocator {Malloc::Instance()};
-
-    auto const w_path =
-        TRY(path::MakePathForWin32(filename, temp_allocator, path::IsAbsolute(filename))).path;
+    Win32PathBuffer path_buffer;
+    auto const w_path = TRY(MakePathForWin32(filename, path_buffer, path::IsAbsolute(filename))).path;
 
     auto const access = ({
         DWORD a {};
@@ -283,9 +338,8 @@ ErrorCodeOr<void> WindowsSetFileAttributes(String path, Optional<WindowsFileAttr
         if (attributes->hidden) attribute_flags |= FILE_ATTRIBUTE_HIDDEN;
     }
 
-    PathArena temp_path_arena {Malloc::Instance()};
-    if (!SetFileAttributesW(TRY(path::MakePathForWin32(path, temp_path_arena, true)).path.data,
-                            attribute_flags))
+    Win32PathBuffer path_buffer;
+    if (!SetFileAttributesW(TRY(MakePathForWin32(path, path_buffer, true)).path.data, attribute_flags))
         return FilesystemWin32ErrorCode(GetLastError(), "SetFileAttributesW");
     return k_success;
 }
@@ -319,8 +373,8 @@ ErrorCodeOr<void> CreateDirectory(String path, CreateDirectoryOptions options) {
     ASSERT(IsValidUtf8(path));
     ASSERT(path::IsAbsolute(path));
 
-    PathArena temp_path_arena {Malloc::Instance()};
-    auto const wide_path = TRY(path::MakePathForWin32(path, temp_path_arena, true));
+    Win32PathBuffer path_buffer;
+    auto const wide_path = TRY(MakePathForWin32(path, path_buffer, true));
 
     if (CreateDirectoryW(wide_path.path.data, nullptr) != 0)
         return k_success;
@@ -696,10 +750,9 @@ ErrorCodeOr<FileType> GetFileType(String absolute_path) {
     ASSERT(path::IsAbsolute(absolute_path));
     ASSERT(IsValidUtf8(absolute_path));
 
-    PathArena temp_path_arena {Malloc::Instance()};
-
+    Win32PathBuffer path_buffer;
     auto const attributes =
-        GetFileAttributesW(TRY(path::MakePathForWin32(absolute_path, temp_path_arena, true)).path.data);
+        GetFileAttributesW(TRY(MakePathForWin32(absolute_path, path_buffer, true)).path.data);
     if (attributes == INVALID_FILE_ATTRIBUTES)
         return FilesystemWin32ErrorCode(GetLastError(), "GetFileAttributesW");
 
@@ -711,18 +764,17 @@ ErrorCodeOr<FileIdentity> GetFileIdentity(String absolute_path) {
     ASSERT(path::IsAbsolute(absolute_path));
     ASSERT(IsValidUtf8(absolute_path));
 
-    PathArena temp_path_arena {Malloc::Instance()};
+    Win32PathBuffer path_buffer;
 
     // Zero access rights is enough to query metadata. Directories can only be opened with
     // FILE_FLAG_BACKUP_SEMANTICS. Without FILE_FLAG_OPEN_REPARSE_POINT, symlinks and junctions are followed.
-    auto const handle =
-        CreateFileW(TRY(path::MakePathForWin32(absolute_path, temp_path_arena, true)).path.data,
-                    0,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                    nullptr,
-                    OPEN_EXISTING,
-                    FILE_FLAG_BACKUP_SEMANTICS,
-                    nullptr);
+    auto const handle = CreateFileW(TRY(MakePathForWin32(absolute_path, path_buffer, true)).path.data,
+                                    0,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    nullptr,
+                                    OPEN_EXISTING,
+                                    FILE_FLAG_BACKUP_SEMANTICS,
+                                    nullptr);
     if (handle == INVALID_HANDLE_VALUE) return FilesystemWin32ErrorCode(GetLastError(), "CreateFileW");
     DEFER { CloseHandle(handle); };
 
@@ -848,8 +900,8 @@ ErrorCodeOr<void> Delete(String path, DeleteOptions options) {
     ASSERT(IsValidUtf8(path));
     ASSERT(path::IsAbsolute(path));
 
-    PathArena temp_path_arena {Malloc::Instance()};
-    auto const wide_path = TRY(path::MakePathForWin32(path, temp_path_arena, true));
+    Win32PathBuffer path_buffer;
+    auto const wide_path = TRY(MakePathForWin32(path, path_buffer, true));
 
     auto const is_error_ok = [&options](DWORD error) {
         if (options.fail_if_not_exists) return false;
@@ -896,8 +948,10 @@ ErrorCodeOr<void> Delete(String path, DeleteOptions options) {
                 return k_success;
             } else {
                 if (is_error_ok(GetLastError())) return k_success;
-                if (GetLastError() == ERROR_DIR_NOT_EMPTY)
+                if (GetLastError() == ERROR_DIR_NOT_EMPTY) {
+                    PathArena temp_path_arena {Malloc::Instance()};
                     return Win32DeleteDirectory(wide_path.path, temp_path_arena);
+                }
                 return FilesystemWin32ErrorCode(GetLastError(), "RemoveDirectoryW");
             }
             break;
@@ -910,7 +964,8 @@ ErrorCodeOr<void> CopyFile(String from, String to, ExistingDestinationHandling e
     ASSERT(IsValidUtf8(to));
     ASSERT(path::IsAbsolute(from));
     ASSERT(path::IsAbsolute(to));
-    PathArena temp_path_arena {Malloc::Instance()};
+    Win32PathBuffer from_buffer;
+    Win32PathBuffer to_buffer;
 
     auto const fail_if_exists = ({
         BOOL f = TRUE;
@@ -921,8 +976,8 @@ ErrorCodeOr<void> CopyFile(String from, String to, ExistingDestinationHandling e
         }
         f;
     });
-    auto const from_wide = TRY(path::MakePathForWin32(from, temp_path_arena, true)).path.data;
-    auto const to_wide = TRY(path::MakePathForWin32(to, temp_path_arena, true)).path.data;
+    auto const from_wide = TRY(MakePathForWin32(from, from_buffer, true)).path.data;
+    auto const to_wide = TRY(MakePathForWin32(to, to_buffer, true)).path.data;
     if (!CopyFileW(from_wide, to_wide, fail_if_exists)) {
         auto err = GetLastError();
         if (err == ERROR_ACCESS_DENIED && existing == ExistingDestinationHandling::Overwrite) {
@@ -944,10 +999,11 @@ ErrorCodeOr<void> Rename(String from, String to) {
     ASSERT(IsValidUtf8(to));
     ASSERT(path::IsAbsolute(from));
     ASSERT(path::IsAbsolute(to));
-    PathArena temp_path_arena {Malloc::Instance()};
+    Win32PathBuffer from_buffer;
+    Win32PathBuffer to_buffer;
 
-    auto to_wide = TRY(path::MakePathForWin32(to, temp_path_arena, true)).path;
-    auto from_wide = TRY(path::MakePathForWin32(from, temp_path_arena, true)).path;
+    auto to_wide = TRY(MakePathForWin32(to, to_buffer, true)).path;
+    auto from_wide = TRY(MakePathForWin32(from, from_buffer, true)).path;
 
     // We try to follow POSIX rename() rules, and so we don't start off using 'replacing' mode since it
     // behaves strangely in some situations.
@@ -1034,25 +1090,26 @@ void Destroy(Iterator& it) {
     if (it.handle) FindClose(it.handle);
 }
 
+// Separate so that the path buffer isn't in the frame of Next, which calls itself.
+__attribute__((noinline)) static ErrorCodeOr<HANDLE> OpenSearchHandle(Iterator const& it,
+                                                                      WIN32_FIND_DATAW& data) {
+    Win32PathBuffer path_buffer;
+    auto const wpath =
+        TRY(MakePathForWin32(Array {it.base_path, it.options.wildcard}, path_buffer, true)).path;
+    return FindFirstFileExW(wpath.data,
+                            FindExInfoBasic,
+                            &data,
+                            FindExSearchNameMatch,
+                            nullptr,
+                            FIND_FIRST_EX_LARGE_FETCH);
+}
+
 ErrorCodeOr<Optional<Entry>> Next(Iterator& it, ArenaAllocator& result_arena) {
     if (it.reached_end) return Optional<Entry> {};
 
     if (!it.handle) {
-        PathArena temp_path_arena {Malloc::Instance()};
-        auto const wpath =
-            path::MakePathForWin32(ArrayT<WString>({Widen(temp_path_arena, it.base_path).Value(),
-                                                    Widen(temp_path_arena, it.options.wildcard).Value()}),
-                                   temp_path_arena,
-                                   true)
-                .path;
-
         WIN32_FIND_DATAW data {};
-        auto handle = FindFirstFileExW(wpath.data,
-                                       FindExInfoBasic,
-                                       &data,
-                                       FindExSearchNameMatch,
-                                       nullptr,
-                                       FIND_FIRST_EX_LARGE_FETCH);
+        auto handle = TRY(OpenSearchHandle(it, data));
         if (handle == INVALID_HANDLE_VALUE) {
             if (GetLastError() == ERROR_FILE_NOT_FOUND) {
                 // The search could not find any files.

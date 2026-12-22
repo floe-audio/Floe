@@ -108,7 +108,6 @@ ErrorCodeOr<String> TrashFileOrDirectory(String path, Allocator& a) {
 }
 
 ErrorCodeOr<void> Delete(String path, DeleteOptions options) {
-    PathArena path_arena {Malloc::Instance()};
     switch (options.type) {
         case DeleteOptions::Type::Any:
         case DeleteOptions::Type::File:
@@ -122,7 +121,8 @@ ErrorCodeOr<void> Delete(String path, DeleteOptions options) {
             return k_success;
         }
         case DeleteOptions::Type::DirectoryOnlyIfEmpty: {
-            if (rmdir(NullTerminated(path, path_arena)) == 0)
+            NullTerminatedPathBuffer path_buffer;
+            if (rmdir(TRY(NullTerminatedPath(path, path_buffer))) == 0)
                 return k_success;
             else {
                 if (errno == ENOENT && !options.fail_if_not_exists) return k_success;

@@ -1782,9 +1782,87 @@ TEST_CASE(TestFilesystemApi) {
     return k_success;
 }
 
+TEST_CASE(TestPathStackBuffers) {
+    auto& scratch_arena = tester.scratch_arena;
+
+#if IS_WINDOWS
+    Win32PathBuffer buffer;
+
+    SUBCASE("no prefix") {
+        auto const result = TRY(MakePathForWin32("C:/foo/bar"_s, buffer, false));
+        CHECK(result.path == L"C:\\foo\\bar"_s);
+        CHECK_EQ(result.prefix_size, 0uz);
+        CHECK(result.path.data[result.path.size] == L'\0');
+    }
+
+    SUBCASE("long path prefix") {
+        auto const result = TRY(MakePathForWin32("C:\\foo/bar"_s, buffer, true));
+        CHECK(result.path == L"\\\\?\\C:\\foo\\bar"_s);
+        CHECK_EQ(result.prefix_size, 4uz);
+    }
+
+    SUBCASE("network share") {
+        auto const result = TRY(MakePathForWin32("//server/share/foo"_s, buffer, true));
+        CHECK(result.path == L"\\\\?\\UNC\\server\\share\\foo"_s);
+        CHECK_EQ(result.prefix_size, 8uz);
+
+        auto const no_prefix = TRY(MakePathForWin32("\\\\server\\share\\foo"_s, buffer, false));
+        CHECK(no_prefix.path == L"\\\\server\\share\\foo"_s);
+    }
+
+    SUBCASE("parts") {
+        auto const result = TRY(MakePathForWin32(Array {"C:\\foo"_s, "/bar/"_s, ""_s, "*"_s}, buffer, true));
+        CHECK(result.path == L"\\\\?\\C:\\foo\\bar\\*"_s);
+    }
+
+    SUBCASE("non-ascii") {
+        auto const result = TRY(MakePathForWin32("C:\\caf\xc3\xa9"_s, buffer, false));
+        CHECK(result.path == L"C:\\caf\u00e9"_s);
+    }
+
+    SUBCASE("empty") {
+        auto const result = TRY(MakePathForWin32(Span<String const> {}, buffer, true));
+        CHECK_EQ(result.path.size, 0uz);
+    }
+
+    SUBCASE("too long") {
+        auto const long_path = scratch_arena.Alloc<char>(32767);
+        FillMemory(long_path.ToByteSpan(), 'a');
+        CopyMemory(long_path.data, "C:\\", 3);
+        CHECK(MakePathForWin32(long_path, buffer, true).HasError());
+        CHECK(OpenFile(long_path, FileMode::Read()).HasError());
+
+        auto const fits = TRY(MakePathForWin32(long_path.SubSpan(0, 32767 - 4), buffer, true));
+        CHECK_EQ(fits.path.size, 32767uz);
+    }
+#else
+    NullTerminatedPathBuffer buffer;
+
+    SUBCASE("fits") {
+        auto const result = TRY(NullTerminatedPath("/foo/bar"_s, buffer));
+        CHECK_EQ(FromNullTerminated(result), "/foo/bar"_s);
+    }
+
+    SUBCASE("too long") {
+        auto const long_path = scratch_arena.Alloc<char>(buffer.size);
+        FillMemory(long_path.ToByteSpan(), 'a');
+        long_path[0] = '/';
+        CHECK(NullTerminatedPath(long_path, buffer).HasError());
+        CHECK(OpenFile(long_path, FileMode::Read()).HasError());
+        CHECK(GetFileType(long_path).HasError());
+
+        auto const fits = TRY(NullTerminatedPath(long_path.SubSpan(0, buffer.size - 1), buffer));
+        CHECK_EQ(NullTerminatedSize(fits), buffer.size - 1);
+    }
+#endif
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterFilesystemTests) {
     REGISTER_TEST(TestDirectoryWatcher);
     REGISTER_TEST(TestDirectoryWatcherErrors);
     REGISTER_TEST(TestFileApi);
     REGISTER_TEST(TestFilesystemApi);
+    REGISTER_TEST(TestPathStackBuffers);
 }
