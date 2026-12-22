@@ -7,7 +7,7 @@
 #include <lualib.h>
 #include <xxhash.h>
 
-#include "foundation/container/arena_stack.hpp"
+#include "foundation/container/arena_append_list.hpp"
 #include "foundation/container/hash_table.hpp"
 #include "foundation/foundation.hpp"
 #include "foundation/utils/format.hpp"
@@ -173,12 +173,12 @@ struct LuaState {
     Library* library; // Null before new_library is called.
     PathPool folders_path_pool;
     ArenaAllocator pending_items_arena {PageAllocator::Instance()};
-    ArenaStack<PendingInstrumentItem<Region>> pending_regions {};
-    ArenaStack<PendingInstrumentItem<NamedKeyRange>> pending_named_key_ranges {};
+    ArenaAppendList<PendingInstrumentItem<Region>> pending_regions {};
+    ArenaAppendList<PendingInstrumentItem<NamedKeyRange>> pending_named_key_ranges {};
 };
 
 template <typename Type>
-static void MovePendingItemsToInstruments(ArenaStack<PendingInstrumentItem<Type>> const& pending_items,
+static void MovePendingItemsToInstruments(ArenaAppendList<PendingInstrumentItem<Type>> const& pending_items,
                                           Span<Type> Instrument::* instrument_items,
                                           ArenaAllocator& result_arena) {
     for (auto const& pending : pending_items)
@@ -2086,8 +2086,7 @@ static int AddRegion(lua_State* lua) {
     auto instrument = LuaCheckUserdata<Instrument>(lua, 1, UserdataTypes::Instrument);
     luaL_checktype(lua, 2, LUA_TTABLE);
 
-    ctx.pending_regions.Append({.instrument = instrument}, ctx.pending_items_arena);
-    auto& region = ctx.pending_regions.last->data.item;
+    auto& region = ctx.pending_regions.Append(ctx.pending_items_arena, {.instrument = instrument})->item;
 
     InterpretTable(ctx, 2, region);
 
@@ -2105,8 +2104,8 @@ static int AddNamedKeyRange(lua_State* lua) {
     auto instrument = LuaCheckUserdata<Instrument>(lua, 1, UserdataTypes::Instrument);
     luaL_checktype(lua, 2, LUA_TTABLE);
 
-    ctx.pending_named_key_ranges.Append({.instrument = instrument}, ctx.pending_items_arena);
-    auto& named_key_range = ctx.pending_named_key_ranges.last->data.item;
+    auto& named_key_range =
+        ctx.pending_named_key_ranges.Append(ctx.pending_items_arena, {.instrument = instrument})->item;
 
     InterpretTable(ctx, 2, named_key_range);
 

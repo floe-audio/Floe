@@ -147,8 +147,8 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
 
     for (auto part : SplitIterator {output, '|'})
         if (path::IsAbsolute(part))
-            window.frame_state.file_picker_results.Append(window.file_picker_result_arena.Clone(part),
-                                                          window.file_picker_result_arena);
+            window.frame_state.file_picker_results.Append(window.file_picker_result_arena,
+                                                          window.file_picker_result_arena.Clone(part));
     return k_success;
 }
 

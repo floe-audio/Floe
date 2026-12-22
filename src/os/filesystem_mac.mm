@@ -434,7 +434,7 @@ struct MacWatcher {
     };
     Mutex event_mutex;
     ArenaAllocator event_arena {PageAllocator::Instance()};
-    ArenaStack<Event> events;
+    ArenaAppendList<Event> events;
 };
 
 ErrorCodeOr<DirectoryWatcher> CreateDirectoryWatcher(Allocator& a) {
@@ -546,12 +546,11 @@ void EventCallback([[maybe_unused]] ConstFSEventStreamRef stream_ref,
             auto const path = FromNullTerminated(paths[i]);
             ASSERT(path::IsAbsolute(path));
             ASSERT(IsValidUtf8(path));
-            watcher.events.Append(
-                {
-                    .path = watcher.event_arena.Clone(path),
-                    .flags = event_flags[i],
-                },
-                watcher.event_arena);
+            watcher.events.Append(watcher.event_arena,
+                                  {
+                                      .path = watcher.event_arena.Clone(path),
+                                      .flags = event_flags[i],
+                                  });
         }
     }
 }

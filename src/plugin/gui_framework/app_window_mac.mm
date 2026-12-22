@@ -97,8 +97,8 @@ bool PollNativeFilePicker(AppWindow& window) {
             ASSERT(path::IsAbsolute(utf8));
             ASSERT(IsValidUtf8(utf8));
 
-            window.frame_state.file_picker_results.Append(utf8.Clone(window.file_picker_result_arena),
-                                                          window.file_picker_result_arena);
+            window.frame_state.file_picker_results.Append(window.file_picker_result_arena,
+                                                          utf8.Clone(window.file_picker_result_arena));
         };
 
         if ([native_file_picker.panel isKindOfClass:[NSOpenPanel class]]) {

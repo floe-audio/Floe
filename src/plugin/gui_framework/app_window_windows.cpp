@@ -346,8 +346,8 @@ bool NativeFilePickerOnClientMessage(AppWindow& window, uintptr data1, uintptr d
     window.frame_state.file_picker_results.Clear();
     window.file_picker_result_arena.ResetCursorAndConsolidateRegions();
     for (auto const path : native.picker->result)
-        window.frame_state.file_picker_results.Append(path.Clone(window.file_picker_result_arena),
-                                                      window.file_picker_result_arena);
+        window.frame_state.file_picker_results.Append(window.file_picker_result_arena,
+                                                      path.Clone(window.file_picker_result_arena));
     native.picker->running = false;
 
     return false;

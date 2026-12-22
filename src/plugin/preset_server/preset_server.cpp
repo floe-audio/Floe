@@ -5,7 +5,7 @@
 
 #include <xxhash.h>
 
-#include "foundation/container/arena_stack.hpp"
+#include "foundation/container/arena_append_list.hpp"
 #include "tests/framework.hpp"
 #include "utils/logger/logger.hpp"
 
@@ -317,7 +317,7 @@ static void DeleteUnusedFolders(PresetServer& server) {
 }
 
 static void AddPresetToFolder(PresetFolder& folder,
-                              ArenaStack<PresetFolder::Preset>& presets,
+                              ArenaAppendList<PresetFolder::Preset>& presets,
                               ArenaAllocator& scratch_arena,
                               dir_iterator::Entry const& entry,
                               StateSnapshot const& state,
@@ -344,28 +344,27 @@ static void AddPresetToFolder(PresetFolder& folder,
 
     ASSERT(state.extras.preset_uuid);
 
-    presets.Append(
-        PresetFolder::Preset {
-            .name = folder.arena.Clone(path::FilenameWithoutExtension(entry.subpath)),
-            .metadata {
-                .tags = ({
-                    folder.used_tags |= state.metadata.tags;
-                    state.metadata.tags;
-                }),
-                .author = folder.arena.Clone(state.metadata.author),
-                .description = folder.arena.Clone(state.metadata.description),
-            },
-            .author_hash = Hash(state.metadata.author.Items()),
-            .used_libraries = used_libraries,
-            .file_hash = file_hash,
-            .preset_uuid = state.extras.preset_uuid,
-            .full_path_hash = full_path_hash,
-            .file_extension = file_format == PresetFormat::Mirage
-                                  ? (String)folder.arena.Clone(path::Extension(entry.subpath))
-                                  : ""_s,
-            .file_format = file_format,
-        },
-        scratch_arena);
+    presets.Append(scratch_arena,
+                   PresetFolder::Preset {
+                       .name = folder.arena.Clone(path::FilenameWithoutExtension(entry.subpath)),
+                       .metadata {
+                           .tags = ({
+                               folder.used_tags |= state.metadata.tags;
+                               state.metadata.tags;
+                           }),
+                           .author = folder.arena.Clone(state.metadata.author),
+                           .description = folder.arena.Clone(state.metadata.description),
+                       },
+                       .author_hash = Hash(state.metadata.author.Items()),
+                       .used_libraries = used_libraries,
+                       .file_hash = file_hash,
+                       .preset_uuid = state.extras.preset_uuid,
+                       .full_path_hash = full_path_hash,
+                       .file_extension = file_format == PresetFormat::Mirage
+                                             ? (String)folder.arena.Clone(path::Extension(entry.subpath))
+                                             : ""_s,
+                       .file_format = file_format,
+                   });
 }
 
 constexpr usize k_max_nested_folders = 10;
@@ -1066,7 +1065,7 @@ static ErrorCodeOr<void> ScanFolder(PresetServer& server,
                                                  }));
 
     PresetFolder* preset_folder {};
-    ArenaStack<PresetFolder::Preset> presets {};
+    ArenaAppendList<PresetFolder::Preset> presets {};
 
     for (auto const& entry : entries) {
         if (entry.type != FileType::File) continue;

@@ -149,14 +149,13 @@ struct GithubRelease {
 static json::EventCallback ReleaseJsonParser(GithubRelease& release, ArenaAllocator& arena) {
     auto handle_asset_object = [&arena, &release](json::EventHandlerStack&, json::Event const& event) {
         if (event.type == json::EventType::HandlingStarted) {
-            *release.assets.PrependUninitialised(arena) = {};
+            release.assets.Prepend(arena);
             return true;
         }
 
-        if (json::SetIfMatchingRef(event, "name", release.assets.first->data.name)) return true;
-        if (json::SetIfMatching(event, "size", release.assets.first->data.size)) return true;
-        if (json::SetIfMatchingRef(event, "browser_download_url", release.assets.first->data.url))
-            return true;
+        if (json::SetIfMatchingRef(event, "name", release.assets.First().name)) return true;
+        if (json::SetIfMatching(event, "size", release.assets.First().size)) return true;
+        if (json::SetIfMatchingRef(event, "browser_download_url", release.assets.First().url)) return true;
 
         return false;
     };

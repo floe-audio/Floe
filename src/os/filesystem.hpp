@@ -673,13 +673,12 @@ struct DirectoryWatcher {
                 }
 
             // else, we create a new one
-            subpath_changesets.Append(
-                {
-                    .changes = change.changes,
-                    .subpath = change.subpath,
-                    .file_type = change.file_type,
-                },
-                a);
+            subpath_changesets.Append(a,
+                                      {
+                                          .changes = change.changes,
+                                          .subpath = change.subpath,
+                                          .file_type = change.file_type,
+                                      });
         }
 
         // A pointer to the directory that you requested watching for. Allows you to more easily associate the
@@ -692,7 +691,7 @@ struct DirectoryWatcher {
 
         // Unordered list of changesets: one for each subpath that had changes. You will also get one of these
         // with an empty 'subpath' if the watched directory itself changed.
-        ArenaStack<SubpathChangeSet> subpath_changesets {};
+        ArenaAppendList<SubpathChangeSet> subpath_changesets {};
     };
 
     struct WatchedDirectory {

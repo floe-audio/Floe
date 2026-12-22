@@ -349,13 +349,13 @@ EventMouseButton(AppWindow& window, PuglButtonEvent const& button_event, bool is
     if (is_down) {
         btn.is_down = e;
         btn.last_press = e;
-        btn.presses.Append(e, window.frame_state.event_arena);
+        btn.presses.Append(window.frame_state.event_arena, e);
     } else {
         btn.is_down = k_nullopt;
         btn.last_release = e;
         if (btn.is_dragging) btn.dragging_ended = true;
         btn.is_dragging = false;
-        btn.releases.Append(e, window.frame_state.event_arena);
+        btn.releases.Append(window.frame_state.event_arena, e);
     }
 
     return true;
@@ -419,10 +419,10 @@ static bool ApplyDeferredMouseEvents(AppWindow& window) {
 static bool EventKeyRegular(AppWindow& window, KeyCode key_code, bool is_down, ModifierFlags modifiers) {
     auto& key = window.frame_state.keys[ToInt(key_code)];
     if (is_down) {
-        key.presses_or_repeats.Append({modifiers}, window.frame_state.event_arena);
-        if (!key.is_down) key.presses.Append({modifiers}, window.frame_state.event_arena);
+        key.presses_or_repeats.Append(window.frame_state.event_arena, {modifiers});
+        if (!key.is_down) key.presses.Append(window.frame_state.event_arena, {modifiers});
     } else {
-        key.releases.Append({modifiers}, window.frame_state.event_arena);
+        key.releases.Append(window.frame_state.event_arena, {modifiers});
     }
     key.is_down = is_down;
 

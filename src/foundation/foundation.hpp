@@ -19,8 +19,8 @@
 #include "utils/version.hpp" // IWYU pragma: export
 #include "utils/writer.hpp" // IWYU pragma: export
 
+#include "container/arena_append_list.hpp" // IWYU pragma: export
 #include "container/arena_list.hpp" // IWYU pragma: export
-#include "container/arena_stack.hpp" // IWYU pragma: export
 #include "container/array.hpp" // IWYU pragma: export
 #include "container/array_list.hpp" // IWYU pragma: export
 #include "container/bitset.hpp" // IWYU pragma: export

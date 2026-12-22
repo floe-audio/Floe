@@ -244,10 +244,8 @@ void CheckForFilePickerResults(GuiFrameInput const& frame_input,
             if (data.set_as_install_folder)
                 prefs::SetValue(context.prefs,
                                 InstallLocationDescriptor(context.paths, context.prefs, data.type),
-                                (String)frame_input.file_picker_results.first->data);
-            RememberFolder(store,
-                           AddScanFolderStoreId(data.type),
-                           frame_input.file_picker_results.first->data);
+                                (String)frame_input.file_picker_results.First());
+            RememberFolder(store, AddScanFolderStoreId(data.type), frame_input.file_picker_results.First());
             break;
         }
         case FilePickerStateType::InstallPackage: {
@@ -261,11 +259,11 @@ void CheckForFilePickerResults(GuiFrameInput const& frame_input,
             }
             RememberPickedFileFolder(store,
                                      k_install_package_last_path_store_id,
-                                     frame_input.file_picker_results.first->data);
+                                     frame_input.file_picker_results.First());
             break;
         }
         case FilePickerStateType::LoadLicenseFile: {
-            auto const& license_path = frame_input.file_picker_results.first->data;
+            auto const& license_path = frame_input.file_picker_results.First();
             auto& pending = NewRequest(context.license_file_read);
             pending.request = {.path = pending.arena.Clone(license_path)};
             Submit(context.license_file_read, context.thread_pool, pending);
@@ -273,13 +271,13 @@ void CheckForFilePickerResults(GuiFrameInput const& frame_input,
             break;
         }
         case FilePickerStateType::SavePreset: {
-            auto const& saved_path = frame_input.file_picker_results.first->data;
+            auto const& saved_path = frame_input.file_picker_results.First();
             RememberPickedFileFolder(store, PresetLastPathStoreId(PresetFilePickerMode::Save), saved_path);
             SaveCurrentStateToFile(context.engine, saved_path);
             break;
         }
         case FilePickerStateType::LoadPreset: {
-            auto const& loaded_path = frame_input.file_picker_results.first->data;
+            auto const& loaded_path = frame_input.file_picker_results.First();
             RememberPickedFileFolder(store, PresetLastPathStoreId(PresetFilePickerMode::Load), loaded_path);
             LoadPresetFromFile(context.engine, loaded_path);
             break;

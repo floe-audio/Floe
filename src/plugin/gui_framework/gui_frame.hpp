@@ -102,8 +102,8 @@ struct GuiFrameInput {
             bool is_double_click {};
         };
 
-        ArenaStack<Event> presses {}; // mouse-down events since last frame, cleared every frame
-        ArenaStack<Event> releases {}; // mouse-up events since last frame, cleared every frame
+        ArenaAppendList<Event> presses {}; // mouse-down events since last frame, cleared every frame
+        ArenaAppendList<Event> releases {}; // mouse-up events since last frame, cleared every frame
         Event last_press {};
         Event last_release {};
         Optional<Event> is_down {}; // current state
@@ -118,9 +118,10 @@ struct GuiFrameInput {
         };
 
         bool is_down;
-        ArenaStack<Event> presses_or_repeats; // key-down or repeats since last frame, cleared every frame
-        ArenaStack<Event> presses; // key-down events since last frame, cleared every frame
-        ArenaStack<Event> releases; // key-up events since last frame, cleared every frame
+        ArenaAppendList<Event>
+            presses_or_repeats; // key-down or repeats since last frame, cleared every frame
+        ArenaAppendList<Event> presses; // key-down events since last frame, cleared every frame
+        ArenaAppendList<Event> releases; // key-up events since last frame, cleared every frame
     };
 
     auto const& Mouse(MouseButton n) const { return mouse_buttons[ToInt(n)]; }
@@ -154,7 +155,7 @@ struct GuiFrameInput {
     // A list of filepaths that the user selected in the (now closed) file picker dialog. Cleared every frame.
     // If needed, you will need to have stored what these relate to - what GuiFrameResult::file_picker_dialog
     // was set to.
-    ArenaStack<String> file_picker_results {};
+    ArenaAppendList<String> file_picker_results {};
 
     BoundedString<64> requested_screenshot_id_name {};
     BoundedString<256> requested_screenshot_output_path {};

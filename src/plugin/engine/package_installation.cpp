@@ -1553,7 +1553,7 @@ TEST_CASE(TestPackageInstallationUpdatePresets) {
         DEFER { DestroyInstallJob(job); };
         DoJobPhase1(*job); // Should do both phases.
         CHECK_EQ(job->state.Load(LoadMemoryOrder::Acquire), InstallJob::State::DoneSuccess);
-        auto const& comp = job->components.first->data;
+        auto const& comp = job->components.First();
         CHECK(!comp.existing_installation_status.installed);
 
         CHECK_EQ(TRY(GetFileType(installed_dir)), FileType::Directory);
@@ -1565,7 +1565,7 @@ TEST_CASE(TestPackageInstallationUpdatePresets) {
         DEFER { DestroyInstallJob(job); };
         DoJobPhase1(*job); // Should do both phases.
         CHECK_EQ(job->state.Load(LoadMemoryOrder::Acquire), InstallJob::State::DoneSuccess);
-        auto const& comp = job->components.first->data;
+        auto const& comp = job->components.First();
         CHECK(comp.existing_installation_status.installed);
         CHECK_EQ(comp.existing_installation_status.modified_since_installed,
                  ModifiedSinceInstalled::Unmodified);
@@ -1582,7 +1582,7 @@ TEST_CASE(TestPackageInstallationUpdatePresets) {
         DEFER { DestroyInstallJob(job); };
         DoJobPhase1(*job); // Should do both phases.
         CHECK_EQ(job->state.Load(LoadMemoryOrder::Acquire), InstallJob::State::DoneSuccess);
-        auto const& comp = job->components.first->data;
+        auto const& comp = job->components.First();
         CHECK(comp.existing_installation_status.installed);
 
         CHECK_EQ(TRY(GetFileType(installed_dir)), FileType::Directory);
@@ -1602,7 +1602,7 @@ TEST_CASE(TestPackageInstallationUpdatePresets) {
         DoJobPhase1(*job);
 
         CHECK_EQ(job->state.Load(LoadMemoryOrder::Acquire), InstallJob::State::AwaitingUserInput);
-        auto& comp = job->components.first->data;
+        auto& comp = job->components.First();
         CHECK(comp.existing_installation_status.installed);
         CHECK_EQ(comp.existing_installation_status.modified_since_installed,
                  ModifiedSinceInstalled::Modified);
@@ -1622,7 +1622,7 @@ TEST_CASE(TestPackageInstallationUpdatePresets) {
         DEFER { DestroyInstallJob(job); };
         DoJobPhase1(*job);
         CHECK_EQ(job->state.Load(LoadMemoryOrder::Acquire), InstallJob::State::AwaitingUserInput);
-        auto& comp = job->components.first->data;
+        auto& comp = job->components.First();
         CHECK(comp.existing_installation_status.installed);
         CHECK_EQ(comp.existing_installation_status.modified_since_installed,
                  ModifiedSinceInstalled::UnmodifiedButFilesAdded);
@@ -1741,7 +1741,7 @@ TEST_CASE(TestPackageInstallationDefaultPresetSuggestion) {
         DoJobPhase1(*job); // Should do both phases.
         CHECK_EQ(job->state.Load(LoadMemoryOrder::Acquire), InstallJob::State::DoneSuccess);
 
-        auto const& comp = job->components.first->data;
+        auto const& comp = job->components.First();
         REQUIRE(comp.suggested_default_preset_path.size);
         CHECK_EQ(TRY(GetFileType(comp.suggested_default_preset_path)), FileType::File);
         CHECK(path::IsWithinDirectory(comp.suggested_default_preset_path, destination_folder));
@@ -1760,7 +1760,7 @@ TEST_CASE(TestPackageInstallationDefaultPresetSuggestion) {
         DoJobPhase1(*job);
         CHECK_EQ(job->state.Load(LoadMemoryOrder::Acquire), InstallJob::State::DoneSuccess);
 
-        auto const& comp = job->components.first->data;
+        auto const& comp = job->components.First();
         REQUIRE(comp.suggested_default_preset_path.size);
         CHECK_EQ(TRY(GetFileType(comp.suggested_default_preset_path)), FileType::File);
         CHECK(path::Equal(path::Filename(comp.suggested_default_preset_path), "zeta.floe-preset"_s));
@@ -1779,7 +1779,7 @@ TEST_CASE(TestPackageInstallationDefaultPresetSuggestion) {
         DoJobPhase1(*job);
         CHECK_EQ(job->state.Load(LoadMemoryOrder::Acquire), InstallJob::State::DoneSuccess);
 
-        auto const& comp = job->components.first->data;
+        auto const& comp = job->components.First();
         CHECK_EQ(comp.suggested_default_preset_path.size, 0uz);
     }
 
@@ -1796,7 +1796,7 @@ TEST_CASE(TestPackageInstallationDefaultPresetSuggestion) {
         DoJobPhase1(*job);
         CHECK_EQ(job->state.Load(LoadMemoryOrder::Acquire), InstallJob::State::DoneSuccess);
 
-        auto const& comp = job->components.first->data;
+        auto const& comp = job->components.First();
         CHECK_EQ(comp.suggested_default_preset_path.size, 0uz);
     }
 
@@ -1837,7 +1837,7 @@ TEST_CASE(TestPackageInstallationMdataToLua) {
         DEFER { DestroyInstallJob(job); };
         DoJobPhase1(*job); // Should do both phases.
         CHECK_EQ(job->state.Load(LoadMemoryOrder::Acquire), InstallJob::State::DoneSuccess);
-        auto const& comp = job->components.first->data;
+        auto const& comp = job->components.First();
         CHECK(!comp.existing_installation_status.installed);
 
         CHECK(TRY(GetFileType(expected_final_mdata_path)) == FileType::File);
@@ -1851,7 +1851,7 @@ TEST_CASE(TestPackageInstallationMdataToLua) {
         DEFER { DestroyInstallJob(job); };
         DoJobPhase1(*job); // Should do both phases.
         CHECK_EQ(job->state.Load(LoadMemoryOrder::Acquire), InstallJob::State::DoneSuccess);
-        auto const& comp = job->components.first->data;
+        auto const& comp = job->components.First();
         CHECK(comp.existing_installation_status.installed);
         CHECK_EQ(comp.existing_installation_status.version_difference, VersionDifference::InstalledIsOlder);
         CHECK_EQ(comp.existing_installation_status.modified_since_installed,
@@ -1905,7 +1905,7 @@ TEST_CASE(TestPackageInstallationExtraFiles) {
         DEFER { DestroyInstallJob(job); };
         DoJobPhase1(*job); // Should do both phases.
         CHECK_EQ(job->state.Load(LoadMemoryOrder::Acquire), InstallJob::State::DoneSuccess);
-        auto const& comp = job->components.first->data;
+        auto const& comp = job->components.First();
         CHECK(!comp.existing_installation_status.installed);
     }
 
@@ -1925,7 +1925,7 @@ TEST_CASE(TestPackageInstallationExtraFiles) {
         DEFER { DestroyInstallJob(job); };
         DoJobPhase1(*job);
         CHECK_EQ(job->state.Load(LoadMemoryOrder::Acquire), InstallJob::State::DoneSuccess);
-        auto const& comp = job->components.first->data;
+        auto const& comp = job->components.First();
         CHECK(comp.existing_installation_status.installed);
         CHECK_EQ(comp.existing_installation_status.version_difference, VersionDifference::Equal);
         CHECK_EQ(comp.existing_installation_status.modified_since_installed,
@@ -1944,7 +1944,7 @@ TEST_CASE(TestPackageInstallationExtraFiles) {
         DEFER { DestroyInstallJob(job); };
         DoJobPhase1(*job);
         CHECK_EQ(job->state.Load(LoadMemoryOrder::Acquire), InstallJob::State::AwaitingUserInput);
-        auto& comp = job->components.first->data;
+        auto& comp = job->components.First();
         CHECK(comp.existing_installation_status.installed);
         CHECK_EQ(comp.existing_installation_status.version_difference, VersionDifference::InstalledIsOlder);
         CHECK_EQ(comp.existing_installation_status.modified_since_installed,

@@ -374,7 +374,7 @@ ErrorCodeOr<Optional<Entry>> Next(RecursiveIterator& it, ArenaAllocator& result_
             // might overwrite dir_path_to_iterate (since we just use a single string rather than a queue).
             if (it.dir_path_to_iterate.size) break;
 
-            auto& first = *it.stack.begin();
+            auto& first = it.stack.First();
 
             auto entry_outcome = Next(first, result_arena);
             if (entry_outcome.HasValue()) {
