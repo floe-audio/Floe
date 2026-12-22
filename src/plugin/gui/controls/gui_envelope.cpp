@@ -239,7 +239,7 @@ void DoEnvelopeGui(GuiState& g,
                         if (MenuItem(g.builder,
                                      root,
                                      {
-                                         .text = fmt::Format(g.scratch_arena, "Copy {}"_s, env_label),
+                                         .text = Format(g.scratch_arena, "Copy {}"_s, env_label),
                                          .no_icon_gap = true,
                                      })
                                 .button_fired) {
@@ -257,7 +257,7 @@ void DoEnvelopeGui(GuiState& g,
                         if (MenuItem(g.builder,
                                      root,
                                      {
-                                         .text = fmt::Format(g.scratch_arena, "Paste {}"_s, env_label),
+                                         .text = Format(g.scratch_arena, "Paste {}"_s, env_label),
                                          .mode = can_paste ? MenuItemOptions::Mode::Active
                                                            : MenuItemOptions::Mode::Disabled,
                                          .no_icon_gap = true,

@@ -130,9 +130,9 @@ struct DsnInfo {
 };
 
 struct Sentry {
-    Optional<fmt::UuidArray> device_id {};
+    Optional<UuidArray> device_id {};
     DsnInfo dsn {};
-    fmt::UuidArray session_id {};
+    UuidArray session_id {};
     Atomic<u32> session_num_errors = 0;
     Atomic<s64> session_started_microsecs {};
     Atomic<u32> session_sequence = 0;
@@ -146,7 +146,7 @@ struct Sentry {
 };
 
 struct EnvelopeWriter {
-    Optional<fmt::UuidArray> top_level_event_id {};
+    Optional<UuidArray> top_level_event_id {};
     bool added_event = false;
     Writer* writer {};
 };
@@ -170,9 +170,9 @@ static constexpr bool k_send_debug_meta = PRODUCTION_BUILD;
 
 constexpr auto k_report_file_extension = "floe-report"_ca;
 
-static fmt::UuidArray Uuid(Atomic<u64>& seed) {
+static UuidArray Uuid(Atomic<u64>& seed) {
     u64 s = seed.FetchAdd(1, RmwMemoryOrder::Relaxed);
-    auto result = fmt::Uuid(s);
+    auto result = ::Uuid(s);
     seed.Store(s, StoreMemoryOrder::Relaxed);
     return result;
 }
@@ -572,7 +572,7 @@ EnvelopeAddEvent(Sentry& sentry, EnvelopeWriter& writer, ErrorEvent event, AddEv
 
                     TRY(json::WriteKeyValue(json_writer,
                                             "instruction_addr",
-                                            fmt::FormatInline<32>("0x{x}", frame.address)));
+                                            FormatInline<32>("0x{x}", frame.address)));
 
                     if (ShouldSendFilepath(frame.filename) && frame.filename != "???"_s)
                         TRY(json::WriteKeyValue(json_writer, "filename", frame.filename));
@@ -666,13 +666,11 @@ EnvelopeAddEvent(Sentry& sentry, EnvelopeWriter& writer, ErrorEvent event, AddEv
             TRY(json::WriteKeyArrayBegin(json_writer, "images"));
             TRY(json::WriteObjectBegin(json_writer));
             TRY(json::WriteKeyValue(json_writer, "type", image->type));
-            TRY(json::WriteKeyValue(json_writer,
-                                    "image_addr",
-                                    fmt::FormatInline<32>("0x{x}", image->image_addr)));
+            TRY(json::WriteKeyValue(json_writer, "image_addr", FormatInline<32>("0x{x}", image->image_addr)));
             TRY(json::WriteKeyValue(json_writer, "image_size", image->image_size));
             TRY(json::WriteKeyValue(json_writer,
                                     "image_vmaddr",
-                                    fmt::FormatInline<32>("0x{x}", image->image_vmaddr)));
+                                    FormatInline<32>("0x{x}", image->image_vmaddr)));
             TRY(json::WriteKeyValue(json_writer, "debug_id", image->debug_id));
             if (image->code_id.size) TRY(json::WriteKeyValue(json_writer, "code_id", image->code_id));
             if (image->code_file.size) TRY(json::WriteKeyValue(json_writer, "code_file", image->code_file));
@@ -687,7 +685,7 @@ EnvelopeAddEvent(Sentry& sentry, EnvelopeWriter& writer, ErrorEvent event, AddEv
     if constexpr (detail::k_use_custom_fingerprint) {
         if (fingerprint == HashInit()) HashUpdate(fingerprint, event.message);
         TRY(json::WriteKeyArrayBegin(json_writer, "fingerprint"));
-        TRY(json::WriteValue(json_writer, fmt::IntToString(fingerprint)));
+        TRY(json::WriteValue(json_writer, IntToString(fingerprint)));
         TRY(json::WriteArrayEnd(json_writer));
     }
 
@@ -793,11 +791,11 @@ struct SubmissionOptions {
 // threadsafe (for Sentry), not signal-safe
 // Blocks until the submission is complete. If the submission fails, it will write the envelope to a file if
 // write_to_file_if_needed is true.
-PUBLIC ErrorCodeOr<fmt::UuidArray> SubmitEnvelope(Sentry& sentry,
-                                                  String envelope_without_header,
-                                                  EnvelopeWriter const* existing_writer,
-                                                  ArenaAllocator& scratch_arena,
-                                                  SubmissionOptions options) {
+PUBLIC ErrorCodeOr<UuidArray> SubmitEnvelope(Sentry& sentry,
+                                             String envelope_without_header,
+                                             EnvelopeWriter const* existing_writer,
+                                             ArenaAllocator& scratch_arena,
+                                             SubmissionOptions options) {
     ASSERT(envelope_without_header.size);
 
     AllocatingWriter envelope {scratch_arena};
@@ -814,24 +812,22 @@ PUBLIC ErrorCodeOr<fmt::UuidArray> SubmitEnvelope(Sentry& sentry,
     ErrorCodeOr<void> result = k_success;
 
     if (!sentry.online_reporting_disabled.Load(LoadMemoryOrder::Relaxed) && k_online_reporting) {
-        auto const envelope_url = fmt::Format(scratch_arena,
-                                              "https://{}:443/api/{}/envelope/",
-                                              sentry.dsn.host,
-                                              sentry.dsn.project_id);
+        auto const envelope_url =
+            Format(scratch_arena, "https://{}:443/api/{}/envelope/", sentry.dsn.host, sentry.dsn.project_id);
 
         auto const headers = Array {
             "Content-Type: application/x-sentry-envelope"_s,
-            fmt::Format(scratch_arena,
-                        "X-Sentry-Auth: Sentry sentry_version=7, sentry_client={}, sentry_key={}",
-                        detail::k_user_agent,
-                        sentry.dsn.public_key),
-            fmt::Format(scratch_arena, "Content-Length: {}", envelope.Written().size),
-            fmt::Format(scratch_arena,
-                        "User-Agent: {} ({})"_s,
-                        detail::k_user_agent,
-                        IS_WINDOWS ? "Windows"
-                        : IS_LINUX ? "Linux"
-                                   : "macOS"),
+            Format(scratch_arena,
+                   "X-Sentry-Auth: Sentry sentry_version=7, sentry_client={}, sentry_key={}",
+                   detail::k_user_agent,
+                   sentry.dsn.public_key),
+            Format(scratch_arena, "Content-Length: {}", envelope.Written().size),
+            Format(scratch_arena,
+                   "User-Agent: {} ({})"_s,
+                   detail::k_user_agent,
+                   IS_WINDOWS ? "Windows"
+                   : IS_LINUX ? "Linux"
+                              : "macOS"),
         };
 
         ASSERT(!options.request_options.headers.size);
@@ -847,7 +843,7 @@ PUBLIC ErrorCodeOr<fmt::UuidArray> SubmitEnvelope(Sentry& sentry,
                 writer,
                 {
                     .level = ErrorEvent::Level::Error,
-                    .message = fmt::Format(scratch_arena, "Failed to send to Sentry: {}", o.Error()),
+                    .message = Format(scratch_arena, "Failed to send to Sentry: {}", o.Error()),
                 },
                 {
                     .signal_safe = false,

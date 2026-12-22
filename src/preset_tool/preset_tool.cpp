@@ -105,14 +105,14 @@ static int LuaInspectLibrary(lua_State* lua) {
 
     auto file_data = ReadEntireFile(path, scratch);
     if (file_data.HasError()) {
-        auto const msg = fmt::Format(scratch, "{}", file_data.Error());
+        auto const msg = Format(scratch, "{}", file_data.Error());
         return luaL_error(lua, "failed to read library: %s", NullTerminated(msg, scratch));
     }
 
     auto reader = Reader::FromMemory(file_data.Value());
     auto outcome = sample_lib::Read(reader, *format, path, lib_arena, scratch);
     if (outcome.HasError()) {
-        auto const msg = fmt::Format(scratch, "{}: {}", outcome.Error().message, outcome.Error().code);
+        auto const msg = Format(scratch, "{}: {}", outcome.Error().message, outcome.Error().code);
         return luaL_error(lua, "failed to parse library: %s", NullTerminated(msg, scratch));
     }
     auto* lib = outcome.Get<sample_lib::Library*>();
@@ -332,7 +332,7 @@ static ErrorCodeOr<void> ProcessPreset(ArenaAllocator& arena, ProcessPresetOptio
     auto new_preset_path = opts.preset_path;
     if (auto const ext = path::Extension(opts.preset_path); ext != FLOE_PRESET_FILE_EXTENSION) {
         new_preset_path.RemoveSuffix(ext.size);
-        new_preset_path = fmt::Join(arena, Array {(String)new_preset_path, FLOE_PRESET_FILE_EXTENSION});
+        new_preset_path = FormatJoin(arena, Array {(String)new_preset_path, FLOE_PRESET_FILE_EXTENSION});
     }
 
     TRY(Rename(out_path, new_preset_path));
@@ -637,7 +637,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
             if (auto const ext = path::Extension(new_preset_path); ext != FLOE_PRESET_FILE_EXTENSION) {
                 new_preset_path.RemoveSuffix(ext.size);
                 new_preset_path =
-                    fmt::Join(arena, Array {new_preset_path, (String)FLOE_PRESET_FILE_EXTENSION});
+                    FormatJoin(arena, Array {new_preset_path, (String)FLOE_PRESET_FILE_EXTENSION});
             }
 
             auto const parent_dir = path::Directory(new_preset_path);

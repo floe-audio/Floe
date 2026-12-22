@@ -23,7 +23,7 @@
 //       error_notifications.RemoveError(my_error_id);
 //   } else if (auto err = error_notifications.BeginWriteError(id)) {
 //       DEFER { error_notifications.EndWriteError(*err); };
-//       fmt::FormatAdvanceTruncating(err->title,"{}", blah);
+//       FormatAdvanceTruncating(err->title,"{}", blah);
 //       //...
 //   }
 //

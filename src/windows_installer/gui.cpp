@@ -549,17 +549,16 @@ u32 CreateWidget(GuiFramework& framework, u32 page, WidgetOptions options) {
         }
         case WidgetType::Hyperlink: {
             auto const& hyperlink = options.type.Get<WidgetOptions::Hyperlink>();
-            widget.window = CreateWindow(widget,
-                                         WC_LINK,
-                                         NullTermWideString(framework,
-                                                            fmt::Format(framework.scratch_arena,
-                                                                        "<A HREF=\"{}\">{}</A>",
-                                                                        hyperlink.url,
-                                                                        options.text)),
-                                         {.x = 0, .y = 0, .size = {100, 20}},
-                                         WS_TABSTOP | WS_CHILD | WS_VISIBLE | SS_LEFT,
-                                         0,
-                                         parent.window);
+            widget.window = CreateWindow(
+                widget,
+                WC_LINK,
+                NullTermWideString(
+                    framework,
+                    Format(framework.scratch_arena, "<A HREF=\"{}\">{}</A>", hyperlink.url, options.text)),
+                {.x = 0, .y = 0, .size = {100, 20}},
+                WS_TABSTOP | WS_CHILD | WS_VISIBLE | SS_LEFT,
+                0,
+                parent.window);
             SendMessageW(widget.window, WM_SETFONT, (WPARAM)framework.regular_font, TRUE);
             break;
         }
@@ -636,7 +635,7 @@ u32 CreateWidget(GuiFramework& framework, u32 page, WidgetOptions options) {
             auto const& button_opts = options.type.Get<WidgetOptions::Button>();
             auto text = options.text;
             if (button_opts.style == ButtonStyle::ExpandCollapseToggle)
-                text = fmt::Format(framework.scratch_arena, "{} >>", text);
+                text = Format(framework.scratch_arena, "{} >>", text);
             widget.window = CreateWindow(widget,
                                          L"BUTTON",
                                          NullTermWideString(framework, text),

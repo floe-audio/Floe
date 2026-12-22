@@ -479,10 +479,10 @@ PUBLIC bool IsPortableAcrossOs(String path, Writer& error_writer) {
 
         for (auto c : component) {
             if (Contains(k_forbidden, c) || (u8)c < 0x20) {
-                auto _ = fmt::FormatToWriter(error_writer,
-                                             "path '{}' contains character invalid on Windows: 0x{02x}\n",
-                                             path,
-                                             (u8)c);
+                auto _ = FormatToWriter(error_writer,
+                                        "path '{}' contains character invalid on Windows: 0x{02x}\n",
+                                        path,
+                                        (u8)c);
                 valid = false;
                 break;
             }
@@ -490,11 +490,11 @@ PUBLIC bool IsPortableAcrossOs(String path, Writer& error_writer) {
 
         auto const last_c = component[component.size - 1];
         if (last_c == '.' || last_c == ' ') {
-            auto _ = fmt::FormatToWriter(error_writer,
-                                         "path '{}' has component '{}' ending in '{}', invalid on Windows\n",
-                                         path,
-                                         component,
-                                         last_c);
+            auto _ = FormatToWriter(error_writer,
+                                    "path '{}' has component '{}' ending in '{}', invalid on Windows\n",
+                                    path,
+                                    component,
+                                    last_c);
             valid = false;
         }
 
@@ -511,10 +511,10 @@ PUBLIC bool IsPortableAcrossOs(String path, Writer& error_writer) {
                 }
             }
             if (match) {
-                auto _ = fmt::FormatToWriter(error_writer,
-                                             "path '{}' uses reserved Windows device name '{}'\n",
-                                             path,
-                                             component);
+                auto _ = FormatToWriter(error_writer,
+                                        "path '{}' uses reserved Windows device name '{}'\n",
+                                        path,
+                                        component);
                 valid = false;
                 break;
             }

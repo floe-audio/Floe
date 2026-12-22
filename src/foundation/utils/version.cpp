@@ -4,8 +4,8 @@
 #include "tests/framework.hpp"
 
 TEST_CASE(TestVersion) {
-    CHECK(fmt::Format(tester.scratch_arena, "{}", Version {1, 0, 0}) == "1.0.0"_s);
-    CHECK(fmt::Format(tester.scratch_arena, "{}", Version {10, 99, 98}) == "10.99.98"_s);
+    CHECK(Format(tester.scratch_arena, "{}", Version {1, 0, 0}) == "1.0.0"_s);
+    CHECK(Format(tester.scratch_arena, "{}", Version {10, 99, 98}) == "10.99.98"_s);
 
     CHECK(Version {1, 0, 0} == Version {1, 0, 0});
     CHECK(Version {1, 1, 0} > Version {1, 0, 0});
@@ -86,9 +86,9 @@ TEST_CASE(TestVersion) {
     check_string_parsing("1.0.0-beta.1.2+e39ef3c", {1, 0, 0});
 
     // Test beta version formatting
-    CHECK(fmt::Format(tester.scratch_arena, "{}", Version {1, 0, 0, 1}) == "1.0.0-beta.1"_s);
-    CHECK(fmt::Format(tester.scratch_arena, "{}", Version {2, 5, 10, 255}) == "2.5.10-beta.255"_s);
-    CHECK(fmt::Format(tester.scratch_arena, "{}", Version {1, 0, 0}) == "1.0.0"_s);
+    CHECK(Format(tester.scratch_arena, "{}", Version {1, 0, 0, 1}) == "1.0.0-beta.1"_s);
+    CHECK(Format(tester.scratch_arena, "{}", Version {2, 5, 10, 255}) == "2.5.10-beta.255"_s);
+    CHECK(Format(tester.scratch_arena, "{}", Version {1, 0, 0}) == "1.0.0"_s);
 
     // Test beta version comparisons - beta < release
     CHECK(Version {1, 0, 0, 1} < Version {1, 0, 0});

@@ -30,14 +30,13 @@ static void LibrariesInfoPanel(GuiBuilder& builder, InfoPanelContext& context, I
                             });
 
     // heading
-    DoBox(
-        builder,
-        {
-            .parent = root,
-            .text = fmt::FormatInlineTruncating<500>("Installed Libraries ({})", context.libraries.size - 1),
-            .size_from_text = true,
-            .font = FontType::Heading1,
-        });
+    DoBox(builder,
+          {
+              .parent = root,
+              .text = FormatInlineTruncating<500>("Installed Libraries ({})", context.libraries.size - 1),
+              .size_from_text = true,
+              .font = FontType::Heading1,
+          });
 
     bool named_first_card = false;
     for (auto lib : context.libraries) {
@@ -64,7 +63,7 @@ static void LibrariesInfoPanel(GuiBuilder& builder, InfoPanelContext& context, I
         DoBox(builder,
               {
                   .parent = card,
-                  .text = fmt::JoinInlineTruncating<128>(Array {lib->name, lib->author}, " - "),
+                  .text = FormatJoinInlineTruncating<128>(Array {lib->name, lib->author}, " - "),
                   .size_from_text = true,
                   .font = FontType::Heading2,
               });
@@ -95,28 +94,28 @@ static void LibrariesInfoPanel(GuiBuilder& builder, InfoPanelContext& context, I
                   });
         };
 
-        do_text_line(fmt::FormatInlineTruncating<500>("Revision: {}", lib->revision));
+        do_text_line(FormatInlineTruncating<500>("Revision: {}", lib->revision));
         if (auto const dir = path::Directory(lib->path)) {
             auto const display_dir = IsAnyScreenshotInProgress() ? "/path/to/your/library/folder"_s : *dir;
-            do_text_line(fmt::FormatInlineTruncating<500>("Folder: {}", display_dir));
+            do_text_line(FormatInlineTruncating<500>("Folder: {}", display_dir));
         }
-        do_text_line(fmt::FormatInlineTruncating<500>("Instruments: {} ({} samples, {} regions)",
-                                                      lib->insts_by_id.size,
-                                                      lib->num_instrument_samples,
-                                                      lib->num_regions));
-        do_text_line(fmt::FormatInlineTruncating<500>("Impulse responses: {}", lib->irs_by_id.size));
-        do_text_line(fmt::FormatInlineTruncating<500>("Library format: {}", ({
-                                                          String s {};
-                                                          switch (lib->file_format_specifics.tag) {
-                                                              case sample_lib::FileFormat::Mdata:
-                                                                  s = "Mirage (MDATA)";
-                                                                  break;
-                                                              case sample_lib::FileFormat::Lua:
-                                                                  s = "Floe (Lua)";
-                                                                  break;
-                                                          }
-                                                          s;
-                                                      })));
+        do_text_line(FormatInlineTruncating<500>("Instruments: {} ({} samples, {} regions)",
+                                                 lib->insts_by_id.size,
+                                                 lib->num_instrument_samples,
+                                                 lib->num_regions));
+        do_text_line(FormatInlineTruncating<500>("Impulse responses: {}", lib->irs_by_id.size));
+        do_text_line(FormatInlineTruncating<500>("Library format: {}", ({
+                                                     String s {};
+                                                     switch (lib->file_format_specifics.tag) {
+                                                         case sample_lib::FileFormat::Mdata:
+                                                             s = "Mirage (MDATA)";
+                                                             break;
+                                                         case sample_lib::FileFormat::Lua:
+                                                             s = "Floe (Lua)";
+                                                             break;
+                                                     }
+                                                     s;
+                                                 })));
 
         auto const button_row = DoBox(builder,
                                       {
@@ -142,42 +141,41 @@ static void LibrariesInfoPanel(GuiBuilder& builder, InfoPanelContext& context, I
                            button_row,
                            {
                                .text = "Open Folder",
-                               .tooltip = (String)fmt::FormatInlineTruncating<500>("Open {} in {}",
-                                                                                   *dir,
-                                                                                   GetFileBrowserAppName()),
+                               .tooltip = (String)FormatInlineTruncating<500>("Open {} in {}",
+                                                                              *dir,
+                                                                              GetFileBrowserAppName()),
                            }))
                 OpenFolderInFileBrowser(*dir);
 
         if (lib->license_path)
-            if (TextButton(builder,
-                           button_row,
-                           {
-                               .text = "License",
-                               .tooltip = (String)fmt::FormatInlineTruncating<500>(
-                                   "Open {} in its default app",
-                                   path::Filename(*lib->license_path)),
-                           }))
-                OpenFileInDefaultApp(*lib->license_path);
-
-        if (auto const manual_path = sample_lib::ManualFilesystemPath(*lib, builder.arena))
             if (TextButton(
                     builder,
                     button_row,
                     {
-                        .text = "User Manual",
-                        .tooltip = (String)fmt::FormatInlineTruncating<500>("Open {} in its default app",
-                                                                            path::Filename(*manual_path)),
+                        .text = "License",
+                        .tooltip = (String)FormatInlineTruncating<500>("Open {} in its default app",
+                                                                       path::Filename(*lib->license_path)),
                     }))
+                OpenFileInDefaultApp(*lib->license_path);
+
+        if (auto const manual_path = sample_lib::ManualFilesystemPath(*lib, builder.arena))
+            if (TextButton(builder,
+                           button_row,
+                           {
+                               .text = "User Manual",
+                               .tooltip = (String)FormatInlineTruncating<500>("Open {} in its default app",
+                                                                              path::Filename(*manual_path)),
+                           }))
                 OpenFileInDefaultApp(*manual_path);
 
-        if (TextButton(builder,
-                       button_row,
-                       {
-                           .text = "Uninstall",
-                           .tooltip = (String)fmt::FormatInlineTruncating<500>("Send library '{}' to {}",
-                                                                               lib->name,
-                                                                               TRASH_NAME),
-                       })) {
+        if (TextButton(
+                builder,
+                button_row,
+                {
+                    .text = "Uninstall",
+                    .tooltip =
+                        (String)FormatInlineTruncating<500>("Send library '{}' to {}", lib->name, TRASH_NAME),
+                })) {
             UninstallSampleLibrary(builder.imgui,
                                    *lib,
                                    context.confirmation_dialog_state,
@@ -266,7 +264,7 @@ static void AboutInfoPanel(GuiBuilder& builder, InfoPanelContext& context, InfoP
             DoBox(builder,
                   {
                       .parent = text_row,
-                      .text = fmt::Format(builder.arena, "New version available: v{}", new_version->version),
+                      .text = Format(builder.arena, "New version available: v{}", new_version->version),
                       .size_from_text = true,
                   });
         }
@@ -327,16 +325,16 @@ static void MetricsInfoPanel(GuiBuilder& builder, InfoPanelContext& context, Inf
               });
     };
 
-    do_line(fmt::FormatInline<64>("Active voices: {}",
-                                  context.voice_pool.num_active_voices.Load(LoadMemoryOrder::Relaxed)));
+    do_line(FormatInline<64>("Active voices: {}",
+                             context.voice_pool.num_active_voices.Load(LoadMemoryOrder::Relaxed)));
 
-    do_line(fmt::FormatInline<64>(
+    do_line(FormatInline<64>(
         "Samples RAM usage (all instances): {}",
-        fmt::PrettyFileSize((f64)context.server.total_bytes_used_by_samples.Load(LoadMemoryOrder::Relaxed))));
-    do_line(fmt::FormatInline<64>("Num loaded instruments (all instances): {}",
-                                  context.server.num_insts_loaded.Load(LoadMemoryOrder::Relaxed)));
-    do_line(fmt::FormatInline<64>("Num loaded samples (all instances): {}",
-                                  context.server.num_samples_loaded.Load(LoadMemoryOrder::Relaxed)));
+        PrettyFileSize((f64)context.server.total_bytes_used_by_samples.Load(LoadMemoryOrder::Relaxed))));
+    do_line(FormatInline<64>("Num loaded instruments (all instances): {}",
+                             context.server.num_insts_loaded.Load(LoadMemoryOrder::Relaxed)));
+    do_line(FormatInline<64>("Num loaded samples (all instances): {}",
+                             context.server.num_samples_loaded.Load(LoadMemoryOrder::Relaxed)));
 }
 
 static void LegalInfoPanel(GuiBuilder& builder, InfoPanelContext&, InfoPanelState&) {
@@ -633,7 +631,7 @@ static void TermsOfUseInfoPanel(GuiBuilder& builder, InfoPanelContext& context, 
         DoBox(builder,
               {
                   .parent = row,
-                  .text = fmt::JoinInlineTruncating<128>(Array {lib->name, lib->author}, " - "),
+                  .text = FormatJoinInlineTruncating<128>(Array {lib->name, lib->author}, " - "),
                   .size_from_text = true,
               });
         auto const buttons = DoBox(builder,
@@ -645,14 +643,13 @@ static void TermsOfUseInfoPanel(GuiBuilder& builder, InfoPanelContext& context, 
                                            .contents_direction = layout::Direction::Row,
                                        },
                                    });
-        if (TextButton(
-                builder,
-                buttons,
-                {
-                    .text = "Open License",
-                    .tooltip = (String)fmt::FormatInlineTruncating<500>("Open {} in its default app",
-                                                                        path::Filename(*lib->license_path)),
-                }))
+        if (TextButton(builder,
+                       buttons,
+                       {
+                           .text = "Open License",
+                           .tooltip = (String)FormatInlineTruncating<500>("Open {} in its default app",
+                                                                          path::Filename(*lib->license_path)),
+                       }))
             OpenFileInDefaultApp(*lib->license_path);
         if (auto const dir = path::Directory(*lib->license_path))
             if (DoBox(builder,
@@ -665,8 +662,8 @@ static void TermsOfUseInfoPanel(GuiBuilder& builder, InfoPanelContext& context, 
                           .text_colours = Col {.c = Col::Subtext0},
                           .background_fill_auto_hot_active_overlay = true,
                           .round_background_corners = 0b1111,
-                          .tooltip = (String)fmt::FormatInlineTruncating<500>("Open folder in {}",
-                                                                              GetFileBrowserAppName()),
+                          .tooltip = (String)FormatInlineTruncating<500>("Open folder in {}",
+                                                                         GetFileBrowserAppName()),
                           .button_behaviour = imgui::ButtonConfig {},
                           .extra_margin_for_mouse_events = 2,
                       })

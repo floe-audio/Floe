@@ -102,12 +102,12 @@ enum class StateSource : u8 {
     switch (id.tag) {
         case InstrumentType::None: WriteAdvance(result, "None"_s); break;
         case InstrumentType::WaveformSynth:
-            fmt::FormatAdvanceTruncating(result, "WaveformSynth: {}"_s, id.Get<WaveformType>());
+            FormatAdvanceTruncating(result, "WaveformSynth: {}"_s, id.Get<WaveformType>());
             break;
         case InstrumentType::Sampler: {
             auto const& inst = id.Get<sample_lib::InstrumentId>();
             auto const lib_name = sample_lib::LookupLibraryIdString(inst.library).ValueOr("?"_s);
-            fmt::FormatAdvanceTruncating(result, "Sampler: {}/{}"_s, lib_name, inst.inst_id);
+            FormatAdvanceTruncating(result, "Sampler: {}/{}"_s, lib_name, inst.inst_id);
             break;
         }
     }

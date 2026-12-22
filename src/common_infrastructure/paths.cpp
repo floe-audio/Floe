@@ -269,7 +269,7 @@ TEST_CASE(TestExtraScanFolders) {
 
     SUBCASE("every folder is returned at the limit") {
         for (auto const folder_index : Range(k_max_extra_scan_folders + 1))
-            add_raw((String)fmt::Format(tester.scratch_arena, TEST_ROOT "libraries-{}", folder_index));
+            add_raw((String)Format(tester.scratch_arena, TEST_ROOT "libraries-{}", folder_index));
         CHECK_EQ(folders().size, k_max_extra_scan_folders);
     }
 

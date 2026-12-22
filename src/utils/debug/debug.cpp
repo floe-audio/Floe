@@ -58,11 +58,11 @@ static void WriteDisasterFile(char const* message_c_str, String additional_messa
     auto const hash = Hash(message);
     Array<char, 1000> filepath_storage;
     FixedWriter filepath {filepath_storage};
-    fmt::Append(filepath,
-                ConcatArrays("{}{}{}."_ca, k_floe_disaster_file_extension),
-                log_folder,
-                path::k_dir_separator,
-                hash);
+    FormatAppend(filepath,
+                 ConcatArrays("{}{}{}."_ca, k_floe_disaster_file_extension),
+                 log_folder,
+                 path::k_dir_separator,
+                 hash);
     if (filepath.truncated) return;
     auto file = TRY_OR(OpenFile(filepath.WrittenString(), FileMode::Write()), return);
 
@@ -80,7 +80,7 @@ static void WriteDisasterFile(char const* message_c_str, String additional_messa
     // file:line
     auto _ = writer.WriteChars(FromNullTerminated(loc.file));
     auto _ = writer.WriteChars(":");
-    auto _ = fmt::AppendRaw(writer, loc.line);
+    auto _ = FormatAppendRaw(writer, loc.line);
     auto _ = writer.WriteChars("\n");
 
     // os:
@@ -522,7 +522,7 @@ WriteStacktrace(Span<uintptr const> addresses, Writer& writer, StacktracePrintOp
         TRY(writer.WriteChars("]\n"));
 
         for (auto const addr : addresses)
-            TRY(fmt::FormatToWriter(writer, "{x}\n", addr));
+            TRY(FormatToWriter(writer, "{x}\n", addr));
     }
 
     return k_success;

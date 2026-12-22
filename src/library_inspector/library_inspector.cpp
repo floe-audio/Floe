@@ -168,7 +168,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     TRY(ld::WriteKeyValue(ctx, "ok", lib != nullptr));
     if (parse_error) {
         TRY(ld::WriteKeyObjectBegin(ctx, "error"));
-        TRY(ld::WriteKeyValue(ctx, "code", fmt::Format(arena, "{}", parse_error->code)));
+        TRY(ld::WriteKeyValue(ctx, "code", Format(arena, "{}", parse_error->code)));
         TRY(ld::WriteKeyValue(ctx, "message", parse_error->message));
         TRY(ld::WriteObjectEnd(ctx));
     } else {

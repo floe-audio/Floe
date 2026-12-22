@@ -142,14 +142,14 @@ static void UninstallFloe(ArenaAllocator& scratch, Writer& error_log) {
         auto const path = path::Join(scratch, Array {dir, plugin.name});
 
         TRY_OR(Delete(path, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false}),
-               { auto _ = fmt::FormatToWriter(error_log, "Failed to delete '{}': {}\n", path, error); });
+               { auto _ = FormatToWriter(error_log, "Failed to delete '{}': {}\n", path, error); });
     }
 
     // Delete preferences.
     {
         auto const path = PreferencesFilepath();
         TRY_OR(Delete(path, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false}),
-               { auto _ = fmt::FormatToWriter(error_log, "Failed to delete '{}': {}\n", path, error); });
+               { auto _ = FormatToWriter(error_log, "Failed to delete '{}': {}\n", path, error); });
 
         if (auto const dir = path::Directory(path)) {
             auto _ = Delete(*dir,
@@ -161,7 +161,7 @@ static void UninstallFloe(ArenaAllocator& scratch, Writer& error_log) {
     {
         TRY_OR(CleanupOldAutosavesIfNeeded(paths, scratch, 0), {
             if (error != FilesystemError::PathDoesNotExist)
-                auto _ = fmt::FormatToWriter(error_log, "Failed to clean up old autosaves: {}\n", error);
+                auto _ = FormatToWriter(error_log, "Failed to clean up old autosaves: {}\n", error);
         });
         if (auto const dir = path::Directory(paths.autosave_path)) {
             auto _ = Delete(*dir,
@@ -173,7 +173,7 @@ static void UninstallFloe(ArenaAllocator& scratch, Writer& error_log) {
     {
         auto const path = paths.persistent_store_path;
         TRY_OR(Delete(path, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false}),
-               { auto _ = fmt::FormatToWriter(error_log, "Failed to delete file '{}': {}\n", path, error); });
+               { auto _ = FormatToWriter(error_log, "Failed to delete file '{}': {}\n", path, error); });
 
         if (auto const dir = path::Directory(path)) {
             auto _ = Delete(*dir,
@@ -185,7 +185,7 @@ static void UninstallFloe(ArenaAllocator& scratch, Writer& error_log) {
     {
         auto const path = sentry::DeviceIdPath(scratch, false);
         TRY_OR(Delete(path, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false}),
-               { auto _ = fmt::FormatToWriter(error_log, "Failed to delete file '{}': {}\n", path, error); });
+               { auto _ = FormatToWriter(error_log, "Failed to delete file '{}': {}\n", path, error); });
 
         if (auto const dir = path::Directory(path)) {
             auto _ = Delete(*dir,
@@ -197,7 +197,7 @@ static void UninstallFloe(ArenaAllocator& scratch, Writer& error_log) {
     {
         auto const path = sample_lib::LuaDefinitionsFilepath(scratch);
         TRY_OR(Delete(path, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false}),
-               { auto _ = fmt::FormatToWriter(error_log, "Failed to delete file '{}': {}\n", path, error); });
+               { auto _ = FormatToWriter(error_log, "Failed to delete file '{}': {}\n", path, error); });
         if (auto const dir = path::Directory(path)) {
             auto _ = Delete(*dir,
                             {.type = DeleteOptions::Type::DirectoryOnlyIfEmpty, .fail_if_not_exists = false});
@@ -228,7 +228,7 @@ static void UninstallMirage(ArenaAllocator& scratch, Writer& error_log) {
              settings_path_2,
          }) {
         TRY_OR(Delete(p, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false}),
-               { auto _ = fmt::FormatToWriter(error_log, "Failed to delete '{}': {}\n", p, error); });
+               { auto _ = FormatToWriter(error_log, "Failed to delete '{}': {}\n", p, error); });
     }
 
     for (auto const p : Array {settings_path_1, settings_path_2}) {
@@ -255,7 +255,7 @@ void HandleUserInteraction(Application& app, GuiFramework& framework, UserIntera
                 app.uninstall_attempted = true;
                 EditWidget(framework,
                            app.result_textbox,
-                           {.text = fmt::Format(scratch, "Uninstalling {}...\n", name)});
+                           {.text = Format(scratch, "Uninstalling {}...\n", name)});
 
                 if (info.widget_id == app.uninstall_floe_button) {
                     UninstallFloe(scratch, error_log.writer);
@@ -271,7 +271,7 @@ void HandleUserInteraction(Application& app, GuiFramework& framework, UserIntera
                 if (!app.has_error)
                     EditWidget(framework,
                                app.result_textbox,
-                               {.text = fmt::Format(scratch, "{} has been uninstalled.", name)});
+                               {.text = Format(scratch, "{} has been uninstalled.", name)});
                 else
                     EditWidget(framework, app.result_textbox, {.text = error_log.WrittenString()});
 

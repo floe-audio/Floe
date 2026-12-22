@@ -239,7 +239,7 @@ static ErrorCodeOr<AboutLibraryDocument> WriteAboutLibraryDocument(sample_lib::L
         pdf_set_font(pdf, "Helvetica");
         pdf_add_bbcode(pdf,
                        nullptr,
-                       NullTerminated(fmt::Format(arena, "[url={}]{}[/url]", url, text), arena),
+                       NullTerminated(Format(arena, "[url={}]{}[/url]", url, text), arena),
                        11,
                        k_margin,
                        y - 11,
@@ -247,7 +247,7 @@ static ErrorCodeOr<AboutLibraryDocument> WriteAboutLibraryDocument(sample_lib::L
         y -= 11 * 1.6f;
     };
 
-    add_text("Helvetica-Bold", 24, fmt::Format(arena, "About {}", lib.name));
+    add_text("Helvetica-Bold", 24, Format(arena, "About {}", lib.name));
     add_text("Helvetica-Oblique", 12, "What this folder is, and how to use it.");
     if (lib.description) add_paragraph(*lib.description);
 
@@ -255,27 +255,27 @@ static ErrorCodeOr<AboutLibraryDocument> WriteAboutLibraryDocument(sample_lib::L
     add_paragraph("This is a sample library for Floe, a free and open source sample library plugin.");
     add_link("Download Floe", FLOE_DOWNLOAD_URL);
     add_paragraph("You can move, back up, or copy this whole folder to another computer.");
-    add_paragraph(fmt::Format(arena,
-                              "The file called {} tells Floe how to load the samples in this folder, so "
-                              "it's best not to rearrange, rename or delete the files inside it.",
-                              path::Filename(paths.lua)));
+    add_paragraph(Format(arena,
+                         "The file called {} tells Floe how to load the samples in this folder, so "
+                         "it's best not to rearrange, rename or delete the files inside it.",
+                         path::Filename(paths.lua)));
 
     add_heading("Using these sounds outside Floe");
     add_paragraph("The samples in this folder are ordinary audio files, so you can open them in other "
                   "software too.");
 
     add_heading("License");
-    add_paragraph(fmt::Format(arena,
-                              "The license for this library is in {}, in this folder.",
-                              path::Filename(paths.license)));
+    add_paragraph(Format(arena,
+                         "The license for this library is in {}, in this folder.",
+                         path::Filename(paths.license)));
 
     if (lib.manual_path) {
         add_heading("User manual");
-        add_paragraph(fmt::Format(arena,
-                                  "The user manual for {} is {}, in this folder. You can also open it from "
-                                  "Floe's Help menu.",
-                                  lib.name,
-                                  lib.manual_path->str));
+        add_paragraph(Format(arena,
+                             "The user manual for {} is {}, in this folder. You can also open it from "
+                             "Floe's Help menu.",
+                             lib.name,
+                             lib.manual_path->str));
     }
 
     add_heading("Learn more");
@@ -297,11 +297,11 @@ static ErrorCodeOr<AboutLibraryDocument> WriteAboutLibraryDocument(sample_lib::L
     }
 
     return AboutLibraryDocument {
-        .filename_in_zip = path::Join(
-            arena,
-            Array {library_folder_in_zip,
-                   fmt::Format(arena, "About {}.pdf"_s, path::MakeSafeForFilename(lib.name, arena))},
-            path::Format::Posix),
+        .filename_in_zip =
+            path::Join(arena,
+                       Array {library_folder_in_zip,
+                              Format(arena, "About {}.pdf"_s, path::MakeSafeForFilename(lib.name, arena))},
+                       path::Format::Posix),
         .file_data = TRY(ReadEntireFile(temp_path, arena)),
     };
 }
@@ -337,12 +337,12 @@ PackageName(ArenaAllocator& arena, sample_lib::Library const* lib, VerbInputs co
     }
 
     if (lib)
-        return path::MakeSafeForFilename(fmt::Format(arena, "{} - {} Package{}", lib->author, lib->name, ext),
+        return path::MakeSafeForFilename(Format(arena, "{} - {} Package{}", lib->author, lib->name, ext),
                                          arena);
 
     if (inputs.input_packages.size) return inputs.input_packages[0];
 
-    return fmt::Format(arena, "Floe Package{}", ext);
+    return Format(arena, "Floe Package{}", ext);
 }
 
 struct PackageInfo {
@@ -528,7 +528,7 @@ PresetNameRelativeToBank(String bank_folder, String preset_folder, String name, 
     auto sub = preset_folder;
     if (bank_folder.size) sub = path::TrimDirectorySeparatorsStart(preset_folder.SubSpan(bank_folder.size));
     if (!sub.size) return name;
-    return fmt::Format(arena, "{}/{}", sub, name);
+    return Format(arena, "{}/{}", sub, name);
 }
 
 static ErrorCodeOr<void> WriteTagGroups(json::WriteContext& json,
@@ -671,7 +671,7 @@ static ErrorCodeOr<String> ToJson(PackageInfo const& info, ArenaAllocator& arena
 
 static void PrintSummary(PackageInfo const& info, ArenaAllocator& arena) {
     auto const out = StdStream::Err;
-    StdPrintF(out, "\nPackage: {} ({})\n", info.name, fmt::PrettyFileSize((f64)info.package_size));
+    StdPrintF(out, "\nPackage: {} ({})\n", info.name, PrettyFileSize((f64)info.package_size));
 
     if (info.libraries.size) {
         StdPrintF(out, "  {}/\n", package::k_libraries_subdir);

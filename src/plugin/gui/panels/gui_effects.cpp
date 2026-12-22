@@ -96,7 +96,7 @@ static void DoEffectCopyPasteMenuItems(GuiState& g, Box root, EffectType type) {
     if (MenuItem(g.builder,
                  root,
                  {
-                     .text = fmt::Format(g.scratch_arena, "Copy {}"_s, name),
+                     .text = Format(g.scratch_arena, "Copy {}"_s, name),
                      .tooltip = "Copy this effect's settings"_s,
                      .no_icon_gap = true,
                  })
@@ -113,7 +113,7 @@ static void DoEffectCopyPasteMenuItems(GuiState& g, Box root, EffectType type) {
     if (MenuItem(g.builder,
                  root,
                  {
-                     .text = fmt::Format(g.scratch_arena, "Paste {}"_s, name),
+                     .text = Format(g.scratch_arena, "Paste {}"_s, name),
                      .tooltip = "Overwrite this effect with the previously copied one"_s,
                      .mode = can_paste ? MenuItemOptions::Mode::Active : MenuItemOptions::Mode::Disabled,
                      .no_icon_gap = true,
@@ -249,7 +249,7 @@ static void DoFxRackContextMenuItems(GuiState& g, Box root) {
         if (MenuItem(g.builder,
                      root,
                      {
-                         .text = fmt::Format(g.scratch_arena, "Paste {}"_s, k_effect_info[ToInt(type)].name),
+                         .text = Format(g.scratch_arena, "Paste {}"_s, k_effect_info[ToInt(type)].name),
                          .tooltip = "Paste the previously copied effect"_s,
                          .no_icon_gap = true,
                      })
@@ -397,9 +397,9 @@ static Box DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool at_rack_top
                   .size = {1, k_fx_heading_h},
               },
               .tooltip = FunctionRef<String()> {[&]() -> String {
-                  return fmt::Format(g.scratch_arena,
-                                     "Drag to move this effect up or down the chain.\n\n{}"_s,
-                                     k_effect_info[ToInt(fx.type)].description);
+                  return Format(g.scratch_arena,
+                                "Drag to move this effect up or down the chain.\n\n{}"_s,
+                                k_effect_info[ToInt(fx.type)].description);
               }},
               .tooltip_footer = k_right_click_tooltip_footer,
           });
@@ -480,7 +480,7 @@ static void DoImpulseResponseSelectorRow(GuiState& g, GuiFrameContext const& fra
                 if (!g.engine.processor.convo.ir_id)
                     buffer.Append(" There's no reverb until one is loaded."_s);
                 if (auto const ir = CurrentIr(g.engine, frame_context.lib_table); ir && ir->description)
-                    fmt::Append(buffer, "\n\n{}: {}", ir_name, *ir->description);
+                    FormatAppend(buffer, "\n\n{}: {}", ir_name, *ir->description);
                 return buffer.ToOwnedString();
             }},
             .button_behaviour = imgui::ButtonConfig {},
@@ -810,10 +810,10 @@ static void DoSwitchboard(GuiState& g, Box root) {
                 });
 
                 String const tooltip =
-                    fmt::Format(g.scratch_arena,
-                                "{}\n\n{}\n\nFloe's effect rack is processed in order, from top to bottom."_s,
-                                action_and_state,
-                                k_effect_info[ToInt(fx->type)].description);
+                    Format(g.scratch_arena,
+                           "{}\n\n{}\n\nFloe's effect rack is processed in order, from top to bottom."_s,
+                           action_and_state,
+                           k_effect_info[ToInt(fx->type)].description);
 
                 Tooltip(g,
                         btn_id,
@@ -1741,7 +1741,7 @@ static void DoEffectParams(GuiState& g,
                 DoBox(g.builder,
                       {
                           .parent = label_and_menu,
-                          .text = fmt::Format(g.scratch_arena, "{}", band_number),
+                          .text = Format(g.scratch_arena, "{}", band_number),
                           .text_colours = greyed_out ? k_mid_text_dimmed_col : k_mid_text_col,
                           .text_justification = TextJustification::CentredLeft,
                           .layout {

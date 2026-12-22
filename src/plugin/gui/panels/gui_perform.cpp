@@ -137,7 +137,7 @@ static void DoPresetInfo(GuiBuilder& builder, GuiState& g, GuiFrameContext const
     {
         if (snapshot.state.extras.display_name.size) {
             auto const modified = StateModifiedFromPinned(g.engine);
-            auto const name = fmt::FormatInline<k_max_preset_name_size + " (modified)"_s.size>(
+            auto const name = FormatInline<k_max_preset_name_size + " (modified)"_s.size>(
                 "{}{}",
                 snapshot.state.extras.display_name,
                 modified ? " (modified)"_s : ""_s);
@@ -340,7 +340,7 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
             DoBox(builder,
                   {
                       .parent = heading_row,
-                      .text = fmt::Format(g.scratch_arena, "LAYER {}", layer_index + 1),
+                      .text = Format(g.scratch_arena, "LAYER {}", layer_index + 1),
                       .size_from_text = true,
                       .font = FontType::Heading3,
                       .text_colours = Col {.c = Col::White, .alpha = (u8)(active ? 100 : 60)},
@@ -476,10 +476,9 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                     }}}
                                           : TooltipString {k_nullopt},
                     .tooltip = active ? TooltipString {FunctionRef<String()> {[&]() -> String {
-                        return fmt::Format(
-                            builder.arena,
-                            "Level of this layer's output.\n\n{}",
-                            PeakMeterTooltipText(builder.arena, layer.peak_meter, options).tooltip);
+                        return Format(builder.arena,
+                                      "Level of this layer's output.\n\n{}",
+                                      PeakMeterTooltipText(builder.arena, layer.peak_meter, options).tooltip);
                     }}}
                                       : TooltipString {k_nullopt},
                 });
@@ -690,7 +689,7 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                     word = "huge variation"_s;
                 else
                     word = "extreme variation"_s;
-                hover_label = fmt::Format(g.scratch_arena, "{}% — {}", pct, word);
+                hover_label = Format(g.scratch_arena, "{}% — {}", pct, word);
             }
         }
 
@@ -897,7 +896,7 @@ static void DoDescriptionColumn(GuiBuilder& builder, GuiState& g, Box parent) {
 
     auto const bottom_text = empty ? "–"_s
                              : display.kind == LongDescriptionKind::UserContinued
-                                 ? (String)fmt::Format(g.scratch_arena, "…{}", display.bottom_text)
+                                 ? (String)Format(g.scratch_arena, "…{}", display.bottom_text)
                                  : display.bottom_text;
 
     DoBox(builder,
@@ -1126,11 +1125,11 @@ void MidPanelPerformContent(GuiBuilder& builder,
                             lib->files_requiring_attribution.Find(*lib->background_image_path)) {
                         auto const attribution_text =
                             attr->license_name.size
-                                ? fmt::Format(g.scratch_arena,
-                                              "Image by {} / {}",
-                                              attr->attributed_to,
-                                              attr->license_name)
-                                : fmt::Format(g.scratch_arena, "Image by {}", attr->attributed_to);
+                                ? Format(g.scratch_arena,
+                                         "Image by {} / {}",
+                                         attr->attributed_to,
+                                         attr->license_name)
+                                : Format(g.scratch_arena, "Image by {}", attr->attributed_to);
                         DoBox(builder,
                               {
                                   .parent = root,

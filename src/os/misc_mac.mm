@@ -56,7 +56,7 @@ static constexpr ErrorCodeCategory k_url_category {
 static constexpr ErrorCodeCategory k_unknown_category {
     .category_id = "UN",
     .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
-        return fmt::FormatToWriter(writer, "Mac error (no domain): {}", code.code);
+        return FormatToWriter(writer, "Mac error (no domain): {}", code.code);
     }};
 
 ErrorCode ErrorFromNSError(NSError* error, char const* extra_debug_info, SourceLocation loc) {

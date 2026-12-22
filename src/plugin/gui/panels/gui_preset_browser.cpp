@@ -380,7 +380,7 @@ void PresetFolderRightClickMenu(GuiBuilder& builder,
     if (MenuItem(builder,
                  root,
                  {
-                     .text = fmt::Format(builder.arena, "Open Folder in {}", GetFileBrowserAppName()),
+                     .text = Format(builder.arena, "Open Folder in {}", GetFileBrowserAppName()),
                      .is_selected = false,
                  })
             .button_fired) {
@@ -408,7 +408,7 @@ void PresetFolderRightClickMenu(GuiBuilder& builder,
             auto cloned_path = arena.Clone(*folder_path);
 
             context.confirmation_dialog_state.title = "Delete Preset Folder"_s;
-            context.confirmation_dialog_state.body_text = fmt::Format(
+            context.confirmation_dialog_state.body_text = Format(
                 arena,
                 "Are you sure you want to delete the preset folder '{}'?\n\nThis will move the folder and all its contents to the {}. You can restore it from there if needed.",
                 path::Filename(*folder_path),
@@ -500,7 +500,7 @@ void PresetBrowserItems(GuiBuilder& builder, PresetBrowserContext& context, Pres
                             AllocatingWriter buffer {scratch};
 
                             if (preset.metadata.description.size)
-                                fmt::Append(buffer, "{}\n\n", preset.metadata.description);
+                                FormatAppend(buffer, "{}\n\n", preset.metadata.description);
 
                             buffer.Append("Tags: "_s);
                             if (preset.metadata.tags.AnyValuesSet()) {
@@ -525,7 +525,7 @@ void PresetBrowserItems(GuiBuilder& builder, PresetBrowserContext& context, Pres
                                     if (!maybe_lib || !*maybe_lib) {
                                         auto const lib_name =
                                             sample_lib::LookupLibraryIdString(library).ValueOr("Unknown"_s);
-                                        fmt::Append(buffer, "{} (not installed)", lib_name);
+                                        FormatAppend(buffer, "{} (not installed)", lib_name);
                                     } else
                                         buffer.Append((*maybe_lib)->name);
                                 }
@@ -533,7 +533,7 @@ void PresetBrowserItems(GuiBuilder& builder, PresetBrowserContext& context, Pres
                             }
 
                             if (preset.metadata.author.size)
-                                fmt::Append(buffer, "\n\nAuthor: {}.", preset.metadata.author);
+                                FormatAppend(buffer, "\n\nAuthor: {}.", preset.metadata.author);
 
                             return buffer.ToOwnedString();
                         }),

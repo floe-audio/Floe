@@ -254,7 +254,7 @@ static void ProfileRow(GuiBuilder& builder,
         auto cloned_name = arena.Clone(name);
 
         context.confirmation_dialog_state.title = "Overwrite Profile"_s;
-        context.confirmation_dialog_state.body_text = fmt::Format(
+        context.confirmation_dialog_state.body_text = Format(
             arena,
             "Are you sure you want to overwrite the profile '{}' with the current settings? This can't be undone.",
             name);
@@ -297,9 +297,7 @@ static void ProfileRow(GuiBuilder& builder,
 
         context.confirmation_dialog_state.title = "Delete Profile"_s;
         context.confirmation_dialog_state.body_text =
-            fmt::Format(arena,
-                        "Are you sure you want to delete the profile '{}'? This can't be undone.",
-                        name);
+            Format(arena, "Are you sure you want to delete the profile '{}'? This can't be undone.", name);
         context.confirmation_dialog_state.callback = [&prefs = context.prefs,
                                                       cloned_name](ConfirmationDialogResult result) {
             if (result == ConfirmationDialogResult::Ok) perf_profile::DeleteProfile(prefs, cloned_name);
@@ -410,17 +408,16 @@ static void HeaderProfileControl(GuiBuilder& builder,
 
     auto const loaded = DetermineLoadedProfile(context, builder.arena);
 
-    auto const btn = MenuOpenButton(builder,
-                                    parent,
-                                    {
-                                        .text = loaded ? (String)fmt::Format(builder.arena,
-                                                                             "{}{}",
-                                                                             loaded->name,
-                                                                             loaded->modified ? " *"_s : ""_s)
-                                                       : "Profiles"_s,
-                                        .tooltip = "Load, save, or manage performance profiles"_s,
-                                        .width = 150,
-                                    });
+    auto const btn = MenuOpenButton(
+        builder,
+        parent,
+        {
+            .text =
+                loaded ? (String)Format(builder.arena, "{}{}", loaded->name, loaded->modified ? " *"_s : ""_s)
+                       : "Profiles"_s,
+            .tooltip = "Load, save, or manage performance profiles"_s,
+            .width = 150,
+        });
     if (btn.button_fired) builder.imgui.OpenPopupMenu(popup_id, btn.imgui_id);
     if (auto const r = BoxRect(builder, btn))
         builder.imgui.RegisterNamedRect("performance-controls.profiles"_s,
@@ -642,17 +639,16 @@ static void MidiCcTableContent(GuiBuilder& builder,
                 DoBox(builder,
                       {
                           .parent = cc_container,
-                          .text = fmt::Format(builder.arena, "{}", cc_num),
+                          .text = Format(builder.arena, "{}", cc_num),
                           .size_from_text = true,
                           .text_justification = TextJustification::CentredLeft,
                       });
             }
 
-            TableCellText(
-                builder,
-                row,
-                fmt::Format(builder.arena, "{} ({})", descriptor.name, descriptor.ModuleString(" › ")),
-                layout::k_fill_parent);
+            TableCellText(builder,
+                          row,
+                          Format(builder.arena, "{} ({})", descriptor.name, descriptor.ModuleString(" › ")),
+                          layout::k_fill_parent);
 
             {
                 auto const remove_btn =

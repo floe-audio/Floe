@@ -205,7 +205,7 @@ static ErrorCodeOr<String> TopDirectoryTrashDir(String topdir, ArenaAllocator& a
         if (lstat(NullTerminated(admin_trash_dir, arena), &info) == 0) {
             if (S_ISDIR(info.st_mode) && (info.st_mode & S_ISVTX)) {
                 // "the implementation MUST, by default, fall back to method (2)" if this fails.
-                if (auto const o = create_user_trash_dir(fmt::Format(arena, "{}/{}", admin_trash_dir, uid));
+                if (auto const o = create_user_trash_dir(Format(arena, "{}/{}", admin_trash_dir, uid));
                     o.HasValue())
                     return o.Value();
             } else {
@@ -216,7 +216,7 @@ static ErrorCodeOr<String> TopDirectoryTrashDir(String topdir, ArenaAllocator& a
 
     // "(2) If an $topdir/.Trash directory is absent, an $topdir/.Trash-$uid directory is to be used as the
     // user's trash directory for this device/partition."
-    return create_user_trash_dir(fmt::Format(arena, "{}/.Trash-{}", topdir, uid));
+    return create_user_trash_dir(Format(arena, "{}/.Trash-{}", topdir, uid));
 }
 
 struct TrashLocation {
@@ -248,16 +248,16 @@ static ErrorCodeOr<String> TrashInto(String path, TrashLocation location, Alloca
         // directory are to be determined by the implementation; the only limitation is that they must be
         // unique within the directory."
         auto const unique_name =
-            fmt::Format(temp_path_arena,
-                        "{}_{}",
-                        original_basename,
-                        fmt::IntToString(RandomU64(seed), {.base = fmt::IntToStringOptions::Base::Base32}));
+            Format(temp_path_arena,
+                   "{}_{}",
+                   original_basename,
+                   IntToString(RandomU64(seed), {.base = IntToStringOptions::Base::Base32}));
         auto const trashed_path = (String)path::Join(temp_path_arena, Array {files_dir, unique_name});
 
         // The **$trash/info** directory contains an “information file” for every file and directory in
         // $trash/files. This file MUST have exactly the same name as the file or directory in $trash/files,
         // plus the extension “.trashinfo”
-        auto const info_path = fmt::Format(temp_path_arena, "{}/{}.trashinfo\0", info_dir, unique_name);
+        auto const info_path = Format(temp_path_arena, "{}/{}.trashinfo\0", info_dir, unique_name);
 
         // When trashing a file or directory, the implementation MUST create the corresponding file in
         // $trash/info first. Moreover, it MUST try to do this in an atomic fashion, so that if two processes
@@ -296,7 +296,7 @@ static ErrorCodeOr<String> TrashInto(String path, TrashLocation location, Alloca
                         c == '-' || c == '_' || c == '.' || c == '~' || c == '/') {
                         info_content.AppendChar(c);
                     } else {
-                        fmt::Append(info_content, "%{02X}", (u8)c);
+                        FormatAppend(info_content, "%{02X}", (u8)c);
                     }
                 }
 
@@ -305,14 +305,14 @@ static ErrorCodeOr<String> TrashInto(String path, TrashLocation location, Alloca
                 // <http://www.faqs.org/rfcs/rfc3339.html>`__). The time zone should be the user's (or
                 // filesystem's) local time. The value type for this key is “string”.
                 auto const time_now = LocalTimeNow();
-                fmt::Append(info_content,
-                            "\nDeletionDate={04}-{02}-{02}T{02}:{02}:{02}\n",
-                            time_now.year,
-                            time_now.months_since_jan + 1,
-                            time_now.day_of_month,
-                            time_now.hour,
-                            time_now.minute,
-                            time_now.second);
+                FormatAppend(info_content,
+                             "\nDeletionDate={04}-{02}-{02}T{02}:{02}:{02}\n",
+                             time_now.year,
+                             time_now.months_since_jan + 1,
+                             time_now.day_of_month,
+                             time_now.hour,
+                             time_now.minute,
+                             time_now.second);
             }
 
             auto const written = info_content.Written();
@@ -360,7 +360,7 @@ static ErrorCodeOr<String> TrashInto(String path, TrashLocation location, Alloca
 
             switch (TRY(GetFileType(path))) {
                 case FileType::File: {
-                    auto const temp_file_path_nt = fmt::Format(temp_path_arena, "{}/trashedfile\0", temp_dir);
+                    auto const temp_file_path_nt = Format(temp_path_arena, "{}/trashedfile\0", temp_dir);
                     TRY(CopyFile(path_nt, temp_file_path_nt.data));
 
                     // Now move the temp file to the trashed location.
@@ -381,7 +381,7 @@ static ErrorCodeOr<String> TrashInto(String path, TrashLocation location, Alloca
                         inner_arena.ResetCursorAndConsolidateRegions();
 
                         auto const full_destination_nt =
-                            fmt::Format(inner_arena, "{}/{}\0", temp_dir, entry->subpath);
+                            Format(inner_arena, "{}/{}\0", temp_dir, entry->subpath);
                         auto const full_destination =
                             full_destination_nt.SubSpan(0, full_destination_nt.size - 1);
 
@@ -643,10 +643,10 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
                                                    });
                     o.HasError()) {
                     if (options.error_log)
-                        auto _ = fmt::FormatToWriter(*options.error_log,
-                                                     "Failed to create directory '{}': {}\n",
-                                                     path::Filename(result),
-                                                     o.Error());
+                        auto _ = FormatToWriter(*options.error_log,
+                                                "Failed to create directory '{}': {}\n",
+                                                path::Filename(result),
+                                                o.Error());
                 }
             }
             return result;
@@ -675,7 +675,7 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
         char const* home = secure_getenv("HOME");
         if (home == nullptr) {
             if (options.error_log)
-                auto _ = fmt::FormatToWriter(*options.error_log, "HOME environment variable not set\n");
+                auto _ = FormatToWriter(*options.error_log, "HOME environment variable not set\n");
             home = "unknown";
         }
         result = path::Join(a, Array {FromNullTerminated(home), *home_path});
@@ -690,10 +690,10 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
                                            .fail_if_exists = false,
                                        });
         if (o.HasError() && options.error_log)
-            auto _ = fmt::FormatToWriter(*options.error_log,
-                                         "Failed to create directory '{}': {}\n",
-                                         path::Filename(result),
-                                         o.Error());
+            auto _ = FormatToWriter(*options.error_log,
+                                    "Failed to create directory '{}': {}\n",
+                                    path::Filename(result),
+                                    o.Error());
     }
     return result;
 }
@@ -971,7 +971,7 @@ PollDirectoryChanges(DirectoryWatcher& watcher, PollDirectoryChangesArgs args) {
                 Array<char, 2000> printout_storage;
                 FixedWriter printout {printout_storage};
                 printout.Append("{\n"_s);
-                fmt::Append(printout, "  .wd = {}\n", event.wd);
+                FormatAppend(printout, "  .wd = {}\n", event.wd);
 
                 {
                     printout.Append("  .mask = "_s);
@@ -994,11 +994,11 @@ PollDirectoryChanges(DirectoryWatcher& watcher, PollDirectoryChangesArgs args) {
                     printout.AppendChar('\n');
                 }
 
-                fmt::Append(printout,
-                            "  .path = \"{}\" => \"{}\" => \"{}\"\n",
-                            this_dir.RootDirPath(),
-                            this_dir.SubDirPath(),
-                            FromNullTerminated(event.len ? event.name : ""));
+                FormatAppend(printout,
+                             "  .path = \"{}\" => \"{}\" => \"{}\"\n",
+                             this_dir.RootDirPath(),
+                             this_dir.SubDirPath(),
+                             FromNullTerminated(event.len ? event.name : ""));
                 printout.Append("}}");
                 LogDebug(ModuleName::Filesystem, printout.WrittenString());
             }

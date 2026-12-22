@@ -167,7 +167,7 @@ static FolderSelectorResult PreferencesFolderSelector(GuiBuilder& builder,
                   .text_colours = Col {.c = Col::Subtext0},
                   .background_fill_auto_hot_active_overlay = true,
                   .round_background_corners = 0b1111,
-                  .tooltip = (String)fmt::FormatInline<64>("Open folder in {}"_s, GetFileBrowserAppName()),
+                  .tooltip = (String)FormatInline<64>("Open folder in {}"_s, GetFileBrowserAppName()),
                   .button_behaviour = imgui::ButtonConfig {},
                   .extra_margin_for_mouse_events = 2,
               })
@@ -194,12 +194,12 @@ static void SetFolderSubtext(FixedWriter& out,
                 }
             }
 
-            auto const count_text = fmt::IntToString(num_libs);
-            fmt::Append(out,
-                        "{}Contains {} sample librar{}",
-                        is_default ? "Default. "_s : ""_s,
-                        num_libs < 1000 ? (String)count_text : "many"_s,
-                        num_libs == 1 ? "y"_s : "ies"_s);
+            auto const count_text = IntToString(num_libs);
+            FormatAppend(out,
+                         "{}Contains {} sample librar{}",
+                         is_default ? "Default. "_s : ""_s,
+                         num_libs < 1000 ? (String)count_text : "many"_s,
+                         num_libs == 1 ? "y"_s : "ies"_s);
 
             break;
         }
@@ -209,12 +209,12 @@ static void SetFolderSubtext(FixedWriter& out,
                 if (path::Equal(folder->folder->scan_folder, dir))
                     num_presets += folder->folder->presets.size;
 
-            auto const count_text = fmt::IntToString(num_presets);
-            fmt::Append(out,
-                        "{}Contains {} preset{}",
-                        is_default ? "Default. "_s : ""_s,
-                        num_presets < 10000 ? (String)count_text : "many"_s,
-                        num_presets == 1 ? ""_s : "s"_s);
+            auto const count_text = IntToString(num_presets);
+            FormatAppend(out,
+                         "{}Contains {} preset{}",
+                         is_default ? "Default. "_s : ""_s,
+                         num_presets < 10000 ? (String)count_text : "many"_s,
+                         num_presets == 1 ? ""_s : "s"_s);
             break;
         }
         case ScanFolderType::Count: break;
@@ -304,13 +304,12 @@ static void FolderPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext&
         });
         if (ExtraScanFolders(context.paths, context.prefs, scan_folder_type).size !=
                 k_max_extra_scan_folders &&
-            TextButton(
-                builder,
-                rhs_column,
-                {
-                    .text = "Add folder",
-                    .tooltip = (String)fmt::FormatInline<100>("Add a folder to scan for {}", contents_name),
-                })) {
+            TextButton(builder,
+                       rhs_column,
+                       {
+                           .text = "Add folder",
+                           .tooltip = (String)FormatInline<100>("Add a folder to scan for {}", contents_name),
+                       })) {
             OpenFilePickerAddExtraScanFolders(
                 context.file_picker_state,
                 context.prefs,

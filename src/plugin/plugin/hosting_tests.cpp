@@ -570,7 +570,7 @@ static Span<Span<f32>> ProcessWithState(tests::Tester& tester,
     if (options.capture_output) {
         auto const out_dir = tests::HumanCheckableOutputFilesFolder(tester);
         auto const audio_file_path =
-            fmt::Format(tester.scratch_arena, "{}/{}.wav", out_dir, Last(tester.subcases_stack).name);
+            Format(tester.scratch_arena, "{}/{}.wav", out_dir, Last(tester.subcases_stack).name);
 
         REQUIRE_UNWRAP(WriteWaveFile(audio_file_path,
                                      tester.scratch_arena,

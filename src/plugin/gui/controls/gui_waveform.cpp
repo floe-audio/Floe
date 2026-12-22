@@ -93,7 +93,7 @@ static Optional<String> WaveformTooltipText(ArenaAllocator& arena,
         m;
     });
     auto const with_markers = [&](String body) -> Optional<String> {
-        return fmt::Format(arena, "{}{}", body, markers);
+        return Format(arena, "{}{}", body, markers);
     };
 
     switch (layer.instrument.tag) {
@@ -619,12 +619,11 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                 do_handle_slider(start_id,
                                  Array {start_param_id, xfade_param_id},
                                  start_param_id,
-                                 reverse
-                                     ? (String)fmt::Format(g.scratch_arena,
-                                                           "{}\n\nReverse is on, so the display is mirrored: "
-                                                           "the loop start sits on the right.",
-                                                           param.info.tooltip)
-                                     : String {},
+                                 reverse ? (String)Format(g.scratch_arena,
+                                                          "{}\n\nReverse is on, so the display is mirrored: "
+                                                          "the loop start sits on the right.",
+                                                          param.info.tooltip)
+                                         : String {},
                                  grabber,
                                  param.LinearValue(),
                                  param.DefaultLinearValue(),
@@ -639,10 +638,9 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                     g.imgui.MakeId("loop start fixed"),
                     grabber,
                     fixed_value_popup(param, single_builtin_loop->start),
-                    fmt::Format(
-                        g.scratch_arena,
-                        "This loop start point is built into the Instrument, so it can't be moved. {}",
-                        fixed_loop_hint));
+                    Format(g.scratch_arena,
+                           "This loop start point is built into the Instrument, so it can't be moved. {}",
+                           fixed_loop_hint));
 
             start_line = g.imgui.RegisterAndConvertRect(start_line);
             start_handle = g.imgui.RegisterAndConvertRect(start_handle);
@@ -669,12 +667,11 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                 do_handle_slider(end_id,
                                  Array {end_param_id, xfade_param_id},
                                  end_param_id,
-                                 reverse
-                                     ? (String)fmt::Format(g.scratch_arena,
-                                                           "{}\n\nReverse is on, so the display is mirrored: "
-                                                           "the loop end sits on the left.",
-                                                           param.info.tooltip)
-                                     : String {},
+                                 reverse ? (String)Format(g.scratch_arena,
+                                                          "{}\n\nReverse is on, so the display is mirrored: "
+                                                          "the loop end sits on the left.",
+                                                          param.info.tooltip)
+                                         : String {},
                                  grabber,
                                  param.LinearValue(),
                                  param.DefaultLinearValue(),
@@ -689,9 +686,9 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                     g.imgui.MakeId("loop end fixed"),
                     grabber,
                     fixed_value_popup(param, single_builtin_loop->end),
-                    fmt::Format(g.scratch_arena,
-                                "This loop end point is built into the Instrument, so it can't be moved. {}",
-                                fixed_loop_hint));
+                    Format(g.scratch_arena,
+                           "This loop end point is built into the Instrument, so it can't be moved. {}",
+                           fixed_loop_hint));
 
             end_line = g.imgui.RegisterAndConvertRect(end_line);
             end_handle = g.imgui.RegisterAndConvertRect(end_handle);
@@ -770,10 +767,9 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                     g.imgui.MakeId("loop xfade fixed"),
                     grabber,
                     fixed_value_popup(param, single_builtin_loop->crossfade),
-                    fmt::Format(
-                        g.scratch_arena,
-                        "This loop crossfade is built into the Instrument, so it can't be changed. {}",
-                        fixed_loop_hint));
+                    Format(g.scratch_arena,
+                           "This loop crossfade is built into the Instrument, so it can't be changed. {}",
+                           fixed_loop_hint));
             } else if (!xfade_active) {
                 do_fixed_handle_tooltip(
                     g.imgui.MakeId("loop xfade inactive"),
@@ -798,7 +794,7 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                             break;
                         case sample_lib::LoopMode::Count: PanicIfReached();
                     }
-                    fmt::Format(g.scratch_arena, "{}\n\n{}", param.info.tooltip, mode_note);
+                    Format(g.scratch_arena, "{}\n\n{}", param.info.tooltip, mode_note);
                 });
 
                 do_handle_slider(xfade_id,

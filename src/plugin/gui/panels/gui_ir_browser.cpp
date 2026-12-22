@@ -238,7 +238,7 @@ void IrBrowserItems(GuiBuilder& builder, IrBrowserContext& context, IrBrowserSta
                                       AllocatingWriter buffer {builder.arena};
 
                                       if (ir.description && ir.description->size)
-                                          fmt::Append(buffer, "{}\n\n", *ir.description);
+                                          FormatAppend(buffer, "{}\n\n", *ir.description);
 
                                       buffer.Append("Tags: "_s);
                                       if (ir.tags.AnyValuesSet()) {
@@ -252,7 +252,7 @@ void IrBrowserItems(GuiBuilder& builder, IrBrowserContext& context, IrBrowserSta
                                           buffer.Append("None"_s);
                                       }
 
-                                      fmt::Append(buffer, "\n\nLibrary: {} by {}", lib.name, lib.author);
+                                      FormatAppend(buffer, "\n\nLibrary: {} by {}", lib.name, lib.author);
 
                                       return buffer.ToOwnedString();
                                   }),

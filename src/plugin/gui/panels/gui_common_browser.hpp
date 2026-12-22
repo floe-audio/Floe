@@ -861,10 +861,10 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
 
 // The tooltip every item row shares. item_type_name as it should read mid-sentence: "Instrument", "preset".
 inline String BrowserItemLoadTooltip(ArenaAllocator& arena, String item_type_name) {
-    return fmt::Format(arena,
-                       "Click to load this {}. The browser stays open until you move the mouse away from it, "
-                       "so you can try a few in a row. Double-click to load and close straight away.",
-                       item_type_name);
+    return Format(arena,
+                  "Click to load this {}. The browser stays open until you move the mouse away from it, "
+                  "so you can try a few in a row. Double-click to load and close straight away.",
+                  item_type_name);
 }
 
 struct FilterButtonOptions {

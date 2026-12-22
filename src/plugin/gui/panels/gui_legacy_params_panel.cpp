@@ -417,7 +417,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
     if (any_overriding) {
         static bool show_params = false;
         auto const list_label =
-            fmt::Format(builder.arena, "Which parameters are affected? ({})", overriding_count);
+            Format(builder.arena, "Which parameters are affected? ({})", overriding_count);
         if (collapsible_btn(list_label, show_params)) {
             DoBox(
                 builder,

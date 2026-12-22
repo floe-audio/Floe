@@ -121,7 +121,7 @@ ErrorCodeOr<void> WriteLogLine(Writer& writer,
 
     if (options.timestamp) {
         TRY(begin_prefix_item());
-        TRY(fmt::AppendRaw(writer, LocalTimeFromNanosecondsSinceEpoch(NanosecondsSinceEpoch())));
+        TRY(FormatAppendRaw(writer, LocalTimeFromNanosecondsSinceEpoch(NanosecondsSinceEpoch())));
     }
 
     TRY(begin_prefix_item());
@@ -152,7 +152,7 @@ ErrorCodeOr<void> WriteLogLine(Writer& writer,
         if (auto const thread_name = ThreadName(thread_name_buffer, false))
             TRY(writer.WriteChars(*thread_name));
         else
-            TRY(fmt::FormatToWriter(writer, "{x}", CurrentThreadId()));
+            TRY(FormatToWriter(writer, "{x}", CurrentThreadId()));
     }
 
     auto const prefix_was_written = !needs_open_bracket;
@@ -165,12 +165,12 @@ ErrorCodeOr<void> WriteLogLine(Writer& writer,
 
 void Trace(ModuleName module_name, String message, SourceLocation loc) {
     Log(module_name, LogLevel::Debug, [&](Writer& writer) -> ErrorCodeOr<void> {
-        TRY(fmt::FormatToWriter(writer,
-                                "trace: {}({}): {}",
-                                FromNullTerminated(loc.file),
-                                loc.line,
-                                loc.function));
-        if (message.size) TRY(fmt::FormatToWriter(writer, ": {}", message));
+        TRY(FormatToWriter(writer,
+                           "trace: {}({}): {}",
+                           FromNullTerminated(loc.file),
+                           loc.line,
+                           loc.function));
+        if (message.size) TRY(FormatToWriter(writer, ": {}", message));
         return k_success;
     });
 }
@@ -362,9 +362,7 @@ LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(
         auto outcome = writer.Flush();
         if (outcome.HasError()) {
             LogToStderr(ModuleName::Global, LogLevel::Error, [outcome](Writer& writer) {
-                return fmt::FormatToWriter(writer,
-                                           "defer flush failed to write log file: {}"_s,
-                                           outcome.Error());
+                return FormatToWriter(writer, "defer flush failed to write log file: {}"_s, outcome.Error());
             });
         }
         // We've done what we can with the outcome, let's not trigger any assertion.
@@ -383,7 +381,7 @@ LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(
                           });
     if (o.HasError()) {
         LogToStderr(ModuleName::Global, LogLevel::Error, [o](Writer& writer) {
-            return fmt::FormatToWriter(writer, "failed to write log file: {}"_s, o.Error());
+            return FormatToWriter(writer, "failed to write log file: {}"_s, o.Error());
         });
     }
 

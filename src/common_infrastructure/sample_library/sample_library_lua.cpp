@@ -50,15 +50,15 @@ static MutableString LuaValueToString(lua_State* lua, int stack_index, ArenaAllo
     AllocatingWriter result {arena};
     switch (type) {
         case LUA_TNUMBER: {
-            fmt::Append(result, "{g}: ", lua_tonumber(lua, stack_index));
+            FormatAppend(result, "{g}: ", lua_tonumber(lua, stack_index));
             break;
         }
         case LUA_TBOOLEAN: {
-            fmt::Append(result, "{}: ", (bool)lua_toboolean(lua, stack_index));
+            FormatAppend(result, "{}: ", (bool)lua_toboolean(lua, stack_index));
             break;
         }
         case LUA_TSTRING: {
-            fmt::Append(result, "\"{}\": ", LuaString(lua, stack_index));
+            FormatAppend(result, "\"{}\": ", LuaString(lua, stack_index));
             break;
         }
         case LUA_TTABLE: break;
@@ -67,7 +67,7 @@ static MutableString LuaValueToString(lua_State* lua, int stack_index, ArenaAllo
         case LUA_TTHREAD: break;
         case LUA_TLIGHTUSERDATA: break;
     }
-    fmt::Append(result, "a {}", LuaTypeName(lua, type));
+    FormatAppend(result, "a {}", LuaTypeName(lua, type));
     return result.ToOwnedString();
 }
 
@@ -226,11 +226,11 @@ struct FieldInfo {
     void AppendDescription(MemoryWriter& writer, bool verbose) const {
         writer.Append(description_sentence);
 
-        if (range.Active()) fmt::Append(writer, " On a range from {.0} to {.0}.", range.min, range.max);
+        if (range.Active()) FormatAppend(writer, " On a range from {.0} to {.0}.", range.min, range.max);
 
         if (enum_options.size) {
             auto const multiline = verbose && enum_descriptions.size;
-            fmt::Append(writer, " Must be one of: ");
+            FormatAppend(writer, " Must be one of: ");
             if (multiline) writer.AppendChar('\n');
             for (auto const enum_index : ::Range(enum_options.size)) {
                 auto& option = enum_options[enum_index];
@@ -243,10 +243,10 @@ struct FieldInfo {
                             writer.Append(", "_s);
                     }
                 }
-                fmt::Append(writer, "\"{}\"", option);
+                FormatAppend(writer, "\"{}\"", option);
                 if (multiline) {
                     ASSERT_EQ(enum_options.size, enum_descriptions.size);
-                    fmt::Append(writer, " => {}", enum_descriptions[enum_index]);
+                    FormatAppend(writer, " => {}", enum_descriptions[enum_index]);
                     if (&option != (End(enum_options) - 2)) writer.AppendChar('\n');
                 }
             }
@@ -255,9 +255,9 @@ struct FieldInfo {
 
         if (verbose) {
             if (required)
-                fmt::Append(writer, " [required]");
+                FormatAppend(writer, " [required]");
             else
-                fmt::Append(writer, "\n[optional, default: {}]", default_value);
+                FormatAppend(writer, "\n[optional, default: {}]", default_value);
         }
     }
 
@@ -315,7 +315,7 @@ template <typename Type>
 static Type* LuaCheckUserdata(lua_State* lua, int stack_index, UserdataTypes t) {
     auto ud = LuaUserdataOrNull<Type>(lua, stack_index, t);
     if (ud == nullptr) {
-        auto const msg = fmt::FormatInline<64>("'{}' expected\0", TypeName(t));
+        auto const msg = FormatInline<64>("'{}' expected\0", TypeName(t));
         luaL_argcheck(lua, false, stack_index, msg.data.data);
     }
     return ud;
@@ -323,7 +323,7 @@ static Type* LuaCheckUserdata(lua_State* lua, int stack_index, UserdataTypes t) 
 
 template <typename... Args>
 static Error ErrorAndNotify(LuaState& ctx, ErrorCode error, String format, Args const&... args) {
-    return {error, fmt::Format(ctx.result_arena, format, args...)};
+    return {error, Format(ctx.result_arena, format, args...)};
 }
 
 template <InterpretableType Type>
@@ -414,19 +414,19 @@ static Span<String> SetArrayOfStrings(LuaState& ctx, FieldInfo field_info, bool 
 
     IterateTableAtTop(ctx, [&]() {
         if (auto const type = lua_type(ctx.lua, -2); type != LUA_TNUMBER) {
-            auto const err_message = fmt::Format(ctx.lua_arena,
-                                                 "{}: expecting a list; keys should be numbers, not {}",
-                                                 field_info.name,
-                                                 LuaValueToString(ctx.lua, -2, ctx.lua_arena));
+            auto const err_message = Format(ctx.lua_arena,
+                                            "{}: expecting a list; keys should be numbers, not {}",
+                                            field_info.name,
+                                            LuaValueToString(ctx.lua, -2, ctx.lua_arena));
             lua_pushlstring(ctx.lua, err_message.data, err_message.size);
             lua_error(ctx.lua);
         }
 
         if (auto const type = lua_type(ctx.lua, -1); type != LUA_TSTRING) {
-            auto const err_message = fmt::Format(ctx.lua_arena,
-                                                 "{}: expecting a list of strings, not {}"_s,
-                                                 field_info.name,
-                                                 LuaTypeName(ctx.lua, type));
+            auto const err_message = Format(ctx.lua_arena,
+                                            "{}: expecting a list of strings, not {}"_s,
+                                            field_info.name,
+                                            LuaTypeName(ctx.lua, type));
             lua_pushlstring(ctx.lua, err_message.data, err_message.size);
             lua_error(ctx.lua);
         }
@@ -2002,7 +2002,7 @@ static int NewInstrument(lua_State* lua) {
     if (!inst.id.size) inst.id = inst.name;
 
     if (!library->insts_by_id.InsertGrowIfNeeded(ctx.result_arena, inst.id, &inst)) {
-        auto const name = fmt::FormatInline<k_max_instrument_id_size + 1>("{}\0", inst.id);
+        auto const name = FormatInline<k_max_instrument_id_size + 1>("{}\0", inst.id);
         luaL_error(
             lua,
             "Instrument IDs must be unique within a library: %s was found twice. If you didn't specify the 'id' field, the instrument name is used as the ID. Resolve this by changing/setting the ID, or changing the name.",
@@ -2069,7 +2069,7 @@ static int AddIr(lua_State* lua) {
     if (!ir.id.size) ir.id = ir.name;
 
     if (!library->irs_by_id.InsertGrowIfNeeded(ctx.result_arena, ir.id, &ir)) {
-        auto const name = fmt::FormatInline<k_max_ir_id_size + 1>("{}\0", ir.id);
+        auto const name = FormatInline<k_max_ir_id_size + 1>("{}\0", ir.id);
         luaL_error(
             lua,
             "IR IDs must be unique: %s is found twice. If the 'id' field is not specified, the IR name is used as the ID. Resolve this by changing/setting the ID, or changing the name.",
@@ -2164,11 +2164,11 @@ static VoidOrError<Error> TryRunLuaCode(LuaState& ctx, int r) {
             // Because we are running from a string rather than file (we read the file into memory),
             // the chunkname is in a confusing format. We replace it will the actual filename.
             auto const filename = path::Filename(ctx.filepath);
-            auto const chunk_msg = fmt::Format(ctx.lua_arena, "[string \"{}\"]", filename);
-            auto const lua_error = fmt::FormatStringReplace(
+            auto const chunk_msg = Format(ctx.lua_arena, "[string \"{}\"]", filename);
+            auto const lua_error = FormatStringReplace(
                 ctx.lua_arena,
                 LuaString(ctx.lua, -1),
-                ArrayT<fmt::StringReplacement>({{.find = chunk_msg, .replacement = filename}}));
+                ArrayT<StringReplacement>({{.find = chunk_msg, .replacement = filename}}));
 
             return ErrorAndNotify(ctx, LuaErrorCode::Runtime, "\n{}", lua_error);
         }
@@ -2219,7 +2219,7 @@ static int FloeDoFile(lua_State* lua) {
         return luaL_error(lua,
                           "Error reading file %s: %s",
                           NullTerminated(full_path, ctx.lua_arena),
-                          fmt::Format(ctx.lua_arena, "{u}\0", error).data);
+                          Format(ctx.lua_arena, "{u}\0", error).data);
     });
 
     auto result = luaL_loadbuffer(lua, file_data.data, file_data.size, filename_c_str);
@@ -2910,7 +2910,7 @@ struct LuaCodePrinter {
             });
             for (auto const [option_index, o] : Enumerate(field.enum_options)) {
                 if (o == nullptr) continue;
-                TRY(fmt::FormatToWriter(writer, "\"{}\"", o));
+                TRY(FormatToWriter(writer, "\"{}\"", o));
                 if (option_index != (count - 1)) TRY(writer.WriteChar('|'));
             }
         } else {
@@ -2982,7 +2982,7 @@ struct LuaCodePrinter {
 
             // params
             for (auto const& arg : func.args) {
-                TRY(fmt::FormatToWriter(writer, "---@param {} ", arg.name));
+                TRY(FormatToWriter(writer, "---@param {} ", arg.name));
                 TRY(WriteFieldType(arg, writer));
                 TRY(writer.WriteChars("\n"));
             }
@@ -3064,7 +3064,7 @@ struct LuaCodePrinter {
 
             if (!(mode_flags & PrintModeFlagsPlaceholderFieldValue))
                 if (f.lua_type == LUA_TSTRING)
-                    TRY(fmt::FormatToWriter(writer, "\"{}\"", f.example));
+                    TRY(FormatToWriter(writer, "\"{}\"", f.example));
                 else
                     TRY(writer.WriteChars(f.example));
             else
@@ -3121,12 +3121,12 @@ struct LuaCodePrinter {
     ErrorCodeOr<void> PrintWholeLua(Writer& writer, PrintMode mode) {
         auto begin_function = [&](String name) -> ErrorCodeOr<void> {
             if (mode.mode_flags & PrintModeFlagsDocumentedExample)
-                TRY(fmt::FormatToWriter(writer, "-- SECTION: {}\n", name));
+                TRY(FormatToWriter(writer, "-- SECTION: {}\n", name));
             return k_success;
         };
         auto end_function = [&](String name) -> ErrorCodeOr<void> {
             if (mode.mode_flags & PrintModeFlagsDocumentedExample)
-                TRY(fmt::FormatToWriter(writer, "-- SECTION_END: {}\n", name));
+                TRY(FormatToWriter(writer, "-- SECTION_END: {}\n", name));
             TRY(writer.WriteChars("\n"));
             return k_success;
         };
@@ -3146,9 +3146,9 @@ struct LuaCodePrinter {
                 }
             }
 
-            if (f.return_type) TRY(fmt::FormatToWriter(writer, "local {} = ", f.return_type->name));
+            if (f.return_type) TRY(FormatToWriter(writer, "local {} = ", f.return_type->name));
 
-            TRY(fmt::FormatToWriter(writer, "floe.{}(", f.name));
+            TRY(FormatToWriter(writer, "floe.{}(", f.name));
 
             for (auto const [arg_index, arg] : Enumerate(f.args)) {
                 if (arg.subtype) {
@@ -3225,8 +3225,7 @@ bool CheckAllReferencedFilesExist(Library const& lib, Writer& error_writer) {
     ForEachReferencedFile(lib, [&](LibraryPath path) {
         auto outcome = lib.create_file_reader(lib, path);
         if (outcome.HasError()) {
-            auto _ =
-                fmt::FormatToWriter(error_writer, "Error: file in Lua \"{}\": {}.\n", path, outcome.Error());
+            auto _ = FormatToWriter(error_writer, "Error: file in Lua \"{}\": {}.\n", path, outcome.Error());
             success = false;
         }
     });
@@ -3294,11 +3293,11 @@ TEST_CASE(TestIncorrectParameters) {
                         .placeholder_field_index = {(InterpretedTypes)type, field_index},
                     }));
                 if (!ContainsSpan(printed.WrittenString(), "<PLACEHOLDER>"_s)) continue;
-                auto const lua = fmt::FormatStringReplace(arena,
-                                                          printed.WrittenString(),
-                                                          ArrayT<fmt::StringReplacement>({
-                                                              {"<PLACEHOLDER>", "function() end"},
-                                                          }));
+                auto const lua = FormatStringReplace(arena,
+                                                     printed.WrittenString(),
+                                                     ArrayT<StringReplacement>({
+                                                         {"<PLACEHOLDER>", "function() end"},
+                                                     }));
                 check_error(lua);
             }
         }
@@ -3319,11 +3318,11 @@ TEST_CASE(TestIncorrectParameters) {
                                            .mode_flags = LuaCodePrinter::PrintModeFlagsPlaceholderFieldValue,
                                            .placeholder_field_index = field,
                                        }));
-            auto const lua = fmt::FormatStringReplace(arena,
-                                                      printed.WrittenString(),
-                                                      ArrayT<fmt::StringReplacement>({
-                                                          {"<PLACEHOLDER>", "{9000, -1000}"},
-                                                      }));
+            auto const lua = FormatStringReplace(arena,
+                                                 printed.WrittenString(),
+                                                 ArrayT<StringReplacement>({
+                                                     {"<PLACEHOLDER>", "{9000, -1000}"},
+                                                 }));
             check_error(lua);
         }
     }
@@ -3361,18 +3360,18 @@ TEST_CASE(TestAutoMapKeyRange) {
 
         AllocatingWriter region_defs {arena};
         for (auto root : root_notes) {
-            region_defs.Append(fmt::FormatStringReplace(arena,
-                                                        region_def_pattern,
-                                                        ArrayT<fmt::StringReplacement>({
-                                                            {"<ROOT_KEY>", fmt::IntToString(root)},
-                                                        })));
+            region_defs.Append(FormatStringReplace(arena,
+                                                   region_def_pattern,
+                                                   ArrayT<StringReplacement>({
+                                                       {"<ROOT_KEY>", IntToString(root)},
+                                                   })));
         }
 
-        return fmt::FormatStringReplace(arena,
-                                        lua_pattern,
-                                        ArrayT<fmt::StringReplacement>({
-                                            {"<REGION_DEFS>", region_defs.WrittenString()},
-                                        }));
+        return FormatStringReplace(arena,
+                                   lua_pattern,
+                                   ArrayT<StringReplacement>({
+                                       {"<REGION_DEFS>", region_defs.WrittenString()},
+                                   }));
     };
 
     SUBCASE("2 files") {
@@ -3584,7 +3583,7 @@ TEST_CASE(TestErrorHandling) {
         buf_writer.Append("local tab = {}\n"_s);
         for (auto _ : ::Range(3))
             for (char c = 'a'; c <= 'z'; ++c)
-                fmt::Append(buf_writer, "tab[\"{}\"] = 1\n", c);
+                FormatAppend(buf_writer, "tab[\"{}\"] = 1\n", c);
         buf_writer.Append("return tab\n"_s);
         auto const buf = buf_writer.WrittenString();
 

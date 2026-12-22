@@ -592,7 +592,7 @@ String WriteAutoDescription(AutoDescriptionBuffer& text,
     auto const write_headline = [&]() {
         ASSERT(size == 0);
         if (is_stacked)
-            fmt::FormatAdvanceTruncating(size, text, "layered {}", first_inst_name);
+            FormatAdvanceTruncating(size, text, "layered {}", first_inst_name);
         else if (num_layers == 1 && first_inst_name.size)
             append_whole(first_inst_name);
 
@@ -623,7 +623,7 @@ String WriteAutoDescription(AutoDescriptionBuffer& text,
         if (show_trailing_fx_line && num_fx) {
             if (size != detail_start) append_whole(" "_s);
             BoundedString<32> uses_effects {};
-            fmt::FormatAdvanceTruncating(uses_effects, "Uses {} effects.", num_fx);
+            FormatAdvanceTruncating(uses_effects, "Uses {} effects.", num_fx);
             append_whole(uses_effects);
         }
     };
@@ -633,7 +633,7 @@ String WriteAutoDescription(AutoDescriptionBuffer& text,
             write_headline();
             if (options.folder_name.size) {
                 auto const start = size;
-                fmt::FormatAdvanceTruncating(size, text, " [{}]", options.folder_name);
+                FormatAdvanceTruncating(size, text, " [{}]", options.folder_name);
                 for (usize i = start + 3; i < size; i++)
                     if (text[i] >= 'A' && text[i] <= 'Z') text[i] += 32;
             }
@@ -746,7 +746,7 @@ TEST_CASE(TestWriteAutoDescription) {
 
         if (full_block.size > headline.size) {
             ++num_with_detail;
-            CHECK_EQ(full_block, fmt::Format(arena, "{} {}", headline, detail));
+            CHECK_EQ(full_block, Format(arena, "{} {}", headline, detail));
         }
     }
 

@@ -40,7 +40,7 @@ static ErrorCodeOr<void> WriteLuaSectionValues(json::WriteContext& ctx,
             section_end = line.data;
             auto const section =
                 WhitespaceStripped(String {section_start, (usize)(section_end - section_start)});
-            auto const key = fmt::Format(allocator, "{}:{}", identifier_prefix, *current_section_name);
+            auto const key = Format(allocator, "{}:{}", identifier_prefix, *current_section_name);
             TRY(json::WriteKeyValue(ctx, key, section));
         }
     }
@@ -113,9 +113,9 @@ static ErrorCodeOr<void> WriteVersionData(json::WriteContext& ctx) {
         Array<char, 64> macos_version_storage;
         FixedWriter macos_version_str {macos_version_storage};
         ASSERT(macos_version.major != 0);
-        fmt::Append(macos_version_str, "macOS {}", macos_version.major);
-        if (macos_version.minor != 0) fmt::Append(macos_version_str, ".{}", macos_version.minor);
-        if (macos_version.patch != 0) fmt::Append(macos_version_str, ".{}", macos_version.patch);
+        FormatAppend(macos_version_str, "macOS {}", macos_version.major);
+        if (macos_version.minor != 0) FormatAppend(macos_version_str, ".{}", macos_version.minor);
+        if (macos_version.patch != 0) FormatAppend(macos_version_str, ".{}", macos_version.patch);
 
         String release_name = {};
         switch (macos_version.major) {
@@ -126,7 +126,7 @@ static ErrorCodeOr<void> WriteVersionData(json::WriteContext& ctx) {
             case 15: release_name = "Sequoia"; break;
             default: PanicIfReached();
         }
-        fmt::Append(macos_version_str, " ({})", release_name);
+        FormatAppend(macos_version_str, " ({})", release_name);
 
         TRY(json::WriteKeyValue(ctx, "min-macos-version", macos_version_str.WrittenString()));
     }
@@ -204,7 +204,7 @@ static ErrorCodeOr<String> GetGitHubReleaseJson(ArenaAllocator& arena) {
 
         // If we have a GitHub token in the environment, use it to increase our rate limit.
         if (auto const token = GetEnvironmentVariable("GITHUB_TOKEN"_s, arena))
-            Append(headers, fmt::Format(arena, "Authorization: Bearer {}", *token));
+            Append(headers, Format(arena, "Authorization: Bearer {}", *token));
 
         AllocatingWriter response {arena};
         TRY(HttpsGet("https://api.github.com/repos/floe-audio/Floe/releases",
@@ -223,16 +223,14 @@ WriteGithubReleaseData(json::WriteContext& ctx, GithubRelease const& release, Ar
     for (auto& asset : release.assets) {
         // Generate base key name
         Assign(name, scratch, asset.name);
-        ReplaceSpan(name, scratch, fmt::Join(scratch, Array {"-v"_s, release.version_string}), ""_s);
+        ReplaceSpan(name, scratch, FormatJoin(scratch, Array {"-v"_s, release.version_string}), ""_s);
         name.size -= path::Extension(name).size;
 
         // Write as object with name, url, and size fields
         TRY(json::WriteKeyObjectBegin(ctx, String(name)));
         TRY(json::WriteKeyValue(ctx, "name", asset.name));
         TRY(json::WriteKeyValue(ctx, "url", asset.url));
-        TRY(json::WriteKeyValue(ctx,
-                                "size",
-                                fmt::Format(scratch, "{} MB", Max(1uz, asset.size / 1024 / 1024))));
+        TRY(json::WriteKeyValue(ctx, "size", Format(scratch, "{} MB", Max(1uz, asset.size / 1024 / 1024))));
         TRY(json::WriteObjectEnd(ctx));
     }
 
@@ -321,7 +319,7 @@ static ErrorCodeOr<void> WritePackagerData(json::WriteContext& ctx) {
     MUST(PrintSubcommandsUsage(packager_help.writer, "floe-packager", k_packager_description, subcommands));
     for (auto const& sub : subcommands) {
         packager_help.AppendChar('\n');
-        auto const sub_name = fmt::Join(scratch, Array {"floe-packager "_s, sub.name});
+        auto const sub_name = FormatJoin(scratch, Array {"floe-packager "_s, sub.name});
         MUST(PrintUsage(packager_help.writer, sub_name, sub.description, sub.args, {}, sub.positionals));
     }
     TRY(json::WriteKeyValue(ctx, "packager-help", WhitespaceStrippedEnd(packager_help.WrittenString())));
@@ -359,7 +357,7 @@ static ErrorCodeOr<void> WriteParameterData(json::WriteContext& ctx) {
         TRY(json::WriteKeyValue(ctx, "id", p->id));
         TRY(json::WriteKeyValue(ctx,
                                 "abbreviated_name",
-                                fmt::Format(scratch, "{} {}", p->ModuleString("", true), p->name)));
+                                Format(scratch, "{} {}", p->ModuleString("", true), p->name)));
         TRY(json::WriteKeyValue(ctx, "description", p->tooltip));
         TRY(json::WriteObjectEnd(ctx));
     }
@@ -381,7 +379,7 @@ static ErrorCodeOr<void> WriteEffectsData(json::WriteContext& ctx) {
     }
 
     TRY(json::WriteArrayEnd(ctx));
-    TRY(json::WriteKeyValue(ctx, "effects-count", fmt::IntToString(k_num_effect_types)));
+    TRY(json::WriteKeyValue(ctx, "effects-count", IntToString(k_num_effect_types)));
     return k_success;
 }
 

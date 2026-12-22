@@ -90,8 +90,8 @@ using Key = TaggedUnion<KeyType,
                         TypeAndTag<s64, KeyType::GlobalInt>,
                         TypeAndTag<SectionedKey, KeyType::Sectioned>>;
 
-ErrorCodeOr<void> CustomValueToString(Writer& writer, Key const& key, fmt::FormatOptions options);
-ErrorCodeOr<void> CustomValueToString(Writer& writer, ValueUnion const& key, fmt::FormatOptions options);
+ErrorCodeOr<void> CustomValueToString(Writer& writer, Key const& key, FormatOptions options);
+ErrorCodeOr<void> CustomValueToString(Writer& writer, ValueUnion const& key, FormatOptions options);
 u64 HashKey(Key const& key);
 
 using PreferencesTable = HashTable<Key, Value*, HashKey>;

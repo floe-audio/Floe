@@ -108,13 +108,13 @@ ErrorCodeOr<Optional<Entry>> Next(Iterator& it, ArenaAllocator& result_arena) {
                 struct stat info {};
                 if (needs_stat) {
                     PathArena temp_path_allocator {Malloc::Instance()};
-                    auto const full_path = fmt::Join(temp_path_allocator,
-                                                     Array {
-                                                         it.base_path,
-                                                         "/"_s,
-                                                         entry_name,
-                                                         "\0"_s,
-                                                     });
+                    auto const full_path = FormatJoin(temp_path_allocator,
+                                                      Array {
+                                                          it.base_path,
+                                                          "/"_s,
+                                                          entry_name,
+                                                          "\0"_s,
+                                                      });
                     if (stat(full_path.data, &info) != 0) {
                         if (errno == ENOENT) {
                             // Broken symlink, or the entry vanished between readdir() and stat().

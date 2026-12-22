@@ -185,7 +185,7 @@ PUBLIC ErrorCodeOr<void> WriteKeyArrayBegin(WriteContext& ctx, String key) {
 PUBLIC ErrorCodeOr<void> WriteValue(WriteContext& ctx, Integral auto val) {
     using namespace detail;
     TRY(WriteValueIndent(ctx));
-    return Append(ctx, fmt::IntToString(val, {.base = fmt::IntToStringOptions::Base::Decimal}));
+    return Append(ctx, IntToString(val, {.base = IntToStringOptions::Base::Decimal}));
 }
 
 PUBLIC ErrorCodeOr<void> WriteValue(WriteContext& ctx, FloatingPoint auto val) {
@@ -222,7 +222,7 @@ PUBLIC ErrorCodeOr<void> WriteValue(WriteContext& ctx, DateAndTime val) {
 
     TRY(WriteValueIndent(ctx));
     TRY(Append(ctx, '\"'));
-    TRY(fmt::ValueToString(ctx.out, val, {.rfc3339_utc = true}));
+    TRY(ValueToString(ctx.out, val, {.rfc3339_utc = true}));
     TRY(Append(ctx, '\"'));
     return k_success;
 }

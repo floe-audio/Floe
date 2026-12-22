@@ -228,7 +228,7 @@ TEST_CASE(TestAsync) {
                     starting_gun.WaitUntilFired();
                     // Thread is now ready to process async jobs
                 },
-                fmt::FormatInline<k_max_thread_name_size>("rapid-{}", i));
+                FormatInline<k_max_thread_name_size>("rapid-{}", i));
         }
 
         // Wait for all threads to be ready

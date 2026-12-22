@@ -18,11 +18,11 @@ ErrorCodeOr<void> WriteChecksumLine(Writer& out, ChecksumLine line) {
         for (auto c : line.path)
             ASSERT(c != '\\');
 
-    return fmt::FormatToWriter(out, "{08x} {} {}\n", line.crc32, line.file_size, line.path);
+    return FormatToWriter(out, "{08x} {} {}\n", line.crc32, line.file_size, line.path);
 }
 
 ErrorCodeOr<void> WriteCommentLine(Writer& out, String comment) {
-    return fmt::FormatToWriter(out, "; {}\n", comment);
+    return FormatToWriter(out, "; {}\n", comment);
 }
 
 ErrorCodeOr<void> WriteChecksumsValuesToFile(String path, ChecksumTable checksum_values, String comment) {
@@ -278,10 +278,10 @@ TEST_CASE(TestCompareChecksums) {
     }
 
     SUBCASE("extra files") {
-        auto const checksum_file2 = fmt::Format(tester.scratch_arena,
-                                                "{}\n"
-                                                "851098 23 extra-file.txt\n",
-                                                checksum_file1);
+        auto const checksum_file2 = Format(tester.scratch_arena,
+                                           "{}\n"
+                                           "851098 23 extra-file.txt\n",
+                                           checksum_file1);
         auto const table2 = TRY(ParseChecksumFile(checksum_file2, tester.scratch_arena));
         CHECK_EQ(table2.size, table1.size + 1);
 

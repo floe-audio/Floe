@@ -79,8 +79,7 @@ static void DevGuiIncrementPos(DeveloperPanel& g, f32 size = 0) { g.y_pos += (si
 
 template <typename... Args>
 static void DevGuiText(DeveloperPanel& g, String format, Args const&... args) {
-    g.y_pos +=
-        DoBasicWhiteText(g.imgui, DevGuiGetFullR(g), fmt::Format(g.imgui.scratch_arena, format, args...));
+    g.y_pos += DoBasicWhiteText(g.imgui, DevGuiGetFullR(g), Format(g.imgui.scratch_arena, format, args...));
 }
 
 static bool DevGuiButton(DeveloperPanel& g, String button_text, String label) {
@@ -227,7 +226,7 @@ static void DoImGuiInspector(DeveloperPanel& g, Rect r) {
                     }
                     v;
                 });
-                fmt::Append(buf, "scrollbar[{}]={}", i, visibility);
+                FormatAppend(buf, "scrollbar[{}]={}", i, visibility);
             }
 
             if (f.scrollbar_inside_padding) buf.Append("scrollbar_inside_padding "_s);

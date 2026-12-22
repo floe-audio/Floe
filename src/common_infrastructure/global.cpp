@@ -84,12 +84,12 @@ void GlobalInit(GlobalInitOptions options) {
 
         // Step 1: log the error for easier local debugging.
         Log(ModuleName::ErrorReporting, LogLevel::Error, [&](Writer& writer) -> ErrorCodeOr<void> {
-            TRY(fmt::FormatToWriter(writer,
-                                    "[panic] ({}) {} (address: 0x{x}, thread: {})\n",
-                                    ToString(g_final_binary_type),
-                                    FromNullTerminated(message_c_str),
-                                    loc_pc,
-                                    thread_id));
+            TRY(FormatToWriter(writer,
+                               "[panic] ({}) {} (address: 0x{x}, thread: {})\n",
+                               ToString(g_final_binary_type),
+                               FromNullTerminated(message_c_str),
+                               loc_pc,
+                               thread_id));
             auto _ = FrameInfo::FromSourceLocation(loc, loc_pc, IsAddressInCurrentModule(loc_pc))
                          .Write(0, writer, {});
             if (stacktrace) {
@@ -177,12 +177,12 @@ void GlobalInit(GlobalInitOptions options) {
             auto writer = StdWriter(StdStream::Err, buffer);
             DEFER { writer.FlushOrDiscard(); };
 
-            auto _ = fmt::FormatToWriter(writer,
-                                         "\n" ANSI_COLOUR_SET_FOREGROUND_RED
-                                         "[crash] ({}) {} (thread: {})" ANSI_COLOUR_RESET "\n",
-                                         ToString(g_final_binary_type),
-                                         crash_message,
-                                         thread_id);
+            auto _ = FormatToWriter(writer,
+                                    "\n" ANSI_COLOUR_SET_FOREGROUND_RED
+                                    "[crash] ({}) {} (thread: {})" ANSI_COLOUR_RESET "\n",
+                                    ToString(g_final_binary_type),
+                                    crash_message,
+                                    thread_id);
             auto _ = WriteStacktrace(stacktrace,
                                      writer,
                                      {

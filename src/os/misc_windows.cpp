@@ -54,7 +54,7 @@ OsInfo GetOsInfo() {
 
     OsInfo result {};
     result.name = "Windows";
-    fmt::FormatAdvance(result.version, "{}.{}.{}", major, minor, build);
+    FormatAdvance(result.version, "{}.{}.{}", major, minor, build);
 
     // pretty name
     if (!PRODUCTION_BUILD) ASSERT(major <= 10); // update so we have a pretty name for new versions
@@ -76,7 +76,7 @@ OsInfo GetOsInfo() {
     else if (major == 5 && minor == 0)
         result.pretty_name = "Windows 2000";
 
-    fmt::FormatAdvance(result.build, "{}", build);
+    FormatAdvance(result.build, "{}", build);
 
     return result;
 }
@@ -206,12 +206,12 @@ ErrorCodeOr<LockableSharedMemory> CreateLockableSharedMemory(String name, usize 
 
     bool success = false;
 
-    auto const mutex_name = fmt::FormatInline<48>("Global\\{}_mutex\0", name);
+    auto const mutex_name = FormatInline<48>("Global\\{}_mutex\0", name);
 
     // Global mapping requires SeCreateGlobalPrivilege, which doesn't seems available sometimes. Using Local
     // instead should be fine since I don't think we need to share memory between different terminal server
     // sessions.
-    auto const mapping_name = fmt::FormatInline<48>("Local\\{}_mapping\0", name);
+    auto const mapping_name = FormatInline<48>("Local\\{}_mapping\0", name);
 
     native.mutex = CreateMutexA(nullptr, FALSE, mutex_name.data.data);
     if (!native.mutex) return Win32ErrorCode(GetLastError(), "CreateMutexA");
@@ -690,7 +690,7 @@ static constexpr ErrorCodeCategory k_error_category {
             if (auto o = Narrow(temp_allocator, error_text_wide); o.HasValue())
                 return writer.WriteChars(o.Value());
         }
-        return fmt::FormatToWriter(writer, "FormatMessage failed: {}", GetLastError());
+        return FormatToWriter(writer, "FormatMessage failed: {}", GetLastError());
     }};
 
 ErrorCode Win32ErrorCode(DWORD win32_code, char const* extra_debug_info, SourceLocation loc) {
@@ -712,14 +712,14 @@ TEST_CASE(TestWindowsErrors) {
 
     SUBCASE("Win32") {
         auto e = Win32ErrorCode(ERROR_TOO_MANY_OPEN_FILES, "ERROR_TOO_MANY_OPEN_FILES");
-        auto message = fmt::Format(a, "{}", e);
+        auto message = Format(a, "{}", e);
         REQUIRE(message.size);
         tester.log.Debug("{}", e);
     }
 
     SUBCASE("Win32 HRESULT") {
         auto e = HresultErrorCode(E_OUTOFMEMORY, "E_OUTOFMEMORY");
-        auto message = fmt::Format(a, "{}", e);
+        auto message = Format(a, "{}", e);
         REQUIRE(message.size);
         tester.log.Debug("{}", e);
     }

@@ -30,15 +30,15 @@ TEST_CASE(TestBoundedString) {
 
     SUBCASE("format") {
         BoundedString<8> str;
-        fmt::FormatAdvanceTruncating(str, "{}-{}", 12, "ab"_s);
+        FormatAdvanceTruncating(str, "{}-{}", 12, "ab"_s);
         CHECK_EQ(str, "12-ab"_s);
 
         // keeps as much as fits
-        fmt::FormatAdvanceTruncating(str, "{}", 3456789);
+        FormatAdvanceTruncating(str, "{}", 3456789);
         CHECK_EQ(str, "12-ab345"_s);
 
         // full
-        fmt::FormatAdvanceTruncating(str, "{}", "more"_s);
+        FormatAdvanceTruncating(str, "{}", "more"_s);
         CHECK_EQ(str, "12-ab345"_s);
     }
 
@@ -66,20 +66,20 @@ TEST_CASE(TestBoundedString) {
 
         SUBCASE("format") {
             BoundedString<8> str;
-            fmt::FormatAdvanceTruncating(str, "{}{}", "0123456"_s, "é"_s);
+            FormatAdvanceTruncating(str, "{}{}", "0123456"_s, "é"_s);
             CHECK_EQ(str, "0123456"_s);
         }
 
         SUBCASE("format that fits exactly") {
             BoundedString<8> str;
-            fmt::FormatAdvanceTruncating(str, "{}{}", "012345"_s, "é"_s);
+            FormatAdvanceTruncating(str, "{}{}", "012345"_s, "é"_s);
             CHECK_EQ(str, "012345é"_s);
         }
 
         SUBCASE("zero capacity") {
             BoundedString<0> str;
             WriteAdvanceTruncating(str, "é"_s);
-            fmt::FormatAdvanceTruncating(str, "{}", "é"_s);
+            FormatAdvanceTruncating(str, "{}", "é"_s);
             CHECK_EQ(str.size, 0uz);
         }
     }
@@ -97,9 +97,9 @@ TEST_CASE(TestBoundedString) {
         CHECK(TryAssign(str, "ab"_s));
         CHECK_EQ(str, "ab"_s);
 
-        CHECK(!fmt::TryFormatAdvance(str, "{}", 1234567));
+        CHECK(!TryFormatAdvance(str, "{}", 1234567));
         CHECK_EQ(str, "ab"_s);
-        CHECK(fmt::TryFormatAdvance(str, "{}", 123456));
+        CHECK(TryFormatAdvance(str, "{}", 123456));
         CHECK_EQ(str, "ab123456"_s);
     }
 
@@ -107,7 +107,7 @@ TEST_CASE(TestBoundedString) {
         BoundedString<8> str;
         Assign(str, "0123"_s);
         WriteAdvance(str, "45"_s);
-        fmt::FormatAdvance(str, "{}", 67);
+        FormatAdvance(str, "{}", 67);
         CHECK_EQ(str, "01234567"_s);
     }
 
@@ -143,7 +143,7 @@ TEST_CASE(TestBoundedString) {
         Array<char, 8> storage;
         u32 pos = 0;
         WriteAdvanceTruncating(pos, storage, "abc"_s);
-        fmt::FormatAdvanceTruncating(pos, storage, "{}", 1234567);
+        FormatAdvanceTruncating(pos, storage, "{}", 1234567);
         CHECK_EQ(pos, 8u);
         CHECK_EQ(String {storage}, "abc12345"_s);
     }

@@ -54,7 +54,7 @@ static ComponentDisplayNameString ComponentDisplayName(package::InstallJob::Comp
     ComponentDisplayNameString result;
     switch (component.component.type) {
         case package::ComponentType::Library:
-            fmt::FormatAdvanceTruncating(result, "{} - Sample Library", component.component.library->name);
+            FormatAdvanceTruncating(result, "{} - Sample Library", component.component.library->name);
             break;
         case package::ComponentType::Presets:
             AssignTruncating(result, path::FilenameWithoutExtension(component.component.path));
@@ -88,7 +88,7 @@ PUBLIC String ExistingInstallationSentence(package::ExistingInstalledComponent s
         case package::ModifiedSinceInstalled::Count: PanicIfReached();
     }
 
-    return fmt::Format(arena, "{} is installed{}.", version, changes);
+    return Format(arena, "{} is installed{}.", version, changes);
 }
 
 // Small underlined text that acts as a secondary action. Returns true when clicked.
@@ -298,8 +298,8 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
                                             },
                                         });
 
-        auto const subject = several ? String {fmt::Format(builder.arena, "{} packages", awaiting_jobs.size)}
-                                     : single_package_name;
+        auto const subject =
+            several ? String {Format(builder.arena, "{} packages", awaiting_jobs.size)} : single_package_name;
         DoBox(builder,
               {
                   .parent = heading_text,
@@ -307,14 +307,13 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
                       String title {};
                       switch (panel_state.license_input_mode) {
                           case Mode::AllKeysAtOnce:
-                              title =
-                                  fmt::Format(builder.arena, "Load your license file to install {}", subject);
+                              title = Format(builder.arena, "Load your license file to install {}", subject);
                               break;
                           case Mode::PerProduct:
-                              title = fmt::Format(builder.arena,
-                                                  "Paste {} to install {}",
-                                                  several ? "your license keys"_s : "your license key"_s,
-                                                  subject);
+                              title = Format(builder.arena,
+                                             "Paste {} to install {}",
+                                             several ? "your license keys"_s : "your license key"_s,
+                                             subject);
                               break;
                       }
                       title;
@@ -359,9 +358,9 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
                         DoBox(builder,
                               {
                                   .parent = list,
-                                  .text = fmt::Format(builder.arena,
-                                                      "... and {} more",
-                                                      awaiting_jobs.size - k_max_listed),
+                                  .text = Format(builder.arena,
+                                                 "... and {} more",
+                                                 awaiting_jobs.size - k_max_listed),
                                   .size_from_text = true,
                                   .font = FontType::Body,
                                   .text_colours = Col {.c = Col::Subtext0},
@@ -411,10 +410,10 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
                         if (job->error_buffer.size)
                             LicenseDialogErrorText(builder,
                                                    root,
-                                                   fmt::Format(builder.arena,
-                                                               "{}: {}",
-                                                               path::FilenameWithoutExtension(job->path),
-                                                               job->error_buffer));
+                                                   Format(builder.arena,
+                                                          "{}: {}",
+                                                          path::FilenameWithoutExtension(job->path),
+                                                          job->error_buffer));
             }
 
             DoModalDivider(builder, root, {.horizontal = true, .subtle = true});
@@ -593,25 +592,24 @@ PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job, Threa
         DoBox(builder,
               {
                   .parent = heading_text,
-                  .text = several ? fmt::Format(builder.arena,
-                                                "Parts of {} are already installed",
-                                                path::FilenameWithoutExtension(job.path))
-                                  : fmt::Format(builder.arena,
-                                                "{} is already installed",
-                                                ComponentDisplayName(*components_to_decide[0]).Items()),
+                  .text = several ? Format(builder.arena,
+                                           "Parts of {} are already installed",
+                                           path::FilenameWithoutExtension(job.path))
+                                  : Format(builder.arena,
+                                           "{} is already installed",
+                                           ComponentDisplayName(*components_to_decide[0]).Items()),
                   .wrap_width = k_wrap_to_parent,
                   .size_from_text = true,
               });
         DoBox(builder,
               {
                   .parent = heading_text,
-                  .text = several
-                              ? "Choose what to do with each."_s
-                              : String {fmt::Format(builder.arena,
-                                                    "{} Choose what to do.",
-                                                    ExistingInstallationSentence(
-                                                        components_to_decide[0]->existing_installation_status,
-                                                        builder.arena))},
+                  .text = several ? "Choose what to do with each."_s
+                                  : String {Format(builder.arena,
+                                                   "{} Choose what to do.",
+                                                   ExistingInstallationSentence(
+                                                       components_to_decide[0]->existing_installation_status,
+                                                       builder.arena))},
                   .wrap_width = k_wrap_to_parent,
                   .size_from_text = true,
                   .font = FontType::Body,
@@ -753,7 +751,7 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
             DoBox(builder,
                   {
                       .parent = heading_text,
-                      .text = fmt::Format(builder.arena, "Licensed to {}", record.license_email),
+                      .text = Format(builder.arena, "Licensed to {}", record.license_email),
                       .wrap_width = k_wrap_to_parent,
                       .size_from_text = true,
                       .font = FontType::Body,
@@ -822,7 +820,7 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
             DoBox(builder,
                   {
                       .parent = list,
-                      .text = fmt::Format(builder.arena, "... and {} more", record.num_truncated),
+                      .text = Format(builder.arena, "... and {} more", record.num_truncated),
                       .size_from_text = true,
                       .font = FontType::Body,
                       .text_colours = Col {.c = Col::Subtext0},
@@ -847,9 +845,9 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
         if (record.default_preset_path.size && !record.default_preset_auto_loaded) {
             if (CheckboxButton(builder,
                                options,
-                               fmt::Format(builder.arena,
-                                           "Load preset {}",
-                                           path::FilenameWithoutExtension(record.default_preset_path)),
+                               Format(builder.arena,
+                                      "Load preset {}",
+                                      path::FilenameWithoutExtension(record.default_preset_path)),
                                record.load_default_preset,
                                "Replaces your current sound (undoable)."_s))
                 record.load_default_preset = !record.load_default_preset;
@@ -937,10 +935,10 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                     if (auto err = error_notifs.BeginWriteError(job_id)) {
                         DEFER { error_notifs.EndWriteError(*err); };
                         WriteAdvanceTruncating(err->title, "Failed to install package"_s);
-                        fmt::FormatAdvanceTruncating(err->message,
-                                                     "\"{}\": {}",
-                                                     path::FilenameWithoutExtension(job.job->path),
-                                                     job.job->error_buffer);
+                        FormatAdvanceTruncating(err->message,
+                                                "\"{}\": {}",
+                                                path::FilenameWithoutExtension(job.job->path),
+                                                job.job->error_buffer);
                     }
 
                     next = package::RemoveJob(package_install_jobs, it);
@@ -979,11 +977,11 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                             suggested_default_preset = component.suggested_default_preset_path;
                         if (!num_truncated) {
                             if (!append_line_leaving_room_for_footer(
-                                    fmt::Format(builder.arena,
-                                                "{} {} {}\n",
-                                                path::FilenameWithoutExtension(component.component.path),
-                                                package::ComponentTypeString(component.component.type),
-                                                package::TypeOfActionTaken(component))))
+                                    Format(builder.arena,
+                                           "{} {} {}\n",
+                                           path::FilenameWithoutExtension(component.component.path),
+                                           package::ComponentTypeString(component.component.type),
+                                           package::TypeOfActionTaken(component))))
                                 num_truncated = 1;
                         } else if (num_truncated != LargestRepresentableValue<decltype(num_truncated)>())
                             ++num_truncated;
@@ -993,9 +991,9 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                         SetSuggestedDefaultPreset(prefs, suggested_default_preset);
                         if (!user_has_own_default && !num_truncated) {
                             if (!append_line_leaving_room_for_footer(
-                                    fmt::Format(builder.arena,
-                                                "Default preset set to {}\n",
-                                                path::FilenameWithoutExtension(suggested_default_preset))))
+                                    Format(builder.arena,
+                                           "Default preset set to {}\n",
+                                           path::FilenameWithoutExtension(suggested_default_preset))))
                                 num_truncated = 1;
                         }
                     }
@@ -1031,13 +1029,9 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                         Append(panel_state.successful_installs, record);
                     } else {
                         if (num_truncated)
-                            fmt::FormatAdvanceTruncating(notification_message,
-                                                         "... and {} more\n",
-                                                         num_truncated);
+                            FormatAdvanceTruncating(notification_message, "... and {} more\n", num_truncated);
                         if (license_email.size)
-                            fmt::FormatAdvanceTruncating(notification_message,
-                                                         "Licensed to: {}",
-                                                         license_email);
+                            FormatAdvanceTruncating(notification_message, "Licensed to: {}", license_email);
 
                         auto& notification = notifications.AddOrUpdate(job_id);
                         notification.icon = Notification::IconType::Success;

@@ -820,13 +820,13 @@ struct LayoutImageArgs {
 };
 
 static ErrorCodeOr<void> WriteRectSvg(Writer& out, Rect rect, u32 colour) {
-    return fmt::FormatToWriter(out,
-                               "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"#{06x}\" />\n",
-                               rect.x,
-                               rect.y,
-                               rect.w,
-                               rect.h,
-                               colour);
+    return FormatToWriter(out,
+                          "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"#{06x}\" />\n",
+                          rect.x,
+                          rect.y,
+                          rect.w,
+                          rect.h,
+                          colour);
 }
 
 static ErrorCodeOr<void> WriteSvgContainerHugChildFill(Writer& out, ArenaAllocator& arena) {
@@ -875,10 +875,10 @@ static ErrorCodeOr<void> WriteSvgContainerHugChildFill(Writer& out, ArenaAllocat
 
     auto const root_rect = layout::GetRect(ctx, root);
 
-    TRY(fmt::FormatToWriter(out,
-                            "<svg width=\"{}\" height=\"{}\" xmlns=\"http://www.w3.org/2000/svg\">\n",
-                            root_rect.w,
-                            root_rect.h));
+    TRY(FormatToWriter(out,
+                       "<svg width=\"{}\" height=\"{}\" xmlns=\"http://www.w3.org/2000/svg\">\n",
+                       root_rect.w,
+                       root_rect.h));
 
     TRY(WriteRectSvg(out, {.pos = 0, .size = root_rect.size}, Base));
 
@@ -902,13 +902,13 @@ static ErrorCodeOr<void> WriteSvgContainerHugChildFill(Writer& out, ArenaAllocat
              NamedItem {"child2_inner", child2_inner},
          }) {
         auto const rect = layout::GetRect(ctx, item.id);
-        TRY(fmt::FormatToWriter(out,
-                                "{}: {.0}, {.0}, {.0}, {.0}<br>\n",
-                                item.name,
-                                rect.x,
-                                rect.y,
-                                rect.w,
-                                rect.h));
+        TRY(FormatToWriter(out,
+                           "{}: {.0}, {.0}, {.0}, {.0}<br>\n",
+                           item.name,
+                           rect.x,
+                           rect.y,
+                           rect.w,
+                           rect.h));
     }
 
     return out.WriteChars("</p><hr>\n"_s);
@@ -929,10 +929,10 @@ WriteLayoutSvg3ChildElements(Writer& out, ArenaAllocator& arena, LayoutImageArgs
 
     layout::RunContext(ctx);
 
-    TRY(fmt::FormatToWriter(out,
-                            "<svg width=\"{}\" height=\"{}\" xmlns=\"http://www.w3.org/2000/svg\">\n",
-                            args.root_options.size.x,
-                            args.root_options.size.y));
+    TRY(FormatToWriter(out,
+                       "<svg width=\"{}\" height=\"{}\" xmlns=\"http://www.w3.org/2000/svg\">\n",
+                       args.root_options.size.x,
+                       args.root_options.size.y));
 
     TRY(WriteRectSvg(out, {.pos = 0, .size = args.root_options.size}, Base));
 
@@ -944,18 +944,17 @@ WriteLayoutSvg3ChildElements(Writer& out, ArenaAllocator& arena, LayoutImageArgs
     for (auto const i : Range(children.size)) {
         auto& item = *layout::GetItem(ctx, children[i]);
         auto const rect = layout::GetRect(ctx, children[i]);
-        TRY(fmt::FormatToWriter(
-            out,
-            "<p>child {}: {.0}, {.0}, {.0}, {.0}, margins ltrb: {.0}, {.0}, {.0}, {.0}</p>\n",
-            i,
-            rect.x,
-            rect.y,
-            rect.w,
-            rect.h,
-            item.margins_ltrb[0],
-            item.margins_ltrb[1],
-            item.margins_ltrb[2],
-            item.margins_ltrb[3]));
+        TRY(FormatToWriter(out,
+                           "<p>child {}: {.0}, {.0}, {.0}, {.0}, margins ltrb: {.0}, {.0}, {.0}, {.0}</p>\n",
+                           i,
+                           rect.x,
+                           rect.y,
+                           rect.w,
+                           rect.h,
+                           item.margins_ltrb[0],
+                           item.margins_ltrb[1],
+                           item.margins_ltrb[2],
+                           item.margins_ltrb[3]));
     }
     return out.WriteChars("<hr>\n"_s);
 }
@@ -1023,14 +1022,13 @@ TEST_CASE(TestLayout) {
                                 Anchor::Bottom,
                                 contents_direction == Direction::Row ? Anchor::Top | Anchor::Bottom
                                                                      : Anchor::Left | Anchor::Right}) {
-                        auto const filename =
-                            fmt::Format(tester.arena,
-                                        "{}, {}, middle-anchor: {}, gap: {.0}, padding: {.0}",
-                                        DirectionName(contents_direction),
-                                        JustifyContentName(contents_align),
-                                        AnchorName(middle_item_anchor),
-                                        gap,
-                                        padding);
+                        auto const filename = Format(tester.arena,
+                                                     "{}, {}, middle-anchor: {}, gap: {.0}, padding: {.0}",
+                                                     DirectionName(contents_direction),
+                                                     JustifyContentName(contents_align),
+                                                     AnchorName(middle_item_anchor),
+                                                     gap,
+                                                     padding);
                         LayoutImageArgs args {
                             .root_options =
                                 {
@@ -1043,7 +1041,7 @@ TEST_CASE(TestLayout) {
                             .child_options = {basic_child, basic_child, basic_child},
                         };
                         args.child_options[1].anchor = middle_item_anchor;
-                        TRY(fmt::FormatToWriter(html, "<p>{}</p>\n", filename));
+                        TRY(FormatToWriter(html, "<p>{}</p>\n", filename));
                         TRY(WriteLayoutSvg3ChildElements(html, tester.arena, args));
                     }
                 }

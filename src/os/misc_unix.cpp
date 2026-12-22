@@ -175,7 +175,7 @@ ErrorCodeOr<LockableSharedMemory> CreateLockableSharedMemory(String name, usize 
     LockableSharedMemory result {};
     auto& native = result.native.As<LockableSharedMemoryNative>();
 
-    auto const posix_name = fmt::FormatInline<40>("/{}\0", name);
+    auto const posix_name = FormatInline<40>("/{}\0", name);
 
     // open sema for use by all processes, if it already exists, we just open it
     native.sema = sem_open(posix_name.data.data, O_CREAT | O_EXCL, 0666, 1);
@@ -586,10 +586,9 @@ static void SignalHandler(int signal_num, siginfo_t* info, void* context) {
 #if IS_LINUX
             psiginfo(info, nullptr);
 #else
-            auto _ = StdPrint(k_signal_output_stream,
-                              fmt::FormatInlineTruncating<200>("Received signal {} ({})\n",
-                                                               signal_num,
-                                                               signal_description));
+            auto _ = StdPrint(
+                k_signal_output_stream,
+                FormatInlineTruncating<200>("Received signal {} ({})\n", signal_num, signal_description));
 #endif
         }
 

@@ -17,7 +17,7 @@ static ErrorCodeOr<void>
 CleanupExcessInstanceAutosaves(AutosaveState& state, FloePaths const& paths, ArenaAllocator& scratch_arena) {
     ZoneScoped;
 
-    auto const wildcard = fmt::FormatInline<32>("*{}*", InstanceId(state));
+    auto const wildcard = FormatInline<32>("*{}*", InstanceId(state));
 
     auto const entries = TRY(FindEntriesInFolder(scratch_arena,
                                                  paths.autosave_path,
@@ -71,18 +71,18 @@ Autosave(AutosaveState& state, StateSnapshot const& snapshot, FloePaths const& p
     FixedWriter filename {filename_storage};
     {
         auto const date = LocalTimeNow();
-        fmt::Append(filename,
-                    "{} {02}-{02}-{02} {} {} {} {} {} ({})" FLOE_PRESET_FILE_EXTENSION,
-                    k_autosave_filename_prefix,
-                    date.hour,
-                    date.minute,
-                    date.second,
-                    date.DayName(),
-                    date.day_of_month,
-                    date.MonthName(),
-                    date.year,
-                    InstanceId(state),
-                    RandomIntInRange<u32>(seed, 1000, 9999));
+        FormatAppend(filename,
+                     "{} {02}-{02}-{02} {} {} {} {} {} ({})" FLOE_PRESET_FILE_EXTENSION,
+                     k_autosave_filename_prefix,
+                     date.hour,
+                     date.minute,
+                     date.second,
+                     date.DayName(),
+                     date.day_of_month,
+                     date.MonthName(),
+                     date.year,
+                     InstanceId(state),
+                     RandomIntInRange<u32>(seed, 1000, 9999));
     }
 
     // The directory may have been deleted since Floe started.
@@ -162,8 +162,7 @@ void InitAutosaveState(AutosaveState& state,
 
     auto const word_index = RandomIntInRange<u32>(random_seed, 0, k_instance_words.size - 1);
     auto const number = RandomIntInRange<u32>(random_seed, 100, 999);
-    state.instance_id =
-        fmt::FormatInline<k_max_instance_id_size>("{}-{}", k_instance_words[word_index], number);
+    state.instance_id = FormatInline<k_max_instance_id_size>("{}-{}", k_instance_words[word_index], number);
     state.last_save_time = TimePoint::Now();
     state.state = AutosaveState::State::Saved;
     state.snapshot = initial_state;

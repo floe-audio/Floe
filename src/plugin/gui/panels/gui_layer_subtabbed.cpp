@@ -89,7 +89,7 @@ static void DoTabRightClickMenu(GuiState& g,
         if (MenuItem(g.builder,
                      root,
                      {
-                         .text = fmt::Format(g.scratch_arena, "Copy {}"_s, tab_name),
+                         .text = Format(g.scratch_arena, "Copy {}"_s, tab_name),
                          .no_icon_gap = true,
                      })
                 .button_fired) {
@@ -106,7 +106,7 @@ static void DoTabRightClickMenu(GuiState& g,
         if (MenuItem(g.builder,
                      root,
                      {
-                         .text = fmt::Format(g.scratch_arena, "Paste {}"_s, tab_name),
+                         .text = Format(g.scratch_arena, "Paste {}"_s, tab_name),
                          .mode = can_paste ? MenuItemOptions::Mode::Active : MenuItemOptions::Mode::Disabled,
                          .no_icon_gap = true,
                      })
@@ -132,7 +132,7 @@ static void DoLoopModeSelector(GuiState& g, Box parent, LayerProcessor& layer) {
         ActualLoopBehaviour(layer.instrument, param_values::LoopMode::InstrumentDefault, vol_env_on);
 
     auto const default_mode_str =
-        (String)fmt::Format(g.scratch_arena, "Default: {}", default_loop_behaviour.value.name);
+        (String)Format(g.scratch_arena, "Default: {}", default_loop_behaviour.value.name);
 
     auto const row = DoMidPanelPrevNextRow(g.builder, parent, layout::k_fill_parent);
     if (layer.index == 0)
@@ -160,7 +160,7 @@ static void DoLoopModeSelector(GuiState& g, Box parent, LayerProcessor& layer) {
             },
             .tooltip = FunctionRef<String()> {[&]() -> String {
                 AllocatingWriter buf {g.scratch_arena};
-                fmt::Append(
+                FormatAppend(
                     buf,
                     "Select the Loop Mode for this layer. Floe can loop a portion of the sound for as long as you hold a note, so even a short sample can sustain indefinitely. Some Instruments come with loop points built in, while others let you set your own on the waveform.\n\nCurrently, {}.",
                     actual_loop_behaviour.value.description);
@@ -168,12 +168,12 @@ static void DoLoopModeSelector(GuiState& g, Box parent, LayerProcessor& layer) {
                     buf.Append(" That's this Instrument's default."_s);
                 if (!actual_loop_behaviour.is_desired &&
                     desired_loop_mode != param_values::LoopMode::InstrumentDefault)
-                    fmt::Append(buf,
-                                "\n\nYou've chosen {}, but that isn't available. {}",
-                                param_values::k_loop_mode_strings[ToInt(desired_loop_mode)],
-                                actual_loop_behaviour.reason);
+                    FormatAppend(buf,
+                                 "\n\nYou've chosen {}, but that isn't available. {}",
+                                 param_values::k_loop_mode_strings[ToInt(desired_loop_mode)],
+                                 actual_loop_behaviour.reason);
                 else if (actual_loop_behaviour.reason.size)
-                    fmt::Append(buf, " {}", actual_loop_behaviour.reason);
+                    FormatAppend(buf, " {}", actual_loop_behaviour.reason);
                 return buf.ToOwnedString();
             }},
             .button_behaviour = imgui::ButtonConfig {},
@@ -230,15 +230,15 @@ static void DoLoopModeSelector(GuiState& g, Box parent, LayerProcessor& layer) {
                                                        : param_values::k_loop_mode_strings[i];
 
                             AllocatingWriter tooltip_text {g.scratch_arena};
-                            if (!valid) fmt::Append(tooltip_text, "Not available. {}\n\n", behaviour.reason);
+                            if (!valid) FormatAppend(tooltip_text, "Not available. {}\n\n", behaviour.reason);
                             tooltip_text.Append(LoopModeDescription(mode));
                             if (mode == param_values::LoopMode::InstrumentDefault) {
-                                fmt::Append(tooltip_text,
-                                            "\n\nFor {}, this means {}.",
-                                            layer.InstName(),
-                                            default_loop_behaviour.value.description);
+                                FormatAppend(tooltip_text,
+                                             "\n\nFor {}, this means {}.",
+                                             layer.InstName(),
+                                             default_loop_behaviour.value.description);
                                 if (auto const reason = default_loop_behaviour.reason; reason.size)
-                                    fmt::Append(tooltip_text, " {}", reason);
+                                    FormatAppend(tooltip_text, " {}", reason);
                             }
 
                             auto const item = MenuItem(g.builder,
@@ -560,23 +560,23 @@ void DoInstrumentInfoStrip(GuiState& g, u8 layer_index, Box parent) {
                 Append(segments, "Sliced"_s);
                 auto const& smpl = *inst->audio_datas[0];
                 Append(segments,
-                       fmt::Format(g.scratch_arena, "{} slices", inst->instrument.regions[0].slices.size));
+                       Format(g.scratch_arena, "{} slices", inst->instrument.regions[0].slices.size));
                 if (smpl.channels == 1) Append(segments, "Mono"_s);
                 Append(segments,
-                       fmt::Format(g.scratch_arena, "{.2} s", (f64)smpl.num_frames / (f64)smpl.sample_rate));
+                       Format(g.scratch_arena, "{.2} s", (f64)smpl.num_frames / (f64)smpl.sample_rate));
             } else if (inst->instrument.category == sample_lib::SamplerCategory::SingleSample) {
                 Append(segments, "Single sample"_s);
                 auto const& smpl = *inst->audio_datas[0];
                 if (smpl.channels == 1) Append(segments, "Mono"_s);
                 Append(segments,
-                       fmt::Format(g.scratch_arena, "{.2} s", (f64)smpl.num_frames / (f64)smpl.sample_rate));
+                       Format(g.scratch_arena, "{.2} s", (f64)smpl.num_frames / (f64)smpl.sample_rate));
                 Append(segments,
-                       fmt::Format(g.scratch_arena,
-                                   "Root key {}",
-                                   NoteName((u7)inst->instrument.regions[0].root_key)));
+                       Format(g.scratch_arena,
+                              "Root key {}",
+                              NoteName((u7)inst->instrument.regions[0].root_key)));
             } else {
                 Append(segments, "Multisample instrument"_s);
-                Append(segments, fmt::Format(g.scratch_arena, "{} samples", num_regions));
+                Append(segments, Format(g.scratch_arena, "{} samples", num_regions));
             }
             break;
         }
@@ -683,27 +683,27 @@ static void DoMixerRow(GuiState& g, u8 layer_index, Box root) {
             .max_db = 12,
             .show_warning_zones = false,
         };
-        auto const meter_box = DoBox(
-            g.builder,
-            {
-                .parent = vol_col,
-                .layout {
-                    .size = {k_peak_meter_standard_width, k_vol_slider_height},
-                },
-                .value_popup = FunctionRef<String()> {[&]() -> String {
-                    return PeakMeterTooltipText(g.builder.arena,
-                                                layer_processor.peak_meter,
-                                                peak_meter_options)
-                        .value_popup;
-                }},
-                .tooltip = FunctionRef<String()> {[&]() -> String {
-                    return fmt::Format(
-                        g.builder.arena,
-                        "Level of this layer's output.\n\n{}",
-                        PeakMeterTooltipText(g.builder.arena, layer_processor.peak_meter, peak_meter_options)
-                            .tooltip);
-                }},
-            });
+        auto const meter_box = DoBox(g.builder,
+                                     {
+                                         .parent = vol_col,
+                                         .layout {
+                                             .size = {k_peak_meter_standard_width, k_vol_slider_height},
+                                         },
+                                         .value_popup = FunctionRef<String()> {[&]() -> String {
+                                             return PeakMeterTooltipText(g.builder.arena,
+                                                                         layer_processor.peak_meter,
+                                                                         peak_meter_options)
+                                                 .value_popup;
+                                         }},
+                                         .tooltip = FunctionRef<String()> {[&]() -> String {
+                                             return Format(g.builder.arena,
+                                                           "Level of this layer's output.\n\n{}",
+                                                           PeakMeterTooltipText(g.builder.arena,
+                                                                                layer_processor.peak_meter,
+                                                                                peak_meter_options)
+                                                               .tooltip);
+                                         }},
+                                     });
         if (auto const r = BoxRect(g.builder, meter_box))
             DrawPeakMeter(g.imgui,
                           g.imgui.ViewportRectToWindowRect(*r),
@@ -1174,7 +1174,7 @@ static void DoEqPage(GuiState& g, u8 layer_index, Box parent) {
         DoBox(g.builder,
               {
                   .parent = label_and_menu,
-                  .text = fmt::Format(g.scratch_arena, "{}", band_number),
+                  .text = Format(g.scratch_arena, "{}", band_number),
                   .text_colours = greyed_out ? k_mid_text_dimmed_col : k_mid_text_col,
                   .text_justification = TextJustification::CentredLeft,
                   .layout {
@@ -1256,10 +1256,10 @@ static Box DoVariationButton(GuiState& g, u8 layer_index, Box row, VariationButt
         row,
         {
             .icon = MidPanelIcon::Seed,
-            .tooltip = fmt::Format(g.scratch_arena,
-                                   "{}\n\nCurrently: {}",
-                                   options.description,
-                                   param_values::k_variation_mode_strings[ToInt(variation_mode)]),
+            .tooltip = Format(g.scratch_arena,
+                              "{}\n\nCurrently: {}",
+                              options.description,
+                              param_values::k_variation_mode_strings[ToInt(variation_mode)]),
             .greyed_out = options.greyed_out,
             .is_on = variation_mode != param_values::VariationMode::DifferentOnEveryNote,
         });
@@ -1483,7 +1483,7 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
 
         auto const tooltip = ({
             auto t = ParamTooltipText(param, g.builder.arena, greyed_out);
-            if (warning_tooltip.size) t = fmt::Format(g.builder.arena, "{}\n\n{}", t, warning_tooltip);
+            if (warning_tooltip.size) t = Format(g.builder.arena, "{}\n\n{}", t, warning_tooltip);
             t;
         });
 
@@ -2231,7 +2231,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                     layer.IsSliced()
                         ? param_values::ArpMode::Played
                         : params.IntValue<param_values::ArpMode>(layer_index, LayerParamIndex::ArpMode);
-                t = fmt::Format(
+                t = Format(
                     g.builder.arena,
                     "{}\n\n{}",
                     k_base_velocity_curve_tooltip,
@@ -2500,7 +2500,7 @@ HarmonySelectionMenu(GuiState& g, LayerProcessor& layer, Box parent, HarmonyInte
                                     if (bg_col) g.imgui.draw_list->AddRectFilled(cell_r, bg_col, rounding);
 
                                     auto const text_col = ToU32(Col {.c = Col::Text});
-                                    auto const label = fmt::Format(g.scratch_arena, "{}", semitones);
+                                    auto const label = Format(g.scratch_arena, "{}", semitones);
                                     g.fonts.Push(g.fonts.atlas[ToInt(FontType::Heading3)]);
                                     g.imgui.draw_list->AddTextInRect(
                                         cell_r,
@@ -2877,7 +2877,7 @@ static void DoEnvelopeSection(GuiState& g, u8 layer_index, Box parent) {
                 .extra_clickable_width = k_section_toggle_extra_clickable_width,
                 .override_tooltip =
                     layer.instrument.tag == InstrumentType::WaveformSynth
-                        ? (String)fmt::Format(
+                        ? (String)Format(
                               g.builder.arena,
                               "{}\n\nThis layer has a waveform Instrument, which always uses the volume envelope, so this switch has no effect right now.",
                               vol_env_on_param.info.tooltip)
@@ -3228,8 +3228,8 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
                                       prev_next_row,
                                       {
                                           .greyed_out = grey,
-                                          .prev_tooltip = fmt::Format(g.scratch_arena, "Decrease {}", label),
-                                          .next_tooltip = fmt::Format(g.scratch_arena, "Increase {}", label),
+                                          .prev_tooltip = Format(g.scratch_arena, "Decrease {}", label),
+                                          .next_tooltip = Format(g.scratch_arena, "Increase {}", label),
                                       });
         if (arrows.prev_fired || arrows.next_fired) {
             auto val = current + (arrows.prev_fired ? -1 : 1);
@@ -3390,7 +3390,7 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
                 offset_current,
                 0,
                 (int)Min(num_slices - 1, (u32)255),
-                fmt::Format(g.scratch_arena, "{}", offset_current),
+                Format(g.scratch_arena, "{}", offset_current),
                 secondary_greyed);
             if (offset_new && !secondary_greyed)
                 arp_state.slice_start_offset.Store((u8)*offset_new, StoreMemoryOrder::Relaxed);
@@ -3404,7 +3404,7 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
                 length_current,
                 0,
                 (int)Min(num_slices, (u32)255),
-                length_current ? (String)fmt::Format(g.scratch_arena, "{}", length_current) : "All"_s,
+                length_current ? (String)Format(g.scratch_arena, "{}", length_current) : "All"_s,
                 secondary_greyed);
             if (length_new && !secondary_greyed)
                 arp_state.slice_loop_length.Store((u8)*length_new, StoreMemoryOrder::Relaxed);
@@ -3429,7 +3429,7 @@ static bool IsLayerScreenshotRequest() {
     for (auto const page : EnumIterator<LayerPageType>()) {
         Array<char, 32> region_storage;
         FixedWriter region {region_storage};
-        fmt::Append(region, "layer-{}", EnumToString(page));
+        FormatAppend(region, "layer-{}", EnumToString(page));
         if (IsScreenshotRequest(region.WrittenString())) return true;
     }
     return false;
@@ -3510,7 +3510,7 @@ void DoLayerPanel(GuiState& g, GuiFrameContext const& frame_context, u8 layer_in
         for (auto const page : EnumIterator<LayerPageType>()) {
             Array<char, 32> region_storage;
             FixedWriter region {region_storage};
-            fmt::Append(region, "layer-{}", EnumToString(page));
+            FormatAppend(region, "layer-{}", EnumToString(page));
             if (!IsScreenshotRequest(region.WrittenString())) continue;
             g.layer_panel_states[layer_index].selected_page = page;
             break;

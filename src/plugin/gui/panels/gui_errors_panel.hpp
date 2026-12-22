@@ -80,7 +80,7 @@ PUBLIC void DoErrorsPanel(GuiBuilder& builder,
                                           error_text.Append(e.message);
                                           if (e.error_code) {
                                               if (e.message.size) error_text.AppendChar('\n');
-                                              fmt::Append(error_text, "{u}.", *e.error_code);
+                                              FormatAppend(error_text, "{u}.", *e.error_code);
                                           }
 
                                           if (error_text.Written().size)
@@ -116,7 +116,7 @@ PUBLIC void DoErrorsPanel(GuiBuilder& builder,
                                           }
                                           if (e.error_code) {
                                               Append(clipboard, '\n');
-                                              fmt::Append(clipboard, "{u}.", *e.error_code);
+                                              FormatAppend(clipboard, "{u}.", *e.error_code);
                                           }
                                       }
 

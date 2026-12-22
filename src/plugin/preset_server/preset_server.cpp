@@ -139,7 +139,7 @@ static String ExtensionForPreset(PresetFolder::Preset const& preset) {
 
 String PresetFolder::FullPathForPreset(PresetFolder::Preset const& preset, Allocator& a) const {
     auto path = path::Join(a, Array {scan_folder, folder, preset.name});
-    path = fmt::JoinAppendResizeAllocation(a, path, Array {ExtensionForPreset(preset)});
+    path = FormatJoinAppendResizeAllocation(a, path, Array {ExtensionForPreset(preset)});
     return path;
 }
 

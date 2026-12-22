@@ -2248,8 +2248,8 @@ ErrorCodeOr<void> SavePresetFile(String path, StateSnapshot const& state, bool w
     ASSERT(path::IsAbsolute(path));
     ArenaAllocatorWithInlineStorage<4000> scratch_arena {Malloc::Instance()};
     if (auto const ext = path::Extension(path); ext != FLOE_PRESET_FILE_EXTENSION) {
-        path = fmt::Join(scratch_arena,
-                         Array {path.SubSpan(0, path.size - ext.size), FLOE_PRESET_FILE_EXTENSION});
+        path = FormatJoin(scratch_arena,
+                          Array {path.SubSpan(0, path.size - ext.size), FLOE_PRESET_FILE_EXTENSION});
     }
 
     auto file = TRY(OpenFile(path, FileMode::Write()));
@@ -2530,10 +2530,10 @@ TEST_CASE(TestSerialisation) {
                 .ir_id = "irfile",
             };
             for (auto [index, inst] : Enumerate(state.inst_ids)) {
-                auto const lib_str = fmt::Format(scratch_arena, "TestAuthor{}.TestLib{}", index, index);
+                auto const lib_str = Format(scratch_arena, "TestAuthor{}.TestLib{}", index, index);
                 inst = sample_lib::InstrumentId {
                     .library = sample_lib::HashLibraryIdStringWithoutRegistration(lib_str),
-                    .inst_id = fmt::FormatInline<k_max_instrument_id_size>("Test/Path{}", index),
+                    .inst_id = FormatInline<k_max_instrument_id_size>("Test/Path{}", index),
                 };
             }
 

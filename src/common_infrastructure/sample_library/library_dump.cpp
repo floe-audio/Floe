@@ -32,8 +32,7 @@ static ErrorCodeOr<void> WriteEncodedString(Context& c, String s) {
                 if ((u8)ch < 0x20) {
                     // JSON: \u00XX; Lua: \xXX (Lua 5.x supports hex escapes).
                     TRY(c.out.WriteChars(c.format == Format::Json ? "\\u00"_s : "\\x"_s));
-                    auto const hex =
-                        fmt::IntToString((u8)ch, {.base = fmt::IntToStringOptions::Base::Hexadecimal});
+                    auto const hex = IntToString((u8)ch, {.base = IntToStringOptions::Base::Hexadecimal});
                     if (hex.size == 1) TRY(c.out.WriteChar('0'));
                     TRY(c.out.WriteChars(hex));
                 } else {
@@ -119,7 +118,7 @@ ErrorCodeOr<void> WriteValue(Context& c, bool v) {
 
 ErrorCodeOr<void> WriteValueInteger(Context& c, s64 v) {
     TRY(WriteValueIndent(c));
-    return fmt::AppendRaw(c.out, v);
+    return FormatAppendRaw(c.out, v);
 }
 
 ErrorCodeOr<void> WriteValueFloat(Context& c, f64 v, bool single_precision) {

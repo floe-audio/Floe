@@ -96,7 +96,7 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
     for (auto const& f : args.filters) {
         Array<char, 1000> filter_arg_storage;
         FixedWriter filter_arg {filter_arg_storage};
-        fmt::Append(filter_arg, "{}|", f.description);
+        FormatAppend(filter_arg, "{}|", f.description);
         for (auto const [index, w] : Enumerate(f.wildcard_filters)) {
             if (index) filter_arg.AppendChar(' ');
             filter_arg.Append(w);

@@ -56,7 +56,7 @@ TEST_CASE(TestHashTable) {
         }
 
         for (auto const i : Range(10000uz))
-            CHECK(tab.Insert(fmt::Format(a, "key{}", i), i));
+            CHECK(tab.Insert(Format(a, "key{}", i), i));
 
         // test Assign()
         DynamicHashTable<String, usize, nullptr, k_ordering> other {a, 16u};

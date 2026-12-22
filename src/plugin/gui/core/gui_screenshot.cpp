@@ -791,7 +791,7 @@ void MaybeWriteUiDump(GuiState& g) {
     g.last_ui_dump = OwnedString::Clone(json);
 
     // Write then rename so that readers never see a partially written file.
-    auto const temp_path = fmt::Format(arena, "{}.tmp", out_path);
+    auto const temp_path = Format(arena, "{}.tmp", out_path);
     if (auto const w = WriteFile(temp_path, json); w.HasError())
         LogError(ModuleName::Gui, "Failed to write UI dump: {}", w.Error());
     else if (auto const rn = Rename(temp_path, out_path); rn.HasError())

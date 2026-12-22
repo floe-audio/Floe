@@ -204,7 +204,7 @@ LibraryPtrOrError Read(Reader& reader,
 namespace detail {
 
 void InitialiseRootFolders(Library& lib, Allocator& arena) {
-    auto root_name = fmt::Format(arena, "{} - {}", lib.name, lib.author);
+    auto root_name = Format(arena, "{} - {}", lib.name, lib.author);
     for (auto& folder : lib.root_folders) {
         folder.name = root_name;
         folder.display_name = lib.name;
@@ -272,19 +272,19 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, ArenaAll
 
         for (auto& region : inst.regions) {
             if (region.slices.size && inst.regions.size > 1)
-                return String(fmt::Format(
-                    scratch_arena,
-                    "Instrument '{}': regions with slices must be the only region on the instrument",
-                    inst.name));
+                return String(
+                    Format(scratch_arena,
+                           "Instrument '{}': regions with slices must be the only region on the instrument",
+                           inst.name));
             if (region.slices.size) {
                 if (region.loop_beats == 0)
-                    return String(fmt::Format(scratch_arena,
-                                              "Instrument '{}': regions with slices must specify loop_beats",
-                                              inst.name));
+                    return String(Format(scratch_arena,
+                                         "Instrument '{}': regions with slices must specify loop_beats",
+                                         inst.name));
                 if (region.native_bpm <= 0)
-                    return String(fmt::Format(scratch_arena,
-                                              "Instrument '{}': regions with slices must specify native_bpm",
-                                              inst.name));
+                    return String(Format(scratch_arena,
+                                         "Instrument '{}': regions with slices must specify native_bpm",
+                                         inst.name));
                 // Simplify by the greatest common divisor of all length_proportions so that e.g. {4, 4, 2, 6}
                 // becomes {2, 2, 1, 3}. This gives more headroom against k_arp_max_steps.
                 auto const gcd_of_all = ({
@@ -312,7 +312,7 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, ArenaAll
                 ASSERT(total_proportion);
 
                 if (total_proportion > k_arp_max_steps)
-                    return String(fmt::Format(
+                    return String(Format(
                         scratch_arena,
                         "Instrument '{}': sum of slice length_proportion ({}) exceeds maximum steps ({})",
                         inst.name,
@@ -419,10 +419,10 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, ArenaAll
 
                 auto& counter = sequencing_group_counters[ToInt(region.trigger.trigger_event)];
                 if (counter == k_max_round_robin_sequence_groups) {
-                    return (String)fmt::Format(arena,
-                                               "More than {} round robin groups in instrument {}",
-                                               k_max_round_robin_sequence_groups,
-                                               inst.id);
+                    return (String)Format(arena,
+                                          "More than {} round robin groups in instrument {}",
+                                          k_max_round_robin_sequence_groups,
+                                          inst.id);
                 }
 
                 auto& new_group = e.element.data;
@@ -472,7 +472,7 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, ArenaAll
                     // IMPROVE: we could possibly support more than 1 but we'd need to implement a
                     // different kind of feathering algorithm.
                     if (num_overlaps > 2) {
-                        return (String)fmt::Format(
+                        return (String)Format(
                             arena,
                             "Only 2 feathered velocity regions can be present on a given velocity value.\n"
                             "{} ({}, {}) overlaps:\n"
@@ -522,25 +522,24 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, ArenaAll
                     // IMPROVE: we could possibly support more than 1 but we'd need to implement a
                     // different kind of algorithm.
                     if (num_overlaps > 2) {
-                        return (String)fmt::Format(
-                            arena,
-                            "Only 2 timbre layers can be present on a given timbre value.\n"
-                            "{} ({}, {}) overlaps:\n"
-                            "{} ({}, {}) and:\n"
-                            "{} ({}, {}) and:\n"
-                            "{} ({}, {})",
-                            path::Filename(region.path.str),
-                            region.timbre_layering.layer_range->start,
-                            region.timbre_layering.layer_range->end,
-                            path::Filename(first_overlap->path.str),
-                            first_overlap->timbre_layering.layer_range->start,
-                            first_overlap->timbre_layering.layer_range->end,
-                            path::Filename(second_overlap->path.str),
-                            second_overlap->timbre_layering.layer_range->start,
-                            second_overlap->timbre_layering.layer_range->end,
-                            path::Filename(other_region.path.str),
-                            other_region.timbre_layering.layer_range->start,
-                            other_region.timbre_layering.layer_range->end);
+                        return (String)Format(arena,
+                                              "Only 2 timbre layers can be present on a given timbre value.\n"
+                                              "{} ({}, {}) overlaps:\n"
+                                              "{} ({}, {}) and:\n"
+                                              "{} ({}, {}) and:\n"
+                                              "{} ({}, {})",
+                                              path::Filename(region.path.str),
+                                              region.timbre_layering.layer_range->start,
+                                              region.timbre_layering.layer_range->end,
+                                              path::Filename(first_overlap->path.str),
+                                              first_overlap->timbre_layering.layer_range->start,
+                                              first_overlap->timbre_layering.layer_range->end,
+                                              path::Filename(second_overlap->path.str),
+                                              second_overlap->timbre_layering.layer_range->start,
+                                              second_overlap->timbre_layering.layer_range->end,
+                                              path::Filename(other_region.path.str),
+                                              other_region.timbre_layering.layer_range->start,
+                                              other_region.timbre_layering.layer_range->end);
                     }
                 }
             }

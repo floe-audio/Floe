@@ -100,7 +100,7 @@ TEST_CASE(TestPresetBankInfoParsing) {
                  "Init"_s,
              }) {
             CAPTURE(value);
-            auto const bank = ParsePresetBankFile(fmt::Format(arena, "default_preset = {}\n", value), arena);
+            auto const bank = ParsePresetBankFile(Format(arena, "default_preset = {}\n", value), arena);
             CHECK_EQ(bank.default_preset.size, 0uz);
         }
     }

@@ -25,7 +25,7 @@ static bool IsIniValueSafeName(String name) {
 
 static MutableString ProfileSection(ArenaAllocator& arena) {
     u64 seed = RandomSeed();
-    return fmt::Format(arena, "{}.{06x}", k_profile_section_prefix, RandomU64(seed) & 0xffffff);
+    return Format(arena, "{}.{06x}", k_profile_section_prefix, RandomU64(seed) & 0xffffff);
 }
 
 // Invokes 'callback(key, value_list)' for each key in the given section.
@@ -150,7 +150,7 @@ WriteProfileToSection(prefs::Preferences& prefs, String section, Profile const& 
         auto const id_string = ParamDescriptorAt((ParamIndex)param_index).id_string;
         for (auto const cc_num : Range(128uz))
             if (param_ccs.Get(cc_num)) {
-                auto const key_string = fmt::FormatInline<16>("{}{}", k_cc_key_prefix, cc_num);
+                auto const key_string = FormatInline<16>("{}{}", k_cc_key_prefix, cc_num);
                 prefs::AddValue(prefs, prefs::SectionedKey {section, (String)key_string}, id_string, k_opts);
             }
     }

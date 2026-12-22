@@ -52,8 +52,8 @@ inline String HarmonyIntervalName(int semitones, ArenaAllocator& arena) {
     auto const sign = semitones > 0 ? "+"_s : ""_s;
 
     if (abs_semi >= 1 && abs_semi <= 12)
-        return fmt::Format(arena, "{}{} {}", sign, semitones, k_interval_names[(usize)(abs_semi - 1)]);
-    return fmt::Format(arena, "{}{}", sign, semitones);
+        return Format(arena, "{}{} {}", sign, semitones, k_interval_names[(usize)(abs_semi - 1)]);
+    return Format(arena, "{}{}", sign, semitones);
 }
 
 constexpr HarmonyIntervalsBitset MakeHarmonyPreset(Span<int const> semitones_from_root = {}) {
@@ -118,18 +118,18 @@ inline String HarmonyIntervalsLabel(HarmonyIntervalsBitset const& intervals, Are
 
     if (num_set == 0) return "None"_s;
 
-    if (num_set >= 5) return fmt::Format(arena, "{} intervals", num_set);
+    if (num_set >= 5) return Format(arena, "{} intervals", num_set);
 
     // 1-4 intervals: list them
     Array<char, 64> label_storage;
     FixedWriter label {label_storage};
     non_unison.ForEachSetBit([&](usize bit) {
         auto const semitones = HarmonyIntervalSemitones(bit);
-        fmt::Append(label,
-                    "{}{}{}",
-                    label.writer.buffer_used ? ", "_s : ""_s,
-                    semitones > 0 ? "+"_s : ""_s,
-                    semitones);
+        FormatAppend(label,
+                     "{}{}{}",
+                     label.writer.buffer_used ? ", "_s : ""_s,
+                     semitones > 0 ? "+"_s : ""_s,
+                     semitones);
     });
     return arena.Clone(label.WrittenString());
 }

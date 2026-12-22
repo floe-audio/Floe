@@ -91,7 +91,7 @@ void UninstallSampleLibrary(imgui::Context& imgui,
         auto cloned_path = arena.Clone(*library_path);
 
         confirmation_dialog_state.title = "Delete Library"_s;
-        confirmation_dialog_state.body_text = fmt::Format(
+        confirmation_dialog_state.body_text = Format(
             arena,
             "Are you sure you want to delete the library '{}'?\n\nThis will send the library {} to the {}. You can restore it from there if needed.",
             lib.name,

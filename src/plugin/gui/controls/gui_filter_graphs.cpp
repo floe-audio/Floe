@@ -169,20 +169,20 @@ struct GrabberInteractions {
 static String GrabberTooltipFooter(ArenaAllocator& arena, GrabberInteractions const& interactions) {
     AllocatingWriter buf {arena};
 
-    fmt::Append(buf, "Drag left/right for {}", interactions.horizontal_drag.info.name);
+    FormatAppend(buf, "Drag left/right for {}", interactions.horizontal_drag.info.name);
     if (interactions.vertical_drag)
-        fmt::Append(buf, ", up/down for {}", interactions.vertical_drag->info.name);
+        FormatAppend(buf, ", up/down for {}", interactions.vertical_drag->info.name);
     buf.Append(". "_s);
 
     auto const scroll_is_separate_param =
         interactions.scroll && (!interactions.vertical_drag ||
                                 interactions.scroll->info.index != interactions.vertical_drag->info.index);
-    if (scroll_is_separate_param) fmt::Append(buf, "Scroll for {}. ", interactions.scroll->info.name);
+    if (scroll_is_separate_param) FormatAppend(buf, "Scroll for {}. ", interactions.scroll->info.name);
 
     buf.Append("Shift-drag for fine control. " MODIFIER_KEY_NAME "-click to reset. "_s);
 
     if (interactions.vertical_drag || interactions.scroll)
-        fmt::Append(buf, "Double-click to type a {} value. ", interactions.horizontal_drag.info.name);
+        FormatAppend(buf, "Double-click to type a {} value. ", interactions.horizontal_drag.info.name);
     else
         buf.Append("Double-click to type. "_s);
 
@@ -199,9 +199,9 @@ static void DoFilterGraphAreaTooltip(GuiState& g, Rect viewport_r, String descri
     g.imgui.RegisterRectForMouseTracking(window_r, false);
     g.imgui.SetHot(window_r, id);
     String const tooltip_text =
-        fmt::Format(g.scratch_arena,
-                    "{} Vertical lines: 100 Hz, 1 kHz, 10 kHz. Horizontal lines: every 6 dB.",
-                    description);
+        Format(g.scratch_arena,
+               "{} Vertical lines: 100 Hz, 1 kHz, 10 kHz. Horizontal lines: every 6 dB.",
+               description);
     Tooltip(g, id, window_r, {.tooltip = tooltip_text});
 }
 
@@ -238,7 +238,7 @@ static void DrawGrabberHandleAndPopup(GuiState& g, GrabberDrawOptions const& opt
                 .value_popup = FunctionRef<String()> {[&]() -> String {
                     auto const values = ParamValuePopupText(g, opt.popup_params, g.scratch_arena);
                     if (!opt.value_popup_heading.size) return values;
-                    return fmt::Format(g.scratch_arena, "{}\n{}", opt.value_popup_heading, values);
+                    return Format(g.scratch_arena, "{}\n{}", opt.value_popup_heading, values);
                 }},
                 .value_popup_fixed_width = popup_fixed_width,
                 .tooltip = FunctionRef<String()> {[&]() -> String {
@@ -336,9 +336,9 @@ static void DoResetParamsRightClickMenu(GuiState& g,
                     if (auto const pinned = PinnedPresetState(g.engine)) {
                         if (MenuItem(g.builder,
                                      root,
-                                     {.text = fmt::Format(g.scratch_arena,
-                                                          "Reset Value to \"{}\" state",
-                                                          pinned->extras.display_name)})
+                                     {.text = Format(g.scratch_arena,
+                                                     "Reset Value to \"{}\" state",
+                                                     pinned->extras.display_name)})
                                 .button_fired) {
                             BeginUndoableStep(g.engine, "Reset filter"_s);
                             DEFER { EndUndoableStep(g.engine); };
@@ -402,9 +402,9 @@ static void DoFilterTypeRightClickMenu(GuiState& g, Rect window_r, imgui::Id int
                     if (auto const pinned = PinnedPresetState(g.engine)) {
                         if (MenuItem(g.builder,
                                      root,
-                                     {.text = fmt::Format(g.scratch_arena,
-                                                          "Reset Value to \"{}\" state",
-                                                          pinned->extras.display_name)})
+                                     {.text = Format(g.scratch_arena,
+                                                     "Reset Value to \"{}\" state",
+                                                     pinned->extras.display_name)})
                                 .button_fired) {
                             BeginUndoableStep(g.engine, "Reset filter"_s);
                             DEFER { EndUndoableStep(g.engine); };
@@ -585,9 +585,9 @@ static void DoEffectFilterTypeRightClickMenu(GuiState& g, Rect window_r, imgui::
                     if (auto const pinned = PinnedPresetState(g.engine)) {
                         if (MenuItem(g.builder,
                                      root,
-                                     {.text = fmt::Format(g.scratch_arena,
-                                                          "Reset Value to \"{}\" state",
-                                                          pinned->extras.display_name)})
+                                     {.text = Format(g.scratch_arena,
+                                                     "Reset Value to \"{}\" state",
+                                                     pinned->extras.display_name)})
                                 .button_fired) {
                             BeginUndoableStep(g.engine, "Reset filter"_s);
                             DEFER { EndUndoableStep(g.engine); };
@@ -1385,9 +1385,9 @@ DoEqBandRightClickMenu(GuiState& g, Rect window_r, imgui::Id interaction_id, EqB
                     if (auto const pinned = PinnedPresetState(g.engine)) {
                         if (MenuItem(g.builder,
                                      root,
-                                     {.text = fmt::Format(g.scratch_arena,
-                                                          "Reset Value to \"{}\" state",
-                                                          pinned->extras.display_name)})
+                                     {.text = Format(g.scratch_arena,
+                                                     "Reset Value to \"{}\" state",
+                                                     pinned->extras.display_name)})
                                 .button_fired) {
                             BeginUndoableStep(g.engine, "Reset EQ band"_s);
                             DEFER { EndUndoableStep(g.engine); };
@@ -1566,7 +1566,7 @@ static void DoEqGraphImpl(GuiState& g,
                                  .scroll = &reso_param},
                 .greyed_out = greyed_out,
                 .active_cursor = CursorType::AllArrows,
-                .value_popup_heading = fmt::Format(g.scratch_arena, "Band {}", band_idx + 1),
+                .value_popup_heading = Format(g.scratch_arena, "Band {}", band_idx + 1),
                 .tooltip =
                     "Click and drag to control the EQ band. Movement here is just another way to move the band's knobs."_s,
             });

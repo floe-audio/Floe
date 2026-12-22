@@ -310,7 +310,7 @@ static bool InstBrowserWaveformItems(GuiBuilder& builder,
                 .id_extra = (u64)waveform_type,
                 .text = k_waveform_type_names[ToInt(waveform_type)],
                 .value_popup = FunctionRef<String()>([&]() -> String {
-                    return fmt::Format(
+                    return Format(
                         builder.arena,
                         "{} waveform. A simple waveform useful for layering with sampled Instruments.",
                         k_waveform_type_names[ToInt(waveform_type)]);
@@ -409,7 +409,7 @@ static void InstBrowserItems(GuiBuilder& builder, InstBrowserContext& context, I
                     .value_popup = FunctionRef<String()>([&]() -> String {
                         AllocatingWriter buf {builder.arena};
 
-                        if (inst.description) fmt::Append(buf, "{}\n\n", inst.description);
+                        if (inst.description) FormatAppend(buf, "{}\n\n", inst.description);
 
                         buf.Append("Tags: "_s);
                         if (!inst.tags.AnyValuesSet())
@@ -423,7 +423,7 @@ static void InstBrowserItems(GuiBuilder& builder, InstBrowserContext& context, I
                             });
                         }
 
-                        fmt::Append(buf, "\n\nLibrary: {} by {}.", inst.library.name, inst.library.author);
+                        FormatAppend(buf, "\n\nLibrary: {} by {}.", inst.library.name, inst.library.author);
 
                         return buf.ToOwnedString();
                     }),

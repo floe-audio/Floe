@@ -46,8 +46,8 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
         g.engine.processor.uses_fractional_velocity_values.Load(LoadMemoryOrder::Relaxed);
     auto const velocity_string = [&](f32 velocity_01) -> String {
         return uses_fractional_velocity
-                   ? fmt::Format(g.scratch_arena, "{.1}%", velocity_01 * 100.0f)
-                   : fmt::Format(g.scratch_arena, "{}", 1 + RoundPositiveFloat(velocity_01 * 126.0f));
+                   ? Format(g.scratch_arena, "{.1}%", velocity_01 * 100.0f)
+                   : Format(g.scratch_arena, "{}", 1 + RoundPositiveFloat(velocity_01 * 126.0f));
     };
 
     // Background drawn on the parent viewport, so corner rounding covers the whole widget.
@@ -213,7 +213,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
             cursor_step_rect,
             {
                 .value_popup = FunctionRef<String()> {[&]() -> String {
-                    return fmt::Format(
+                    return Format(
                         g.scratch_arena,
                         "Step {} velocity: {}",
                         cursor_step + 1,
@@ -381,7 +381,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                                 MenuItem(g.builder,
                                          root,
                                          {
-                                             .text = fmt::Format(g.scratch_arena, "Step {}", i + 1),
+                                             .text = Format(g.scratch_arena, "Step {}", i + 1),
                                              .mode = MenuItemOptions::Mode::Disabled,
                                              .no_icon_gap = true,
                                          });
@@ -506,7 +506,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                                                    : ToU32(k_mid_text_dimmed_col));
                 draw_list.AddTextInRect(label_rect,
                                         text_col,
-                                        fmt::Format(g.scratch_arena, "{}", i + 1),
+                                        Format(g.scratch_arena, "{}", i + 1),
                                         {
                                             .justification = is_last ? TextJustification::CentredRight
                                                                      : TextJustification::Centred,
@@ -557,11 +557,11 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                     label_click_rect,
                     {
                         .value_popup = FunctionRef<String()> {[&]() -> String {
-                            return fmt::Format(g.scratch_arena,
-                                               "Step {} enabled: {}",
-                                               i + 1,
-                                               arp_state.steps[i].Load(LoadMemoryOrder::Relaxed).on ? "Yes"_s
-                                                                                                    : "No"_s);
+                            return Format(g.scratch_arena,
+                                          "Step {} enabled: {}",
+                                          i + 1,
+                                          arp_state.steps[i].Load(LoadMemoryOrder::Relaxed).on ? "Yes"_s
+                                                                                               : "No"_s);
                         }},
                         .tooltip =
                             "Enable or disable this step. When disabled, nothing is played for this step."_s,
@@ -620,7 +620,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                                                  : ToU32(k_mid_text_dimmed_col));
             draw_list.AddTextInRect(text_rect,
                                     text_col,
-                                    fmt::Format(g.scratch_arena, "{}", i + 1),
+                                    Format(g.scratch_arena, "{}", i + 1),
                                     {
                                         .justification = TextJustification::Centred,
                                         .font_scaling = 0.85f,
@@ -637,7 +637,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                 auto const last_text_col = dim(WithAlphaU8(ToU32(k_mid_text_dimmed_col), 80));
                 draw_list.AddTextInRect(last_text_rect,
                                         last_text_col,
-                                        fmt::Format(g.scratch_arena, "{}", last_step_index + 1),
+                                        Format(g.scratch_arena, "{}", last_step_index + 1),
                                         {
                                             .justification = TextJustification::Centred,
                                             .font_scaling = 0.85f,
@@ -673,9 +673,9 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
             else if (step.interval == 0)
                 note_str = "0"_s;
             else if (step.interval > 0)
-                note_str = fmt::Format(g.scratch_arena, "+{}", step.interval);
+                note_str = Format(g.scratch_arena, "+{}", step.interval);
             else
-                note_str = fmt::Format(g.scratch_arena, "{}", step.interval);
+                note_str = Format(g.scratch_arena, "{}", step.interval);
 
             constexpr f32 k_px_per_increment = 10.0f;
             auto val = is_fixed ? (f32)step.note : (f32)step.interval;
@@ -779,16 +779,13 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                     .value_popup = FunctionRef<String()> {[&]() -> String {
                         auto const live = arp_state.steps[i].Load(LoadMemoryOrder::Relaxed);
                         if (is_fixed)
-                            return fmt::Format(g.scratch_arena,
-                                               "Step {} note: {}",
-                                               i + 1,
-                                               NoteName(live.note));
-                        return fmt::Format(g.scratch_arena,
-                                           "Step {} pitch offset: {}{} {}",
-                                           i + 1,
-                                           live.interval > 0 ? "+"_s : ""_s,
-                                           live.interval,
-                                           Abs((int)live.interval) == 1 ? "semitone"_s : "semitones"_s);
+                            return Format(g.scratch_arena, "Step {} note: {}", i + 1, NoteName(live.note));
+                        return Format(g.scratch_arena,
+                                      "Step {} pitch offset: {}{} {}",
+                                      i + 1,
+                                      live.interval > 0 ? "+"_s : ""_s,
+                                      live.interval,
+                                      Abs((int)live.interval) == 1 ? "semitone"_s : "semitones"_s);
                     }},
                     .tooltip =
                         is_fixed
@@ -847,11 +844,11 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                     tie_click_rect,
                     {
                         .value_popup = FunctionRef<String()> {[&]() -> String {
-                            return fmt::Format(
-                                g.scratch_arena,
-                                "Step {} tied to previous: {}",
-                                i + 1,
-                                arp_state.steps[i].Load(LoadMemoryOrder::Relaxed).tie ? "Yes"_s : "No"_s);
+                            return Format(g.scratch_arena,
+                                          "Step {} tied to previous: {}",
+                                          i + 1,
+                                          arp_state.steps[i].Load(LoadMemoryOrder::Relaxed).tie ? "Yes"_s
+                                                                                                : "No"_s);
                         }},
                         .tooltip =
                             "Tie this step to the previous one so they play as a single, longer note. Use ties to give a pattern some long notes among the short ones."_s,
@@ -892,7 +889,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                 auto const knob_id = imgui.MakeId(SourceLocationHash());
 
                 auto gate_pct = step.Gate01() * 100.0f;
-                auto const gate_str = fmt::Format(g.scratch_arena, "{}%", (int)Round(gate_pct));
+                auto const gate_str = Format(g.scratch_arena, "{}%", (int)Round(gate_pct));
 
                 auto const dragger_result = imgui.DraggerBehaviour({
                     .rect_in_window_coords = knob_rect,
@@ -970,10 +967,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                     knob_rect,
                     {
                         .value_popup = FunctionRef<String()> {[&]() -> String {
-                            return fmt::Format(g.scratch_arena,
-                                               "Step {} gate: {}%",
-                                               i + 1,
-                                               (int)Round(gate_pct));
+                            return Format(g.scratch_arena, "Step {} gate: {}%", i + 1, (int)Round(gate_pct));
                         }},
                         .tooltip =
                             "Note length as a percentage of the step. 100% is legato, lower values are staccato.\n\nGate decides when the volume envelope's release is triggered, so with a long release the steps will bleed into each other however short you set it."_s,

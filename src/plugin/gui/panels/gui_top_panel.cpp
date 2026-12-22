@@ -216,10 +216,10 @@ static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
                         if (MenuItem(g.builder,
                                      submenu_root,
                                      {
-                                         .text = fmt::Format(g.builder.arena, "{} User Manual", lib->name),
-                                         .tooltip = (String)fmt::Format(g.builder.arena,
-                                                                        "Open {} in its default app",
-                                                                        path::Filename(*manual_path)),
+                                         .text = Format(g.builder.arena, "{} User Manual", lib->name),
+                                         .tooltip = (String)Format(g.builder.arena,
+                                                                   "Open {} in its default app",
+                                                                   path::Filename(*manual_path)),
                                          .no_icon_gap = true,
                                      },
                                      Hash(lib->id))
@@ -369,10 +369,10 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
         DoBox(builder,
               {
                   .parent = preset_box_left,
-                  .text = fmt::Format(builder.arena,
-                                      "{}{}",
-                                      g.engine.pinned_snapshot.state.extras.display_name,
-                                      StateModifiedFromPinned(g.engine) ? " (modified)"_s : ""_s),
+                  .text = Format(builder.arena,
+                                 "{}{}",
+                                 g.engine.pinned_snapshot.state.extras.display_name,
+                                 StateModifiedFromPinned(g.engine) ? " (modified)"_s : ""_s),
                   .text_colours =
                       ColSet {
                           .base {.c = Col::Text, .dark_mode = true},
@@ -423,7 +423,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                                                                   g.top_panel_description_width);
             g.preset_description_display = display;
             String const desc_text = display.kind == LongDescriptionKind::UserContinued
-                                         ? (String)fmt::Format(builder.arena, "{}…", display.top_text)
+                                         ? (String)Format(builder.arena, "{}…", display.top_text)
                                          : display.top_text;
             auto const desc_box = DoBox(builder,
                                         {
@@ -598,12 +598,12 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
     DoBox(builder,
           {
               .parent = root,
-              .text = fmt::Format(builder.arena,
-                                  "v" FLOE_VERSION_STRING "  {}",
-                                  prefs::GetBool(g.engine.shared_engine_systems.prefs,
-                                                 SettingDescriptor(GuiPreference::ShowInstanceName))
-                                      ? String {InstanceId(g.engine.autosave_state)}
-                                      : ""_s),
+              .text = Format(builder.arena,
+                             "v" FLOE_VERSION_STRING "  {}",
+                             prefs::GetBool(g.engine.shared_engine_systems.prefs,
+                                            SettingDescriptor(GuiPreference::ShowInstanceName))
+                                 ? String {InstanceId(g.engine.autosave_state)}
+                                 : ""_s),
               .size_from_text = true,
               .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
               .name = "top-panel.version"_s,
@@ -669,12 +669,12 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
         auto const can_undo = g.engine.undo_history.CanUndo();
         auto const next = g.engine.undo_history.NextUndoName();
         auto const value_popup =
-            next ? (String)fmt::Format(builder.arena, "Undo: {}", *next) : "Nothing to undo"_s;
+            next ? (String)Format(builder.arena, "Undo: {}", *next) : "Nothing to undo"_s;
         auto const undo_button = DoTopPanelIconButton(
             builder,
             right_icon_buttons_container,
             ICON_FA_ARROW_ROTATE_LEFT,
-            fmt::Format(
+            Format(
                 builder.arena,
                 "Undo your most recent change.\n\nFloe keeps a history of changes to its sound, including parameter tweaks and loading Instruments or effects, going back up to {} steps. That means you can experiment freely and step back at any point.",
                 k_undo_max_entries),
@@ -691,7 +691,7 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
         auto const can_redo = g.engine.undo_history.CanRedo();
         auto const next = g.engine.undo_history.NextRedoName();
         auto const value_popup =
-            next ? (String)fmt::Format(builder.arena, "Redo: {}", *next) : "Nothing to redo"_s;
+            next ? (String)Format(builder.arena, "Redo: {}", *next) : "Nothing to redo"_s;
         auto const redo_button = DoTopPanelIconButton(
             builder,
             right_icon_buttons_container,
@@ -856,7 +856,7 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
                         .value_popup;
                 }},
                 .tooltip = FunctionRef<String()> {[&]() -> String {
-                    return fmt::Format(
+                    return Format(
                         builder.arena,
                         "Level of the audio leaving Floe, measured after the Master Volume. The meter flashes red if the signal clips above 0 dB.\n\n{}",
                         PeakMeterTooltipText(builder.arena, g.engine.processor.peak_meter, options).tooltip);
@@ -898,7 +898,7 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
                     return LoudnessMeterTooltipText(builder.arena, loudness_options).value_popup;
                 }},
                 .tooltip = FunctionRef<String()> {[&]() -> String {
-                    return fmt::Format(
+                    return Format(
                         builder.arena,
                         "Perceived loudness of the audio leaving Floe, measured in LUFS after the Master Volume. This reflects how loud the sound actually feels rather than its highest sample values.\n\nThe coloured bar shows short-term loudness (S, the last 3 seconds) and the white marker line shows momentary loudness (M, the last 400 ms).\n\nThe green region is a rough guide of a sensible level for Floe to be sending into your mix.\n\n{}",
                         LoudnessMeterTooltipText(builder.arena, loudness_options).tooltip);
@@ -985,7 +985,7 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
                       .id_extra = index,
                       .text = lufs <= LufsMeter::k_silence_floor_lufs
                                   ? String {"-∞"}
-                                  : String {fmt::Format(builder.arena, "{.1}", lufs)},
+                                  : String {Format(builder.arena, "{.1}", lufs)},
                       .font_size = k_readout_font_size,
                       .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
                       .text_justification = TextJustification::CentredLeft,

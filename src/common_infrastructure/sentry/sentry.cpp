@@ -16,7 +16,7 @@ String DeviceIdPath(ArenaAllocator& arena, bool create) {
 }
 
 // A random string that we save to disk to identify if errors occur for multiple 'users'.
-static Optional<fmt::UuidArray> DeviceId(Atomic<u64>& seed) {
+static Optional<UuidArray> DeviceId(Atomic<u64>& seed) {
     PathArena path_arena {PageAllocator::Instance()};
     auto const path = DeviceIdPath(path_arena, true);
 
@@ -36,8 +36,8 @@ static Optional<fmt::UuidArray> DeviceId(Atomic<u64>& seed) {
         return k_nullopt;
     });
 
-    if (size == fmt::k_uuid_size) {
-        fmt::UuidArray uuid {};
+    if (size == k_uuid_size) {
+        UuidArray uuid {};
         TRY_OR(file.Read(uuid.data, uuid.size), {
             LogError(ModuleName::ErrorReporting, "Failed to read device_id file: {}", error);
             return k_nullopt;

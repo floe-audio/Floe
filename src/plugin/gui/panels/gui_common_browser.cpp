@@ -462,12 +462,12 @@ static String CurrentItemUnlistedTooltip(ArenaAllocator& arena, String type, Cur
     using Visibility = CurrentItemStatus::Visibility;
     switch (item.visibility) {
         case Visibility::NotInList:
-            return fmt::Format(arena,
-                               "The current {} ({}) isn't listed because {}.",
-                               type,
-                               item.name,
-                               item.not_in_list_reason);
-        case Visibility::Loading: return fmt::Format(arena, "Still scanning for the current {}.", type);
+            return Format(arena,
+                          "The current {} ({}) isn't listed because {}.",
+                          type,
+                          item.name,
+                          item.not_in_list_reason);
+        case Visibility::Loading: return Format(arena, "Still scanning for the current {}.", type);
         case Visibility::None:
         case Visibility::Shown:
         case Visibility::InCollapsedSection:
@@ -702,28 +702,27 @@ void DoBrowserEmptyListMessage(GuiBuilder& builder,
     auto const favourites_only = state.favourites.HasSelected();
     auto const scoped = state.HasFilters();
 
-    auto const items = favourites_only
-                           ? (String)fmt::Format(builder.arena, "favourite {}", plural_item_type_name)
-                           : plural_item_type_name;
+    auto const items = favourites_only ? (String)Format(builder.arena, "favourite {}", plural_item_type_name)
+                                       : plural_item_type_name;
 
     auto const text = ({
         String t {};
         if (searching && scoped)
-            t = fmt::Format(builder.arena,
-                            "No {} match \"{}\" within the current {}.",
-                            items,
-                            state.search,
-                            SelectionNoun(state));
+            t = Format(builder.arena,
+                       "No {} match \"{}\" within the current {}.",
+                       items,
+                       state.search,
+                       SelectionNoun(state));
         else if (searching)
-            t = fmt::Format(builder.arena, "No {} match \"{}\".", items, state.search);
+            t = Format(builder.arena, "No {} match \"{}\".", items, state.search);
         else if (favourites_only && scoped)
-            t = fmt::Format(builder.arena, "No {} within the current {}.", items, SelectionNoun(state));
+            t = Format(builder.arena, "No {} within the current {}.", items, SelectionNoun(state));
         else if (favourites_only)
-            t = fmt::Format(builder.arena, "No {}.", items);
+            t = Format(builder.arena, "No {}.", items);
         else if (scoped)
-            t = fmt::Format(builder.arena, "No {} match your {}.", items, SelectionNoun(state));
+            t = Format(builder.arena, "No {} match your {}.", items, SelectionNoun(state));
         else
-            t = fmt::Format(builder.arena, "No {} available.", items);
+            t = Format(builder.arena, "No {} available.", items);
         t;
     });
 
@@ -762,20 +761,20 @@ void DoBrowserEmptyListMessage(GuiBuilder& builder,
                           .contents_align = layout::Alignment::Middle,
                           .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
                       },
-                      .tooltip = (String)fmt::Format(builder.arena,
-                                                     "Clear the {} but keep your {}, so it covers all {}.",
-                                                     SelectionNoun(state),
-                                                     searching && favourites_only ? "search and Favourites"_s
-                                                     : searching                  ? "search"_s
-                                                                                  : "Favourites"_s,
-                                                     plural_item_type_name),
+                      .tooltip = (String)Format(builder.arena,
+                                                "Clear the {} but keep your {}, so it covers all {}.",
+                                                SelectionNoun(state),
+                                                searching && favourites_only ? "search and Favourites"_s
+                                                : searching                  ? "search"_s
+                                                                             : "Favourites"_s,
+                                                plural_item_type_name),
                       .button_behaviour = imgui::ButtonConfig {},
                       .name = "browser.search-all-button"_s,
                   });
         DoBox(builder,
               {
                   .parent = button,
-                  .text = fmt::Format(builder.arena, searching ? "Search all {}"_s : "Show all {}"_s, items),
+                  .text = Format(builder.arena, searching ? "Search all {}"_s : "Show all {}"_s, items),
                   .size_from_text = true,
                   .font = FontType::Heading3,
               });
@@ -887,7 +886,7 @@ static void DoFolderFilterAndChildren(GuiBuilder& builder,
                     .match_phrase = "in this folder, subfolders included"_s,
                     .deselect_shows =
                         options.deselect_fallback.filter
-                            ? (String)fmt::Format(builder.arena, "the whole {}", options.collection_noun)
+                            ? (String)Format(builder.arena, "the whole {}", options.collection_noun)
                             : String {},
                     .filter = state.Filter(BrowserFilter::Folder),
                     .clicked_key = folder_hash,
@@ -984,33 +983,32 @@ static TooltipString FilterValueTooltip(ArenaAllocator& arena,
     if (options.filter_mode == FilterMode::MultipleAnd && num_used == 0 && !options.is_selected)
         return "Greyed out because nothing in the current results matches it, so selecting it would leave the list empty."_s;
 
-    auto const show_only = fmt::Format(arena, "Show only the items {}.", options.match_phrase);
+    auto const show_only = Format(arena, "Show only the items {}.", options.match_phrase);
 
     switch (state.mode) {
         case BrowserMode::Browse:
             if (options.is_selected)
-                return (String)fmt::Format(arena,
-                                           "Click again to show {}.",
-                                           options.deselect_shows.size ? options.deselect_shows
-                                                                       : "everything"_s);
-            return (String)fmt::Format(arena, "{} Click another to switch.", show_only);
+                return (String)Format(arena,
+                                      "Click again to show {}.",
+                                      options.deselect_shows.size ? options.deselect_shows : "everything"_s);
+            return (String)Format(arena, "{} Click another to switch.", show_only);
         case BrowserMode::Filter:
             switch (options.filter_mode) {
                 case FilterMode::Single:
                     if (options.is_selected) return "Click again to clear this filter."_s;
-                    return (String)fmt::Format(
+                    return (String)Format(
                         arena,
                         "{} Selecting a filter replaces the previous one. Switch to Match all or Match any below to combine filters.",
                         show_only);
                 case FilterMode::MultipleAnd:
                     if (options.is_selected) return "Remove this filter."_s;
-                    return (String)fmt::Format(
+                    return (String)Format(
                         arena,
                         "Add a filter for the items {}. Items must match every selected filter.",
                         options.match_phrase);
                 case FilterMode::MultipleOr:
                     if (options.is_selected) return "Remove this filter."_s;
-                    return (String)fmt::Format(
+                    return (String)Format(
                         arena,
                         "Add a filter for the items {}. Items matching any selected filter are shown.",
                         options.match_phrase);
@@ -1030,7 +1028,7 @@ struct NumUsedForFilterString {
 static NumUsedForFilterString
 NumUsedForFilterString(GuiBuilder& builder, u32 total_available, FontType font_type) {
     // We size to the largest possible number so that the layout doesn't jump around as the num_used changes.
-    auto const total_text = fmt::FormatInline<16>("({})"_s, total_available);
+    auto const total_text = FormatInline<16>("({})"_s, total_available);
     auto const number_size =
         Max(builder.fonts.atlas[ToInt(font_type)]->CalcTextSize(total_text, {}), f32x2 {0, 0});
     return {total_text, number_size};
@@ -1081,7 +1079,7 @@ static void DoRowNameAndCount(GuiBuilder& builder,
     DoBox(builder,
           {
               .parent = row,
-              .text = fmt::FormatInline<16>("({})"_s, count),
+              .text = FormatInline<16>("({})"_s, count),
               .size_from_text = true,
               .font = FontType::Heading3,
               .text_colours = text_colours,
@@ -1485,27 +1483,27 @@ static bool DoBrowseDrillDownRow(GuiBuilder& builder,
     auto const& entry = options.entry;
     // Compact rows show only the icon, so the tooltip is where the name goes.
     auto const compact = state.filters_width_tier == BrowserWidthTier::Compact;
-    auto const row = DoBox(
-        builder,
-        {
-            .parent = options.parent,
-            .id_extra = options.id,
-            .background_fill_colours = BrowserRowColours(false),
-            .layout {
-                .size = {layout::k_fill_parent, k_browse_row_height},
-                .contents_padding = {.lr = k_browser_row_pad_x},
-                .contents_gap = k_browser_row_pad_x,
-                .contents_align = layout::Alignment::Start,
-                .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-            },
-            .value_popup = options.value_popup,
-            .tooltip = compact ? (String)fmt::Format(builder.arena, "{}\n\n{}", entry.name, entry.tooltip)
-                               : entry.tooltip,
-            .tooltip_avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
-            .tooltip_placement = k_browser_filters_tooltip_placement,
-            .button_behaviour = imgui::ButtonConfig {},
-            .name = options.name,
-        });
+    auto const row =
+        DoBox(builder,
+              {
+                  .parent = options.parent,
+                  .id_extra = options.id,
+                  .background_fill_colours = BrowserRowColours(false),
+                  .layout {
+                      .size = {layout::k_fill_parent, k_browse_row_height},
+                      .contents_padding = {.lr = k_browser_row_pad_x},
+                      .contents_gap = k_browser_row_pad_x,
+                      .contents_align = layout::Alignment::Start,
+                      .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
+                  },
+                  .value_popup = options.value_popup,
+                  .tooltip = compact ? (String)Format(builder.arena, "{}\n\n{}", entry.name, entry.tooltip)
+                                     : entry.tooltip,
+                  .tooltip_avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
+                  .tooltip_placement = k_browser_filters_tooltip_placement,
+                  .button_behaviour = imgui::ButtonConfig {},
+                  .name = options.name,
+              });
 
     if (options.right_click_menu)
         DoRightClickMenuForBox(builder, state, row, options.id, options.right_click_menu);
@@ -1567,7 +1565,7 @@ static void DoBrowseModeCollectionRow(GuiBuilder& builder,
                     {
                         .name = options.common.text,
                         .count = info.total_available,
-                        .tooltip = fmt::Format(
+                        .tooltip = Format(
                             builder.arena,
                             "Show only this {}'s{}. Its folders are then listed here so you can narrow down further.",
                             options.collection_noun,
@@ -1770,7 +1768,7 @@ static Box DoBrowsePageTitle(GuiBuilder& builder, BrowsePageTitleOptions const& 
         DoBox(builder,
               {
                   .parent = row,
-                  .text = fmt::FormatInline<16>("({})"_s, *options.count),
+                  .text = FormatInline<16>("({})"_s, *options.count),
                   .size_from_text = true,
                   .font = FontType::Heading3,
                   .text_colours = Col {.c = Col::Overlay2, .dark_mode = true},
@@ -1874,7 +1872,7 @@ static BreadcrumbLayout FitBreadcrumb(GuiBuilder& builder, Span<String const> up
 // collection) and the attribute path (an attribute, then one of its categories) are mutually exclusive.
 // Browse mode's root, as the breadcrumb and the back row name it.
 static String BrowseRootName(ArenaAllocator& arena, BrowserPopupOptions const& options) {
-    return fmt::Format(arena, "All {}", options.plural_item_type_name);
+    return Format(arena, "All {}", options.plural_item_type_name);
 }
 
 static BoundedArray<BreadcrumbSegment, k_max_breadcrumb_segments>
@@ -2105,9 +2103,9 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
                                f32 row_width) {
     auto& state = context.state;
     auto const segments = BreadcrumbSegments(builder.arena, context, options);
-    auto const home_tooltip = (String)fmt::Format(builder.arena,
-                                                  "Back to the starting page, showing all {}.",
-                                                  options.plural_item_type_name);
+    auto const home_tooltip = (String)Format(builder.arena,
+                                             "Back to the starting page, showing all {}.",
+                                             options.plural_item_type_name);
 
     // Every crumb (clickable or not) shares the same font, size, case and padding. The home crumb is the
     // icon alone.
@@ -2436,19 +2434,17 @@ static void DoCollectionAllRow(GuiBuilder& builder,
                     .parent = parent,
                     .id_extra = options.common.id_extra,
                     .is_selected = is_selected,
-                    .text = fmt::Format(builder.arena,
-                                        "All {}{}"_s,
-                                        options.common.text,
-                                        options.all_items_suffix),
+                    .text =
+                        Format(builder.arena, "All {}{}"_s, options.common.text, options.all_items_suffix),
                     .tooltip = browse_mode
-                                   ? (is_selected ? (String)fmt::Format(builder.arena,
-                                                                        "Showing everything in this {}.",
-                                                                        options.collection_noun)
-                                                  : (String)fmt::Format(builder.arena,
-                                                                        "Show everything in this {} again.",
-                                                                        options.collection_noun))
+                                   ? (is_selected ? (String)Format(builder.arena,
+                                                                   "Showing everything in this {}.",
+                                                                   options.collection_noun)
+                                                  : (String)Format(builder.arena,
+                                                                   "Show everything in this {} again.",
+                                                                   options.collection_noun))
                                    : TooltipString {k_nullopt},
-                    .match_phrase = fmt::Format(builder.arena, "in this {}", options.collection_noun),
+                    .match_phrase = Format(builder.arena, "in this {}", options.collection_noun),
                     .filter = options.common.filter,
                     .clicked_key = options.common.clicked_key,
                     .filter_mode = options.common.filter_mode,
@@ -2456,11 +2452,11 @@ static void DoCollectionAllRow(GuiBuilder& builder,
             .lines = lines,
             .font_override = FontType::BodyItalic,
             .display_text =
-                fmt::Format(builder.arena,
-                            "All{} in this {}"_s,
-                            options.all_items_suffix,
-                            options.collection_noun_after_items.size ? options.collection_noun_after_items
-                                                                     : options.collection_noun),
+                Format(builder.arena,
+                       "All{} in this {}"_s,
+                       options.all_items_suffix,
+                       options.collection_noun_after_items.size ? options.collection_noun_after_items
+                                                                : options.collection_noun),
             .stays_selected = browse_mode,
         });
 }
@@ -2509,7 +2505,7 @@ static void DoFilterModeCollection(GuiBuilder& builder,
                 .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
             },
             .value_popup = options.common.value_popup,
-            .tooltip = (String)fmt::Format(
+            .tooltip = (String)Format(
                 builder.arena,
                 "Expand to see the {}'s folders. The All row selects the whole {}, and the rows below it select single folders.",
                 options.collection_noun,
@@ -2617,7 +2613,7 @@ static void DoBrowseOpenCollectionTitle(GuiBuilder& builder,
                                                   buf.Append(collection.subtext);
                                                   if (collection.version) {
                                                       if (buf.Written().size) buf.Append(" · "_s);
-                                                      fmt::Append(buf, "v1.{}"_s, *collection.version);
+                                                      FormatAppend(buf, "v1.{}"_s, *collection.version);
                                                   }
                                                   if (collection.description.size) {
                                                       if (buf.Written().size) buf.Append("\n\n"_s);
@@ -2685,7 +2681,7 @@ static void DoBrowseModeOpenCollection(GuiBuilder& builder,
         DoBox(builder,
               {
                   .parent = body,
-                  .text = fmt::Format(builder.arena, "This {} has no subfolders.", options.collection_noun),
+                  .text = Format(builder.arena, "This {} has no subfolders.", options.collection_noun),
                   .wrap_width = k_wrap_to_parent,
                   .size_from_text = true,
                   .font = FontType::BodyItalic,
@@ -2838,7 +2834,7 @@ BrowserSection::Result BrowserSection::Do(GuiBuilder& builder) {
                         buf.AppendChar(ToUppercaseAscii(c));
                 }
 
-                if (top_folder_name) fmt::Append(buf, " ({})", *top_folder_name);
+                if (top_folder_name) FormatAppend(buf, " ({})", *top_folder_name);
 
                 text = buf.WrittenString();
             }
@@ -2937,7 +2933,7 @@ static void DoLibraryRightClickMenu(GuiBuilder& builder,
     if (MenuItem(builder,
                  root,
                  {
-                     .text = fmt::Format(builder.arena, "Open Folder in {}", GetFileBrowserAppName()),
+                     .text = Format(builder.arena, "Open Folder in {}", GetFileBrowserAppName()),
                      .is_selected = false,
                      .no_icon_gap = true,
                  })
@@ -3033,8 +3029,8 @@ static RightClickMenuState::Function LibraryRightClickMenu(u64 lib_hash) {
 
 static String LibraryDescription(ArenaAllocator& arena, sample_lib::Library const& lib) {
     AllocatingWriter buf {arena};
-    if (lib.description) fmt::Append(buf, "{}\n\n", lib.description);
-    fmt::Append(buf, "{} is a library by {}.", lib.name, lib.author);
+    if (lib.description) FormatAppend(buf, "{}\n\n", lib.description);
+    FormatAppend(buf, "{} is a library by {}.", lib.name, lib.author);
     return buf.ToOwnedString();
 }
 
@@ -3156,9 +3152,9 @@ static void DoLibraryValues(GuiBuilder& builder,
                                 DEFER { lib.Release(); };
 
                                 AllocatingWriter buf {builder.arena};
-                                fmt::Append(buf, "{} by {}.", lib->name, lib->author);
+                                FormatAppend(buf, "{} by {}.", lib->name, lib->author);
                                 if (lib) {
-                                    if (lib->description) fmt::Append(buf, "\n\n{}", lib->description);
+                                    if (lib->description) FormatAppend(buf, "\n\n{}", lib->description);
                                 } else {
                                     buf.Append(
                                         "\n\nThis library is not installed, but some presets require it."_s);
@@ -3626,9 +3622,7 @@ static String
 BrowserModeDescription(ArenaAllocator& arena, BrowserMode mode, BrowserPopupOptions const& options) {
     switch (mode) {
         case BrowserMode::Browse:
-            return fmt::Format(arena,
-                               "One {}, folder or tag at a time.",
-                               options.browse_scope.collection_noun);
+            return Format(arena, "One {}, folder or tag at a time.", options.browse_scope.collection_noun);
         case BrowserMode::Filter: return "Combine multiple filters to narrow down the results.";
         case BrowserMode::Count: break;
     }
@@ -3639,12 +3633,12 @@ static String
 BrowserModeTooltip(ArenaAllocator& arena, BrowserMode mode, BrowserPopupOptions const& options) {
     switch (mode) {
         case BrowserMode::Browse:
-            return fmt::Format(
+            return Format(
                 arena,
                 "Switch to Browse mode. Start from a short list of places to look and drill down, one {}, folder or tag at a time. Only one of your selected filters is kept.",
                 options.browse_scope.collection_noun);
         case BrowserMode::Filter:
-            return fmt::Format(
+            return Format(
                 arena,
                 "Switch to Filter mode. Every {}, folder and tag is shown at once as a tree, so you can combine several, such as a tag within one {}.",
                 options.browse_scope.collection_noun,
@@ -3857,8 +3851,7 @@ static void DoBrowserToolbarOverflowMenu(GuiBuilder& builder,
                                 builder,
                                 root,
                                 {
-                                    .text =
-                                        (String)fmt::Format(builder.arena, "{} mode", BrowserModeText(mode)),
+                                    .text = (String)Format(builder.arena, "{} mode", BrowserModeText(mode)),
                                     .subtext = BrowserModeDescription(builder.arena, mode, options),
                                     .is_selected = is_selected,
                                 },
@@ -4142,9 +4135,9 @@ static void DoResultsFooter(GuiBuilder& builder,
         any_refinement = true;
     }
     if (state.search.size) {
-        auto const text = fmt::Format(builder.arena,
-                                      any_refinement ? "matching \"{}\""_s : "matches for \"{}\""_s,
-                                      state.search);
+        auto const text = Format(builder.arena,
+                                 any_refinement ? "matching \"{}\""_s : "matches for \"{}\""_s,
+                                 state.search);
         if (do_removable(text, "Clear the search."_s)) state.search.size = 0;
         any_refinement = true;
     }
@@ -4156,17 +4149,16 @@ static void DoResultsFooter(GuiBuilder& builder,
         do_words("from"_s);
         if (scope.folder_name.size) {
             if (do_removable(scope.folder_name,
-                             (String)fmt::Format(builder.arena,
-                                                 "Go back to showing the whole {}.",
-                                                 scope.collection_noun))) {
+                             (String)Format(builder.arena,
+                                            "Go back to showing the whole {}.",
+                                            scope.collection_noun))) {
                 state.Filter(BrowserFilter::Folder).Clear();
                 state.Filter(scope.collection->filter).Add(scope.collection->key, scope.collection->name);
                 state.scroll_items_to_start = true;
             }
-        } else if (do_removable(scope.collection->name,
-                                (String)fmt::Format(builder.arena,
-                                                    "Go back to the list of {}s.",
-                                                    scope.collection_noun))) {
+        } else if (do_removable(
+                       scope.collection->name,
+                       (String)Format(builder.arena, "Go back to the list of {}s.", scope.collection_noun))) {
             ApplyBreadcrumbAction(state, BreadcrumbAction::SectionRoot);
         }
         return;
@@ -4192,7 +4184,7 @@ static void DoResultsFooter(GuiBuilder& builder,
                 do_words("with"_s);
             any_filter = true;
             auto const text = display_name.size
-                                  ? (String)fmt::Format(builder.arena, "{}: {}", filter.name, display_name)
+                                  ? (String)Format(builder.arena, "{}: {}", filter.name, display_name)
                                   : filter.name;
             if (do_removable(text, "Remove this filter."_s)) filter.Remove(key);
             return LoopControl::Continue;
@@ -4202,7 +4194,7 @@ static void DoResultsFooter(GuiBuilder& builder,
     // The item noun only appears when nothing narrows the list: everything else on the line already says
     // what kind of thing is shown.
     if (!any_filter && !any_refinement)
-        do_words(fmt::Format(builder.arena, "all {}", options.plural_item_type_name));
+        do_words(Format(builder.arena, "all {}", options.plural_item_type_name));
 }
 
 static Corners CornersNotTouching(Rect shape, Rect other) {
@@ -4863,9 +4855,9 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                               .contents_align = layout::Alignment::Middle,
                               .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
                           },
-                          .tooltip = (String)fmt::Format(builder.arena,
-                                                         "How selected filters combine. {} Click to change.",
-                                                         FilterModeDescription(context.state.filter_mode)),
+                          .tooltip = (String)Format(builder.arena,
+                                                    "How selected filters combine. {} Click to change.",
+                                                    FilterModeDescription(context.state.filter_mode)),
                           .button_behaviour = imgui::ButtonConfig {},
                           .name = "browser.match-button"_s,
                       });
@@ -5003,32 +4995,31 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
             auto const shows_collection =
                 current_item.collection.HasValue() && context.state.mode == BrowserMode::Browse;
             auto const collection_note =
-                shows_collection
-                    ? (String)fmt::Format(builder.arena,
-                                          " Also shows its {} in the {} panel.",
-                                          options.browse_scope.collection_noun,
-                                          k_browser_results_panel_on_right ? "left"_s : "right"_s)
-                    : ""_s;
+                shows_collection ? (String)Format(builder.arena,
+                                                  " Also shows its {} in the {} panel.",
+                                                  options.browse_scope.collection_noun,
+                                                  k_browser_results_panel_on_right ? "left"_s : "right"_s)
+                                 : ""_s;
 
             auto const tooltip = ({
                 String s {};
                 switch (current_item.visibility) {
                     case Visibility::Shown:
-                        s = fmt::Format(builder.arena,
-                                        "Scroll to the current {}: {}.{}",
-                                        type,
-                                        current_item.name,
-                                        collection_note);
+                        s = Format(builder.arena,
+                                   "Scroll to the current {}: {}.{}",
+                                   type,
+                                   current_item.name,
+                                   collection_note);
                         break;
                     case Visibility::InCollapsedSection:
-                        s = fmt::Format(builder.arena,
-                                        "Scroll to the current {} (expands its folder): {}.{}",
-                                        type,
-                                        current_item.name,
-                                        collection_note);
+                        s = Format(builder.arena,
+                                   "Scroll to the current {} (expands its folder): {}.{}",
+                                   type,
+                                   current_item.name,
+                                   collection_note);
                         break;
                     case Visibility::HiddenByFilters:
-                        s = fmt::Format(
+                        s = Format(
                             builder.arena,
                             "The current {} ({}) is hidden by your {} or search. Click to clear and show it.{}",
                             type,

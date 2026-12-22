@@ -157,7 +157,7 @@ static void DoLfoDisplayDrag(GuiState& g,
             .value_popup = FunctionRef<String()> {[&]() -> String {
                 auto const values = ParamValuePopupText(g, popup_params, g.scratch_arena);
                 if (!is_random) return values;
-                return fmt::Format(g.scratch_arena, "{}\nThe shape is a representation only", values);
+                return Format(g.scratch_arena, "{}\nThe shape is a representation only", values);
             }},
             .tooltip = FunctionRef<String()> {[&]() -> String {
                 constexpr String k_description =
@@ -166,11 +166,11 @@ static void DoLfoDisplayDrag(GuiState& g,
                     "\n\nThis Shape is random, so the preview is just representative; the actual shape is an endlessly changing random sequence."_s;
                 constexpr String k_greyed_out_note =
                     "\n\nThe LFO is off right now, so this is only a preview."_s;
-                return fmt::Format(g.scratch_arena,
-                                   "{}{}{}",
-                                   k_description,
-                                   is_random ? k_random_note : ""_s,
-                                   greyed_out ? k_greyed_out_note : ""_s);
+                return Format(g.scratch_arena,
+                              "{}{}{}",
+                              k_description,
+                              is_random ? k_random_note : ""_s,
+                              greyed_out ? k_greyed_out_note : ""_s);
             }},
             .tooltip_footer =
                 "Drag left/right to change Time, up/down to change Amount. Shift-drag for fine control. Right-click for more options."_s,

@@ -85,7 +85,7 @@ bool DoTagsGui(GuiBuilder& builder, TagsBitset& tags, Box const& root) {
             DoBox(builder,
                   {
                       .parent = heading_box,
-                      .text = fmt::FormatInline<k_max_tag_size + 3>("{}:", info.name),
+                      .text = FormatInline<k_max_tag_size + 3>("{}:", info.name),
                       .size_from_text = true,
                       .font = FontType::Body,
                       .layout {
@@ -214,7 +214,7 @@ SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePreset
             if (IconButton(builder,
                            author_box,
                            ICON_FA_FILE_IMPORT,
-                           fmt::Format(builder.arena, "Use saved author: {}"_s, remembered_name.value),
+                           Format(builder.arena, "Use saved author: {}"_s, remembered_name.value),
                            k_font_body_size,
                            k_font_body_size)
                     .button_fired) {

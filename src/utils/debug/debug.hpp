@@ -40,16 +40,16 @@ enum class InSelfModule : u8 { Unknown, Yes, No };
 
 struct FrameInfo {
     ErrorCodeOr<void> Write(u32 frame_index, Writer& writer, StacktracePrintOptions options) const {
-        return fmt::FormatToWriter(writer,
-                                   "[{}] {x} {}{}{}:{}:{}: {}\n",
-                                   frame_index,
-                                   address,
-                                   options.ansi_colours ? ANSI_COLOUR_SET_FOREGROUND_BLUE : ""_s,
-                                   filename,
-                                   options.ansi_colours ? ANSI_COLOUR_RESET : ""_s,
-                                   line,
-                                   column,
-                                   function_name);
+        return FormatToWriter(writer,
+                              "[{}] {x} {}{}{}:{}:{}: {}\n",
+                              frame_index,
+                              address,
+                              options.ansi_colours ? ANSI_COLOUR_SET_FOREGROUND_BLUE : ""_s,
+                              filename,
+                              options.ansi_colours ? ANSI_COLOUR_RESET : ""_s,
+                              line,
+                              column,
+                              function_name);
     }
 
     static FrameInfo FromSourceLocation(SourceLocation loc, uintptr address, InSelfModule in_self_module) {
@@ -133,12 +133,12 @@ PUBLIC void TracyMessageEx(TracyMessageConfig config, String format, Args const&
     if constexpr (!k_tracy_enable) return;
 
     BoundedString<5000> msg;
-    fmt::FormatAdvanceTruncating(msg, "[{}]", config.category);
+    FormatAdvanceTruncating(msg, "[{}]", config.category);
 
-    if (config.object_id) fmt::FormatAdvanceTruncating(msg, "{}: ", *config.object_id);
+    if (config.object_id) FormatAdvanceTruncating(msg, "{}: ", *config.object_id);
 
     if constexpr (sizeof...(args))
-        fmt::FormatAdvanceTruncating(msg, format, args...);
+        FormatAdvanceTruncating(msg, format, args...);
     else
         WriteAdvanceTruncating(msg, format);
     TracyMessageC(msg.data, msg.size, config.colour);
@@ -147,8 +147,7 @@ PUBLIC void TracyMessageEx(TracyMessageConfig config, String format, Args const&
 #define ZoneKeyNum(key, num)                                                                                 \
     do {                                                                                                     \
         if constexpr (k_tracy_enable) {                                                                      \
-            const auto CONCAT(zone_key_num, __LINE__) =                                                      \
-                fmt::FormatInlineTruncating<100>("{}: {}", key, num);                                        \
+            const auto CONCAT(zone_key_num, __LINE__) = FormatInlineTruncating<100>("{}: {}", key, num);     \
             ZoneText(CONCAT(zone_key_num, __LINE__).data.data, CONCAT(zone_key_num, __LINE__).size);         \
             (void)CONCAT(zone_key_num, __LINE__);                                                            \
         }                                                                                                    \

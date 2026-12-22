@@ -161,13 +161,13 @@ struct Tester {
 
             auto write = [&](Writer& writer, bool ansi_colours) {
                 if (tester.current_test_case)
-                    auto _ = fmt::FormatToWriter(writer, "[ {} ] ", tester.current_test_case->title);
+                    auto _ = FormatToWriter(writer, "[ {} ] ", tester.current_test_case->title);
                 if (ansi_colours && level == LogLevel::Error)
                     auto _ = writer.WriteChars(ANSI_COLOUR_SET_FOREGROUND_RED);
                 if constexpr (sizeof...(args) == 0)
                     auto _ = writer.WriteChars(format);
                 else
-                    auto _ = fmt::FormatToWriter(writer, format, args...);
+                    auto _ = FormatToWriter(writer, format, args...);
                 if (ansi_colours && level == LogLevel::Error) auto _ = writer.WriteChars(ANSI_COLOUR_RESET);
                 auto _ = writer.WriteChar('\n');
             };
@@ -295,12 +295,12 @@ Type& CreateOrFetchFixtureObject(Tester& tester) {
         tests::Check(tester,                                                                                 \
                      condition,                                                                              \
                      condition ? MutableString {}                                                            \
-                               : fmt::Format(tester.scratch_arena,                                           \
-                                             "Expected: {} ~ {}\n          {} ~ {}",                         \
-                                             #a,                                                             \
-                                             #b,                                                             \
-                                             x_req,                                                          \
-                                             y_req),                                                         \
+                               : ::Format(tester.scratch_arena,                                              \
+                                          "Expected: {} ~ {}\n          {} ~ {}",                            \
+                                          #a,                                                                \
+                                          #b,                                                                \
+                                          x_req,                                                             \
+                                          y_req),                                                            \
                      tests::FailureAction::level);                                                           \
     } while (0)
 
@@ -312,14 +312,14 @@ Type& CreateOrFetchFixtureObject(Tester& tester) {
         tests::Check(tester,                                                                                 \
                      condition,                                                                              \
                      condition ? MutableString {}                                                            \
-                               : fmt::Format(tester.scratch_arena,                                           \
-                                             "Expected: {} {} {}\n          {} {} {}",                       \
-                                             #a,                                                             \
-                                             #op,                                                            \
-                                             #b,                                                             \
-                                             x_req,                                                          \
-                                             #op,                                                            \
-                                             y_req),                                                         \
+                               : ::Format(tester.scratch_arena,                                              \
+                                          "Expected: {} {} {}\n          {} {} {}",                          \
+                                          #a,                                                                \
+                                          #op,                                                               \
+                                          #b,                                                                \
+                                          x_req,                                                             \
+                                          #op,                                                               \
+                                          y_req),                                                            \
                      tests::FailureAction::level);                                                           \
         if constexpr (tests::FailureAction::level == tests::FailureAction::FailAndExitTest)                  \
             if (!condition) PanicIfReached();                                                                \
@@ -341,7 +341,7 @@ Type& CreateOrFetchFixtureObject(Tester& tester) {
         if (outcome.HasError())                                                                              \
             tests::Check(tester,                                                                             \
                          false,                                                                              \
-                         fmt::Format(tester.scratch_arena, "ErrorCodeOr has an error: {}", outcome.Error()), \
+                         ::Format(tester.scratch_arena, "ErrorCodeOr has an error: {}", outcome.Error()),    \
                          tests::FailureAction::FailAndExitTest);                                             \
         outcome.ReleaseValue();                                                                              \
     })
@@ -382,13 +382,13 @@ Type& CreateOrFetchFixtureObject(Tester& tester) {
 #define TEST_FAILED(format, ...)                                                                             \
     tests::Check(tester,                                                                                     \
                  false,                                                                                      \
-                 fmt::Format(tester.scratch_arena, format, ##__VA_ARGS__),                                   \
+                 ::Format(tester.scratch_arena, format, ##__VA_ARGS__),                                      \
                  tests::FailureAction::FailAndExitTest)
 
 #define LOG_WARNING(...)                                                                                     \
     tests::Check(tester,                                                                                     \
                  false,                                                                                      \
-                 fmt::Format(tester.scratch_arena, __VA_ARGS__),                                             \
+                 ::Format(tester.scratch_arena, __VA_ARGS__),                                                \
                  tests::FailureAction::LogWarningAndContinue)
 
 // The name doesn't have to be a string literal, it any runtime string.
@@ -397,7 +397,7 @@ Type& CreateOrFetchFixtureObject(Tester& tester) {
 // The text is formatted when CAPTURE runs and is printed for any failure while the capture is in scope.
 #define CAPTURE(value_to_capture)                                                                            \
     tests::CaptureScope CONCAT(capture_scope_, __COUNTER__) {                                                \
-        tester, fmt::Format(tester.capture_arena, "{} := {}", #value_to_capture, value_to_capture)           \
+        tester, ::Format(tester.capture_arena, "{} := {}", #value_to_capture, value_to_capture)              \
     }
 
 #if !PRODUCTION_BUILD

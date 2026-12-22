@@ -40,7 +40,7 @@ ReportError(ErrorLevel level, Optional<u64> error_id, String format, Args const&
         }
         l;
     });
-    error.message = fmt::Format(error.arena, format, args...);
+    error.message = Format(error.arena, format, args...);
     error.stacktrace = CurrentStacktrace(ProgramCounter {CALL_SITE_PROGRAM_COUNTER});
     Array<char, k_max_thread_name_size> thread_name_buffer;
     auto const thread_name = ThreadName(thread_name_buffer, false);
@@ -51,7 +51,7 @@ ReportError(ErrorLevel level, Optional<u64> error_id, String format, Args const&
     };
     // Sentry groups events by (exception.type, exception.value, stacktrace). Without an exception,
     // the stack frames are invisible to grouping and every event collapses by message alone.
-    String const exception_type = error_id ? (String)fmt::Format(error.arena, "error_{x}", *error_id) : ({
+    String const exception_type = error_id ? (String)Format(error.arena, "error_{x}", *error_id) : ({
         String s;
         switch (level) {
             case ErrorLevel::Debug: s = "Debug"_s; break;

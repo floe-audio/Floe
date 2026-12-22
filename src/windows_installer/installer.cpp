@@ -303,7 +303,7 @@ static String DescribeInstallFolderState(String folder, ArenaAllocator& arena) {
         TRY_OR(path::MakePathForWin32(folder, arena, true), return "invalid path"_s).path;
     auto const attributes = GetFileAttributesW(wide_folder.data);
     if (attributes == INVALID_FILE_ATTRIBUTES)
-        return fmt::Format(arena, "missing: {u}", Win32ErrorCode(GetLastError()));
+        return Format(arena, "missing: {u}", Win32ErrorCode(GetLastError()));
     if (!(attributes & FILE_ATTRIBUTE_DIRECTORY)) return "not a folder"_s;
     if (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return "exists"_s;
 
@@ -316,7 +316,7 @@ static String DescribeInstallFolderState(String folder, ArenaAllocator& arena) {
                                     FILE_FLAG_BACKUP_SEMANTICS,
                                     nullptr);
     if (handle == INVALID_HANDLE_VALUE)
-        return fmt::Format(arena, "link with unreachable target: {u}", Win32ErrorCode(GetLastError()));
+        return Format(arena, "link with unreachable target: {u}", Win32ErrorCode(GetLastError()));
     CloseHandle(handle);
     return "link"_s;
 }
@@ -368,7 +368,7 @@ static ErrorCodeOr<AppNames> AppsUsingFile(String file, ArenaAllocator& arena) {
 
         auto const name = TRY_OPT_OR(Narrow(arena, wide_name), continue);
         if (!name.size) continue;
-        if (!fmt::TryFormatAdvance(names, "{}{}", names.size ? "\n"_s : ""_s, name)) break;
+        if (!TryFormatAdvance(names, "{}{}", names.size ? "\n"_s : ""_s, name)) break;
     }
     return names;
 }
@@ -489,8 +489,7 @@ static void UpdateSummaryPage(Application& app, GuiFramework& framework) {
             subheading = "Open your DAW and load the Floe plugin.";
         } else if (num_failed != num_selected) {
             heading = "Floe wasn't fully installed";
-            subheading =
-                fmt::Format(arena, "{} of {} plugins couldn't be installed.", num_failed, num_selected);
+            subheading = Format(arena, "{} of {} plugins couldn't be installed.", num_failed, num_selected);
         } else {
             heading = "Floe wasn't installed";
             subheading = num_selected == 1 ? "The plugin couldn't be installed."_s
@@ -548,11 +547,11 @@ static void UpdateSummaryPage(Application& app, GuiFramework& framework) {
 
         if (has_failed) {
             if (details.Written().size) details.AppendChar('\n');
-            fmt::Append(details,
-                        "Details: {} to {}: {u}",
-                        comp.info.filename,
-                        comp.install_dir,
-                        result.outcome.Error());
+            FormatAppend(details,
+                         "Details: {} to {}: {u}",
+                         comp.info.filename,
+                         comp.install_dir,
+                         result.outcome.Error());
         }
     }
 
@@ -849,18 +848,18 @@ Application* CreateApplication(GuiFramework& framework, u32 root_layout_id) {
 
                 for (auto const& comp : app->components) {
                     FixedSizeAllocator<32> allocator {&Malloc::Instance()};
-                    EditWidget(framework,
-                               app->plugin_checkboxes,
-                               {
-                                   .add_checkbox_table_item =
-                                       EditWidgetOptions::CheckboxTableItem {
-                                           .state = true,
-                                           .items = Array {comp.info.name,
-                                                           fmt::Format(allocator,
-                                                                       "{.2} MB",
-                                                                       (f64)comp.data.size / Mb(1))},
-                                       },
-                               });
+                    EditWidget(
+                        framework,
+                        app->plugin_checkboxes,
+                        {
+                            .add_checkbox_table_item =
+                                EditWidgetOptions::CheckboxTableItem {
+                                    .state = true,
+                                    .items =
+                                        Array {comp.info.name,
+                                               Format(allocator, "{.2} MB", (f64)comp.data.size / Mb(1))},
+                                },
+                        });
                 }
             }
             {

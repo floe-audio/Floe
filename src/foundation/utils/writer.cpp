@@ -138,12 +138,12 @@ TEST_CASE(TestWriter) {
         LeakDetectingAllocator a;
         ArrayList<char> buf {};
         DEFER { ClearAndFree(buf, a); };
-        fmt::Append(buf, a, "{}", 1);
+        FormatAppend(buf, a, "{}", 1);
         CHECK_EQ(buf.Items(), "1"_s);
 
         Reserve(buf, a, 64);
         auto const reserved_data = buf.data;
-        fmt::Append(buf, a, " {} {}", "two"_s, 3);
+        FormatAppend(buf, a, " {} {}", "two"_s, 3);
         CHECK_EQ(buf.Items(), "1 two 3"_s);
         CHECK(buf.data == reserved_data);
 
@@ -151,12 +151,12 @@ TEST_CASE(TestWriter) {
         DEFER { ClearAndFree(expected, a); };
         Assign(expected, a, buf.Items());
         for (auto _ : Range(40)) {
-            fmt::Append(buf, a, "{}", "0123456789"_s);
+            FormatAppend(buf, a, "{}", "0123456789"_s);
             AppendSpan(expected, a, "0123456789"_s);
         }
         CHECK_EQ(buf.Items(), expected.Items());
 
-        fmt::Assign(buf, a, "{}", "reset"_s);
+        FormatAssign(buf, a, "{}", "reset"_s);
         CHECK_EQ(buf.Items(), "reset"_s);
     }
     return k_success;

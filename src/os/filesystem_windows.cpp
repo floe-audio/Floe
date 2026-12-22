@@ -468,11 +468,11 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
         } else {
             if (options.error_log) {
                 if (size) {
-                    auto _ = fmt::FormatToWriter(*options.error_log, "Temp path is too long");
+                    auto _ = FormatToWriter(*options.error_log, "Temp path is too long");
                 } else {
-                    auto _ = fmt::FormatToWriter(*options.error_log,
-                                                 "Failed to get temp path: {}",
-                                                 FilesystemWin32ErrorCode(GetLastError(), "GetTempPathW"));
+                    auto _ = FormatToWriter(*options.error_log,
+                                            "Failed to get temp path: {}",
+                                            FilesystemWin32ErrorCode(GetLastError(), "GetTempPathW"));
                 }
             }
             wide_path = L"C:\\Windows\\Temp"_s;
@@ -483,9 +483,9 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
                 auto const err = GetLastError();
                 if (err != ERROR_ALREADY_EXISTS) {
                     if (options.error_log) {
-                        auto _ = fmt::FormatToWriter(*options.error_log,
-                                                     "Failed to create temp directory: {}",
-                                                     FilesystemWin32ErrorCode(err, "CreateDirectoryW"));
+                        auto _ = FormatToWriter(*options.error_log,
+                                                "Failed to create temp directory: {}",
+                                                FilesystemWin32ErrorCode(err, "CreateDirectoryW"));
                     }
                 }
             }
@@ -590,7 +590,7 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
 
     if (hr != S_OK) {
         if (options.error_log) {
-            auto _ = fmt::FormatToWriter(
+            auto _ = FormatToWriter(
                 *options.error_log,
                 "Failed to get known directory {{{08X}-{04X}-{04X}-{02X}{02X}-{02X}{02X}{02X}{02X}{02X}{02X}}}: {}",
                 config.folder_id.Data1,
@@ -624,18 +624,18 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
                         if (narrow_size) username = String {buffer.data, *narrow_size};
                     }
                 } else if (options.error_log) {
-                    auto _ = fmt::FormatToWriter(*options.error_log,
-                                                 "Failed to get username: {}",
-                                                 FilesystemWin32ErrorCode(GetLastError(), "GetUserNameW"));
+                    auto _ = FormatToWriter(*options.error_log,
+                                            "Failed to get username: {}",
+                                            FilesystemWin32ErrorCode(GetLastError(), "GetUserNameW"));
                 }
 
-                f = fmt::Join(a,
-                              Array {
-                                  "C:\\Users\\"_s,
-                                  username,
-                                  "\\"_s,
-                                  config.fallback_user,
-                              });
+                f = FormatJoin(a,
+                               Array {
+                                   "C:\\Users\\"_s,
+                                   username,
+                                   "\\"_s,
+                                   config.fallback_user,
+                               });
                 ASSERT(path::IsAbsolute(f));
                 ASSERT(IsValidUtf8(f));
             }
@@ -669,10 +669,10 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
                     auto const err = GetLastError();
                     if (err != ERROR_ALREADY_EXISTS) {
                         if (options.error_log) {
-                            auto _ = fmt::FormatToWriter(*options.error_log,
-                                                         "Failed to create directory '{}': {}",
-                                                         Narrow(temp_path_arena, subfolder),
-                                                         FilesystemWin32ErrorCode(err, "CreateDirectoryW"));
+                            auto _ = FormatToWriter(*options.error_log,
+                                                    "Failed to create directory '{}': {}",
+                                                    Narrow(temp_path_arena, subfolder),
+                                                    FilesystemWin32ErrorCode(err, "CreateDirectoryW"));
                         }
                     }
                 }

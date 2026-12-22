@@ -11,8 +11,6 @@
 #include "common_infrastructure/license.hpp"
 #include "common_infrastructure/state/state_coding.hpp"
 
-namespace fmt {
-
 static ErrorCodeOr<void>
 CustomValueToString(Writer& writer, package::ExistingInstalledComponent value, FormatOptions) {
     return FormatToWriter(writer, "{}", DumpStruct(value));
@@ -31,8 +29,6 @@ CustomValueToString(Writer& writer, package::InstallJob::State state, FormatOpti
     }
     return ValueToString(writer, s, o);
 }
-
-} // namespace fmt
 
 namespace package {
 
@@ -204,7 +200,7 @@ WriteFilenameWithSuffix(String filename_no_ext, String ext, usize suffix_num, Sp
     WriteAdvance(pos, buffer, filename_no_ext);
     if (filename_no_ext.size) WriteAdvance(pos, buffer, ' ');
     WriteAdvance(pos, buffer, '(');
-    pos += fmt::IntToString(suffix_num, buffer.data + pos, {.base = fmt::IntToStringOptions::Base::Decimal});
+    pos += IntToString(suffix_num, buffer.data + pos, {.base = IntToStringOptions::Base::Decimal});
     WriteAdvance(pos, buffer, ')');
     WriteAdvance(pos, buffer, ext);
     return pos;
@@ -397,10 +393,9 @@ static ErrorCodeOr<String> ReaderInstallComponent(PackageReader& package,
                     usize pos = 0;
                     WriteAdvance(pos, n, full_dest);
                     WriteAdvance(pos, n, " (old-"_s);
-                    auto const chars_written =
-                        fmt::IntToString(RandomU64(package.seed),
-                                         n.data + pos,
-                                         {.base = fmt::IntToStringOptions::Base::Base32});
+                    auto const chars_written = IntToString(RandomU64(package.seed),
+                                                           n.data + pos,
+                                                           {.base = IntToStringOptions::Base::Base32});
                     ASSERT(chars_written <= 13);
                     pos += chars_written;
                     WriteAdvance(pos, n, ')');
@@ -491,7 +486,7 @@ static ErrorCodeOr<String> ReaderInstallComponent(PackageReader& package,
 
 #define TRY_J(expression)                                                                                    \
     TRY_OR(expression, {                                                                                     \
-        fmt::Append(job.error_buffer, job.arena, "{u}\n", error);                                            \
+        FormatAppend(job.error_buffer, job.arena, "{u}\n", error);                                           \
         return InstallJob::State::DoneError;                                                                 \
     })
 
@@ -582,7 +577,7 @@ static String MacosFileLocationCategory(String path) {
 
 static InstallJob::State OpenPackageFile(InstallJob& job) {
     job.file_reader = TRY_OR(Reader::FromFile(job.path), {
-        fmt::Append(job.error_buffer, job.arena, "Couldn't read file: {u}\n", error);
+        FormatAppend(job.error_buffer, job.arena, "Couldn't read file: {u}\n", error);
         if constexpr (IS_MACOS) HandleMacosPackageFileOpenError(job, error);
         return InstallJob::State::DoneError;
     });
@@ -590,7 +585,7 @@ static InstallJob::State OpenPackageFile(InstallJob& job) {
     if (encrypted_package::HasEncryptedPackageExtension(job.path)) {
         job.is_encrypted = true;
         job.encrypted_header = TRY_OR(encrypted_package::ReadHeader(*job.file_reader), {
-            fmt::Append(job.error_buffer, job.arena, "Couldn't open this package: {u}\n", error);
+            FormatAppend(job.error_buffer, job.arena, "Couldn't open this package: {u}\n", error);
             return InstallJob::State::DoneError;
         });
         return InstallJob::State::AwaitingLicenseKey;
@@ -1082,7 +1077,7 @@ ResumeWithMatchedLicense(InstallJob& job, license::LicensePayload const& payload
     if (dr_result.HasError()) {
         job.file_reader = Move(job.encrypted_file_reader);
         Clear(job.error_buffer);
-        fmt::Append(job.error_buffer, job.arena, "Couldn't unlock this package: {u}", dr_result.Error());
+        FormatAppend(job.error_buffer, job.arena, "Couldn't unlock this package: {u}", dr_result.Error());
         return false;
     }
     job.decrypting_reader = dr_result.Value();
@@ -1117,9 +1112,9 @@ bool OnLicenseKeyReceived(InstallJob& job, ThreadPool& thread_pool) {
     if (license_result.HasError()) {
         LogInfo(ModuleName::Package, "license key rejected: {}", license_result.Error());
         Clear(job.error_buffer);
-        fmt::Append(job.error_buffer,
-                    job.arena,
-                    "This license key isn't valid. Check that it was copied in full.");
+        FormatAppend(job.error_buffer,
+                     job.arena,
+                     "This license key isn't valid. Check that it was copied in full.");
         return false;
     }
 
@@ -1129,7 +1124,7 @@ bool OnLicenseKeyReceived(InstallJob& job, ThreadPool& thread_pool) {
     if (encrypted_package::VerifyContentKey(*job.file_reader, *job.encrypted_header, payload.package_key)
             .HasError()) {
         Clear(job.error_buffer);
-        fmt::Append(job.error_buffer, job.arena, "This license key isn't for this package.");
+        FormatAppend(job.error_buffer, job.arena, "This license key isn't for this package.");
         return false;
     }
 
@@ -1161,9 +1156,9 @@ u32 ApplyCombinedLicenseKeys(InstallJobs& jobs, String combined_license_text, Th
         if (!matched) {
             Clear(job.error_buffer);
             if (payloads.size == 0)
-                fmt::Append(job.error_buffer, job.arena, "That file doesn't contain a valid license key.");
+                FormatAppend(job.error_buffer, job.arena, "That file doesn't contain a valid license key.");
             else
-                fmt::Append(job.error_buffer, job.arena, "That license file isn't for this package.");
+                FormatAppend(job.error_buffer, job.arena, "That license file isn't for this package.");
         }
     }
 
@@ -1458,7 +1453,7 @@ static ErrorCodeOr<void> Test(tests::Tester& tester, TestOptions options) {
 
     TRY(PrintDirectory(tester,
                        options.destination_folder,
-                       fmt::Format(tester.scratch_arena, "Post {}", options.test_name)));
+                       Format(tester.scratch_arena, "Post {}", options.test_name)));
 
     return k_success;
 }
@@ -1509,16 +1504,16 @@ TEST_CASE(TestPackageInstallationUpdatePresets) {
                        Array {tests::TestFilesFolder(tester), tests::k_preset_test_files_subdir, filename}),
             path::Join(tester.scratch_arena, Array {folder, filename}),
             ExistingDestinationHandling::Fail));
-        TRY(WriteFile(path::Join(tester.scratch_arena, Array {folder, k_preset_bank_filename}),
-                      fmt::Format(tester.scratch_arena,
-                                  "revision = {}\n"_s
-                                  "id = org.floe-audio.test\n"
-                                  "{}",
-                                  version,
-                                  default_preset.size ? (String)fmt::Format(tester.scratch_arena,
-                                                                            "default_preset = {}\n",
-                                                                            default_preset)
-                                                      : ""_s)));
+        TRY(WriteFile(
+            path::Join(tester.scratch_arena, Array {folder, k_preset_bank_filename}),
+            Format(tester.scratch_arena,
+                   "revision = {}\n"_s
+                   "id = org.floe-audio.test\n"
+                   "{}",
+                   version,
+                   default_preset.size
+                       ? (String)Format(tester.scratch_arena, "default_preset = {}\n", default_preset)
+                       : ""_s)));
         TRY(WriterAddPresetsFolder(package, folder, tester.scratch_arena, "tester"));
 
         WriterFinalise(package);
@@ -1656,7 +1651,7 @@ TEST_CASE(TestPackageInstallationUpdatePresets) {
                 CHECK_EQ(TRY(GetFileType(installed_file_v1)), FileType::File);
                 CHECK_EQ(TRY(GetFileType(extra_file)), FileType::File);
 
-                auto const separate_dir = (String)fmt::Format(tester.scratch_arena, "{} (2)", installed_dir);
+                auto const separate_dir = (String)Format(tester.scratch_arena, "{} (2)", installed_dir);
                 auto const separate_file =
                     path::Join(tester.scratch_arena, Array {separate_dir, k_preset_filename_v2});
                 CHECK_EQ(TRY(GetFileType(separate_dir)), FileType::Directory);
@@ -1709,15 +1704,15 @@ TEST_CASE(TestPackageInstallationDefaultPresetSuggestion) {
                      ExistingDestinationHandling::Fail));
         TRY(WriteFile(path::Join(tester.scratch_arena, Array {folder, "Alpha.txt"_s}), "not a preset"_s));
         if (with_bank_ini) {
-            TRY(WriteFile(path::Join(tester.scratch_arena, Array {folder, k_preset_bank_filename}),
-                          fmt::Format(tester.scratch_arena,
-                                      "revision = 1\n"_s
-                                      "id = org.floe-audio.test-default-preset\n"
-                                      "{}",
-                                      default_preset.size ? (String)fmt::Format(tester.scratch_arena,
-                                                                                "default_preset = {}\n",
-                                                                                default_preset)
-                                                          : ""_s)));
+            TRY(WriteFile(
+                path::Join(tester.scratch_arena, Array {folder, k_preset_bank_filename}),
+                Format(tester.scratch_arena,
+                       "revision = 1\n"_s
+                       "id = org.floe-audio.test-default-preset\n"
+                       "{}",
+                       default_preset.size
+                           ? (String)Format(tester.scratch_arena, "default_preset = {}\n", default_preset)
+                           : ""_s)));
         }
         TRY(WriterAddPresetsFolder(package, folder, tester.scratch_arena, "tester"));
 
@@ -2520,10 +2515,10 @@ TEST_CASE(TestEncryptedPackageInstallation) {
         REQUIRE_UNWRAP(encrypted_package::Encrypt(zip_data, package_key, tester.scratch_arena));
 
     // Write encrypted package to a .floe-pkg-enc file
-    auto const enc_path = fmt::Format(tester.scratch_arena,
-                                      "{}{}",
-                                      tests::TempFilename(tester),
-                                      encrypted_package::k_file_extension);
+    auto const enc_path = Format(tester.scratch_arena,
+                                 "{}{}",
+                                 tests::TempFilename(tester),
+                                 encrypted_package::k_file_extension);
     REQUIRE_UNWRAP(WriteFile(enc_path, encrypted));
 
     // Create the install job

@@ -31,7 +31,7 @@ struct ThreadPool {
         LogInfo(ModuleName::Main, "Starting thread pool with {} threads", m_num_workers);
 
         for (auto const worker_index : Range(m_num_workers)) {
-            auto const name = fmt::FormatInline<k_max_thread_name_size>("{}:{}", pool_name, worker_index);
+            auto const name = FormatInline<k_max_thread_name_size>("{}:{}", pool_name, worker_index);
             m_workers[worker_index].Start([this]() { WorkerProc(this); }, name, {});
         }
     }

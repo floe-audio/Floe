@@ -241,11 +241,11 @@ PUBLIC void UpdateAttributionText(AttributionRequirementsState& reqs,
     for (auto const [i, a] : Enumerate(items)) {
         if (used[i]) continue;
         if (out.size)
-            fmt::Append(out, "\n");
+            FormatAppend(out, "\n");
         else
             AppendSpan(out, "Source Material Credits:\n"_s);
 
-        fmt::Append(out, "\"{}\"", a.title);
+        FormatAppend(out, "\"{}\"", a.title);
         used[i] = true;
         u32 num_other_titles = 0;
         auto const items_have_same_attribution = [](AttributionsStore::Item const& lhs,
@@ -269,18 +269,18 @@ PUBLIC void UpdateAttributionText(AttributionRequirementsState& reqs,
                 if (used[j]) continue;
                 if (!items_have_same_attribution(a, other_a)) continue;
                 if (num_other_titles_written == num_other_titles - 1)
-                    fmt::Append(out, ", and \"{}\"", other_a.title);
+                    FormatAppend(out, ", and \"{}\"", other_a.title);
                 else
-                    fmt::Append(out, ", \"{}\"", other_a.title);
+                    FormatAppend(out, ", \"{}\"", other_a.title);
                 num_other_titles_written++;
                 used[j] = true;
             }
         }
 
-        fmt::Append(out, " by {}", a.attributed_to);
-        if (a.attribution_url) fmt::Append(out, " ({})", a.attribution_url);
-        if (a.license_name) fmt::Append(out, " | {}", a.license_name);
-        if (a.license_url) fmt::Append(out, " ({})", a.license_url);
+        FormatAppend(out, " by {}", a.attributed_to);
+        if (a.attribution_url) FormatAppend(out, " ({})", a.attribution_url);
+        if (a.license_name) FormatAppend(out, " | {}", a.license_name);
+        if (a.license_url) FormatAppend(out, " ({})", a.license_url);
     }
 
     reqs.last_update_time.Store(TimePoint::Now(), StoreMemoryOrder::Relaxed);

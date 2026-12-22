@@ -77,7 +77,7 @@ ReadMdataFile(ArenaAllocator& arena, ArenaAllocator& scratch_arena, Reader& read
                                 {
                                     String tagline {};
                                     if (SetIfMatchingRef(event, "description", tagline)) {
-                                        library.tagline = fmt::Format(arena, "{} (Mirage library)", tagline);
+                                        library.tagline = Format(arena, "{} (Mirage library)", tagline);
                                         return true;
                                     }
                                 }
@@ -270,7 +270,7 @@ ReadMdataFile(ArenaAllocator& arena, ArenaAllocator& scratch_arena, Reader& read
                 AllocatingWriter buf {arena};
                 do {
                     buf.Clear();
-                    fmt::Append(buf, "{} {}", ident, num++);
+                    FormatAppend(buf, "{} {}", ident, num++);
                 } while (library.insts_by_id.Find(buf.WrittenString()));
                 ident = buf.ToOwnedString();
             } else {

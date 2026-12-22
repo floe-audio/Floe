@@ -103,7 +103,7 @@ void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(W
 
 template <typename... Args>
 void Log(ModuleName module_name, LogLevel level, String format, Args const&... args) {
-    Log(module_name, level, [&](Writer& writer) { return fmt::FormatToWriter(writer, format, args...); });
+    Log(module_name, level, [&](Writer& writer) { return FormatToWriter(writer, format, args...); });
 }
 
 // thread-safe, not signal-safe
@@ -136,7 +136,7 @@ void Trace(ModuleName module_name, String message = {}, SourceLocation loc = Sou
             Log(module_name, LogLevel::level, [&](Writer& writer) { return writer.WriteChars(format); });    \
         } else {                                                                                             \
             Log(module_name, LogLevel::level, [&](Writer& writer) {                                          \
-                return fmt::FormatToWriter(writer, format, args...);                                         \
+                return FormatToWriter(writer, format, args...);                                              \
             });                                                                                              \
         }                                                                                                    \
     }
@@ -150,4 +150,4 @@ DECLARE_LOG_FUNCTION(Warning)
 #define DBG_PRINT_EXPR2(x, y) LogDebug({}, "{}: {} = {}, {} = {}", __FUNCTION__, #x, x, #y, y)
 #define DBG_PRINT_EXPR3(x, y, z)                                                                             \
     LogDebug({}, "{}: {} = {}, {} = {}, {} = {}", __FUNCTION__, #x, x, #y, y, #z, z)
-#define DBG_PRINT_STRUCT(x) LogDebug({}, "{}: {} = {}", __FUNCTION__, #x, fmt::DumpStruct(x))
+#define DBG_PRINT_STRUCT(x) LogDebug({}, "{}: {} = {}", __FUNCTION__, #x, DumpStruct(x))

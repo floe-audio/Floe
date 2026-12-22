@@ -773,7 +773,7 @@ static void UpdateAndRender(AppWindow& window) {
                                                                           k_nullopt,
                                                                           {.create = true});
                         for (int file_number = 1;; ++file_number) {
-                            candidate_path = fmt::Format(scratch, "{}/floe-{}.png", dir, file_number);
+                            candidate_path = Format(scratch, "{}/floe-{}.png", dir, file_number);
                             auto const t = GetFileType(candidate_path);
                             if (!t.HasValue() || t.Value() != FileType::File) break;
                         }
@@ -792,7 +792,7 @@ static void UpdateAndRender(AppWindow& window) {
 
                     auto const ext = path::Extension(path);
                     auto const json_path =
-                        fmt::Join(scratch, Array {path.SubSpan(0, path.size - ext.size), ".json"_s});
+                        FormatJoin(scratch, Array {path.SubSpan(0, path.size - ext.size), ".json"_s});
 
                     if (!req.overlays.size) {
                         // A previous capture of this screenshot may have had overlays.
@@ -863,14 +863,14 @@ static PuglStatus EventHandler(PuglView* view, PuglEvent const* event) {
             case PUGL_NOTHING: break;
 
             case PUGL_REALIZE: {
-                LogDebug(ModuleName::Gui, "realize: {}", fmt::DumpStruct(event->any));
+                LogDebug(ModuleName::Gui, "realize: {}", DumpStruct(event->any));
                 CreateRenderer(window);
                 window.frame_state.window_size = GetSize(window);
                 break;
             }
 
             case PUGL_UNREALIZE: {
-                LogDebug(ModuleName::Gui, "unrealize {}", fmt::DumpStruct(event->any));
+                LogDebug(ModuleName::Gui, "unrealize {}", DumpStruct(event->any));
                 DestroyRenderer(window);
                 break;
             }

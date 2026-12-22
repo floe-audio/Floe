@@ -42,14 +42,14 @@ static String CurvePointValueText(GuiState& g, f32x2 point) {
     auto const uses_fractional_velocity =
         g.engine.processor.uses_fractional_velocity_values.Load(LoadMemoryOrder::Relaxed);
     auto const velocity_str = uses_fractional_velocity
-                                  ? fmt::Format(g.scratch_arena, "{.1}%", point.x * 100.0f)
-                                  : fmt::Format(g.scratch_arena, "{}", RoundPositiveFloat(point.x * 127.0f));
+                                  ? Format(g.scratch_arena, "{.1}%", point.x * 100.0f)
+                                  : Format(g.scratch_arena, "{}", RoundPositiveFloat(point.x * 127.0f));
 
     auto const amp = point.y * point.y;
-    auto const volume_str = amp > k_silence_amp_80 ? fmt::Format(g.scratch_arena, "{.1} dB", AmpToDb(amp))
+    auto const volume_str = amp > k_silence_amp_80 ? Format(g.scratch_arena, "{.1} dB", AmpToDb(amp))
                                                    : g.scratch_arena.Clone("-∞ dB"_s);
 
-    return fmt::Format(g.scratch_arena, "Velocity: {}\nVolume: {}", velocity_str, volume_str);
+    return Format(g.scratch_arena, "Velocity: {}\nVolume: {}", velocity_str, volume_str);
 }
 
 void DoCurveMap(GuiState& g,
@@ -170,7 +170,7 @@ void DoCurveMap(GuiState& g,
                     imgui_id,
                     region_rect,
                     {
-                        .tooltip = (String)fmt::Format(
+                        .tooltip = (String)Format(
                             g.scratch_arena,
                             "{}\n\nThis stretch of the line has no point to bend it, so it runs straight.",
                             description),

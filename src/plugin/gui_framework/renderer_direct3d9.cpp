@@ -115,20 +115,18 @@ struct Direct3D9Renderer : public Renderer {
         if (result == S_OK) {
             graphics_device_info.size = 0;
 
-            fmt::FormatAdvance(graphics_device_info, "Driver: {}\n", FromNullTerminated(info.Driver));
-            fmt::FormatAdvance(graphics_device_info,
-                               "Description: {}\n",
-                               FromNullTerminated(info.Description));
-            fmt::FormatAdvance(graphics_device_info, "DeviceName: {}\n", FromNullTerminated(info.DeviceName));
-            fmt::FormatAdvance(graphics_device_info, "Product {}\n", HIWORD(info.DriverVersion.HighPart));
-            fmt::FormatAdvance(graphics_device_info, "Version {}\n", LOWORD(info.DriverVersion.HighPart));
-            fmt::FormatAdvance(graphics_device_info, "SubVersion {}\n", HIWORD(info.DriverVersion.LowPart));
-            fmt::FormatAdvance(graphics_device_info, "Build {}\n", LOWORD(info.DriverVersion.LowPart));
-            fmt::FormatAdvance(graphics_device_info, "VendorId: {}\n", info.VendorId);
-            fmt::FormatAdvance(graphics_device_info, "DeviceId: {}\n", info.DeviceId);
-            fmt::FormatAdvance(graphics_device_info, "SubSysId: {}\n", info.SubSysId);
-            fmt::FormatAdvance(graphics_device_info, "Revision: {}\n", info.Revision);
-            fmt::FormatAdvance(graphics_device_info, "WHQLLevel: {}\n", info.WHQLLevel);
+            FormatAdvance(graphics_device_info, "Driver: {}\n", FromNullTerminated(info.Driver));
+            FormatAdvance(graphics_device_info, "Description: {}\n", FromNullTerminated(info.Description));
+            FormatAdvance(graphics_device_info, "DeviceName: {}\n", FromNullTerminated(info.DeviceName));
+            FormatAdvance(graphics_device_info, "Product {}\n", HIWORD(info.DriverVersion.HighPart));
+            FormatAdvance(graphics_device_info, "Version {}\n", LOWORD(info.DriverVersion.HighPart));
+            FormatAdvance(graphics_device_info, "SubVersion {}\n", HIWORD(info.DriverVersion.LowPart));
+            FormatAdvance(graphics_device_info, "Build {}\n", LOWORD(info.DriverVersion.LowPart));
+            FormatAdvance(graphics_device_info, "VendorId: {}\n", info.VendorId);
+            FormatAdvance(graphics_device_info, "DeviceId: {}\n", info.DeviceId);
+            FormatAdvance(graphics_device_info, "SubSysId: {}\n", info.SubSysId);
+            FormatAdvance(graphics_device_info, "Revision: {}\n", info.Revision);
+            FormatAdvance(graphics_device_info, "WHQLLevel: {}\n", info.WHQLLevel);
         }
 
         success = true;

@@ -248,7 +248,7 @@ template <typename... Args>
 void StdPrintF(StdStream stream, String format, Args const&... args) {
     Array<u8, 1024> buffer;
     auto writer = StdWriter(stream, buffer);
-    auto _ = fmt::FormatToWriter(writer, format, args...);
+    auto _ = FormatToWriter(writer, format, args...);
     writer.FlushOrDiscard();
 }
 template <typename... Args>
@@ -257,7 +257,7 @@ void StdPrintFLocked(StdStream stream, String format, Args const&... args) {
     mutex.Lock();
     Array<u8, 1024> buffer;
     auto writer = StdWriter(stream, buffer);
-    auto _ = fmt::FormatToWriter(writer, format, args...);
+    auto _ = FormatToWriter(writer, format, args...);
     writer.FlushOrDiscard();
     mutex.Unlock();
 }
@@ -330,8 +330,6 @@ struct Stopwatch {
     TimePoint start;
 };
 
-namespace fmt {
-
 PUBLIC ErrorCodeOr<void> CustomValueToString(Writer& writer, Stopwatch value, FormatOptions options) {
     char buffer[32];
     auto const size =
@@ -339,5 +337,3 @@ PUBLIC ErrorCodeOr<void> CustomValueToString(Writer& writer, Stopwatch value, Fo
     TRY(PadToRequiredWidthIfNeeded(writer, options, size));
     return writer.WriteChars({buffer, size});
 }
-
-} // namespace fmt

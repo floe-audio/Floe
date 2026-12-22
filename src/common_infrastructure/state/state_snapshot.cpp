@@ -15,31 +15,31 @@ void AppendDiffDescription(MemoryWriter& out,
             new_state.ir_id.HasValue()
                 ? sample_lib::LookupLibraryIdString(new_state.ir_id.Value().library).ValueOr("?"_s)
                 : "null"_s;
-        fmt::Append(out,
-                    "IR changed, old: {}:{} vs new: {}:{}\n"_s,
-                    old_lib,
-                    old_state.ir_id.HasValue() ? old_state.ir_id.Value().ir_id.Items() : "null"_s,
-                    new_lib,
-                    new_state.ir_id.HasValue() ? new_state.ir_id.Value().ir_id.Items() : "null"_s);
+        FormatAppend(out,
+                     "IR changed, old: {}:{} vs new: {}:{}\n"_s,
+                     old_lib,
+                     old_state.ir_id.HasValue() ? old_state.ir_id.Value().ir_id.Items() : "null"_s,
+                     new_lib,
+                     new_state.ir_id.HasValue() ? new_state.ir_id.Value().ir_id.Items() : "null"_s);
     }
 
     for (auto layer_index : Range(k_num_layers)) {
         if (old_state.inst_ids[layer_index] != new_state.inst_ids[layer_index]) {
-            fmt::Append(out,
-                        "Layer {}: {} vs {}\n"_s,
-                        layer_index,
-                        PrintInstrumentId(old_state.inst_ids[layer_index]),
-                        PrintInstrumentId(new_state.inst_ids[layer_index]));
+            FormatAppend(out,
+                         "Layer {}: {} vs {}\n"_s,
+                         layer_index,
+                         PrintInstrumentId(old_state.inst_ids[layer_index]),
+                         PrintInstrumentId(new_state.inst_ids[layer_index]));
         }
     }
 
     for (auto param_index : Range(k_num_parameters)) {
         if (old_state.param_values[param_index] != new_state.param_values[param_index]) {
-            fmt::Append(out,
-                        "Param {}: {} vs {}\n"_s,
-                        k_param_descriptors[param_index].id_string,
-                        old_state.param_values[param_index],
-                        new_state.param_values[param_index]);
+            FormatAppend(out,
+                         "Param {}: {} vs {}\n"_s,
+                         k_param_descriptors[param_index].id_string,
+                         old_state.param_values[param_index],
+                         new_state.param_values[param_index]);
         }
     }
 
@@ -50,95 +50,95 @@ void AppendDiffDescription(MemoryWriter& out,
         for (auto param_index : Range(k_num_parameters)) {
             if (old_state.extras.performance_controls.param_learned_ccs[param_index].Get(cc) !=
                 new_state.extras.performance_controls.param_learned_ccs[param_index].Get(cc)) {
-                fmt::Append(out,
-                            "CC {}: Param {}: {} vs {}\n"_s,
-                            cc,
-                            k_param_descriptors[param_index].id_string,
-                            old_state.extras.performance_controls.param_learned_ccs[param_index].Get(cc),
-                            new_state.extras.performance_controls.param_learned_ccs[param_index].Get(cc));
+                FormatAppend(out,
+                             "CC {}: Param {}: {} vs {}\n"_s,
+                             cc,
+                             k_param_descriptors[param_index].id_string,
+                             old_state.extras.performance_controls.param_learned_ccs[param_index].Get(cc),
+                             new_state.extras.performance_controls.param_learned_ccs[param_index].Get(cc));
             }
         }
     }
 
     if (old_state.metadata.author != new_state.metadata.author)
-        fmt::Append(out,
-                    "Author changed: {} vs {}\n"_s,
-                    old_state.metadata.author,
-                    new_state.metadata.author);
+        FormatAppend(out,
+                     "Author changed: {} vs {}\n"_s,
+                     old_state.metadata.author,
+                     new_state.metadata.author);
 
     if (old_state.metadata.description != new_state.metadata.description)
-        fmt::Append(out,
-                    "Description changed: {} vs {}\n"_s,
-                    old_state.metadata.description,
-                    new_state.metadata.description);
+        FormatAppend(out,
+                     "Description changed: {} vs {}\n"_s,
+                     old_state.metadata.description,
+                     new_state.metadata.description);
 
     if (old_state.metadata.tags != new_state.metadata.tags) {
         out.Append("Tags changed:\n"_s);
         for (auto const tag_index : Range(ToInt(TagType::Count)))
             if (old_state.metadata.tags.Get(tag_index))
-                fmt::Append(out, "  - {}\n"_s, GetTagInfo((TagType)tag_index).name);
+                FormatAppend(out, "  - {}\n"_s, GetTagInfo((TagType)tag_index).name);
         for (auto const tag_index : Range(ToInt(TagType::Count)))
             if (new_state.metadata.tags.Get(tag_index))
-                fmt::Append(out, "  + {}\n"_s, GetTagInfo((TagType)tag_index).name);
+                FormatAppend(out, "  + {}\n"_s, GetTagInfo((TagType)tag_index).name);
     }
 
     if (old_state.extras.instance_id != new_state.extras.instance_id)
-        fmt::Append(out,
-                    "instance ID changed: {} vs {}\n"_s,
-                    old_state.extras.instance_id,
-                    new_state.extras.instance_id);
+        FormatAppend(out,
+                     "instance ID changed: {} vs {}\n"_s,
+                     old_state.extras.instance_id,
+                     new_state.extras.instance_id);
 
     if (old_state.extras.display_name != new_state.extras.display_name)
-        fmt::Append(out,
-                    "display name changed: {} vs {}\n"_s,
-                    old_state.extras.display_name,
-                    new_state.extras.display_name);
+        FormatAppend(out,
+                     "display name changed: {} vs {}\n"_s,
+                     old_state.extras.display_name,
+                     new_state.extras.display_name);
 
     if (old_state.extras.display_category != new_state.extras.display_category)
-        fmt::Append(out,
-                    "display category changed: {} vs {}\n"_s,
-                    old_state.extras.display_category,
-                    new_state.extras.display_category);
+        FormatAppend(out,
+                     "display category changed: {} vs {}\n"_s,
+                     old_state.extras.display_category,
+                     new_state.extras.display_category);
 
     if (old_state.extras.preset_uuid != new_state.extras.preset_uuid)
-        fmt::Append(out,
-                    "preset uuid changed: {} vs {}\n"_s,
-                    old_state.extras.preset_uuid,
-                    new_state.extras.preset_uuid);
+        FormatAppend(out,
+                     "preset uuid changed: {} vs {}\n"_s,
+                     old_state.extras.preset_uuid,
+                     new_state.extras.preset_uuid);
 
     if (old_state.extras.modified_from_preset != new_state.extras.modified_from_preset)
-        fmt::Append(out,
-                    "modified from preset changed: {} vs {}\n"_s,
-                    old_state.extras.modified_from_preset,
-                    new_state.extras.modified_from_preset);
+        FormatAppend(out,
+                     "modified from preset changed: {} vs {}\n"_s,
+                     old_state.extras.modified_from_preset,
+                     new_state.extras.modified_from_preset);
 
     for (auto layer_index : Range(k_num_layers))
         if (old_state.velocity_curve_points[layer_index] != new_state.velocity_curve_points[layer_index])
-            fmt::Append(out, "Velocity curve points changed for layer {}\n"_s, layer_index);
+            FormatAppend(out, "Velocity curve points changed for layer {}\n"_s, layer_index);
 
     for (auto layer_index : Range(k_num_layers))
         if (old_state.harmony_intervals[layer_index] != new_state.harmony_intervals[layer_index])
-            fmt::Append(out, "Harmony intervals changed for layer {}\n"_s, layer_index);
+            FormatAppend(out, "Harmony intervals changed for layer {}\n"_s, layer_index);
 
     for (auto layer_index : Range(k_num_layers))
         if (old_state.arp_steps[layer_index] != new_state.arp_steps[layer_index])
-            fmt::Append(out, "Arp steps changed for layer {}\n"_s, layer_index);
+            FormatAppend(out, "Arp steps changed for layer {}\n"_s, layer_index);
 
     for (auto layer_index : Range(k_num_layers))
         if (old_state.slice_arp_configs[layer_index] != new_state.slice_arp_configs[layer_index])
-            fmt::Append(out, "Slice arp config changed for layer {}\n"_s, layer_index);
+            FormatAppend(out, "Slice arp config changed for layer {}\n"_s, layer_index);
 
     for (auto macro_index : Range(k_num_macros))
         if (old_state.macro_names[macro_index] != new_state.macro_names[macro_index])
-            fmt::Append(out,
-                        "Macro {} name changed: {} vs {}\n"_s,
-                        macro_index,
-                        old_state.macro_names[macro_index],
-                        new_state.macro_names[macro_index]);
+            FormatAppend(out,
+                         "Macro {} name changed: {} vs {}\n"_s,
+                         macro_index,
+                         old_state.macro_names[macro_index],
+                         new_state.macro_names[macro_index]);
 
     for (auto macro_index : Range(k_num_macros))
         if (old_state.macro_destinations[macro_index] != new_state.macro_destinations[macro_index])
-            fmt::Append(out, "Macro {} destinations changed\n"_s, macro_index);
+            FormatAppend(out, "Macro {} destinations changed\n"_s, macro_index);
 
     if (old_state.extras.performance_controls.settings != new_state.extras.performance_controls.settings)
         out.Append("Performance settings changed\n"_s);

@@ -77,11 +77,11 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
     DoBox(builder,
           {
               .parent = root,
-              .text = fmt::Format(builder.arena,
-                                  "{} ({}) across {}",
-                                  descriptor.gui_label,
-                                  descriptor.ModuleString(" › "_s),
-                                  macro_name),
+              .text = Format(builder.arena,
+                             "{} ({}) across {}",
+                             descriptor.gui_label,
+                             descriptor.ModuleString(" › "_s),
+                             macro_name),
               .wrap_width = k_wrap_to_parent,
               .size_from_text = true,
               .text_colours = Col {.c = Col::Text, .dark_mode = true},
@@ -134,7 +134,7 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
               {
                   .parent = column,
                   .id_extra = ToInt(end),
-                  .text = fmt::Format(builder.arena, "Macro at {}", end_info.percent_text),
+                  .text = Format(builder.arena, "Macro at {}", end_info.percent_text),
                   .size_from_text = true,
                   .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
               });
@@ -249,7 +249,7 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
             id,
             window_r,
             {
-                .tooltip = (String)fmt::Format(
+                .tooltip = (String)Format(
                     builder.arena,
                     "The value of {} when {} is at {}. While you hold this knob you hear {} at that position.",
                     descriptor.gui_label,
@@ -272,34 +272,34 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
             DrawParameterTextInput(builder.imgui, window_r, *dragger_result.text_input_result);
     }
 
-    DoBox(builder,
-          {
-              .parent = root,
-              .text = fmt::Format(
-                  builder.arena,
-                  "Now {} with {} at {.0}%",
-                  value_string(AdjustedLinearValue(processor.main_params.values,
-                                                   processor.main_macro_destinations,
-                                                   processor.main_params.values[ToInt(param_index)],
-                                                   param_index)),
-                  macro_name,
-                  processor.main_params.values[ToInt(macro_param_index)] * 100),
-              .wrap_width = k_wrap_to_parent,
-              .size_from_text = true,
-              .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
-          });
+    DoBox(
+        builder,
+        {
+            .parent = root,
+            .text = Format(builder.arena,
+                           "Now {} with {} at {.0}%",
+                           value_string(AdjustedLinearValue(processor.main_params.values,
+                                                            processor.main_macro_destinations,
+                                                            processor.main_params.values[ToInt(param_index)],
+                                                            param_index)),
+                           macro_name,
+                           processor.main_params.values[ToInt(macro_param_index)] * 100),
+            .wrap_width = k_wrap_to_parent,
+            .size_from_text = true,
+            .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+        });
 
     if (CheckboxButton(
             builder,
             root,
-            fmt::Format(builder.arena, "Move {} to keep this value", macro_name),
+            Format(builder.arena, "Move {} to keep this value", macro_name),
             state.range_editor_keeps_current_value,
-            (String)fmt::Format(builder.arena,
-                                "When you change either end, Floe moves {} so that {} keeps the value it has "
-                                "now. Everything else {} controls moves with it.",
-                                macro_name,
-                                descriptor.gui_label,
-                                macro_name),
+            (String)Format(builder.arena,
+                           "When you change either end, Floe moves {} so that {} keeps the value it has "
+                           "now. Everything else {} controls moves with it.",
+                           macro_name,
+                           descriptor.gui_label,
+                           macro_name),
             GuiStyleSystem::TopBottomPanels))
         state.range_editor_keeps_current_value = !state.range_editor_keeps_current_value;
 }
@@ -453,7 +453,7 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
                     auto const dragger_result = builder.imgui.DraggerBehaviour({
                         .rect_in_window_coords = knob_r,
                         .id = imgui_id,
-                        .text = fmt::Format(builder.arena, "{.0}%", dest.ProjectedValue() * 100),
+                        .text = Format(builder.arena, "{.0}%", dest.ProjectedValue() * 100),
                         .min = 0,
                         .max = 1,
                         .value = norm_value,
@@ -653,7 +653,7 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
                         to_open.Clear();
                         builder.imgui.SetTextInputFocus(
                             imgui_id,
-                            fmt::Format(builder.arena, "{.0}%", dest.ProjectedValue() * 100),
+                            Format(builder.arena, "{.0}%", dest.ProjectedValue() * 100),
                             false);
                         builder.imgui.TextInputSelectAll();
                     }
@@ -721,18 +721,18 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
                                     {.show_cutoff_in_semitones = show_cutoff_in_semitones});
                             };
 
-                            return fmt::Format(builder.arena,
-                                               "{} ({})\n{.0}%\n{} to {} (now {}){}",
-                                               descriptor.gui_label,
-                                               descriptor.ModuleString(" › "_s),
-                                               dest.ProjectedValue() * 100,
-                                               to_string(adjusted_with_macro_at(0)),
-                                               to_string(adjusted_with_macro_at(1)),
-                                               to_string(AdjustedLinearValue(params.values,
-                                                                             macro_dests,
-                                                                             base_value,
-                                                                             dest_param_index)),
-                                               descriptor.flags.legacy ? "\n(legacy parameter)"_s : ""_s);
+                            return Format(builder.arena,
+                                          "{} ({})\n{.0}%\n{} to {} (now {}){}",
+                                          descriptor.gui_label,
+                                          descriptor.ModuleString(" › "_s),
+                                          dest.ProjectedValue() * 100,
+                                          to_string(adjusted_with_macro_at(0)),
+                                          to_string(adjusted_with_macro_at(1)),
+                                          to_string(AdjustedLinearValue(params.values,
+                                                                        macro_dests,
+                                                                        base_value,
+                                                                        dest_param_index)),
+                                          descriptor.flags.legacy ? "\n(legacy parameter)"_s : ""_s);
                         }},
                         .tooltip =
                             "This sets how far the macro moves the parameter it's linked to. At 100% the parameter sweeps up by its whole range as you turn the macro up, and negative amounts sweep it down instead.\n\nRest the cursor here for a moment to find the parameter itself: Floe draws a line to it and scrolls it into view."_s,
@@ -871,14 +871,14 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
                                 g.engine.macro_names[*g.macros_gui_state.macro_destination_select_mode];
 
                             AllocatingWriter text {g.scratch_arena};
-                            fmt::Append(text,
-                                        "Connect {} to {}"_s,
-                                        k_param_descriptors[ToInt(hot_param.param_index)].gui_label,
-                                        custom_macro_name);
+                            FormatAppend(text,
+                                         "Connect {} to {}"_s,
+                                         k_param_descriptors[ToInt(hot_param.param_index)].gui_label,
+                                         custom_macro_name);
                             if (auto const default_macro_name =
                                     k_param_descriptors[ToInt(macro_param)].gui_label;
                                 custom_macro_name != default_macro_name)
-                                fmt::Append(text, " ({})", default_macro_name);
+                                FormatAppend(text, " ({})", default_macro_name);
 
                             auto const window_r = g.imgui.ViewportRectToWindowRect(hot_param.r);
 

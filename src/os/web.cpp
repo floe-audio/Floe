@@ -31,7 +31,7 @@ TEST_CASE(TestWeb) {
 
     {
         AllocatingWriter response {tester.scratch_arena};
-        auto const get_url = fmt::Join(tester.scratch_arena, Array {k_base_url, "/get"}, ""_s);
+        auto const get_url = FormatJoin(tester.scratch_arena, Array {k_base_url, "/get"}, ""_s);
         auto o = HttpsGet(get_url, response.writer);
         if (o.HasError()) {
             LOG_WARNING("Failed to HttpsGet: {}", o.Error());
@@ -57,7 +57,7 @@ TEST_CASE(TestWeb) {
 
     {
         AllocatingWriter response {tester.scratch_arena};
-        auto const post_url = fmt::Join(tester.scratch_arena, Array {k_base_url, "/post"}, ""_s);
+        auto const post_url = FormatJoin(tester.scratch_arena, Array {k_base_url, "/post"}, ""_s);
         auto o = HttpsPost(post_url,
                            "data",
                            &response.writer,

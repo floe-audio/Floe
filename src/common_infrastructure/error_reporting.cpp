@@ -90,7 +90,7 @@ void ReportError(sentry::Error&& error, Optional<u64> error_id) {
 
     // For debug purposes, log the error.
     Log(ModuleName::ErrorReporting, LogLevel::Debug, [&error](Writer& writer) -> ErrorCodeOr<void> {
-        TRY(fmt::FormatToWriter(writer, "Error reported: {}\n", error.message));
+        TRY(FormatToWriter(writer, "Error reported: {}\n", error.message));
         if (error.stacktrace)
             TRY(WriteStacktrace(*error.stacktrace,
                                 writer,

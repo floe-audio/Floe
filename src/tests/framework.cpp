@@ -34,7 +34,7 @@ String TempFolder(Tester& tester) {
                                                  .error_log = &error_log,
                                              });
         auto _ = StdPrint(StdStream::Err,
-                          fmt::Format(tester.scratch_arena, "Test output folder: {}\n", *tester.temp_folder));
+                          Format(tester.scratch_arena, "Test output folder: {}\n", *tester.temp_folder));
     }
     return *tester.temp_folder;
 }
@@ -201,87 +201,85 @@ WriteJUnitXmlTestResults(Tester& tester, Writer& writer, TestResults const& resu
     auto const now = UtcTimeNow();
 
     // Write testsuites root element
-    TRY(writer.WriteChars(fmt::Format(tester.scratch_arena,
-                                      "<testsuites name=\"Floe Tests\" tests=\"{}\" failures=\"{}\" "
-                                      "errors=\"{}\" skipped=\"{}\" assertions=\"{}\" "
-                                      "time=\"{.6}\" timestamp=\"{t}\">\n",
-                                      total_tests,
-                                      total_failures,
-                                      total_errors,
-                                      total_skipped,
-                                      total_assertions,
-                                      total_time,
-                                      now)));
+    TRY(writer.WriteChars(Format(tester.scratch_arena,
+                                 "<testsuites name=\"Floe Tests\" tests=\"{}\" failures=\"{}\" "
+                                 "errors=\"{}\" skipped=\"{}\" assertions=\"{}\" "
+                                 "time=\"{.6}\" timestamp=\"{t}\">\n",
+                                 total_tests,
+                                 total_failures,
+                                 total_errors,
+                                 total_skipped,
+                                 total_assertions,
+                                 total_time,
+                                 now)));
     DEFER { auto _ = writer.WriteChars("</testsuites>\n"); };
 
     for (auto const& suite : results.suites) {
         // Write testsuite element
         // IMPROVE: Add file="" attribute when we track source file locations
-        TRY(writer.WriteChars(fmt::Format(tester.scratch_arena,
-                                          "  <testsuite name=\"{}\" tests=\"{}\" failures=\"{}\" "
-                                          "errors=\"{}\" skipped=\"{}\" assertions=\"{}\" "
-                                          "time=\"{.6}\" timestamp=\"{t}\">\n",
-                                          suite.name,
-                                          suite.num_tests,
-                                          suite.num_failures,
-                                          suite.num_errors,
-                                          suite.num_skipped,
-                                          suite.num_assertions,
-                                          suite.time_seconds,
-                                          suite.timestamp)));
+        TRY(writer.WriteChars(Format(tester.scratch_arena,
+                                     "  <testsuite name=\"{}\" tests=\"{}\" failures=\"{}\" "
+                                     "errors=\"{}\" skipped=\"{}\" assertions=\"{}\" "
+                                     "time=\"{.6}\" timestamp=\"{t}\">\n",
+                                     suite.name,
+                                     suite.num_tests,
+                                     suite.num_failures,
+                                     suite.num_errors,
+                                     suite.num_skipped,
+                                     suite.num_assertions,
+                                     suite.time_seconds,
+                                     suite.timestamp)));
         DEFER { auto _ = writer.WriteChars("  </testsuite>\n"); };
 
         // Write properties
         TRY(writer.WriteChars("    <properties>\n"));
-        TRY(writer.WriteChars(fmt::Format(tester.scratch_arena,
-                                          "      <property name=\"floe_version\" value=\"{}\" />\n",
-                                          FLOE_VERSION_STRING)));
+        TRY(writer.WriteChars(Format(tester.scratch_arena,
+                                     "      <property name=\"floe_version\" value=\"{}\" />\n",
+                                     FLOE_VERSION_STRING)));
 
         // Add system information
         auto const os_info = GetOsInfo();
         auto const& system_stats = CachedSystemStats();
 
-        TRY(writer.WriteChars(fmt::Format(tester.scratch_arena,
-                                          "      <property name=\"os_name\" value=\"{}\" />\n",
-                                          EscapeXmlAttribute(tester.scratch_arena, os_info.name))));
+        TRY(writer.WriteChars(Format(tester.scratch_arena,
+                                     "      <property name=\"os_name\" value=\"{}\" />\n",
+                                     EscapeXmlAttribute(tester.scratch_arena, os_info.name))));
         if (os_info.version.size) {
-            TRY(writer.WriteChars(fmt::Format(tester.scratch_arena,
-                                              "      <property name=\"os_version\" value=\"{}\" />\n",
-                                              EscapeXmlAttribute(tester.scratch_arena, os_info.version))));
+            TRY(writer.WriteChars(Format(tester.scratch_arena,
+                                         "      <property name=\"os_version\" value=\"{}\" />\n",
+                                         EscapeXmlAttribute(tester.scratch_arena, os_info.version))));
         }
         if (os_info.pretty_name.size) {
-            TRY(writer.WriteChars(
-                fmt::Format(tester.scratch_arena,
-                            "      <property name=\"os_pretty_name\" value=\"{}\" />\n",
-                            EscapeXmlAttribute(tester.scratch_arena, os_info.pretty_name))));
+            TRY(writer.WriteChars(Format(tester.scratch_arena,
+                                         "      <property name=\"os_pretty_name\" value=\"{}\" />\n",
+                                         EscapeXmlAttribute(tester.scratch_arena, os_info.pretty_name))));
         }
-        TRY(writer.WriteChars(fmt::Format(tester.scratch_arena,
-                                          "      <property name=\"arch\" value=\"{}\" />\n",
-                                          SystemStats::Arch())));
-        TRY(writer.WriteChars(fmt::Format(tester.scratch_arena,
-                                          "      <property name=\"cpu_count\" value=\"{}\" />\n",
-                                          system_stats.num_logical_cpus)));
+        TRY(writer.WriteChars(Format(tester.scratch_arena,
+                                     "      <property name=\"arch\" value=\"{}\" />\n",
+                                     SystemStats::Arch())));
+        TRY(writer.WriteChars(Format(tester.scratch_arena,
+                                     "      <property name=\"cpu_count\" value=\"{}\" />\n",
+                                     system_stats.num_logical_cpus)));
         if (system_stats.cpu_name.size) {
-            TRY(writer.WriteChars(
-                fmt::Format(tester.scratch_arena,
-                            "      <property name=\"cpu_name\" value=\"{}\" />\n",
-                            EscapeXmlAttribute(tester.scratch_arena, system_stats.cpu_name))));
+            TRY(writer.WriteChars(Format(tester.scratch_arena,
+                                         "      <property name=\"cpu_name\" value=\"{}\" />\n",
+                                         EscapeXmlAttribute(tester.scratch_arena, system_stats.cpu_name))));
         }
 
         // Separate line otherwise we get clang-tidy warnings.
         auto const running_on_valgrind = (bool)RUNNING_ON_VALGRIND;
 
-        TRY(writer.WriteChars(fmt::Format(tester.scratch_arena,
-                                          "      <property name=\"thread_sanitizer\" value=\"{}\" />\n"
-                                          "      <property name=\"valgrind\" value=\"{}\" />\n"
-                                          "      <property name=\"production_build\" value=\"{}\" />\n"
-                                          "      <property name=\"optimised_build\" value=\"{}\" />\n"
-                                          "      <property name=\"runtime_safety_checks\" value=\"{}\" />\n",
-                                          k_running_with_thread_sanitizer,
-                                          running_on_valgrind,
-                                          k_production_build,
-                                          k_optimised_build,
-                                          k_runtime_safety_checks)));
+        TRY(writer.WriteChars(Format(tester.scratch_arena,
+                                     "      <property name=\"thread_sanitizer\" value=\"{}\" />\n"
+                                     "      <property name=\"valgrind\" value=\"{}\" />\n"
+                                     "      <property name=\"production_build\" value=\"{}\" />\n"
+                                     "      <property name=\"optimised_build\" value=\"{}\" />\n"
+                                     "      <property name=\"runtime_safety_checks\" value=\"{}\" />\n",
+                                     k_running_with_thread_sanitizer,
+                                     running_on_valgrind,
+                                     k_production_build,
+                                     k_optimised_build,
+                                     k_runtime_safety_checks)));
 
         TRY(writer.WriteChars("    </properties>\n"));
 
@@ -291,13 +289,13 @@ WriteJUnitXmlTestResults(Tester& tester, Writer& writer, TestResults const& resu
             auto escaped_name = EscapeXmlAttribute(tester.scratch_arena, test_case.name);
             auto escaped_classname = EscapeXmlAttribute(tester.scratch_arena, test_case.classname);
 
-            TRY(writer.WriteChars(fmt::Format(tester.scratch_arena,
-                                              "    <testcase name=\"{}\" classname=\"{}\" "
-                                              "assertions=\"{}\" time=\"{.6}\"",
-                                              escaped_name,
-                                              escaped_classname,
-                                              test_case.num_assertions,
-                                              test_case.time_seconds)));
+            TRY(writer.WriteChars(Format(tester.scratch_arena,
+                                         "    <testcase name=\"{}\" classname=\"{}\" "
+                                         "assertions=\"{}\" time=\"{.6}\"",
+                                         escaped_name,
+                                         escaped_classname,
+                                         test_case.num_assertions,
+                                         test_case.time_seconds)));
 
             bool has_content =
                 (test_case.result != TestResults::Case::Result::Passed) || test_case.log_content.size;
@@ -413,7 +411,7 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
         auto suite = test_results.suites.PrependUninitialised(tester.arena);
         PLACEMENT_NEW(suite)
         TestResults::Suite {
-            .name = fmt::Format(tester.arena, "Floe Tests Run {}", run_index + 1),
+            .name = Format(tester.arena, "Floe Tests Run {}", run_index + 1),
             .num_tests = tester.test_cases.size,
             .timestamp = UtcTimeNow(),
         };
@@ -541,10 +539,10 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
         AllocatingWriter failed_test_names {tester.scratch_arena};
         for (auto& test_case : tester.test_cases) {
             if (test_case.failed) {
-                fmt::Append(failed_test_names,
-                            " ({}{})",
-                            test_case.title,
-                            num_failed == 1 ? "" : " and others");
+                FormatAppend(failed_test_names,
+                             " ({}{})",
+                             test_case.title,
+                             num_failed == 1 ? "" : " and others");
                 break;
             }
         }
@@ -608,12 +606,12 @@ Check(Tester& tester, bool expression, String message, FailureAction failure_act
 
             String type = "error";
             if (failure_action == FailureAction::LogWarningAndContinue) type = "warning";
-            auto _ = fmt::FormatToWriter(writer, "::{} file={},line={}::", type, file, line);
+            auto _ = FormatToWriter(writer, "::{} file={},line={}::", type, file, line);
 
             // Write the 'message' portion.
-            auto _ = fmt::FormatToWriter(writer, "{} ", tester.current_test_case->title);
+            auto _ = FormatToWriter(writer, "{} ", tester.current_test_case->title);
 
-            auto _ = fmt::FormatToWriter(writer, "{} (", pretext);
+            auto _ = FormatToWriter(writer, "{} (", pretext);
             auto _ = WriteThisBinaryConfigName(writer);
             auto _ = writer.WriteChars("): ");
 
@@ -656,7 +654,7 @@ Subcase::Subcase(Tester& tester, String name, String file, int line) : tester(te
 
     AllocatingWriter buf {tester.scratch_arena};
     for (auto const& subcase : tester.subcases_stack) {
-        fmt::Append(buf, "\"{}\"", subcase.name);
+        FormatAppend(buf, "\"{}\"", subcase.name);
         if (&subcase != &Last(tester.subcases_stack)) buf.Append(" -> "_s);
     }
     tester.log.Debug(buf.WrittenString());

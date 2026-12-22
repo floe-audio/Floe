@@ -485,10 +485,10 @@ static void RenderTopDisplayContent(GuiState& g, TopDisplayOptions const& option
                 text_r = imgui.RegisterAndConvertRect(text_r);
                 text_r.y += options.draw_y_offset;
 
-                auto layer_text = fmt::Format(g.scratch_arena,
-                                              "Layer {}  |  {}",
-                                              layer_idx + 1,
-                                              g.engine.Layer(layer_idx).InstName());
+                auto layer_text = Format(g.scratch_arena,
+                                         "Layer {}  |  {}",
+                                         layer_idx + 1,
+                                         g.engine.Layer(layer_idx).InstName());
                 imgui.draw_list->AddTextInRect(text_r,
                                                ToU32(Col {.c = Col::Subtext1, .dark_mode = true}),
                                                layer_text,
@@ -518,11 +518,11 @@ static void RenderTopDisplayContent(GuiState& g, TopDisplayOptions const& option
                     strip_id,
                     strip_r,
                     {
-                        .value_popup = (String)fmt::Format(g.scratch_arena,
-                                                           "Layer {}'s playable range: {} to {}",
-                                                           layer_idx + 1,
-                                                           NoteName(range_start),
-                                                           NoteName(range_finish)),
+                        .value_popup = (String)Format(g.scratch_arena,
+                                                      "Layer {}'s playable range: {} to {}",
+                                                      layer_idx + 1,
+                                                      NoteName(range_start),
+                                                      NoteName(range_finish)),
                     });
         }
 
@@ -687,7 +687,7 @@ static void RenderTopDisplayContent(GuiState& g, TopDisplayOptions const& option
                                 capsule_id,
                                 capsule_rect,
                                 {
-                                    .value_popup = (String)fmt::Format(
+                                    .value_popup = (String)Format(
                                         g.scratch_arena,
                                         "{}: {} to {}. From {} on Layer {}.",
                                         named_range.name,

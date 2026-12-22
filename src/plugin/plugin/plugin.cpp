@@ -138,7 +138,7 @@ inline void
 LogClapFunction(FloePluginInstance& floe, ClapFunctionType level, String name, String format, auto... args) {
     if (k_clap_logging_level >= level) {
         ArenaAllocatorWithInlineStorage<400> arena {PageAllocator::Instance()};
-        LogInfo(ModuleName::Clap, "{} #{}: {}", name, floe.index, fmt::Format(arena, format, args...));
+        LogInfo(ModuleName::Clap, "{} #{}: {}", name, floe.index, Format(arena, format, args...));
     }
 }
 

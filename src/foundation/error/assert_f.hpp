@@ -37,7 +37,7 @@ template <typename... Args>
 [[noreturn]] PUBLIC void PanicF(SourceLocation loc, String format, Args const&... args) {
     Array<char, 1000> message;
     usize size = 0;
-    fmt::FormatAdvanceTruncating(size, message.Items().SubSpan(0, message.size - 1), format, args...);
+    FormatAdvanceTruncating(size, message.Items().SubSpan(0, message.size - 1), format, args...);
     message[size] = '\0';
     Panic(message.data, loc);
 }

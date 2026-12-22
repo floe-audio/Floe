@@ -22,12 +22,12 @@ static void ReportAudioError(DeviceManager& dm, String selected_name, String cau
     if (auto* item = dm.error_notifications.BeginWriteError(k_audio_error_id)) {
         WriteAdvanceTruncating(item->title, "Audio device unavailable"_s);
         if (selected_name.size)
-            fmt::FormatAdvanceTruncating(item->message,
-                                         "Could not open audio device \"{}\". {}",
-                                         selected_name,
-                                         cause);
+            FormatAdvanceTruncating(item->message,
+                                    "Could not open audio device \"{}\". {}",
+                                    selected_name,
+                                    cause);
         else
-            fmt::FormatAdvanceTruncating(item->message, "Could not open the default audio device. {}", cause);
+            FormatAdvanceTruncating(item->message, "Could not open the default audio device. {}", cause);
         ThreadsafeErrorNotifications::EndWriteError(*item);
     }
 }
@@ -43,12 +43,9 @@ static void ReportMidiError(DeviceManager& dm, String input_name, String cause) 
     if (auto* item = dm.error_notifications.BeginWriteError(k_midi_error_id)) {
         WriteAdvanceTruncating(item->title, "MIDI input unavailable"_s);
         if (input_name.size)
-            fmt::FormatAdvanceTruncating(item->message,
-                                         "Could not open MIDI input \"{}\". {}",
-                                         input_name,
-                                         cause);
+            FormatAdvanceTruncating(item->message, "Could not open MIDI input \"{}\". {}", input_name, cause);
         else
-            fmt::FormatAdvanceTruncating(item->message, "MIDI inputs can't be used. {}", cause);
+            FormatAdvanceTruncating(item->message, "MIDI inputs can't be used. {}", cause);
         ThreadsafeErrorNotifications::EndWriteError(*item);
     }
 }
@@ -551,7 +548,7 @@ static void SaveEnabledMidiInputs(DeviceManager& dm) {
     ASSERT(g_is_logical_main_thread);
     if (!dm.store) return;
     ArenaAllocatorWithInlineStorage<Kb(1)> scratch_arena {Malloc::Instance()};
-    auto const joined_names = fmt::Join(scratch_arena, dm.midi.enabled_names, "\n"_s);
+    auto const joined_names = FormatJoin(scratch_arena, dm.midi.enabled_names, "\n"_s);
     persistent_store::SetValue(*dm.store, k_midi_inputs_store_key, joined_names.ToConstByteSpan());
     persistent_store::WriteIfNeeded(*dm.store);
 }

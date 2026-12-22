@@ -35,7 +35,7 @@ bool DoResetSectionMenuItems(GuiState& g,
     if (MenuItem(g.builder,
                  menu_root,
                  {
-                     .text = fmt::Format(g.scratch_arena, "Reset {} to Default"_s, name),
+                     .text = Format(g.scratch_arena, "Reset {} to Default"_s, name),
                      .no_icon_gap = no_icon_gap,
                  })
             .button_fired) {
@@ -47,10 +47,10 @@ bool DoResetSectionMenuItems(GuiState& g,
         if (MenuItem(g.builder,
                      menu_root,
                      {
-                         .text = fmt::Format(g.scratch_arena,
-                                             "Reset {} to \"{}\" state"_s,
-                                             name,
-                                             pinned->extras.display_name),
+                         .text = Format(g.scratch_arena,
+                                        "Reset {} to \"{}\" state"_s,
+                                        name,
+                                        pinned->extras.display_name),
                          .no_icon_gap = no_icon_gap,
                      })
                 .button_fired) {
@@ -68,14 +68,14 @@ static void DoParamContextMenu(GuiState& g, Box root, Span<ParamIndex const> par
         DEFER { g.imgui.PopId(); };
 
         if (param_indices.size != 1) {
-            MenuItem(g.builder,
-                     root,
-                     {
-                         .text = fmt::Format(g.scratch_arena,
-                                             "{}: ",
-                                             k_param_descriptors[ToInt(param_index)].gui_label),
-                         .mode = MenuItemOptions::Mode::Disabled,
-                     });
+            MenuItem(
+                g.builder,
+                root,
+                {
+                    .text =
+                        Format(g.scratch_arena, "{}: ", k_param_descriptors[ToInt(param_index)].gui_label),
+                    .mode = MenuItemOptions::Mode::Disabled,
+                });
         }
 
         {
@@ -143,9 +143,9 @@ static void DoParamContextMenu(GuiState& g, Box root, Span<ParamIndex const> par
             if (MenuItem(g.builder,
                          root,
                          {
-                             .text = fmt::Format(g.scratch_arena,
-                                                 "Reset Value to \"{}\" state",
-                                                 pinned->extras.display_name),
+                             .text = Format(g.scratch_arena,
+                                            "Reset Value to \"{}\" state",
+                                            pinned->extras.display_name),
                              .tooltip = "Reset the parameter to its value in the original state"_s,
                          })
                     .button_fired) {
@@ -259,7 +259,7 @@ static void DoParamContextMenu(GuiState& g, Box root, Span<ParamIndex const> par
             if (MenuItem(g.builder,
                          root,
                          {
-                             .text = fmt::Format(g.scratch_arena, "Remove MIDI CC {}", cc_num),
+                             .text = Format(g.scratch_arena, "Remove MIDI CC {}", cc_num),
                              .tooltip = "Remove this MIDI CC mapping"_s,
                              .close_on_click = closes_popups,
                          })
@@ -434,7 +434,7 @@ void AddParamContextMenuBehaviour(GuiState& g, Box const& box, DescribedParamVal
 
 String ParamTooltipText(DescribedParamValue const& param, ArenaAllocator& arena, bool greyed_out) {
     if (!greyed_out) return param.info.tooltip;
-    return fmt::Format(arena, "Not active. {}", param.info.tooltip);
+    return Format(arena, "Not active. {}", param.info.tooltip);
 }
 
 // Distortion's Type menu is grouped into the categories from k_distortion_type_categories, each rendered as a
@@ -515,10 +515,10 @@ static void AppendMacroAdjustedValueLine(GuiState const& g,
     if (adjusted_string ==
         param.info.LinearValueToString(unadjusted_buffer, param.LinearValue(), to_string_options))
         return;
-    fmt::Append(buf, "\nMacro-adjusted to {} (M", adjusted_string);
+    FormatAppend(buf, "\nMacro-adjusted to {} (M", adjusted_string);
     for (auto const [index, number] : Enumerate(macro_numbers)) {
         if (index) buf.Append(", "_s);
-        fmt::Append(buf, "{}", number);
+        FormatAppend(buf, "{}", number);
     }
     buf.AppendChar(')');
 }
@@ -537,7 +537,7 @@ ParamValuePopupText(GuiState const& g, Span<DescribedParamValue const*> params, 
             buf.Append(value_string);
         } else {
             if (MacroIndexFromParamIndex(param->info.index)) buf.Append("Macro "_s);
-            fmt::Append(buf, "{}: {}", param->info.gui_label, value_string);
+            FormatAppend(buf, "{}: {}", param->info.gui_label, value_string);
         }
         AppendMacroAdjustedValueLine(g, buf, *param, show_cutoff_in_semitones);
         if (param != Last(params)) buf.AppendChar('\n');
@@ -714,18 +714,17 @@ Box DoMenuParameter(GuiState& g,
         auto const current = param.IntValue<int>();
         auto const prev_val = current == min_val ? max_val : current - 1;
         auto const next_val = current == max_val ? min_val : current + 1;
-        DoMidPanelPrevNextButtons(
-            g.builder,
-            row,
-            {
-                .greyed_out = options.greyed_out,
-                .prev_tooltip = fmt::Format(g.builder.arena,
-                                            "Switch to the previous option: {}",
-                                            ParamMenuText(param.info.index, (f32)prev_val)),
-                .next_tooltip = fmt::Format(g.builder.arena,
-                                            "Switch to the next option: {}",
-                                            ParamMenuText(param.info.index, (f32)next_val)),
-            });
+        DoMidPanelPrevNextButtons(g.builder,
+                                  row,
+                                  {
+                                      .greyed_out = options.greyed_out,
+                                      .prev_tooltip = Format(g.builder.arena,
+                                                             "Switch to the previous option: {}",
+                                                             ParamMenuText(param.info.index, (f32)prev_val)),
+                                      .next_tooltip = Format(g.builder.arena,
+                                                             "Switch to the next option: {}",
+                                                             ParamMenuText(param.info.index, (f32)next_val)),
+                                  });
     });
     if (!legacy_override && (arrows.prev_fired || arrows.next_fired)) {
         auto val = (f32)(param.IntValue<int>() + (arrows.prev_fired ? -1 : 1));
@@ -899,33 +898,33 @@ Box DoKnobParameter(GuiState& g,
     bool const inactive_reason_in_popup =
         options.greyed_out && !legacy_override && options.inactive_reason.size;
 
-    auto container = DoBox(
-        g.builder,
-        {
-            .parent = parent,
-            .id_extra = param.info.id,
-            .layout {
-                .size = layout::k_hug_contents,
-                .contents_gap = 2,
-                .contents_direction = layout::Direction::Column,
-                .contents_align = layout::Alignment::Start,
-            },
-            .value_popup = FunctionRef<String()> {[&]() -> String {
-                if (options.override_value_popup.size) return options.override_value_popup;
-                if (options.is_fake) return {};
-                auto const text = ParamValuePopupText(g, param, g.builder.arena);
-                if (inactive_reason_in_popup)
-                    return fmt::Format(g.builder.arena, "{} (inactive: {})", text, options.inactive_reason);
-                return text;
-            }},
-            .tooltip = FunctionRef<String()> {[&]() -> String {
-                if (options.override_tooltip.size) return options.override_tooltip;
-                return ParamTooltipText(param,
-                                        g.builder.arena,
-                                        options.greyed_out && !inactive_reason_in_popup);
-            }},
-            .tooltip_footer = k_dragger_tooltip_footer,
-        });
+    auto container =
+        DoBox(g.builder,
+              {
+                  .parent = parent,
+                  .id_extra = param.info.id,
+                  .layout {
+                      .size = layout::k_hug_contents,
+                      .contents_gap = 2,
+                      .contents_direction = layout::Direction::Column,
+                      .contents_align = layout::Alignment::Start,
+                  },
+                  .value_popup = FunctionRef<String()> {[&]() -> String {
+                      if (options.override_value_popup.size) return options.override_value_popup;
+                      if (options.is_fake) return {};
+                      auto const text = ParamValuePopupText(g, param, g.builder.arena);
+                      if (inactive_reason_in_popup)
+                          return Format(g.builder.arena, "{} (inactive: {})", text, options.inactive_reason);
+                      return text;
+                  }},
+                  .tooltip = FunctionRef<String()> {[&]() -> String {
+                      if (options.override_tooltip.size) return options.override_tooltip;
+                      return ParamTooltipText(param,
+                                              g.builder.arena,
+                                              options.greyed_out && !inactive_reason_in_popup);
+                  }},
+                  .tooltip_footer = k_dragger_tooltip_footer,
+              });
 
     auto val = param.LinearValue();
     Array<char, k_max_param_value_string_size> display_string_buffer;
@@ -1440,7 +1439,7 @@ Box DoIntParameter(GuiState& g,
     auto const format_value = [&]() -> String {
         if (options.midi_note_names) return NoteName(CheckedCast<u7>(param.IntValue<int>()));
         auto const format_str = options.always_show_plus ? "{+}"_s : "{}"_s;
-        return fmt::Format(g.scratch_arena, format_str, param.IntValue<int>());
+        return Format(g.scratch_arena, format_str, param.IntValue<int>());
     };
 
     auto const display_string = format_value();
@@ -1541,8 +1540,8 @@ Box DoIntParameter(GuiState& g,
         row,
         {
             .greyed_out = options.greyed_out,
-            .prev_tooltip = fmt::Format(g.builder.arena, "Decrease {}", param.info.gui_label),
-            .next_tooltip = fmt::Format(g.builder.arena, "Increase {}", param.info.gui_label),
+            .prev_tooltip = Format(g.builder.arena, "Decrease {}", param.info.gui_label),
+            .next_tooltip = Format(g.builder.arena, "Increase {}", param.info.gui_label),
         });
     if (!legacy_override && (arrows.prev_fired || arrows.next_fired)) {
         auto val = (f32)(param.IntValue<int>() + (arrows.prev_fired ? -1 : 1));
@@ -1605,7 +1604,7 @@ Box DoPercentDraggerParameter(GuiState& g,
     auto const row = DoMidPanelPrevNextRow(g.builder, container, options.width);
 
     auto const percent = (int)Round(param.LinearValue() * 100);
-    auto const display_string = fmt::Format(g.scratch_arena, "{}%", percent);
+    auto const display_string = Format(g.scratch_arena, "{}%", percent);
     Optional<f32> new_val {};
     Optional<imgui::TextInputResult> param_text_input_result {};
 
@@ -1690,8 +1689,8 @@ Box DoPercentDraggerParameter(GuiState& g,
         row,
         {
             .greyed_out = options.greyed_out,
-            .prev_tooltip = fmt::Format(g.builder.arena, "Decrease {}", param.info.gui_label),
-            .next_tooltip = fmt::Format(g.builder.arena, "Increase {}", param.info.gui_label),
+            .prev_tooltip = Format(g.builder.arena, "Decrease {}", param.info.gui_label),
+            .next_tooltip = Format(g.builder.arena, "Increase {}", param.info.gui_label),
         });
     if (!legacy_override && (arrows.prev_fired || arrows.next_fired)) {
         auto val = Clamp((f32)(percent + (arrows.prev_fired ? -1 : 1)) / 100.0f, 0.0f, 1.0f);
@@ -1824,7 +1823,7 @@ void ParameterTooltip(GuiState& g,
                         buf.Append(ParamTooltipText(*param, g.scratch_arena));
                         if (param != Last(params)) buf.Append("\n\n"_s);
                     }
-                    if (tooltip_note.size) fmt::Append(buf, "\n\n{}", tooltip_note);
+                    if (tooltip_note.size) FormatAppend(buf, "\n\n{}", tooltip_note);
                     return buf.ToOwnedString();
                 }},
                 .tooltip_footer = tooltip_footer,

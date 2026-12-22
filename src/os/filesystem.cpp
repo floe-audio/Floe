@@ -103,10 +103,10 @@ MutableString KnownDirectoryWithSubdirectories(Allocator& a,
                                                .win32_hide_dirs_starting_with_dot = true,
                                            });
             if (o.HasError() && options.error_log) {
-                auto _ = fmt::FormatToWriter(*options.error_log,
-                                             "Failed to create directory '{}': {}\n",
-                                             path::Filename(dir),
-                                             o.Error());
+                auto _ = FormatToWriter(*options.error_log,
+                                        "Failed to create directory '{}': {}\n",
+                                        path::Filename(dir),
+                                        o.Error());
             }
         }
     }
@@ -164,10 +164,10 @@ MutableString FloeKnownDirectory(Allocator& a,
                                                    .fail_if_exists = false,
                                                });
                 if (o.HasError() && options.error_log) {
-                    auto _ = fmt::FormatToWriter(*options.error_log,
-                                                 "Failed to create directory '{}': {}\n",
-                                                 path::Filename(dir),
-                                                 o.Error());
+                    auto _ = FormatToWriter(*options.error_log,
+                                            "Failed to create directory '{}': {}\n",
+                                            path::Filename(dir),
+                                            o.Error());
                 }
             }
             return result;
@@ -737,7 +737,7 @@ TEST_CASE(TestDirectoryWatcher) {
             }
 
             SUBCASE("no crash moving root dir") {
-                auto const dir_name = fmt::Format(a, "{}-moved", dir);
+                auto const dir_name = Format(a, "{}-moved", dir);
                 auto const move_outcome = Rename(dir, dir_name);
                 if (!move_outcome.HasError()) {
                     DEFER { auto _ = Delete(dir_name, {.type = DeleteOptions::Type::DirectoryRecursively}); };
@@ -1727,16 +1727,16 @@ TEST_CASE(TestFilesystemApi) {
                 auto const check_top_directory_trash = [&](String trashed_path) {
                     auto const trash_dir = *path::Directory(*path::Directory(trashed_path));
                     CHECK(path::IsWithinDirectory(trash_dir, "/dev/shm"_s));
-                    auto const info_path = fmt::Format(tester.scratch_arena,
-                                                       "{}/info/{}.trashinfo",
-                                                       trash_dir,
-                                                       path::Filename(trashed_path));
+                    auto const info_path = Format(tester.scratch_arena,
+                                                  "{}/info/{}.trashinfo",
+                                                  trash_dir,
+                                                  path::Filename(trashed_path));
                     DEFER { auto _ = Delete(info_path, {}); };
                     auto const info = ReadEntireFile(info_path, tester.scratch_arena);
                     CHECK(info.HasValue());
                     if (info.HasValue())
                         CHECK(ContainsSpan(info.Value(),
-                                           fmt::Format(tester.scratch_arena, "\nPath={}\n", unique_name)));
+                                           Format(tester.scratch_arena, "\nPath={}\n", unique_name)));
                 };
 
                 SUBCASE("file") {

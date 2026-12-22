@@ -22,7 +22,7 @@ static constexpr ErrorCodeCategory k_errno_category {
         auto strerror_return_code = strerror_s(buffer, ArraySize(buffer), (int)code.code);
         if (strerror_return_code != 0) {
             PanicIfReached();
-            return fmt::FormatToWriter(writer, "strerror failed: {}", strerror_return_code);
+            return FormatToWriter(writer, "strerror failed: {}", strerror_return_code);
         } else {
             if (buffer[0] != '\0') buffer[0] = ToUppercaseAscii(buffer[0]);
             return writer.WriteChars(FromNullTerminated(buffer));

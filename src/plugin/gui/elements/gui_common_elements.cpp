@@ -124,7 +124,7 @@ Box DoMidPanelIconButton(GuiBuilder& builder, Box row, MidPanelIconButtonOptions
 
 static String FormatDbOrNegInf(ArenaAllocator& arena, f32 amp, f32 db) {
     if (amp <= 0.0f) return "-∞"_s;
-    return fmt::Format(arena, "{.1}", db);
+    return Format(arena, "{.1}", db);
 }
 
 MeterTooltipText PeakMeterTooltipText(ArenaAllocator& arena,
@@ -134,25 +134,25 @@ MeterTooltipText PeakMeterTooltipText(ArenaAllocator& arena,
     auto const db = 20 * Log10(Max(raw, f32x2 {0.0000000001f}));
 
     AllocatingWriter buf {arena};
-    fmt::Append(
+    FormatAppend(
         buf,
         "This is a stereo peak meter, showing the loudest moment of the signal.\n\nDisplay range: {.0} to {.0} dB",
         options.min_db,
         options.max_db);
     if (options.marker_db && options.marker_description.size)
-        fmt::Append(buf, "\n{}: {.1} dB", options.marker_description, *options.marker_db);
-    if (options.show_db_markers) fmt::Append(buf, "\nLines every: {.0} dB", options.marker_interval_db);
+        FormatAppend(buf, "\n{}: {.1} dB", options.marker_description, *options.marker_db);
+    if (options.show_db_markers) FormatAppend(buf, "\nLines every: {.0} dB", options.marker_interval_db);
     if (options.show_warning_zones)
-        fmt::Append(buf, "\nYellow region: {.0} to {.0} dB", options.yellow_zone_min_db, 0.0f);
+        FormatAppend(buf, "\nYellow region: {.0} to {.0} dB", options.yellow_zone_min_db, 0.0f);
 
     auto const both_silent = raw[0] <= 0.0f && raw[1] <= 0.0f;
 
     return {
         .value_popup = both_silent ? String {}
-                                   : String {fmt::Format(arena,
-                                                         "{} | {} dB",
-                                                         FormatDbOrNegInf(arena, raw[0], db[0]),
-                                                         FormatDbOrNegInf(arena, raw[1], db[1]))},
+                                   : String {Format(arena,
+                                                    "{} | {} dB",
+                                                    FormatDbOrNegInf(arena, raw[0], db[0]),
+                                                    FormatDbOrNegInf(arena, raw[1], db[1]))},
         .tooltip = buf.ToOwnedString(),
     };
 }
@@ -160,8 +160,8 @@ MeterTooltipText PeakMeterTooltipText(ArenaAllocator& arena,
 MeterTooltipText GainReductionMeterTooltipText(ArenaAllocator& arena,
                                                DrawGainReductionMeterOptions const& options) {
     return {
-        .value_popup = fmt::Format(arena, "{.1} dB reduction", options.gain_reduction_db),
-        .tooltip = fmt::Format(
+        .value_popup = Format(arena, "{.1} dB reduction", options.gain_reduction_db),
+        .tooltip = Format(
             arena,
             "This is a gain reduction meter, showing how much the {} is turning the signal down.\n\nRange: {.0} to {.0} dB",
             options.effect_name,
@@ -172,16 +172,16 @@ MeterTooltipText GainReductionMeterTooltipText(ArenaAllocator& arena,
 
 MeterTooltipText LoudnessMeterTooltipText(ArenaAllocator& arena, DrawLoudnessMeterOptions const& options) {
     return {
-        .value_popup = fmt::Format(arena,
-                                   "{.1} | {.1} LUFS\nMomentary | Short-term loudness",
-                                   options.momentary_lufs,
-                                   options.short_term_lufs),
-        .tooltip = fmt::Format(arena,
-                               "Range: {.0} to {.0} LUFS\nGreen region: {.0} to {.0} LUFS",
-                               options.min_lufs,
-                               options.max_lufs,
-                               options.target_min_lufs,
-                               options.target_max_lufs),
+        .value_popup = Format(arena,
+                              "{.1} | {.1} LUFS\nMomentary | Short-term loudness",
+                              options.momentary_lufs,
+                              options.short_term_lufs),
+        .tooltip = Format(arena,
+                          "Range: {.0} to {.0} LUFS\nGreen region: {.0} to {.0} LUFS",
+                          options.min_lufs,
+                          options.max_lufs,
+                          options.target_min_lufs,
+                          options.target_max_lufs),
     };
 }
 

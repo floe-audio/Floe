@@ -203,10 +203,10 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
                         CreateDirectory(result,
                                         {.create_intermediate_directories = true, .fail_if_exists = false});
                     o.HasError() && options.error_log) {
-                    auto _ = fmt::FormatToWriter(*options.error_log,
-                                                 "Failed creating directory {}: {}\n",
-                                                 path::Filename(result),
-                                                 o.Error());
+                    auto _ = FormatToWriter(*options.error_log,
+                                            "Failed creating directory {}: {}\n",
+                                            path::Filename(result),
+                                            o.Error());
                 }
             }
             return result;
@@ -243,9 +243,9 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
 
             if (url == nil) {
                 if (options.error_log) {
-                    auto _ = fmt::FormatToWriter(*options.error_log,
-                                                 "Failed getting /Users: {}\n",
-                                                 FilesystemErrorFromNSError(error));
+                    auto _ = FormatToWriter(*options.error_log,
+                                            "Failed getting /Users: {}\n",
+                                            FilesystemErrorFromNSError(error));
                 }
 
                 base_path = "/Users";
@@ -342,11 +342,11 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
     MutableString path {};
     if (url == nil) {
         if (options.error_log) {
-            auto _ = fmt::FormatToWriter(*options.error_log,
-                                         "Failed getting known directory {}, domain {}: {}\n",
-                                         dir_type,
-                                         domain,
-                                         FilesystemErrorFromNSError(error));
+            auto _ = FormatToWriter(*options.error_log,
+                                    "Failed getting known directory {}, domain {}: {}\n",
+                                    dir_type,
+                                    domain,
+                                    FilesystemErrorFromNSError(error));
         }
         if (domain == NSUserDomainMask)
             path = path::Join(a, Array {"/Users"_s, NSStringToString(NSUserName()), fallback});
@@ -367,10 +367,10 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
                 auto const o =
                     CreateDirectory(p, {.create_intermediate_directories = false, .fail_if_exists = false});
                 if (o.HasError() && options.error_log) {
-                    auto _ = fmt::FormatToWriter(*options.error_log,
-                                                 "Failed creating directory {}: {}\n",
-                                                 subdir,
-                                                 o.Error());
+                    auto _ = FormatToWriter(*options.error_log,
+                                            "Failed creating directory {}: {}\n",
+                                            subdir,
+                                            o.Error());
                 }
             }
         }
@@ -388,7 +388,7 @@ Optional<Version> MacosBundleVersion(String path) {
     auto const version = FromNullTerminated(version_string.UTF8String);
     if (beta_version == nil || !beta_version.length) return ParseVersionString(version);
     ArenaAllocatorWithInlineStorage<64> temp_arena {Malloc::Instance()};
-    return ParseVersionString(fmt::Format(temp_arena, "{}-Beta{}", version, beta_version.UTF8String));
+    return ParseVersionString(Format(temp_arena, "{}-Beta{}", version, beta_version.UTF8String));
 }
 
 // NOTE: It seems you can receive filesystem events from before you start watching the directory even if you
@@ -515,22 +515,22 @@ void EventCallback([[maybe_unused]] ConstFSEventStreamRef stream_ref,
             {kFSEventStreamEventFlagOwnEvent, "OwnEvent"},
             {kFSEventStreamEventFlagItemCloned, "ItemCloned"},
         };
-        fmt::Append(info, "FSEvent received {} events:\n", num_events);
+        FormatAppend(info, "FSEvent received {} events:\n", num_events);
 
         for (size_t i = 0; i < num_events; i++) {
             info.Append("  {\n"_s);
-            fmt::Append(info, "    path: {}\n", paths[i]);
+            FormatAppend(info, "    path: {}\n", paths[i]);
 
             info.Append("    flags: "_s);
             auto const flags_start = info.writer.buffer_used;
             for (auto const& flag : k_flags)
                 if (event_flags[i] & flag.flag)
-                    fmt::Append(info,
-                                "{}{}",
-                                info.writer.buffer_used != flags_start ? ", "_s : ""_s,
-                                flag.name);
+                    FormatAppend(info,
+                                 "{}{}",
+                                 info.writer.buffer_used != flags_start ? ", "_s : ""_s,
+                                 flag.name);
             info.AppendChar('\n');
-            fmt::Append(info, "    id: {}\n", event_ids[i]);
+            FormatAppend(info, "    id: {}\n", event_ids[i]);
 
             info.Append("  }\n"_s);
         }

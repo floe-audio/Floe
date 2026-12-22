@@ -39,7 +39,7 @@ Optional<NewVersion> NewerVersionAvailable(State& state, prefs::Preferences cons
 }
 
 void IgnoreUpdatesUntilAfter(prefs::Preferences& prefs, Version version) {
-    auto const str = fmt::FormatInline<64>("{}", version);
+    auto const str = FormatInline<64>("{}", version);
     prefs::SetValue(prefs, k_ignore_updates_until_after_key, (String)str);
 }
 

@@ -343,9 +343,8 @@ inline BoundedString<48> UniqueFilename(String prefix, String suffix, u64& seed)
     ASSERT(suffix.size <= 16);
     BoundedString<48> name;
     WriteAdvance(name, prefix);
-    auto const chars_added = fmt::IntToString(RandomU64(seed),
-                                              name.data.data + name.size,
-                                              {.base = fmt::IntToStringOptions::Base::Base32});
+    auto const chars_added =
+        IntToString(RandomU64(seed), name.data.data + name.size, {.base = IntToStringOptions::Base::Base32});
     ASSERT(chars_added <= 16);
     name.size += chars_added;
     WriteAdvance(name, suffix);

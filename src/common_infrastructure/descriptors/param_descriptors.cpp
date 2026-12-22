@@ -255,7 +255,7 @@ String ParamDescriptor::LinearValueToString(Span<char> buffer,
     // precision of an f32.
     auto const format_to_buffer = [&](String format_string, auto const&... args) -> String {
         usize size = 0;
-        fmt::FormatAdvanceTruncating(size, buffer, format_string, args...);
+        FormatAdvanceTruncating(size, buffer, format_string, args...);
         return {buffer.data, size};
     };
     auto const format = [&](String format_string, f32 number) -> String {

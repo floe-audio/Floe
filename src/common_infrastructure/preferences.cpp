@@ -57,7 +57,7 @@ u64 HashKey(Key const& key) {
     return 0;
 }
 
-ErrorCodeOr<void> CustomValueToString(Writer& writer, ValueUnion const& key, fmt::FormatOptions options) {
+ErrorCodeOr<void> CustomValueToString(Writer& writer, ValueUnion const& key, FormatOptions options) {
     switch (key.tag) {
         case ValueType::String: return ValueToString(writer, key.Get<String>(), options);
         case ValueType::Int: return ValueToString(writer, key.Get<s64>(), options);
@@ -66,7 +66,7 @@ ErrorCodeOr<void> CustomValueToString(Writer& writer, ValueUnion const& key, fmt
     return k_success;
 }
 
-ErrorCodeOr<void> CustomValueToString(Writer& writer, Key const& key, fmt::FormatOptions options) {
+ErrorCodeOr<void> CustomValueToString(Writer& writer, Key const& key, FormatOptions options) {
     switch (key.tag) {
         case KeyType::GlobalString: return ValueToString(writer, key.Get<String>(), options);
         case KeyType::GlobalInt: return ValueToString(writer, key.Get<s64>(), options);
@@ -77,7 +77,7 @@ ErrorCodeOr<void> CustomValueToString(Writer& writer, Key const& key, fmt::Forma
             switch (k.key.tag) {
                 case KeyValueType::String: key_str = k.key.Get<String>(); break;
                 case KeyValueType::Int:
-                    key_str = {int_key_buffer.data, fmt::IntToString(k.key.Get<s64>(), int_key_buffer.data)};
+                    key_str = {int_key_buffer.data, IntToString(k.key.Get<s64>(), int_key_buffer.data)};
                     break;
             }
 
@@ -387,7 +387,7 @@ ErrorCodeOr<ReadResult> ReadEntirePreferencesFile(String path, ArenaAllocator& a
 static ErrorCodeOr<void> WriteKeyValLine(KeyValueUnion const& key, ValueUnion const& value, Writer& writer) {
     switch (key.tag) {
         case KeyValueType::String: TRY(writer.WriteChars(key.Get<String>())); break;
-        case KeyValueType::Int: TRY(fmt::AppendRaw(writer, key.Get<s64>())); break;
+        case KeyValueType::Int: TRY(FormatAppendRaw(writer, key.Get<s64>())); break;
     }
     TRY(writer.WriteChars(" = "));
     switch (value.tag) {
@@ -398,7 +398,7 @@ static ErrorCodeOr<void> WriteKeyValLine(KeyValueUnion const& key, ValueUnion co
         }
         case ValueType::Int: {
             auto const i = value.Get<s64>();
-            TRY(fmt::AppendRaw(writer, i));
+            TRY(FormatAppendRaw(writer, i));
             break;
         }
         case ValueType::Bool: {
@@ -1185,8 +1185,8 @@ TEST_CASE(TestLegacyPreferences) {
         REQUIRE(v);
         CHECK(v->next);
 
-        auto const expected_dir_1 = fmt::Format(tester.scratch_arena, "{}mdatas"_s, root_dir);
-        auto const expected_dir_2 = fmt::Format(tester.scratch_arena, "{}other_mdatas"_s, root_dir);
+        auto const expected_dir_1 = Format(tester.scratch_arena, "{}mdatas"_s, root_dir);
+        auto const expected_dir_2 = Format(tester.scratch_arena, "{}other_mdatas"_s, root_dir);
 
         usize num_dirs = 0;
         for (auto i = &*v; i; i = i->next) {
@@ -1208,7 +1208,7 @@ TEST_CASE(TestLegacyPreferences) {
     CHECK_EQ(*LookupInt(table, key::k_gui_keyboard_octave), 0);
 
     CHECK(*LookupString(table, key::k_extra_presets_folder) ==
-          fmt::Format(tester.scratch_arena, "{}Presets"_s, root_dir));
+          Format(tester.scratch_arena, "{}Presets"_s, root_dir));
 
     {
         auto const v = LookupValues(table,
@@ -1249,9 +1249,9 @@ TEST_CASE(TestLegacyPreferencesEscapedPaths) {
 
     auto const table = ParseLegacyPreferencesFile(json, tester.scratch_arena);
 
-    auto const expected_presets_dir = fmt::Format(tester.scratch_arena, "{}/Mirage Presets"_s, root_dir);
-    auto const expected_lib_dir_1 = fmt::Format(tester.scratch_arena, "{}/Mirage Libraries"_s, root_dir);
-    auto const expected_lib_dir_2 = fmt::Format(tester.scratch_arena, "{}/Other Libraries"_s, root_dir);
+    auto const expected_presets_dir = Format(tester.scratch_arena, "{}/Mirage Presets"_s, root_dir);
+    auto const expected_lib_dir_1 = Format(tester.scratch_arena, "{}/Mirage Libraries"_s, root_dir);
+    auto const expected_lib_dir_2 = Format(tester.scratch_arena, "{}/Other Libraries"_s, root_dir);
 
     {
         auto const presets_folder = LookupString(table, key::k_extra_presets_folder);

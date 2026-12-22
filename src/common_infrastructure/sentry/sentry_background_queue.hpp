@@ -20,7 +20,7 @@ struct BackgroundQueue {
 
 namespace detail {
 
-static Optional<fmt::UuidArray>
+static Optional<UuidArray>
 Submit(ArenaAllocator& scratch_arena, Sentry& sentry, String envelope, EnvelopeWriter& writer) {
     AllocatingWriter response {scratch_arena};
     auto const o = SubmitEnvelope(sentry,
@@ -90,7 +90,7 @@ static void BackgroundThread(BackgroundQueue& queue) {
             // "device", and the "user" object. So if we want to include diagnostics, we need to send first an
             // event with the diagnostics, and then the feedback with "associated_event_id" set to the event's
             // "event_id".
-            Optional<fmt::UuidArray> event_id {};
+            Optional<UuidArray> event_id {};
             if (feedback->include_diagnostics) {
                 AllocatingWriter envelope {scratch_arena};
                 EnvelopeWriter writer = {.writer = &envelope.writer};

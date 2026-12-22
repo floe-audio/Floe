@@ -16,16 +16,14 @@
 #include "foundation/utils/time.hpp"
 #include "foundation/utils/writer.hpp"
 
-namespace fmt {
-
 /*
 
 IMPROVE: use the type-system and structs to configure format options instead of character codes. e.g.:
-    fmt::Format("Float is {}", fmt::Arg(5.92013f, {.float_precision = 2}));
-    fmt::Format("Int is {}", fmt::Arg(2340931, .{.hex = true, .show_plus = true}));
+    Format("Float is {}", Arg(5.92013f, {.float_precision = 2}));
+    Format("Int is {}", Arg(2340931, .{.hex = true, .show_plus = true}));
 Instead of:
-    fmt::Format("{.2}", 5.92013f);
-    fmt::Format("{x+}", 2340931);
+    Format("{.2}", 5.92013f);
+    Format("{x+}", 2340931);
 It's more verbose but I think it could be a system that is more more extensible and easier to understand. We
 can put whatever we want in the Args options struct rather than having to use character codes.
 
@@ -582,19 +580,19 @@ PUBLIC void FormatAdvance(BoundedString<k_capacity>& dest, String format, Args c
 }
 
 template <typename... Args>
-PUBLIC inline ErrorCodeOr<void> AppendLine(Writer& writer, String format, Args const&... args) {
+PUBLIC inline ErrorCodeOr<void> FormatAppendLine(Writer& writer, String format, Args const&... args) {
     TRY(FormatToWriter(writer, format, args...));
     TRY(writer.WriteChar('\n'));
     return k_success;
 }
 
 template <typename Arg>
-PUBLIC inline ErrorCodeOr<void> AppendRaw(Writer& writer, Arg const& arg) {
+PUBLIC inline ErrorCodeOr<void> FormatAppendRaw(Writer& writer, Arg const& arg) {
     return ValueToString(writer, arg, FormatOptions {});
 }
 
 template <typename Arg>
-PUBLIC inline ErrorCodeOr<void> AppendLineRaw(Writer& writer, Arg const& arg) {
+PUBLIC inline ErrorCodeOr<void> FormatAppendLineRaw(Writer& writer, Arg const& arg) {
     TRY(ValueToString(writer, arg, FormatOptions {}));
     TRY(writer.WriteChar('\n'));
     return k_success;
@@ -624,35 +622,37 @@ AppendFormatted(ListType& output, Allocator& allocator, String format, Args cons
 } // namespace details
 
 template <typename... Args>
-PUBLIC inline void Append(ArrayList<char>& output, Allocator& allocator, String format, Args const&... args) {
+PUBLIC inline void
+FormatAppend(ArrayList<char>& output, Allocator& allocator, String format, Args const&... args) {
     Reserve(output, allocator, output.size + (format.size * 2));
     details::AppendFormatted(output, allocator, format, args...);
 }
 
 template <typename AllocatorSource, typename... Args>
 PUBLIC inline void
-Append(OwningArrayList<char, AllocatorSource>& output, String format, Args const&... args) {
+FormatAppend(OwningArrayList<char, AllocatorSource>& output, String format, Args const&... args) {
     Reserve(output, output.size + (format.size * 2));
     details::AppendFormatted(output, AllocatorSource::Instance(), format, args...);
 }
 
 // Replaces the contents.
 template <typename... Args>
-PUBLIC inline void Assign(ArrayList<char>& output, Allocator& allocator, String format, Args const&... args) {
+PUBLIC inline void
+FormatAssign(ArrayList<char>& output, Allocator& allocator, String format, Args const&... args) {
     Clear(output);
-    Append(output, allocator, format, args...);
+    FormatAppend(output, allocator, format, args...);
 }
 
 // Replaces the contents.
 template <typename AllocatorSource, typename... Args>
 PUBLIC inline void
-Assign(OwningArrayList<char, AllocatorSource>& output, String format, Args const&... args) {
+FormatAssign(OwningArrayList<char, AllocatorSource>& output, String format, Args const&... args) {
     Clear(output);
-    Append(output, format, args...);
+    FormatAppend(output, format, args...);
 }
 
 template <typename... Args>
-PUBLIC inline void Append(MemoryWriter& output, String format, Args const&... args) {
+PUBLIC inline void FormatAppend(MemoryWriter& output, String format, Args const&... args) {
     MUST_HOT(FormatToWriter(output.writer, format, args...));
 }
 
@@ -712,7 +712,7 @@ PUBLIC MutableString FormatStringReplace(Allocator& a,
     return ToOwnedSpan(result, a);
 }
 
-PUBLIC MutableString Join(Allocator& a, Span<String const> strings, String separator = {}) {
+PUBLIC MutableString FormatJoin(Allocator& a, Span<String const> strings, String separator = {}) {
     if (strings.size == 0) return {};
 
     auto const total_size = TotalSize(strings) + (separator.size * (strings.size - 1));
@@ -726,10 +726,10 @@ PUBLIC MutableString Join(Allocator& a, Span<String const> strings, String separ
     return result;
 }
 
-[[nodiscard]] PUBLIC MutableString JoinAppendResizeAllocation(Allocator& a,
-                                                              MutableString allocated_path,
-                                                              Span<String const> strings,
-                                                              String separator = {}) {
+[[nodiscard]] PUBLIC MutableString FormatJoinAppendResizeAllocation(Allocator& a,
+                                                                    MutableString allocated_path,
+                                                                    Span<String const> strings,
+                                                                    String separator = {}) {
     if (!strings.size) return allocated_path;
     auto result =
         a.ResizeType(allocated_path,
@@ -746,7 +746,8 @@ PUBLIC MutableString Join(Allocator& a, Span<String const> strings, String separ
 
 // Whatever doesn't fit is dropped.
 template <usize k_size>
-PUBLIC_INLINE BoundedString<k_size> JoinInlineTruncating(Span<String const> strings, String separator = {}) {
+PUBLIC_INLINE BoundedString<k_size> FormatJoinInlineTruncating(Span<String const> strings,
+                                                               String separator = {}) {
     BoundedString<k_size> result;
     for (auto const [i, part] : Enumerate(strings)) {
         if (result.size == k_size) break;
@@ -807,5 +808,3 @@ PUBLIC UuidArray Uuid(u64& seed) {
     Uuid(seed, (char*)result.data);
     return result;
 }
-
-} // namespace fmt

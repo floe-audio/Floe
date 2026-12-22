@@ -306,7 +306,7 @@ static void HandleStandaloneScreenshotHotkey(GuiState& g, GuiFrameContext const&
     auto const path = ({
         String candidate_path {};
         for (int file_number = 1;; ++file_number) {
-            candidate_path = fmt::Format(scratch, "{}/{}-gui-{}.png", dir, slug, file_number);
+            candidate_path = Format(scratch, "{}/{}-gui-{}.png", dir, slug, file_number);
             auto const t = GetFileType(candidate_path);
             if (!t.HasValue() || t.Value() != FileType::File) break;
         }
@@ -327,7 +327,7 @@ void MidPanel(GuiState& g, Rect bounds, GuiFrameContext const& frame_context) {
     for (auto const tab : EnumIterator<MidPanelTab>()) {
         Array<char, 32> page_region_storage;
         FixedWriter page_region {page_region_storage};
-        fmt::Append(page_region, "page-{}", EnumToString(tab));
+        FormatAppend(page_region, "page-{}", EnumToString(tab));
         if (!IsScreenshotRequest(EnumToString(tab)) && !IsScreenshotRequest(page_region.WrittenString()))
             continue;
         g.mid_panel_state.tab = tab;

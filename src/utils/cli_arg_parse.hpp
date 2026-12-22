@@ -62,35 +62,35 @@ PUBLIC ErrorCodeOr<void> PrintUsage(Writer& writer,
                                     Span<CommandLineArgDefinition const> args,
                                     Span<CommandLineArgDefinition const> implicit_args = {},
                                     PositionalArgsInfo const& positionals = {}) {
-    if (description.size) TRY(fmt::FormatToWriter(writer, "{}\n\n", description));
+    if (description.size) TRY(FormatToWriter(writer, "{}\n\n", description));
 
-    TRY(fmt::FormatToWriter(writer, "Usage: {}", exe_name));
+    TRY(FormatToWriter(writer, "Usage: {}", exe_name));
     if (positionals.name.size) {
         bool const optional = positionals.min_count == 0;
         bool const multi = positionals.max_count != 1;
-        TRY(fmt::FormatToWriter(writer,
-                                " {}<{}>{}{}",
-                                optional ? "["_s : ""_s,
-                                positionals.name,
-                                multi ? "..."_s : ""_s,
-                                optional ? "]"_s : ""_s));
+        TRY(FormatToWriter(writer,
+                           " {}<{}>{}{}",
+                           optional ? "["_s : ""_s,
+                           positionals.name,
+                           multi ? "..."_s : ""_s,
+                           optional ? "]"_s : ""_s));
     }
-    TRY(fmt::FormatToWriter(writer, " [OPTIONS]\n\n"));
+    TRY(FormatToWriter(writer, " [OPTIONS]\n\n"));
 
     static auto print_arg_key_val = [](Writer& writer,
                                        CommandLineArgDefinition const& arg) -> ErrorCodeOr<void> {
         if (arg.short_key)
-            TRY(fmt::FormatToWriter(writer, "  -{}, --{}", arg.short_key, arg.key));
+            TRY(FormatToWriter(writer, "  -{}, --{}", arg.short_key, arg.key));
         else
-            TRY(fmt::FormatToWriter(writer, "      --{}", arg.key));
+            TRY(FormatToWriter(writer, "      --{}", arg.key));
 
         switch (arg.num_values) {
             case 0: break;
-            case 1: TRY(fmt::FormatToWriter(writer, " <{}>", arg.value_type)); break;
-            case -1: TRY(fmt::FormatToWriter(writer, " <{}>...", arg.value_type)); break;
+            case 1: TRY(FormatToWriter(writer, " <{}>", arg.value_type)); break;
+            case -1: TRY(FormatToWriter(writer, " <{}>...", arg.value_type)); break;
             default: {
                 for (auto const _ : Range(arg.num_values))
-                    TRY(fmt::FormatToWriter(writer, " <{}>", arg.value_type));
+                    TRY(FormatToWriter(writer, " <{}>", arg.value_type));
                 break;
             }
         }
@@ -119,24 +119,24 @@ PUBLIC ErrorCodeOr<void> PrintUsage(Writer& writer,
         }
         TRY(print_arg_key_val(writer, arg));
         TRY(writer.WriteCharRepeated(' ', max_key_val_size - key_val_size));
-        TRY(fmt::FormatToWriter(writer, "  {}", arg.description));
+        TRY(FormatToWriter(writer, "  {}", arg.description));
         TRY(writer.WriteChar('\n'));
         return k_success;
     };
 
     if (positionals.name.size && positionals.description.size) {
-        TRY(fmt::FormatToWriter(writer, "Positional arguments:\n"));
-        TRY(fmt::FormatToWriter(writer, "  <{}>  {}\n", positionals.name, positionals.description));
+        TRY(FormatToWriter(writer, "Positional arguments:\n"));
+        TRY(FormatToWriter(writer, "  <{}>  {}\n", positionals.name, positionals.description));
     }
 
     if (FindIf(args, [](auto const& arg) { return arg.required; })) {
-        TRY(fmt::FormatToWriter(writer, "Required arguments:\n"));
+        TRY(FormatToWriter(writer, "Required arguments:\n"));
         for (auto const& arg : args)
             if (arg.required) TRY(print_arg(writer, arg));
     }
 
     if (implicit_args.size || FindIf(args, [](auto const& arg) { return !arg.required; })) {
-        TRY(fmt::FormatToWriter(writer, "Optional arguments:\n"));
+        TRY(FormatToWriter(writer, "Optional arguments:\n"));
         for (auto const& arg : args)
             if (!arg.required) TRY(print_arg(writer, arg));
         for (auto const& arg : implicit_args)
@@ -306,7 +306,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
         auto const type = end_of_flags ? detail::ArgType::None : detail::ClassifyArg(cur);
         if (type == detail::ArgType::None) {
             if (cur.size == 0) {
-                TRY(fmt::FormatToWriter(writer, "Positional arguments must be non-empty\n"));
+                TRY(FormatToWriter(writer, "Positional arguments must be non-empty\n"));
                 return error(CliError::InvalidArguments);
             }
             Append(positionals, arena, cur);
@@ -329,7 +329,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
         }
 
         if (options.version.size && key == "version") {
-            TRY(fmt::FormatToWriter(writer, "Version {}\n", options.version));
+            TRY(FormatToWriter(writer, "Version {}\n", options.version));
             return ErrorCode {CliError::VersionRequested};
         }
 
@@ -346,7 +346,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
                 return false;
             });
             if (!def_index) {
-                TRY(fmt::FormatToWriter(writer, "Unknown option: {}\n", key));
+                TRY(FormatToWriter(writer, "Unknown option: {}\n", key));
                 return error(CliError::InvalidArguments);
             }
             expected_num_values = arg_defs[*def_index].num_values;
@@ -378,12 +378,12 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
 
         if (is_log_level) {
             if (!values.size) {
-                TRY(fmt::FormatToWriter(writer, "Option --{} requires a value\n", key));
+                TRY(FormatToWriter(writer, "Option --{} requires a value\n", key));
                 return error(CliError::InvalidArguments);
             }
             auto const level = ParseLogLevelName(values[0]);
             if (!level) {
-                TRY(fmt::FormatToWriter(writer, "Unknown log level: {}\n", values[0]));
+                TRY(FormatToWriter(writer, "Unknown log level: {}\n", values[0]));
                 return error(CliError::InvalidArguments);
             }
             SetLogLevel(*level);
@@ -392,25 +392,25 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
 
         auto const& arg = arg_defs[*def_index];
         if (arg.num_values != 0 && !values.size) {
-            TRY(fmt::FormatToWriter(writer,
-                                    "Option --{} requires {} value\n",
-                                    key,
-                                    arg.num_values == 1 ? "a"_s
-                                                        : ((arg.num_values == -1)
-                                                               ? "at least one"_s
-                                                               : String(fmt::IntToString(arg.num_values)))));
+            TRY(FormatToWriter(
+                writer,
+                "Option --{} requires {} value\n",
+                key,
+                arg.num_values == 1
+                    ? "a"_s
+                    : ((arg.num_values == -1) ? "at least one"_s : String(IntToString(arg.num_values)))));
             return error(CliError::InvalidArguments);
         }
         if (arg.num_values > 0 && (int)values.size != arg.num_values) {
-            TRY(fmt::FormatToWriter(writer,
-                                    "Option --{} requires {} value(s), got {}\n",
-                                    key,
-                                    arg.num_values,
-                                    values.size));
+            TRY(FormatToWriter(writer,
+                               "Option --{} requires {} value(s), got {}\n",
+                               key,
+                               arg.num_values,
+                               values.size));
             return error(CliError::InvalidArguments);
         }
         if (FindIf(values, [](String value) { return value.size == 0; })) {
-            TRY(fmt::FormatToWriter(writer, "Option --{} requires non-empty values\n", key));
+            TRY(FormatToWriter(writer, "Option --{} requires non-empty values\n", key));
             return error(CliError::InvalidArguments);
         }
 
@@ -420,28 +420,28 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
 
     for (auto const arg_index : Range(arg_defs.size))
         if (arg_defs[arg_index].required && !result[arg_index].was_provided) {
-            TRY(fmt::FormatToWriter(writer, "Required arg --{} not provided\n", arg_defs[arg_index].key));
+            TRY(FormatToWriter(writer, "Required arg --{} not provided\n", arg_defs[arg_index].key));
             return error(CliError::InvalidArguments);
         }
 
     if (options.positionals.out) {
         if ((int)positionals.size < options.positionals.min_count) {
-            TRY(fmt::FormatToWriter(writer,
-                                    "Expected at least {} positional argument(s), got {}\n",
-                                    options.positionals.min_count,
-                                    positionals.size));
+            TRY(FormatToWriter(writer,
+                               "Expected at least {} positional argument(s), got {}\n",
+                               options.positionals.min_count,
+                               positionals.size));
             return error(CliError::InvalidArguments);
         }
         if (options.positionals.max_count >= 0 && (int)positionals.size > options.positionals.max_count) {
-            TRY(fmt::FormatToWriter(writer,
-                                    "Expected at most {} positional argument(s), got {}\n",
-                                    options.positionals.max_count,
-                                    positionals.size));
+            TRY(FormatToWriter(writer,
+                               "Expected at most {} positional argument(s), got {}\n",
+                               options.positionals.max_count,
+                               positionals.size));
             return error(CliError::InvalidArguments);
         }
         *options.positionals.out = ToOwnedSpan(positionals, arena);
     } else if (positionals.size) {
-        TRY(fmt::FormatToWriter(writer, "Unexpected positional argument: {}\n", positionals[0]));
+        TRY(FormatToWriter(writer, "Unexpected positional argument: {}\n", positionals[0]));
         return error(CliError::InvalidArguments);
     }
 
@@ -521,22 +521,20 @@ PUBLIC ErrorCodeOr<void> PrintSubcommandsUsage(Writer& writer,
                                                String exe_name,
                                                String description,
                                                Span<CommandLineSubcommand const> subs) {
-    if (description.size) TRY(fmt::FormatToWriter(writer, "{}\n\n", description));
-    TRY(fmt::FormatToWriter(writer, "Usage: {} <command> [OPTIONS]\n\n", exe_name));
-    TRY(fmt::FormatToWriter(writer, "Commands:\n"));
+    if (description.size) TRY(FormatToWriter(writer, "{}\n\n", description));
+    TRY(FormatToWriter(writer, "Usage: {} <command> [OPTIONS]\n\n", exe_name));
+    TRY(FormatToWriter(writer, "Commands:\n"));
 
     usize max_name = 0;
     for (auto const& s : subs)
         max_name = Max(max_name, s.name.size);
 
     for (auto const& s : subs) {
-        TRY(fmt::FormatToWriter(writer, "  {}", s.name));
+        TRY(FormatToWriter(writer, "  {}", s.name));
         TRY(writer.WriteCharRepeated(' ', (max_name - s.name.size) + 2));
-        TRY(fmt::FormatToWriter(writer, "{}\n", s.description));
+        TRY(FormatToWriter(writer, "{}\n", s.description));
     }
-    TRY(fmt::FormatToWriter(writer,
-                            "\nRun '{} <command> --help' for more information on a command.\n",
-                            exe_name));
+    TRY(FormatToWriter(writer, "\nRun '{} <command> --help' for more information on a command.\n", exe_name));
     return k_success;
 }
 
@@ -554,7 +552,7 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
 
     if (argv.size < 2) {
         if (options.print_usage_on_error) {
-            TRY(fmt::FormatToWriter(writer, "Error: a command is required\n\n"));
+            TRY(FormatToWriter(writer, "Error: a command is required\n\n"));
             TRY(print_top_help());
         }
         return ErrorCode {CliError::InvalidArguments};
@@ -567,21 +565,21 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
         return ErrorCode {CliError::HelpRequested};
     }
     if (options.version.size && first == "--version"_s) {
-        TRY(fmt::FormatToWriter(writer, "Version {}\n", options.version));
+        TRY(FormatToWriter(writer, "Version {}\n", options.version));
         return ErrorCode {CliError::VersionRequested};
     }
 
     auto const sub_index = FindIf(subs, [&](auto const& s) { return s.name == first; });
     if (!sub_index) {
         if (options.print_usage_on_error) {
-            TRY(fmt::FormatToWriter(writer, "Error: unknown command '{}'\n\n", first));
+            TRY(FormatToWriter(writer, "Error: unknown command '{}'\n\n", first));
             TRY(print_top_help());
         }
         return ErrorCode {CliError::InvalidArguments};
     }
     auto const& sub = subs[*sub_index];
 
-    auto const sub_program_name = fmt::Join(arena, Array {program_name, " "_s, sub.name});
+    auto const sub_program_name = FormatJoin(arena, Array {program_name, " "_s, sub.name});
     auto const after_verb =
         ArgsToStringsSpan(arena, ArgsCstr {argv.size - 1, argv.args + 1}, /*include_program_name=*/false);
 

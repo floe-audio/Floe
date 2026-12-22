@@ -90,7 +90,7 @@ static Optional<s64> OctaveDragger(GuiBuilder& builder,
         };
 
         auto const window_r = builder.imgui.RegisterAndConvertRect(*viewport_r);
-        auto const text = fmt::Format(builder.arena, k_fmt_string, value);
+        auto const text = Format(builder.arena, k_fmt_string, value);
         auto const dragger_result = builder.imgui.DraggerBehaviour({
             .rect_in_window_coords = window_r,
             .id = box.imgui_id,
@@ -120,7 +120,7 @@ static Optional<s64> OctaveDragger(GuiBuilder& builder,
         if (dragger_result.text_input_result)
             DrawTextInput(builder.imgui, *dragger_result.text_input_result, k_draw_config);
         else {
-            auto const draw_text = new_value ? fmt::Format(builder.arena, k_fmt_string, *new_value) : text;
+            auto const draw_text = new_value ? Format(builder.arena, k_fmt_string, *new_value) : text;
             auto const pos = imgui::TextInputTextPos(draw_text, window_r, k_input_config, builder.fonts);
             builder.imgui.draw_list->AddText(pos, ToU32(k_draw_config.text_col), draw_text, {});
         }
