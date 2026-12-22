@@ -880,7 +880,7 @@ void Context::EndFrame() {
     ASSERT_EQ(viewport_stack.size, 0u); // All BeginViewport calls must have an EndViewport.
     ASSERT_EQ(current_popup_stack.size, 0u);
 
-    if (!active_text_input_shown) SetTextInputFocus(k_null_id, {}, false);
+    if (!active_text_input_shown && active_text_input != k_null_id) SetTextInputFocus(k_null_id, {}, false);
 
     if (debug_show_register_widget_overlay) {
         for (auto& w : GuiIo().out.mouse_tracked_rects) {

@@ -10,16 +10,10 @@ PUBLIC constexpr usize Kb(usize kb) { return kb * 1024; }
 PUBLIC constexpr usize Mb(usize mb) { return mb * 1024 * 1024; }
 PUBLIC constexpr usize Gb(usize gb) { return gb * 1024 * 1024 * 1024; }
 
-PUBLIC inline void ZeroMemory(Span<u8> bytes) {
-    for (auto& b : bytes)
-        b = 0;
-}
+PUBLIC inline void ZeroMemory(Span<u8> bytes) { __builtin_memset(bytes.data, 0, bytes.size); }
 PUBLIC inline void ZeroMemory(void* ptr, usize num_bytes) { ZeroMemory({(u8*)ptr, num_bytes}); }
 
-PUBLIC inline void FillMemory(Span<u8> bytes, u8 value) {
-    for (auto& b : bytes)
-        b = value;
-}
+PUBLIC inline void FillMemory(Span<u8> bytes, u8 value) { __builtin_memset(bytes.data, value, bytes.size); }
 PUBLIC inline void FillMemory(void* ptr, u8 value, usize num_bytes) {
     FillMemory({(u8*)ptr, num_bytes}, value);
 }
