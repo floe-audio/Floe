@@ -109,7 +109,7 @@ struct FontAtlas {
     // Private
     MallocArrayList<FontConfig> config_data = {};
     bool Build(); // Build pixels data. This is automatically called by the GetTexData*** functions.
-    void RenderCustomTexData(int pass, void* rects);
+    void RenderCustomTexData(int pass, struct stbrp_rect& rect);
 };
 
 // Font runtime data and rendering

@@ -858,9 +858,8 @@ struct Context {
 
     ArenaAllocator viewport_arena {Malloc::Instance(), 0, sizeof(Viewport) * 12};
 
-    // Storage of viewports, grows whenever a different BeginViewport is called for the first time
-    // this array actually owns each viewport pointer.
-    MallocArrayList<Viewport*> viewports {};
+    // Grows whenever a different BeginViewport is called for the first time. Viewports are never removed.
+    ArenaAppendList<Viewport> viewports {};
 
     // Grows to show the layering of the viewports. Should always start and end frames empty if you are using
     // correct matching begin/end calls.
@@ -917,15 +916,15 @@ struct Context {
     };
     bool record_interactive_elements = false;
     ArenaAllocator interactive_elements_arena {Malloc::Instance()};
-    MallocArrayList<InteractiveElement> interactive_elements {};
-    DynamicHashTable<Id, usize, NoHash> interactive_element_indices {Malloc::Instance()};
+    ArenaAppendList<InteractiveElement> interactive_elements {};
+    DynamicHashTable<Id, InteractiveElement*, NoHash> interactive_elements_by_id {Malloc::Instance()};
 
     // Returns null if recording is disabled or the element wasn't recorded this frame.
     InteractiveElement* FindInteractiveElement(Id id) {
         if (!record_interactive_elements) return nullptr;
-        auto const index = interactive_element_indices.Find(id);
-        if (!index) return nullptr;
-        return &interactive_elements[*index];
+        auto const element = interactive_elements_by_id.Find(id);
+        if (!element) return nullptr;
+        return *element;
     }
 
     TimePoint button_repeat_counter = {};

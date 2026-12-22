@@ -1177,10 +1177,13 @@ static void ServerThread(PresetServer& server) {
 
         if (!server.enable_scanning.Load(LoadMemoryOrder::Relaxed)) continue;
 
-        // Consume scan folder request
+        // Batch up changes.
+        ArrayList<PresetServer::ScanFolder*> rescan_folders {};
+
+        // Consume requests
         {
-            server.scan_folders_request_mutex.Lock();
-            DEFER { server.scan_folders_request_mutex.Unlock(); };
+            server.requests_mutex.Lock();
+            DEFER { server.requests_mutex.Unlock(); };
 
             if (server.scan_folders_request) {
                 RemoveValueIfSwapLast(server.scan_folders, [&](PresetServer::ScanFolder const& scan_folder) {
@@ -1226,22 +1229,14 @@ static void ServerThread(PresetServer& server) {
                 server.scan_folders_request = k_nullopt;
             }
 
-            server.scan_folders_request_arena.FreeAll();
-        }
-
-        // Batch up changes.
-        ArrayList<PresetServer::ScanFolder*> rescan_folders {};
-
-        // Consume rescan-requests
-        server.rescan_folder_requests.Use([&](auto& buf) {
-            for (auto const rescan_folder :
-                 SplitIterator {.whole = buf, .token = '\0', .skip_consecutive = true}) {
+            for (auto const rescan_folder : server.rescan_folder_requests)
                 for (auto& f : server.scan_folders)
                     if (path::Equal(f.path, rescan_folder) || path::IsWithinDirectory(rescan_folder, f.path))
                         AppendIfNotAlreadyThere(rescan_folders, scratch_arena, &f);
-            }
-            Clear(buf);
-        });
+            server.rescan_folder_requests.Clear();
+
+            server.requests_arena.FreeAll();
+        }
 
         if (server.rescan_all_requested.Exchange(false, RmwMemoryOrder::AcquireRelease))
             for (auto& f : server.scan_folders)
@@ -1342,15 +1337,10 @@ static void ServerThread(PresetServer& server) {
         // At the end of the tick, check if we can set is_scanning to false.
         bool wake_is_scanning = false;
         {
-            server.scan_folders_request_mutex.Lock();
-            DEFER { server.scan_folders_request_mutex.Unlock(); };
+            server.requests_mutex.Lock();
+            DEFER { server.requests_mutex.Unlock(); };
 
-            server.rescan_folder_requests.mutex.Lock();
-            DEFER { server.rescan_folder_requests.mutex.Unlock(); };
-
-            auto const has_rescan_requests = server.rescan_folder_requests.GetWithoutMutexProtection().size;
-            auto const has_new_scan_folders_request = server.scan_folders_request.HasValue();
-            if (!has_new_scan_folders_request && !has_rescan_requests) {
+            if (!server.scan_folders_request && !server.rescan_folder_requests.size) {
                 if (server.is_scanning.Exchange(false, RmwMemoryOrder::AcquireRelease))
                     wake_is_scanning = true;
             }
@@ -1389,11 +1379,13 @@ bool WaitIfFoldersAreScanning(PresetServer& server, Optional<u32> timeout) {
 bool AreFoldersScanning(PresetServer& server) { return !WaitIfFoldersAreScanning(server, 0u); }
 
 void RescanFolder(PresetServer& server, String folder) {
-    server.rescan_folder_requests.Use([&](auto& buf) {
-        AppendSpan(buf, folder);
-        Append(buf, '\0');
+    {
+        server.requests_mutex.Lock();
+        DEFER { server.requests_mutex.Unlock(); };
+
+        server.rescan_folder_requests.Append(server.requests_arena, server.requests_arena.Clone(folder));
         server.is_scanning.Store(true, StoreMemoryOrder::Release);
-    });
+    }
     server.work_signaller.Signal();
 }
 
@@ -1406,10 +1398,10 @@ void RescanAllFolders(PresetServer& server) {
 void SetExtraScanFolders(PresetServer& server, Span<String const> folders) {
     ASSERT(folders.size <= k_max_extra_scan_folders);
     {
-        server.scan_folders_request_mutex.Lock();
-        DEFER { server.scan_folders_request_mutex.Unlock(); };
+        server.requests_mutex.Lock();
+        DEFER { server.requests_mutex.Unlock(); };
 
-        server.scan_folders_request = server.scan_folders_request_arena.Clone(folders, CloneType::Deep);
+        server.scan_folders_request = server.requests_arena.Clone(folders, CloneType::Deep);
         server.is_scanning.Store(true, StoreMemoryOrder::Release);
     }
     server.work_signaller.Signal();

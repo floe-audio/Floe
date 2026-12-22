@@ -206,12 +206,11 @@ bool FontAtlas::Build() {
 
     // Pack our extra data rectangles first, so it will be on the upper-left corner of our texture (UV will
     // have small values).
-    MallocArrayList<stbrp_rect> extra_rects;
-    RenderCustomTexData(0, &extra_rects);
+    stbrp_rect custom_data_rect {};
+    RenderCustomTexData(0, custom_data_rect);
     stbtt_PackSetOversampling(&spc, 1, 1);
-    stbrp_pack_rects((stbrp_context*)spc.pack_info, extra_rects.data, (int)extra_rects.size);
-    for (u32 i = 0; i < extra_rects.size; i++)
-        if (extra_rects[i].was_packed) tex_height = Max(tex_height, extra_rects[i].y + extra_rects[i].h);
+    stbrp_pack_rects((stbrp_context*)spc.pack_info, &custom_data_rect, 1);
+    if (custom_data_rect.was_packed) tex_height = Max(tex_height, custom_data_rect.y + custom_data_rect.h);
 
     // Allocate packing character data and flag packed characters buffer as non-packed (x0=y0=x1=y1=0)
     u32 buf_packedchars_n = 0;
@@ -355,29 +354,25 @@ bool FontAtlas::Build() {
     GlobalFreeNoSize(tmp_array);
 
     // Render into our custom data block
-    RenderCustomTexData(1, &extra_rects);
+    RenderCustomTexData(1, custom_data_rect);
 
     return true;
 }
 
-void FontAtlas::RenderCustomTexData(int pass, void* p_rects) {
+void FontAtlas::RenderCustomTexData(int pass, stbrp_rect& r) {
     // The white texels on the top left are the ones we'll use everywhere in Gui to render filled shapes.
     int const tex_data_w = 2;
     int const tex_data_h = 2;
     char const texture_data[(tex_data_w * tex_data_h) + 1] = {".."
                                                               ".."};
 
-    auto& rects = *(MallocArrayList<stbrp_rect>*)p_rects;
     if (pass == 0) {
-        // Request rectangles
-        stbrp_rect r;
-        ZeroMemory(&r, sizeof(r));
+        // Request rectangle
+        r = {};
         r.w = (tex_data_w * 2) + 1;
         r.h = tex_data_h + 1;
-        Append(rects, r);
     } else if (pass == 1) {
         // Render/copy pixels
-        stbrp_rect const& r = rects[0];
         for (int y = 0, n = 0; y < tex_data_h; y++)
             for (int x = 0; x < tex_data_w; x++, n++) {
                 int const offset0 = (int)(r.x + x) + ((int)(r.y + y) * tex_width);

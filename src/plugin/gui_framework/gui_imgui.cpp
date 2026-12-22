@@ -672,7 +672,6 @@ Context::Context(ArenaAllocator& scratch) : scratch_arena(scratch) {
     Append(id_stack, 0u);
     Reserve(clip_stack, 32);
     Append(clip_stack, k_nullopt);
-    Reserve(viewports, 64);
     stb_textedit_initialize_state(&stb_state, true);
     Resize(textedit_text, Kb(4));
     Reserve(textedit_text_utf8, Kb(4));
@@ -756,8 +755,8 @@ void Context::BeginFrame(ViewportConfig cfg, Fonts& fonts) {
     }
 
     named_rects.DeleteAll();
-    Clear(interactive_elements);
-    interactive_element_indices.DeleteAll();
+    interactive_elements.Clear();
+    interactive_elements_by_id.DeleteAll();
     interactive_elements_arena.Reset();
     tab_just_used_to_focus = false;
     viewport_just_created = nullptr;
@@ -816,8 +815,8 @@ void Context::BeginFrame(ViewportConfig cfg, Fonts& fonts) {
     // Reset stuff
     //
 
-    for (auto& v : viewports)
-        v->active = false;
+    for (auto& viewport : viewports)
+        viewport.active = false;
 
     UpdateExclusiveFocusViewport();
 
@@ -915,7 +914,7 @@ void Context::EndFrame() {
         auto roots = scratch_arena.Alloc<Viewport*>(viewports.size);
         usize num_roots = 0;
         for (auto& viewport : viewports)
-            if (viewport->active && viewport->root_viewport == viewport) roots[num_roots++] = viewport;
+            if (viewport.active && viewport.root_viewport == &viewport) roots[num_roots++] = &viewport;
         roots.SubSpan(0, num_roots);
     });
 
@@ -928,9 +927,9 @@ void Context::EndFrame() {
         for (auto const root : Range(nesting_roots.size)) {
             auto const bin_start = num_nested;
             for (auto& viewport : viewports)
-                if (viewport->active && viewport->root_viewport == nesting_roots[root] &&
-                    viewport->root_viewport != viewport)
-                    nested_viewports[num_nested++] = viewport;
+                if (viewport.active && viewport.root_viewport == nesting_roots[root] &&
+                    viewport.root_viewport != &viewport)
+                    nested_viewports[num_nested++] = &viewport;
             nested_sorting_bins[root] = nested_viewports.SubSpan(bin_start, num_nested - bin_start);
         }
     }
@@ -1266,12 +1265,13 @@ static void HandleHoverPopupMenuClosing(Context& imgui, Id id) {
 }
 
 void Context::SetHot(Rect r, Id id, bool32 is_not_viewport_content) {
-    if (record_interactive_elements && !interactive_element_indices.Find(id) &&
+    if (record_interactive_elements && !interactive_elements_by_id.Find(id) &&
         !IsBlockedByExclusiveFocus(curr_viewport)) {
         auto visible_r = r;
         if (Rect::Intersection(visible_r, curr_viewport->clipping_rect) && All(visible_r.size > 0.0f)) {
-            interactive_element_indices.Insert(id, interactive_elements.size);
-            Append(interactive_elements, {.id = id, .rect = visible_r});
+            interactive_elements_by_id.Insert(
+                id,
+                interactive_elements.Append(interactive_elements_arena, {.id = id, .rect = visible_r}));
         }
     }
 
@@ -1919,14 +1919,10 @@ bool Context::WasViewportJustCreated(Id id) const {
 }
 
 Viewport* Context::FindOrCreateViewport(Id id) {
-    for (auto const i : Range(viewports.size))
-        if (id == viewports[i]->id) return viewports[i];
+    if (auto const existing = FindViewport(id)) return existing;
 
-    auto* w = viewport_arena.New<Viewport>();
-    viewport_just_created = w;
-    w->id = id;
-    Append(viewports, w);
-    return Last(viewports);
+    viewport_just_created = viewports.Append(viewport_arena, {.id = id});
+    return viewport_just_created;
 }
 
 bool Context::WasViewportJustHovered(Id id) const {
@@ -2279,8 +2275,8 @@ void Context::BeginViewport(ViewportConfig const& cfg, Viewport* viewport, Rect 
 }
 
 Viewport* Context::FindViewport(Id id) const {
-    for (auto const i : Range(viewports.size))
-        if (viewports[i]->id == id) return viewports[i];
+    for (auto& viewport : viewports)
+        if (viewport.id == id) return &viewport;
     return nullptr;
 }
 

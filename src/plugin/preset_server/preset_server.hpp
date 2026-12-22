@@ -58,11 +58,11 @@ struct PresetServer {
 
     ThreadsafeErrorNotifications& error_notifications;
 
-    // The reader thread can send the server an array of folder that it should scan.
-    Mutex scan_folders_request_mutex;
-    ArenaAllocator scan_folders_request_arena {Malloc::Instance(), 0, 128};
+    // Other threads can send the server an array of folders that it should scan, and folders to rescan.
+    Mutex requests_mutex;
+    ArenaAllocator requests_arena {Malloc::Instance(), 0, 128};
     Optional<Span<String>> scan_folders_request {};
-    MutexProtected<MallocArrayList<char>> rescan_folder_requests {};
+    ArenaAppendList<String> rescan_folder_requests {};
 
     // Preset thread. Only used by free-list allocators so it's bounded by peak usage.
     ArenaAllocator arena {PageAllocator::Instance()};

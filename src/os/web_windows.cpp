@@ -186,18 +186,18 @@ static ErrorCodeOr<void> HttpRequestImpl(String url,
     // Process response if writer is provided
     if (response_writer) {
         DWORD bytes_available = 0;
-        PageArrayList<u8> out_buffer {};
+        Array<u8, Kb(8)> chunk;
         do {
             bytes_available = 0;
-            if (WinHttpQueryDataAvailable(request, &bytes_available)) {
-                Resize(out_buffer, bytes_available);
-                DWORD bytes_read = 0;
-                if (!WinHttpReadData(request, (LPVOID)(out_buffer.data), bytes_available, &bytes_read))
-                    return LogAndReturn(ErrorCode {WebError::NetworkError});
-                TRY(response_writer->WriteBytes({out_buffer.data, bytes_read}));
-            } else {
+            if (!WinHttpQueryDataAvailable(request, &bytes_available))
                 return LogAndReturn(ErrorCode {WebError::NetworkError});
-            }
+            DWORD bytes_read = 0;
+            if (!WinHttpReadData(request,
+                                 (LPVOID)chunk.data,
+                                 Min(bytes_available, (DWORD)chunk.size),
+                                 &bytes_read))
+                return LogAndReturn(ErrorCode {WebError::NetworkError});
+            TRY(response_writer->WriteBytes({chunk.data, bytes_read}));
         } while (bytes_available > 0);
     }
 
