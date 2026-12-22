@@ -26,7 +26,12 @@ gui_state.hpp/cpp is the core structure of our GUI - its 'update' callback get t
 
 When developing, we typically run the standalone version of Floe - which loads the Floe CLAP plugin dynamically, and watches the plugin for changes. When zig build install:clap is run, the CLAP changes, and the standalone hot-reloads the module - allowing for a quick iteration of visual changes.
 
-Floe's GUI has different base styles for different parts of the GUI. For modals and popups we use a light-mode style. For mid-panel, we use a dark-mode but translucent elements (because the mid-panel has a blurred background image that the GUI sits on). For the top and bottom panels, its dark-mode but without translucency. These are defined in gui_constants.
+Floe's GUI has 3 base styles, named by the surface an element is drawn on. These are defined in gui_constants.
+- Light: modals, menus, tooltips, and the results half of browsers.
+- Dark: the top and bottom panels, the filters half of browsers, and popups that contain parameter controls.
+- Glass: the mid panel, which sits on a blurred background image. Its translucent shades also work on Dark. Parameter controls are always Glass, so don't put them on Light.
+
+Use the named colours of the surface for text, icons and control backgrounds; one-off shades are only for bespoke drawing. Colours that describe content, such as graphs and meters, are separate from the surface.
 
 Floe's GUI can be scaled to any size (maintaining aspect ratio). As such, we use 'window width', WW, units sometimes. Within standard GUI code, we can use free functions WwToPixels and PixelsToWw.
 

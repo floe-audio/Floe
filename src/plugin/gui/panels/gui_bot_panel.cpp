@@ -40,7 +40,7 @@ static bool IconButton(GuiBuilder& builder,
               .font_size = k_font_icons_size * font_scale,
               .text_colours =
                   ColSet {
-                      .base {.c = Col::Subtext1, .dark_mode = true},
+                      .base = k_dark_icon_col,
                       .hot {.c = Col::Highlight},
                       .active {.c = Col::Highlight},
                   },
@@ -84,8 +84,8 @@ static Optional<s64> OctaveDragger(GuiBuilder& builder,
             .select_all_when_opening = true,
         };
         DrawTextInputConfig constexpr k_draw_config = {
-            .text_col = {.c = Col::Text, .dark_mode = true},
-            .cursor_col = {.c = Col::Text, .dark_mode = true},
+            .text_col = k_dark_text_col,
+            .cursor_col = k_dark_text_col,
             .selection_col = {.c = Col::Highlight, .alpha = 128},
         };
 

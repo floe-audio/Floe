@@ -101,8 +101,8 @@ Box DoModalDivider(GuiBuilder& builder, Box parent, DividerOptions options, u64 
     // coverage, producing a blurry double-line.
     if (auto const viewport_r = BoxRect(builder, box)) {
         auto const r = builder.imgui.ViewportRectToWindowRect(*viewport_r);
-        auto const col =
-            ToU32(Col {.c = !options.subtle ? Col::Surface2 : Col::Surface0, .dark_mode = options.dark_mode});
+        auto const col = ToU32(Col {.c = !options.subtle ? Col::Surface2 : Col::Surface0,
+                                    .dark_mode = NeedsDarkModeColours(options.surface)});
         f32x2 p_min;
         f32x2 p_max;
         if (options.horizontal) {
@@ -204,16 +204,14 @@ Box DoModal(GuiBuilder& builder, ModalConfig const& config) {
     return root;
 }
 
-static bool IsDarkMode(GuiStyleSystem style) { return style == GuiStyleSystem::TopBottomPanels; }
-
 bool CheckboxButton(GuiBuilder& builder,
                     Box parent,
                     Optional<String> text,
                     bool state,
                     TooltipString tooltip,
-                    GuiStyleSystem style,
+                    GuiSurface surface,
                     u64 id_extra) {
-    auto const dark_mode = IsDarkMode(style);
+    auto const dark_mode = NeedsDarkModeColours(surface);
     auto const button = DoBox(builder,
                               {
                                   .parent = parent,
@@ -340,7 +338,7 @@ Box IconButton(GuiBuilder& builder,
 }
 
 TextInputResult TextInput(GuiBuilder& builder, Box parent, TextInputOptions const& options, u64 id_extra) {
-    auto const dm = IsDarkMode(options.style);
+    auto const dm = NeedsDarkModeColours(options.surface);
     auto const box =
         DoBox(builder,
               {
@@ -395,7 +393,7 @@ TextInputResult TextInput(GuiBuilder& builder, Box parent, TextInputOptions cons
 }
 
 Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& options, u64 id_extra) {
-    auto const dm = IsDarkMode(options.style);
+    auto const dm = NeedsDarkModeColours(options.surface);
     auto const greyed = options.greyed_out;
     auto const text_col = Col {.c = greyed ? Col::Overlay0 : Col::Text, .dark_mode = dm};
     auto const min = options.constrainer(SmallestRepresentableValue<s64>());
@@ -548,7 +546,7 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
             DrawParameterTextInput(builder.imgui,
                                    r,
                                    *text_input_result,
-                                   {.dark_mode = dm, .draw_border = false});
+                                   {.surface = options.surface, .draw_border = false});
         }
     }
 
@@ -568,7 +566,7 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
 }
 
 void SearchBox(GuiBuilder& builder, Box parent, SearchBoxOptions const& options, u64 id_extra) {
-    auto const dm = IsDarkMode(options.style);
+    auto const dm = NeedsDarkModeColours(options.surface);
 
     auto const box = DoBox(builder,
                            {

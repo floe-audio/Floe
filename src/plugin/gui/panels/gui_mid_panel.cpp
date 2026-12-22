@@ -29,8 +29,6 @@ BackgroundOverlayForLibrary(GuiFrameContext const& frame_context, Optional<sampl
     return lib->background_overlay;
 }
 
-static constexpr Col k_mid_panel_plain_background_col {.c = Col::Background1, .dark_mode = true};
-
 void DrawMidBlurredBackground(GuiState& g,
                               Rect r,
                               Rect clipped_to,
@@ -84,7 +82,7 @@ void DrawMidBlurredBackground(GuiState& g,
     }
 
     g.imgui.draw_list->AddRectFilled(r,
-                                     ToU32(k_mid_panel_plain_background_col),
+                                     ToU32(k_dark_panel_back_col),
                                      panel_rounding,
                                      options.rounding_corners);
 }
@@ -100,7 +98,7 @@ void DrawMidBlurredPanelSurface(GuiState& g,
     if (lib_id)
         DrawMidBlurredBackground(g, window_r, window_r, *lib_id, {});
     else
-        g.imgui.draw_list->AddRectFilled(window_r, ToU32(k_mid_panel_plain_background_col), panel_rounding);
+        g.imgui.draw_list->AddRectFilled(window_r, ToU32(k_dark_panel_back_col), panel_rounding);
 
     if (auto const overlay = BackgroundOverlayForLibrary(frame_context, lib_id);
         overlay && (overlay->panel_tint.colour & k_alpha_mask)) {
@@ -113,7 +111,7 @@ void DrawMidBlurredPanelSurface(GuiState& g,
 void DrawMidPanelBackgroundImage(GuiState& g, sample_lib::LibraryId library_id) {
     auto const r = g.imgui.curr_viewport->unpadded_bounds;
 
-    g.imgui.draw_list->AddRectFilled(r, ToU32(k_mid_panel_plain_background_col));
+    g.imgui.draw_list->AddRectFilled(r, ToU32(k_dark_panel_back_col));
 
     if (!prefs::GetBool(g.prefs, SettingDescriptor(GuiPreference::HighContrastGui))) {
         auto imgs = GetLibraryImages(g.library_images,
@@ -172,7 +170,7 @@ DrawMidPanelBackground(GuiState& g, GuiFrameContext const& frame_context, imgui:
     if (lib_id)
         DrawMidPanelBackgroundImage(g, *lib_id);
     else
-        imgui.draw_list->AddRectFilled(r, ToU32(k_mid_panel_plain_background_col));
+        imgui.draw_list->AddRectFilled(r, ToU32(k_dark_panel_back_col));
 
     if (auto const overlay = BackgroundOverlayForLibrary(frame_context, lib_id);
         overlay && (overlay->vignette.colour & k_alpha_mask)) {

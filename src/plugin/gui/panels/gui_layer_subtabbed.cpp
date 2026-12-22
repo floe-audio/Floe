@@ -147,9 +147,9 @@ static void DoLoopModeSelector(GuiState& g, Box parent, LayerProcessor& layer) {
             .text = actual_loop_behaviour.value.name,
             .text_colours =
                 ColSet {
-                    .base = k_mid_text_col,
-                    .hot = k_mid_text_hot_col,
-                    .active = k_mid_text_hot_col,
+                    .base = k_glass_text_col,
+                    .hot = k_glass_text_hot_col,
+                    .active = k_glass_text_hot_col,
                 },
             .text_justification = TextJustification::CentredLeft,
             .text_overflow = TextOverflowType::ShowDotsOnRight,
@@ -322,7 +322,7 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
         if (g.imgui.IsModalOpen(browser_id))
             g.inst_browser_state[layer_index].common_state.absolute_button_rect = window_r;
 
-        g.imgui.draw_list->AddRectFilled(window_r, ToU32(k_mid_dark_surface_col), rounding, corners);
+        g.imgui.draw_list->AddRectFilled(window_r, ToU32(k_glass_control_back_col), rounding, corners);
 
         // Timbre layer highlight
         if (layer_obj.UsesTimbreLayering() &&
@@ -405,9 +405,9 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
               .text = inst_name,
               .text_colours =
                   ColSet {
-                      .base = k_mid_text_col,
-                      .hot = k_mid_text_hot_col,
-                      .active = k_mid_text_on_col,
+                      .base = k_glass_text_col,
+                      .hot = k_glass_text_hot_col,
+                      .active = k_glass_text_on_col,
                   },
               .text_justification = TextJustification::CentredLeft,
               .text_overflow = TextOverflowType::ShowDotsOnRight,
@@ -610,7 +610,7 @@ void DoInstrumentInfoStrip(GuiState& g, u8 layer_index, Box parent) {
                 auto const window_r = g.imgui.ViewportRectToWindowRect(*r);
                 g.imgui.draw_list->AddCircleFilled(window_r.Centre(),
                                                    window_r.w / 2,
-                                                   ToU32(k_mid_text_dimmed_col));
+                                                   ToU32(k_glass_text_dimmed_col));
             }
         }
 
@@ -621,7 +621,7 @@ void DoInstrumentInfoStrip(GuiState& g, u8 layer_index, Box parent) {
                                     .text = segments[i],
                                     .size_from_text = true,
                                     .font = FontType::Heading3,
-                                    .text_colours = k_mid_text_dimmed_col,
+                                    .text_colours = k_glass_text_dimmed_col,
                                     .text_justification = TextJustification::CentredLeft,
                                 });
         if (auto const r = BoxRect(g.builder, text)) {
@@ -718,7 +718,6 @@ static void DoMixerRow(GuiState& g, u8 layer_index, Box root) {
                 {
                     .width = k_vol_slider_width,
                     .height = k_vol_slider_height,
-                    .style_system = GuiStyleSystem::MidPanel,
                     .voice_blips_01 =
                         VoiceBlips01(g, layer_index, param_values::MpeDestination::Volume, volume_param),
                 });
@@ -745,7 +744,6 @@ static void DoMixerRow(GuiState& g, u8 layer_index, Box root) {
                         params.DescribedValue(layer_index, LayerParamIndex::Pan),
                         {
                             .width = 30,
-                            .style_system = GuiStyleSystem::MidPanel,
                             .bidirectional = true,
                         });
 
@@ -754,7 +752,6 @@ static void DoMixerRow(GuiState& g, u8 layer_index, Box root) {
                         params.DescribedValue(layer_index, LayerParamIndex::StereoWidth),
                         {
                             .width = 30,
-                            .style_system = GuiStyleSystem::MidPanel,
                             .bidirectional = true,
                         });
     }
@@ -779,7 +776,6 @@ static void DoMixerRow(GuiState& g, u8 layer_index, Box root) {
                         params.DescribedValue(layer_index, LayerParamIndex::TuneCents),
                         {
                             .width = 30,
-                            .style_system = GuiStyleSystem::MidPanel,
                             .bidirectional = true,
                         });
 
@@ -1032,7 +1028,6 @@ static void DoFilterPage(GuiState& g, u8 layer_index, Box parent) {
                 cutoff_param,
                 {
                     .width = k_small_knob_w,
-                    .style_system = GuiStyleSystem::MidPanel,
                     .greyed_out = greyed_out,
                     .voice_blips_01 =
                         VoiceBlips01(g, layer_index, param_values::MpeDestination::Filter, cutoff_param),
@@ -1043,7 +1038,6 @@ static void DoFilterPage(GuiState& g, u8 layer_index, Box parent) {
                         params.DescribedValue(layer_index, LayerParamIndex::FilterResonance),
                         {
                             .width = k_small_knob_w,
-                            .style_system = GuiStyleSystem::MidPanel,
                             .greyed_out = greyed_out,
                         });
         DoKnobParameter(g,
@@ -1051,7 +1045,6 @@ static void DoFilterPage(GuiState& g, u8 layer_index, Box parent) {
                         params.DescribedValue(layer_index, LayerParamIndex::FilterEnvAmount),
                         {
                             .width = k_small_knob_w,
-                            .style_system = GuiStyleSystem::MidPanel,
                             .greyed_out = greyed_out,
                             .bidirectional = true,
                         });
@@ -1173,7 +1166,7 @@ static void DoEqPage(GuiState& g, u8 layer_index, Box parent) {
               {
                   .parent = label_and_menu,
                   .text = Format(g.scratch_arena, "{}", band_number),
-                  .text_colours = greyed_out ? k_mid_text_dimmed_col : k_mid_text_col,
+                  .text_colours = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
                   .text_justification = TextJustification::CentredLeft,
                   .layout {
                       .size = {8, k_font_body_size},
@@ -1194,7 +1187,6 @@ static void DoEqPage(GuiState& g, u8 layer_index, Box parent) {
                         params.DescribedValue(layer_index, freq_param),
                         {
                             .width = k_small_knob_w,
-                            .style_system = GuiStyleSystem::MidPanel,
                             .greyed_out = greyed_out,
                         });
         DoKnobParameter(g,
@@ -1202,7 +1194,6 @@ static void DoEqPage(GuiState& g, u8 layer_index, Box parent) {
                         params.DescribedValue(layer_index, reso_param),
                         {
                             .width = k_small_knob_w,
-                            .style_system = GuiStyleSystem::MidPanel,
                             .greyed_out = greyed_out,
                         });
         auto const eq_type = params.DescribedValue(layer_index, type_param).IntValue<param_values::EqType>();
@@ -1212,7 +1203,6 @@ static void DoEqPage(GuiState& g, u8 layer_index, Box parent) {
                         params.DescribedValue(layer_index, gain_param),
                         {
                             .width = k_small_knob_w,
-                            .style_system = GuiStyleSystem::MidPanel,
                             .greyed_out = gain_greyed,
                             .bidirectional = true,
                         });
@@ -1323,7 +1313,7 @@ static Box DoVariationButton(GuiState& g, u8 layer_index, Box row, VariationButt
                                   {
                                       .parent = param_row,
                                       .text = param.info.gui_label,
-                                      .text_colours = greyed_out ? k_mid_text_dimmed_col : k_mid_text_col,
+                                      .text_colours = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
                                       .text_justification = TextJustification::CentredRight,
                                       .layout {
                                           .size = {70, k_font_body_size},
@@ -1353,11 +1343,7 @@ static Box DoVariationButton(GuiState& g, u8 layer_index, Box row, VariationButt
                     },
                 .bounds = btn,
                 .imgui_id = popup_id,
-                .viewport_config = ({
-                    auto cfg = k_default_popup_menu_viewport;
-                    cfg.draw_background = DrawDarkPopupMenuBackground;
-                    cfg;
-                }),
+                .viewport_config = k_dark_popup_menu_viewport,
             });
     }
 
@@ -1476,7 +1462,7 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
                   .parent = label_cell,
                   .text = param.info.gui_label,
                   .size_from_text = true,
-                  .text_colours = greyed_out ? k_mid_text_dimmed_col : k_mid_text_col,
+                  .text_colours = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
               });
 
         auto const tooltip = ({
@@ -1569,7 +1555,6 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
                 amount_param,
                 {
                     .width = k_knob_width,
-                    .style_system = GuiStyleSystem::MidPanel,
                     .greyed_out = greyed_out,
                     .bidirectional = true,
                     .inactive_reason = "LFO is off"_s,
@@ -1606,7 +1591,6 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
                             params.DescribedValue(layer_index, LayerParamIndex::LfoRateHz),
                             {
                                 .width = k_knob_width,
-                                .style_system = GuiStyleSystem::MidPanel,
                                 .greyed_out = greyed_out,
                                 .inactive_reason = "LFO is off"_s,
                             });
@@ -1667,7 +1651,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
               {
                   .parent = row,
                   .text = param.info.gui_label,
-                  .text_colours = k_mid_text_col,
+                  .text_colours = k_glass_text_col,
                   .text_justification = TextJustification::CentredRight,
                   .layout {
                       .size = {k_play_label_width, k_font_body_size},
@@ -1723,9 +1707,9 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                   .text = param.info.gui_label,
                   .text_colours =
                       ColSet {
-                          .base = k_mid_text_col,
-                          .hot = k_mid_text_hot_col,
-                          .active = k_mid_text_hot_col,
+                          .base = k_glass_text_col,
+                          .hot = k_glass_text_hot_col,
+                          .active = k_glass_text_hot_col,
                       },
                   .text_justification = TextJustification::CentredRight,
                   .parent_dictates_hot_and_active = true,
@@ -1768,7 +1752,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
               {
                   .parent = row,
                   .text = param.info.gui_label,
-                  .text_colours = k_mid_text_col,
+                  .text_colours = k_glass_text_col,
                   .text_justification = TextJustification::CentredRight,
                   .layout {
                       .size = {k_play_label_width, k_font_body_size},
@@ -1802,7 +1786,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
             {
                 .parent = row,
                 .text = "MPE"_s,
-                .text_colours = k_mid_text_col,
+                .text_colours = k_glass_text_col,
                 .text_justification = TextJustification::CentredRight,
                 .layout {
                     .size = {k_play_label_width, k_font_body_size},
@@ -1817,7 +1801,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
             g.builder,
             {
                 .parent = row,
-                .background_fill_colours = k_mid_dark_surface_col,
+                .background_fill_colours = k_glass_control_back_col,
                 .background_fill_auto_hot_active_overlay = true,
                 .round_background_corners = 0b1111,
                 .corner_rounding = k_corner_rounding,
@@ -1836,9 +1820,9 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
             });
 
         auto const summary_colours = ColSet {
-            .base = k_mid_text_col,
-            .hot = k_mid_text_hot_col,
-            .active = k_mid_text_hot_col,
+            .base = k_glass_text_col,
+            .hot = k_glass_text_hot_col,
+            .active = k_glass_text_hot_col,
         };
 
         {
@@ -1878,9 +1862,9 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                               .font_size = 10,
                               .text_colours =
                                   ColSet {
-                                      .base = k_mid_text_dimmed_col,
-                                      .hot = k_mid_text_dimmed_col,
-                                      .active = k_mid_text_dimmed_col,
+                                      .base = k_glass_text_dimmed_col,
+                                      .hot = k_glass_text_dimmed_col,
+                                      .active = k_glass_text_dimmed_col,
                                   },
                               .parent_dictates_hot_and_active = true,
                           });
@@ -1902,9 +1886,9 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                           .size_from_text = true,
                           .text_colours =
                               ColSet {
-                                  .base = k_mid_text_dimmed_col,
-                                  .hot = k_mid_text_col,
-                                  .active = k_mid_text_col,
+                                  .base = k_glass_text_dimmed_col,
+                                  .hot = k_glass_text_col,
+                                  .active = k_glass_text_col,
                               },
                           .parent_dictates_hot_and_active = true,
                       });
@@ -1970,7 +1954,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                                           .text = ICON_FA_TRIANGLE_EXCLAMATION,
                                           .size_from_text = true,
                                           .font = FontType::Icons,
-                                          .text_colours = {Col {.c = Col::Yellow, .dark_mode = true}},
+                                          .text_colours = {Col {.c = Col::Yellow}},
                                           .parent_dictates_hot_and_active = true,
                                       });
 
@@ -1981,9 +1965,9 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                                           .size_from_text = true,
                                           .text_colours =
                                               ColSet {
-                                                  .base = Col {.c = Col::Subtext0, .dark_mode = true},
-                                                  .hot = Col {.c = Col::Text, .dark_mode = true},
-                                                  .active = Col {.c = Col::Text, .dark_mode = true},
+                                                  .base = k_dark_text_dimmed_col,
+                                                  .hot = k_dark_text_col,
+                                                  .active = k_dark_text_col,
                                               },
                                           .parent_dictates_hot_and_active = true,
                                       });
@@ -2069,7 +2053,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                                           .parent = mpe_label_cell,
                                           .text = dest_param.info.gui_label,
                                           .size_from_text = true,
-                                          .text_colours = k_mid_text_col,
+                                          .text_colours = k_glass_text_col,
                                           .tooltip = FunctionRef<String()> {[&]() -> String {
                                               return dest_param.info.tooltip;
                                           }},
@@ -2102,11 +2086,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                         },
                     .bounds = menu_btn,
                     .imgui_id = popup_id,
-                    .viewport_config = ({
-                        auto cfg = k_default_popup_menu_viewport;
-                        cfg.draw_background = DrawDarkPopupMenuBackground;
-                        cfg;
-                    }),
+                    .viewport_config = k_dark_popup_menu_viewport,
                 });
         }
 
@@ -2142,7 +2122,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
               {
                   .parent = row,
                   .text = "Key Range"_s,
-                  .text_colours = k_mid_text_col,
+                  .text_colours = k_glass_text_col,
                   .text_justification = TextJustification::CentredRight,
                   .layout {
                       .size = {k_play_label_width, k_font_body_size},
@@ -2188,7 +2168,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
             {
                 .parent = row,
                 .text = "Key Fade"_s,
-                .text_colours = k_mid_text_col,
+                .text_colours = k_glass_text_col,
                 .text_justification = TextJustification::CentredRight,
                 .layout {
                     .size = {k_play_label_width, k_font_body_size},
@@ -2257,7 +2237,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
               {
                   .parent = col,
                   .text = "Velocity to volume curve"_s,
-                  .text_colours = k_mid_text_col,
+                  .text_colours = k_glass_text_col,
                   .text_justification = TextJustification::CentredLeft,
                   .layout {
                       .size = {layout::k_fill_parent, k_font_body_size},
@@ -2305,7 +2285,7 @@ HarmonySelectionMenu(GuiState& g, LayerProcessor& layer, Box parent, HarmonyInte
                 "Choose which intervals the Harmony knob can shift grains to. Pick a preset such as Octaves, Fifths or Major Triad, or toggle individual semitones in the grid, up to four octaves above and below the root.\n\n"
                 "The root is always included, so grains that aren't shifted still play the note you pressed. Harmony is inactive until at least one interval is selected."_s,
             .width = 70,
-            .style_system = GuiStyleSystem::MidPanel,
+            .surface = GuiSurface::Glass,
         });
 
     auto const popup_id = (imgui::Id)(SourceLocationHash() ^ (u64)layer.index);
@@ -2711,7 +2691,7 @@ static void DoPlaybackPage(GuiState& g, u8 layer_index, Box parent) {
                       .text = text,
                       .size_from_text = true,
                       .font = FontType::Heading3,
-                      .text_colours = k_mid_text_dimmed_col,
+                      .text_colours = k_glass_text_dimmed_col,
                       .text_justification = TextJustification::CentredLeft,
                   });
         };
@@ -2722,7 +2702,6 @@ static void DoPlaybackPage(GuiState& g, u8 layer_index, Box parent) {
                             params.DescribedValue(layer_index, param),
                             {
                                 .width = 28,
-                                .style_system = GuiStyleSystem::MidPanel,
                                 .bidirectional = param == LayerParamIndex::GranularSpeed,
                             });
         };
@@ -2837,7 +2816,6 @@ static void DoPlaybackPage(GuiState& g, u8 layer_index, Box parent) {
                                     params.DescribedValue(layer_index, LayerParamIndex::GranularHarmony),
                                     {
                                         .width = 28,
-                                        .style_system = GuiStyleSystem::MidPanel,
                                         .greyed_out = !has_intervals,
                                         .inactive_reason = "no intervals selected"_s,
                                     });
@@ -3042,7 +3020,7 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
                   .text = text,
                   .size_from_text = true,
                   .font = FontType::Heading3,
-                  .text_colours = k_mid_text_dimmed_col,
+                  .text_colours = k_glass_text_dimmed_col,
                   .text_justification = TextJustification::CentredLeft,
               });
     };
@@ -3085,7 +3063,7 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
                   .parent = parent,
                   .id_extra = loc_hash,
                   .text = text,
-                  .text_colours = grey ? k_mid_text_dimmed_col : k_mid_text_col,
+                  .text_colours = grey ? k_glass_text_dimmed_col : k_glass_text_col,
                   .text_justification = TextJustification::Centred,
                   .layout {.size = {k_control_width, k_font_body_size}},
               });
@@ -3174,7 +3152,7 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
                                        {
                                            .parent = prev_next_row,
                                            .text = display_string,
-                                           .text_colours = grey ? k_mid_text_dimmed_col : k_mid_text_col,
+                                           .text_colours = grey ? k_glass_text_dimmed_col : k_glass_text_col,
                                            .text_justification = TextJustification::CentredLeft,
                                            .text_overflow = TextOverflowType::AllowOverflow,
                                            .layout {.size = {layout::k_fill_parent, k_mid_button_height}},
@@ -3267,9 +3245,9 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
                 {
                     .parent = cell,
                     .text = rate_text,
-                    .text_colours = secondary_greyed ? k_mid_text_dimmed_col : k_mid_text_col,
+                    .text_colours = secondary_greyed ? k_glass_text_dimmed_col : k_glass_text_col,
                     .text_justification = TextJustification::Centred,
-                    .background_fill_colours = k_mid_dark_surface_col,
+                    .background_fill_colours = k_glass_control_back_col,
                     .round_background_corners = 0b1111,
                     .corner_rounding = k_corner_rounding,
                     .layout {.size = {k_control_width, k_mid_button_height}},

@@ -14,11 +14,13 @@
 
 static ColSet MidIconButtonColours(bool greyed_out, bool is_on = false) {
     if (greyed_out)
-        return {.base = k_mid_icon_dimmed_col, .hot = k_mid_icon_dimmed_col, .active = k_mid_icon_dimmed_col};
+        return {.base = k_glass_icon_dimmed_col,
+                .hot = k_glass_icon_dimmed_col,
+                .active = k_glass_icon_dimmed_col};
     return {
-        .base = is_on ? k_mid_text_on_col : k_mid_icon_col,
-        .hot = k_mid_text_hot_col,
-        .active = k_mid_text_on_col,
+        .base = is_on ? k_glass_text_on_col : k_glass_icon_col,
+        .hot = k_glass_text_hot_col,
+        .active = k_glass_text_on_col,
     };
 }
 
@@ -26,7 +28,7 @@ Box DoMidPanelPrevNextRow(GuiBuilder& builder, Optional<Box> parent, f32 width, 
     return DoBox(builder,
                  {
                      .parent = parent,
-                     .background_fill_colours = k_mid_dark_surface_col,
+                     .background_fill_colours = k_glass_control_back_col,
                      .round_background_corners = round_corners,
                      .corner_rounding = k_corner_rounding,
                      .layout {
@@ -255,11 +257,11 @@ Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions c
               .text = text,
               .size_from_text = true,
               .font = FontType::Heading3,
-              .text_colours = options.is_selected ? Colours {k_mid_text_on_col}
+              .text_colours = options.is_selected ? Colours {k_glass_text_on_col}
                                                   : Colours {ColSet {
                                                         .base = k_tab_text_col,
                                                         .hot = k_tab_text_hot_col,
-                                                        .active = k_mid_text_on_col,
+                                                        .active = k_glass_text_on_col,
                                                     }},
               .text_justification = TextJustification::Centred,
               .parent_dictates_hot_and_active = true,
@@ -276,7 +278,7 @@ Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions c
                                    });
         if (auto const r = BoxRect(builder, dot_box)) {
             auto const window_r = builder.imgui.ViewportRectToWindowRect(*r);
-            auto const col = ToU32(options.is_selected ? k_mid_text_on_col : k_tab_text_col);
+            auto const col = ToU32(options.is_selected ? k_glass_text_on_col : k_tab_text_col);
             builder.imgui.draw_list->AddCircleFilled(window_r.Centre(), WwToPixels(2.0f), col);
         }
     }
@@ -285,7 +287,7 @@ Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions c
 }
 
 Box DoToggleIcon(GuiBuilder& builder, Box parent, ToggleIconOptions const& options) {
-    auto on_colour = options.on_colour ? *options.on_colour : k_mid_text_on_col;
+    auto on_colour = options.on_colour ? *options.on_colour : k_glass_text_on_col;
     if (options.greyed_out) on_colour.alpha = 150;
 
     return DoBox(

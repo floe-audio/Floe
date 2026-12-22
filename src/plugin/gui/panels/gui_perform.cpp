@@ -497,7 +497,6 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                 {
                     .width = 12,
                     .height = layout::k_fill_parent,
-                    .style_system = GuiStyleSystem::MidPanel,
                     .voice_blips_01 =
                         VoiceBlips01(g, layer_index, param_values::MpeDestination::Volume, volume_param),
                 });
@@ -827,7 +826,6 @@ static void DoMacrosColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                             g.engine.processor.main_params.DescribedValue(param_index),
                             {
                                 .width = k_macro_knob_width,
-                                .style_system = GuiStyleSystem::MidPanel,
                                 .greyed_out = !has_destinations,
                                 .inactive_reason = "nothing assigned"_s,
                                 .override_label = g.engine.macro_names[macro_index],

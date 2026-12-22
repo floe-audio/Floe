@@ -12,7 +12,7 @@ constexpr imgui::ViewportConfig k_default_modal_viewport {
     .mode = imgui::ViewportMode::Modal,
     .positioning = imgui::ViewportPositioning::WindowAbsolute,
     .draw_background = DrawModalViewportBackgroundWithFullscreenDim,
-    .draw_scrollbars = DrawModalScrollbars,
+    .draw_scrollbars = DrawLightScrollbars,
     .scrollbar_padding = k_scrollbar_rhs_space,
     .scrollbar_width = k_scrollbar_width,
     .scroll_button_size = k_scroll_button_size,
@@ -24,13 +24,19 @@ constexpr imgui::ViewportConfig k_default_modal_viewport {
 };
 
 constexpr imgui::ViewportConfig k_default_modal_subviewport {
-    .draw_scrollbars = DrawModalScrollbars,
+    .draw_scrollbars = DrawLightScrollbars,
     .scrollbar_padding = k_scrollbar_rhs_space,
     .scrollbar_width = k_scrollbar_width,
     .scroll_button_size = k_scroll_button_size,
     .scrollbar_visibility = {imgui::ViewportScrollbarVisibility::Never,
                              imgui::ViewportScrollbarVisibility::Auto},
 };
+
+constexpr imgui::ViewportConfig k_dark_modal_subviewport = [] {
+    auto cfg = k_default_modal_subviewport;
+    cfg.draw_scrollbars = DrawDarkScrollbars;
+    return cfg;
+}();
 
 // Creates the root container for a panel. Pass `name` to register a named rect equal to the modal bounds.
 Box DoModalRootBox(GuiBuilder& builder, String name = {});
@@ -53,7 +59,7 @@ struct DividerOptions {
     bool horizontal = false;
     bool vertical = false;
     bool subtle = false;
-    bool dark_mode = false;
+    GuiSurface surface = GuiSurface::Light;
     // Put the line on the first pixel row/column of its box instead of the centre, so that it sits flush
     // against whatever precedes it even when the layout lands on a sub-pixel position.
     bool snap_to_start = false;
@@ -95,7 +101,7 @@ bool CheckboxButton(GuiBuilder& builder,
                     Optional<String> text,
                     bool state,
                     TooltipString tooltip = k_nullopt,
-                    GuiStyleSystem style = GuiStyleSystem::Overlay,
+                    GuiSurface surface = GuiSurface::Light,
                     u64 id_extra = SourceLocationHash());
 
 struct TextButtonOptions {
@@ -130,7 +136,7 @@ struct TextInputOptions {
     bool border = true;
     bool background = true;
     bool multiline = false;
-    GuiStyleSystem style = GuiStyleSystem::Overlay;
+    GuiSurface surface = GuiSurface::Light;
 };
 
 struct TextInputResult {
@@ -149,7 +155,7 @@ struct IntFieldOptions {
     f32 width;
     s64 value;
     FunctionRef<s64(s64 value)> constrainer;
-    GuiStyleSystem style = GuiStyleSystem::Overlay;
+    GuiSurface surface = GuiSurface::Light;
     bool midi_note_names = false;
     bool greyed_out = false;
 };
@@ -164,7 +170,7 @@ struct SearchBoxOptions {
     TooltipString tooltip = k_nullopt;
     String placeholder = {};
     f32x2 size;
-    GuiStyleSystem style = GuiStyleSystem::Overlay;
+    GuiSurface surface = GuiSurface::Light;
 };
 
 // A pill-shaped search box: magnifying-glass icon, text input with placeholder text, and a clear button

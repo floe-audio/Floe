@@ -83,7 +83,7 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
                              macro_name),
               .wrap_width = k_wrap_to_parent,
               .size_from_text = true,
-              .text_colours = Col {.c = Col::Text, .dark_mode = true},
+              .text_colours = k_dark_text_col,
           });
 
     auto const knobs_row = DoBox(builder,
@@ -135,7 +135,7 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
                   .id_extra = ToInt(end),
                   .text = Format(builder.arena, "Macro at {}", end_info.percent_text),
                   .size_from_text = true,
-                  .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+                  .text_colours = k_dark_text_dimmed_col,
               });
 
         auto const knob_box = DoBox(builder,
@@ -152,7 +152,7 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
                   .parent = column,
                   .id_extra = ToInt(end),
                   .text = value_string(value),
-                  .text_colours = Col {.c = Col::Text, .dark_mode = true},
+                  .text_colours = k_dark_text_col,
                   .text_justification = TextJustification::Centred,
                   .layout {.size = {layout::k_fill_parent, k_font_body_size}},
               });
@@ -285,7 +285,7 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
                            processor.main_params.values[ToInt(macro_param_index)] * 100),
             .wrap_width = k_wrap_to_parent,
             .size_from_text = true,
-            .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+            .text_colours = k_dark_text_dimmed_col,
         });
 
     if (CheckboxButton(
@@ -299,7 +299,7 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
                            macro_name,
                            descriptor.gui_label,
                            macro_name),
-            GuiStyleSystem::TopBottomPanels))
+            GuiSurface::Dark))
         state.range_editor_keeps_current_value = !state.range_editor_keeps_current_value;
 }
 
@@ -633,11 +633,7 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
                                               },
                                           .bounds = knob_r,
                                           .imgui_id = range_popup_id,
-                                          .viewport_config = ({
-                                              auto cfg = k_default_popup_menu_viewport;
-                                              cfg.draw_background = DrawDarkPopupMenuBackground;
-                                              cfg;
-                                          }),
+                                          .viewport_config = k_dark_popup_menu_viewport,
                                       });
                     }
                 }
@@ -942,8 +938,8 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
             DrawTextInput(builder.imgui,
                           result,
                           {
-                              .text_col = {.c = Col::Text, .dark_mode = true},
-                              .cursor_col = {.c = Col::Text, .dark_mode = true},
+                              .text_col = k_dark_text_col,
+                              .cursor_col = k_dark_text_col,
                               .selection_col = {.c = Col::Highlight, .alpha = 128},
                           });
 

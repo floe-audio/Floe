@@ -190,7 +190,7 @@ InternalKeyboardGui(GuiState& g, Rect r, s32 starting_octave, s8 num_octaves) {
     auto const keyswitch_note = performance_settings.reset_keyswitch.HasValue()
                                     ? (s32)performance_settings.reset_keyswitch.Value()
                                     : -1;
-    auto const col_keyswitch = ToU32(Col {.c = Col::Blue, .dark_mode = true, .alpha = 200});
+    auto const col_keyswitch = ToU32(Col {.c = Col::Blue, .alpha = 200});
 
     auto const do_key_tooltip = [&](imgui::Id id, Rect key_rect, s32 key) {
         Tooltip(
@@ -307,7 +307,7 @@ InternalKeyboardGui(GuiState& g, Rect r, s32 starting_octave, s8 num_octaves) {
             text_r.y += key_r.h - text_height;
             text_r.h = text_height;
             g.imgui.draw_list->AddTextInRect(text_r,
-                                             ToU32(Col {.c = Col::Overlay2, .dark_mode = true}),
+                                             ToU32(k_dark_text_faint_col),
                                              "C3",
                                              {
                                                  .justification = TextJustification::Centred,
@@ -447,7 +447,7 @@ static void RenderTopDisplayContent(GuiState& g, TopDisplayOptions const& option
         DEFER { g.fonts.Pop(); };
         imgui.draw_list->AddText(
             imgui.ViewportPosToWindowPos({options.start_pos.x + text_pad_x, y_pos + options.draw_y_offset}),
-            ToU32(Col {.c = Col::Text, .dark_mode = true}),
+            ToU32(k_dark_text_col),
             "Key Ranges");
         y_pos += g.fonts.Current()->font_size + text_gap;
     }
@@ -712,7 +712,7 @@ static void RenderTopDisplayContent(GuiState& g, TopDisplayOptions const& option
                                            .h = capsule_height};
 
                         imgui.draw_list->AddTextInRect(range_text_r,
-                                                       ToU32(Col {.c = Col::Text, .dark_mode = true}),
+                                                       ToU32(k_dark_text_col),
                                                        named_range.name,
                                                        {
                                                            .justification = TextJustification::Centred,
@@ -825,7 +825,7 @@ static void TopDisplay(GuiState& g, Rect r, s32 starting_octave, s8 num_octaves,
             if (!is_screenshot) slide_progress = imgui.GetAnimatedValue(popup_id, 1.0f);
 
             imgui.draw_list->AddRectFilled(RevealedRect(imgui.curr_viewport->unpadded_bounds, slide_progress),
-                                           ToU32(Col {.c = Col::Background1, .dark_mode = true}),
+                                           ToU32(k_dark_panel_back_col),
                                            WwToPixels(k_corner_rounding));
         };
 

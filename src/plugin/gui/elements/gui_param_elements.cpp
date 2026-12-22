@@ -659,11 +659,11 @@ Box DoMenuParameter(GuiState& g,
             .parent = row,
             .text = options.override_button_text.size ? options.override_button_text
                                                       : ParamMenuText(param.info.index, param.LinearValue()),
-            .text_colours = options.greyed_out ? Colours {k_mid_text_dimmed_col}
+            .text_colours = options.greyed_out ? Colours {k_glass_text_dimmed_col}
                                                : Colours {ColSet {
-                                                     .base = k_mid_text_col,
-                                                     .hot = k_mid_text_hot_col,
-                                                     .active = k_mid_text_hot_col,
+                                                     .base = k_glass_text_col,
+                                                     .hot = k_glass_text_hot_col,
+                                                     .active = k_glass_text_hot_col,
                                                  }},
             .text_justification = TextJustification::CentredLeft,
             .text_overflow = options.allow_text_overflow ? TextOverflowType::AllowOverflow
@@ -784,7 +784,7 @@ Box DoMenuParameter(GuiState& g,
                   .parent = container,
                   .text = options.override_label.size ? options.override_label : param.info.gui_label,
                   .text_colours =
-                      options.greyed_out ? Colours {k_mid_text_dimmed_col} : Colours {k_mid_text_col},
+                      options.greyed_out ? Colours {k_glass_text_dimmed_col} : Colours {k_glass_text_col},
                   .text_justification = TextJustification::Centred,
                   .text_overflow = TextOverflowType::ShowDotsOnRight,
                   .layout {
@@ -1041,7 +1041,6 @@ Box DoKnobParameter(GuiState& g,
                                               : k_nullopt,
                      .outer_arc_percent = modulated_percent,
                      .voice_blips_01 = options.voice_blips_01,
-                     .style_system = options.style_system,
                      .greyed_out = options.greyed_out,
                      .is_fake = options.is_fake,
                      .bidirectional = options.bidirectional,
@@ -1058,24 +1057,11 @@ Box DoKnobParameter(GuiState& g,
     }
 
     if (options.label) {
-        auto const label_colours = [&]() -> Colours {
-            switch (options.style_system) {
-                case GuiStyleSystem::MidPanel: {
-                    return options.greyed_out ? Colours {k_mid_text_dimmed_col} : Colours {k_mid_text_col};
-                }
-                case GuiStyleSystem::TopBottomPanels:
-                case GuiStyleSystem::Overlay: {
-                    return Col {.c = options.greyed_out ? Col::Overlay0 : Col::Text, .dark_mode = true};
-                }
-            }
-            Panic("Invalid style system");
-        }();
-
         DoBox(g.builder,
               {
                   .parent = container,
                   .text = options.override_label.size ? options.override_label : param.info.gui_label,
-                  .text_colours = label_colours,
+                  .text_colours = options.greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
                   .text_justification = TextJustification::Centred,
                   .layout {
                       .size = {knob_width, k_font_body_size},
@@ -1210,7 +1196,6 @@ Box DoVerticalSliderParameter(GuiState& g,
                                .line_col = ToU32(options.line_col),
                                .modulation_percent = modulated_percent,
                                .voice_blips_01 = options.voice_blips_01,
-                               .style_system = options.style_system,
                                .greyed_out = options.greyed_out,
                                .is_fake = options.is_fake,
                            });
@@ -1277,8 +1262,8 @@ Box DoButtonParameter(GuiState& g,
 
     // Text label.
     auto const label_colours = ({
-        auto const base = options.greyed_out ? k_mid_text_dimmed_col : k_mid_text_col;
-        auto const hot = interactive ? k_mid_text_hot_col : base;
+        auto const base = options.greyed_out ? k_glass_text_dimmed_col : k_glass_text_col;
+        auto const hot = interactive ? k_glass_text_hot_col : base;
         Colours {ColSet {.base = base, .hot = hot, .active = hot}};
     });
     DoBox(g.builder,
@@ -1337,9 +1322,9 @@ DoMuteSoloButton(GuiState& g, Box parent, DescribedParamValue const& param, bool
                                         .active = k_mute_solo_text_on_hot_col,
                                     }}
                                   : Colours {ColSet {
-                                        .base = Col {.c = Col::White, .dark_mode = true, .alpha = 170},
-                                        .hot = k_mid_text_hot_col,
-                                        .active = k_mid_text_hot_col,
+                                        .base = Col {.c = Col::White, .alpha = 170},
+                                        .hot = k_glass_text_hot_col,
+                                        .active = k_glass_text_hot_col,
                                     }},
             .text_justification = TextJustification::Centred,
             .background_fill_colours = state ? Colours {on_back_col} : Colours {Col {.c = Col::None}},
@@ -1385,7 +1370,7 @@ void DoMuteSoloButtons(GuiState& g,
     if (auto const r = BoxRect(g.builder, container)) {
         auto const window_r = g.imgui.ViewportRectToWindowRect(*r);
         auto const rounding = WwToPixels(k_corner_rounding);
-        g.imgui.draw_list->AddRectFilled(window_r, ToU32(k_mid_dark_surface_col), rounding);
+        g.imgui.draw_list->AddRectFilled(window_r, ToU32(k_glass_control_back_col), rounding);
 
         // Divider line between the two buttons
         if (vertical)
@@ -1444,7 +1429,7 @@ Box DoIntParameter(GuiState& g,
               {
                   .parent = row,
                   .text = display_string,
-                  .text_colours = Colours {options.greyed_out ? k_mid_text_dimmed_col : k_mid_text_col},
+                  .text_colours = Colours {options.greyed_out ? k_glass_text_dimmed_col : k_glass_text_col},
                   .text_justification = TextJustification::CentredLeft,
                   .text_overflow = TextOverflowType::AllowOverflow,
                   .layout {
@@ -1562,7 +1547,7 @@ Box DoIntParameter(GuiState& g,
                   .parent = container,
                   .text = options.override_label.size ? options.override_label : param.info.gui_label,
                   .text_colours =
-                      options.greyed_out ? Colours {k_mid_text_dimmed_col} : Colours {k_mid_text_col},
+                      options.greyed_out ? Colours {k_glass_text_dimmed_col} : Colours {k_glass_text_col},
                   .text_justification = TextJustification::Centred,
                   .text_overflow = TextOverflowType::ShowDotsOnRight,
                   .layout {
@@ -1605,7 +1590,7 @@ Box DoPercentDraggerParameter(GuiState& g,
         {
             .parent = row,
             .text = display_string,
-            .text_colours = Colours {options.greyed_out ? k_mid_text_dimmed_col : k_mid_text_col},
+            .text_colours = Colours {options.greyed_out ? k_glass_text_dimmed_col : k_glass_text_col},
             .text_justification = TextJustification::CentredLeft,
             .text_overflow = TextOverflowType::AllowOverflow,
             .layout {
@@ -1702,7 +1687,7 @@ Box DoPercentDraggerParameter(GuiState& g,
                   .parent = container,
                   .text = options.override_label.size ? options.override_label : param.info.gui_label,
                   .text_colours =
-                      options.greyed_out ? Colours {k_mid_text_dimmed_col} : Colours {k_mid_text_col},
+                      options.greyed_out ? Colours {k_glass_text_dimmed_col} : Colours {k_glass_text_col},
                   .text_justification = TextJustification::Centred,
                   .text_overflow = TextOverflowType::ShowDotsOnRight,
                   .layout {

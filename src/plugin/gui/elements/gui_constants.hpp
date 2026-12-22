@@ -6,11 +6,22 @@
 
 #include "gui/framework/colours.hpp"
 
-enum class GuiStyleSystem : u8 {
-    MidPanel, // On top of an image background, uses transparent black/white shades often.
-    Overlay, // Modals and popups, often light-mode and bold.
-    TopBottomPanels, // Dark-mode, bold.
+// What an element is drawn on top of, which decides the colours it needs. See the GUI primer in knowledge/
+// for which to use where.
+enum class GuiSurface : u8 {
+    Light, // Opaque and light. Plain Col values: the neutral colours are light unless dark_mode is set.
+    Dark, // Opaque and dark. k_dark_* colours, or a Col with dark_mode set.
+    Glass, // Translucent black/white shades that work over an image or any dark colour. k_glass_* colours.
 };
+
+constexpr bool NeedsDarkModeColours(GuiSurface surface) {
+    switch (surface) {
+        case GuiSurface::Light: return false;
+        case GuiSurface::Dark:
+        case GuiSurface::Glass: return true;
+    }
+    return false;
+}
 
 constexpr f32 k_corner_rounding = 3.94f;
 constexpr f32 k_default_spacing = 16.0f;
@@ -35,14 +46,21 @@ constexpr f32 k_tooltip_avoid_gap = 3.0f;
 constexpr f32 k_peak_meter_standard_width = 21.0f;
 constexpr f32 k_graph_handle_radius = 3.5f;
 
-// Mid panel: translucent shades that sit over the library background image.
-constexpr Col k_mid_text_col {.c = Col::White, .alpha = 223};
-constexpr Col k_mid_text_dimmed_col {.c = Col::White, .alpha = 130};
-constexpr Col k_mid_text_hot_col {.c = Col::Highlight100};
-constexpr Col k_mid_text_on_col {.c = Col::Highlight200};
-constexpr Col k_mid_icon_col {.c = Col::White, .alpha = 141};
-constexpr Col k_mid_icon_dimmed_col {.c = Col::White, .alpha = 110};
-constexpr Col k_mid_dark_surface_col {.c = Col::Black, .alpha = 53};
+// GuiSurface::Glass.
+constexpr Col k_glass_text_col {.c = Col::White, .alpha = 223};
+constexpr Col k_glass_text_dimmed_col {.c = Col::White, .alpha = 130};
+constexpr Col k_glass_text_hot_col {.c = Col::Highlight100};
+constexpr Col k_glass_text_on_col {.c = Col::Highlight200};
+constexpr Col k_glass_icon_col {.c = Col::White, .alpha = 141};
+constexpr Col k_glass_icon_dimmed_col {.c = Col::White, .alpha = 110};
+constexpr Col k_glass_control_back_col {.c = Col::Black, .alpha = 53};
+
+// GuiSurface::Dark.
+constexpr Col k_dark_panel_back_col {.c = Col::Background1, .dark_mode = true};
+constexpr Col k_dark_text_col {.c = Col::Text, .dark_mode = true};
+constexpr Col k_dark_text_dimmed_col {.c = Col::Subtext0, .dark_mode = true};
+constexpr Col k_dark_text_faint_col {.c = Col::Overlay2, .dark_mode = true};
+constexpr Col k_dark_icon_col {.c = Col::Subtext1, .dark_mode = true};
 
 // Graph-like displays: envelopes, filter/LFO/effect curves, curve maps, step sequencer.
 constexpr Col k_graph_back_col {.c = Col::Black, .alpha = 37};

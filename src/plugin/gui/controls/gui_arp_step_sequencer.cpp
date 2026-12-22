@@ -67,7 +67,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
     imgui.BeginViewport(
         {
             .positioning = imgui::ViewportPositioning::WindowAbsolute,
-            .draw_scrollbars = DrawMidPanelScrollbars,
+            .draw_scrollbars = DrawGlassScrollbars,
             .scrollbar_width = WwToPixels(8.0f),
             .scroll_line_size = step_stride,
             .scroll_button_size = WwToPixels(6.0f),
@@ -346,7 +346,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                     .w = step_width,
                     .h = bar_area_height,
                 });
-                auto const hl_col = dim(recording ? WithAlphaU8(ToU32(k_mid_text_hot_col), 40)
+                auto const hl_col = dim(recording ? WithAlphaU8(ToU32(k_glass_text_hot_col), 40)
                                                   : WithAlphaU8(ToU32(k_graph_point_hover_col), 40));
                 draw_list.AddRectFilled(hl_rect, hl_col);
             }
@@ -501,8 +501,8 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                     .w = label_w,
                     .h = row_height - (label_pad * 2),
                 });
-                auto const text_col = dim(step_off ? WithAlphaU8(ToU32(k_mid_text_dimmed_col), 60)
-                                                   : ToU32(k_mid_text_dimmed_col));
+                auto const text_col = dim(step_off ? WithAlphaU8(ToU32(k_glass_text_dimmed_col), 60)
+                                                   : ToU32(k_glass_text_dimmed_col));
                 draw_list.AddTextInRect(label_rect,
                                         text_col,
                                         Format(g.scratch_arena, "{}", i + 1),
@@ -599,8 +599,8 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
             // The border is reserved for the on/off state so that hovering can never imitate it; hot is
             // shown by the fill instead.
             draw_list.AddRectFilled(label_rect,
-                                    label_hot  ? WithAlphaU8(ToU32(k_mid_text_hot_col), 30)
-                                    : step_off ? WithAlphaU8(ToU32(k_mid_text_dimmed_col), 10)
+                                    label_hot  ? WithAlphaU8(ToU32(k_glass_text_hot_col), 30)
+                                    : step_off ? WithAlphaU8(ToU32(k_glass_text_dimmed_col), 10)
                                                : WithAlphaU8(ToU32(k_graph_highlight_col), 15));
             if (!step_off)
                 draw_list.AddNonAABox(label_rect.Min(),
@@ -614,9 +614,9 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                 .w = step_width,
                 .h = btn_height,
             });
-            auto const text_col = dim(label_hot  ? ToU32(k_mid_text_hot_col)
-                                      : step_off ? WithAlphaU8(ToU32(k_mid_text_dimmed_col), 60)
-                                                 : ToU32(k_mid_text_dimmed_col));
+            auto const text_col = dim(label_hot  ? ToU32(k_glass_text_hot_col)
+                                      : step_off ? WithAlphaU8(ToU32(k_glass_text_dimmed_col), 60)
+                                                 : ToU32(k_glass_text_dimmed_col));
             draw_list.AddTextInRect(text_rect,
                                     text_col,
                                     Format(g.scratch_arena, "{}", i + 1),
@@ -633,7 +633,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                     .w = step_width,
                     .h = btn_height,
                 });
-                auto const last_text_col = dim(WithAlphaU8(ToU32(k_mid_text_dimmed_col), 80));
+                auto const last_text_col = dim(WithAlphaU8(ToU32(k_glass_text_dimmed_col), 80));
                 draw_list.AddTextInRect(last_text_rect,
                                         last_text_col,
                                         Format(g.scratch_arena, "{}", last_step_index + 1),
@@ -794,9 +794,9 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                     .avoid_r = rect,
                 });
 
-            auto const note_col = dim(note_hot   ? ToU32(k_mid_text_hot_col)
-                                      : step_off ? WithAlphaU8(ToU32(k_mid_text_dimmed_col), 60)
-                                                 : ToU32(k_mid_text_col));
+            auto const note_col = dim(note_hot   ? ToU32(k_glass_text_hot_col)
+                                      : step_off ? WithAlphaU8(ToU32(k_glass_text_dimmed_col), 60)
+                                                 : ToU32(k_glass_text_col));
             draw_list.AddTextInRect(note_rect,
                                     note_col,
                                     note_str,
@@ -857,9 +857,9 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                 imgui.PopId();
             }
 
-            auto const tie_col = dim(tie_hot    ? ToU32(k_mid_text_hot_col)
-                                     : step.tie ? ToU32(k_mid_text_on_col)
-                                                : WithAlphaU8(ToU32(k_mid_text_dimmed_col), 60));
+            auto const tie_col = dim(tie_hot    ? ToU32(k_glass_text_hot_col)
+                                     : step.tie ? ToU32(k_glass_text_on_col)
+                                                : WithAlphaU8(ToU32(k_glass_text_dimmed_col), 60));
             g.fonts.Push(g.fonts.atlas[ToInt(FontType::Icons)]);
             draw_list.AddTextInRect(tie_rect,
                                     tie_col,
@@ -983,8 +983,8 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
             constexpr f32 k_end_angle = 7.069f; // ~405 degrees (135 + 270)
             auto const value_angle = k_start_angle + (step.Gate01() * (k_end_angle - k_start_angle));
 
-            auto const track_col = dim(WithAlphaU8(ToU32(k_mid_text_dimmed_col), 40));
-            auto const fill_col = dim(knob_hot   ? ToU32(k_mid_text_hot_col)
+            auto const track_col = dim(WithAlphaU8(ToU32(k_glass_text_dimmed_col), 40));
+            auto const fill_col = dim(knob_hot   ? ToU32(k_glass_text_hot_col)
                                       : step_off ? WithAlphaU8(ToU32(k_graph_highlight_col), 60)
                                                  : ToU32(k_graph_highlight_col));
 
@@ -1047,10 +1047,10 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
         draw_list.AddRectFilled(btn_rect, ToU32(k_graph_back_col), WwToPixels(k_corner_rounding));
 
         // Toggle icon (same style as DoToggleIcon / DoButtonParameter).
-        auto const icon_col = show_all     ? ToU32(k_mid_text_on_col)
-                              : btn_hot    ? ToU32(k_mid_text_hot_col)
-                              : btn_active ? ToU32(k_mid_text_on_col)
-                                           : ToU32(k_mid_icon_col);
+        auto const icon_col = show_all     ? ToU32(k_glass_text_on_col)
+                              : btn_hot    ? ToU32(k_glass_text_hot_col)
+                              : btn_active ? ToU32(k_glass_text_on_col)
+                                           : ToU32(k_glass_icon_col);
         auto const icon_rect =
             Rect {.x = btn_rect.x + btn_pad_x, .y = btn_rect.y, .w = icon_size, .h = btn_h};
         g.fonts.Push(g.fonts.atlas[ToInt(FontType::Icons)]);
@@ -1064,9 +1064,9 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
         g.fonts.Pop();
 
         // Text label.
-        auto const text_col = btn_hot      ? ToU32(k_mid_text_hot_col)
-                              : btn_active ? ToU32(k_mid_text_hot_col)
-                                           : ToU32(k_mid_text_col);
+        auto const text_col = btn_hot      ? ToU32(k_glass_text_hot_col)
+                              : btn_active ? ToU32(k_glass_text_hot_col)
+                                           : ToU32(k_glass_text_col);
         auto const text_rect =
             Rect {.x = btn_rect.x + btn_pad_x + icon_size + gap, .y = btn_rect.y, .w = text_w, .h = btn_h};
         g.fonts.Push(g.fonts.atlas[ToInt(FontType::Heading3)]);

@@ -94,11 +94,12 @@ void DrawParameterTextInput(imgui::Context const& imgui,
     Rect const background_r {.xywh {r.CentreX() - (w / 2), text_pos.y, w, font->font_size}};
     auto const rounding = WwToPixels(k_corner_rounding);
 
-    auto const back_col = ToU32(Col {.c = Col::Background2, .dark_mode = options.dark_mode});
-    auto const border_col = ToU32(Col {.c = Col::Overlay1, .dark_mode = options.dark_mode});
-    auto const selection_col = ToU32(Col {.c = Col::Highlight, .alpha = (u8)(options.dark_mode ? 73 : 128)});
-    auto const cursor_col = ToU32(Col {.c = Col::Text, .dark_mode = options.dark_mode});
-    auto const text_col = options.dark_mode ? ToU32(k_mid_text_col) : ToU32(Col {.c = Col::Text});
+    auto const dark_mode = NeedsDarkModeColours(options.surface);
+    auto const back_col = ToU32(Col {.c = Col::Background2, .dark_mode = dark_mode});
+    auto const border_col = ToU32(Col {.c = Col::Overlay1, .dark_mode = dark_mode});
+    auto const selection_col = ToU32(Col {.c = Col::Highlight, .alpha = (u8)(dark_mode ? 73 : 128)});
+    auto const cursor_col = ToU32(Col {.c = Col::Text, .dark_mode = dark_mode});
+    auto const text_col = dark_mode ? ToU32(k_glass_text_col) : ToU32(Col {.c = Col::Text});
 
     imgui.draw_list->AddRectFilled(background_r, back_col, rounding);
     if (options.draw_border) imgui.draw_list->AddRect(background_r, border_col, rounding);
@@ -147,41 +148,6 @@ void DrawTextInput(imgui::Context& imgui,
     }
 }
 
-struct KnobColours {
-    Col inner_arc;
-    Col inner_arc_greyed_out;
-    Col inner_arc_hover;
-    Col line_hover;
-    Col outer_arc_empty;
-    Col outer_arc_overload;
-};
-
-static constexpr KnobColours k_top_bottom_panel_knob_colours {
-    .inner_arc = {.c = Col::Overlay1, .dark_mode = true},
-    .inner_arc_greyed_out = {.c = Col::Subtext1, .dark_mode = true, .alpha = 49},
-    .inner_arc_hover = {.c = Col::Subtext0, .dark_mode = true},
-    .line_hover = {.c = Col::Overlay1, .dark_mode = true},
-    .outer_arc_empty = {.c = Col::Subtext1, .dark_mode = true, .alpha = 49},
-    .outer_arc_overload = {.c = Col::Text, .dark_mode = true, .alpha = 79},
-};
-
-static constexpr KnobColours k_mid_panel_knob_colours {
-    .inner_arc = {.c = Col::White, .alpha = 168},
-    .inner_arc_greyed_out = {.c = Col::White, .alpha = 40},
-    .inner_arc_hover = {.c = Col::White, .alpha = 205},
-    .line_hover = {.c = Col::White},
-    .outer_arc_empty = {.c = Col::White, .alpha = 30},
-    .outer_arc_overload = {.c = Col::White, .alpha = 53},
-};
-
-static KnobColours const& KnobColoursForStyle(GuiStyleSystem style_system) {
-    switch (style_system) {
-        case GuiStyleSystem::MidPanel: return k_mid_panel_knob_colours;
-        case GuiStyleSystem::TopBottomPanels: return k_top_bottom_panel_knob_colours;
-        case GuiStyleSystem::Overlay: Panic("overlay style not supported yet");
-    }
-}
-
 // The width is filled by the knob. The height is not actually used.
 void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnobOptions const& options) {
     auto const c = f32x2 {r.CentreX(), r.y + (r.w / 2)};
@@ -195,25 +161,23 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
     ASSERT(outer_arc_percent >= 0 && outer_arc_percent <= 1);
     ASSERT(angle >= start_radians && angle <= end_radians);
 
-    auto const& colours = KnobColoursForStyle(options.style_system);
-
-    auto inner_arc_col = ToU32(colours.inner_arc);
+    auto inner_arc_col = ToU32({.c = Col::White, .alpha = 168});
     auto bright_arc_col = options.highlight_col;
     if (options.greyed_out) {
         bright_arc_col = WithAlphaU8(bright_arc_col, 105);
-        inner_arc_col = ToU32(colours.inner_arc_greyed_out);
+        inner_arc_col = ToU32({.c = Col::White, .alpha = 40});
     }
     auto line_col = options.line_col;
     if (!options.is_fake && !options.greyed_out &&
         (imgui.IsHot(id) || imgui.IsActive(id, MouseButton::Left))) {
-        inner_arc_col = ToU32(colours.inner_arc_hover);
-        line_col = ToU32(colours.line_hover);
+        inner_arc_col = ToU32({.c = Col::White, .alpha = 205});
+        line_col = ToU32({.c = Col::White});
     }
 
     // outer arc
     auto const outer_arc_thickness = WwToPixels(2.6f);
     auto const outer_arc_radius_mid = r.w * 0.5f;
-    auto const empty_outer_arc_col = ToU32(colours.outer_arc_empty);
+    auto const empty_outer_arc_col = ToU32({.c = Col::White, .alpha = 30});
     if (!options.overload_position) {
         imgui.draw_list->PathArcTo(c,
                                    outer_arc_radius_mid - (outer_arc_thickness / 2),
@@ -244,7 +208,7 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
                                        overload_radians_end,
                                        end_radians,
                                        32);
-            imgui.draw_list->PathStroke(ToU32(colours.outer_arc_overload), false, gain_thickness);
+            imgui.draw_list->PathStroke(ToU32({.c = Col::White, .alpha = 53}), false, gain_thickness);
         }
     }
 
@@ -313,14 +277,12 @@ void DrawVerticalSlider(imgui::Context& imgui,
                         DrawVerticalSliderOptions const& options) {
     ASSERT(percent >= 0 && percent <= 1);
 
-    auto const mid_panel_colours = options.style_system == GuiStyleSystem::MidPanel;
     auto const rounding = WwToPixels(k_corner_rounding);
     auto const is_interacting =
         !options.is_fake && (imgui.IsHot(id) || imgui.IsActive(id, MouseButton::Left));
 
     // Thin channel background (centred within the full rect)
-    auto const channel_col = mid_panel_colours ? ToU32({.c = Col::Black, .alpha = 80})
-                                               : ToU32(k_top_bottom_panel_knob_colours.inner_arc);
+    auto const channel_col = ToU32({.c = Col::Black, .alpha = 80});
     auto const channel_width = WwToPixels(4.0f);
     auto const channel_x = r.x + ((r.w - channel_width) / 2);
     Rect const channel_r {.x = channel_x, .y = r.y, .w = channel_width, .h = r.h};
@@ -393,9 +355,7 @@ void DrawVerticalSlider(imgui::Context& imgui,
         };
 
         auto handle_col = options.line_col;
-        if (is_interacting)
-            handle_col = ToU32(mid_panel_colours ? k_mid_panel_knob_colours.line_hover
-                                                 : k_top_bottom_panel_knob_colours.line_hover);
+        if (is_interacting) handle_col = ToU32({.c = Col::White});
 
         // Handle drop shadow
         auto const handle_rounding = WwToPixels(1.0f);
@@ -825,7 +785,7 @@ static void DrawScrollbar(imgui::Context const& imgui,
     }
 }
 
-void DrawMidPanelScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars) {
+void DrawGlassScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars) {
     ScrollbarColours const colours {
         .channel = ToU32({.c = Col::Black, .alpha = 60}),
         .handle = ToU32({.c = Col::White, .alpha = 70}),
@@ -839,9 +799,8 @@ void DrawMidPanelScrollbars(imgui::Context const& imgui, imgui::ViewportScrollba
         if (auto const& b = bars[bar_index]) DrawScrollbar(imgui, *b, bar_index, colours);
 }
 
-static void DrawModalScrollbarsWithMode(imgui::Context const& imgui,
-                                        imgui::ViewportScrollbars const& bars,
-                                        bool dark_mode) {
+static void
+DrawOpaqueScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars, bool dark_mode) {
     ScrollbarColours const colours {
         .channel = ToU32({.c = Col::Surface0, .dark_mode = dark_mode}),
         .handle = ToU32({.c = Col::Overlay0, .dark_mode = dark_mode}),
@@ -855,12 +814,12 @@ static void DrawModalScrollbarsWithMode(imgui::Context const& imgui,
         if (auto const& b = bars[bar_index]) DrawScrollbar(imgui, *b, bar_index, colours);
 }
 
-void DrawModalScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars) {
-    DrawModalScrollbarsWithMode(imgui, bars, false);
+void DrawLightScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars) {
+    DrawOpaqueScrollbars(imgui, bars, false);
 }
 
-void DrawModalScrollbarsDarkMode(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars) {
-    DrawModalScrollbarsWithMode(imgui, bars, true);
+void DrawDarkScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars) {
+    DrawOpaqueScrollbars(imgui, bars, true);
 }
 
 void DrawFullscreenDim(imgui::Context const& imgui) {
@@ -903,7 +862,7 @@ void DrawDarkPopupMenuBackground(imgui::Context const& imgui) {
     auto const rounding = WwToPixels(k_panel_rounding);
     auto const r = imgui.curr_viewport->unpadded_bounds;
     DrawDropShadow(imgui, r, {.rounding = rounding});
-    imgui.draw_list->AddRectFilled(r, ToU32({.c = Col::Background1, .dark_mode = true}), rounding);
+    imgui.draw_list->AddRectFilled(r, ToU32(k_dark_panel_back_col), rounding);
     DrawFloatingPanelOutline(imgui, r, rounding);
 }
 

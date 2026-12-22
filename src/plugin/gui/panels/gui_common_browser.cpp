@@ -1064,7 +1064,7 @@ static Colours BrowserRowColours(bool is_selected) {
 
 // A row's text is dimmed when there's nothing behind it to show.
 static Col BrowserRowTextColour(bool has_items) {
-    return {.c = has_items ? Col::Text : Col::Overlay2, .dark_mode = true};
+    return has_items ? k_dark_text_col : k_dark_text_faint_col;
 }
 
 // The name fills the row, ellipsised if it must, and the count sits after it.
@@ -1143,7 +1143,7 @@ Box DoFilterButton(GuiBuilder& builder,
                   .parent = options.common.parent,
                   .id_extra = options.common.id_extra,
                   .background_fill_colours = options.common.is_selected
-                                                 ? Colours {Col {.c = Col::Highlight, .dark_mode = true}}
+                                                 ? Colours {Col {.c = Col::Highlight}}
                                                  : Colours {ColSet {
                                                        .base = Col {.c = Col::Background2, .dark_mode = true},
                                                        .hot = Col {.c = Col::Surface1, .dark_mode = true},
@@ -1529,7 +1529,7 @@ static bool DoBrowseDrillDownRow(GuiBuilder& builder,
                   .text = entry.icon,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.8f,
-                  .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+                  .text_colours = k_dark_text_dimmed_col,
                   .text_justification = TextJustification::Centred,
                   .parent_dictates_hot_and_active = true,
                   .layout {
@@ -1759,7 +1759,7 @@ static Box DoBrowsePageTitle(GuiBuilder& builder, BrowsePageTitleOptions const& 
                   .size_from_text = true,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.7f,
-                  .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+                  .text_colours = k_dark_text_dimmed_col,
               });
     }
 
@@ -1769,7 +1769,7 @@ static Box DoBrowsePageTitle(GuiBuilder& builder, BrowsePageTitleOptions const& 
               .text = UppercaseAscii(builder.arena, options.title.text),
               .size_from_text = false,
               .font = FontType::Heading3,
-              .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+              .text_colours = k_dark_text_dimmed_col,
               .text_overflow = TextOverflowType::ShowDotsOnRight,
               .layout {
                   .size = {layout::k_fill_parent, k_font_heading3_size},
@@ -1783,7 +1783,7 @@ static Box DoBrowsePageTitle(GuiBuilder& builder, BrowsePageTitleOptions const& 
                   .text = FormatInline<16>("({})"_s, *options.count),
                   .size_from_text = true,
                   .font = FontType::Heading3,
-                  .text_colours = Col {.c = Col::Overlay2, .dark_mode = true},
+                  .text_colours = k_dark_text_faint_col,
               });
     }
 
@@ -2179,9 +2179,9 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
     };
 
     auto const clickable_colours = Colours {ColSet {
-        .base = Col {.c = Col::Subtext0, .dark_mode = true},
-        .hot = Col {.c = Col::Text, .dark_mode = true},
-        .active = Col {.c = Col::Text, .dark_mode = true},
+        .base = k_dark_text_dimmed_col,
+        .hot = k_dark_text_col,
+        .active = k_dark_text_col,
     }};
 
     // To the keyboard the bar is one item in the panel's up/down order. Left and right move along its
@@ -2240,7 +2240,7 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
                   .text = "›"_s,
                   .size_from_text = true,
                   .font = FontType::Body,
-                  .text_colours = Col {.c = Col::Overlay2, .dark_mode = true},
+                  .text_colours = k_dark_text_faint_col,
               });
     };
 
@@ -2259,8 +2259,7 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
                   .text = text,
                   .size_from_text = !width.HasValue(),
                   .font = FontType::Heading3,
-                  .text_colours =
-                      clickable ? clickable_colours : Colours {Col {.c = Col::Text, .dark_mode = true}},
+                  .text_colours = clickable ? clickable_colours : Colours {k_dark_text_col},
                   .text_overflow = TextOverflowType::ShowDotsOnRight,
                   .border_colours = Colours {ColSet {
                       .base = Col {.c = clickable ? Col::Overlay1 : Col::None, .dark_mode = true},
@@ -2281,9 +2280,7 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
         auto const clickable = home.action.HasValue();
         auto const crumb =
             do_cell(0, clickable, clickable ? TooltipString {home_tooltip} : TooltipString {k_nullopt});
-        do_icon(crumb,
-                ICON_FA_HOUSE,
-                clickable ? clickable_colours : Colours {Col {.c = Col::Text, .dark_mode = true}});
+        do_icon(crumb, ICON_FA_HOUSE, clickable ? clickable_colours : Colours {k_dark_text_col});
         if (clickable) handle_crumb_click(crumb, *home.action);
     }
 
@@ -2695,7 +2692,7 @@ static void DoBrowseModeOpenCollection(GuiBuilder& builder,
                   .wrap_width = k_wrap_to_parent,
                   .size_from_text = true,
                   .font = FontType::BodyItalic,
-                  .text_colours = Col {.c = Col::Overlay2, .dark_mode = true},
+                  .text_colours = k_dark_text_faint_col,
                   .layout {
                       .margins = {.lr = k_browser_row_pad_x, .tb = 3},
                   },
@@ -3757,7 +3754,7 @@ static void DoBrowserModeToggle(GuiBuilder& builder,
                   .size_from_text = true,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.7f,
-                  .text_colours = Col {.c = is_selected ? Col::Text : Col::Subtext0, .dark_mode = true},
+                  .text_colours = is_selected ? k_dark_text_col : k_dark_text_dimmed_col,
                   .parent_dictates_hot_and_active = true,
               });
 
@@ -4628,7 +4625,7 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
         return DoBox(builder,
                      {
                          .parent = panels_row,
-                         .background_fill_colours = Col {.c = Col::Background1, .dark_mode = true},
+                         .background_fill_colours = k_dark_panel_back_col,
                          .round_background_corners =
                              k_browser_results_panel_on_right ? left_panel_corners : right_panel_corners,
                          .corner_rounding = k_corner_rounding,
@@ -4729,7 +4726,7 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                 DoModalDivider(
                     builder,
                     filters_column,
-                    {.horizontal = true, .subtle = true, .dark_mode = true, .snap_to_start = true});
+                    {.horizontal = true, .subtle = true, .surface = GuiSurface::Dark, .snap_to_start = true});
         }
 
         DoBoxViewport(builder,
@@ -4758,8 +4755,7 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                           // No padding: rows run edge to edge like a menu, and the scrollbar takes width from
                           // them only when it's there.
                           .viewport_config = ({
-                              auto cfg = k_default_modal_subviewport;
-                              cfg.draw_scrollbars = DrawModalScrollbarsDarkMode;
+                              auto cfg = k_dark_modal_subviewport;
                               cfg.scroll_line_size = k_browser_item_height;
                               cfg.scrollbar_padding = 0;
                               cfg;
@@ -4774,9 +4770,10 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
         // parent's pass. So the breadcrumb is a viewport of its own, queued after the rows' viewport, and
         // the arrow keys reach it after the last row, where it is.
         if (in_browse_mode) {
-            DoModalDivider(builder,
-                           filters_column,
-                           {.horizontal = true, .subtle = true, .dark_mode = true, .snap_to_start = true});
+            DoModalDivider(
+                builder,
+                filters_column,
+                {.horizontal = true, .subtle = true, .surface = GuiSurface::Dark, .snap_to_start = true});
             DoBoxViewport(builder,
                           {
                               .run =
@@ -4873,7 +4870,7 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                       .text = FilterModeTextAbbreviated(context.state.filter_mode),
                       .size_from_text = true,
                       .font = FontType::Body,
-                      .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+                      .text_colours = k_dark_text_dimmed_col,
                       .parent_dictates_hot_and_active = true,
                   });
 

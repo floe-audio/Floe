@@ -381,9 +381,9 @@ static Box DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool at_rack_top
               .size_from_text_preserve_height = true,
               .text_colours =
                   ColSet {
-                      .base = k_mid_text_col,
-                      .hot = k_mid_text_col,
-                      .active = k_mid_text_col,
+                      .base = k_glass_text_col,
+                      .hot = k_glass_text_col,
+                      .active = k_glass_text_col,
                   },
               .text_justification = TextJustification::CentredLeft,
               .parent_dictates_hot_and_active = true,
@@ -455,11 +455,11 @@ static void DoImpulseResponseSelectorRow(GuiState& g, GuiFrameContext const& fra
         {
             .parent = btn_row,
             .text = ir_name,
-            .text_colours = greyed_out ? Colours {k_mid_text_dimmed_col}
+            .text_colours = greyed_out ? Colours {k_glass_text_dimmed_col}
                                        : Colours {ColSet {
-                                             .base = k_mid_text_col,
-                                             .hot = k_mid_text_hot_col,
-                                             .active = k_mid_text_on_col,
+                                             .base = k_glass_text_col,
+                                             .hot = k_glass_text_hot_col,
+                                             .active = k_glass_text_on_col,
                                          }},
             .text_justification = TextJustification::CentredLeft,
             .text_overflow = TextOverflowType::ShowDotsOnRight,
@@ -580,7 +580,7 @@ static void DoImpulseResponseSelector(GuiState& g,
           {
               .parent = selector_row,
               .text = "Impulse"_s,
-              .text_colours = greyed_out ? Colours {k_mid_text_dimmed_col} : Colours {k_mid_text_col},
+              .text_colours = greyed_out ? Colours {k_glass_text_dimmed_col} : Colours {k_glass_text_col},
               .text_justification = TextJustification::Centred,
               .layout {
                   .size = {layout::k_fill_parent, k_font_body_size},
@@ -666,7 +666,7 @@ static void DrawSwitchboardCard(GuiState& g, Rect card_r, SwitchboardCardOptions
     auto const text_r =
         card_r.CutLeft(SwitchboardCardLightRect(card_r).w).CutRight(SwitchboardCardIconRect(card_r).w);
     draw_list.AddTextInRect(text_r,
-                            lit               ? ToU32(k_mid_text_col)
+                            lit               ? ToU32(k_glass_text_col)
                             : options.in_rack ? ToU32(Col {.c = Col::White, .alpha = 170})
                                               : ToU32(Col {.c = Col::White, .alpha = 100}),
                             k_effect_info[ToInt(options.type)].name,
@@ -680,8 +680,8 @@ static void DrawSwitchboardCard(GuiState& g, Rect card_r, SwitchboardCardOptions
         if (options.icon_hot)
             draw_list.AddRectFilled(icon_r, ToU32(Col {.c = Col::White, .alpha = 30}), rounding);
         draw_list.AddTextInRect(icon_r,
-                                options.icon_hot  ? ToU32(k_mid_text_hot_col)
-                                : options.in_rack ? ToU32(k_mid_icon_col)
+                                options.icon_hot  ? ToU32(k_glass_text_hot_col)
+                                : options.in_rack ? ToU32(k_glass_icon_col)
                                                   : inactive_col,
                                 options.in_rack ? ICON_CUSTOM_SQUARE_CHECK ""_s : ICON_CUSTOM_SQUARE ""_s,
                                 {
@@ -953,7 +953,8 @@ static void DoFxMeterColumn(GuiState& g,
           {
               .parent = column,
               .text = options.label,
-              .text_colours = options.greyed_out ? Colours {k_mid_text_dimmed_col} : Colours {k_mid_text_col},
+              .text_colours =
+                  options.greyed_out ? Colours {k_glass_text_dimmed_col} : Colours {k_glass_text_col},
               .text_justification = TextJustification::Centred,
               .layout {
                   .size = {layout::k_fill_parent, k_font_body_size},
@@ -1736,7 +1737,7 @@ static void DoEffectParams(GuiState& g,
                       {
                           .parent = label_and_menu,
                           .text = Format(g.scratch_arena, "{}", band_number),
-                          .text_colours = greyed_out ? k_mid_text_dimmed_col : k_mid_text_col,
+                          .text_colours = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
                           .text_justification = TextJustification::CentredLeft,
                           .layout {
                               .size = {8, k_font_body_size},
@@ -1755,7 +1756,6 @@ static void DoEffectParams(GuiState& g,
                 ParameterComponentOptions const small_knob_opts {
                     .width = k_small_knob_w,
                     .knob_highlight_col = highlight_col,
-                    .style_system = GuiStyleSystem::MidPanel,
                     .greyed_out = greyed_out,
                 };
                 DoKnobParameter(g, row, params.DescribedValue(bp[1]), small_knob_opts);
@@ -1769,7 +1769,6 @@ static void DoEffectParams(GuiState& g,
                                 {
                                     .width = k_small_knob_w,
                                     .knob_highlight_col = highlight_col,
-                                    .style_system = GuiStyleSystem::MidPanel,
                                     .greyed_out = gain_greyed,
                                     .bidirectional = true,
                                 });
@@ -2031,9 +2030,9 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
                     .font = FontType::Icons,
                     .text_colours =
                         ColSet {
-                            .base = k_mid_icon_col,
-                            .hot = k_mid_text_hot_col,
-                            .active = k_mid_text_hot_col,
+                            .base = k_glass_icon_col,
+                            .hot = k_glass_text_hot_col,
+                            .active = k_glass_text_hot_col,
                         },
                     .text_justification = TextJustification::Centred,
                     .layout {
@@ -2061,9 +2060,9 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
                     .font = FontType::Icons,
                     .text_colours =
                         ColSet {
-                            .base = is_on ? cols.highlight : k_mid_icon_col,
-                            .hot = k_mid_text_hot_col,
-                            .active = k_mid_text_hot_col,
+                            .base = is_on ? cols.highlight : k_glass_icon_col,
+                            .hot = k_glass_text_hot_col,
+                            .active = k_glass_text_hot_col,
                         },
                     .text_justification = TextJustification::Centred,
                     .layout {
@@ -2221,7 +2220,7 @@ static void DoEffectDragAndDrop(GuiState& g,
                                          ChangeBrightness(ToU32(drag_cols.highlight), 0.6f),
                                          rounding);
         g.imgui.draw_list->AddTextInRect(floating_r,
-                                         ToU32(k_mid_text_col),
+                                         ToU32(k_glass_text_col),
                                          text,
                                          {.justification = TextJustification::Centred});
 
@@ -2308,7 +2307,7 @@ static void DoEffects(GuiState& g, GuiFrameContext const& frame_context, Box str
                       .imgui_id = SourceLocationHash(),
                       .viewport_config =
                           {
-                              .draw_scrollbars = DrawMidPanelScrollbars,
+                              .draw_scrollbars = DrawGlassScrollbars,
                               .padding = {.r = k_scrollbar_width},
                               .scrollbar_padding = k_scrollbar_rhs_space,
                               .scroll_button_size = k_scroll_button_size,

@@ -35,7 +35,7 @@ void DrawVoiceMarkerLine(imgui::Context const& imgui,
                          VoiceMarkerLineOptions const& options);
 
 struct DrawParameterTextInputOptions {
-    bool dark_mode = true;
+    GuiSurface surface = GuiSurface::Glass;
     bool draw_border = true;
 };
 
@@ -60,7 +60,6 @@ struct DrawKnobOptions {
     Optional<f32> overload_position;
     Optional<f32> outer_arc_percent;
     Span<f32 const> voice_blips_01 {}; // Per-voice markers drawn on the outer arc.
-    GuiStyleSystem style_system;
     bool greyed_out;
     bool is_fake;
     bool bidirectional;
@@ -124,7 +123,6 @@ struct DrawVerticalSliderOptions {
     u32 line_col;
     Optional<f32> modulation_percent; // If set, draws a line at this position showing the modulated value.
     Span<f32 const> voice_blips_01 {}; // Per-voice markers drawn on the channel.
-    GuiStyleSystem style_system;
     bool greyed_out;
     bool is_fake;
 };
@@ -142,10 +140,10 @@ void DrawPeakMeter(imgui::Context& imgui,
 
 void DrawOverlayTooltipForRect(imgui::Context const& imgui, Fonts& fonts, DrawTooltipArgs const& args);
 
-void DrawMidPanelScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars);
+void DrawLightScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars);
+void DrawDarkScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars);
+void DrawGlassScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars);
 
-void DrawModalScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars);
-void DrawModalScrollbarsDarkMode(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars);
 void DrawFullscreenDim(imgui::Context const& imgui);
 
 // Panels that float over the main UI (browsers, dark popups): a lighter dim than a full modal, and an

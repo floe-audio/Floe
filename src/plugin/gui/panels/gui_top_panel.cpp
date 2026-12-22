@@ -237,7 +237,7 @@ static Box DoTopPanelIconButton(GuiBuilder& builder,
                                 String tooltip,
                                 f32 font_scale,
                                 f32 padding_x,
-                                Col colour = {.c = Col::Subtext1, .dark_mode = true},
+                                Col colour = k_dark_icon_col,
                                 u64 id_extra = SourceLocationHash(),
                                 bool disabled = false,
                                 TooltipString value_popup = k_nullopt) {
@@ -375,7 +375,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                                  StateModifiedFromPinned(g) ? " (modified)"_s : ""_s),
                   .text_colours =
                       ColSet {
-                          .base {.c = Col::Text, .dark_mode = true},
+                          .base = k_dark_text_col,
                           .hot {.c = Col::Highlight},
                           .active {.c = Col::Highlight},
                       },
@@ -432,7 +432,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                                             .font = FontType::BodyItalic,
                                             .text_colours =
                                                 ColSet {
-                                                    .base {.c = Col::Subtext0, .dark_mode = true},
+                                                    .base = k_dark_text_dimmed_col,
                                                     .hot {.c = Col::Subtext1, .dark_mode = true},
                                                     .active {.c = Col::Subtext1, .dark_mode = true},
                                                 },
@@ -605,7 +605,7 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
                                  ? String {InstanceId(g.engine.autosave_state)}
                                  : ""_s),
               .size_from_text = true,
-              .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+              .text_colours = k_dark_text_dimmed_col,
               .name = "top-panel.version"_s,
           });
 
@@ -934,7 +934,7 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
                   .parent = readout_box,
                   .text = "LUFS"_s,
                   .font_size = k_readout_font_size,
-                  .text_colours = Col {.c = Col::Overlay2, .dark_mode = true},
+                  .text_colours = k_dark_text_faint_col,
                   .text_justification = TextJustification::CentredLeft,
                   .layout {.size = {layout::k_fill_parent, k_readout_font_size}},
               });
@@ -976,7 +976,7 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
                       .id_extra = index,
                       .text = prefix,
                       .font_size = k_readout_font_size,
-                      .text_colours = Col {.c = Col::Overlay2, .dark_mode = true},
+                      .text_colours = k_dark_text_faint_col,
                       .layout {.size = {k_readout_font_size, k_readout_font_size}},
                   });
             DoBox(builder,
@@ -987,7 +987,7 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
                                   ? String {"-∞"}
                                   : String {Format(builder.arena, "{.1}", lufs)},
                       .font_size = k_readout_font_size,
-                      .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+                      .text_colours = k_dark_text_dimmed_col,
                       .text_justification = TextJustification::CentredLeft,
                       .layout {.size = {layout::k_fill_parent, k_readout_font_size}},
                   });

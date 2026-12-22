@@ -12,7 +12,7 @@ constexpr imgui::ViewportConfig k_default_popup_menu_viewport {
     .mode = imgui::ViewportMode::PopupMenu,
     .positioning = imgui::ViewportPositioning::AutoPosition,
     .draw_background = DrawOverlayViewportBackground,
-    .draw_scrollbars = DrawModalScrollbars,
+    .draw_scrollbars = DrawLightScrollbars,
     .padding = {.lr = 1, .tb = k_panel_rounding},
     .scrollbar_padding = k_scrollbar_rhs_space,
     .scrollbar_width = k_scrollbar_width,
@@ -20,11 +20,19 @@ constexpr imgui::ViewportConfig k_default_popup_menu_viewport {
     .auto_size = true,
 };
 
+// For popups that contain parameter controls, rather than a menu of items to choose from.
+constexpr imgui::ViewportConfig k_dark_popup_menu_viewport = [] {
+    auto cfg = k_default_popup_menu_viewport;
+    cfg.draw_background = DrawDarkPopupMenuBackground;
+    cfg.draw_scrollbars = DrawDarkScrollbars;
+    return cfg;
+}();
+
 struct MenuOpenButtonOptions {
     String text;
     TooltipString tooltip = k_nullopt;
     f32 width = layout::k_hug_contents;
-    GuiStyleSystem style_system = GuiStyleSystem::Overlay;
+    GuiSurface surface = GuiSurface::Light;
 };
 
 Box MenuOpenButton(GuiBuilder& builder,

@@ -10,26 +10,26 @@
 
 Box MenuOpenButton(GuiBuilder& builder, Box parent, MenuOpenButtonOptions const& options, u64 id_extra) {
     auto const background_colours = [&]() -> Colours {
-        switch (options.style_system) {
-            case GuiStyleSystem::MidPanel: return k_mid_dark_surface_col;
-            case GuiStyleSystem::Overlay:
-            case GuiStyleSystem::TopBottomPanels: return Col {.c = Col::Background2};
+        switch (options.surface) {
+            case GuiSurface::Light: return Col {.c = Col::Background2};
+            case GuiSurface::Dark: return Col {.c = Col::Background2, .dark_mode = true};
+            case GuiSurface::Glass: return k_glass_control_back_col;
         }
-        return Col {.c = Col::Background2};
+        PanicIfReached();
     }();
 
     auto const text_colours = [&]() -> Colours {
-        switch (options.style_system) {
-            case GuiStyleSystem::MidPanel:
+        switch (options.surface) {
+            case GuiSurface::Light: return Col {.c = Col::Text};
+            case GuiSurface::Dark: return k_dark_text_col;
+            case GuiSurface::Glass:
                 return ColSet {
-                    .base = k_mid_text_col,
-                    .hot = k_mid_text_hot_col,
-                    .active = k_mid_text_hot_col,
+                    .base = k_glass_text_col,
+                    .hot = k_glass_text_hot_col,
+                    .active = k_glass_text_hot_col,
                 };
-            case GuiStyleSystem::Overlay:
-            case GuiStyleSystem::TopBottomPanels: return Col {.c = Col::Text};
         }
-        return Col {.c = Col::Text};
+        PanicIfReached();
     }();
 
     auto const button =

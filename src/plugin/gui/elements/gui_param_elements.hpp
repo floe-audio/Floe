@@ -15,12 +15,14 @@
 struct AudioProcessor;
 struct StereoPeakMeter;
 
+// Parameter controls always use GuiSurface::Glass colours, so they can be placed on the mid panel or on any
+// dark panel or popup, but not on a light one.
+
 struct ParameterComponentOptions {
     f32 width; // In window-width units.
     f32 knob_height_fraction = 0.96f; // Height of the knob aspect = width * knob_height_fraction.
     Col knob_highlight_col = {Col::Highlight};
     Col knob_line_col = {Col::Background0};
-    GuiStyleSystem style_system {};
     bool greyed_out = false;
     bool bidirectional = false;
     bool is_fake = false;
@@ -123,7 +125,6 @@ struct VerticalSliderParameterOptions {
     f32 height;
     Col highlight_col = {Col::Highlight};
     Col line_col = {Col::Background0};
-    GuiStyleSystem style_system {};
     bool greyed_out = false;
     bool is_fake = false;
     String override_tooltip {};

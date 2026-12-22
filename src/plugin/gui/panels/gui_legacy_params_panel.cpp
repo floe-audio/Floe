@@ -21,7 +21,7 @@ static void DrawDarkModePanelBackground(imgui::Context const& imgui) {
     auto const rounding = WwToPixels(k_panel_rounding);
     auto const r = imgui.curr_viewport->unpadded_bounds;
     DrawDropShadow(imgui, r, {.rounding = rounding});
-    imgui.draw_list->AddRectFilled(r, ToU32({.c = Col::Background1, .dark_mode = true}), rounding);
+    imgui.draw_list->AddRectFilled(r, ToU32(k_dark_panel_back_col), rounding);
 }
 
 static bool IsVelocityLegacyParam(ParamIndex p) {
@@ -88,7 +88,7 @@ static void LegacyParamRow(GuiBuilder& builder, GuiState& g, ParamDescriptor con
               .text = desc.ModuleString(" › "),
               .size_from_text = true,
               .font = FontType::Body,
-              .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+              .text_colours = k_dark_text_dimmed_col,
           });
 
     DoBox(builder,
@@ -97,7 +97,7 @@ static void LegacyParamRow(GuiBuilder& builder, GuiState& g, ParamDescriptor con
               .text = desc.name,
               .size_from_text = true,
               .font = FontType::Body,
-              .text_colours = Col {.c = Col::Text, .dark_mode = true},
+              .text_colours = k_dark_text_col,
           });
 
     DoBox(builder,
@@ -172,7 +172,7 @@ static void LegacyParamRow(GuiBuilder& builder, GuiState& g, ParamDescriptor con
               .text = ICON_FA_WAND_MAGIC_SPARKLES,
               .size_from_text = true,
               .font = FontType::Icons,
-              .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+              .text_colours = k_dark_text_dimmed_col,
               .parent_dictates_hot_and_active = true,
           });
 
@@ -182,7 +182,7 @@ static void LegacyParamRow(GuiBuilder& builder, GuiState& g, ParamDescriptor con
               .text = "Update"_s,
               .size_from_text = true,
               .font = FontType::Body,
-              .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+              .text_colours = k_dark_text_dimmed_col,
               .parent_dictates_hot_and_active = true,
           });
 
@@ -244,7 +244,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
                 .wrap_width = k_wrap_to_parent,
                 .size_from_text = true,
                 .font = FontType::Body,
-                .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+                .text_colours = k_dark_text_dimmed_col,
             });
     }
 
@@ -290,7 +290,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
                   .text = ICON_FA_WAND_MAGIC_SPARKLES,
                   .size_from_text = true,
                   .font = FontType::Icons,
-                  .text_colours = Col {.c = Col::Text, .dark_mode = true},
+                  .text_colours = k_dark_text_col,
                   .parent_dictates_hot_and_active = true,
               });
 
@@ -300,7 +300,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
                   .text = "Update all to current parameters"_s,
                   .size_from_text = true,
                   .font = FontType::Body,
-                  .text_colours = Col {.c = Col::Text, .dark_mode = true},
+                  .text_colours = k_dark_text_col,
                   .parent_dictates_hot_and_active = true,
               });
 
@@ -323,7 +323,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
                   .text = ICON_FA_TRIANGLE_EXCLAMATION,
                   .size_from_text = true,
                   .font = FontType::Icons,
-                  .text_colours = Col {.c = Col::Yellow, .dark_mode = true},
+                  .text_colours = Col {.c = Col::Yellow},
               });
 
         DoBox(
@@ -335,7 +335,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
                 .wrap_width = k_wrap_to_parent,
                 .size_from_text = true,
                 .font = FontType::Body,
-                .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+                .text_colours = k_dark_text_dimmed_col,
             });
 
         if (modernise_btn.button_fired) {
@@ -373,9 +373,9 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
                   .font = FontType::Icons,
                   .text_colours =
                       ColSet {
-                          .base {.c = Col::Text, .dark_mode = true},
-                          .hot {.c = Col::Subtext0, .dark_mode = true},
-                          .active {.c = Col::Text, .dark_mode = true},
+                          .base = k_dark_text_col,
+                          .hot = k_dark_text_dimmed_col,
+                          .active = k_dark_text_col,
                       },
                   .parent_dictates_hot_and_active = true,
               });
@@ -385,7 +385,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
                   .text = text,
                   .size_from_text = true,
                   .font = FontType::Body,
-                  .text_colours = Col {.c = Col::Text, .dark_mode = true},
+                  .text_colours = k_dark_text_col,
                   .parent_dictates_hot_and_active = true,
               });
 
@@ -408,7 +408,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
                     .wrap_width = k_wrap_to_parent,
                     .size_from_text = true,
                     .font = FontType::Body,
-                    .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+                    .text_colours = k_dark_text_dimmed_col,
                 });
         }
     }
@@ -428,7 +428,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
                     .wrap_width = k_wrap_to_parent,
                     .size_from_text = true,
                     .font = FontType::Body,
-                    .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+                    .text_colours = k_dark_text_dimmed_col,
                 });
 
             auto const list = DoBox(builder,
@@ -474,7 +474,7 @@ static void LegacyParamsPanel(GuiBuilder& builder, GuiState& g) {
                   .parent = title_container,
                   .text = "Legacy Parameters",
                   .font = FontType::Heading1,
-                  .text_colours = Col {.c = Col::Text, .dark_mode = true},
+                  .text_colours = k_dark_text_col,
                   .layout {
                       .size = {layout::k_fill_parent, k_font_heading1_size},
                   },
@@ -486,7 +486,7 @@ static void LegacyParamsPanel(GuiBuilder& builder, GuiState& g) {
                   .text = ICON_FA_XMARK,
                   .size_from_text = true,
                   .font = FontType::Icons,
-                  .text_colours = Col {.c = Col::Subtext0, .dark_mode = true},
+                  .text_colours = k_dark_text_dimmed_col,
                   .background_fill_auto_hot_active_overlay = true,
                   .round_background_corners = 0b1111,
                   .button_behaviour =
@@ -497,7 +497,7 @@ static void LegacyParamsPanel(GuiBuilder& builder, GuiState& g) {
               });
     }
 
-    DoModalDivider(builder, root, {.horizontal = true, .dark_mode = true});
+    DoModalDivider(builder, root, {.horizontal = true, .surface = GuiSurface::Dark});
 
     DoBoxViewport(builder,
                   {
@@ -510,11 +510,7 @@ static void LegacyParamsPanel(GuiBuilder& builder, GuiState& g) {
                                           },
                                       }),
                       .imgui_id = builder.imgui.MakeId("LegacyParamsContent"),
-                      .viewport_config = ({
-                          auto cfg = k_default_modal_subviewport;
-                          cfg.draw_scrollbars = DrawModalScrollbarsDarkMode;
-                          cfg;
-                      }),
+                      .viewport_config = k_dark_modal_subviewport,
                   });
 }
 
