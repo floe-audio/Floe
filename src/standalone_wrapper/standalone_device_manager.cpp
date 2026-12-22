@@ -605,12 +605,12 @@ static void SetupDeviceStore(DeviceManager& dm, ArenaAllocator& arena) {
     if (auto const r = persistent_store::Get(*dm.store, k_audio_device_store_key);
         r.tag == persistent_store::GetResult::Found) {
         auto const data = r.Get<persistent_store::Value const*>()->data;
-        Assign(dm.audio.selected_name, String {(char const*)data.data, data.size});
+        dm.audio.selected_name = OwnedString::Clone(String {(char const*)data.data, data.size});
     }
     if (auto const r = persistent_store::Get(*dm.store, k_audio_backend_store_key);
         r.tag == persistent_store::GetResult::Found) {
         auto const data = r.Get<persistent_store::Value const*>()->data;
-        Assign(dm.audio.selected_backend_name, String {(char const*)data.data, data.size});
+        dm.audio.selected_backend_name = OwnedString::Clone(String {(char const*)data.data, data.size});
     }
 }
 
@@ -645,7 +645,7 @@ void DeinitDevices(DeviceManager& dm) {
 
 static void ApplyAudioSelection(DeviceManager& dm, String name) {
     ASSERT(g_is_logical_main_thread);
-    Assign(dm.audio.selected_name, name);
+    dm.audio.selected_name = OwnedString::Clone(name);
     SaveDeviceSelection(dm, k_audio_device_store_key, name);
 
     CloseAudio(dm);
@@ -669,7 +669,7 @@ static void ApplyMidiInputEnabled(DeviceManager& dm, String name, bool enabled) 
 
 static void ApplyBackendSelection(DeviceManager& dm, String name) {
     ASSERT(g_is_logical_main_thread);
-    Assign(dm.audio.selected_backend_name, name);
+    dm.audio.selected_backend_name = OwnedString::Clone(name);
     SaveDeviceSelection(dm, k_audio_backend_store_key, name);
 
     CloseAudio(dm);
@@ -804,7 +804,7 @@ void SetupHostDeviceCallbacks(FloeClapExtensionHost& ext, DeviceManager& dm) {
         ASSERT(g_is_logical_main_thread);
         ASSERT(host->context);
         auto& dm = *(DeviceManager*)host->context;
-        MallocArrayList<char> const* name = nullptr;
+        OwnedString const* name = nullptr;
         Span<HostDeviceInfo const> list {};
         switch (type) {
             case HostDeviceType::AudioOutput:

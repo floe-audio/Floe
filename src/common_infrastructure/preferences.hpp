@@ -353,7 +353,7 @@ Optional<usize> Init(Preferences& preferences, Span<String const> possible_paths
 void Deinit(Preferences& preferences);
 
 struct FileWrite {
-    MallocArrayList<char> data {};
+    OwnedString data {};
     String path {}; // Not owned: must outlive the write.
     s128 last_modified_ns {};
 };

@@ -5,6 +5,8 @@
 
 #include "os/filesystem.hpp"
 
+#include "common_infrastructure/common_errors.hpp"
+
 constexpr u64 k_save_preset_last_path_store_id = HashFnv1a("file_picker.save_preset_last_path");
 constexpr u64 k_load_license_last_path_store_id = HashFnv1a("file_picker.load_license_last_path");
 constexpr u64 k_load_preset_last_path_store_id = HashFnv1a("file_picker.load_preset_last_path");
@@ -209,12 +211,10 @@ void OpenFilePickerLoadPreset(FilePickerState& state,
     state.data = FilePickerStateType::LoadPreset;
 }
 
-ErrorCodeOr<MallocArrayList<char>> ReadLicenseFile(LicenseFileRead const& request) {
-    ArenaAllocatorWithInlineStorage<Kb(4)> scratch_arena {Malloc::Instance()};
-    auto const contents = TRY(ReadEntireFile(request.path, scratch_arena));
-    MallocArrayList<char> result {};
-    Assign(result, contents);
-    return result;
+ErrorCodeOr<OwnedString> ReadLicenseFile(LicenseFileRead const& request) {
+    auto file = TRY(OpenFile(request.path, FileMode::Read()));
+    if (TRY(file.FileSize()) > Mb(1)) return ErrorCode {CommonError::InvalidFileFormat};
+    return OwnedString::FromOwnedAllocation(TRY(file.ReadWholeFile(Malloc::Instance())));
 }
 
 void ApplyLicenseFileOnceRead(LicenseFileReadOperation& license_file_read,
@@ -267,7 +267,7 @@ void CheckForFilePickerResults(GuiFrameInput const& frame_input,
         case FilePickerStateType::LoadLicenseFile: {
             auto const& license_path = frame_input.file_picker_results.first->data;
             LicenseFileRead request {};
-            Assign(request.path, license_path);
+            request.path = OwnedString::Clone(license_path);
             Submit(context.license_file_read, context.thread_pool, Move(request));
             RememberPickedFileFolder(store, k_load_license_last_path_store_id, license_path);
             break;

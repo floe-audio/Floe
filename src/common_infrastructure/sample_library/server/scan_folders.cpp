@@ -239,7 +239,7 @@ void AsyncScanFolder(ScanFolders& sf, String path, bool lock) {
                              .work =
                                  [path = cloned_path, &sf]() {
                                      ScanFolders::ScanFolderResult result {};
-                                     result.path = CreateMallocedString(path);
+                                     result.path = OwnedString::Clone(path);
                                      result.outcome = DoFolderScanning(sf, path);
                                      return Move(result);
                                  },

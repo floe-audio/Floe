@@ -49,8 +49,8 @@ struct DeviceManager {
         Span<HostDeviceInfo> backends {};
         Span<ma_backend> backend_ids {};
 
-        MallocArrayList<char> selected_name {};
-        MallocArrayList<char> selected_backend_name {};
+        OwnedString selected_name {};
+        OwnedString selected_backend_name {};
 
         bool failed = false;
 

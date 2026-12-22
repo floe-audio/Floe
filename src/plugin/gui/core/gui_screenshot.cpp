@@ -788,7 +788,7 @@ void MaybeWriteUiDump(GuiState& g) {
 
     auto const json = json_out.WrittenString();
     if (json == String {g.last_ui_dump}) return;
-    Assign(g.last_ui_dump, json);
+    g.last_ui_dump = OwnedString::Clone(json);
 
     // Write then rename so that readers never see a partially written file.
     auto const temp_path = fmt::Format(arena, "{}.tmp", out_path);

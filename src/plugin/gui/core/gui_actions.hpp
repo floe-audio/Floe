@@ -22,7 +22,7 @@ enum class TrashItemType : u8 {
 };
 
 struct TrashRequest {
-    MallocArrayList<char> path {};
+    OwnedString path {};
     TrashItemType type {};
 };
 

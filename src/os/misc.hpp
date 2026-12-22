@@ -236,6 +236,8 @@ using PageArrayList = OwningArrayList<Type, PageAllocator>;
 template <typename Type>
 using MallocObjectList = ObjectList<Type, Malloc>;
 
+using OwnedString = OwnedSpan<char, Malloc>;
+
 enum class StdStream : u8 { Out, Err };
 
 // Unbuffered, signal-safe on Unix

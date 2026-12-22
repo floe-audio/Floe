@@ -33,6 +33,7 @@
 #include "container/hash_table.hpp" // IWYU pragma: export
 #include "container/object_list.hpp" // IWYU pragma: export
 #include "container/optional.hpp" // IWYU pragma: export
+#include "container/owned_span.hpp" // IWYU pragma: export
 #include "container/pair.hpp" // IWYU pragma: export
 #include "container/path_pool.hpp" // IWYU pragma: export
 #include "container/queue.hpp" // IWYU pragma: export

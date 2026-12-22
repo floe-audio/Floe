@@ -150,10 +150,9 @@ Optional<FileWrite> TakeFileWriteIfNeeded(Store& store) {
     FileWrite result {.last_modified_ns = NanosecondsSinceEpoch()};
     store.file_last_modified_microsec = (u64)(result.last_modified_ns / 1000);
 
-    ArenaAllocatorWithInlineStorage<Kb(4)> scratch_arena {Malloc::Instance()};
-    AllocatingWriter writer {scratch_arena};
+    AllocatingWriter writer {Malloc::Instance()};
     MUST(Write(store, writer.writer));
-    Assign(result.data, writer.Written());
+    result.data = OwnedSpan<u8, Malloc>::FromOwnedAllocation(writer.ToOwnedSpan());
     result.path = store.filepath;
     return result;
 }

@@ -35,14 +35,14 @@ struct Engine : ProcessorListener {
         BoundedArray<sample_lib_server::RequestId, k_num_layers + 1> requests;
         BoundedArray<sample_lib_server::LoadResult, k_num_layers + 1> retained_results;
         StateSnapshot snapshot;
-        MallocArrayList<char> preset_path {}; // May be empty
+        OwnedString preset_path {}; // May be empty
         StateSource source;
         bool update_pinned_snapshot_on_complete = true;
     };
 
     struct PinnedSnapshot {
         StateSnapshot state {DefaultStateSnapshot()};
-        MallocArrayList<char> preset_path {}; // May be empty
+        OwnedString preset_path {}; // May be empty
 
         // We sometimes don't have the full path, but it's worth seeing if it's our known preset index. To
         // avoid wasteful repeated lookup in the preset index, we use this bool to only do it once.
@@ -50,14 +50,14 @@ struct Engine : ProcessorListener {
     };
 
     struct PresetFileLoad {
-        MallocArrayList<char> path {};
+        OwnedString path {};
         bool is_default_preset {};
     };
     // Nullopt when a default preset's file is missing: not worth an error.
     using PresetFileLoadResult = Optional<ErrorCodeOr<StateSnapshot>>;
 
     struct PresetFileSave {
-        MallocArrayList<char> path {};
+        OwnedString path {};
         StateSnapshot state {};
         u32 state_generation {};
         bool write_experimental_params {};

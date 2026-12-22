@@ -107,7 +107,7 @@ static void SetPinnedSnapshot(Engine& engine, StateSnapshot const& state, String
         ASSERT(path::IsAbsolute(preset_path));
     }
     engine.pinned_snapshot.state = state;
-    Assign(engine.pinned_snapshot.preset_path, preset_path);
+    engine.pinned_snapshot.preset_path = OwnedString::Clone(preset_path);
     engine.pinned_snapshot.preset_path_needs_lookup = preset_path.size == 0;
     ASSERT(engine.pinned_snapshot.state.extras.display_name.size);
 }
@@ -181,7 +181,7 @@ void LoadState(Engine& engine, StateSnapshot const& state, LoadStateOptions cons
         engine.pending_state_change.Emplace();
         auto& pending = *engine.pending_state_change;
         pending.snapshot = state;
-        Assign(pending.preset_path, preset_path);
+        pending.preset_path = OwnedString::Clone(preset_path);
         pending.source = source;
         pending.update_pinned_snapshot_on_complete = update_pinned_snapshot;
 
@@ -862,7 +862,7 @@ static void RequestPresetFileLoad(Engine& engine, String path, bool is_default_p
     engine.loading_default_preset = is_default_preset;
 
     Engine::PresetFileLoad request {.is_default_preset = is_default_preset};
-    Assign(request.path, path);
+    request.path = OwnedString::Clone(path);
     Submit(engine.preset_file_load, engine.shared_engine_systems.thread_pool, Move(request));
 }
 
@@ -957,7 +957,7 @@ void SaveCurrentStateToFile(Engine& engine, String path) {
         .write_experimental_params =
             prefs::GetBool(engine.shared_engine_systems.prefs, ExperimentalParamsPreferenceDescriptor()),
     };
-    Assign(request.path, path);
+    request.path = OwnedString::Clone(path);
 
     // Mint a new UUID only when the snapshot has none, or the user is saving to a different
     // file than the currently-pinned one. An empty pinned preset_path is treated as "unknown",

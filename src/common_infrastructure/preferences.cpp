@@ -998,10 +998,9 @@ Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Optional<String> o
     prefs.last_known_file_modified_time = NanosecondsSinceEpoch();
     FileWrite result {.last_modified_ns = prefs.last_known_file_modified_time};
 
-    ArenaAllocatorWithInlineStorage<Kb(4)> scratch_arena {Malloc::Instance()};
-    AllocatingWriter writer {scratch_arena};
+    AllocatingWriter writer {Malloc::Instance()};
     MUST(WritePreferencesTable(prefs, writer.writer));
-    Assign(result.data, writer.WrittenString());
+    result.data = OwnedString::FromOwnedAllocation(writer.ToOwnedString());
     result.path = override_write_path.ValueOr(PreferencesFilepath());
     return result;
 }

@@ -16,7 +16,7 @@ void RequestTrash(FileTrasher& trasher, TrashItemType type, String path) {
     ASSERT(g_is_logical_main_thread);
     ASSERT(path.size);
     TrashRequest request {.type = type};
-    Assign(request.path, path);
+    request.path = OwnedString::Clone(path);
     Submit(trasher.operation, trasher.thread_pool, Move(request));
 }
 

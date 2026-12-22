@@ -36,12 +36,12 @@ struct FilePickerState {
 };
 
 struct LicenseFileRead {
-    MallocArrayList<char> path {};
+    OwnedString path {};
 };
 
-using LicenseFileReadOperation = AsyncOperation<LicenseFileRead, ErrorCodeOr<MallocArrayList<char>>>;
+using LicenseFileReadOperation = AsyncOperation<LicenseFileRead, ErrorCodeOr<OwnedString>>;
 
-ErrorCodeOr<MallocArrayList<char>> ReadLicenseFile(LicenseFileRead const& request);
+ErrorCodeOr<OwnedString> ReadLicenseFile(LicenseFileRead const& request);
 
 void ApplyLicenseFileOnceRead(LicenseFileReadOperation& license_file_read,
                               package::InstallJobs& package_install_jobs,

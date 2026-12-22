@@ -148,7 +148,7 @@ PUBLIC void SetFlag(Store& store, Id id, bool state) {
 }
 
 struct FileWrite {
-    MallocArrayList<u8> data {};
+    OwnedSpan<u8, Malloc> data {};
     String path {}; // Not owned: must outlive the write.
     s128 last_modified_ns {};
 };

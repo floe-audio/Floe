@@ -3076,6 +3076,7 @@ fn buildTests(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
             "src/foundation/container/object_list.cpp",
             "src/foundation/container/hash_table.cpp",
             "src/foundation/container/optional.cpp",
+            "src/foundation/container/owned_span.cpp",
             "src/foundation/container/path_pool.cpp",
             "src/foundation/container/tagged_union.cpp",
             "src/foundation/error/assert_f.cpp",

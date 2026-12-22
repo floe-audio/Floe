@@ -81,6 +81,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterObjectListTests)                                                                               \
     X(RegisterOfflineRenderTests)                                                                            \
     X(RegisterOptionalTests)                                                                                 \
+    X(RegisterOwnedSpanTests)                                                                                \
     X(RegisterPackageFormatTests)                                                                            \
     X(RegisterPackageInstallationTests)                                                                      \
     X(RegisterParamDescriptorTests)                                                                          \

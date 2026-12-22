@@ -33,13 +33,13 @@ struct PackageInstallPanelState {
             bool installed {};
         };
 
-        MallocArrayList<char> package_path {};
+        OwnedString package_path {};
         BoundedArray<ComponentResult, 8> components {};
         u8 num_truncated {};
         BoundedString<license::k_max_email_size> license_email {};
 
         // Empty if the package's preset bank doesn't name a usable default preset.
-        MallocArrayList<char> default_preset_path {};
+        OwnedString default_preset_path {};
         bool default_preset_auto_loaded {};
 
         // Applied when the dialogue is closed with Done.
@@ -1008,7 +1008,7 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
 
                     if (panel_state.successful_installs.size < 16) {
                         PackageInstallPanelState::SuccessfulInstall record {};
-                        Assign(record.package_path, job.job->path);
+                        record.package_path = OwnedString::Clone(job.job->path);
                         for (auto const& component : job.job->components) {
                             if (record.components.size == record.components.Capacity()) {
                                 if (record.num_truncated !=
@@ -1024,7 +1024,7 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                                    });
                         }
                         AssignTruncating(record.license_email, job.job->license_email);
-                        Assign(record.default_preset_path, suggested_default_preset);
+                        record.default_preset_path = OwnedString::Clone(suggested_default_preset);
                         record.default_preset_auto_loaded = auto_loaded;
                         Append(panel_state.successful_installs, Move(record));
                     } else {

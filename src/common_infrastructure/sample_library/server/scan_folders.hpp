@@ -9,8 +9,6 @@
 #include "common_infrastructure/constants.hpp"
 #include "common_infrastructure/sample_library/sample_library.hpp"
 
-#include "scoped_string.hpp"
-
 namespace sample_lib_server {
 
 // This struct maintains a list of folders that should be scanned for sample libraries. It also manages async
@@ -24,7 +22,7 @@ struct ScanFolders {
     };
 
     struct ScanFolderResult {
-        MallocedString path {};
+        OwnedString path {};
         ErrorCodeOr<void> outcome {};
     };
 
