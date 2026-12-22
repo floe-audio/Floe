@@ -191,6 +191,8 @@ String IrName(Engine const& engine, sample_lib_server::LibrariesTable const& ret
 usize MegabytesUsedBySamples(Engine const& engine);
 
 StateSnapshot CurrentStateSnapshot(Engine& engine);
+// For a snapshot that's going to live in existing storage: overwrites the whole of `out` without copying.
+void CurrentStateSnapshot(Engine& engine, StateSnapshot& out);
 
 String PinnedPresetFolderName(Engine const& engine);
 

@@ -61,8 +61,7 @@ CleanupExcessInstanceAutosaves(AutosaveState& state, FloePaths const& paths, Are
 }
 
 // background thread
-static ErrorCodeOr<void>
-Autosave(AutosaveState& state, StateSnapshot const& snapshot, FloePaths const& paths) {
+static ErrorCodeOr<void> Autosave(AutosaveState& state, StateSnapshot& snapshot, FloePaths const& paths) {
     ZoneScoped;
     ArenaStartingFixed<2000> arena {PageAllocator::Instance()};
 
@@ -90,13 +89,10 @@ Autosave(AutosaveState& state, StateSnapshot const& snapshot, FloePaths const& p
                         {.create_intermediate_directories = false, .fail_if_exists = false}));
 
     // Each autosave file is its own preset with its own identity, so it can be favourited independently.
-    auto snapshot_with_uuid = snapshot;
-    snapshot_with_uuid.extras.preset_uuid = RandomU64(seed);
+    snapshot.extras.preset_uuid = RandomU64(seed);
 
     auto const path = path::Join(arena, Array {paths.autosave_path, filename.WrittenString()});
-    TRY(SavePresetFile(path,
-                       snapshot_with_uuid,
-                       state.write_experimental_params.Load(LoadMemoryOrder::Relaxed)));
+    TRY(SavePresetFile(path, snapshot, state.write_experimental_params.Load(LoadMemoryOrder::Relaxed)));
 
     return k_success;
 }

@@ -42,10 +42,7 @@ void DoInstSelectorRightClickMenu(GuiState& g, Box selector_button, u8 layer_ind
                          .no_icon_gap = true,
                      })
                 .button_fired) {
-            g.snapshot_clipboard = GuiState::CopiedSection {
-                .snapshot = CurrentStateSnapshot(g.engine),
-                .section = inst_target,
-            };
+            CopySectionToClipboard(g, inst_target);
         }
 
         auto const can_paste_inst = g.snapshot_clipboard.HasValue() &&
@@ -78,10 +75,7 @@ void DoInstSelectorRightClickMenu(GuiState& g, Box selector_button, u8 layer_ind
                          .no_icon_gap = true,
                      })
                 .button_fired) {
-            g.snapshot_clipboard = GuiState::CopiedSection {
-                .snapshot = CurrentStateSnapshot(g.engine),
-                .section = layer_target,
-            };
+            CopySectionToClipboard(g, layer_target);
         }
 
         auto const can_paste_layer = g.snapshot_clipboard.HasValue() &&

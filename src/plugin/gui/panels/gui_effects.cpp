@@ -101,10 +101,7 @@ static void DoEffectCopyPasteMenuItems(GuiState& g, Box root, EffectType type) {
                      .no_icon_gap = true,
                  })
             .button_fired) {
-        g.snapshot_clipboard = GuiState::CopiedSection {
-            .snapshot = CurrentStateSnapshot(g.engine),
-            .section = effect_target,
-        };
+        CopySectionToClipboard(g, effect_target);
     }
 
     auto const can_paste = g.snapshot_clipboard.HasValue() &&
@@ -139,10 +136,7 @@ static void DoFxRackCopyPasteMenuItems(GuiState& g, Box root) {
                      .no_icon_gap = true,
                  })
             .button_fired) {
-        g.snapshot_clipboard = GuiState::CopiedSection {
-            .snapshot = CurrentStateSnapshot(g.engine),
-            .section = rack_target,
-        };
+        CopySectionToClipboard(g, rack_target);
     }
 
     auto const can_paste_rack = g.snapshot_clipboard.HasValue() &&

@@ -88,10 +88,7 @@ static void DoParamContextMenu(GuiState& g, Box root, Span<ParamIndex const> par
                              .tooltip = "Copy this parameter's value"_s,
                          })
                     .button_fired) {
-                g.snapshot_clipboard = GuiState::CopiedSection {
-                    .snapshot = CurrentStateSnapshot(g.engine),
-                    .section = param_target_section,
-                };
+                CopySectionToClipboard(g, param_target_section);
             }
 
             auto const can_paste_param = g.snapshot_clipboard.HasValue() &&
@@ -280,10 +277,7 @@ static void DoParamContextMenu(GuiState& g, Box root, Span<ParamIndex const> par
                              .tooltip = "Copy this macro's value, name and destinations"_s,
                          })
                     .button_fired) {
-                g.snapshot_clipboard = GuiState::CopiedSection {
-                    .snapshot = CurrentStateSnapshot(g.engine),
-                    .section = target_section,
-                };
+                CopySectionToClipboard(g, target_section);
             }
 
             auto const can_paste = g.snapshot_clipboard.HasValue() &&

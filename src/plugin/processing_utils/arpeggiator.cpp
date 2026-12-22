@@ -112,13 +112,14 @@ ArpGuiSnapshot CreateArpGuiSnapshot(Parameters const& params,
     };
 }
 
-void ArpApplyState(ArpeggiatorState& arp, StateSnapshot const& state, u8 layer_index) {
+void ArpApplyState(ArpeggiatorState& arp,
+                   Array<ArpStep, k_arp_max_steps> const& steps,
+                   SliceArpConfig const& slice_config) {
     ASSERT(g_is_logical_main_thread);
 
     for (auto const step_index : Range(k_arp_max_steps))
-        arp.steps[step_index].Store(state.arp_steps[layer_index][step_index], StoreMemoryOrder::Relaxed);
+        arp.steps[step_index].Store(steps[step_index], StoreMemoryOrder::Relaxed);
 
-    auto const& slice_config = state.slice_arp_configs[layer_index];
     arp.slice_start_offset.Store(slice_config.start_offset, StoreMemoryOrder::Relaxed);
     arp.slice_loop_length.Store(slice_config.loop_length, StoreMemoryOrder::Relaxed);
 }

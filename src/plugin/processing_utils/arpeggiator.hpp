@@ -12,7 +12,6 @@
 
 struct Parameters;
 struct ChangedParams;
-struct StateSnapshot;
 
 static_assert(k_arp_max_steps <= LargestRepresentableValue<u8>());
 
@@ -202,7 +201,9 @@ void ArpProcessFrame(ArpeggiatorState& arp,
 
 void ResetArpAudioPlayback(ArpeggiatorState& arp);
 
-void ArpApplyState(ArpeggiatorState& arp, StateSnapshot const& state, u8 layer_index);
+void ArpApplyState(ArpeggiatorState& arp,
+                   Array<ArpStep, k_arp_max_steps> const& steps,
+                   SliceArpConfig const& slice_config);
 
 struct ArpInstrumentChangeArgs {
     sample_lib::Region const* old_sliced_region;

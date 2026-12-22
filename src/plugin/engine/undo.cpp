@@ -5,150 +5,218 @@
 
 #include "tests/framework.hpp"
 
-UndoStepRing::UndoStepRing(Allocator& a, u32 cap) : allocator(a), capacity(cap) {
-    auto const span = allocator.Alloc<UndoableStep>(capacity);
-    items = span.data;
+UndoHistory::UndoHistory(Allocator& a, u32 max_steps)
+    : allocator(a)
+    , max_steps(max_steps)
+    , slots(a.Alloc<UndoableStep>(max_steps + 1).data) {
+    ASSERT(max_steps);
 }
 
-UndoStepRing::~UndoStepRing() {
-    if (items) allocator.Free(Span<u8> {(u8*)items, capacity * sizeof(UndoableStep)});
+UndoHistory::~UndoHistory() {
+    if (slots) allocator.Free(Span<u8> {(u8*)slots, (max_steps + 1) * sizeof(UndoableStep)});
 }
 
-void UndoStepRing::PushEvictOldest(UndoableStep const& entry) {
-    if (size == capacity) {
-        head = (head + 1) % capacity;
-        --size;
-    }
-    items[(head + size) % capacity] = entry;
-    ++size;
+UndoableStep& UndoHistory::Step(u32 index) {
+    ASSERT(index < size);
+    return slots[(oldest_slot + index) % (max_steps + 1)];
 }
 
-UndoableStep UndoStepRing::PopTop() {
-    ASSERT(size);
-    auto const result = items[(head + size - 1) % capacity];
-    --size;
-    return result;
+UndoableStep const& UndoHistory::Step(u32 index) const {
+    ASSERT(index < size);
+    return slots[(oldest_slot + index) % (max_steps + 1)];
 }
 
-UndoableStep const& UndoStepRing::Top() const {
-    ASSERT(size);
-    return items[(head + size - 1) % capacity];
-}
-
-UndoableStep& UndoStepRing::At(u32 i) {
-    ASSERT(i < size);
-    return items[(head + i) % capacity];
-}
-
-UndoableStep const& UndoStepRing::At(u32 i) const {
-    ASSERT(i < size);
-    return items[(head + i) % capacity];
-}
-
-void UndoStepRing::Clear() {
-    head = 0;
-    size = 0;
-}
-
-bool UndoHistory::CanUndo() const { return undo.Size() > 1; }
-bool UndoHistory::CanRedo() const { return redo.Size(); }
+bool UndoHistory::CanUndo() const { return cursor > 1; }
+bool UndoHistory::CanRedo() const { return cursor < size; }
 
 Optional<String> UndoHistory::NextUndoName() const {
     if (!CanUndo()) return k_nullopt;
-    return undo.Top().name.Items();
+    return Step(cursor - 1).name.Items();
 }
 
 Optional<String> UndoHistory::NextRedoName() const {
     if (!CanRedo()) return k_nullopt;
-    return redo.Top().name.Items();
+    return Step(cursor).name.Items();
 }
 
 void UndoHistory::Clear() {
-    undo.Clear();
-    redo.Clear();
+    oldest_slot = 0;
+    size = 0;
+    cursor = 0;
 }
 
-void UndoHistory::Record(UndoableStep const& step) {
-    if (undo.Size() && undo.Top().snapshot == step.snapshot) {
-        if (step.is_pinned_snapshot_anchor) undo.At(undo.Size() - 1).is_pinned_snapshot_anchor = true;
-        return;
+UndoableStep& UndoHistory::Pending() {
+    ASSERT(size <= max_steps);
+    return slots[(oldest_slot + size) % (max_steps + 1)];
+}
+
+void UndoHistory::CommitPending() {
+    auto const& pending = Pending();
+
+    if (cursor) {
+        auto& current = Step(cursor - 1);
+        if (current.snapshot == pending.snapshot) {
+            if (pending.is_pinned_snapshot_anchor) current.is_pinned_snapshot_anchor = true;
+            return;
+        }
     }
-    undo.PushEvictOldest(step);
-    redo.Clear();
+
+    if (cursor != size) {
+        // The pending slot is after the redoable steps, so it has to move down to replace them.
+        Step(cursor) = pending;
+        size = cursor;
+    }
+    ++size;
+    cursor = size;
+
+    if (size > max_steps) {
+        oldest_slot = (oldest_slot + 1) % (max_steps + 1);
+        --size;
+        --cursor;
+    }
 }
 
-UndoableStep UndoHistory::Undo() {
+UndoableStep const& UndoHistory::Undo() {
     ASSERT(CanUndo());
-    auto const popped = undo.PopTop();
-    redo.PushEvictOldest(popped);
-    return undo.Top();
+    --cursor;
+    return Step(cursor - 1);
 }
 
-UndoableStep UndoHistory::Redo() {
+UndoableStep const& UndoHistory::Redo() {
     ASSERT(CanRedo());
-    auto const popped = redo.PopTop();
-    undo.PushEvictOldest(popped);
-    return popped;
+    ++cursor;
+    return Step(cursor - 1);
 }
 
-TEST_CASE(TestUndoStepRing) {
-    UndoStepRing ring {tester.scratch_arena, 4};
+UndoableStep const* UndoHistory::CurrentAnchor() const {
+    for (auto index = cursor; index > 0; --index) {
+        auto const& step = Step(index - 1);
+        if (step.is_pinned_snapshot_anchor) return &step;
+    }
+    return nullptr;
+}
 
-    REQUIRE(!ring.Size());
-    REQUIRE_EQ(ring.Size(), 0u);
+TEST_CASE(TestUndoHistory) {
+    UndoHistory history {tester.scratch_arena, 4};
 
-    auto make = [](char c) {
-        UndoableStep e {};
-        AssignTruncating(e.name, String {&c, 1});
-        return e;
+    // Steps are told apart by their snapshot, so each name gets its own.
+    auto const record = [&](char c, bool is_pinned_snapshot_anchor = false) {
+        auto& step = history.Pending();
+        step = {};
+        AssignTruncating(step.name, String {&c, 1});
+        step.snapshot.param_values[0] = (f32)c;
+        step.is_pinned_snapshot_anchor = is_pinned_snapshot_anchor;
+        history.CommitPending();
     };
 
-    SUBCASE("push/pop LIFO") {
-        ring.PushEvictOldest(make('a'));
-        ring.PushEvictOldest(make('b'));
-        ring.PushEvictOldest(make('c'));
-        REQUIRE_EQ(ring.Size(), 3u);
-        REQUIRE_EQ(ring.Top().name.Items(), "c"_s);
-
-        auto top = ring.PopTop();
-        REQUIRE_EQ(top.name.Items(), "c"_s);
-        REQUIRE_EQ(ring.Top().name.Items(), "b"_s);
-
-        REQUIRE_EQ(ring.PopTop().name.Items(), "b"_s);
-        REQUIRE_EQ(ring.PopTop().name.Items(), "a"_s);
-        REQUIRE(!ring.Size());
+    SUBCASE("empty") {
+        CHECK(!history.CanUndo());
+        CHECK(!history.CanRedo());
+        CHECK(!history.NextUndoName());
+        CHECK(!history.NextRedoName());
+        CHECK(!history.CurrentAnchor());
     }
 
-    SUBCASE("eviction at cap drops oldest") {
-        ring.PushEvictOldest(make('a'));
-        ring.PushEvictOldest(make('b'));
-        ring.PushEvictOldest(make('c'));
-        ring.PushEvictOldest(make('d'));
-        REQUIRE_EQ(ring.Size(), 4u);
-        REQUIRE_EQ(ring.At(0).name.Items(), "a"_s);
+    SUBCASE("the first step can't be undone") {
+        record('a');
+        CHECK(!history.CanUndo());
+        CHECK(!history.CanRedo());
+    }
 
-        ring.PushEvictOldest(make('e'));
-        REQUIRE_EQ(ring.Size(), 4u);
-        REQUIRE_EQ(ring.At(0).name.Items(), "b"_s);
-        REQUIRE_EQ(ring.At(3).name.Items(), "e"_s);
-        REQUIRE_EQ(ring.Top().name.Items(), "e"_s);
+    SUBCASE("undo and redo walk the timeline") {
+        record('a');
+        record('b');
+        record('c');
+        REQUIRE(history.CanUndo());
+        CHECK_EQ(*history.NextUndoName(), "c"_s);
+        CHECK(!history.CanRedo());
 
-        ring.PushEvictOldest(make('f'));
-        REQUIRE_EQ(ring.At(0).name.Items(), "c"_s);
-        REQUIRE_EQ(ring.Top().name.Items(), "f"_s);
+        CHECK_EQ(history.Undo().name.Items(), "b"_s);
+        CHECK_EQ(*history.NextUndoName(), "b"_s);
+        CHECK_EQ(*history.NextRedoName(), "c"_s);
+
+        CHECK_EQ(history.Undo().name.Items(), "a"_s);
+        CHECK(!history.CanUndo());
+        CHECK_EQ(*history.NextRedoName(), "b"_s);
+
+        CHECK_EQ(history.Redo().name.Items(), "b"_s);
+        CHECK_EQ(history.Redo().name.Items(), "c"_s);
+        CHECK(!history.CanRedo());
+    }
+
+    SUBCASE("recording after an undo drops the redoable steps") {
+        record('a');
+        record('b');
+        record('c');
+        history.Undo();
+        history.Undo();
+        record('d');
+        CHECK(!history.CanRedo());
+        CHECK_EQ(*history.NextUndoName(), "d"_s);
+        CHECK_EQ(history.Undo().name.Items(), "a"_s);
+        CHECK_EQ(history.Redo().name.Items(), "d"_s);
+    }
+
+    SUBCASE("a step matching the current one isn't added") {
+        record('a');
+        record('b');
+        record('b');
+        CHECK_EQ(history.size, 2u);
+
+        SUBCASE("and keeps the redoable steps") {
+            history.Undo();
+            record('a');
+            REQUIRE(history.CanRedo());
+            CHECK_EQ(history.Redo().name.Items(), "b"_s);
+        }
+
+        SUBCASE("but still marks the current one as an anchor") {
+            CHECK(!history.CurrentAnchor());
+            record('b', true);
+            CHECK_EQ(history.size, 2u);
+            REQUIRE(history.CurrentAnchor());
+            CHECK_EQ(history.CurrentAnchor()->name.Items(), "b"_s);
+        }
+    }
+
+    SUBCASE("the oldest steps are evicted when full") {
+        for (auto const c : "abcdefg"_s)
+            record(c);
+        CHECK_EQ(history.size, 4u);
+        CHECK_EQ(history.Step(0).name.Items(), "d"_s);
+        CHECK_EQ(*history.NextUndoName(), "g"_s);
+
+        CHECK_EQ(history.Undo().name.Items(), "f"_s);
+        CHECK_EQ(history.Undo().name.Items(), "e"_s);
+        CHECK_EQ(history.Undo().name.Items(), "d"_s);
+        CHECK(!history.CanUndo());
+
+        record('h');
+        CHECK_EQ(history.size, 2u);
+        CHECK_EQ(history.Undo().name.Items(), "d"_s);
+    }
+
+    SUBCASE("the current anchor is the most recent one at or before the cursor") {
+        record('a', true);
+        record('b');
+        record('c', true);
+        CHECK_EQ(history.CurrentAnchor()->name.Items(), "c"_s);
+        history.Undo();
+        CHECK_EQ(history.CurrentAnchor()->name.Items(), "a"_s);
+        history.Redo();
+        CHECK_EQ(history.CurrentAnchor()->name.Items(), "c"_s);
     }
 
     SUBCASE("clear") {
-        ring.PushEvictOldest(make('a'));
-        ring.PushEvictOldest(make('b'));
-        ring.Clear();
-        REQUIRE(!ring.Size());
-
-        ring.PushEvictOldest(make('x'));
-        REQUIRE_EQ(ring.At(0).name.Items(), "x"_s);
+        record('a');
+        record('b');
+        history.Clear();
+        CHECK(!history.CanUndo());
+        record('x');
+        CHECK_EQ(history.Step(0).name.Items(), "x"_s);
     }
 
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterUndoHistoryTests) { REGISTER_TEST(TestUndoStepRing); }
+TEST_REGISTRATION(RegisterUndoHistoryTests) { REGISTER_TEST(TestUndoHistory); }

@@ -272,14 +272,16 @@ static void CompletePendingStateLoad(Engine& engine) {
     // IMPORTANT: we clear the pending state before applying the new state because some hosts, such as Bitwig,
     // will call our param get_value during the call to rescan that we make, and we want our get_value to
     // correctly use the new values.
-    auto const snapshot = pending_state_change.snapshot;
-    auto const preset_path = Move(pending_state_change.preset_path);
     auto const source = pending_state_change.source;
-    auto const update_pinned_snapshot = pending_state_change.update_pinned_snapshot_on_complete;
-    engine.pending_state_change.Clear();
-
-    ApplyState(engine.processor, snapshot, source);
-    if (update_pinned_snapshot) SetPinnedSnapshot(engine, snapshot, preset_path);
+    if (pending_state_change.update_pinned_snapshot_on_complete) {
+        SetPinnedSnapshot(engine, pending_state_change.snapshot, pending_state_change.preset_path);
+        engine.pending_state_change.Clear();
+        ApplyState(engine.processor, engine.pinned_snapshot.state, source);
+    } else {
+        auto const snapshot = pending_state_change.snapshot;
+        engine.pending_state_change.Clear();
+        ApplyState(engine.processor, snapshot, source);
+    }
     AfterStateChanged(engine);
 }
 
@@ -375,38 +377,26 @@ static void SampleLibraryResourceLoaded(Engine& engine, sample_lib_server::LoadR
     engine.host.request_callback(&engine.host);
 }
 
-static StateSnapshot const& PinnedSnapshotForModificationCheck(Engine& engine) {
-    auto const& result =
-        engine.pending_state_change ? engine.pending_state_change->snapshot : engine.pinned_snapshot.state;
-    ASSERT(result.extras.display_name.size);
-    return result;
-}
-
+// A state that's still loading is already the current state as far as anyone asking is concerned.
 StateSnapshot CurrentStateSnapshot(Engine& engine) {
-    StateSnapshot snapshot = CaptureStateSnapshot(engine.processor);
+    auto const& pending = engine.pending_state_change;
+    auto snapshot = pending ? pending->snapshot : CaptureStateSnapshot(engine.processor);
 
-    // We always want to retain our performance controls (settings + learned CCs) unless there's pending
-    // DAW state.
-    auto const performance_controls = snapshot.extras.performance_controls;
-    DEFER {
-        if (!(engine.pending_state_change && engine.pending_state_change->source == StateSource::Daw))
-            snapshot.extras.performance_controls = performance_controls;
-    };
-
-    if (engine.pending_state_change) {
-        snapshot = engine.pending_state_change->snapshot;
+    if (pending) {
+        // Only DAW state replaces the performance controls; anything else leaves the live ones in effect.
+        if (pending->source != StateSource::Daw)
+            CapturePerformanceControls(engine.processor, snapshot.extras.performance_controls);
     } else {
         snapshot.metadata = engine.state_metadata;
         snapshot.macro_names = engine.macro_names;
         snapshot.fx_visible = engine.fx_visible;
-    }
 
-    auto const& last = PinnedSnapshotForModificationCheck(engine);
-    if (last.extras.modified_from_preset) {
-        snapshot.extras = last.extras;
-    } else {
-        snapshot.extras = last.extras; // Ignore extras before the != next line.
-        snapshot.extras.modified_from_preset = snapshot != last;
+        auto const& pinned = engine.pinned_snapshot.state;
+        snapshot.extras.display_name = pinned.extras.display_name;
+        snapshot.extras.display_category = pinned.extras.display_category;
+        snapshot.extras.preset_uuid = pinned.extras.preset_uuid;
+        snapshot.extras.modified_from_preset =
+            pinned.extras.modified_from_preset || snapshot.Patch() != pinned.Patch();
     }
 
     snapshot.extras.instance_id = InstanceId(engine.autosave_state);
@@ -415,11 +405,16 @@ StateSnapshot CurrentStateSnapshot(Engine& engine) {
     return snapshot;
 }
 
+void CurrentStateSnapshot(Engine& engine, StateSnapshot& out) {
+    ASSERT(&out != &engine.pinned_snapshot.state);
+    // Constructing rather than assigning lets the snapshot be built directly in `out`.
+    PLACEMENT_NEW(&out) StateSnapshot(CurrentStateSnapshot(engine));
+}
+
 static void CopyLayerArpState(Engine& engine, StateSnapshot const& source, u8 src_layer, u8 dst_layer) {
-    StateSnapshot s {};
-    s.arp_steps[dst_layer] = source.arp_steps[src_layer];
-    s.slice_arp_configs[dst_layer] = source.slice_arp_configs[src_layer];
-    ArpApplyState(engine.processor.layer_processors[dst_layer].arp_state, s, dst_layer);
+    ArpApplyState(engine.processor.layer_processors[dst_layer].arp_state,
+                  source.arp_steps[src_layer],
+                  source.slice_arp_configs[src_layer]);
 }
 
 static void CopyLayerVelocity(Engine& engine, StateSnapshot const& source, u8 src_layer, u8 dst_layer) {
@@ -678,7 +673,8 @@ bool StateModifiedFromPinned(Engine& engine) {
     bool const changed = current.extras.modified_from_preset;
 
     if constexpr (!PRODUCTION_BUILD) {
-        auto const& last = PinnedSnapshotForModificationCheck(engine);
+        auto const& last = engine.pending_state_change ? engine.pending_state_change->snapshot
+                                                       : engine.pinned_snapshot.state;
         engine.state_change_description.size = 0;
         if (changed) {
             FixedWriter description {engine.state_change_description.data};
@@ -691,10 +687,7 @@ bool StateModifiedFromPinned(Engine& engine) {
 }
 
 bool IsBlankState(Engine& engine) {
-    auto const& blank = DefaultStateSnapshot();
-    auto current = CurrentStateSnapshot(engine);
-    current.extras = blank.extras;
-    return current == blank;
+    return CurrentStateSnapshot(engine).Patch() == DefaultStateSnapshot().Patch();
 }
 
 sample_lib::ImpulseResponse const* CurrentIr(Engine const& engine,
@@ -806,22 +799,32 @@ void SwapLayers(Engine& engine, u8 layer_a, u8 layer_b) {
     RecordUndoableStep(engine, "Swap layers"_s);
 }
 
+static void AddUndoStep(Engine& engine, String name, bool is_pinned_snapshot_anchor) {
+    ASSERT(g_is_logical_main_thread);
+    auto& step = engine.undo_history.Pending();
+    AssignTruncating(step.name, name);
+    CurrentStateSnapshot(engine, step.snapshot);
+    step.is_pinned_snapshot_anchor = is_pinned_snapshot_anchor;
+    engine.undo_history.CommitPending();
+}
+
 bool ViewingPinnedSnapshot(Engine const& engine) { return engine.stashed_modifications.HasValue(); }
 
 void TogglePinnedView(Engine& engine) {
     ASSERT(g_is_logical_main_thread);
 
     if (engine.stashed_modifications) {
-        auto const stashed = *engine.stashed_modifications;
-        engine.stashed_modifications.Clear();
-        LoadState(engine, stashed, {.source = StateSource::InMemorySource, .update_pinned_snapshot = false});
+        LoadState(engine,
+                  *engine.stashed_modifications,
+                  {.source = StateSource::InMemorySource, .update_pinned_snapshot = false});
+        // Clears the stash.
         RecordUndoableStep(engine, "View modifications"_s);
         return;
     }
 
     if (!StateModifiedFromPinned(engine)) return;
 
-    auto const stash = CurrentStateSnapshot(engine);
+    CurrentStateSnapshot(engine, engine.stashed_modifications.ValueOrCreate());
     LoadState(engine,
               engine.pinned_snapshot.state,
               {
@@ -829,9 +832,7 @@ void TogglePinnedView(Engine& engine) {
                   .preset_path = engine.pinned_snapshot.preset_path,
                   .update_pinned_snapshot = false,
               });
-    RecordUndoableStep(engine, "View preset"_s);
-    // Must be set after RecordUndoableStep, which clears the stash.
-    engine.stashed_modifications = stash;
+    AddUndoStep(engine, "View preset"_s, false);
 }
 
 // ================================================================================================
@@ -953,13 +954,11 @@ void SaveCurrentStateToFile(Engine& engine, String path) {
 
     auto& pending = NewRequest(engine.preset_file_save);
     auto& request = pending.request;
-    request = {
-        .path = pending.arena.Clone(path),
-        .state = CurrentStateSnapshot(engine),
-        .state_generation = engine.state_generation,
-        .write_experimental_params =
-            prefs::GetBool(engine.shared_engine_systems.prefs, ExperimentalParamsPreferenceDescriptor()),
-    };
+    request.path = pending.arena.Clone(path);
+    CurrentStateSnapshot(engine, request.state);
+    request.state_generation = engine.state_generation;
+    request.write_experimental_params =
+        prefs::GetBool(engine.shared_engine_systems.prefs, ExperimentalParamsPreferenceDescriptor());
 
     // Mint a new UUID only when the snapshot has none, or the user is saving to a different
     // file than the currently-pinned one. An empty pinned preset_path is treated as "unknown",
@@ -1099,11 +1098,11 @@ Engine::Engine(clap_host const& host,
     InitAutosaveState(autosave_state, shared_engine_systems.prefs, random_seed, pinned_snapshot.state);
 
     {
-        undo_history.Record({
-            .name = "Init",
-            .snapshot = pinned_snapshot.state,
-            .is_pinned_snapshot_anchor = true,
-        });
+        auto& step = undo_history.Pending();
+        step.name = "Init";
+        step.snapshot = pinned_snapshot.state;
+        step.is_pinned_snapshot_anchor = true;
+        undo_history.CommitPending();
     }
 
     {
@@ -1217,8 +1216,7 @@ usize MegabytesUsedBySamples(Engine const& engine) {
 }
 
 void SetToDefaultState(Engine& engine) {
-    auto default_state = DefaultStateSnapshot();
-    LoadState(engine, default_state, {.source = StateSource::GeneratedVariation});
+    LoadState(engine, DefaultStateSnapshot(), {.source = StateSource::GeneratedVariation});
     RecordUndoableStep(engine, "Reset"_s, true);
 }
 
@@ -1302,15 +1300,8 @@ static bool PluginLoadState(Engine& engine, clap_istream const& stream) {
 }
 
 void RecordUndoableStep(Engine& engine, String name, bool is_pinned_snapshot_anchor) {
-    ASSERT(g_is_logical_main_thread);
     engine.stashed_modifications.Clear();
-    auto current = CurrentStateSnapshot(engine);
-    UndoableStep step {
-        .snapshot = current,
-        .is_pinned_snapshot_anchor = is_pinned_snapshot_anchor,
-    };
-    AssignTruncating(step.name, name);
-    engine.undo_history.Record(step);
+    AddUndoStep(engine, name, is_pinned_snapshot_anchor);
 }
 
 void Engine::OnParamChange(ProcessorListener::ParamChange change, ParamIndex param) {
@@ -1337,26 +1328,19 @@ void EndUndoableStep(Engine& engine) {
     if (--engine.undoable_step_depth == 0) RecordUndoableStep(engine, engine.pending_undoable_step_name);
 }
 
-// Walks the undo stack backwards from the current top to find the most recent pinned-snapshot-anchor
-// entry, and sets the engine's pinned snapshot to that anchor's snapshot. The path is left empty so the
-// existing preset_path_needs_lookup mechanism resolves it from preset_uuid. If no anchor is
-// reachable (e.g. the oldest scrolled off the ring), the pinned snapshot is left untouched.
+// Sets the engine's pinned snapshot to the one from the undo history's current anchor. The path is left
+// empty so the existing preset_path_needs_lookup mechanism resolves it from preset_uuid. If no anchor is
+// reachable (e.g. the oldest scrolled off the history), the pinned snapshot is left untouched.
 static void RestorePinnedSnapshotFromAnchor(Engine& engine) {
-    auto const& undo = engine.undo_history.undo;
-    for (auto i = undo.Size(); i > 0; --i) {
-        auto const& step = undo.At(i - 1);
-        if (step.is_pinned_snapshot_anchor) {
-            SetPinnedSnapshot(engine, step.snapshot, ""_s);
-            return;
-        }
-    }
+    if (auto const anchor = engine.undo_history.CurrentAnchor())
+        SetPinnedSnapshot(engine, anchor->snapshot, ""_s);
 }
 
 void Undo(Engine& engine) {
     ASSERT(g_is_logical_main_thread);
     ASSERT(engine.undo_history.CanUndo());
     engine.stashed_modifications.Clear();
-    auto const entry = engine.undo_history.Undo();
+    auto const& entry = engine.undo_history.Undo();
     LoadState(engine,
               entry.snapshot,
               {.source = StateSource::InMemorySource, .update_pinned_snapshot = false});
@@ -1367,7 +1351,7 @@ void Redo(Engine& engine) {
     ASSERT(g_is_logical_main_thread);
     ASSERT(engine.undo_history.CanRedo());
     engine.stashed_modifications.Clear();
-    auto const entry = engine.undo_history.Redo();
+    auto const& entry = engine.undo_history.Redo();
     LoadState(engine,
               entry.snapshot,
               {.source = StateSource::InMemorySource, .update_pinned_snapshot = false});

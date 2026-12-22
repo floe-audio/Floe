@@ -351,6 +351,9 @@ void ApplyState(AudioProcessor& processor, StateSnapshot const& state, StateSour
 
 StateSnapshot CaptureStateSnapshot(AudioProcessor const& processor);
 
+// Overwrites the whole of `out`.
+void CapturePerformanceControls(AudioProcessor const& processor, PerformanceControls& out);
+
 void ApplyPerformanceProfile(AudioProcessor& processor, perf_profile::Profile const& profile);
 perf_profile::Profile CaptureCurrentPerformanceProfile(AudioProcessor const& processor);
 

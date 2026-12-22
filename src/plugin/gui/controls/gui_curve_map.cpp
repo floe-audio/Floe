@@ -108,10 +108,7 @@ void DoCurveMap(GuiState& g,
                          .no_icon_gap = true,
                      })
                 .button_fired) {
-            g.snapshot_clipboard = GuiState::CopiedSection {
-                .snapshot = CurrentStateSnapshot(g.engine),
-                .section = curve_target_section,
-            };
+            CopySectionToClipboard(g, curve_target_section);
         }
 
         auto const can_paste = g.snapshot_clipboard.HasValue() &&

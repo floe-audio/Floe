@@ -1338,10 +1338,7 @@ DoEqBandRightClickMenu(GuiState& g, Rect window_r, imgui::Id interaction_id, EqB
                                  root,
                                  {.text = "Copy Band"_s, .tooltip = "Copy this EQ band's settings"_s})
                             .button_fired) {
-                        g.snapshot_clipboard = GuiState::CopiedSection {
-                            .snapshot = CurrentStateSnapshot(g.engine),
-                            .section = band_section,
-                        };
+                        CopySectionToClipboard(g, band_section);
                     }
 
                     auto const can_paste_band =

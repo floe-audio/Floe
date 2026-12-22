@@ -68,12 +68,13 @@ struct StateExtras {
     bool modified_from_preset {};
 };
 
-struct StateSnapshot {
+// Everything that makes a state what it is. Comparing 2 of these answers "is this the same preset?".
+struct StatePatch {
     f32& LinearParam(ParamIndex index) { return param_values[ToInt(index)]; }
     f32 LinearParam(ParamIndex index) const { return param_values[ToInt(index)]; }
 
-    bool operator==(StateSnapshot const& other) const = default;
-    bool operator!=(StateSnapshot const& other) const = default;
+    bool operator==(StatePatch const& other) const = default;
+    bool operator!=(StatePatch const& other) const = default;
 
     Optional<sample_lib::IrId> ir_id {};
     InitialisedArray<InstrumentId, k_num_layers> inst_ids {InstrumentType::None};
@@ -87,6 +88,14 @@ struct StateSnapshot {
     Array<SliceArpConfig, k_num_layers> slice_arp_configs {};
     MacroNames macro_names {};
     MacroDestinations macro_destinations {};
+};
+
+struct StateSnapshot : StatePatch {
+    bool operator==(StateSnapshot const& other) const = default;
+    bool operator!=(StateSnapshot const& other) const = default;
+
+    StatePatch const& Patch() const { return *this; }
+
     StateExtras extras {};
 };
 

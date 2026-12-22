@@ -198,7 +198,7 @@ void LayerApplyState(LayerProcessor& layer, StateSnapshot const& state, StateSou
 
     layer.harmony_intervals.AssignBlockwise(state.harmony_intervals[layer.index]);
 
-    ArpApplyState(layer.arp_state, state, layer.index);
+    ArpApplyState(layer.arp_state, state.arp_steps[layer.index], state.slice_arp_configs[layer.index]);
 }
 
 //

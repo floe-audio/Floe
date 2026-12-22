@@ -175,5 +175,11 @@ inline bool StateModifiedFromPinned(GuiState& g) {
     return *g.state_modified_from_pinned_this_frame;
 }
 
+inline void CopySectionToClipboard(GuiState& g, StateSnapshotSection const& section) {
+    auto& copied = g.snapshot_clipboard.ValueOrCreate();
+    CurrentStateSnapshot(g.engine, copied.snapshot);
+    copied.section = section;
+}
+
 ErrorCodeOr<void> EncodeGuiState(GuiState& g, Writer& writer);
 void DecodeGuiState(GuiState& g, String bytes);

@@ -570,13 +570,16 @@ StateSnapshot CaptureStateSnapshot(AudioProcessor const& processor) {
 
     result.macro_destinations = processor.main_macro_destinations;
 
-    for (auto [i, cc] : Enumerate(processor.param_learned_ccs))
-        result.extras.performance_controls.param_learned_ccs[i] = cc.GetBlockwise();
-
-    result.extras.performance_controls.settings =
-        processor.performance_settings.Load(LoadMemoryOrder::Relaxed);
+    CapturePerformanceControls(processor, result.extras.performance_controls);
 
     return result;
+}
+
+void CapturePerformanceControls(AudioProcessor const& processor, PerformanceControls& out) {
+    for (auto [i, cc] : Enumerate(processor.param_learned_ccs))
+        out.param_learned_ccs[i] = cc.GetBlockwise();
+
+    out.settings = processor.performance_settings.Load(LoadMemoryOrder::Relaxed);
 }
 
 void ApplyPerformanceProfile(AudioProcessor& processor, perf_profile::Profile const& profile) {
@@ -592,12 +595,7 @@ perf_profile::Profile CaptureCurrentPerformanceProfile(AudioProcessor const& pro
     ASSERT(g_is_logical_main_thread);
 
     perf_profile::Profile result {};
-
-    for (auto [i, cc] : Enumerate(processor.param_learned_ccs))
-        result.controls.param_learned_ccs[i] = cc.GetBlockwise();
-
-    result.controls.settings = processor.performance_settings.Load(LoadMemoryOrder::Relaxed);
-
+    CapturePerformanceControls(processor, result.controls);
     return result;
 }
 
