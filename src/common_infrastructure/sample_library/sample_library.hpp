@@ -117,6 +117,7 @@ struct Region {
         u32 start_offset_frames {};
         u32 fade_in_frames {};
         u32 fade_out_frames {};
+        Optional<u32> end_frame {}; // Exclusive. Where non-looping playback stops.
 
         // IMPROVE: add tune
         // struct Fade {

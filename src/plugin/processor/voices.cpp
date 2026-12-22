@@ -633,17 +633,33 @@ void StartVoice(VoicePool& pool,
                                   voice_controller.reverse,
                                   s_sampler.data->num_frames);
                 } else {
-                    auto const offs = EffectiveStartOffset(voice_controller.sample_offset_01,
-                                                           s_params.region->audio_props.start_offset_frames,
-                                                           s_sampler.data->num_frames);
+                    auto const num_frames = s_sampler.data->num_frames;
+                    auto const is_one_shot =
+                        sample_lib::IsOneShotTriggerEvent(s_params.region->trigger.trigger_event);
 
                     // One-shot samples never loop: with no envelope to end them, a loop would sustain
                     // them forever.
                     auto const loop = ({
                         Optional<BoundsCheckedLoop> l {};
-                        if (!sample_lib::IsOneShotTriggerEvent(s_params.region->trigger.trigger_event))
-                            l = LoopForSource(voice_controller, s_sampler);
+                        if (!is_one_shot) l = LoopForSource(voice_controller, s_sampler);
                         l;
+                    });
+
+                    auto const offs = ({
+                        auto o = EffectiveStartOffset(voice_controller.sample_offset_01,
+                                                      s_params.region->audio_props.start_offset_frames,
+                                                      num_frames);
+                        auto const end_frame =
+                            Min(s_params.region->audio_props.end_frame.ValueOr(num_frames), num_frames);
+                        if (end_frame != num_frames &&
+                            (!IsGranular(voice_controller.play_mode) || is_one_shot)) {
+                            if (!voice_controller.reverse) {
+                                if (o < (f64)end_frame) s_sampler.end_point = end_frame;
+                            } else if (!loop) {
+                                o = Max(o, (f64)(num_frames - end_frame));
+                            }
+                        }
+                        o;
                     });
 
                     ResetPlayhead(s_sampler.playhead,
@@ -984,7 +1000,18 @@ struct VoiceProcessor {
     }
 
     static u32 EffectiveEndFrame(VoiceSoundSource::SampleSource const& sampler) {
-        return sampler.slice ? sampler.slice->end : sampler.data->num_frames;
+        if (sampler.slice) return sampler.slice->end;
+        if (sampler.end_point && !sampler.playhead.loop) return *sampler.end_point;
+        return sampler.data->num_frames;
+    }
+
+    // The end point only applies to forwards playback that reaches it without a loop. Once a loop has
+    // carried the playhead past it, or playback has been reversed, the sample plays out fully.
+    static void DropEndPointIfNoLongerApplicable(VoiceSoundSource::SampleSource& sampler) {
+        if (!sampler.end_point) return;
+        auto const& playhead = sampler.playhead;
+        if (playhead.inverse_data_lookup || (playhead.loop && playhead.frame_pos >= *sampler.end_point))
+            sampler.end_point = k_nullopt;
     }
 
     struct FadeRegions {
@@ -1062,6 +1089,7 @@ struct VoiceProcessor {
                                         Span<f32 const> lfo_amounts,
                                         AudioProcessingContext const& context) {
         auto& sampler = s.source_data.Get<VoiceSoundSource::SampleSource>();
+        DropEndPointIfNoLongerApplicable(sampler);
 
         f64 increments[k_block_size_max];
         f64 max_increment = 0;
@@ -1084,6 +1112,7 @@ struct VoiceProcessor {
                               [&](u32 frame_index, PlayHead const& playhead) {
                                   ApplyRegionFades(frames[frame_index], sampler, playhead);
                               });
+        DropEndPointIfNoLongerApplicable(sampler);
 
         if (sampler.region->timbre_layering.layer_range) {
             for (auto const frame_index : Range(num_fetched)) {
@@ -2310,6 +2339,73 @@ TEST_CASE(TestVoiceProcessingSampler) {
     return k_success;
 }
 
+TEST_CASE(TestRegionEndFrame) {
+    auto& fix = tests::CreateOrFetchFixtureObject<VoiceTestFixture>(tester);
+
+    constexpr u32 k_num_frames = 8192;
+    constexpr u32 k_num_blocks = 4;
+    static_assert(k_num_blocks * k_block_size_max < k_num_frames / 4);
+
+    auto sample_buf = tester.scratch_arena.Alloc<f32>(k_num_frames);
+    auto const audio_data = CreateTestAudioData(sample_buf, k_num_frames);
+
+    sample_lib::Region const region_with_end {
+        .root_key = 60,
+        .audio_props = {.end_frame = 16u},
+    };
+    sample_lib::Region const region_without_end {
+        .root_key = 60,
+    };
+
+    fix.controller.play_mode = param_values::PlayMode::Standard;
+    fix.controller.vol_env_on = false;
+    DEFER {
+        fix.pool->EndAllVoicesInstantly();
+        fix.controller.vol_env_on = false;
+        fix.controller.reverse = false;
+        fix.controller.sample_offset_01 = 0;
+        fix.controller.loop_mode = {};
+        fix.controller.loop = {};
+    };
+
+    auto const voice_is_active_after_processing = [&](sample_lib::Region const& region) {
+        StartTestSamplerVoice(fix, region, audio_data, 60, 0.8f, !fix.controller.vol_env_on);
+        for (auto _ : Range(k_num_blocks))
+            ProcessVoices(*fix.pool, k_block_size_max, fix.context, true);
+        return fix.pool->num_active_voices.Load(LoadMemoryOrder::Relaxed) != 0;
+    };
+
+    SUBCASE("playback stops at the end frame") { CHECK(!voice_is_active_after_processing(region_with_end)); }
+
+    SUBCASE("without an end frame the whole sample plays") {
+        CHECK(voice_is_active_after_processing(region_without_end));
+    }
+
+    SUBCASE("a loop overrides the end frame") {
+        fix.controller.vol_env_on = true;
+        fix.controller.loop_mode = param_values::LoopMode::Standard;
+        fix.controller.loop = {.start = 0.0f, .end = 1.0f, .crossfade_size = 0.0f};
+        CHECK(voice_is_active_after_processing(region_with_end));
+    }
+
+    SUBCASE("starting past the end frame plays to the end of the sample") {
+        fix.controller.sample_offset_01 = 0.5f;
+        CHECK(voice_is_active_after_processing(region_with_end));
+    }
+
+    SUBCASE("reverse playback starts at the end frame") {
+        fix.controller.reverse = true;
+        CHECK(!voice_is_active_after_processing(region_with_end));
+    }
+
+    SUBCASE("reverse playback without an end frame plays the whole sample") {
+        fix.controller.reverse = true;
+        CHECK(voice_is_active_after_processing(region_without_end));
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestGranularShareGrains) {
     auto& fix = tests::CreateOrFetchFixtureObject<VoiceTestFixture>(tester);
 
@@ -2876,6 +2972,7 @@ TEST_REGISTRATION(RegisterVoiceTests) {
     REGISTER_TEST(TestEqualPanGains);
     REGISTER_TEST(TestTimbreXfadeIndependentOfRegionOrder);
     REGISTER_TEST(TestVoiceProcessingSampler);
+    REGISTER_TEST(TestRegionEndFrame);
     REGISTER_TEST(TestVoiceProcessingGranular);
     REGISTER_TEST(TestGranularShareGrains);
     REGISTER_TEST(TestVoiceProcessingNonTypicalBufferSizes);

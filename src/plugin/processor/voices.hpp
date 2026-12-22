@@ -48,6 +48,8 @@ struct VoiceSoundSource {
         OnePoleLowPassFilter<f32> xfade_vol_smoother = {};
         PlayHead playhead {};
         Optional<SliceFrames> slice {};
+        // Where non-looping forwards playback stops, if that's before the end of the sample.
+        Optional<u32> end_point {};
     };
 
     struct WaveformSource {

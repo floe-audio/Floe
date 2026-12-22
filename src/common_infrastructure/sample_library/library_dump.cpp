@@ -282,6 +282,8 @@ static ErrorCodeOr<void> WriteRegion(Context& ctx, sample_lib::Region const& reg
     TRY(WriteKeyValue(ctx, "tune_cents", region.audio_props.tune_cents));
     TRY(WriteKeyValue(ctx, "start_offset_frames", (s64)region.audio_props.start_offset_frames));
     TRY(WriteKeyValue(ctx, "fade_in_frames", (s64)region.audio_props.fade_in_frames));
+    if (region.audio_props.end_frame)
+        TRY(WriteKeyValue(ctx, "end_frame", (s64)*region.audio_props.end_frame));
     TRY(WriteObjectEnd(ctx));
 
     TRY(WriteKeyObjectBegin(ctx, "playback"));

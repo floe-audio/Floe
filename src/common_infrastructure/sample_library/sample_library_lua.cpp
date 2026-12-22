@@ -483,6 +483,7 @@ struct TableFields<Region::AudioProperties> {
         TuneCents,
         FadeInFrames,
         FadeOutFrames,
+        EndFrame,
         Count,
     };
     static constexpr FieldInfo FieldInfo(Field f) {
@@ -577,6 +578,22 @@ struct TableFields<Region::AudioProperties> {
                             if (val < 0)
                                 luaL_error(ctx.lua, "'%s' should be a positive integer", info.name.data);
                             FIELD_OBJ.fade_out_frames = (u32)val;
+                        },
+                };
+            case Field::EndFrame:
+                return {
+                    .name = "end_frame",
+                    .description_sentence =
+                        "The frame that playback stops at when the region isn't looping. Exclusive. Must be greater than start_offset_frames. The audio after it is still part of the sample, so a loop can extend past it. Any fade_out_frames fade out to this point. To cut audio out altogether, use the region's trim instead.",
+                    .example = "48000",
+                    .default_value = "the end of the sample",
+                    .lua_type = LUA_TNUMBER,
+                    .required = false,
+                    .set =
+                        [](SET_FIELD_VALUE_ARGS) {
+                            auto const val = luaL_checkinteger(ctx.lua, -1);
+                            if (val < 1) luaL_error(ctx.lua, "'%s' must be at least 1", info.name.data);
+                            FIELD_OBJ.end_frame = (u32)val;
                         },
                 };
             case Field::Count: break;
@@ -1293,7 +1310,15 @@ struct TableFields<Region> {
                     .lua_type = LUA_TTABLE,
                     .subtype = InterpretedTypes::RegionAudioProps,
                     .required = false,
-                    .set = [](SET_FIELD_VALUE_ARGS) { InterpretTable(ctx, -1, FIELD_OBJ.audio_props); },
+                    .set =
+                        [](SET_FIELD_VALUE_ARGS) {
+                            auto& props = FIELD_OBJ.audio_props;
+                            InterpretTable(ctx, -1, props);
+                            if (props.end_frame && *props.end_frame <= props.start_offset_frames)
+                                luaL_error(ctx.lua,
+                                           "'%s': end_frame must be greater than start_offset_frames",
+                                           info.name.data);
+                        },
                 };
             case Field::Playback:
                 return {
@@ -4216,6 +4241,71 @@ TEST_CASE(TestRegionTrim) {
     return k_success;
 }
 
+TEST_CASE(TestRegionEndFrame) {
+    auto& arena = tester.scratch_arena;
+    Arena result_arena {PageAllocator::Instance()};
+
+    SUBCASE("end frame is read") {
+        auto r = ReadLua(R"aaa(
+        local library = floe.new_library({
+            name = "Lib",
+            tagline = "tagline",
+            author = "Sam",
+            background_image_path = "",
+            icon_image_path = "",
+        })
+        local instrument = floe.new_instrument(library, {
+            name = "Inst1",
+        })
+        floe.add_region(instrument, {
+            path = "Samples/long.flac",
+            root_key = 60,
+            audio_properties = { start_offset_frames = 100, end_frame = 48000 },
+        })
+        return library
+        )aaa",
+                         FAKE_ABSOLUTE_PATH_PREFIX "test.lua",
+                         result_arena,
+                         arena);
+        if (auto err = r.TryGet<Error>()) tester.log.Error("Error: {}, {}", err->code, err->message);
+        REQUIRE(!r.Is<Error>());
+        auto inst_ptr = r.Get<Library*>()->insts_by_id.Find("Inst1");
+        REQUIRE(inst_ptr);
+        REQUIRE((*inst_ptr)->regions.size == 1);
+        auto const& props = (*inst_ptr)->regions[0].audio_props;
+        CHECK_EQ(props.start_offset_frames, 100u);
+        REQUIRE(props.end_frame);
+        CHECK_EQ(*props.end_frame, 48000u);
+    }
+
+    SUBCASE("end frame not after the start offset is an error") {
+        auto r = ReadLua(R"aaa(
+        local library = floe.new_library({
+            name = "Lib",
+            tagline = "tagline",
+            author = "Sam",
+            background_image_path = "",
+            icon_image_path = "",
+        })
+        local instrument = floe.new_instrument(library, {
+            name = "Inst1",
+        })
+        floe.add_region(instrument, {
+            path = "Samples/long.flac",
+            root_key = 60,
+            audio_properties = { start_offset_frames = 100, end_frame = 100 },
+        })
+        return library
+        )aaa",
+                         FAKE_ABSOLUTE_PATH_PREFIX "test.lua",
+                         result_arena,
+                         arena);
+        CHECK(r.Is<Error>());
+    }
+
+    return k_success;
+}
+
 } // namespace sample_lib
 
 TEST_REGISTRATION(RegisterLibraryLuaTests) {
@@ -4229,4 +4319,5 @@ TEST_REGISTRATION(RegisterLibraryLuaTests) {
     REGISTER_TEST(sample_lib::TestMidiVelocityRangeConversion);
     REGISTER_TEST(sample_lib::TestSlices);
     REGISTER_TEST(sample_lib::TestRegionTrim);
+    REGISTER_TEST(sample_lib::TestRegionEndFrame);
 }
