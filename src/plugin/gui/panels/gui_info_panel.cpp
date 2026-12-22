@@ -34,7 +34,7 @@ static void LibrariesInfoPanel(GuiBuilder& builder, InfoPanelContext& context, I
           {
               .parent = root,
               .text = FormatInlineTruncating<500>("Installed Libraries ({})", context.libraries.size - 1),
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Heading1,
           });
 
@@ -48,7 +48,7 @@ static void LibrariesInfoPanel(GuiBuilder& builder, InfoPanelContext& context, I
                                     .parent = root,
                                     .id_extra = Hash(lib->id),
                                     .border_colours = Col {.c = Col::Background2},
-                                    .round_background_corners = 0b1111,
+                                    .corner_rounding = k_corner_rounding,
                                     .layout {
                                         .size = {layout::k_fill_parent, layout::k_hug_contents},
                                         .contents_padding = {.lrtb = 8},
@@ -64,14 +64,14 @@ static void LibrariesInfoPanel(GuiBuilder& builder, InfoPanelContext& context, I
               {
                   .parent = card,
                   .text = FormatJoinInlineTruncating<128>(Array {lib->name, lib->author}, " - "),
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Heading2,
               });
         DoBox(builder,
               {
                   .parent = card,
                   .text = lib->tagline,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
               });
         if (lib->description) {
@@ -79,8 +79,7 @@ static void LibrariesInfoPanel(GuiBuilder& builder, InfoPanelContext& context, I
                   {
                       .parent = card,
                       .text = *lib->description,
-                      .wrap_width = k_wrap_to_parent,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::WrapToParent,
                   });
         }
 
@@ -90,7 +89,7 @@ static void LibrariesInfoPanel(GuiBuilder& builder, InfoPanelContext& context, I
                       .parent = card,
                       .id_extra = id_extra,
                       .text = text,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                   });
         };
 
@@ -212,8 +211,7 @@ static void AboutInfoPanel(GuiBuilder& builder, InfoPanelContext& context, InfoP
             .text =
                 "Floe v" FLOE_VERSION_STRING "\n\n"
                 "Floe is a free, open source audio plugin that lets you find, perform and transform sounds from sample libraries - from realistic instruments to synthesised tones.",
-            .wrap_width = k_wrap_to_parent,
-            .size_from_text = true,
+            .text_sizing = TextSizing::WrapToParent,
         });
 
     {
@@ -265,7 +263,7 @@ static void AboutInfoPanel(GuiBuilder& builder, InfoPanelContext& context, InfoP
                   {
                       .parent = text_row,
                       .text = Format(builder.arena, "New version available: v{}", new_version->version),
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                   });
         }
         {
@@ -514,8 +512,7 @@ static void LegalInfoPanel(GuiBuilder& builder, InfoPanelContext&, InfoPanelStat
             .parent = root,
             .text =
                 "Floe is free and open source under the GPLv3 licence. We also use the following third-party code.",
-            .wrap_width = k_wrap_to_parent,
-            .size_from_text = true,
+            .text_sizing = TextSizing::WrapToParent,
         });
 
     for (auto [i, txt] : Enumerate(k_third_party_licence_texts)) {
@@ -537,7 +534,7 @@ static void LegalInfoPanel(GuiBuilder& builder, InfoPanelContext&, InfoPanelStat
               {
                   .parent = button,
                   .text = open[i] ? ICON_FA_CARET_DOWN : ICON_FA_CARET_RIGHT,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .text_colours =
                       ColSet {
@@ -551,7 +548,7 @@ static void LegalInfoPanel(GuiBuilder& builder, InfoPanelContext&, InfoPanelStat
               {
                   .parent = button,
                   .text = txt.name,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
               });
 
         if (open[i]) {
@@ -559,15 +556,13 @@ static void LegalInfoPanel(GuiBuilder& builder, InfoPanelContext&, InfoPanelStat
                   {
                       .parent = root,
                       .text = txt.copyright,
-                      .wrap_width = k_wrap_to_parent,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::WrapToParent,
                   });
             DoBox(builder,
                   {
                       .parent = root,
                       .text = txt.licence,
-                      .wrap_width = k_wrap_to_parent,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::WrapToParent,
                   });
         }
 
@@ -605,8 +600,7 @@ static void TermsOfUseInfoPanel(GuiBuilder& builder, InfoPanelContext& context, 
               .text = any_licenses
                           ? "Each library's license file sets out how you're allowed to use its sounds."_s
                           : "None of your installed libraries include a license file."_s,
-              .wrap_width = k_wrap_to_parent,
-              .size_from_text = true,
+              .text_sizing = TextSizing::WrapToParent,
           });
 
     for (auto lib : context.libraries) {
@@ -627,7 +621,7 @@ static void TermsOfUseInfoPanel(GuiBuilder& builder, InfoPanelContext& context, 
               {
                   .parent = row,
                   .text = FormatJoinInlineTruncating<128>(Array {lib->name, lib->author}, " - "),
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
               });
         auto const buttons = DoBox(builder,
                                    {
@@ -651,12 +645,12 @@ static void TermsOfUseInfoPanel(GuiBuilder& builder, InfoPanelContext& context, 
                       {
                           .parent = buttons,
                           .text = ICON_FA_UP_RIGHT_FROM_SQUARE,
-                          .size_from_text = true,
+                          .text_sizing = TextSizing::Hug,
                           .font = FontType::Icons,
                           .font_size = k_font_icons_size * 0.8f,
                           .text_colours = Col {.c = Col::Subtext0},
                           .background_fill_auto_hot_active_overlay = true,
-                          .round_background_corners = 0b1111,
+                          .corner_rounding = k_corner_rounding,
                           .tooltip = (String)FormatInlineTruncating<500>("Open folder in {}",
                                                                          GetFileBrowserAppName()),
                           .button_behaviour = imgui::ButtonConfig {},

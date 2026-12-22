@@ -37,8 +37,7 @@ DoSectionLabel(GuiBuilder& builder, Box parent, String text, u64 loc_hash = Sour
               .parent = parent,
               .id_extra = loc_hash,
               .text = text,
-              .wrap_width = k_wrap_to_parent,
-              .size_from_text = true,
+              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::Heading3,
               .text_colours = Col {.c = Col::White, .alpha = 120},
           });
@@ -124,7 +123,7 @@ static void DoPresetInfo(GuiBuilder& builder, GuiState& g, GuiFrameContext const
                   {
                       .parent = lib_name_row,
                       .text = library_name,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = library_name.data != k_mixed_libraries.data ? FontType::LargeTitle
                                                                           : FontType::Heading1,
                       .text_colours = Col {.c = Col::White},
@@ -146,8 +145,7 @@ static void DoPresetInfo(GuiBuilder& builder, GuiState& g, GuiFrameContext const
                 {
                     .parent = container,
                     .text = name,
-                    .wrap_width = k_wrap_to_parent,
-                    .size_from_text = true,
+                    .text_sizing = TextSizing::WrapToParent,
                     .font = library_name.size && library_name.data != k_mixed_libraries.data
                                 ? FontType::Heading1
                                 : FontType::LargeTitle,
@@ -180,8 +178,8 @@ static void DoInstButtonContents(GuiState& g, GuiBuilder& builder, u8 layer_inde
                     .hot = Col {.c = Col::White, .alpha = 10},
                     .active = Col {.c = Col::White, .alpha = 18},
                 },
-            .round_background_corners = BrowserOpenerCornersToRound(g.imgui, browser_id, window_r),
             .corner_rounding = k_corner_rounding,
+            .rounded_corners = BrowserOpenerCornersToRound(g.imgui, browser_id, window_r),
             .layout {
                 .size = PixelsToWw(window_r.size),
                 .contents_direction = layout::Direction::Column,
@@ -313,7 +311,7 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                       .parent = layers_row,
                       .id_extra = layer_index,
                       .border_colours = Col {.c = Col::White, .alpha = 14},
-                      .border_edges = (Edges)((layer_index < k_num_layers - 1) ? 0b0010 : 0b0000),
+                      .border_edges = (Edges)((layer_index < k_num_layers - 1) ? 0b0100 : 0b0000),
                       .layout {
                           .size = {layout::k_fill_parent, layout::k_fill_parent},
                           .contents_padding = {.lr = 6, .b = 9},
@@ -341,7 +339,7 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                   {
                       .parent = heading_row,
                       .text = Format(g.scratch_arena, "LAYER {}", layer_index + 1),
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Heading3,
                       .text_colours = Col {.c = Col::White, .alpha = (u8)(active ? 100 : 60)},
                       .text_justification = TextJustification::CentredLeft,
@@ -522,7 +520,7 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                                    {
                                        .parent = column,
                                        .border_colours = Col {.c = Col::White, .alpha = 14},
-                                       .border_edges = 0b0100, // top
+                                       .border_edges = 0b1000, // top
                                        .layout {
                                            .size = {layout::k_fill_parent, layout::k_hug_contents},
                                            .contents_padding = {.lr = 10},
@@ -600,7 +598,6 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                 .parent = pill,
                 .id_extra = 1,
                 .background_fill_colours = Col {.c = Col::White, .alpha = 12},
-                .round_background_corners = 0b1111,
                 .corner_rounding = k_corner_rounding,
                 .layout {
                     .size = {layout::k_fill_parent, layout::k_fill_parent},
@@ -763,7 +760,7 @@ static void DoMacrosColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                               {
                                   .parent = parent,
                                   .border_colours = Col {.c = Col::White, .alpha = 20},
-                                  .border_edges = 0b0010, // right
+                                  .border_edges = 0b0100, // right
                                   .layout {
                                       .size = {k_macros_column_width, layout::k_fill_parent},
                                       .contents_padding = {.lr = 10, .tb = 10},
@@ -849,7 +846,7 @@ static void DoDescriptionColumn(GuiBuilder& builder, GuiState& g, Box parent) {
         {
             .parent = parent,
             .border_colours = Col {.c = Col::White, .alpha = 20},
-            .border_edges = 0b1000, // left
+            .border_edges = 0b0001, // left
             .layout {
                 .size = {k_desc_column_width, layout::k_fill_parent},
                 .contents_padding = {.lr = 10, .tb = 10},
@@ -901,8 +898,7 @@ static void DoDescriptionColumn(GuiBuilder& builder, GuiState& g, Box parent) {
           {
               .parent = column,
               .text = bottom_text,
-              .wrap_width = k_wrap_to_parent,
-              .size_from_text = true,
+              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::BodyItalic,
               .text_colours = Col {.c = Col::White, .alpha = (u8)(empty ? 90 : 170)},
           });
@@ -958,7 +954,6 @@ void MidPanelPerformContent(GuiBuilder& builder,
                                                .hot = Col {.c = Col::White, .alpha = 25},
                                                .active = Col {.c = Col::White, .alpha = 35},
                                            },
-                                       .round_background_corners = 0b1111,
                                        .corner_rounding = k_corner_rounding,
                                        .layout {
                                            .size = {k_nav_btn_size, k_nav_btn_size},
@@ -973,7 +968,7 @@ void MidPanelPerformContent(GuiBuilder& builder,
                   {
                       .parent = btn,
                       .text = icon,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                       .text_colours = Col {.c = Col::White, .alpha = 180},
                   });
@@ -1030,7 +1025,6 @@ void MidPanelPerformContent(GuiBuilder& builder,
         auto const badge = DoBox(builder,
                                  {
                                      .parent = root,
-                                     .round_background_corners = 0b1111,
                                      .corner_rounding = k_corner_rounding,
                                      .layout {
                                          .size = {layout::k_hug_contents, layout::k_hug_contents},
@@ -1049,7 +1043,7 @@ void MidPanelPerformContent(GuiBuilder& builder,
               {
                   .parent = badge,
                   .text = folder_name,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
                   .text_colours = Col {.c = Col::White, .alpha = 160},
               });
@@ -1092,7 +1086,7 @@ void MidPanelPerformContent(GuiBuilder& builder,
               {
                   .parent = toggle_bar,
                   .text = (collapsed ? ICON_FA_CHEVRON_UP ""_s : ICON_FA_CHEVRON_DOWN ""_s),
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.9f,
                   .text_colours =

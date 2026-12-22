@@ -119,7 +119,7 @@ static void TextEntryRow(GuiBuilder& builder,
           {
               .parent = container,
               .text = is_rename ? "Rename profile"_s : "Save current settings as a new profile"_s,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::BodyItalic,
               .text_colours = Col {.c = Col::Subtext0},
           });
@@ -190,7 +190,7 @@ static void TextEntryRow(GuiBuilder& builder,
               {
                   .parent = container,
                   .text = NameErrorString(*state.name_error),
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::BodyItalic,
                   .text_colours = Col {.c = Col::Red},
               });
@@ -333,7 +333,7 @@ static void ProfileMenuContent(GuiBuilder& builder,
               {
                   .parent = root,
                   .text = "No profiles yet"_s,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::BodyItalic,
                   .text_colours = Col {.c = Col::Subtext0},
                   .layout {
@@ -571,8 +571,7 @@ static void MpeTab(GuiBuilder& builder, PerformanceControlsPanelContext& context
           {
               .parent = controls,
               .text = "Configure what press and slide control on each layer's CONFIG page."_s,
-              .wrap_width = k_wrap_to_parent,
-              .size_from_text = true,
+              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::BodyItalic,
               .text_colours = Col {.c = Col::Subtext0},
           });
@@ -640,7 +639,7 @@ static void MidiCcTableContent(GuiBuilder& builder,
                       {
                           .parent = cc_container,
                           .text = Format(builder.arena, "{}", cc_num),
-                          .size_from_text = true,
+                          .text_sizing = TextSizing::Hug,
                           .text_justification = TextJustification::CentredLeft,
                       });
             }
@@ -666,7 +665,7 @@ static void MidiCcTableContent(GuiBuilder& builder,
                                   },
                               .text_justification = TextJustification::Centred,
                               .background_fill_auto_hot_active_overlay = true,
-                              .round_background_corners = 0b1111,
+                              .corner_rounding = k_corner_rounding,
                               .layout {
                                   .size = {k_icon_col_width, k_table_row_height},
                               },
@@ -687,8 +686,7 @@ static void MidiCcTableContent(GuiBuilder& builder,
                 .parent = root,
                 .text =
                     "No MIDI CC assignments. Right-click a parameter and select 'MIDI CC Learn' to create one.",
-                .wrap_width = k_wrap_to_parent,
-                .size_from_text = true,
+                .text_sizing = TextSizing::WrapToParent,
                 .font = FontType::BodyItalic,
                 .text_colours = Col {.c = Col::Subtext0},
             });
@@ -813,7 +811,7 @@ static void AddCcParamMenuContent(GuiBuilder& builder, PerformanceControlsPanelS
                               {
                                   .parent = root,
                                   .text = "No matching parameters"_s,
-                                  .size_from_text = true,
+                                  .text_sizing = TextSizing::Hug,
                                   .font = FontType::BodyItalic,
                                   .text_colours = Col {.c = Col::Subtext0},
                                   .layout {
@@ -858,7 +856,7 @@ static void AddCcAssignmentRow(GuiBuilder& builder,
                                },
                            });
 
-    DoBox(builder, {.parent = row, .text = "Assign CC"_s, .size_from_text = true});
+    DoBox(builder, {.parent = row, .text = "Assign CC"_s, .text_sizing = TextSizing::Hug});
 
     if (auto const v = IntField(builder,
                                 row,
@@ -871,7 +869,7 @@ static void AddCcAssignmentRow(GuiBuilder& builder,
         state.add_cc_number = *v;
     }
 
-    DoBox(builder, {.parent = row, .text = "to"_s, .size_from_text = true});
+    DoBox(builder, {.parent = row, .text = "to"_s, .text_sizing = TextSizing::Hug});
 
     auto const popup_id = builder.imgui.MakeId("perf-add-cc-param-picker"_s);
 
@@ -1013,7 +1011,7 @@ static void PerformanceControlsPanel(GuiBuilder& builder,
               {
                   .parent = row,
                   .text = "Settings on this page apply to this instance only."_s,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::BodyItalic,
                   .text_colours = Col {.c = Col::Subtext0},
               });
@@ -1026,7 +1024,7 @@ static void PerformanceControlsPanel(GuiBuilder& builder,
                       {
                           .parent = row,
                           .background_fill_colours = Col {.c = Col::Background2},
-                          .round_background_corners = 0b1111,
+                          .corner_rounding = k_corner_rounding,
                           .layout {
                               .size = layout::k_hug_contents,
                               .contents_padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
@@ -1041,7 +1039,7 @@ static void PerformanceControlsPanel(GuiBuilder& builder,
                   {
                       .parent = chip,
                       .text = ICON_FA_CHECK,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                       .font_size = k_font_icons_size * 0.8f,
                       .text_colours = Col {.c = Col::Subtext0},
@@ -1050,7 +1048,7 @@ static void PerformanceControlsPanel(GuiBuilder& builder,
                   {
                       .parent = chip,
                       .text = "Default for new instances"_s,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Body,
                       .text_colours = Col {.c = Col::Subtext0},
                   });

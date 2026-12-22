@@ -258,7 +258,7 @@ static Box DoTopPanelIconButton(GuiBuilder& builder,
           {
               .parent = button,
               .text = icon,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = k_font_icons_size * font_scale,
               .text_colours =
@@ -278,23 +278,23 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
     auto const browser_id = g.preset_browser_state.k_panel_id;
     auto const browser_open = g.imgui.IsModalOpen(browser_id);
 
-    auto preset_box = DoBox(builder,
-                            {
-                                .background_fill_colours = Col {.c = Col::Surface0, .dark_mode = true},
-                                .round_background_corners =
-                                    BrowserOpenerCornersToRound(builder.imgui,
-                                                                browser_id,
-                                                                builder.imgui.curr_viewport->unpadded_bounds),
-                                .corner_rounding = k_corner_rounding,
-                                .layout {
-                                    .size = PixelsToWw(builder.imgui.CurrentVpSize()),
-                                    .contents_padding = {.l = 7, .r = 4, .tb = 2},
-                                    .contents_direction = layout::Direction::Row,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                },
-                                .name = "top-panel.preset-box"_s,
-                            });
+    auto preset_box = DoBox(
+        builder,
+        {
+            .background_fill_colours = Col {.c = Col::Surface0, .dark_mode = true},
+            .corner_rounding = k_corner_rounding,
+            .rounded_corners = BrowserOpenerCornersToRound(builder.imgui,
+                                                           browser_id,
+                                                           builder.imgui.curr_viewport->unpadded_bounds),
+            .layout {
+                .size = PixelsToWw(builder.imgui.CurrentVpSize()),
+                .contents_padding = {.l = 7, .r = 4, .tb = 2},
+                .contents_direction = layout::Direction::Row,
+                .contents_align = layout::Alignment::Start,
+                .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
+            },
+            .name = "top-panel.preset-box"_s,
+        });
 
     if (browser_open)
         if (auto const r = BoxRect(builder, preset_box))
@@ -604,7 +604,7 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
                                             SettingDescriptor(GuiPreference::ShowInstanceName))
                                  ? String {InstanceId(g.engine.autosave_state)}
                                  : ""_s),
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .text_colours = k_dark_text_dimmed_col,
               .name = "top-panel.version"_s,
           });

@@ -18,7 +18,7 @@ static void LoadingOverlayPanel(GuiBuilder& builder, String text) {
           {
               .parent = root,
               .text = text,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Heading1,
           });
 }

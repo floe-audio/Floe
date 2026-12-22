@@ -619,7 +619,7 @@ void DoInstrumentInfoStrip(GuiState& g, u8 layer_index, Box parent) {
                                     .parent = strip,
                                     .id_extra = i,
                                     .text = segments[i],
-                                    .size_from_text = true,
+                                    .text_sizing = TextSizing::Hug,
                                     .font = FontType::Heading3,
                                     .text_colours = k_glass_text_dimmed_col,
                                     .text_justification = TextJustification::CentredLeft,
@@ -1451,7 +1451,7 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
                   {
                       .parent = label_cell,
                       .text = ICON_FA_TRIANGLE_EXCLAMATION,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                       .text_colours = {Col {.c = Col::Yellow}},
                       .value_popup = warning_tooltip,
@@ -1461,7 +1461,7 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
               {
                   .parent = label_cell,
                   .text = param.info.gui_label,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .text_colours = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
               });
 
@@ -1803,7 +1803,6 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                 .parent = row,
                 .background_fill_colours = k_glass_control_back_col,
                 .background_fill_auto_hot_active_overlay = true,
-                .round_background_corners = 0b1111,
                 .corner_rounding = k_corner_rounding,
                 .layout {
                     .size = {k_wide_control_width, layout::k_hug_contents},
@@ -1857,7 +1856,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                           {
                               .parent = segment,
                               .text = icon,
-                              .size_from_text = true,
+                              .text_sizing = TextSizing::Hug,
                               .font = FontType::Icons,
                               .font_size = 10,
                               .text_colours =
@@ -1872,7 +1871,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                           {
                               .parent = segment,
                               .text = ParamMenuText(dest.info.index, dest.LinearValue()),
-                              .size_from_text = true,
+                              .text_sizing = TextSizing::Hug,
                               .text_colours = summary_colours,
                               .parent_dictates_hot_and_active = true,
                           });
@@ -1883,7 +1882,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                       {
                           .parent = segments,
                           .text = "Inactive"_s,
-                          .size_from_text = true,
+                          .text_sizing = TextSizing::Hug,
                           .text_colours =
                               ColSet {
                                   .base = k_glass_text_dimmed_col,
@@ -1902,7 +1901,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
               {
                   .parent = menu_btn,
                   .text = ICON_FA_CARET_DOWN,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .text_colours = summary_colours,
                   .parent_dictates_hot_and_active = true,
@@ -1952,7 +1951,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                                       {
                                           .parent = note,
                                           .text = ICON_FA_TRIANGLE_EXCLAMATION,
-                                          .size_from_text = true,
+                                          .text_sizing = TextSizing::Hug,
                                           .font = FontType::Icons,
                                           .text_colours = {Col {.c = Col::Yellow}},
                                           .parent_dictates_hot_and_active = true,
@@ -1962,7 +1961,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                                       {
                                           .parent = note,
                                           .text = "MPE is off — open Performance Controls"_s,
-                                          .size_from_text = true,
+                                          .text_sizing = TextSizing::Hug,
                                           .text_colours =
                                               ColSet {
                                                   .base = k_dark_text_dimmed_col,
@@ -2041,7 +2040,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                                           {
                                               .parent = mpe_label_cell,
                                               .text = ICON_FA_TRIANGLE_EXCLAMATION,
-                                              .size_from_text = true,
+                                              .text_sizing = TextSizing::Hug,
                                               .font = FontType::Icons,
                                               .text_colours = {Col {.c = Col::Yellow}},
                                               .value_popup = warning_tooltip,
@@ -2052,7 +2051,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                                       {
                                           .parent = mpe_label_cell,
                                           .text = dest_param.info.gui_label,
-                                          .size_from_text = true,
+                                          .text_sizing = TextSizing::Hug,
                                           .text_colours = k_glass_text_col,
                                           .tooltip = FunctionRef<String()> {[&]() -> String {
                                               return dest_param.info.tooltip;
@@ -2689,7 +2688,7 @@ static void DoPlaybackPage(GuiState& g, u8 layer_index, Box parent) {
                       .parent = parent,
                       .id_extra = loc_hash,
                       .text = text,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Heading3,
                       .text_colours = k_glass_text_dimmed_col,
                       .text_justification = TextJustification::CentredLeft,
@@ -3018,7 +3017,7 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
                   .parent = parent,
                   .id_extra = loc_hash,
                   .text = text,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Heading3,
                   .text_colours = k_glass_text_dimmed_col,
                   .text_justification = TextJustification::CentredLeft,
@@ -3248,7 +3247,6 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
                     .text_colours = secondary_greyed ? k_glass_text_dimmed_col : k_glass_text_col,
                     .text_justification = TextJustification::Centred,
                     .background_fill_colours = k_glass_control_back_col,
-                    .round_background_corners = 0b1111,
                     .corner_rounding = k_corner_rounding,
                     .layout {.size = {k_control_width, k_mid_button_height}},
                     .tooltip =

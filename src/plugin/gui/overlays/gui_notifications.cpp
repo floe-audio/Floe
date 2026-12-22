@@ -43,7 +43,7 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
                                             .parent = root,
                                             .background_fill_colours = Col {.c = Col::Background0},
                                             .drop_shadow = true,
-                                            .round_background_corners = 0b1111,
+                                            .corner_rounding = k_corner_rounding,
                                             .layout {
                                                 .size = {layout::k_fill_parent, layout::k_hug_contents},
                                                 .contents_padding = {.lrtb = k_default_spacing},
@@ -104,7 +104,7 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
                           }
                           str;
                       }),
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                       .text_colours = {({
                           Col::Id c {};
@@ -124,7 +124,7 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
               {
                   .parent = lhs_container,
                   .text = n.title,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
               });
 
@@ -134,10 +134,10 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
                       {
                           .parent = title_container,
                           .text = ICON_FA_XMARK,
-                          .size_from_text = true,
+                          .text_sizing = TextSizing::Hug,
                           .font = FontType::Icons,
                           .background_fill_auto_hot_active_overlay = true,
-                          .round_background_corners = 0b1111,
+                          .corner_rounding = k_corner_rounding,
                           .button_behaviour = imgui::ButtonConfig {},
                           .extra_margin_for_mouse_events = 8,
                       })
@@ -151,8 +151,7 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
                   {
                       .parent = notification,
                       .text = n.message,
-                      .wrap_width = k_wrap_to_parent,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::WrapToParent,
                       .font = FontType::Body,
                   });
         }

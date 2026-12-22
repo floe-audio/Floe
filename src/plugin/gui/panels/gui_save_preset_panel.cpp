@@ -78,7 +78,7 @@ bool DoTagsGui(GuiBuilder& builder, TagsBitset& tags, Box const& root) {
                   {
                       .parent = heading_box,
                       .text = info.font_awesome_icon,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                   });
 
@@ -86,7 +86,7 @@ bool DoTagsGui(GuiBuilder& builder, TagsBitset& tags, Box const& root) {
                   {
                       .parent = heading_box,
                       .text = FormatInline<k_max_tag_size + 3>("{}:", info.name),
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Body,
                       .layout {
                           .line_break = true,
@@ -122,12 +122,13 @@ bool DoTagsGui(GuiBuilder& builder, TagsBitset& tags, Box const& root) {
                     .parent = tags_list,
                     .id_extra = (u64)tag,
                     .text = tag_info.name,
-                    .size_from_text = true,
+                    .text_sizing = TextSizing::Hug,
                     .font = FontType::Body,
                     .text_colours = Col {.c = grey_out ? Col::Overlay2 : Col::Text},
                     .background_fill_colours = Col {.c = is_selected ? Col::Highlight : Col::Background1},
                     .background_fill_auto_hot_active_overlay = true,
-                    .round_background_corners = 0b1100,
+                    .corner_rounding = k_corner_rounding,
+                    .rounded_corners = 0b1100,
                     .tooltip = tag_info.description.size ? TooltipString(tag_info.description) : k_nullopt,
                     .button_behaviour = imgui::ButtonConfig {},
                 });
@@ -162,8 +163,7 @@ SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePreset
             .parent = root,
             .text =
                 "Save the current state of Floe to a preset file. Its name is determined by its file name."_s,
-            .wrap_width = k_wrap_to_parent,
-            .size_from_text = true,
+            .text_sizing = TextSizing::WrapToParent,
             .font = FontType::Body,
         });
 
@@ -183,7 +183,7 @@ SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePreset
               {
                   .parent = author_box,
                   .text = "Author:"_s,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
               });
 
@@ -239,7 +239,7 @@ SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePreset
               {
                   .parent = container,
                   .text = "Description:"_s,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
               });
 

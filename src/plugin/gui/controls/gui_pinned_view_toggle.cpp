@@ -34,7 +34,6 @@ void DoPinnedViewToggle(GuiState& g, Box parent) {
                                                  .active = Col {.c = Col::White, .alpha = scale(34)},
                                              }}
                                            : Colours {Col {.c = Col::White, .alpha = scale(18)}},
-            .round_background_corners = 0b1111,
             .corner_rounding = k_corner_rounding,
             .layout {
                 .size = {(segment_width * 2) + (k_track_padding * 2), height},
@@ -60,7 +59,6 @@ void DoPinnedViewToggle(GuiState& g, Box parent) {
                 .background_fill_colours = selected ? Colours {Col {.c = Col::White, .alpha = scale(40)}}
                                                     : Colours {Col {.c = Col::None}},
                 .parent_dictates_hot_and_active = true,
-                .round_background_corners = 0b1111,
                 .corner_rounding = k_corner_rounding * 0.85f,
                 .layout {
                     .size = {segment_width, layout::k_fill_parent},
@@ -72,7 +70,7 @@ void DoPinnedViewToggle(GuiState& g, Box parent) {
               {
                   .parent = cell,
                   .text = label,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
                   .font_size = font_size_scale != 1.0f ? k_font_body_size * font_size_scale : 0,
                   .text_colours = Col {.c = Col::White, .alpha = scale(selected ? 240 : 130)},

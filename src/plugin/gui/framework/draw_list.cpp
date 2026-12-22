@@ -632,13 +632,13 @@ void DrawList::AddBorderEdges(Rect r, u32 col, Edges edges, f32 thickness) {
     if (size <= 0) return;
 
     // The top and bottom own the corners so that translucent colours don't overlap.
-    auto const left_right_top = min.y + ((edges & 0b0100) ? size : 0);
-    auto const left_right_bottom = Max(left_right_top, max.y - ((edges & 0b0001) ? size : 0));
-    if (edges & 0b0100) AddRectFilled(min, f32x2 {max.x, min.y + size}, col);
-    if (edges & 0b0001) AddRectFilled(f32x2 {min.x, max.y - size}, max, col);
-    if (edges & 0b1000)
+    auto const left_right_top = min.y + ((edges & 0b1000) ? size : 0);
+    auto const left_right_bottom = Max(left_right_top, max.y - ((edges & 0b0010) ? size : 0));
+    if (edges & 0b1000) AddRectFilled(min, f32x2 {max.x, min.y + size}, col);
+    if (edges & 0b0010) AddRectFilled(f32x2 {min.x, max.y - size}, max, col);
+    if (edges & 0b0001)
         AddRectFilled(f32x2 {min.x, left_right_top}, f32x2 {min.x + size, left_right_bottom}, col);
-    if (edges & 0b0010)
+    if (edges & 0b0100)
         AddRectFilled(f32x2 {max.x - size, left_right_top}, f32x2 {max.x, left_right_bottom}, col);
 }
 

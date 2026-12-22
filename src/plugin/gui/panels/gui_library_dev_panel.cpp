@@ -269,8 +269,7 @@ static void DoTagBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& conte
             .text =
                 "Select tags for the 1st layer's instrument. These are written to \"" GENERATED_TAGS_FILENAME
                 "\" in the library's folder. Use this file when doing floe.new_instrument().",
-            .wrap_width = k_wrap_to_parent,
-            .size_from_text = true,
+            .text_sizing = TextSizing::WrapToParent,
         });
 
     if (context.engine.Layer(0).instrument.tag != InstrumentType::Sampler) return;
@@ -469,8 +468,7 @@ DoTuningBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, Libra
                   "the instrument's pitch, then click Write tuning. The correction (i.e. the inverse of the "
                   "sine's offset) is appended to \"" GENERATED_TUNING_FILENAME
                   "\" in the library's folder, keyed by instrument ID, ready to be applied in floe.lua."_s,
-              .wrap_width = k_wrap_to_parent,
-              .size_from_text = true,
+              .text_sizing = TextSizing::WrapToParent,
           });
 
     auto const& target_inst = context.engine.Layer(0).instrument;
@@ -498,7 +496,7 @@ DoTuningBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, Libra
                   .parent = root,
                   .id_extra = id_extra,
                   .text = Format(builder.arena, "{} {}", ok ? "[OK]"_s : "[--]"_s, text),
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
               });
     };
 
@@ -519,8 +517,7 @@ DoTuningBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, Libra
         {
             .parent = root,
             .text = Format(builder.arena, "Will write: semitones = {}, cents = {}", out_semitones, out_cents),
-            .wrap_width = k_wrap_to_parent,
-            .size_from_text = true,
+            .text_sizing = TextSizing::WrapToParent,
         });
 
     if (!TextButton(builder,

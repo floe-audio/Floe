@@ -1266,19 +1266,19 @@ Box DoButtonParameter(GuiState& g,
         auto const hot = interactive ? k_glass_text_hot_col : base;
         Colours {ColSet {.base = base, .hot = hot, .active = hot}};
     });
-    DoBox(g.builder,
-          {
-              .parent = container,
-              .text = label_text,
-              .size_from_text = options.width == layout::k_hug_contents,
-              .size_from_text_preserve_height = true,
-              .text_colours = label_colours,
-              .text_justification = TextJustification::CentredLeft,
-              .parent_dictates_hot_and_active = interactive,
-              .layout {
-                  .size = {layout::k_fill_parent, options.height},
-              },
-          });
+    DoBox(
+        g.builder,
+        {
+            .parent = container,
+            .text = label_text,
+            .text_sizing = options.width == layout::k_hug_contents ? TextSizing::HugWidth : TextSizing::None,
+            .text_colours = label_colours,
+            .text_justification = TextJustification::CentredLeft,
+            .parent_dictates_hot_and_active = interactive,
+            .layout {
+                .size = {layout::k_fill_parent, options.height},
+            },
+        });
 
     // Toggle behaviour.
     if (interactive && container.button_fired)
@@ -1328,8 +1328,8 @@ DoMuteSoloButton(GuiState& g, Box parent, DescribedParamValue const& param, bool
                                     }},
             .text_justification = TextJustification::Centred,
             .background_fill_colours = state ? Colours {on_back_col} : Colours {Col {.c = Col::None}},
-            .round_background_corners = corners,
             .corner_rounding = k_corner_rounding,
+            .rounded_corners = corners,
             .layout {
                 .size = layout::k_fill_parent,
             },

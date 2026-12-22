@@ -81,8 +81,7 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
                              descriptor.gui_label,
                              descriptor.ModuleString(" › "_s),
                              macro_name),
-              .wrap_width = k_wrap_to_parent,
-              .size_from_text = true,
+              .text_sizing = TextSizing::WrapToParent,
               .text_colours = k_dark_text_col,
           });
 
@@ -134,7 +133,7 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
                   .parent = column,
                   .id_extra = ToInt(end),
                   .text = Format(builder.arena, "Macro at {}", end_info.percent_text),
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .text_colours = k_dark_text_dimmed_col,
               });
 
@@ -283,8 +282,7 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
                                                             param_index)),
                            macro_name,
                            processor.main_params.values[ToInt(macro_param_index)] * 100),
-            .wrap_width = k_wrap_to_parent,
-            .size_from_text = true,
+            .text_sizing = TextSizing::WrapToParent,
             .text_colours = k_dark_text_dimmed_col,
         });
 
@@ -320,7 +318,7 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
     auto const macro_box = DoBox(builder,
                                  {
                                      .parent = parent,
-                                     .round_background_corners = 0b1111,
+                                     .corner_rounding = k_corner_rounding,
                                      .layout {
                                          .size = layout::k_fill_parent,
                                          .margins = {.lrtb = 3},

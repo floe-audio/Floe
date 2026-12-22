@@ -241,6 +241,7 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
     ASSERT_HOT(!(config.button_behaviour && config.parent_dictates_hot_and_active),
                "button_behaviour conflicts with parent_dictates_hot_and_active: "
                "tooltip/child hot tracking would diverge from the button's own id");
+    ASSERT_HOT(!config.layout.parent, "use BoxConfig::parent instead of layout.parent");
     auto const& cache = builder.state->viewport_cache;
     auto const font = builder.fonts.atlas[ToInt(config.font)];
     auto const font_size = config.font_size != 0 ? config.font_size * cache.pixels_per_ww : font->font_size;
@@ -251,7 +252,9 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
     // the text. This is necessary because our text rendering system is bad at doing huge amounts of
     // word-wrapping. It still renders text that isn't visible unless there's no word-wrapping, in which case
     // it's does skip rendering off-screen text.
-    f32 const wrap_width = config.text.size < 10000 ? config.wrap_width : k_no_wrap;
+    auto const text_sizing = (config.text_sizing == TextSizing::WrapToParent && config.text.size >= 10000)
+                                 ? TextSizing::Hug
+                                 : config.text_sizing;
 
     switch (builder.state->pass) {
         case GuiBuilderPass::LayoutBoxes: {
@@ -259,65 +262,71 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
                 config.cull_contents_when_offscreen ? builder.culled_box_sizes.Find(id) : nullptr;
 
             auto const box = Box {
-                .layout_id =
-                    layout::CreateItem(builder.state->layout, builder.arena, ({
-                                           layout::ItemOptions layout = config.layout;
+                .layout_id = layout::CreateItem(builder.state->layout, builder.arena, ({
+                                                    layout::ItemOptions layout = config.layout;
 
-                                           if (config.parent) [[likely]]
-                                               layout.parent = config.parent->layout_id;
+                                                    if (config.parent) [[likely]]
+                                                        layout.parent = config.parent->layout_id;
 
-                                           // If the size is a pixel size (not one of the special
-                                           // values), convert it to pixels.
-                                           if (layout.size[0] > 0) layout.size[0] *= cache.pixels_per_ww;
-                                           if (layout.size[1] > 0) layout.size[1] *= cache.pixels_per_ww;
+                                                    // If the size is a pixel size (not one of the special
+                                                    // values), convert it to pixels.
+                                                    if (layout.size[0] > 0)
+                                                        layout.size[0] *= cache.pixels_per_ww;
+                                                    if (layout.size[1] > 0)
+                                                        layout.size[1] *= cache.pixels_per_ww;
 
-                                           if (culled_size) {
-                                               for (auto const axis : Range(2))
-                                                   if (layout.size[axis] == layout::k_hug_contents)
-                                                       layout.size[axis] =
-                                                           (*culled_size)[axis] * cache.pixels_per_ww;
-                                           }
+                                                    if (culled_size) {
+                                                        for (auto const axis : Range(2))
+                                                            if (layout.size[axis] == layout::k_hug_contents)
+                                                                layout.size[axis] = (*culled_size)[axis] *
+                                                                                    cache.pixels_per_ww;
+                                                    }
 
-                                           layout.margins.lrtb *= cache.pixels_per_ww;
-                                           layout.contents_gap *= cache.pixels_per_ww;
-                                           layout.contents_padding.lrtb *= cache.pixels_per_ww;
+                                                    layout.margins.lrtb *= cache.pixels_per_ww;
+                                                    layout.contents_gap *= cache.pixels_per_ww;
+                                                    layout.contents_padding.lrtb *= cache.pixels_per_ww;
 
-                                           // Root items need a real size.
-                                           if (builder.state->layout.num_items == 0) {
-                                               if (layout.size.x == layout::k_fill_parent)
-                                                   layout.size.x = builder.imgui.CurrentVpWidth();
-                                               if (layout.size.y == layout::k_fill_parent)
-                                                   layout.size.y = builder.imgui.CurrentVpHeight();
-                                           }
+                                                    // Root items need a real size.
+                                                    if (builder.state->layout.num_items == 0) {
+                                                        if (layout.size.x == layout::k_fill_parent)
+                                                            layout.size.x = builder.imgui.CurrentVpWidth();
+                                                        if (layout.size.y == layout::k_fill_parent)
+                                                            layout.size.y = builder.imgui.CurrentVpHeight();
+                                                    }
 
-                                           if (config.size_from_text) {
-                                               if (wrap_width != k_wrap_to_parent) {
-                                                   layout.size =
-                                                       font->CalcTextSize(config.text,
-                                                                          {
-                                                                              .font_size = font_size,
-                                                                              .max_width = FLT_MAX,
-                                                                              .wrap_width = wrap_width,
-                                                                          });
-                                                   ASSERT(layout.size[1] > 0);
-                                                   if (config.size_from_text_preserve_height)
-                                                       layout.size.y =
-                                                           config.layout.size.y * cache.pixels_per_ww;
-                                               } else {
-                                                   // We can't know the text size until we know the
-                                                   // parent width.
-                                                   layout.size = {layout::k_fill_parent, 1};
-                                                   layout.set_item_height_after_width_calculated = true;
-                                               }
-                                           }
+                                                    switch (text_sizing) {
+                                                        case TextSizing::None: break;
+                                                        case TextSizing::Hug:
+                                                        case TextSizing::HugWidth: {
+                                                            auto const text_size =
+                                                                font->CalcTextSize(config.text,
+                                                                                   {
+                                                                                       .font_size = font_size,
+                                                                                       .max_width = FLT_MAX,
+                                                                                   });
+                                                            ASSERT(text_size[1] > 0);
+                                                            layout.size.x = text_size.x;
+                                                            if (text_sizing == TextSizing::Hug)
+                                                                layout.size.y = text_size.y;
+                                                            break;
+                                                        }
+                                                        case TextSizing::WrapToParent: {
+                                                            // We can't know the text size until we know the
+                                                            // parent width.
+                                                            layout.size = {layout::k_fill_parent, 1};
+                                                            layout.set_item_height_after_width_calculated =
+                                                                true;
+                                                            break;
+                                                        }
+                                                    }
 
-                                           layout;
-                                       })),
+                                                    layout;
+                                                })),
                 .imgui_id = id,
                 .contents_culled = culled_size != nullptr,
             };
 
-            if (config.size_from_text && wrap_width == k_wrap_to_parent) {
+            if (text_sizing == TextSizing::WrapToParent) {
                 builder.state->word_wrapped_texts.InsertGrowIfNeeded(
                     builder.arena,
                     box.layout_id,
@@ -463,13 +472,13 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
 
                 switch (config.background_shape) {
                     case BackgroundShape::Rectangle:
-                        cache.draw_list->AddRectFilled(r, col_u32, rounding, config.round_background_corners);
+                        cache.draw_list->AddRectFilled(r, col_u32, rounding, config.rounded_corners);
                         break;
                     case BackgroundShape::Circle: {
                         auto const centre = r.Centre();
                         auto const radius = Min(r.w, r.h) / 2;
                         cache.draw_list->AddCircleFilled(centre, radius, col_u32);
-                        return box;
+                        break;
                     }
                     case BackgroundShape::Count: PanicIfReached();
                 }
@@ -513,7 +522,7 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
                                                      uv1,
                                                      col,
                                                      rounding,
-                                                     config.round_background_corners);
+                                                     config.rounded_corners);
                 }
             }
 
@@ -544,24 +553,17 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
                                           : k_auto_active_white_overlay;
                 }
 
-                if (config.border_edges == 0b1111) {
-                    auto const rounding =
-                        config.round_background_corners ? cache.WwToPixels(config.corner_rounding) : 0;
+                if (config.border_edges == 0b1111)
                     cache.draw_list->AddRect(r,
                                              col_u32,
-                                             rounding,
-                                             config.round_background_corners,
-                                             config.border_width_pixels);
-                } else {
-                    cache.draw_list->AddBorderEdges(r,
-                                                    col_u32,
-                                                    config.border_edges,
-                                                    config.border_width_pixels);
-                }
+                                             cache.WwToPixels(config.corner_rounding),
+                                             config.rounded_corners);
+                else
+                    cache.draw_list->AddBorderEdges(r, col_u32, config.border_edges);
             }
 
             if (config.text.size) {
-                auto const effective_wrap_width = wrap_width == k_wrap_to_parent ? rect.w : wrap_width;
+                auto const effective_wrap_width = text_sizing == TextSizing::WrapToParent ? rect.w : 0;
                 auto text_pos = rect.pos;
                 Optional<f32x2> text_size;
                 if (config.text_justification != TextJustification::TopLeft) {

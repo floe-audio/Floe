@@ -86,7 +86,7 @@ static void LegacyParamRow(GuiBuilder& builder, GuiState& g, ParamDescriptor con
           {
               .parent = text_column,
               .text = desc.ModuleString(" › "),
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
               .text_colours = k_dark_text_dimmed_col,
           });
@@ -95,7 +95,7 @@ static void LegacyParamRow(GuiBuilder& builder, GuiState& g, ParamDescriptor con
           {
               .parent = text_column,
               .text = desc.name,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
               .text_colours = k_dark_text_col,
           });
@@ -151,7 +151,7 @@ static void LegacyParamRow(GuiBuilder& builder, GuiState& g, ParamDescriptor con
         {
             .parent = right_group,
             .background_fill_auto_hot_active_overlay = true,
-            .round_background_corners = 0b1111,
+            .corner_rounding = k_corner_rounding,
             .layout {
                 .size = layout::k_hug_contents,
                 .contents_padding = {.lr = 6, .tb = 3},
@@ -170,7 +170,7 @@ static void LegacyParamRow(GuiBuilder& builder, GuiState& g, ParamDescriptor con
           {
               .parent = reset_btn,
               .text = ICON_FA_WAND_MAGIC_SPARKLES,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .text_colours = k_dark_text_dimmed_col,
               .parent_dictates_hot_and_active = true,
@@ -180,7 +180,7 @@ static void LegacyParamRow(GuiBuilder& builder, GuiState& g, ParamDescriptor con
           {
               .parent = reset_btn,
               .text = "Update"_s,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
               .text_colours = k_dark_text_dimmed_col,
               .parent_dictates_hot_and_active = true,
@@ -241,8 +241,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
                     any_overriding
                         ? "Your sound is intact. This project was saved with an older version of Floe that used slightly different parameter shapes. Floe is preserving the original sound by keeping those older shapes active — which is why a few controls on the main UI are temporarily locked.\n\nYou can safely update to the current parameters (the sound won't change), but please check for DAW automation first — see the note below the button. You don't have to update: Floe is stable either way, it's just easier to tweak the sound further once you've updated."_s
                         : "Nothing needs your attention right now.\n\nThis panel appears when a project is loaded from an older version of Floe that used slightly different parameter shapes. To preserve the original sound, Floe keeps the older shapes active and temporarily locks the matching modern controls. None are active in this project."_s,
-                .wrap_width = k_wrap_to_parent,
-                .size_from_text = true,
+                .text_sizing = TextSizing::WrapToParent,
                 .font = FontType::Body,
                 .text_colours = k_dark_text_dimmed_col,
             });
@@ -268,7 +267,6 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
                 .parent = action_group,
                 .background_fill_colours = Col {.c = Col::Surface1, .dark_mode = true},
                 .background_fill_auto_hot_active_overlay = true,
-                .round_background_corners = 0b1111,
                 .corner_rounding = k_corner_rounding,
                 .layout =
                     {
@@ -288,7 +286,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
               {
                   .parent = modernise_btn,
                   .text = ICON_FA_WAND_MAGIC_SPARKLES,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .text_colours = k_dark_text_col,
                   .parent_dictates_hot_and_active = true,
@@ -298,7 +296,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
               {
                   .parent = modernise_btn,
                   .text = "Update all to current parameters"_s,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
                   .text_colours = k_dark_text_col,
                   .parent_dictates_hot_and_active = true,
@@ -321,7 +319,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
               {
                   .parent = warning_row,
                   .text = ICON_FA_TRIANGLE_EXCLAMATION,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .text_colours = Col {.c = Col::Yellow},
               });
@@ -332,8 +330,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
                 .parent = warning_row,
                 .text =
                     "Before updating: does your DAW have automation on any of these parameters? If yes, remove or re-create it on the new parameter first — otherwise the lock will return as soon as the automation moves the value off its default. Expand the list below to see which parameters to look for."_s,
-                .wrap_width = k_wrap_to_parent,
-                .size_from_text = true,
+                .text_sizing = TextSizing::WrapToParent,
                 .font = FontType::Body,
                 .text_colours = k_dark_text_dimmed_col,
             });
@@ -369,7 +366,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
               {
                   .parent = btn,
                   .text = state ? ICON_FA_CARET_DOWN : ICON_FA_CARET_RIGHT,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .text_colours =
                       ColSet {
@@ -383,7 +380,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
               {
                   .parent = btn,
                   .text = text,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
                   .text_colours = k_dark_text_col,
                   .parent_dictates_hot_and_active = true,
@@ -405,8 +402,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
                     .parent = panel,
                     .text =
                         "Floe never deletes parameters. When one needs to change in a way that would affect the sound, the older version stays around as a 'legacy' parameter so existing DAW automation keeps working exactly as before, and a new parameter is added to the main UI.\n\nWhen you load a preset, Floe updates automatically. When you load a DAW project, Floe can't — it has no way to tell which parameters your DAW is automating, and silently changing the target would break that automation. So the older parameter stays active, the matching modern control is locked, and a yellow warning badge appears that opens this panel.\n\nWhile locked, the modern control's knob position and any visualisers (filter response, EQ curve, envelope shape, etc.) reflect the modern parameter's underlying value — not the older value driving the audio. The sound is correct, but the on-screen display doesn't match.\n\nUpdating hands control back to the modern parameter and copies across an audibly-equivalent value so the sound doesn't change. Floe decides whether an older parameter is active purely by checking whether its value is at the default — so if you update while DAW automation is still writing, the lock will re-engage the moment automation moves the value off default. That's why removing or re-creating the automation in your DAW comes first.",
-                    .wrap_width = k_wrap_to_parent,
-                    .size_from_text = true,
+                    .text_sizing = TextSizing::WrapToParent,
                     .font = FontType::Body,
                     .text_colours = k_dark_text_dimmed_col,
                 });
@@ -425,8 +421,7 @@ static void LegacyParamsPanelContent(GuiBuilder& builder, GuiState& g) {
                     .parent = panel,
                     .text =
                         "Look for these in your DAW's automation lanes before updating. You can also update a single parameter from its row."_s,
-                    .wrap_width = k_wrap_to_parent,
-                    .size_from_text = true,
+                    .text_sizing = TextSizing::WrapToParent,
                     .font = FontType::Body,
                     .text_colours = k_dark_text_dimmed_col,
                 });
@@ -484,11 +479,11 @@ static void LegacyParamsPanel(GuiBuilder& builder, GuiState& g) {
               {
                   .parent = title_container,
                   .text = ICON_FA_XMARK,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .text_colours = k_dark_text_dimmed_col,
                   .background_fill_auto_hot_active_overlay = true,
-                  .round_background_corners = 0b1111,
+                  .corner_rounding = k_corner_rounding,
                   .button_behaviour =
                       imgui::ButtonConfig {
                           .closes_popup_or_modal = true,

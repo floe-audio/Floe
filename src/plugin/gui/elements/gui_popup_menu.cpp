@@ -39,7 +39,6 @@ Box MenuOpenButton(GuiBuilder& builder, Box parent, MenuOpenButtonOptions const&
                   .id_extra = id_extra,
                   .background_fill_colours = background_colours,
                   .background_fill_auto_hot_active_overlay = true,
-                  .round_background_corners = 0b1111,
                   .corner_rounding = k_corner_rounding,
                   .layout {
                       .size = {options.width, layout::k_hug_contents},
@@ -68,7 +67,7 @@ Box MenuOpenButton(GuiBuilder& builder, Box parent, MenuOpenButtonOptions const&
           {
               .parent = button,
               .text = ICON_FA_CARET_DOWN,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .text_colours = text_colours,
               .parent_dictates_hot_and_active = true,
@@ -127,7 +126,7 @@ Box MenuItem(GuiBuilder& builder, Box parent, MenuItemOptions const& options, u6
           {
               .parent = text_container,
               .text = options.text,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
               .text_colours =
                   Col {.c = options.mode != MenuItemOptions::Mode::Active ? Col::Overlay1 : Col::Text},
@@ -137,7 +136,7 @@ Box MenuItem(GuiBuilder& builder, Box parent, MenuItemOptions const& options, u6
               {
                   .parent = text_container,
                   .text = *options.subtext,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .text_colours = Col {.c = Col::Subtext0},
               });
     }
@@ -194,7 +193,7 @@ Box MenuSubmenuItem(GuiBuilder& builder, Box parent, MenuSubmenuItemOptions cons
           {
               .parent = label_row,
               .text = options.text,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
           });
 
@@ -202,7 +201,7 @@ Box MenuSubmenuItem(GuiBuilder& builder, Box parent, MenuSubmenuItemOptions cons
           {
               .parent = label_row,
               .text = ICON_FA_CARET_RIGHT,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = k_font_body_size * 0.7f,
               .text_colours = Col {.c = Col::Subtext0},

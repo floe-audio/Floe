@@ -1096,8 +1096,7 @@ void DoPresetBrowser(GuiBuilder& builder, PresetBrowserContext& context, PresetB
               {
                   .parent = parent,
                   .text = "Presets you save appear here."_s,
-                  .wrap_width = k_wrap_to_parent,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::WrapToParent,
                   .font = FontType::Body,
                   .text_colours = Col {.c = Col::Subtext0},
                   .layout {

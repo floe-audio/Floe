@@ -29,8 +29,8 @@ Box DoMidPanelPrevNextRow(GuiBuilder& builder, Optional<Box> parent, f32 width, 
                  {
                      .parent = parent,
                      .background_fill_colours = k_glass_control_back_col,
-                     .round_background_corners = round_corners,
                      .corner_rounding = k_corner_rounding,
+                     .rounded_corners = round_corners,
                      .layout {
                          .size = {width, layout::k_hug_contents},
                          .contents_padding = {.l = 7.5f, .r = 2.9f},
@@ -66,7 +66,7 @@ static Box DoMidIconButton(GuiBuilder& builder,
           {
               .parent = btn,
               .text = icon,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = font_size,
               .text_colours = MidIconButtonColours(greyed_out, is_on),
@@ -211,7 +211,7 @@ void DoExperimentalModeIndicatorIfNeeded(GuiBuilder& builder,
           {
               .parent = flask,
               .text = ICON_FA_FLASK,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = k_font_icons_size * 0.9f,
               .text_colours = Col {.c = Col::SkyBlue},
@@ -235,7 +235,6 @@ Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions c
                                                                  .hot = k_tab_background_hot_col,
                                                                  .active = k_tab_background_selected_col,
                                                              }},
-            .round_background_corners = 0b1111,
             .corner_rounding = 4.0f,
             .layout {
                 .size = {options.width, layout::k_hug_contents},
@@ -255,7 +254,7 @@ Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions c
           {
               .parent = btn,
               .text = text,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Heading3,
               .text_colours = options.is_selected ? Colours {k_glass_text_on_col}
                                                   : Colours {ColSet {

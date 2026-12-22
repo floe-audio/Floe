@@ -51,10 +51,10 @@ Box DoModalHeader(GuiBuilder& builder, ModalHeaderConfig const& config) {
                   {
                       .parent = title_container,
                       .text = *config.modeless ? ICON_FA_UNLOCK : ICON_FA_LOCK,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                       .background_fill_auto_hot_active_overlay = true,
-                      .round_background_corners = 0b1111,
+                      .corner_rounding = k_corner_rounding,
                       .button_behaviour = imgui::ButtonConfig {},
                       .extra_margin_for_mouse_events = 8,
                   })
@@ -68,10 +68,10 @@ Box DoModalHeader(GuiBuilder& builder, ModalHeaderConfig const& config) {
           {
               .parent = title_container,
               .text = ICON_FA_XMARK,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .background_fill_auto_hot_active_overlay = true,
-              .round_background_corners = 0b1111,
+              .corner_rounding = k_corner_rounding,
               .button_behaviour =
                   imgui::ButtonConfig {
                       .closes_popup_or_modal = true,
@@ -146,7 +146,8 @@ Box DoModalTabBar(GuiBuilder& builder, ModalTabBarConfig const& config) {
                       .id_extra = tab.index,
                       .background_fill_colours = Col {.c = is_current ? Col::Background0 : Col::None},
                       .background_fill_auto_hot_active_overlay = true,
-                      .round_background_corners = 0b1100,
+                      .corner_rounding = k_corner_rounding,
+                      .rounded_corners = 0b1100,
                       .layout {
                           .size = layout::k_hug_contents,
                           .contents_padding = {.lr = k_default_spacing, .tb = 4},
@@ -164,7 +165,7 @@ Box DoModalTabBar(GuiBuilder& builder, ModalTabBarConfig const& config) {
                   BoxConfig {
                       .parent = tab_box,
                       .text = *tab.icon,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                       .font_size = k_font_icons_size * 0.8f,
                       .text_colours = Col {.c = is_current ? Col::Subtext0 : Col::Surface2},
@@ -175,7 +176,7 @@ Box DoModalTabBar(GuiBuilder& builder, ModalTabBarConfig const& config) {
               {
                   .parent = tab_box,
                   .text = tab.text,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .text_colours = Col {.c = is_current ? Col::Text : Col::Subtext0},
               });
     }
@@ -239,7 +240,7 @@ bool CheckboxButton(GuiBuilder& builder,
               .border_colours = Col {.c = Col::Overlay0, .dark_mode = dark_mode},
               .border_auto_hot_active_overlay = true,
               .parent_dictates_hot_and_active = true,
-              .round_background_corners = 0b1111,
+              .corner_rounding = k_corner_rounding,
               .layout {
                   .size = k_icon_button_size,
               },
@@ -250,7 +251,7 @@ bool CheckboxButton(GuiBuilder& builder,
               {
                   .parent = button,
                   .text = *text,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .text_colours = Col {.c = Col::Text, .dark_mode = dark_mode},
               });
 
@@ -266,7 +267,7 @@ bool TextButton(GuiBuilder& builder, Box parent, TextButtonOptions const& option
             .background_fill_colours =
                 Col {.c = options.is_default && !options.disabled ? Col::Highlight400 : Col::Background2},
             .background_fill_auto_hot_active_overlay = !options.disabled,
-            .round_background_corners = 0b1111,
+            .corner_rounding = k_corner_rounding,
             .layout {
                 .size = {options.fill_x ? layout::k_fill_parent : layout::k_hug_contents,
                          layout::k_hug_contents},
@@ -281,7 +282,7 @@ bool TextButton(GuiBuilder& builder, Box parent, TextButtonOptions const& option
           {
               .parent = button,
               .text = options.text,
-              .size_from_text = !options.fill_x,
+              .text_sizing = options.fill_x ? TextSizing::None : TextSizing::Hug,
               .font = FontType::Body,
               .text_colours = Col {.c = options.disabled     ? Col::Surface1
                                         : options.is_default ? Col::Highlight950
@@ -311,7 +312,7 @@ Box IconButton(GuiBuilder& builder,
                   .parent = parent,
                   .id_extra = id_extra,
                   .background_fill_auto_hot_active_overlay = !disabled,
-                  .round_background_corners = 0b1111,
+                  .corner_rounding = k_corner_rounding,
                   .layout {
                       .size = size,
                       .contents_align = layout::Alignment::Middle,
@@ -328,7 +329,7 @@ Box IconButton(GuiBuilder& builder,
           {
               .parent = button,
               .text = icon,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = font_size,
               .text_colours = Col {.c = disabled ? Col::Surface1 : Col::Subtext0},
@@ -352,7 +353,7 @@ TextInputResult TextInput(GuiBuilder& builder, Box parent, TextInputOptions cons
                           .hot = {.c = options.border ? Col::Overlay1 : Col::None, .dark_mode = dm},
                           .active = {.c = options.border ? Col::Blue : Col::None, .dark_mode = dm},
                       },
-                  .round_background_corners = 0b1111,
+                  .corner_rounding = k_corner_rounding,
                   .layout {.size = options.size},
                   .tooltip = options.tooltip,
               });
@@ -419,7 +420,7 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
                   .parent = container,
                   .background_fill_colours = Col {.c = Col::Background2, .dark_mode = dm},
                   .border_colours = Col {.c = Col::Overlay0, .dark_mode = dm},
-                  .round_background_corners = 0b1111,
+                  .corner_rounding = k_corner_rounding,
                   .layout {
                       .size = layout::k_hug_contents,
                       .contents_padding = {.l = 4},
@@ -509,7 +510,8 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
                   .text_colours = text_col,
                   .text_justification = TextJustification::Centred,
                   .background_fill_auto_hot_active_overlay = !greyed,
-                  .round_background_corners = 0b1001,
+                  .corner_rounding = k_corner_rounding,
+                  .rounded_corners = 0b1001,
                   .layout {
                       .size = {k_button_width, layout::k_fill_parent},
                   },
@@ -528,7 +530,8 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
                   .text_colours = text_col,
                   .text_justification = TextJustification::Centred,
                   .background_fill_auto_hot_active_overlay = !greyed,
-                  .round_background_corners = 0b0110,
+                  .corner_rounding = k_corner_rounding,
+                  .rounded_corners = 0b0110,
                   .layout {
                       .size = {k_button_width, layout::k_fill_parent},
                   },
@@ -556,7 +559,7 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
               {
                   .parent = container,
                   .text = options.label,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .text_colours = Col {.c = Col::Text, .dark_mode = dm},
                   .tooltip = options.tooltip,
               });
@@ -573,7 +576,7 @@ void SearchBox(GuiBuilder& builder, Box parent, SearchBoxOptions const& options,
                                .parent = parent,
                                .id_extra = id_extra,
                                .background_fill_colours = Col {.c = Col::Surface0, .dark_mode = dm},
-                               .round_background_corners = 0b1111,
+                               .corner_rounding = k_corner_rounding,
                                .layout {
                                    .size = options.size,
                                    .contents_padding = {.lr = k_small_gap},
@@ -587,7 +590,7 @@ void SearchBox(GuiBuilder& builder, Box parent, SearchBoxOptions const& options,
           {
               .parent = box,
               .text = ICON_FA_MAGNIFYING_GLASS,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = options.size.y * 0.8f,
               .text_colours = Col {.c = Col::Subtext0, .dark_mode = dm},
@@ -596,7 +599,7 @@ void SearchBox(GuiBuilder& builder, Box parent, SearchBoxOptions const& options,
     auto const text_input_box = DoBox(builder,
                                       {
                                           .parent = box,
-                                          .round_background_corners = 0b1111,
+                                          .corner_rounding = k_corner_rounding,
                                           .layout {
                                               .size = {layout::k_fill_parent, options.size.y},
                                           },
@@ -645,7 +648,7 @@ void SearchBox(GuiBuilder& builder, Box parent, SearchBoxOptions const& options,
                   {
                       .parent = box,
                       .text = ICON_FA_XMARK,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                       .font_size = options.size.y * 0.9f,
                       .text_colours = Col {.c = Col::Subtext0, .dark_mode = dm},

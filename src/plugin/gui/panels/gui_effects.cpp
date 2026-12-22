@@ -365,8 +365,8 @@ static Box DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool at_rack_top
                   .parent = parent,
                   .id_extra = ToInt(fx.type),
                   .background_fill_colours = back_col,
-                  .round_background_corners = at_rack_top_left ? Corners {0b1010} : Corners {0b0010},
                   .corner_rounding = k_panel_rounding,
+                  .rounded_corners = at_rack_top_left ? Corners {0b1010} : Corners {0b0010},
                   .layout {
                       .size = layout::k_hug_contents,
                       .contents_padding {.lr = k_fx_heading_text_pad_lr},
@@ -378,8 +378,7 @@ static Box DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool at_rack_top
           {
               .parent = heading_btn,
               .text = name,
-              .size_from_text = true,
-              .size_from_text_preserve_height = true,
+              .text_sizing = TextSizing::HugWidth,
               .text_colours =
                   ColSet {
                       .base = k_glass_text_col,
@@ -1989,7 +1988,7 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
                   {
                       .parent = section,
                       .border_colours = k_rack_divider_col,
-                      .border_edges = 0b1000,
+                      .border_edges = 0b0001,
                       .layout {
                           .size = {layout::k_hug_contents, layout::k_fill_parent},
                           .contents_padding = {.l = 16, .r = 4, .tb = 4},
@@ -2188,7 +2187,7 @@ static void DoEffectDragAndDrop(GuiState& g,
         if (auto const r = BoxRect(g.builder, closest_section->container)) {
             auto const window_r = g.imgui.ViewportRectToWindowRect(*r);
             // Zeroth section: highlight top edge (above first section); others: highlight bottom edge
-            Edges const edge = (closest_section == &zeroth_section) ? Edges {0b0100} : Edges {0b0001};
+            Edges const edge = (closest_section == &zeroth_section) ? Edges {0b1000} : Edges {0b0010};
             DrawFxDividerLine(g, window_r, ToU32({.c = Col::Highlight200}), edge);
         }
 

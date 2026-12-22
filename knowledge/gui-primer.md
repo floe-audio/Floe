@@ -18,7 +18,7 @@ The every box needs a unique ID so that it can be tracked through its 2-pass sys
 - The ID of the box's .parent box
 
 k_hug_contents and k_fill_parent:
-Our layout system supports these handle constants to help more easily build UIs. Important though: when using the BoxConfig - k_hug_contents does NOT mean the .text field is measured and hugged, you must instead use .size_from_text field.
+Our layout system supports these handle constants to help more easily build UIs. Important though: when using the BoxConfig - k_hug_contents does NOT mean the .text field is measured and hugged, you must instead use the .text_sizing field (TextSizing::Hug, HugWidth or WrapToParent).
 
 ## Floe's GUI implementation
 

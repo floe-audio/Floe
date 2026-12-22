@@ -38,8 +38,7 @@ static void FeedbackPanel(GuiBuilder& builder, FeedbackPanelContext& context, Fe
             .parent = panel,
             .text =
                 "Help us improve - share bug reports, feature requests, or any other feedback to make Floe better."_s,
-            .wrap_width = k_wrap_to_parent,
-            .size_from_text = true,
+            .text_sizing = TextSizing::WrapToParent,
             .font = FontType::Body,
         });
 
@@ -47,7 +46,7 @@ static void FeedbackPanel(GuiBuilder& builder, FeedbackPanelContext& context, Fe
           {
               .parent = panel,
               .text = "Description:"_s,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
           });
 
@@ -65,7 +64,7 @@ static void FeedbackPanel(GuiBuilder& builder, FeedbackPanelContext& context, Fe
           {
               .parent = panel,
               .text = "Email (optional):"_s,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
           });
 

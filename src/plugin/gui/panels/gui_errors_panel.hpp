@@ -48,7 +48,7 @@ PUBLIC void DoErrorsPanel(GuiBuilder& builder,
                                     {
                                         .parent = root,
                                         .text = "Error",
-                                        .size_from_text = true,
+                                        .text_sizing = TextSizing::Hug,
                                         .font = FontType::Heading1,
                                     });
 
@@ -69,8 +69,7 @@ PUBLIC void DoErrorsPanel(GuiBuilder& builder,
                                             {
                                                 .parent = root,
                                                 .text = e.title,
-                                                .wrap_width = k_wrap_to_parent,
-                                                .size_from_text = true,
+                                                .text_sizing = TextSizing::WrapToParent,
                                                 .font = FontType::Heading2,
                                             });
 
@@ -88,8 +87,7 @@ PUBLIC void DoErrorsPanel(GuiBuilder& builder,
                                                     {
                                                         .parent = root,
                                                         .text = error_text.WrittenString(),
-                                                        .wrap_width = k_wrap_to_parent,
-                                                        .size_from_text = true,
+                                                        .text_sizing = TextSizing::WrapToParent,
                                                         .font = FontType::Body,
                                                     });
                                       }

@@ -215,9 +215,14 @@ void BeginFrame(GuiBuilder& builder, GuiBuilder::Config const& config);
 // reference variables that will not be alive at that point. If cfg.bounds is a rect it's run immediately.
 void DoBoxViewport(GuiBuilder& builder, BoxViewportConfig const& cfg);
 
-constexpr f32 k_no_wrap = 0;
-constexpr f32 k_wrap_to_parent = -1; // You should additionally set size_from_text = true.
 constexpr f32 k_default_font_size = 0;
+
+enum class TextSizing : u8 {
+    None, // The box is sized by layout.size; the text is drawn inside it.
+    Hug, // layout.size is replaced by the size of the text.
+    HugWidth, // Width comes from the text, height from layout.size.
+    WrapToParent, // Fills the parent's width, wrapping the text. Height comes from the wrapped text.
+};
 
 enum class BackgroundShape : u8 { Rectangle, Circle, Count };
 
@@ -251,12 +256,9 @@ struct BoxConfig {
     Optional<Box> parent {};
     u64 id_extra = 0;
 
-    // Draws this text in the box. Also uses it for size if size_from_text is true.
+    // Draws this text in the box.
     String text {};
-    f32 wrap_width = k_no_wrap; // See k_no_wrap and k_wrap_to_parent.
-    bool size_from_text = false; // Sets layout.size for you.
-    bool size_from_text_preserve_height = false; // When size_from_text is true, only the width of the text is
-                                                 // used, the height is retained from layout.size.
+    TextSizing text_sizing = TextSizing::None;
 
     FontType font {FontType::Body};
     f32 font_size = k_default_font_size;
@@ -264,7 +266,6 @@ struct BoxConfig {
     TextJustification text_justification = TextJustification::TopLeft;
     MultilineTextAlignment multiline_alignment = MultilineTextAlignment::Left;
     TextOverflowType text_overflow = TextOverflowType::AllowOverflow;
-    bool capitalize_text = false;
 
     Colours background_fill_colours = Col {.c = Col::None};
     BackgroundShape background_shape = BackgroundShape::Rectangle;
@@ -278,7 +279,6 @@ struct BoxConfig {
     BackgroundTexFillMode background_tex_fill_mode = BackgroundTexFillMode::Stretch;
 
     Colours border_colours = Col {.c = Col::None};
-    f32 border_width_pixels = 1.0f; // Pixels is more useful than WW here.
     bool border_auto_hot_active_overlay = false;
 
     bool parent_dictates_hot_and_active = false;
@@ -286,14 +286,14 @@ struct BoxConfig {
     // Draw in the hot style regardless of the cursor, e.g. a menu item whose submenu is open.
     bool show_as_hot = false;
 
-    // Corners and rounding effect both fill and border.
-    Corners round_background_corners = 0b0000;
-    f32 corner_rounding = 3.0f;
+    // Rounds the fill, border and texture. 0 for square corners.
+    f32 corner_rounding = 0;
+    Corners rounded_corners = 0b1111; // Which corners corner_rounding applies to.
 
-    // For drawing borders, which sides to draw. See Edges type in draw_list.hpp.
+    // Which sides of the border to draw. Anything other than all 4 is drawn square.
     Edges border_edges = 0b1111;
 
-    layout::ItemOptions layout {}; // Don't set parent here, use BoxConfig::parent instead.
+    layout::ItemOptions layout {}; // Setting parent here is an error, use BoxConfig::parent instead.
 
     // For rows of long scrolling lists. While the box is well outside the visible area, the returned Box has
     // contents_culled set and any hug-contents axis keeps the size it had when it was last built in full:

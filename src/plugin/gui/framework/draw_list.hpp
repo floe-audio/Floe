@@ -37,18 +37,19 @@ BITWISE_OPERATORS(TextJustification)
 struct Font;
 struct Fonts;
 
-// 4 bits, clockwise as written when using 0bXXXX syntax:
+// Corners and Edges are both 4 bits that read clockwise from the top-left when written as 0bXXXX, the same
+// order as CSS. Each edge has the same bit as the corner it starts from when going clockwise.
+//
 // 0b1000 = top-left
 // 0b0100 = top-right
 // 0b0010 = bottom-right
 // 0b0001 = bottom-left
 using Corners = u4;
 
-// 4 bits, clockwise from left: left, top, right, bottom.
-// 0b1000 = left
-// 0b0100 = top
-// 0b0010 = right
-// 0b0001 = bottom
+// 0b1000 = top
+// 0b0100 = right
+// 0b0010 = bottom
+// 0b0001 = left
 using Edges = u4;
 
 struct AddTextOptions {

@@ -104,7 +104,7 @@ static bool LicenseDialogLink(GuiBuilder& builder, Box parent, String label) {
           {
               .parent = link,
               .text = label,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
               .text_colours = Colours {ColSet {
                   .base = Col {.c = Col::Subtext1},
@@ -117,7 +117,7 @@ static bool LicenseDialogLink(GuiBuilder& builder, Box parent, String label) {
                   .active = Col {.c = Col::Subtext1},
               }},
               .parent_dictates_hot_and_active = true,
-              .border_edges = 0b0001,
+              .border_edges = 0b0010,
           });
     return link.button_fired;
 }
@@ -152,8 +152,7 @@ static void LicenseDialogErrorText(GuiBuilder& builder, Box parent, String text)
           {
               .parent = parent,
               .text = text,
-              .wrap_width = k_wrap_to_parent,
-              .size_from_text = true,
+              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::Body,
               .text_colours = Col {.c = Col::Red},
           });
@@ -188,8 +187,7 @@ static void PackageLicensePerProductInputs(GuiBuilder& builder,
                   {
                       .parent = container,
                       .text = path::FilenameWithoutExtension(job.job->path),
-                      .wrap_width = k_wrap_to_parent,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::WrapToParent,
                       .font = FontType::Body,
                       .text_colours = Col {.c = Col::Text},
                   });
@@ -281,7 +279,7 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
               {
                   .parent = heading,
                   .text = ICON_FA_LOCK,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .text_colours = Col {.c = Col::Highlight600},
               });
@@ -317,8 +315,7 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
                       }
                       title;
                   }),
-                  .wrap_width = k_wrap_to_parent,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::WrapToParent,
               });
 
         switch (panel_state.license_input_mode) {
@@ -328,8 +325,7 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
                           {
                               .parent = heading_text,
                               .text = "One license file unlocks them all."_s,
-                              .wrap_width = k_wrap_to_parent,
-                              .size_from_text = true,
+                              .text_sizing = TextSizing::WrapToParent,
                               .font = FontType::Body,
                           });
                 break;
@@ -360,7 +356,7 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
                                   .text = Format(builder.arena,
                                                  "... and {} more",
                                                  awaiting_jobs.size - k_max_listed),
-                                  .size_from_text = true,
+                                  .text_sizing = TextSizing::Hug,
                                   .font = FontType::Body,
                                   .text_colours = Col {.c = Col::Subtext0},
                               });
@@ -381,8 +377,7 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
                           {
                               .parent = row,
                               .text = path::FilenameWithoutExtension(job->path),
-                              .wrap_width = k_wrap_to_parent,
-                              .size_from_text = true,
+                              .text_sizing = TextSizing::WrapToParent,
                               .font = FontType::Body,
                           });
                 }
@@ -477,7 +472,7 @@ UserDecisionSegmentedControl(GuiBuilder& builder, Box parent, package::InstallJo
                               {
                                   .parent = parent,
                                   .background_fill_colours = Col {.c = Col::Background2},
-                                  .round_background_corners = 0b1111,
+                                  .corner_rounding = k_corner_rounding,
                                   .layout {
                                       .size = {layout::k_hug_contents, layout::k_hug_contents},
                                       .contents_padding = {.lrtb = 2},
@@ -495,7 +490,7 @@ UserDecisionSegmentedControl(GuiBuilder& builder, Box parent, package::InstallJo
                       .id_extra = segment_index,
                       .background_fill_colours = Col {.c = is_selected ? Col::Background0 : Col::None},
                       .background_fill_auto_hot_active_overlay = !is_selected,
-                      .round_background_corners = 0b1111,
+                      .corner_rounding = k_corner_rounding,
                       .layout {
                           .size = {layout::k_hug_contents, layout::k_hug_contents},
                           .contents_padding = {.lr = 10, .tb = 3},
@@ -506,7 +501,7 @@ UserDecisionSegmentedControl(GuiBuilder& builder, Box parent, package::InstallJo
               {
                   .parent = button,
                   .text = segment.label,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
                   .text_colours = Col {.c = is_selected ? Col::Text : Col::Subtext1},
               });
@@ -526,8 +521,7 @@ UserDecisionSegmentedControl(GuiBuilder& builder, Box parent, package::InstallJo
                   }
                   consequence;
               }),
-              .wrap_width = k_wrap_to_parent,
-              .size_from_text = true,
+              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::Body,
               .text_colours = Col {.c = Col::Subtext1},
           });
@@ -573,7 +567,7 @@ PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job, Threa
               {
                   .parent = heading,
                   .text = ICON_FA_CIRCLE_INFO,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .text_colours = Col {.c = Col::Highlight600},
               });
@@ -597,8 +591,7 @@ PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job, Threa
                                   : Format(builder.arena,
                                            "{} is already installed",
                                            ComponentDisplayName(*components_to_decide[0]).Items()),
-                  .wrap_width = k_wrap_to_parent,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::WrapToParent,
               });
         DoBox(builder,
               {
@@ -609,8 +602,7 @@ PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job, Threa
                                                    ExistingInstallationSentence(
                                                        components_to_decide[0]->existing_installation_status,
                                                        builder.arena))},
-                  .wrap_width = k_wrap_to_parent,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::WrapToParent,
                   .font = FontType::Body,
               });
     }
@@ -646,8 +638,7 @@ PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job, Threa
                   {
                       .parent = description,
                       .text = display_name,
-                      .wrap_width = k_wrap_to_parent,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::WrapToParent,
                       .font = FontType::Body,
                       .text_colours = Col {.c = Col::Text},
                   });
@@ -656,8 +647,7 @@ PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job, Threa
                       .parent = description,
                       .text = ExistingInstallationSentence(component->existing_installation_status,
                                                            builder.arena),
-                      .wrap_width = k_wrap_to_parent,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::WrapToParent,
                       .font = FontType::Body,
                       .text_colours = Col {.c = Col::Subtext1},
                   });
@@ -725,7 +715,7 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
               {
                   .parent = heading,
                   .text = anything_installed ? ICON_FA_CHECK : ICON_FA_CIRCLE_INFO,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .text_colours = Col {.c = anything_installed ? Col::Green : Col::Subtext0},
               });
@@ -744,15 +734,14 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
               {
                   .parent = heading_text,
                   .text = anything_installed ? "Installation complete"_s : "Nothing new to install"_s,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
               });
         if (record.license_email.size)
             DoBox(builder,
                   {
                       .parent = heading_text,
                       .text = Format(builder.arena, "Licensed to {}", record.license_email),
-                      .wrap_width = k_wrap_to_parent,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::WrapToParent,
                       .font = FontType::Body,
                   });
     }
@@ -798,8 +787,7 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
                   {
                       .parent = row,
                       .text = component.name,
-                      .wrap_width = k_wrap_to_parent,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::WrapToParent,
                       .font = FontType::Body,
                   });
             DoBox(builder,
@@ -810,7 +798,7 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
                           if (action.size) action[0] = ToUppercaseAscii(action[0]);
                           String {action};
                       }),
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Body,
                       .text_colours = Col {.c = component.installed ? Col::Green : Col::Subtext0},
                   });
@@ -820,7 +808,7 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
                   {
                       .parent = list,
                       .text = Format(builder.arena, "... and {} more", record.num_truncated),
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Body,
                       .text_colours = Col {.c = Col::Subtext0},
                   });

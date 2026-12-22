@@ -38,8 +38,7 @@ static void ConfirmationDialogContent(GuiBuilder& builder, ConfirmationDialogSta
           {
               .parent = panel,
               .text = state.body_text,
-              .wrap_width = k_wrap_to_parent,
-              .size_from_text = true,
+              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::Body,
           });
 

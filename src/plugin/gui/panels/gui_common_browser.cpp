@@ -554,7 +554,7 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                               .parent = icon_container,
                               .id_extra = i,
                               .text = icon.Get<String>(),
-                              .size_from_text = true,
+                              .text_sizing = TextSizing::Hug,
                               .font = FontType::Icons,
                           });
                     break;
@@ -567,8 +567,7 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
           {
               .parent = item,
               .text = options.text,
-              .wrap_width = k_wrap_to_parent,
-              .size_from_text = true,
+              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::Body,
           });
 
@@ -742,8 +741,7 @@ void DoBrowserEmptyListMessage(GuiBuilder& builder,
           {
               .parent = root,
               .text = text,
-              .wrap_width = k_wrap_to_parent,
-              .size_from_text = true,
+              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::Body,
               .text_colours = Col {.c = Col::Subtext0},
               .layout {
@@ -764,7 +762,6 @@ void DoBrowserEmptyListMessage(GuiBuilder& builder,
                               .hot = Col {.c = Col::Highlight100},
                               .active = Col {.c = Col::Highlight},
                           },
-                      .round_background_corners = 0b1111,
                       .corner_rounding = k_corner_rounding,
                       .layout {
                           .size = {layout::k_hug_contents, k_browser_item_height},
@@ -787,7 +784,7 @@ void DoBrowserEmptyListMessage(GuiBuilder& builder,
               {
                   .parent = button,
                   .text = Format(builder.arena, searching ? "Search all {}"_s : "Show all {}"_s, items),
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Heading3,
               });
         if (button.button_fired) {
@@ -1078,7 +1075,6 @@ static void DoRowNameAndCount(GuiBuilder& builder,
           {
               .parent = row,
               .text = name,
-              .size_from_text = false,
               .font = name_font,
               .text_colours = text_colours,
               .text_overflow = TextOverflowType::ShowDotsOnRight,
@@ -1092,7 +1088,7 @@ static void DoRowNameAndCount(GuiBuilder& builder,
           {
               .parent = row,
               .text = FormatInline<16>("({})"_s, count),
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Heading3,
               .text_colours = text_colours,
               .parent_dictates_hot_and_active = true,
@@ -1150,7 +1146,6 @@ Box DoFilterButton(GuiBuilder& builder,
                                                        .active = Col {.c = Col::Surface1, .dark_mode = true},
                                                    }},
                   .background_fill_auto_hot_active_overlay = true,
-                  .round_background_corners = 0b1111,
                   .corner_rounding = k_corner_rounding,
                   .layout {
                       .size {
@@ -1193,7 +1188,7 @@ Box DoFilterButton(GuiBuilder& builder,
           {
               .parent = button,
               .text = options.common.text,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
               .text_colours =
                   ColSet {
@@ -1218,7 +1213,6 @@ Box DoFilterButton(GuiBuilder& builder,
           {
               .parent = button,
               .text = total_text.str,
-              .size_from_text = false,
               .font = k_numbering_font,
               .text_colours =
                   ColSet {
@@ -1228,7 +1222,7 @@ Box DoFilterButton(GuiBuilder& builder,
                   },
               .text_justification = TextJustification::CentredLeft,
               .parent_dictates_hot_and_active = true,
-              .round_background_corners = 0b1111,
+              .corner_rounding = k_corner_rounding,
               .layout {
                   .size = {total_text.size.x, layout::k_fill_parent},
                   .margins = {.l = 3},
@@ -1756,7 +1750,7 @@ static Box DoBrowsePageTitle(GuiBuilder& builder, BrowsePageTitleOptions const& 
               {
                   .parent = row,
                   .text = options.title.icon,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.7f,
                   .text_colours = k_dark_text_dimmed_col,
@@ -1767,7 +1761,6 @@ static Box DoBrowsePageTitle(GuiBuilder& builder, BrowsePageTitleOptions const& 
           {
               .parent = row,
               .text = UppercaseAscii(builder.arena, options.title.text),
-              .size_from_text = false,
               .font = FontType::Heading3,
               .text_colours = k_dark_text_dimmed_col,
               .text_overflow = TextOverflowType::ShowDotsOnRight,
@@ -1781,7 +1774,7 @@ static Box DoBrowsePageTitle(GuiBuilder& builder, BrowsePageTitleOptions const& 
               {
                   .parent = row,
                   .text = FormatInline<16>("({})"_s, *options.count),
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Heading3,
                   .text_colours = k_dark_text_faint_col,
               });
@@ -2147,7 +2140,7 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
                   .parent = parent,
                   .id_extra = id_extra,
                   .text = icon,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * font_scale,
                   .text_colours = colours,
@@ -2161,7 +2154,6 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
                          .parent = row,
                          .id_extra = id_extra,
                          .background_fill_auto_hot_active_overlay = clickable,
-                         .round_background_corners = 0b1111,
                          .corner_rounding = k_corner_rounding,
                          .layout {
                              .size = {layout::k_hug_contents, k_browser_item_height},
@@ -2238,7 +2230,7 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
                   .parent = row,
                   .id_extra = id_extra,
                   .text = "›"_s,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
                   .text_colours = k_dark_text_faint_col,
               });
@@ -2257,7 +2249,7 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
               {
                   .parent = crumb,
                   .text = text,
-                  .size_from_text = !width.HasValue(),
+                  .text_sizing = width ? TextSizing::None : TextSizing::Hug,
                   .font = FontType::Heading3,
                   .text_colours = clickable ? clickable_colours : Colours {k_dark_text_col},
                   .text_overflow = TextOverflowType::ShowDotsOnRight,
@@ -2267,7 +2259,7 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
                       .active = Col {.c = clickable ? Col::Subtext0 : Col::None, .dark_mode = true},
                   }},
                   .parent_dictates_hot_and_active = true,
-                  .border_edges = 0b0001,
+                  .border_edges = 0b0010,
                   .layout {
                       .size = {width.ValueOr(0), k_font_heading3_size},
                   },
@@ -2689,8 +2681,7 @@ static void DoBrowseModeOpenCollection(GuiBuilder& builder,
               {
                   .parent = body,
                   .text = Format(builder.arena, "This {} has no subfolders.", options.collection_noun),
-                  .wrap_width = k_wrap_to_parent,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::WrapToParent,
                   .font = FontType::BodyItalic,
                   .text_colours = k_dark_text_faint_col,
                   .layout {
@@ -2805,7 +2796,7 @@ BrowserSection::Result BrowserSection::Do(GuiBuilder& builder) {
                   {
                       .parent = heading_container,
                       .text = *icon,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                       .font_size = k_font_icons_size * 0.7f,
                       .text_colours = Col {.c = Col::Subtext0, .dark_mode = dark_mode},
@@ -3714,7 +3705,6 @@ static void DoBrowserModeToggle(GuiBuilder& builder,
               {
                   .parent = parent,
                   .background_fill_colours = Col {.c = Col::Background2, .dark_mode = true},
-                  .round_background_corners = 0b1111,
                   .corner_rounding = k_corner_rounding,
                   .layout {
                       .size = layout::k_hug_contents,
@@ -3736,7 +3726,6 @@ static void DoBrowserModeToggle(GuiBuilder& builder,
                 .background_fill_colours = is_selected ? Colours {Col {.c = Col::Surface1, .dark_mode = true}}
                                                        : Colours {Col {.c = Col::None}},
                 .background_fill_auto_hot_active_overlay = !is_selected,
-                .round_background_corners = 0b1111,
                 .corner_rounding = k_corner_rounding,
                 .layout {
                     .size = {k_browser_item_height * 1.3f, k_browser_item_height - 4},
@@ -3751,7 +3740,7 @@ static void DoBrowserModeToggle(GuiBuilder& builder,
               {
                   .parent = segment,
                   .text = mode == BrowserMode::Browse ? ICON_FA_LIST : ICON_FA_FILTER,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.7f,
                   .text_colours = is_selected ? k_dark_text_col : k_dark_text_dimmed_col,
@@ -3804,7 +3793,7 @@ static Box ToolbarIconButton(GuiBuilder& builder,
                                   .parent = parent,
                                   .id_extra = id_extra,
                                   .background_fill_auto_hot_active_overlay = true,
-                                  .round_background_corners = 0b1111,
+                                  .corner_rounding = k_corner_rounding,
                                   .layout {
                                       .size = {k_browser_item_height, k_browser_item_height},
                                       .contents_align = layout::Alignment::Middle,
@@ -3818,7 +3807,7 @@ static Box ToolbarIconButton(GuiBuilder& builder,
           {
               .parent = button,
               .text = icon,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = k_font_icons_size * 0.8f,
               .text_colours = Col {.c = Col::Subtext0, .dark_mode = dark_mode},
@@ -3919,7 +3908,7 @@ static void DoToolbarSearch(GuiBuilder& builder, ToolbarSearchOptions const& opt
                            {
                                .parent = options.parent,
                                .background_fill_colours = Col {.c = Col::Background2, .dark_mode = dm},
-                               .round_background_corners = 0b1111,
+                               .corner_rounding = k_corner_rounding,
                                .layout {
                                    .size = {layout::k_fill_parent, k_browser_item_height},
                                    .contents_padding = {.lr = k_browser_spacing / 2},
@@ -3933,7 +3922,7 @@ static void DoToolbarSearch(GuiBuilder& builder, ToolbarSearchOptions const& opt
           {
               .parent = box,
               .text = ICON_FA_MAGNIFYING_GLASS,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = k_font_icons_size * 0.8f,
               .text_colours = Col {.c = Col::Subtext0, .dark_mode = dm},
@@ -3992,7 +3981,7 @@ static void DoToolbarSearch(GuiBuilder& builder, ToolbarSearchOptions const& opt
                   {
                       .parent = box,
                       .background_fill_auto_hot_active_overlay = true,
-                      .round_background_corners = 0b1111,
+                      .corner_rounding = k_corner_rounding,
                       .layout {
                           .size = {k_browser_item_height - 4, k_browser_item_height - 4},
                           .contents_align = layout::Alignment::Middle,
@@ -4005,7 +3994,7 @@ static void DoToolbarSearch(GuiBuilder& builder, ToolbarSearchOptions const& opt
               {
                   .parent = clear_button,
                   .text = ICON_FA_XMARK,
-                  .size_from_text = true,
+                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.8f,
                   .text_colours = Col {.c = Col::Subtext0, .dark_mode = dm},
@@ -4050,8 +4039,7 @@ static void DoResultsFooter(GuiBuilder& builder,
                   .parent = row,
                   .id_extra = segment_index++,
                   .text = text,
-                  .size_from_text = true,
-                  .size_from_text_preserve_height = true,
+                  .text_sizing = TextSizing::HugWidth,
                   .font = FontType::BodyItalic,
                   .text_colours = Col {.c = Col::Subtext0},
                   .text_justification = TextJustification::CentredLeft,
@@ -4080,7 +4068,6 @@ static void DoResultsFooter(GuiBuilder& builder,
                                               .hot = Col {.c = Col::Surface0},
                                               .active = Col {.c = Col::Surface1},
                                           },
-                                      .round_background_corners = 0b1111,
                                       .corner_rounding = k_corner_rounding,
                                       .layout {
                                           .size = {layout::k_hug_contents, k_browser_item_height - 4},
@@ -4606,9 +4593,9 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                      {
                          .parent = panels_row,
                          .background_fill_colours = Col {.c = Col::Background0},
-                         .round_background_corners =
-                             k_browser_results_panel_on_right ? right_panel_corners : left_panel_corners,
                          .corner_rounding = k_corner_rounding,
+                         .rounded_corners =
+                             k_browser_results_panel_on_right ? right_panel_corners : left_panel_corners,
                          .layout {
                              .size = {size.results_width, layout::k_fill_parent},
                              .contents_padding = {.b = k_browser_spacing},
@@ -4626,9 +4613,9 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                      {
                          .parent = panels_row,
                          .background_fill_colours = k_dark_panel_back_col,
-                         .round_background_corners =
-                             k_browser_results_panel_on_right ? left_panel_corners : right_panel_corners,
                          .corner_rounding = k_corner_rounding,
+                         .rounded_corners =
+                             k_browser_results_panel_on_right ? left_panel_corners : right_panel_corners,
                          .layout {
                              .size = {size.filters_col_width, layout::k_fill_parent},
                              .margins = {.lrtb = 0},
@@ -4850,7 +4837,7 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                       {
                           .parent = toolbar,
                           .background_fill_auto_hot_active_overlay = true,
-                          .round_background_corners = 0b1111,
+                          .corner_rounding = k_corner_rounding,
                           .layout {
                               .size = {layout::k_hug_contents, k_browser_item_height},
                               .contents_padding = {.lr = k_browser_spacing / 2},
@@ -4868,7 +4855,7 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                   {
                       .parent = match_button,
                       .text = FilterModeTextAbbreviated(context.state.filter_mode),
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Body,
                       .text_colours = k_dark_text_dimmed_col,
                       .parent_dictates_hot_and_active = true,
@@ -5097,7 +5084,7 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                     .background_fill_colours =
                         is_selected ? Colours {Col {.c = Col::Highlight}} : Colours {Col {.c = Col::None}},
                     .background_fill_auto_hot_active_overlay = true,
-                    .round_background_corners = 0b1111,
+                    .corner_rounding = k_corner_rounding,
                     .layout {
                         .size = {layout::k_hug_contents, k_browser_item_height},
                         .contents_padding = {.lr = k_browser_spacing / 2},
@@ -5121,7 +5108,7 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                   {
                       .parent = button,
                       .text = ICON_FA_STAR,
-                      .size_from_text = true,
+                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                       .font_size = k_font_icons_size * 0.8f,
                       .text_colours = text_colours,

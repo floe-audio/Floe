@@ -40,8 +40,7 @@ static void AttributionPanel(GuiBuilder& builder, AttributionPanelContext& conte
             .parent = main_container,
             .text =
                 "Floe is currently using sounds that require crediting the authors. If you publish your work, make the text below available alongside your work in a manner reasonable for the medium (description box, album notes, credits roll, etc.).",
-            .wrap_width = k_wrap_to_parent,
-            .size_from_text = true,
+            .text_sizing = TextSizing::WrapToParent,
         });
 
     DoBox(
@@ -50,8 +49,7 @@ static void AttributionPanel(GuiBuilder& builder, AttributionPanelContext& conte
             .parent = main_container,
             .text =
                 "This text is generated based on the sounds you have loaded in any instance of Floe. This window will disappear if there's no attribution required.",
-            .wrap_width = k_wrap_to_parent,
-            .size_from_text = true,
+            .text_sizing = TextSizing::WrapToParent,
         });
 
     auto const button_container = DoBox(builder,
@@ -72,8 +70,7 @@ static void AttributionPanel(GuiBuilder& builder, AttributionPanelContext& conte
           {
               .parent = main_container,
               .text = context.attribution_text,
-              .wrap_width = k_wrap_to_parent,
-              .size_from_text = true,
+              .text_sizing = TextSizing::WrapToParent,
           });
 }
 

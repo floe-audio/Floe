@@ -35,7 +35,7 @@ static bool IconButton(GuiBuilder& builder,
           {
               .parent = button,
               .text = icon,
-              .size_from_text = true,
+              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = k_font_icons_size * font_scale,
               .text_colours =
@@ -250,7 +250,7 @@ static void DoBotPanel(GuiState& g) {
                                          {
                                              .parent = root,
                                              .background_fill_colours = Col {.c = Col::None},
-                                             .round_background_corners = 0b1111,
+                                             .corner_rounding = k_corner_rounding,
                                              .layout {
                                                  .size = {layout::k_hug_contents, layout::k_fill_parent},
                                                  .margins = {.lrtb = 3},
