@@ -26,7 +26,7 @@ static void UpdateLoopPointsForVoices(LayerProcessor& layer, VoicePool& voice_po
 
 static void UpdateVolumeEnvelopeOn(LayerProcessor& layer, VoicePool& voice_pool) {
     layer.voice_controller.vol_env_on =
-        layer.vol_env_on_param || layer.audio_thread_inst.tag == InstrumentType::WaveformSynth;
+        EffectiveVolumeEnvelopeOn(layer.vol_env_on_param, layer.audio_thread_inst.tag);
     if (layer.voice_controller.vol_env_on)
         for (auto& v : voice_pool.EnumerateActiveLayerVoices(layer.voice_controller))
             v.vol_env.Gate(false);
@@ -178,7 +178,7 @@ static f32 LegacyVelocityParamsAmp(LayerProcessor const& layer, f32 velocity, f3
     return amp;
 }
 
-void SetSilent(LayerProcessor& layer, bool state) { layer.mute_solo_gain = state ? 0.0f : 1.0f; }
+void SetSilent(LayerProcessor& layer, bool silent) { layer.mute_solo_gain = silent ? 0.0f : 1.0f; }
 
 static void
 UpdateVoiceLfoTimes(LayerProcessor& layer, VoicePool& voice_pool, AudioProcessingContext const& context) {
@@ -222,10 +222,113 @@ struct TriggerVoiceArgs {
     Optional<SliceRange> slice {};
 };
 
+using SamplerRegion = VoiceStartParams::SamplerParams::Region;
+using SamplerRegions = decltype(VoiceStartParams::SamplerParams::voice_sample_params);
+
+struct RegionTrigger {
+    sample_lib::TriggerEvent event;
+    u7 note;
+    u16 velocity_999;
+    f32 amp;
+};
+
+static SamplerRegions TriggeredRegions(sample_lib::LoadedInstrument const& inst,
+                                       Span<u8 const> round_robin_positions,
+                                       RegionTrigger const& trigger) {
+    SamplerRegions result {};
+    for (auto const region_index : Range(inst.instrument.regions.size)) {
+        auto const& region = inst.instrument.regions[region_index];
+        auto const& region_trigger = region.trigger;
+        if (region_trigger.key_range.Contains(trigger.note) &&
+            region_trigger.velocity_range.Contains(trigger.velocity_999) &&
+            (!region_trigger.round_robin_index ||
+             *region_trigger.round_robin_index ==
+                 round_robin_positions[region_trigger.round_robin_sequencing_group]) &&
+            region_trigger.trigger_event == trigger.event) {
+            AppendOrDrop(result,
+                         SamplerRegion {
+                             .region = &region,
+                             .audio_data = inst.audio_datas[region_index],
+                             .amp = trigger.amp,
+                         });
+        }
+    }
+    return result;
+}
+
+// If more than 2 regions feather, only 2 of them are cross-faded; any others play at normal volume.
+static void ApplyVelocityFeathering(Span<SamplerRegion> regions, u16 velocity_999) {
+    SamplerRegion* feather_region_1 = nullptr;
+    SamplerRegion* feather_region_2 = nullptr;
+    for (auto& r : regions) {
+        if (!r.region->trigger.feather_overlapping_velocity_layers) continue;
+        if (!feather_region_1)
+            feather_region_1 = &r;
+        else
+            feather_region_2 = &r;
+    }
+    if (!feather_region_1 || !feather_region_2) return;
+
+    if (feather_region_2->region->trigger.velocity_range.start <
+        feather_region_1->region->trigger.velocity_range.start)
+        Swap(feather_region_1, feather_region_2);
+    auto const overlap_low = feather_region_2->region->trigger.velocity_range.start;
+    auto const overlap_high = feather_region_1->region->trigger.velocity_range.end;
+    ASSERT(overlap_high > overlap_low);
+    auto const overlap_size = overlap_high - overlap_low;
+    auto const pos = (velocity_999 - overlap_low) / (f32)overlap_size;
+    ASSERT(pos >= 0 && pos <= 1);
+    feather_region_1->amp *= QuarterSineFade(1 - pos);
+    feather_region_2->amp *= QuarterSineFade(pos);
+}
+
+static VoiceStartParams::LfoStartState InitialLfoState(LayerProcessor& layer, VoicePool& voice_pool) {
+    switch (layer.lfo_restart_mode) {
+        case param_values::LfoRestartMode::Retrigger: break;
+        case param_values::LfoRestartMode::Free: {
+            for (auto const& v : voice_pool.EnumerateActiveLayerVoices(layer.voice_controller)) {
+                return {
+                    .phase = v.lfo.phase,
+                    .random_state = v.lfo.random_state, // already non-zero
+                    .prev_random = v.lfo.prev_random,
+                    .next_random = v.lfo.next_random,
+                };
+            }
+            break;
+        }
+        case param_values::LfoRestartMode::Count: PanicIfReached(); break;
+    }
+    return {};
+}
+
+// Returns whether the note-on should start a voice.
+static bool
+HandleMonophonicNoteOn(LayerProcessor& layer, VoicePool& voice_pool, AudioProcessingContext const& context) {
+    switch (EffectiveMonophonicMode(layer)) {
+        case param_values::MonophonicMode::Off: return true;
+
+        case param_values::MonophonicMode::Retrigger:
+            for (auto& v : voice_pool.EnumerateActiveLayerVoices(layer.voice_controller))
+                if (!layer.voice_controller.vol_env_on)
+                    v.volume_fade.SetAsFadeOutIfNotAlready(context.sample_rate, 5);
+                else
+                    EndVoice(v);
+            return true;
+
+        case param_values::MonophonicMode::Latch:
+            if (layer.monophonic_latch) return false;
+            layer.monophonic_latch = true;
+            return true;
+
+        case param_values::MonophonicMode::Count: break;
+    }
+    return true;
+}
+
 static void TriggerVoicesIfNeeded(LayerProcessor& layer,
                                   AudioProcessingContext const& context,
                                   VoicePool& voice_pool,
-                                  TriggerVoiceArgs args) {
+                                  TriggerVoiceArgs const& args) {
     ZoneScoped;
     if (layer.audio_thread_inst.tag == InstrumentType::None) return;
 
@@ -235,7 +338,7 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
     if (args.note.note < key_range_low || args.note.note > key_range_high) return;
 
     ASSERT_HOT(args.velocity >= 0 && args.velocity <= 1);
-    auto const note_vel = (u16)RoundPositiveFloat(args.velocity * 999);
+    auto const velocity_999 = (u16)RoundPositiveFloat(args.velocity * 999);
 
     auto const note_for_samples = ({
         auto const n = args.note.note + layer.midi_transpose;
@@ -263,146 +366,87 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
 
     auto const amp = velocity_amp * key_range_fade_amp;
 
-    VoiceStartParams p {.params = VoiceStartParams::SamplerParams {}};
-    if (auto i_ptr = layer.audio_thread_inst.TryGet<sample_lib::LoadedInstrument const*>()) {
-        auto const& inst = **i_ptr;
-        p.params = VoiceStartParams::SamplerParams {
-            .initial_timbre_param_value_01 = layer.shared_params.timbre_value_01,
-            .voice_sample_params = {},
-        };
-        auto& sampler_params = p.params.Get<VoiceStartParams::SamplerParams>();
+    auto const sound_params = ({
+        VoiceStartParams::Params params {VoiceStartParams::SamplerParams {}};
+        switch (layer.audio_thread_inst.tag) {
+            case InstrumentType::Sampler: {
+                auto const& inst = *layer.audio_thread_inst.Get<sample_lib::LoadedInstrument const*>();
+                auto const& rr_groups =
+                    inst.instrument.round_robin_sequence_groups[ToInt(args.trigger_event)];
+                auto& rr_pos = layer.rr_pos[ToInt(args.trigger_event)];
 
-        auto& rr_pos = layer.rr_pos[ToInt(args.trigger_event)];
+                for (auto [group_index, group] : Enumerate(rr_groups))
+                    if (rr_pos[group_index] > group.max_rr_pos) rr_pos[group_index] = 0;
 
-        for (auto [group_index, group] :
-             Enumerate(inst.instrument.round_robin_sequence_groups[ToInt(args.trigger_event)])) {
-            if (rr_pos[group_index] > group.max_rr_pos) rr_pos[group_index] = 0;
-        }
+                auto regions = TriggeredRegions(inst,
+                                                rr_pos,
+                                                {
+                                                    .event = args.trigger_event,
+                                                    .note = note_for_samples,
+                                                    .velocity_999 = velocity_999,
+                                                    .amp = amp,
+                                                });
 
-        DEFER {
-            for (auto const group_index :
-                 Range(inst.instrument.round_robin_sequence_groups[ToInt(args.trigger_event)].size))
-                ++rr_pos[group_index];
-        };
+                for (auto const group_index : Range(rr_groups.size))
+                    ++rr_pos[group_index];
 
-        for (auto i : Range(inst.instrument.regions.size)) {
-            auto const& region = inst.instrument.regions[i];
-            auto const& audio_data = inst.audio_datas[i];
-            if (region.trigger.key_range.Contains(note_for_samples) &&
-                region.trigger.velocity_range.Contains(note_vel) &&
-                (!region.trigger.round_robin_index ||
-                 *region.trigger.round_robin_index == rr_pos[region.trigger.round_robin_sequencing_group]) &&
-                region.trigger.trigger_event == args.trigger_event) {
-                AppendOrDrop(sampler_params.voice_sample_params,
-                             VoiceStartParams::SamplerParams::Region {
-                                 .region = &region,
-                                 .audio_data = audio_data,
-                                 .amp = amp,
-                             });
-            }
-        }
+                if (!regions.size) return;
 
-        if (!sampler_params.voice_sample_params.size) return;
+                ApplyVelocityFeathering(regions, velocity_999);
 
-        // Do velocity feathering if needed.
-        {
-            VoiceStartParams::SamplerParams::Region* feather_region_1 = nullptr;
-            VoiceStartParams::SamplerParams::Region* feather_region_2 = nullptr;
-            for (auto& r : sampler_params.voice_sample_params) {
-                if (r.region->trigger.feather_overlapping_velocity_layers) {
-                    // NOTE, if there are more than 2 feather regions, then we only cross-fade 2 of them.
-                    // Any others will play at normal volume.
-                    if (!feather_region_1)
-                        feather_region_1 = &r;
-                    else
-                        feather_region_2 = &r;
+                VoiceStartParams::SamplerParams sampler {
+                    .initial_timbre_param_value_01 = layer.shared_params.timbre_value_01,
+                    .voice_sample_params = regions,
+                };
+                if (args.slice) {
+                    sampler.slice_start_frame = args.slice->start_frame;
+                    sampler.slice_end_frame = args.slice->end_frame;
                 }
-            }
-            if (feather_region_1 && feather_region_2) {
-                if (feather_region_2->region->trigger.velocity_range.start <
-                    feather_region_1->region->trigger.velocity_range.start)
-                    Swap(feather_region_1, feather_region_2);
-                auto const overlap_low = feather_region_2->region->trigger.velocity_range.start;
-                auto const overlap_high = feather_region_1->region->trigger.velocity_range.end;
-                ASSERT(overlap_high > overlap_low);
-                auto const overlap_size = overlap_high - overlap_low;
-                auto const pos = (note_vel - overlap_low) / (f32)overlap_size;
-                ASSERT(pos >= 0 && pos <= 1);
-                auto const amp1 = QuarterSineFade(1 - pos);
-                auto const amp2 = QuarterSineFade(pos);
-                feather_region_1->amp *= amp1;
-                feather_region_2->amp *= amp2;
-            }
-        }
-
-    } else if (auto w = layer.audio_thread_inst.TryGet<WaveformType>()) {
-        if (args.trigger_event != sample_lib::TriggerEvent::NoteOn) {
-            // Backwards compatibility only, this has no other purpose: waveforms have no release sounds, but
-            // older versions still started a silent voice here, which drew 3 times from the master seed.
-            // Removing these draws would shift every later random value.
-            for (auto _ : Range(3))
-                RandomU64(*voice_pool.master_random_seed);
-            return;
-        }
-        p.params = VoiceStartParams::WaveformParams {};
-        auto& waveform = p.params.Get<VoiceStartParams::WaveformParams>();
-        waveform.amp = amp;
-        waveform.type = *w;
-    }
-
-    p.disable_vol_env = sample_lib::IsOneShotTriggerEvent(args.trigger_event);
-    p.track_expression = !sample_lib::IsOneShotTriggerEvent(args.trigger_event);
-    p.initial_pitch = layer.voice_controller.tune_semitones;
-    p.midi_key_trigger = args.note;
-    p.note_num = note_for_samples;
-    p.note_vel = args.velocity;
-    p.note_volume_amp = amp;
-    p.lfo_start_state = {};
-    p.num_frames_before_starting = args.offset;
-    if (layer.lfo_restart_mode == param_values::LfoRestartMode::Free) {
-        for (auto& v : voice_pool.EnumerateActiveLayerVoices(layer.voice_controller)) {
-            p.lfo_start_state.phase = v.lfo.phase;
-            p.lfo_start_state.random_state = v.lfo.random_state; // already non-zero
-            p.lfo_start_state.prev_random = v.lfo.prev_random;
-            p.lfo_start_state.next_random = v.lfo.next_random;
-            break;
-        }
-    }
-
-    bool start_voice = true;
-
-    if (args.trigger_event == sample_lib::TriggerEvent::NoteOn) {
-        switch (EffectiveMonophonicMode(layer)) {
-            case param_values::MonophonicMode::Off: break;
-
-            case param_values::MonophonicMode::Retrigger:
-                for (auto& v : voice_pool.EnumerateActiveLayerVoices(layer.voice_controller))
-                    if (!layer.voice_controller.vol_env_on)
-                        v.volume_fade.SetAsFadeOutIfNotAlready(context.sample_rate, 5);
-                    else
-                        EndVoice(v);
+                params = sampler;
                 break;
-
-            case param_values::MonophonicMode::Latch:
-                if (!layer.monophonic_latch)
-                    layer.monophonic_latch = true;
-                else
-                    start_voice = false;
-                break;
-
-            case param_values::MonophonicMode::Count: break;
-        }
-    }
-
-    if (start_voice) {
-        if (args.slice) {
-            if (auto sp = p.params.TryGet<VoiceStartParams::SamplerParams>()) {
-                sp->slice_start_frame = args.slice->start_frame;
-                sp->slice_end_frame = args.slice->end_frame;
             }
+            case InstrumentType::WaveformSynth: {
+                if (args.trigger_event != sample_lib::TriggerEvent::NoteOn) {
+                    // Backwards compatibility only, this has no other purpose: waveforms have no release
+                    // sounds, but older versions still started a silent voice here, which drew 3 times from
+                    // the master seed. Removing these draws would shift every later random value.
+                    for (auto _ : Range(3))
+                        RandomU64(*voice_pool.master_random_seed);
+                    return;
+                }
+                params = VoiceStartParams::WaveformParams {
+                    .type = layer.audio_thread_inst.Get<WaveformType>(),
+                    .amp = amp,
+                };
+                break;
+            }
+            case InstrumentType::None: PanicIfReached(); break;
         }
-        StartVoice(voice_pool, layer.voice_controller, p, context);
-    }
+        params;
+    });
+
+    auto const lfo_start_state = InitialLfoState(layer, voice_pool);
+
+    if (args.trigger_event == sample_lib::TriggerEvent::NoteOn &&
+        !HandleMonophonicNoteOn(layer, voice_pool, context))
+        return;
+
+    auto const one_shot = sample_lib::IsOneShotTriggerEvent(args.trigger_event);
+    StartVoice(voice_pool,
+               layer.voice_controller,
+               {
+                   .initial_pitch = layer.voice_controller.tune_semitones,
+                   .midi_key_trigger = args.note,
+                   .note_num = note_for_samples,
+                   .note_vel = args.velocity,
+                   .note_volume_amp = amp,
+                   .lfo_start_state = lfo_start_state,
+                   .num_frames_before_starting = args.offset,
+                   .params = sound_params,
+                   .disable_vol_env = one_shot,
+                   .track_expression = !one_shot,
+               },
+               context);
 }
 
 static bool NoNotesHeld(AudioProcessingContext const& context) {
@@ -472,13 +516,6 @@ static void LayerHandleNoteOff(LayerProcessor& layer,
                               });
 }
 
-static void LayerHandleNoteOn(LayerProcessor& layer,
-                              AudioProcessingContext const& context,
-                              VoicePool& voice_pool,
-                              TriggerVoiceArgs args) {
-    TriggerVoicesIfNeeded(layer, context, voice_pool, args);
-}
-
 static void HandleArpCommands(LayerProcessor& layer,
                               AudioProcessingContext const& context,
                               VoicePool& voice_pool,
@@ -487,16 +524,16 @@ static void HandleArpCommands(LayerProcessor& layer,
     for (auto const& cmd : commands) {
         switch (cmd.type) {
             case NoteEvent::Type::On: {
-                LayerHandleNoteOn(layer,
-                                  context,
-                                  voice_pool,
-                                  {
-                                      .trigger_event = sample_lib::TriggerEvent::NoteOn,
-                                      .note = cmd.note,
-                                      .velocity = cmd.velocity,
-                                      .offset = cmd.offset,
-                                      .slice = cmd.slice,
-                                  });
+                TriggerVoicesIfNeeded(layer,
+                                      context,
+                                      voice_pool,
+                                      {
+                                          .trigger_event = sample_lib::TriggerEvent::NoteOn,
+                                          .note = cmd.note,
+                                          .velocity = cmd.velocity,
+                                          .offset = cmd.offset,
+                                          .slice = cmd.slice,
+                                      });
                 break;
             }
             case NoteEvent::Type::Off: {
@@ -566,36 +603,30 @@ void ProcessLayersPreVoices(Span<LayerProcessor> layers,
     }
 }
 
-bool ChangeInstrumentIfNeededAndReset(LayerProcessor& layer,
-                                      VoicePool& voice_pool,
-                                      AudioProcessingContext const& context) {
+bool SwapToDesiredInstrument(LayerProcessor& layer,
+                             VoicePool& voice_pool,
+                             AudioProcessingContext const& context) {
     ZoneScoped;
     auto const desired_inst_value = layer.desired_inst.Peek();
     auto const desired_inst = LayerProcessor::DesiredInst::Decode(desired_inst_value);
-
-    DEFER {
-        if (desired_inst) layer.desired_inst.MarkConsumed(desired_inst_value);
-    };
-    DEFER { ResetLayerAudioProcessing(layer); };
-
     if (!desired_inst) return false;
+
+    DEFER { layer.desired_inst.MarkConsumed(desired_inst_value); };
+
     if (*desired_inst == layer.audio_thread_inst) return false;
 
     auto const old_inst = layer.audio_thread_inst;
 
-    // End all layer voices
     for (auto& v : voice_pool.EnumerateActiveLayerVoices(layer.voice_controller))
         EndVoiceInstantly(v);
 
     layer.peak_meter.Zero();
     voice_pool.last_activated_audio_data_hash[layer.index].Store(0, StoreMemoryOrder::Relaxed);
 
-    // Swap instrument
     layer.audio_thread_inst = *desired_inst;
-    UpdateLoopPointsForVoices(layer, voice_pool);
-    UpdateVolumeEnvelopeOn(layer, voice_pool);
+    layer.voice_controller.vol_env_on =
+        EffectiveVolumeEnvelopeOn(layer.vol_env_on_param, layer.audio_thread_inst.tag);
 
-    // Update arp state
     {
         ArpNoteCommands commands;
         ArpHandleInstrumentChange(layer.arp_state,
@@ -613,306 +644,349 @@ bool ChangeInstrumentIfNeededAndReset(LayerProcessor& layer,
     return true;
 }
 
+struct EnvelopeChangeArgs {
+    ChangedParams const& changed_params;
+    u8 layer_index;
+    f32 sample_rate;
+    LayerParamIndex attack;
+    LayerParamIndex decay;
+    LayerParamIndex sustain;
+    LayerParamIndex release;
+};
+
+static void ApplyEnvelopeChanges(adsr::Params& envelope, EnvelopeChangeArgs const& args) {
+    auto const ms_to_samples = [&](f32 ms) { return Max(0.2f, ms) / 1000.0f * args.sample_rate; };
+    if (auto const p = args.changed_params.ProjectedValue(args.layer_index, args.attack))
+        envelope.SetAttackSamples(ms_to_samples(*p), 2.0f);
+    if (auto const p = args.changed_params.ProjectedValue(args.layer_index, args.decay))
+        envelope.SetDecaySamples(ms_to_samples(*p), 0.1f);
+    if (auto const p = args.changed_params.ProjectedValue(args.layer_index, args.sustain))
+        envelope.SetSustainAmp(*p);
+    if (auto const p = args.changed_params.ProjectedValue(args.layer_index, args.release))
+        envelope.SetReleaseSamples(ms_to_samples(*p), 0.1f);
+}
+
+static sv_filter::Type SvFilterType(param_values::LayerFilterType type) {
+    switch (type) {
+        case param_values::LayerFilterType::Lowpass: return sv_filter::Type::Lowpass;
+        case param_values::LayerFilterType::Highpass: return sv_filter::Type::Highpass;
+        case param_values::LayerFilterType::Bandpass: return sv_filter::Type::UnitGainBandpass;
+        case param_values::LayerFilterType::BandpassResonant: return sv_filter::Type::Bandpass;
+        case param_values::LayerFilterType::BandShelving: return sv_filter::Type::BandShelving;
+        case param_values::LayerFilterType::Notch: return sv_filter::Type::Notch;
+        case param_values::LayerFilterType::Peak: return sv_filter::Type::Peak;
+        case param_values::LayerFilterType::Count: break;
+    }
+    PanicIfReached();
+    return {};
+}
+
+static bool PitchwheelMovedForLayerVoice(LayerProcessor const& layer,
+                                         VoicePool& voice_pool,
+                                         AudioProcessingContext const& context,
+                                         Bitset<16> pitchwheel_changed) {
+    if (!pitchwheel_changed.AnyValuesSet()) return false;
+    for (auto const& v : voice_pool.EnumerateActiveLayerVoices(layer.voice_controller)) {
+        auto const channel = v.midi_key_trigger.channel;
+        if (pitchwheel_changed.Get(channel)) return true;
+        if (auto const master = context.mpe.MasterChannelForMember(channel);
+            master && pitchwheel_changed.Get(*master))
+            return true;
+    }
+    return false;
+}
+
+static f32 LfoRateHz(LayerProcessor const& layer, f64 tempo) {
+    if (!layer.lfo_is_synced) return layer.lfo_unsynced_hz;
+    auto const synced_time = SyncedTimesFromParam(layer.lfo_synced_time);
+    return (f32)(1.0 / (SyncedTimeToMs(tempo, synced_time) / 1000.0));
+}
+
+static void HandleNoteEvents(LayerProcessor& layer,
+                             AudioProcessingContext const& context,
+                             VoicePool& voice_pool,
+                             Span<NoteEvent const> note_events) {
+    for (auto const& note : note_events) {
+        if (note.exclusively_for_layer != -1 && note.exclusively_for_layer != layer.index) continue;
+        switch (note.type) {
+            case NoteEvent::Type::On: {
+                TriggerVoicesIfNeeded(layer,
+                                      context,
+                                      voice_pool,
+                                      {
+                                          .trigger_event = sample_lib::TriggerEvent::NoteOn,
+                                          .note = note.note,
+                                          .velocity = note.velocity,
+                                          .offset = note.offset,
+                                      });
+                break;
+            }
+            case NoteEvent::Type::Off: {
+                LayerHandleNoteOff(layer,
+                                   context,
+                                   voice_pool,
+                                   note.note,
+                                   note.velocity,
+                                   note.release_triggers);
+                break;
+            }
+        }
+    }
+}
+
 void ProcessLayerChanges(LayerProcessor& layer,
                          AudioProcessingContext const& context,
-                         ProcessBlockChanges changes,
-                         VoicePool& voice_pool) {
-    f32 const sample_rate = context.sample_rate;
-    auto& vmst = layer.voice_controller;
+                         VoicePool& voice_pool,
+                         ProcessBlockChanges const& changes) {
+    auto const& changed = changes.changed_params;
+    auto const layer_index = layer.index;
+    auto& controller = layer.voice_controller;
 
     // Main controls
     // =======================================================================================================
-    if (auto p = changes.changed_params.IntValue<param_values::VelocityMappingMode>(
-            layer.index,
-            LayerParamIndex::LegacyVelocityMapping))
+    if (auto const p =
+            changed.IntValue<param_values::VelocityMappingMode>(layer_index,
+                                                                LayerParamIndex::LegacyVelocityMapping))
         SetVelocityMapping(layer, *p);
 
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::Volume)) layer.gain = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::Volume)) layer.gain = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::Pan)) controller.pan_pos = *p;
 
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::Pan)) vmst.pan_pos = *p;
-
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::StereoWidth)) {
-        // Map bidirectional [-1, +1] to width [0, 2] for the widen algorithm.
-        vmst.stereo_width = *p + 1.0f;
-    }
+    // Map bidirectional [-1, +1] to width [0, 2] for the widen algorithm.
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::StereoWidth))
+        controller.stereo_width = *p + 1.0f;
 
     {
-        bool set_tune = false;
-        if (auto p =
-                changes.changed_params.IntValueLegacyAware<int>(layer.index, LayerParamIndex::TuneSemitone)) {
+        bool pitch_changed = false;
+        if (auto const p = changed.IntValueLegacyAware<int>(layer_index, LayerParamIndex::TuneSemitone)) {
             layer.tune_semitone = (f32)*p;
-            set_tune = true;
+            pitch_changed = true;
         }
-        if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::TuneCents)) {
+        if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::TuneCents)) {
             layer.tune_cents = *p;
-            set_tune = true;
+            pitch_changed = true;
         }
-        if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::PitchBendRange)) {
-            vmst.pitch_bend_range_semitones = *p;
-            set_tune = true;
-        }
-
-        if (changes.pitchwheel_changed.AnyValuesSet()) {
-            for (auto& v : voice_pool.EnumerateActiveLayerVoices(layer.voice_controller)) {
-                auto const channel = v.midi_key_trigger.channel;
-                auto relevant = changes.pitchwheel_changed.Get(channel);
-                if (!relevant)
-                    if (auto const master = context.mpe.MasterChannelForMember(channel))
-                        relevant = changes.pitchwheel_changed.Get(*master);
-                if (relevant) {
-                    set_tune = true;
-                    break;
-                }
-            }
+        if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::PitchBendRange)) {
+            controller.pitch_bend_range_semitones = *p;
+            pitch_changed = true;
         }
 
-        if (set_tune) {
-            auto const tune = layer.tune_semitone + (layer.tune_cents / 100.0f);
-            layer.voice_controller.tune_semitones = tune;
-            for (auto& v : voice_pool.EnumerateActiveLayerVoices(layer.voice_controller))
+        if (pitch_changed ||
+            PitchwheelMovedForLayerVoice(layer, voice_pool, context, changes.pitchwheel_changed)) {
+            controller.tune_semitones = layer.tune_semitone + (layer.tune_cents / 100.0f);
+            for (auto& v : voice_pool.EnumerateActiveLayerVoices(controller))
                 UpdateVoicePitch(v, context);
         }
     }
 
-    constexpr f32 k_min_envelope_ms = 0.2f;
     // Volume envelope
     // =======================================================================================================
-    if (auto p = changes.changed_params.BoolValue(layer.index, LayerParamIndex::VolEnvOn)) {
+    if (auto const p = changed.BoolValue(layer_index, LayerParamIndex::VolEnvOn)) {
         layer.vol_env_on_param = *p;
         UpdateVolumeEnvelopeOn(layer, voice_pool);
     }
-
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::VolumeAttack))
-        layer.voice_controller.vol_env.SetAttackSamples(Max(k_min_envelope_ms, *p) / 1000.0f * sample_rate,
-                                                        2.0f);
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::VolumeDecay))
-        layer.voice_controller.vol_env.SetDecaySamples(Max(k_min_envelope_ms, *p) / 1000.0f * sample_rate,
-                                                       0.1f);
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::VolumeSustain))
-        layer.voice_controller.vol_env.SetSustainAmp(*p);
-
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::VolumeRelease))
-        layer.voice_controller.vol_env.SetReleaseSamples(Max(k_min_envelope_ms, *p) / 1000.0f * sample_rate,
-                                                         0.1f);
+    ApplyEnvelopeChanges(controller.vol_env,
+                         {
+                             .changed_params = changed,
+                             .layer_index = layer_index,
+                             .sample_rate = context.sample_rate,
+                             .attack = LayerParamIndex::VolumeAttack,
+                             .decay = LayerParamIndex::VolumeDecay,
+                             .sustain = LayerParamIndex::VolumeSustain,
+                             .release = LayerParamIndex::VolumeRelease,
+                         });
 
     // Filter
     // =======================================================================================================
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::FilterEnvAmount))
-        vmst.fil_env_amount = *p;
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::FilterAttack))
-        layer.voice_controller.fil_env.SetAttackSamples(Max(k_min_envelope_ms, *p) / 1000.0f * sample_rate,
-                                                        2.0f);
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::FilterDecay))
-        layer.voice_controller.fil_env.SetDecaySamples(Max(k_min_envelope_ms, *p) / 1000.0f * sample_rate,
-                                                       0.1f);
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::FilterSustain))
-        layer.voice_controller.fil_env.SetSustainAmp(*p);
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::FilterRelease))
-        layer.voice_controller.fil_env.SetReleaseSamples(Max(k_min_envelope_ms, *p) / 1000.0f * sample_rate,
-                                                         0.1f);
-    if (auto p = changes.changed_params.ProjectedValueLegacyAware(layer.index, LayerParamIndex::FilterCutoff))
-        vmst.sv_filter_cutoff_linear = sv_filter::HzToLinear(*p);
-    if (auto p = changes.changed_params.LinearValueLegacyAware(layer.index, LayerParamIndex::FilterResonance))
-        vmst.sv_filter_resonance = sv_filter::SkewResonance(*p);
-    if (auto p = changes.changed_params.BoolValue(layer.index, LayerParamIndex::FilterOn))
-        vmst.filter_on = *p;
-    if (auto p = changes.changed_params.IntValueLegacyAware<param_values::LayerFilterType>(
-            layer.index,
-            LayerParamIndex::FilterType)) {
-        sv_filter::Type sv_type {};
-        switch (*p) {
-            case param_values::LayerFilterType::Lowpass: sv_type = sv_filter::Type::Lowpass; break;
-            case param_values::LayerFilterType::Highpass: sv_type = sv_filter::Type::Highpass; break;
-            case param_values::LayerFilterType::Bandpass: sv_type = sv_filter::Type::UnitGainBandpass; break;
-            case param_values::LayerFilterType::BandpassResonant: sv_type = sv_filter::Type::Bandpass; break;
-            case param_values::LayerFilterType::BandShelving: sv_type = sv_filter::Type::BandShelving; break;
-            case param_values::LayerFilterType::Notch: sv_type = sv_filter::Type::Notch; break;
-            case param_values::LayerFilterType::Peak: sv_type = sv_filter::Type::Peak; break;
-            case param_values::LayerFilterType::Count: PanicIfReached(); break;
-        }
-        vmst.filter_type = sv_type;
-    }
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::FilterEnvAmount))
+        controller.fil_env_amount = *p;
+    ApplyEnvelopeChanges(controller.fil_env,
+                         {
+                             .changed_params = changed,
+                             .layer_index = layer_index,
+                             .sample_rate = context.sample_rate,
+                             .attack = LayerParamIndex::FilterAttack,
+                             .decay = LayerParamIndex::FilterDecay,
+                             .sustain = LayerParamIndex::FilterSustain,
+                             .release = LayerParamIndex::FilterRelease,
+                         });
+    if (auto const p = changed.ProjectedValueLegacyAware(layer_index, LayerParamIndex::FilterCutoff))
+        controller.sv_filter_cutoff_linear = sv_filter::HzToLinear(*p);
+    if (auto const p = changed.LinearValueLegacyAware(layer_index, LayerParamIndex::FilterResonance))
+        controller.sv_filter_resonance = sv_filter::SkewResonance(*p);
+    if (auto const p = changed.BoolValue(layer_index, LayerParamIndex::FilterOn)) controller.filter_on = *p;
+    if (auto const p =
+            changed.IntValueLegacyAware<param_values::LayerFilterType>(layer_index,
+                                                                       LayerParamIndex::FilterType))
+        controller.filter_type = SvFilterType(*p);
 
     // Midi
     // =======================================================================================================
-    if (auto p = changes.changed_params.IntValue<int>(layer.index, LayerParamIndex::MidiTranspose))
+    if (auto const p = changed.IntValue<int>(layer_index, LayerParamIndex::MidiTranspose))
         layer.midi_transpose = *p;
-    if (auto p = changes.changed_params.BoolValue(layer.index, LayerParamIndex::Keytrack))
-        vmst.no_key_tracking = !*p;
+    if (auto const p = changed.BoolValue(layer_index, LayerParamIndex::Keytrack))
+        controller.no_key_tracking = !*p;
 
     {
         bool mpe_routing_changed = false;
-        if (auto p = changes.changed_params.IntValue<param_values::MpeDestination>(
-                layer.index,
-                LayerParamIndex::MpePressDestination)) {
-            vmst.mpe.press_dest = *p;
+        if (auto const p =
+                changed.IntValue<param_values::MpeDestination>(layer_index,
+                                                               LayerParamIndex::MpePressDestination)) {
+            controller.mpe.press_dest = *p;
             mpe_routing_changed = true;
         }
-        if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::MpePressAmount)) {
-            vmst.mpe.press_amount = *p;
+        if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::MpePressAmount)) {
+            controller.mpe.press_amount = *p;
             mpe_routing_changed = true;
         }
-        if (auto p = changes.changed_params.IntValue<param_values::MpeDestination>(
-                layer.index,
-                LayerParamIndex::MpeSlideDestination)) {
-            vmst.mpe.slide_dest = *p;
+        if (auto const p =
+                changed.IntValue<param_values::MpeDestination>(layer_index,
+                                                               LayerParamIndex::MpeSlideDestination)) {
+            controller.mpe.slide_dest = *p;
             mpe_routing_changed = true;
         }
-        if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::MpeSlideAmount)) {
-            vmst.mpe.slide_amount = *p;
+        if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::MpeSlideAmount)) {
+            controller.mpe.slide_amount = *p;
             mpe_routing_changed = true;
         }
 
         // The Timbre destination is applied via each voice's crossfade rather than in the render loop, so
         // refresh it when the routing changes.
         if (mpe_routing_changed)
-            for (auto& v : voice_pool.EnumerateActiveLayerVoices(vmst))
+            for (auto& v : voice_pool.EnumerateActiveLayerVoices(controller))
                 UpdateXfade(v, ExpressionAdjustedTimbre01(layer.shared_params.timbre_value_01, v), false);
     }
 
     // LFO
     // =======================================================================================================
-    if (auto shape =
-            changes.changed_params.IntValueLegacyAware<param_values::LfoShape>(layer.index,
-                                                                               LayerParamIndex::LfoShape)) {
-        vmst.lfo.shape = *shape;
-        for (auto& v : voice_pool.EnumerateActiveLayerVoices(layer.voice_controller))
+    if (auto const p =
+            changed.IntValueLegacyAware<param_values::LfoShape>(layer_index, LayerParamIndex::LfoShape)) {
+        controller.lfo.shape = *p;
+        for (auto& v : voice_pool.EnumerateActiveLayerVoices(controller))
             UpdateLFOWaveform(v);
     }
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::LfoAmount))
-        vmst.lfo.amount = *p;
-    if (auto dest = changes.changed_params.IntValueLegacyAware<param_values::LfoDestination>(
-            layer.index,
-            LayerParamIndex::LfoDestination))
-        vmst.lfo.dest = *dest;
-    if (auto p = changes.changed_params.BoolValue(layer.index, LayerParamIndex::LfoOn))
-        layer.voice_controller.lfo.on = *p;
-    if (auto p =
-            changes.changed_params.IntValue<param_values::VariationMode>(layer.index,
-                                                                         LayerParamIndex::LfoVariationMode))
-        vmst.lfo.variation_mode = *p;
-    if (auto p = changes.changed_params.IntValue<int>(layer.index, LayerParamIndex::LfoSeed))
-        vmst.lfo.seed = (u8)*p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::LfoAmount))
+        controller.lfo.amount = *p;
+    if (auto const p =
+            changed.IntValueLegacyAware<param_values::LfoDestination>(layer_index,
+                                                                      LayerParamIndex::LfoDestination))
+        controller.lfo.dest = *p;
+    if (auto const p = changed.BoolValue(layer_index, LayerParamIndex::LfoOn)) controller.lfo.on = *p;
+    if (auto const p =
+            changed.IntValue<param_values::VariationMode>(layer_index, LayerParamIndex::LfoVariationMode))
+        controller.lfo.variation_mode = *p;
+    if (auto const p = changed.IntValue<int>(layer_index, LayerParamIndex::LfoSeed))
+        controller.lfo.seed = (u8)*p;
 
     {
-        bool update_voice_controller_times = false;
-        if (changes.tempo_changed) update_voice_controller_times = true;
-
-        if (auto p = changes.changed_params.IntValueLegacyAware<param_values::LfoSyncedRate>(
-                layer.index,
+        bool lfo_rate_changed = changes.tempo_changed;
+        if (auto const p = changed.IntValueLegacyAware<param_values::LfoSyncedRate>(
+                layer_index,
                 LayerParamIndex::LfoRateTempoSynced)) {
             layer.lfo_synced_time = *p;
-            update_voice_controller_times = true;
+            lfo_rate_changed = true;
         }
-        if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::LfoRateHz)) {
+        if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::LfoRateHz)) {
             layer.lfo_unsynced_hz = *p;
-            update_voice_controller_times = true;
+            lfo_rate_changed = true;
         }
-        if (auto p = changes.changed_params.BoolValue(layer.index, LayerParamIndex::LfoSyncSwitch)) {
+        if (auto const p = changed.BoolValue(layer_index, LayerParamIndex::LfoSyncSwitch)) {
             layer.lfo_is_synced = *p;
-            update_voice_controller_times = true;
+            lfo_rate_changed = true;
         }
-        if (update_voice_controller_times) {
-            if (layer.lfo_is_synced) {
-                auto const synced_time = SyncedTimesFromParam(layer.lfo_synced_time);
-                vmst.lfo.time_hz = (f32)(1.0 / (SyncedTimeToMs(context.tempo, synced_time) / 1000.0));
-            } else {
-                vmst.lfo.time_hz = layer.lfo_unsynced_hz;
-            }
+        if (lfo_rate_changed) {
+            controller.lfo.time_hz = LfoRateHz(layer, context.tempo);
             UpdateVoiceLfoTimes(layer, voice_pool, context);
         }
     }
 
-    if (auto p = changes.changed_params.IntValue<param_values::LfoRestartMode>(layer.index,
-                                                                               LayerParamIndex::LfoRestart))
+    if (auto const p =
+            changed.IntValue<param_values::LfoRestartMode>(layer_index, LayerParamIndex::LfoRestart))
         layer.lfo_restart_mode = *p;
 
-    if (auto p = changes.changed_params.IntValueLegacyAware<param_values::MonophonicMode>(
-            layer.index,
-            LayerParamIndex::MonophonicMode)) {
+    // Voicing
+    // =======================================================================================================
+    if (auto const p =
+            changed.IntValueLegacyAware<param_values::MonophonicMode>(layer_index,
+                                                                      LayerParamIndex::MonophonicMode)) {
         layer.monophonic_mode = *p;
-
         if (*p != param_values::MonophonicMode::Latch) layer.monophonic_latch = false;
     }
 
-    if (auto p = changes.changed_params.IntValue<u7>(layer.index, LayerParamIndex::KeyRangeLow))
-        vmst.key_range_low = *p;
-    if (auto p = changes.changed_params.IntValue<u7>(layer.index, LayerParamIndex::KeyRangeHigh))
-        vmst.key_range_high = *p;
-    if (auto p = changes.changed_params.IntValue<u7>(layer.index, LayerParamIndex::KeyRangeLowFade))
-        vmst.key_range_low_fade = *p;
-    if (auto p = changes.changed_params.IntValue<u7>(layer.index, LayerParamIndex::KeyRangeHighFade))
-        vmst.key_range_high_fade = *p;
+    if (auto const p = changed.IntValue<u7>(layer_index, LayerParamIndex::KeyRangeLow))
+        controller.key_range_low = *p;
+    if (auto const p = changed.IntValue<u7>(layer_index, LayerParamIndex::KeyRangeHigh))
+        controller.key_range_high = *p;
+    if (auto const p = changed.IntValue<u7>(layer_index, LayerParamIndex::KeyRangeLowFade))
+        controller.key_range_low_fade = *p;
+    if (auto const p = changed.IntValue<u7>(layer_index, LayerParamIndex::KeyRangeHighFade))
+        controller.key_range_high_fade = *p;
 
     // Loop
     // =======================================================================================================
     {
-        bool update_loop_info = false;
-        if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::LoopStart)) {
-            vmst.loop.start = *p;
-            update_loop_info = true;
+        bool loop_changed = false;
+        if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::LoopStart)) {
+            controller.loop.start = *p;
+            loop_changed = true;
         }
-        if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::LoopEnd)) {
-            vmst.loop.end = *p;
-            update_loop_info = true;
+        if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::LoopEnd)) {
+            controller.loop.end = *p;
+            loop_changed = true;
         }
-        if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::LoopCrossfade)) {
-            vmst.loop.crossfade_size = *p;
-            update_loop_info = true;
+        if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::LoopCrossfade)) {
+            controller.loop.crossfade_size = *p;
+            loop_changed = true;
         }
-        if (auto p = changes.changed_params.BoolValue(layer.index, LayerParamIndex::Reverse)) {
-            update_loop_info = true;
-            vmst.reverse = *p;
+        if (auto const p = changed.BoolValue(layer_index, LayerParamIndex::Reverse)) {
+            controller.reverse = *p;
+            loop_changed = true;
         }
-        if (auto p = changes.changed_params.IntValue<param_values::LoopMode>(layer.index,
-                                                                             LayerParamIndex::LoopMode)) {
-            update_loop_info = true;
-            vmst.loop_mode = *p;
+        if (auto const p = changed.IntValue<param_values::LoopMode>(layer_index, LayerParamIndex::LoopMode)) {
+            controller.loop_mode = *p;
+            loop_changed = true;
         }
-        if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::SampleOffset))
-            vmst.sample_offset_01 = *p;
+        if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::SampleOffset))
+            controller.sample_offset_01 = *p;
 
-        if (update_loop_info) UpdateLoopPointsForVoices(layer, voice_pool);
+        if (loop_changed) UpdateLoopPointsForVoices(layer, voice_pool);
     }
 
     // Playback / Granular
     // =======================================================================================================
-    if (auto p =
-            changes.changed_params.IntValue<param_values::PlayMode>(layer.index, LayerParamIndex::PlayMode))
-        vmst.play_mode = *p;
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::GranularSpeed))
-        vmst.granular.speed = *p;
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::GranularPosition))
-        vmst.granular.position = *p;
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::GranularDensity))
-        vmst.granular.density = *p;
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::GranularLength))
-        vmst.granular.length_ms = *p;
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::GranularSpread))
-        vmst.granular.spread = *p;
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::GranularSmoothing))
-        vmst.granular.smoothing = *p;
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::GranularRandomPan))
-        vmst.granular.random_pan = *p;
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::GranularRandomDetune))
-        vmst.granular.random_detune = *p;
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::GranularRandomDirection))
-        vmst.granular.random_direction = *p;
-    if (auto p = changes.changed_params.ProjectedValue(layer.index, LayerParamIndex::GranularHarmony))
-        vmst.granular.harmony = *p;
-    if (auto p = changes.changed_params.IntValue<param_values::VariationMode>(
-            layer.index,
-            LayerParamIndex::GranularVariationMode))
-        vmst.granular.variation_mode = *p;
-    if (auto p = changes.changed_params.IntValue<int>(layer.index, LayerParamIndex::GranularSeed))
-        vmst.granular.seed = (u8)*p;
-    if (auto p = changes.changed_params.BoolValue(layer.index, LayerParamIndex::GranularShareGrains))
-        vmst.granular.share_grains = *p;
+    if (auto const p = changed.IntValue<param_values::PlayMode>(layer_index, LayerParamIndex::PlayMode))
+        controller.play_mode = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::GranularSpeed))
+        controller.granular.speed = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::GranularPosition))
+        controller.granular.position = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::GranularDensity))
+        controller.granular.density = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::GranularLength))
+        controller.granular.length_ms = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::GranularSpread))
+        controller.granular.spread = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::GranularSmoothing))
+        controller.granular.smoothing = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::GranularRandomPan))
+        controller.granular.random_pan = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::GranularRandomDetune))
+        controller.granular.random_detune = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::GranularRandomDirection))
+        controller.granular.random_direction = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::GranularHarmony))
+        controller.granular.harmony = *p;
+    if (auto const p = changed.IntValue<param_values::VariationMode>(layer_index,
+                                                                     LayerParamIndex::GranularVariationMode))
+        controller.granular.variation_mode = *p;
+    if (auto const p = changed.IntValue<int>(layer_index, LayerParamIndex::GranularSeed))
+        controller.granular.seed = (u8)*p;
+    if (auto const p = changed.BoolValue(layer_index, LayerParamIndex::GranularShareGrains))
+        controller.granular.share_grains = *p;
 
     // EQ
     // =======================================================================================================
-    if (auto p = changes.changed_params.BoolValue(layer.index, LayerParamIndex::EqOn))
-        layer.eq_bands.SetOn(*p);
+    if (auto const p = changed.BoolValue(layer_index, LayerParamIndex::EqOn)) layer.eq_bands.SetOn(*p);
 
     struct EqBandParams {
         LayerParamIndex freq;
@@ -939,23 +1013,22 @@ void ProcessLayerChanges(LayerProcessor& layer,
         layer.eq_bands.OnParamChange(
             eq_band_index,
             {
-                .freq_hz = changes.changed_params.ProjectedValueLegacyAware(layer.index, params.freq),
-                .resonance_linear = changes.changed_params.LinearValueLegacyAware(layer.index, params.reso),
-                .gain_db = changes.changed_params.ProjectedValue(layer.index, params.gain),
-                .new_type = changes.changed_params.IntValueLegacyAware<param_values::EqType>(layer.index,
-                                                                                             params.type),
+                .freq_hz = changed.ProjectedValueLegacyAware(layer_index, params.freq),
+                .resonance_linear = changed.LinearValueLegacyAware(layer_index, params.reso),
+                .gain_db = changed.ProjectedValue(layer_index, params.gain),
+                .new_type = changed.IntValueLegacyAware<param_values::EqType>(layer_index, params.type),
             },
-            sample_rate);
+            context.sample_rate);
     }
 
-    // Arpeggiator
+    // Arpeggiator and notes
     // =======================================================================================================
     ArpNoteCommands arp_commands;
     auto const arp_note_handling =
         ArpOnBlockChanges(layer.arp_state,
                           {
-                              .changed_params = changes.changed_params,
-                              .layer_index = layer.index,
+                              .changed_params = changed,
+                              .layer_index = layer_index,
                               .sliced_region = SlicesForInstrument(layer.audio_thread_inst),
                               .context = context,
                               .tempo_changed = changes.tempo_changed,
@@ -964,52 +1037,29 @@ void ProcessLayerChanges(LayerProcessor& layer,
                           arp_commands);
     HandleArpCommands(layer, context, voice_pool, arp_commands, true);
 
-    // Start/end notes.
-    // =======================================================================================================
     switch (arp_note_handling) {
-        case ArpNoteHandling::LayerHandlesNotes: {
-            for (auto const& note : changes.note_events) {
-                if (note.exclusively_for_layer != -1 && note.exclusively_for_layer != layer.index) continue;
-                switch (note.type) {
-                    case NoteEvent::Type::On: {
-                        LayerHandleNoteOn(layer,
-                                          context,
-                                          voice_pool,
-                                          {
-                                              .trigger_event = sample_lib::TriggerEvent::NoteOn,
-                                              .note = note.note,
-                                              .velocity = note.velocity,
-                                              .offset = note.offset,
-                                          });
-                        break;
-                    }
-                    case NoteEvent::Type::Off: {
-                        LayerHandleNoteOff(layer,
-                                           context,
-                                           voice_pool,
-                                           note.note,
-                                           note.velocity,
-                                           note.release_triggers);
-                        break;
-                    }
-                }
-            }
+        case ArpNoteHandling::LayerHandlesNotes:
+            HandleNoteEvents(layer, context, voice_pool, changes.note_events);
             break;
-        }
         case ArpNoteHandling::ArpHandlesNotes: break;
     }
+}
+
+// Resetting also returns the instrument-change fade to full volume.
+static bool
+OnInstChangeFadeSilent(LayerProcessor& layer, VoicePool& voice_pool, AudioProcessingContext const& context) {
+    auto const swapped = SwapToDesiredInstrument(layer, voice_pool, context);
+    ResetLayerAudioProcessing(layer);
+    return swapped;
 }
 
 LayerProcessResult ProcessLayer(LayerProcessor& layer,
                                 AudioProcessingContext const& context,
                                 VoicePool& voice_pool,
-                                u32 num_frames,
-                                bool start_fade_out,
-                                Span<f32x2> scratch_buffer) {
+                                ProcessLayerArgs const& args) {
     ZoneScoped;
     ZoneValue(layer.index);
-
-    constexpr f32 k_inst_change_fade_ms = 100;
+    ASSERT_HOT(args.scratch_buffer.size >= args.num_frames);
 
     LayerProcessResult result {};
 
@@ -1017,60 +1067,58 @@ LayerProcessResult ProcessLayer(LayerProcessor& layer,
         if (voice.produced_audio_this_block && voice.controller == &layer.voice_controller) {
             if (!result.output) {
                 // We can use the first voice's buffer as the output buffer.
-                result.output = Span<f32x2>(voice.buffer.data, num_frames);
+                result.output = Span<f32x2>(voice.buffer.data, args.num_frames);
             } else {
                 // Otherwise we combine the voice buffers.
                 auto& out = *result.output;
-                for (auto const i : Range(num_frames))
-                    out[i] += voice.buffer[i];
+                for (auto const frame_index : Range(args.num_frames))
+                    out[frame_index] += voice.buffer[frame_index];
             }
         }
     }
 
     // NOTE: we want to trigger a fade out regardless of whether or not this layer is actually processing
     // audio at the moment because we want the swapping of instruments to be in sync with any other layers
-    if (start_fade_out)
-        layer.inst_change_fade.SetAsFadeOutIfNotAlready(context.sample_rate, k_inst_change_fade_ms);
+    if (args.instrument_may_have_changed)
+        layer.inst_change_fade.SetAsFadeOutIfNotAlready(context.sample_rate, 100);
 
     // With no voices sounding, feed the EQ silence until its resonant ring-out has decayed, rather than
     // truncating it into a pop.
     if (!result.output && layer.audio_thread_inst.tag != InstrumentType::None && !layer.eq_bands.IsSilent()) {
-        auto const silence = scratch_buffer.SubSpan(0, num_frames);
+        auto const silence = args.scratch_buffer.SubSpan(0, args.num_frames);
         Fill(silence, 0.0f);
         result.output = silence;
     }
 
     if (!result.output || layer.audio_thread_inst.tag == InstrumentType::None) {
-        if (layer.inst_change_fade.JumpMultipleSteps(num_frames) == VolumeFade::State::Silent)
-            result.instrument_swapped = ChangeInstrumentIfNeededAndReset(layer, voice_pool, context);
+        if (layer.inst_change_fade.JumpMultipleSteps(args.num_frames) == VolumeFade::State::Silent)
+            result.instrument_swapped = OnInstChangeFadeSilent(layer, voice_pool, context);
 
         layer.peak_meter.Zero();
         return result;
     }
 
-    if (result.output) {
-        for (auto& frame : *result.output) {
-            frame = layer.eq_bands.Process(context, frame);
+    for (auto& frame : *result.output) {
+        frame = layer.eq_bands.Process(context, frame);
 
-            frame *= layer.gain_smoother.LowPass(layer.gain * layer.mute_solo_gain,
-                                                 context.one_pole_smoothing_cutoff_10ms);
+        frame *= layer.gain_smoother.LowPass(layer.gain * layer.mute_solo_gain,
+                                             context.one_pole_smoothing_cutoff_10ms);
 
-            if (!result.instrument_swapped) {
-                auto const fade = layer.inst_change_fade.GetFadeAndStateChange();
-                frame *= fade.value;
-                if (fade.state_changed == VolumeFade::State::Silent)
-                    result.instrument_swapped = ChangeInstrumentIfNeededAndReset(layer, voice_pool, context);
-            } else {
-                // If we have swapped we want to be silent for the remainder of this block - we will use the
-                // new instrument next block
-                frame = {};
-            }
+        // The new instrument starts next block, so stay silent for the rest of this one.
+        if (result.instrument_swapped) {
+            frame = {};
+            continue;
         }
 
-        ASSERT_HOT(!layer.inst_change_fade.IsSilent());
-
-        layer.peak_meter.AddBuffer(*result.output);
+        auto const fade = layer.inst_change_fade.GetFadeAndStateChange();
+        frame *= fade.value;
+        if (fade.state_changed == VolumeFade::State::Silent)
+            result.instrument_swapped = OnInstChangeFadeSilent(layer, voice_pool, context);
     }
+
+    ASSERT_HOT(!layer.inst_change_fade.IsSilent());
+
+    layer.peak_meter.AddBuffer(*result.output);
 
     return result;
 }

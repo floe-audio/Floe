@@ -109,6 +109,16 @@ struct VoiceProcessingController {
 
 struct VoicePool;
 
+// Waveforms have no natural end, so they always use the volume envelope.
+inline bool EffectiveVolumeEnvelopeOn(bool vol_env_on_param, InstrumentType instrument_type) {
+    switch (instrument_type) {
+        case InstrumentType::WaveformSynth: return true;
+        case InstrumentType::Sampler:
+        case InstrumentType::None: return vol_env_on_param;
+    }
+    return vol_env_on_param;
+}
+
 struct LayerProcessor {
     LayerProcessor(u8 index, clap_host const& host, SharedLayerParams& shared_params)
         : host(host)
@@ -148,25 +158,6 @@ struct LayerProcessor {
         return {};
     }
 
-    String InstTypeName() const {
-        ASSERT(g_is_logical_main_thread);
-        switch (instrument.tag) {
-            case InstrumentType::WaveformSynth: return "Oscillator waveform"_s;
-            case InstrumentType::Sampler: {
-                auto const& s =
-                    instrument.Get<sample_lib_server::ResourcePointer<sample_lib::LoadedInstrument>>()
-                        ->instrument;
-                switch (s.category) {
-                    case sample_lib::SamplerCategory::Empty: return "Empty"_s;
-                    case sample_lib::SamplerCategory::Sliced: return "Sliced"_s;
-                    case sample_lib::SamplerCategory::SingleSample: return "Single sample"_s;
-                    case sample_lib::SamplerCategory::Multisample: return "Multisample"_s;
-                }
-            }
-            case InstrumentType::None: return "None"_s;
-        }
-    }
-
     bool IsSliced() const {
         ASSERT(g_is_logical_main_thread);
         if (auto i = instrument.TryGetFromTag<InstrumentType::Sampler>())
@@ -188,9 +179,9 @@ struct LayerProcessor {
         }
     }
 
-    bool VolumeEnvelopeIsOn(Parameters const& params) {
-        return params.BoolValue(index, LayerParamIndex::VolEnvOn) ||
-               instrument.tag == InstrumentType::WaveformSynth;
+    bool VolumeEnvelopeIsOn(Parameters const& params) const {
+        ASSERT(g_is_logical_main_thread);
+        return EffectiveVolumeEnvelopeOn(params.BoolValue(index, LayerParamIndex::VolEnvOn), instrument.tag);
     }
 
     Optional<sample_lib::LibraryId> LibId() const {
@@ -198,11 +189,6 @@ struct LayerProcessor {
         if (auto sampled_inst = instrument.TryGetFromTag<InstrumentType::Sampler>())
             return (*sampled_inst)->instrument.library.id;
         return k_nullopt;
-    }
-
-    param_values::VelocityMappingMode GetVelocityMode(Parameters const& params) const {
-        return params.IntValue<param_values::VelocityMappingMode>(index,
-                                                                  LayerParamIndex::LegacyVelocityMapping);
     }
 
     clap_host const& host;
@@ -288,28 +274,37 @@ struct LayerProcessor {
     VolumeFade inst_change_fade {};
 };
 
-void SetSilent(LayerProcessor& layer, bool state);
-bool ChangeInstrumentIfNeededAndReset(LayerProcessor& layer,
-                                      VoicePool& voice_pool,
-                                      AudioProcessingContext const& context);
+void SetSilent(LayerProcessor& layer, bool silent);
+
+// Returns true if the layer now uses a different instrument.
+bool SwapToDesiredInstrument(LayerProcessor& layer,
+                             VoicePool& voice_pool,
+                             AudioProcessingContext const& context);
+
 void PrepareToPlay(LayerProcessor& layer, AudioProcessingContext const& context);
+
+void ProcessLayerChanges(LayerProcessor& layer,
+                         AudioProcessingContext const& context,
+                         VoicePool& voice_pool,
+                         ProcessBlockChanges const& changes);
+
+struct ProcessLayerArgs {
+    u32 num_frames;
+    // Fades the layer out, swapping to the desired instrument (if any) once silent.
+    bool instrument_may_have_changed;
+    // Used as the output when no voices are sounding but the EQ is still ringing out.
+    Span<f32x2> scratch_buffer;
+};
 
 struct LayerProcessResult {
     bool instrument_swapped;
     Optional<Span<f32x2>> output;
 };
 
-void ProcessLayerChanges(LayerProcessor& layer,
-                         AudioProcessingContext const& context,
-                         ProcessBlockChanges changes,
-                         VoicePool& voice_pool);
-
 LayerProcessResult ProcessLayer(LayerProcessor& layer,
                                 AudioProcessingContext const& context,
                                 VoicePool& voice_pool,
-                                u32 num_frames,
-                                bool start_fade_out,
-                                Span<f32x2> scratch_buffer);
+                                ProcessLayerArgs const& args);
 
 void ResetLayerAudioProcessing(LayerProcessor& layer);
 bool LayerHasAudioActivity(LayerProcessor const& layer);

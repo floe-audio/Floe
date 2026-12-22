@@ -286,7 +286,7 @@ static void ProcessorHandleChanges(AudioProcessor& processor, ProcessBlockChange
                                     processor.audio_processing_context);
 
     for (auto [index, l] : Enumerate(processor.layer_processors))
-        ProcessLayerChanges(l, processor.audio_processing_context, changes, processor.voice_pool);
+        ProcessLayerChanges(l, processor.audio_processing_context, processor.voice_pool, changes);
 
     for (auto effect : processor.effects_ordered_by_type)
         effect->ProcessChanges(changes, processor.audio_processing_context);
@@ -625,9 +625,11 @@ inline void ResetProcessor(AudioProcessor& processor, ProcessBlockChanges& chang
         fx->Reset();
     processor.fx_need_another_frame_of_processing = false;
 
-    for (auto [layer_index, l] : Enumerate(processor.layer_processors))
-        if (ChangeInstrumentIfNeededAndReset(l, processor.voice_pool, processor.audio_processing_context))
+    for (auto [layer_index, l] : Enumerate(processor.layer_processors)) {
+        if (SwapToDesiredInstrument(l, processor.voice_pool, processor.audio_processing_context))
             processor.restart_voices_for_layer_bitset.Set(layer_index);
+        ResetLayerAudioProcessing(l);
+    }
 
     RefreshArpAutoRateAfterInstrumentSwap(processor.layer_processors, processor.audio_processing_context);
 
@@ -1650,12 +1652,15 @@ static clap_process_status ProcessSubBlock(AudioProcessor& processor,
     bool audio_was_generated_by_layers = false;
     bool any_instrument_swapped = false;
     for (auto const layer_index : Range(k_num_layers)) {
-        auto const process_result = ProcessLayer(processor.layer_processors[layer_index],
-                                                 processor.audio_processing_context,
-                                                 processor.voice_pool,
-                                                 sub_block_size,
-                                                 layers_changed.Get(layer_index),
-                                                 layer_scratch);
+        auto const process_result =
+            ProcessLayer(processor.layer_processors[layer_index],
+                         processor.audio_processing_context,
+                         processor.voice_pool,
+                         {
+                             .num_frames = sub_block_size,
+                             .instrument_may_have_changed = (bool)layers_changed.Get(layer_index),
+                             .scratch_buffer = layer_scratch,
+                         });
 
         if (process_result.output) {
             audio_was_generated_by_layers = true;
