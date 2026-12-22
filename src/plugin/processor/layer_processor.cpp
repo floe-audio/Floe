@@ -335,8 +335,15 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
             }
         }
 
-    } else if (auto w = layer.audio_thread_inst.TryGet<WaveformType>();
-               w && args.trigger_event == sample_lib::TriggerEvent::NoteOn) {
+    } else if (auto w = layer.audio_thread_inst.TryGet<WaveformType>()) {
+        if (args.trigger_event != sample_lib::TriggerEvent::NoteOn) {
+            // Backwards compatibility only, this has no other purpose: waveforms have no release sounds, but
+            // older versions still started a silent voice here, which drew 3 times from the master seed.
+            // Removing these draws would shift every later random value.
+            for (auto _ : Range(3))
+                RandomU64(*voice_pool.master_random_seed);
+            return;
+        }
         p.params = VoiceStartParams::WaveformParams {};
         auto& waveform = p.params.Get<VoiceStartParams::WaveformParams>();
         waveform.amp = amp;
