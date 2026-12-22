@@ -151,6 +151,7 @@ const FlagsBuilder = struct {
                     "-Wno-missing-method-return-type",
                     "-Wno-deprecated-declarations",
                     "-Wno-deprecated-anon-enum-enum-conversion",
+                    "-Wno-enum-enum-conversion",
                     "-D__kernel_ptr_semantics=",
                     "-Wno-c99-extensions",
                 });
