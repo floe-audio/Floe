@@ -15,7 +15,7 @@ struct PresetServer;
 
 // Ephemeral
 struct PresetBrowserContext {
-    void Init(ArenaAllocator& arena) {
+    void Init(Arena& arena) {
         if (init++) return;
         StartScanningIfNeeded(preset_server);
         folders_scanning = AreFoldersScanning(preset_server);

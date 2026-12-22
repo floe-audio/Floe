@@ -142,7 +142,7 @@ struct TestResults {
     ArenaList<Suite> suites;
 };
 
-static String EscapeXmlAttribute(ArenaAllocator& arena, String input) {
+static String EscapeXmlAttribute(Arena& arena, String input) {
     AllocatingWriter result {arena};
     for (auto const& c : input) {
         auto const escaped = ({
@@ -162,7 +162,7 @@ static String EscapeXmlAttribute(ArenaAllocator& arena, String input) {
     return result.ToOwnedString();
 }
 
-static String StripAnsiCodes(ArenaAllocator& arena, String input) {
+static String StripAnsiCodes(Arena& arena, String input) {
     AllocatingWriter result {arena};
     for (usize i = 0; i < input.size; ++i) {
         if (input[i] == '\x1b' && i + 1 < input.size && input[i + 1] == '[') {

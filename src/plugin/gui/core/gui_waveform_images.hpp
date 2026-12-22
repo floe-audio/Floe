@@ -20,7 +20,7 @@ struct WaveformImage {
 };
 
 struct WaveformImagesTable {
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
     ArenaList<WaveformImage::FuturePixels> loading_pixels;
     HashTable<u64, WaveformImage> table;
 };

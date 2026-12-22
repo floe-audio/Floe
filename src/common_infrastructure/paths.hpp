@@ -19,7 +19,7 @@ struct FloePaths {
     String persistent_store_path;
 };
 
-FloePaths CreateFloePaths(ArenaAllocator& arena, bool create_folders);
+FloePaths CreateFloePaths(Arena& arena, bool create_folders);
 
 // String. Use this with prefs::GetString and prefs::SetValue
 prefs::Descriptor

@@ -688,7 +688,7 @@ PUBLIC constexpr usize ReplaceSpan(ArrayList<Type>& list,
 
 // The terminator is put after the last item; it isn't counted in the size.
 // The allocator's type is a template so that this is always a better match than the overload that takes a
-// String and an ArenaAllocator.
+// String and an Arena.
 template <Integral Type, typename AllocatorType>
 requires(__is_base_of(Allocator, AllocatorType))
 PUBLIC constexpr Type* NullTerminated(ArrayList<Type>& list, AllocatorType& allocator) {

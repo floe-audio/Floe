@@ -207,7 +207,7 @@ static String FileFormatString(sample_lib::FileFormat f) {
 
 // Builds the path "Top/Sub/Leaf" by walking up to (but not including) the root folder, since the root folder
 // just holds the library display name and is not meaningful for navigation.
-static String FolderPathString(FolderNode const* folder, ArenaAllocator& arena) {
+static String FolderPathString(FolderNode const* folder, Arena& arena) {
     usize num_parts = 0;
     usize names_size = 0;
     for (auto f = folder; f && f->parent; f = f->parent) {
@@ -306,8 +306,7 @@ static ErrorCodeOr<void> WriteRegion(Context& ctx, sample_lib::Region const& reg
     return k_success;
 }
 
-static ErrorCodeOr<void>
-WriteInstrument(Context& ctx, sample_lib::Instrument const& inst, ArenaAllocator& arena) {
+static ErrorCodeOr<void> WriteInstrument(Context& ctx, sample_lib::Instrument const& inst, Arena& arena) {
     TRY(WriteObjectBegin(ctx));
     TRY(WriteKeyValue(ctx, "id", inst.id));
     TRY(WriteKeyValue(ctx, "name", inst.name));
@@ -374,7 +373,7 @@ static ErrorCodeOr<void> WriteIr(Context& ctx, sample_lib::ImpulseResponse const
     return k_success;
 }
 
-ErrorCodeOr<void> Dump(Context& ctx, sample_lib::Library const& lib, ArenaAllocator& arena) {
+ErrorCodeOr<void> Dump(Context& ctx, sample_lib::Library const& lib, Arena& arena) {
     TRY(WriteKeyObjectBegin(ctx, "library"));
     TRY(WriteKeyValue(ctx, "path", lib.path));
     TRY(WriteKeyValue(ctx, "format", FileFormatString(lib.file_format_specifics.tag)));

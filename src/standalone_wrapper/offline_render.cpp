@@ -34,7 +34,7 @@ static Optional<u8> ParseHexByte(String token) {
 }
 
 ValueOrError<Span<OfflineRenderEvent>, OfflineRenderEventsParseError>
-ParseOfflineRenderEvents(String text, f64 sample_rate, ArenaAllocator& arena) {
+ParseOfflineRenderEvents(String text, f64 sample_rate, Arena& arena) {
     ASSERT(sample_rate > 0);
 
     ArrayList<OfflineRenderEvent> events {};
@@ -146,8 +146,7 @@ Int24ConversionStats ConvertToInt24(Span<f32 const> samples, f32 gain, Span<s32>
     return stats;
 }
 
-Optional<Int24ConversionStats>
-WriteFlacFile(String path, WriteFlacFileArgs args, ArenaAllocator& scratch_arena) {
+Optional<Int24ConversionStats> WriteFlacFile(String path, WriteFlacFileArgs args, Arena& scratch_arena) {
     ASSERT(args.num_channels);
     ASSERT(args.sample_rate > 0);
     ASSERT(args.interleaved_samples.size % args.num_channels == 0);

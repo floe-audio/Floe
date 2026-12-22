@@ -194,14 +194,14 @@ struct Tester {
 
     // public
     TestLogger log {*this};
-    ArenaAllocator scratch_arena {PageAllocator::Instance()};
-    ArenaAllocator capture_arena {PageAllocator::Instance()};
+    Arena scratch_arena {PageAllocator::Instance()};
+    Arena capture_arena {PageAllocator::Instance()};
     CaptureScope* last_capture {};
     u64 random_seed = RandomSeed();
     String clap_plugin_path {};
 
     // private
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
     ArrayList<TestCase> test_cases {};
     ArrayList<SubcaseSignature> subcases_stack {};
     PassedSubcaseStacks subcases_passed {arena};
@@ -214,7 +214,7 @@ struct Tester {
     Optional<String> test_files_folder {};
     Optional<String> human_checkable_output_files_folder {};
     Optional<Optional<String>> build_resources_folder {};
-    ArenaAllocator fixture_arena {PageAllocator::Instance()};
+    Arena fixture_arena {PageAllocator::Instance()};
     void* fixture_pointer {};
     DeleteFixturePointer delete_fixture {};
     u16 repeat_tests = 1;

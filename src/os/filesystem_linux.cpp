@@ -67,7 +67,7 @@ ErrorCodeOr<void> CopyFile(String from, String to, ExistingDestinationHandling e
     return k_success;
 }
 
-static Span<char> PasswdBuffer(ArenaAllocator& arena) {
+static Span<char> PasswdBuffer(Arena& arena) {
     return arena.Alloc<char>(({
         auto const size = sysconf(_SC_GETPW_R_SIZE_MAX);
         size > 0 ? (usize)size : (usize)1024;
@@ -79,7 +79,7 @@ static Optional<String> PasswdHomeDirectory(int lookup_result, passwd const* fou
     return FromNullTerminated(found_entry->pw_dir);
 }
 
-static Optional<String> CurrentUserHomeDirectory(ArenaAllocator& arena) {
+static Optional<String> CurrentUserHomeDirectory(Arena& arena) {
     if (auto const home = secure_getenv("HOME"); home && *home) return FromNullTerminated(home);
     auto const buffer = PasswdBuffer(arena);
     passwd entry {};
@@ -88,7 +88,7 @@ static Optional<String> CurrentUserHomeDirectory(ArenaAllocator& arena) {
     return PasswdHomeDirectory(lookup_result, found_entry);
 }
 
-static Optional<String> NamedUserHomeDirectory(String username, ArenaAllocator& arena) {
+static Optional<String> NamedUserHomeDirectory(String username, Arena& arena) {
     auto const buffer = PasswdBuffer(arena);
     passwd entry {};
     passwd* found_entry = nullptr;
@@ -100,7 +100,7 @@ static Optional<String> NamedUserHomeDirectory(String username, ArenaAllocator& 
 ErrorCodeOr<MutableString> AbsolutePath(Allocator& a, String path) {
     ASSERT(path.size);
 
-    ArenaAllocatorWithInlineStorage<2000> temp_path_allocator {Malloc::Instance()};
+    ArenaStartingFixed<2000> temp_path_allocator {Malloc::Instance()};
 
     // Like macOS, a ~ or ~user that can't be expanded is left as-is.
     auto const expanded_path = ({
@@ -131,7 +131,7 @@ ErrorCodeOr<MutableString> AbsolutePath(Allocator& a, String path) {
 }
 
 ErrorCodeOr<MutableString> CanonicalizePath(Allocator& a, String path) {
-    ArenaAllocatorWithInlineStorage<2000> temp_path_allocator {Malloc::Instance()};
+    ArenaStartingFixed<2000> temp_path_allocator {Malloc::Instance()};
     auto const absolute_path = TRY(AbsolutePath(temp_path_allocator, path));
 
     char result[PATH_MAX] {};
@@ -140,7 +140,7 @@ ErrorCodeOr<MutableString> CanonicalizePath(Allocator& a, String path) {
     return FromNullTerminated(result).Clone(a);
 }
 
-static Optional<String> TrashDir(ArenaAllocator& arena) {
+static Optional<String> TrashDir(Arena& arena) {
     // "For every user  [2]_ a “home trash” directory MUST be available. Its name and location are
     // $XDG_DATA_HOME/Trash".
     if (auto const xdg_data_home = secure_getenv("XDG_DATA_HOME"))
@@ -171,7 +171,7 @@ static Optional<String> TrashDir(ArenaAllocator& arena) {
 
 // "Top directory, $topdir — the directory where a file system is mounted."
 // We walk up from a directory until the parent is on a different device.
-static ErrorCodeOr<String> TopDirectory(String dir, dev_t device, ArenaAllocator& arena) {
+static ErrorCodeOr<String> TopDirectory(String dir, dev_t device, Arena& arena) {
     while (true) {
         auto const parent = path::Directory(dir);
         if (!parent) return dir;
@@ -182,7 +182,7 @@ static ErrorCodeOr<String> TopDirectory(String dir, dev_t device, ArenaAllocator
     }
 }
 
-static ErrorCodeOr<String> TopDirectoryTrashDir(String topdir, ArenaAllocator& arena) {
+static ErrorCodeOr<String> TopDirectoryTrashDir(String topdir, Arena& arena) {
     auto const uid = getuid();
 
     // "When trashing a file, if this directory does not exist for the current user, the implementation MUST
@@ -229,7 +229,7 @@ struct TrashLocation {
 };
 
 static ErrorCodeOr<String> TrashInto(String path, TrashLocation location, Allocator& allocator) {
-    ArenaAllocatorWithInlineStorage<2000> temp_path_arena {Malloc::Instance()};
+    ArenaStartingFixed<2000> temp_path_arena {Malloc::Instance()};
 
     // "A trash directory contains two subdirectories, named **info** and **files**."
     auto const files_dir = (String)path::Join(temp_path_arena, Array {location.trash_dir, "files"_s});
@@ -377,7 +377,7 @@ static ErrorCodeOr<String> TrashInto(String path, TrashLocation location, Alloca
                                                           {.get_file_size = false, .skip_dot_files = false}));
                     DEFER { dir_iterator::Destroy(it); };
 
-                    ArenaAllocator inner_arena {PageAllocator::Instance()};
+                    Arena inner_arena {PageAllocator::Instance()};
                     while (auto const entry = TRY(dir_iterator::Next(it, temp_path_arena))) {
                         inner_arena.Reset();
 
@@ -425,7 +425,7 @@ static ErrorCodeOr<String> TrashInto(String path, TrashLocation location, Alloca
 
 static ErrorCodeOr<String>
 TrashIntoTopDirectoryTrash(String path, String parent_dir, dev_t device, Allocator& allocator) {
-    ArenaAllocatorWithInlineStorage<2000> temp_path_arena {Malloc::Instance()};
+    ArenaStartingFixed<2000> temp_path_arena {Malloc::Instance()};
 
     auto const topdir = TRY(TopDirectory(parent_dir, device, temp_path_arena));
     auto const trash_dir = TRY(TopDirectoryTrashDir(topdir, temp_path_arena));
@@ -448,7 +448,7 @@ ErrorCodeOr<String> TrashFileOrDirectory(String path, Allocator& allocator) {
     ASSERT(path.size);
     ASSERT(path::IsAbsolute(path));
 
-    ArenaAllocatorWithInlineStorage<2000> temp_path_arena {Malloc::Instance()};
+    ArenaStartingFixed<2000> temp_path_arena {Malloc::Instance()};
 
     auto const home_trash_dir = TrashDir(temp_path_arena);
     if (!home_trash_dir) return ErrorCode {FilesystemError::NotSupported};
@@ -545,7 +545,7 @@ ErrorCodeOr<void> CreateDirectory(String path, CreateDirectoryOptions options) {
     }
 }
 
-static ErrorCodeOr<String> FindMountPoint(char const* path, ArenaAllocator& arena) {
+static ErrorCodeOr<String> FindMountPoint(char const* path, Arena& arena) {
     struct stat path_stat;
     if (stat(path, &path_stat) != 0) return FilesystemErrnoErrorCode(errno, "stat");
 
@@ -567,7 +567,7 @@ static ErrorCodeOr<String> FindMountPoint(char const* path, ArenaAllocator& aren
     return ErrorCode {FilesystemError::PathDoesNotExist};
 }
 
-static bool CanRenameInto(String source_dir, String target_dir, ArenaAllocator& arena) {
+static bool CanRenameInto(String source_dir, String target_dir, Arena& arena) {
     auto seed = RandomSeed();
     auto const probe_name = UniqueFilename(k_temporary_directory_prefix, "", seed);
     auto const src = NullTerminated(path::Join(arena, Array {source_dir, probe_name}), arena);
@@ -594,7 +594,7 @@ ErrorCodeOr<MutableString> TemporaryDirectoryOnSameFilesystemAs(String path, All
         str;
     });
 
-    ArenaAllocatorWithInlineStorage<2000> temp_path_allocator {Malloc::Instance()};
+    ArenaStartingFixed<2000> temp_path_allocator {Malloc::Instance()};
     auto const path_nt = NullTerminated(path, temp_path_allocator);
 
     // The probe needs an existing directory to rename into. If `path` is itself a directory use it
@@ -751,7 +751,7 @@ ErrorCodeOr<DirectoryWatcher> CreateDirectoryWatcher(Allocator& a) {
 
 void DestoryDirectoryWatcher(DirectoryWatcher& watcher) {
     ZoneScoped;
-    ArenaAllocatorWithInlineStorage<1000> scratch_arena {Malloc::Instance()};
+    ArenaStartingFixed<1000> scratch_arena {Malloc::Instance()};
 
     // We do not need to close each watch: "all associated watches are automatically freed"
     for (auto& dir : watcher.watched_dirs)
@@ -768,7 +768,7 @@ static ErrorCodeOr<LinuxWatchedDirectory*> WatchDirectory(DirectoryWatcher::Watc
                                                           String path,
                                                           bool recursive,
                                                           Allocator& allocator,
-                                                          ArenaAllocator& scratch_arena) {
+                                                          Arena& scratch_arena) {
     bool success = false;
     auto watch_id = TRY(InotifyWatch(inotify_id, NullTerminated(path, scratch_arena)));
     DEFER {

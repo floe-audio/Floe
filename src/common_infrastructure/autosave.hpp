@@ -31,8 +31,7 @@ void InitAutosaveState(AutosaveState& state,
 bool AutosaveNeeded(AutosaveState const& state, prefs::Preferences const& preferences);
 void QueueAutosave(AutosaveState& state, StateSnapshot const& snapshot);
 void SetInstanceId(AutosaveState& state, String instance_id);
-ErrorCodeOr<void>
-CleanupOldAutosavesIfNeeded(FloePaths const& paths, ArenaAllocator& scratch_arena, u16 max_age_days);
+ErrorCodeOr<void> CleanupOldAutosavesIfNeeded(FloePaths const& paths, Arena& scratch_arena, u16 max_age_days);
 
 // threadsafe
 BoundedString<k_max_instance_id_size> InstanceId(AutosaveState& state);

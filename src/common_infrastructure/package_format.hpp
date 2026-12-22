@@ -86,7 +86,7 @@ using PackageComponentIndex = mz_uint;
 
 // Call this repeatedly until it returns nullopt
 ErrorCodeOr<Optional<Component>>
-IteratePackageComponents(PackageReader& package, PackageComponentIndex& file_index, ArenaAllocator& arena);
+IteratePackageComponents(PackageReader& package, PackageComponentIndex& file_index, Arena& arena);
 
 // Writer
 // =================================================================================================
@@ -100,13 +100,13 @@ void WriterFinalise(mz_zip_archive& zip);
 
 ErrorCodeOr<Optional<String>> WriterAddLibrary(mz_zip_archive& zip,
                                                sample_lib::Library const& lib,
-                                               ArenaAllocator& scratch_arena,
+                                               Arena& scratch_arena,
                                                String program_name,
                                                FunctionRef<bool(String subpath)> include_file = {});
 
 ErrorCodeOr<void> WriterAddPresetsFolder(mz_zip_archive& zip,
                                          String folder,
-                                         ArenaAllocator& scratch_arena,
+                                         Arena& scratch_arena,
                                          String program_name,
                                          FunctionRef<void(String, Span<u8 const>)> file_read_hook = {},
                                          FunctionRef<bool(String subpath)> include_file = {});
@@ -116,7 +116,7 @@ ErrorCodeOr<void> WriterAddPresetsFolder(mz_zip_archive& zip,
 ErrorCodeOr<void>
 WriterAddPackage(mz_zip_archive& zip,
                  PackageReader& package,
-                 ArenaAllocator& scratch_arena,
+                 Arena& scratch_arena,
                  FunctionRef<void(String path, Span<u8 const> file_data)> file_read_hook = {});
 
 // Utils

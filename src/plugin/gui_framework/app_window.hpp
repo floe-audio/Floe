@@ -54,7 +54,7 @@ struct AppWindow {
     bool inside_update {};
     bool first_update_made {};
     bool wanted_focus_last_update {};
-    ArenaAllocator file_picker_result_arena {Malloc::Instance()};
+    Arena file_picker_result_arena {Malloc::Instance()};
     NativeAppWindowState* native_state;
 };
 

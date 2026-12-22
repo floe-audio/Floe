@@ -144,7 +144,7 @@ struct EventQueue {
     };
 
     template <typename EventType>
-    EventType* AppendUninit(ArenaAllocator& arena) {
+    EventType* AppendUninit(Arena& arena) {
         auto node = arena.New<Node>();
         auto header = arena.AllocBytes(sizeof(EventType), k_max_alignment);
         node->header = CheckedPointerCast<clap_event_header*>(header.data);
@@ -153,7 +153,7 @@ struct EventQueue {
         return (EventType*)node->header;
     }
 
-    void AppendMidiMessage(ArenaAllocator& arena, u32 time, MidiMessage msg) {
+    void AppendMidiMessage(Arena& arena, u32 time, MidiMessage msg) {
         *AppendUninit<clap_event_midi>(arena) = {
             .header =
                 {
@@ -233,7 +233,7 @@ static void CheckProcessTestOptions(ProcessTestOptions const& options) {
 }
 
 static Span<Span<f32>>
-Process(tests::Tester& tester, clap_plugin const* plugin, ArenaAllocator& arena, ProcessTestOptions options) {
+Process(tests::Tester& tester, clap_plugin const* plugin, Arena& arena, ProcessTestOptions options) {
     CheckProcessTestOptions(options);
 
     Span<Span<f32>> result {};
@@ -349,7 +349,7 @@ struct WaveFileArgs {
     Span<Span<f32>> data;
 };
 
-ErrorCodeOr<void> WriteWaveFile(String filename, ArenaAllocator& scratch_arena, WaveFileArgs args) {
+ErrorCodeOr<void> WriteWaveFile(String filename, Arena& scratch_arena, WaveFileArgs args) {
     static_assert(k_endianness == Endianness::Little, "Wave file format is little-endian, we don't convert");
 
     ASSERT_EQ(args.data.size, args.num_channels);
@@ -405,7 +405,7 @@ inline StateProperties operator|(StateProperties a, StateProperties b) {
 
 inline auto operator&(StateProperties a, StateProperties b) { return ToInt(a) & ToInt(b); }
 
-static ErrorCodeOr<Span<u8 const>> MakeState(ArenaAllocator& arena, StateProperties properties) {
+static ErrorCodeOr<Span<u8 const>> MakeState(Arena& arena, StateProperties properties) {
     StateSnapshot state;
 
     state.extras.instance_id = "foo-123";

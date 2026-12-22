@@ -21,7 +21,7 @@ struct OfflineRenderEventsParseError {
 // "1.5 90 3C 64". '#' starts a comment. Only channel messages are supported. The result is in time order,
 // events at the same time keep their order from the text.
 ValueOrError<Span<OfflineRenderEvent>, OfflineRenderEventsParseError>
-ParseOfflineRenderEvents(String text, f64 sample_rate, ArenaAllocator& arena);
+ParseOfflineRenderEvents(String text, f64 sample_rate, Arena& arena);
 
 enum class RenderTailType : u8 { Seconds, UntilSilent };
 
@@ -64,5 +64,4 @@ struct WriteFlacFileArgs {
 };
 
 // 24-bit. Returns k_nullopt on failure.
-Optional<Int24ConversionStats>
-WriteFlacFile(String path, WriteFlacFileArgs args, ArenaAllocator& scratch_arena);
+Optional<Int24ConversionStats> WriteFlacFile(String path, WriteFlacFileArgs args, Arena& scratch_arena);

@@ -47,7 +47,7 @@ struct PackageInstallPanelState {
         bool trash_package_file {};
     };
     BoundedArray<SuccessfulInstall, 16> successful_installs {};
-    ArenaAllocator paths_arena {Malloc::Instance()}; // Reset when successful_installs empties.
+    Arena paths_arena {Malloc::Instance()}; // Reset when successful_installs empties.
 };
 
 static ComponentDisplayNameString ComponentDisplayName(package::InstallJob::Component const& component) {
@@ -64,8 +64,7 @@ static ComponentDisplayNameString ComponentDisplayName(package::InstallJob::Comp
     return result;
 }
 
-PUBLIC String ExistingInstallationSentence(package::ExistingInstalledComponent status,
-                                           ArenaAllocator& arena) {
+PUBLIC String ExistingInstallationSentence(package::ExistingInstalledComponent status, Arena& arena) {
     ASSERT(package::UserInputIsRequired(status));
 
     String version {};

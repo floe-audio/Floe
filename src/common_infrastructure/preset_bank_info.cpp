@@ -9,7 +9,7 @@
 #include "state/state_coding.hpp"
 
 // Bank-relative preset paths must be portable and stay inside the bank folder.
-static String ValidatedDefaultPreset(String value, ArenaAllocator& arena) {
+static String ValidatedDefaultPreset(String value, Arena& arena) {
     auto const path = arena.Alloc<char>(value.size);
     for (auto const index : Range(value.size))
         path[index] = value[index] == '\\' ? '/' : value[index];
@@ -23,7 +23,7 @@ static String ValidatedDefaultPreset(String value, ArenaAllocator& arena) {
     return path;
 }
 
-PresetBank ParsePresetBankFile(String file_data, ArenaAllocator& arena) {
+PresetBank ParsePresetBankFile(String file_data, Arena& arena) {
     PresetBank bank {};
 
     for (auto line : SplitIterator {.whole = file_data, .token = '\n', .skip_consecutive = true}) {

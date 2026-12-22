@@ -431,7 +431,7 @@ void AddParamContextMenuBehaviour(GuiState& g, Box const& box, DescribedParamVal
         AddParamContextMenuBehaviour(g, g.imgui.ViewportRectToWindowRect(*viewport_r), box.imgui_id, param);
 }
 
-String ParamTooltipText(DescribedParamValue const& param, ArenaAllocator& arena, bool greyed_out) {
+String ParamTooltipText(DescribedParamValue const& param, Arena& arena, bool greyed_out) {
     if (!greyed_out) return param.info.tooltip;
     return Format(arena, "Not active. {}", param.info.tooltip);
 }
@@ -522,8 +522,7 @@ static void AppendMacroAdjustedValueLine(GuiState const& g,
     buf.AppendChar(')');
 }
 
-String
-ParamValuePopupText(GuiState const& g, Span<DescribedParamValue const*> params, ArenaAllocator& arena) {
+String ParamValuePopupText(GuiState const& g, Span<DescribedParamValue const*> params, Arena& arena) {
     auto const show_cutoff_in_semitones = ShowCutoffInSemitones(g.prefs);
     AllocatingWriter buf {arena};
     for (auto param : params) {
@@ -544,7 +543,7 @@ ParamValuePopupText(GuiState const& g, Span<DescribedParamValue const*> params, 
     return buf.ToOwnedString();
 }
 
-String ParamValuePopupText(GuiState const& g, DescribedParamValue const& param, ArenaAllocator& arena) {
+String ParamValuePopupText(GuiState const& g, DescribedParamValue const& param, Arena& arena) {
     auto param_ptr = &param;
     return ParamValuePopupText(g, {&param_ptr, 1}, arena);
 }

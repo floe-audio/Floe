@@ -99,7 +99,7 @@ struct FloePluginInstance {
         .object_id = index,
     };
 
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
 
     Optional<Engine> engine {};
 
@@ -137,7 +137,7 @@ inline void LogClapFunction(FloePluginInstance& floe, ClapFunctionType level, St
 inline void
 LogClapFunction(FloePluginInstance& floe, ClapFunctionType level, String name, String format, auto... args) {
     if (k_clap_logging_level >= level) {
-        ArenaAllocatorWithInlineStorage<400> arena {PageAllocator::Instance()};
+        ArenaStartingFixed<400> arena {PageAllocator::Instance()};
         LogInfo(ModuleName::Clap, "{} #{}: {}", name, floe.index, Format(arena, format, args...));
     }
 }
@@ -1481,7 +1481,7 @@ static FloeClapExtension const floe_custom_ext {
             DEFER { LeaveLogicalMainThread(); };
             if (!floe.engine) return false;
 
-            ArenaAllocatorWithInlineStorage<2000> path_arena {PageAllocator::Instance()};
+            ArenaStartingFixed<2000> path_arena {PageAllocator::Instance()};
             path = TRY_OR(AbsolutePath(path_arena, path), {
                 ReportError(ErrorLevel::Error, SourceLocationHash(), "preset path could not be resolved");
                 return false;
@@ -1554,7 +1554,7 @@ static bool ClapInit(const struct clap_plugin* plugin) {
 
         // Set by our validator test steps so that a panic fails the test run.
         {
-            ArenaAllocatorWithInlineStorage<64> env_arena {PageAllocator::Instance()};
+            ArenaStartingFixed<64> env_arena {PageAllocator::Instance()};
             if (GetEnvironmentVariable("FLOE_PANIC_ABORT", env_arena)) SetPanicResponse(PanicResponse::Abort);
         }
 

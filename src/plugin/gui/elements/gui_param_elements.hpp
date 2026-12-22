@@ -153,7 +153,7 @@ bool DoResetSectionMenuItems(GuiState& g,
                              ApplySectionOptions default_reset_options = {});
 
 // Help text: the parameter's description.
-String ParamTooltipText(DescribedParamValue const& param, ArenaAllocator& arena, bool greyed_out = false);
+String ParamTooltipText(DescribedParamValue const& param, Arena& arena, bool greyed_out = false);
 
 // Interaction hints shown dimmed beneath a parameter's tooltip. These belong to the widget rather than the
 // parameter, so the descriptor text shouldn't repeat them.
@@ -172,8 +172,8 @@ constexpr String ParamMenuTooltipFooter(DescribedParamValue const& param) {
 }
 
 // Value readout: just the value for a single parameter, "Label: value" lines for several.
-String ParamValuePopupText(GuiState const& g, Span<DescribedParamValue const*> params, ArenaAllocator& arena);
-String ParamValuePopupText(GuiState const& g, DescribedParamValue const& param, ArenaAllocator& arena);
+String ParamValuePopupText(GuiState const& g, Span<DescribedParamValue const*> params, Arena& arena);
+String ParamValuePopupText(GuiState const& g, DescribedParamValue const& param, Arena& arena);
 
 void AddParamContextMenuBehaviour(GuiState& g, Rect window_r, imgui::Id id, DescribedParamValue const& param);
 void AddParamContextMenuBehaviour(GuiState& g,

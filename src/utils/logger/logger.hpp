@@ -94,7 +94,7 @@ struct LogConfig {
     LogLevel min_level_allowed = PRODUCTION_BUILD ? LogLevel::Info : LogLevel::Debug;
 };
 
-ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(ArenaAllocator& scratch_arena);
+ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(Arena& scratch_arena);
 
 // IMPORTANT: never log file paths or anything that could be deemed personal information. Logs may be used in
 // Sentry reports.

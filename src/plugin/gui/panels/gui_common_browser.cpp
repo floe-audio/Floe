@@ -458,7 +458,7 @@ static void DrawLocateFlash(GuiBuilder& builder, Box const& box) {
 }
 
 // Why the current item can't be jumped to; empty when it can be.
-static String CurrentItemUnlistedTooltip(ArenaAllocator& arena, String type, CurrentItemStatus const& item) {
+static String CurrentItemUnlistedTooltip(Arena& arena, String type, CurrentItemStatus const& item) {
     using Visibility = CurrentItemStatus::Visibility;
     switch (item.visibility) {
         case Visibility::NotInList:
@@ -973,7 +973,7 @@ static u32 NumUsedForFilter(FilterItemInfo const& info, FilterMode mode) {
 
 // What clicking a filter value does: it depends on the mode, whether the value is already selected, and
 // whether it's greyed out. An explicit tooltip wins; no match phrase means no tooltip.
-static TooltipString FilterValueTooltip(ArenaAllocator& arena,
+static TooltipString FilterValueTooltip(Arena& arena,
                                         CommonBrowserState const& state,
                                         FilterButtonCommonOptions const& options,
                                         u32 num_used) {
@@ -1034,7 +1034,7 @@ NumUsedForFilterString(GuiBuilder& builder, u32 total_available, FontType font_t
     return {total_text, number_size};
 }
 
-static String UppercaseAscii(ArenaAllocator& arena, String text) {
+static String UppercaseAscii(Arena& arena, String text) {
     auto const result = arena.Alloc<char>(text.size);
     for (auto const [index, c] : Enumerate(text))
         result[index] = ToUppercaseAscii(c);
@@ -1871,14 +1871,12 @@ static BreadcrumbLayout FitBreadcrumb(GuiBuilder& builder, Span<String const> up
 // page shows without moving you anywhere, so it isn't one. The collection path (a section, then a
 // collection) and the attribute path (an attribute, then one of its categories) are mutually exclusive.
 // Browse mode's root, as the breadcrumb and the back row name it.
-static String BrowseRootName(ArenaAllocator& arena, BrowserPopupOptions const& options) {
+static String BrowseRootName(Arena& arena, BrowserPopupOptions const& options) {
     return Format(arena, "All {}", options.plural_item_type_name);
 }
 
 static BoundedArray<BreadcrumbSegment, k_max_breadcrumb_segments>
-BreadcrumbSegments(ArenaAllocator& arena,
-                   BrowserPopupContext const& context,
-                   BrowserPopupOptions const& options) {
+BreadcrumbSegments(Arena& arena, BrowserPopupContext const& context, BrowserPopupOptions const& options) {
     auto const& state = context.state;
     BoundedArray<BreadcrumbSegment, k_max_breadcrumb_segments> segments {};
     auto const level = CurrentBrowseLevel(state);
@@ -1953,7 +1951,7 @@ static u64 BrowseNavigationHash(CommonBrowserState const& state) {
 static constexpr u8 k_browse_place_version = 1;
 static constexpr u64 k_browser_browse_place_store_id = HashFnv1a("browser-browse-place");
 
-Span<u8 const> EncodeBrowsePlace(CommonBrowserState const& state, ArenaAllocator& arena) {
+Span<u8 const> EncodeBrowsePlace(CommonBrowserState const& state, Arena& arena) {
     AllocatingWriter out {arena};
     auto const write = [&]<Arithmetic T>(T value) { out.AppendBytes({(u8 const*)&value, sizeof(T)}); };
     write(k_browse_place_version);
@@ -3027,14 +3025,14 @@ static RightClickMenuState::Function LibraryRightClickMenu(u64 lib_hash) {
     };
 }
 
-static String LibraryDescription(ArenaAllocator& arena, sample_lib::Library const& lib) {
+static String LibraryDescription(Arena& arena, sample_lib::Library const& lib) {
     AllocatingWriter buf {arena};
     if (lib.description) FormatAppend(buf, "{}\n\n", lib.description);
     FormatAppend(buf, "{} is a library by {}.", lib.name, lib.author);
     return buf.ToOwnedString();
 }
 
-BrowserCollection LibraryCollection(ArenaAllocator& arena, sample_lib::Library const& lib, u32 num_items) {
+BrowserCollection LibraryCollection(Arena& arena, sample_lib::Library const& lib, u32 num_items) {
     return {
         .filter = BrowserFilter::Library,
         .key = lib.id,
@@ -3341,7 +3339,7 @@ static void DoFilterTreeLibraryAuthors(GuiBuilder& builder,
 
 using TagsByCategory = OrderedHashTable<TagCategory, OrderedHashTable<TagType, FilterItemInfo>>;
 
-static TagsByCategory GroupTagsByCategory(ArenaAllocator& arena, TagsFilters const& tags_filters) {
+static TagsByCategory GroupTagsByCategory(Arena& arena, TagsFilters const& tags_filters) {
     TagsByCategory result {};
     tags_filters.available_tags.ForEachSetBit([&](usize bit) {
         auto const tag = (TagType)bit;
@@ -3618,8 +3616,7 @@ static String BrowserModeText(BrowserMode mode) {
     PanicIfReached();
 }
 
-static String
-BrowserModeDescription(ArenaAllocator& arena, BrowserMode mode, BrowserPopupOptions const& options) {
+static String BrowserModeDescription(Arena& arena, BrowserMode mode, BrowserPopupOptions const& options) {
     switch (mode) {
         case BrowserMode::Browse:
             return Format(arena, "One {}, folder or tag at a time.", options.browse_scope.collection_noun);
@@ -3629,8 +3626,7 @@ BrowserModeDescription(ArenaAllocator& arena, BrowserMode mode, BrowserPopupOpti
     PanicIfReached();
 }
 
-static String
-BrowserModeTooltip(ArenaAllocator& arena, BrowserMode mode, BrowserPopupOptions const& options) {
+static String BrowserModeTooltip(Arena& arena, BrowserMode mode, BrowserPopupOptions const& options) {
     switch (mode) {
         case BrowserMode::Browse:
             return Format(

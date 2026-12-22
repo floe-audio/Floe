@@ -3547,10 +3547,7 @@ static constexpr u64 ArpShowAllId(u32 layer_index) {
 
 GuiSubsystem<LayerPanelState> const g_layer_panel_subsystem {
     .encode =
-        [](LayerPanelState const& s,
-           imgui::Context&,
-           persistent_store::StoreTable& out,
-           ArenaAllocator& arena) {
+        [](LayerPanelState const& s, imgui::Context&, persistent_store::StoreTable& out, Arena& arena) {
             persistent_store::AddValue(out, arena, PageId(s.layer_index), s.selected_page);
             persistent_store::AddValue(out,
                                        arena,

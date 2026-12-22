@@ -51,7 +51,7 @@ struct JsonParseError {
 
 class EventHandler;
 struct EventHandlerStack {
-    ArenaAllocator& arena;
+    Arena& arena;
     EventHandler* top {};
     EventHandler* free_list {};
 };
@@ -65,7 +65,7 @@ using EventCallbackFixedSize =
 
 class EventHandler {
   public:
-    EventHandler(EventCallbackRef callback, ArenaAllocator& arena)
+    EventHandler(EventCallbackRef callback, Arena& arena)
         : m_handle_event_callback(callback.CloneObject(arena)) {
         ASSERT(callback);
     }
@@ -175,7 +175,7 @@ struct Tokeniser {
     char const* at;
     char const* end;
     ReaderSettings* settings;
-    ArenaAllocator& scratch_arena;
+    Arena& scratch_arena;
 };
 
 static void ConsumeEndOfLine(Tokeniser* tokeniser, char c) {
@@ -460,7 +460,7 @@ constexpr usize k_initial_stack_size = 10;
 
 class EventHandlerContext {
   public:
-    EventHandlerContext(ArenaAllocator& temp_allocator, EventCallbackRef root_callback)
+    EventHandlerContext(Arena& temp_allocator, EventCallbackRef root_callback)
         : m_handler_stack {.arena = temp_allocator} {
         PushHandler(m_handler_stack, root_callback);
     }
@@ -480,7 +480,7 @@ class EventHandlerContext {
 } // namespace detail
 
 PUBLIC VoidOrError<JsonParseError>
-Parse(String str, EventCallbackRef event_callback, ArenaAllocator& scratch_arena, ReaderSettings settings) {
+Parse(String str, EventCallbackRef event_callback, Arena& scratch_arena, ReaderSettings settings) {
     using namespace detail;
 
     enum class ContainerType : u8 { Object, Array };

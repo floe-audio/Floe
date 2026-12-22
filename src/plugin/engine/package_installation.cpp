@@ -56,7 +56,7 @@ bool32 NoInstallationRequired(ExistingInstalledComponent status) {
 static ErrorCodeOr<ExistingInstalledComponent>
 LibraryCheckExistingInstallation(Component const& component,
                                  sample_lib::Library const* existing_matching_library,
-                                 ArenaAllocator& scratch_arena) {
+                                 Arena& scratch_arena) {
     ASSERT_EQ(component.type, ComponentType::Library);
     ASSERT(component.library);
 
@@ -207,8 +207,7 @@ WriteFilenameWithSuffix(String filename_no_ext, String ext, usize suffix_num, Sp
 }
 
 // Returns the filename that doesn't conflict.
-static ErrorCodeOr<String>
-FindNextNonExistentFilename(String folder, String filename, ArenaAllocator& arena) {
+static ErrorCodeOr<String> FindNextNonExistentFilename(String folder, String filename, Arena& arena) {
     auto const does_not_exist = [&](String path) -> ErrorCodeOr<bool> {
         auto o = GetFileType(path);
         if (o.HasError()) {
@@ -275,7 +274,7 @@ static ErrorCodeOr<void> ExtractFile(PackageReader& package, String file_path, S
 static ErrorCodeOr<void> ExtractFolder(PackageReader& package,
                                        String dir_in_zip,
                                        String destination_folder,
-                                       ArenaAllocator& scratch_arena,
+                                       Arena& scratch_arena,
                                        HashTable<String, ChecksumValues> destination_checksums) {
     LogInfo(ModuleName::Package, "extracting folder");
     for (auto const file_index : Range(mz_zip_reader_get_num_files(&package.zip))) {
@@ -314,7 +313,7 @@ static ErrorCodeOr<void> ExtractFolder(PackageReader& package,
 static ErrorCodeOr<String> ReaderInstallComponent(PackageReader& package,
                                                   package::Component const& component,
                                                   ComponentInstallConfig const& config,
-                                                  ArenaAllocator& scratch_arena) {
+                                                  Arena& scratch_arena) {
     TRY(CreateDirectory(config.folder, {.create_intermediate_directories = true}));
 
     // Try to get a folder on the same filesystem so that we can atomic-rename.
@@ -688,7 +687,7 @@ static InstallJob::State DoJobPhase1Impl(InstallJob& job) {
                     return InstallJob::State::DoneError;
                 }
 
-                ArenaAllocatorWithInlineStorage<4000> scratch_arena {PageAllocator::Instance()};
+                ArenaStartingFixed<4000> scratch_arena {PageAllocator::Instance()};
 
                 auto const [snapshot, handle] = BeginReadFolders(job.preset_server, scratch_arena);
                 DEFER { EndReadFolders(job.preset_server, handle); };
@@ -972,7 +971,7 @@ static InstallJob::State DoJobPhase2Impl(InstallJob& job) {
 //
 // ==========================================================================================================
 
-InstallJob* CreateInstallJob(ArenaAllocator& arena, CreateJobOptions opts) {
+InstallJob* CreateInstallJob(Arena& arena, CreateJobOptions opts) {
     ASSERT(path::IsAbsolute(opts.package_path));
     for (auto const& f : opts.install_folders)
         ASSERT(path::IsAbsolute(f));
@@ -1130,7 +1129,7 @@ bool OnLicenseKeyReceived(InstallJob& job, ThreadPool& thread_pool) {
 }
 
 u32 ApplyCombinedLicenseKeys(InstallJobs& jobs, String combined_license_text, ThreadPool& thread_pool) {
-    ArenaAllocatorWithInlineStorage<8192> arena {PageAllocator::Instance()};
+    ArenaStartingFixed<8192> arena {PageAllocator::Instance()};
     auto const payloads = license::ParseAndVerifyAll(combined_license_text, arena);
 
     u32 num_activated = 0;

@@ -24,4 +24,4 @@ struct PresetBank {
     bool factory {};
 };
 
-PresetBank ParsePresetBankFile(String file_data, ArenaAllocator& arena);
+PresetBank ParsePresetBankFile(String file_data, Arena& arena);

@@ -276,7 +276,7 @@ HandleBumpShrink(Span<u8> allocation, usize required_bytes, u8 const* stack_data
 // memory that was just allocated will move the cursor back; allowing you to used that memory again.
 //
 // https://en.wikipedia.org/wiki/Region-based_memory_management
-struct ArenaAllocator : public Allocator {
+struct Arena : public Allocator {
     struct Region {
         Region* next;
         Region* prev;
@@ -299,15 +299,15 @@ struct ArenaAllocator : public Allocator {
         }
     };
 
-    ArenaAllocator(Allocator& child_allocator,
-                   usize reserve_first_region_bytes = 0,
-                   usize minimum_bytes_per_region = 64)
+    Arena(Allocator& child_allocator,
+          usize reserve_first_region_bytes = 0,
+          usize minimum_bytes_per_region = 64)
         : minimum_bytes_per_region(minimum_bytes_per_region)
         , child_allocator(child_allocator) {
         if (reserve_first_region_bytes) CreateAndPrependRegionToList(reserve_first_region_bytes, 0);
     }
 
-    ArenaAllocator(Allocator& child_allocator, Span<u8> inline_storage, usize minimum_bytes_per_region = 64)
+    Arena(Allocator& child_allocator, Span<u8> inline_storage, usize minimum_bytes_per_region = 64)
         : minimum_bytes_per_region(minimum_bytes_per_region)
         , child_allocator(child_allocator) {
         if (inline_storage.size > Region::HeaderAllocSize()) {
@@ -321,9 +321,9 @@ struct ArenaAllocator : public Allocator {
             current_region_cursor = 0;
         }
     }
-    ~ArenaAllocator() { FreeAll(); }
+    ~Arena() { FreeAll(); }
 
-    ArenaAllocator(ArenaAllocator&& other) : child_allocator(other.child_allocator) {
+    Arena(Arena&& other) : child_allocator(other.child_allocator) {
         first = other.first;
         last = other.last;
         current_region_cursor = other.current_region_cursor;
@@ -335,9 +335,9 @@ struct ArenaAllocator : public Allocator {
     }
 
     // child_allocator is a reference so it can't be rebound.
-    ArenaAllocator& operator=(ArenaAllocator&& other) = delete;
+    Arena& operator=(Arena&& other) = delete;
 
-    NON_COPYABLE(ArenaAllocator);
+    NON_COPYABLE(Arena);
 
     Span<u8> DoAlloc(usize size, usize alignment) override {
         // Regions are only aligned to k_max_alignment so larger alignments might need padding.
@@ -515,10 +515,9 @@ struct ArenaAllocator : public Allocator {
 };
 
 template <usize static_size>
-struct ArenaAllocatorWithInlineStorage : public ArenaAllocator {
-    ArenaAllocatorWithInlineStorage(Allocator& fallback)
-        : ArenaAllocator(fallback, Span<u8>(inline_storage, static_size)) {}
+struct ArenaStartingFixed : public Arena {
+    ArenaStartingFixed(Allocator& fallback) : Arena(fallback, Span<u8>(inline_storage, static_size)) {}
     // The regions would point into the moved-from object's inline storage.
-    NON_COPYABLE_AND_MOVEABLE(ArenaAllocatorWithInlineStorage);
+    NON_COPYABLE_AND_MOVEABLE(ArenaStartingFixed);
     alignas(k_max_alignment) u8 inline_storage[static_size];
 };

@@ -30,7 +30,7 @@ ErrorCodeOr<void> HttpsGet(String url, Writer& writer, RequestOptions options) {
     if (!curl) return ErrorCode {WebError::ApiError};
     DEFER { curl_easy_cleanup(curl); };
 
-    ArenaAllocatorWithInlineStorage<1000> arena {Malloc::Instance()};
+    ArenaStartingFixed<1000> arena {Malloc::Instance()};
 
     curl_easy_setopt(curl, CURLOPT_URL, NullTerminated(url, arena));
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "curl/" LIBCURL_VERSION);
@@ -82,7 +82,7 @@ ErrorCodeOr<void> HttpsPost(String url, String body, Writer* response_writer, Re
     if (!curl) return ErrorCode {WebError::ApiError};
     DEFER { curl_easy_cleanup(curl); };
 
-    ArenaAllocatorWithInlineStorage<1000> arena {Malloc::Instance()};
+    ArenaStartingFixed<1000> arena {Malloc::Instance()};
 
     curl_easy_setopt(curl, CURLOPT_URL, NullTerminated(url, arena));
 

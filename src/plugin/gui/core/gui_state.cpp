@@ -629,7 +629,7 @@ void GuiUpdate(GuiState& g) {
 }
 
 ErrorCodeOr<void> EncodeGuiState(GuiState& g, Writer& writer) {
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
     persistent_store::StoreTable store;
 
     g_mid_panel_subsystem.encode(g.mid_panel_state, g.imgui, store, arena);
@@ -644,7 +644,7 @@ ErrorCodeOr<void> EncodeGuiState(GuiState& g, Writer& writer) {
 
 void DecodeGuiState(GuiState& g, String bytes) {
     if (!bytes.size) return;
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
     auto const store = persistent_store::Read(arena, bytes);
 
     g_mid_panel_subsystem.decode(g.mid_panel_state, g.imgui, store);

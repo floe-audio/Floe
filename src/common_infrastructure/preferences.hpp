@@ -96,14 +96,14 @@ u64 HashKey(Key const& key);
 
 using PreferencesTable = HashTable<Key, Value*, HashKey>;
 
-PreferencesTable ParsePreferencesFile(String file_data, ArenaAllocator& arena);
-PreferencesTable ParseLegacyPreferencesFile(String file_data, ArenaAllocator& arena);
+PreferencesTable ParsePreferencesFile(String file_data, Arena& arena);
+PreferencesTable ParseLegacyPreferencesFile(String file_data, Arena& arena);
 
 struct ReadResult {
     String file_data;
     s128 file_last_modified {};
 };
-ErrorCodeOr<ReadResult> ReadEntirePreferencesFile(String path, ArenaAllocator& arena);
+ErrorCodeOr<ReadResult> ReadEntirePreferencesFile(String path, Arena& arena);
 
 ErrorCodeOr<void> WritePreferencesTable(PreferencesTable const& table, Writer& writer);
 ErrorCodeOr<void> WritePreferencesFile(PreferencesTable const& table,
@@ -260,7 +260,7 @@ MatchValues(Key const& key, Value const* value_list, Descriptor const& descripto
 
 // Edited over time.
 struct Preferences : PreferencesTable {
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
     PathPool path_pool {};
     Value* free_values {};
 
@@ -274,8 +274,8 @@ struct Preferences : PreferencesTable {
     TrivialFixedSizeFunction<8, void(Key const& key, Value const* value_list)> on_change {};
 
     // Watcher
-    ArenaAllocator watcher_scratch {PageAllocator::Instance()};
-    ArenaAllocator watcher_arena {PageAllocator::Instance()};
+    Arena watcher_scratch {PageAllocator::Instance()};
+    Arena watcher_arena {PageAllocator::Instance()};
     Optional<DirectoryWatcher> watcher;
     TimePoint last_watcher_poll_time {};
 };

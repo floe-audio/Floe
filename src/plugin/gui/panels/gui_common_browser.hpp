@@ -475,7 +475,7 @@ bool ItemMatchesTagFilter(FilterSelection const& filter, TagsBitset const& item_
 // Persistent-store format of Browse mode's place: the location and every selected filter value, with the
 // display name each was selected under. The filters must already be initialised: values are matched to
 // them by index, so the format is only meaningful for the browser type that wrote it.
-Span<u8 const> EncodeBrowsePlace(CommonBrowserState const& state, ArenaAllocator& arena);
+Span<u8 const> EncodeBrowsePlace(CommonBrowserState const& state, Arena& arena);
 // False leaves the state untouched: the data is truncated, from another version, or names a filter, tag
 // or category the state doesn't have.
 bool DecodeBrowsePlace(Span<u8 const> data, CommonBrowserState& state);
@@ -561,7 +561,7 @@ struct BrowserCollection {
 };
 
 // A library as a collection.
-BrowserCollection LibraryCollection(ArenaAllocator& arena, sample_lib::Library const& lib, u32 num_items);
+BrowserCollection LibraryCollection(Arena& arena, sample_lib::Library const& lib, u32 num_items);
 
 // Browse mode: where the drill-down currently is, so the results panel can say what it's listing and step
 // back out of it.
@@ -860,7 +860,7 @@ BrowserItemResult
 DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions const& options);
 
 // The tooltip every item row shares. item_type_name as it should read mid-sentence: "Instrument", "preset".
-inline String BrowserItemLoadTooltip(ArenaAllocator& arena, String item_type_name) {
+inline String BrowserItemLoadTooltip(Arena& arena, String item_type_name) {
     return Format(arena,
                   "Click to load this {}. The browser stays open until you move the mouse away from it, "
                   "so you can try a few in a row. Double-click to load and close straight away.",

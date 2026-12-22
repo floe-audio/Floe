@@ -122,14 +122,13 @@ Box DoMidPanelIconButton(GuiBuilder& builder, Box row, MidPanelIconButtonOptions
                            options.value_popup);
 }
 
-static String FormatDbOrNegInf(ArenaAllocator& arena, f32 amp, f32 db) {
+static String FormatDbOrNegInf(Arena& arena, f32 amp, f32 db) {
     if (amp <= 0.0f) return "-∞"_s;
     return Format(arena, "{.1}", db);
 }
 
-MeterTooltipText PeakMeterTooltipText(ArenaAllocator& arena,
-                                      StereoPeakMeter const& level,
-                                      DrawPeakMeterOptions const& options) {
+MeterTooltipText
+PeakMeterTooltipText(Arena& arena, StereoPeakMeter const& level, DrawPeakMeterOptions const& options) {
     auto const raw = level.GetSnapshot().levels;
     auto const db = 20 * Log10(Max(raw, f32x2 {0.0000000001f}));
 
@@ -157,8 +156,7 @@ MeterTooltipText PeakMeterTooltipText(ArenaAllocator& arena,
     };
 }
 
-MeterTooltipText GainReductionMeterTooltipText(ArenaAllocator& arena,
-                                               DrawGainReductionMeterOptions const& options) {
+MeterTooltipText GainReductionMeterTooltipText(Arena& arena, DrawGainReductionMeterOptions const& options) {
     return {
         .value_popup = Format(arena, "{.1} dB reduction", options.gain_reduction_db),
         .tooltip = Format(
@@ -170,7 +168,7 @@ MeterTooltipText GainReductionMeterTooltipText(ArenaAllocator& arena,
     };
 }
 
-MeterTooltipText LoudnessMeterTooltipText(ArenaAllocator& arena, DrawLoudnessMeterOptions const& options) {
+MeterTooltipText LoudnessMeterTooltipText(Arena& arena, DrawLoudnessMeterOptions const& options) {
     return {
         .value_popup = Format(arena,
                               "{.1} | {.1} LUFS\nMomentary | Short-term loudness",

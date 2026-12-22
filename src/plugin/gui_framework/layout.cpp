@@ -812,7 +812,7 @@ static ErrorCodeOr<void> WriteRectSvg(Writer& out, Rect rect, u32 colour) {
                           colour);
 }
 
-static ErrorCodeOr<void> WriteSvgContainerHugChildFill(Writer& out, ArenaAllocator& arena) {
+static ErrorCodeOr<void> WriteSvgContainerHugChildFill(Writer& out, Arena& arena) {
     layout::Context ctx;
     DEFER { layout::DestroyContext(ctx, arena); };
 
@@ -897,8 +897,7 @@ static ErrorCodeOr<void> WriteSvgContainerHugChildFill(Writer& out, ArenaAllocat
     return out.WriteChars("</p><hr>\n"_s);
 }
 
-static ErrorCodeOr<void>
-WriteLayoutSvg3ChildElements(Writer& out, ArenaAllocator& arena, LayoutImageArgs args) {
+static ErrorCodeOr<void> WriteLayoutSvg3ChildElements(Writer& out, Arena& arena, LayoutImageArgs args) {
     layout::Context ctx;
     DEFER { layout::DestroyContext(ctx, arena); };
 
@@ -1090,7 +1089,7 @@ TEST_REGISTRATION(RegisterLayoutTests) {
 }
 
 BENCHMARK_FN void BenchmarkLayoutColumn10000() {
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
 
     constexpr u32 k_num_children = 10000;
 
@@ -1124,7 +1123,7 @@ BENCHMARK_FN void BenchmarkLayoutColumn10000() {
 }
 
 BENCHMARK_FN void BenchmarkLayoutWrappingGrid10000() {
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
 
     constexpr u32 k_num_children = 10000;
 
@@ -1159,7 +1158,7 @@ BENCHMARK_FN void BenchmarkLayoutWrappingGrid10000() {
 }
 
 BENCHMARK_FN void BenchmarkLayoutNestedContainers10000() {
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
 
     constexpr u32 k_groups = 500;
     constexpr u32 k_children_per_group = 20;

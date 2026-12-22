@@ -65,7 +65,7 @@ ErrorCodeOr<FileIdentity> GetFileIdentity(String path) {
 
 namespace dir_iterator {
 
-ErrorCodeOr<Iterator> Create(ArenaAllocator& arena, String path, Options options) {
+ErrorCodeOr<Iterator> Create(Arena& arena, String path, Options options) {
     path = path::TrimDirectorySeparatorsEnd(path);
     auto result = TRY(Iterator::InternalCreate(arena, path, options));
 
@@ -89,7 +89,7 @@ void Destroy(Iterator& it) {
     if (it.handle) closedir((DIR*)it.handle);
 }
 
-ErrorCodeOr<Optional<Entry>> Next(Iterator& it, ArenaAllocator& result_arena) {
+ErrorCodeOr<Optional<Entry>> Next(Iterator& it, Arena& result_arena) {
     ASSERT(it.handle);
     if (it.reached_end) return Optional<Entry> {};
     bool skip;

@@ -190,7 +190,7 @@ ErrorCodeOr<usize> ReadAt(DecryptingReader& dr, u64 plaintext_offset, void* buff
     return bytes_written;
 }
 
-ErrorCodeOr<Span<u8>> Encrypt(Span<u8 const> plaintext, Span<u8 const> package_key, ArenaAllocator& arena) {
+ErrorCodeOr<Span<u8>> Encrypt(Span<u8 const> plaintext, Span<u8 const> package_key, Arena& arena) {
     ASSERT(package_key.size == k_key_size);
 
     auto const chunk_size = k_default_chunk_size;
@@ -248,7 +248,7 @@ TEST_CASE(TestEncryptedPackageRoundtrip) {
     CryptoRandomBytes(package_key.data, k_key_size);
 
     // Encrypt
-    ArenaAllocatorWithInlineStorage<512000> arena {PageAllocator::Instance()};
+    ArenaStartingFixed<512000> arena {PageAllocator::Instance()};
     auto const encrypted = REQUIRE_UNWRAP(Encrypt(plaintext, package_key, arena));
 
     // Verify header

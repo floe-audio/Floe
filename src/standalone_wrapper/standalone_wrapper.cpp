@@ -514,7 +514,7 @@ inline ErrorCodeCategory const& ErrorCategoryForEnum(StandaloneError) { return s
 
 extern clap_plugin_entry const clap_entry;
 
-static ErrorCodeOr<ClapEntrySource> LoadClapEntry(Optional<String> dso_path, ArenaAllocator& arena) {
+static ErrorCodeOr<ClapEntrySource> LoadClapEntry(Optional<String> dso_path, Arena& arena) {
     if (!dso_path) {
         return ClapEntrySource {
             .entry = &clap_entry,
@@ -557,8 +557,7 @@ static ErrorCodeOr<void> CreateGuiWorldAndView(Standalone& standalone) {
     return k_success;
 }
 
-static ErrorCodeOr<void>
-LoadPluginInstance(Standalone& standalone, Optional<String> dso_path, ArenaAllocator& arena) {
+static ErrorCodeOr<void> LoadPluginInstance(Standalone& standalone, Optional<String> dso_path, Arena& arena) {
     ASSERT(standalone.plugin_instance_state.Load(LoadMemoryOrder::Relaxed) == PluginInstanceState::Inactive);
 
     bool success = false;
@@ -796,7 +795,7 @@ static void UnloadPluginInstance(Standalone& standalone) {
     if (inst->entry_source.library_handle) UnloadLibrary(*inst->entry_source.library_handle);
 }
 
-static void HotReloadPlugin(Standalone& standalone, Optional<String> dso_path, ArenaAllocator& arena) {
+static void HotReloadPlugin(Standalone& standalone, Optional<String> dso_path, Arena& arena) {
     ASSERT(standalone.plugin_instance_state.Load(LoadMemoryOrder::Relaxed) == PluginInstanceState::Active);
     auto* inst = standalone.plugin_instance;
 
@@ -1086,7 +1085,7 @@ static bool StdinTailFinished(Standalone const& standalone, RenderTail tail, Std
 // Renders as fast as possible rather than realtime, so event times are sample-accurate and independent of
 // how long loading takes. Time 0 is the first sample after the preset and its libraries have loaded.
 static ErrorCodeOr<void>
-RunOfflineRender(Standalone& standalone, RunOptions const& run_options, ArenaAllocator& arena) {
+RunOfflineRender(Standalone& standalone, RunOptions const& run_options, Arena& arena) {
     auto const& options = *run_options.offline_render;
 
     auto const events = ({
@@ -1177,7 +1176,7 @@ RunOfflineRender(Standalone& standalone, RunOptions const& run_options, ArenaAll
     return k_success;
 }
 
-static ErrorCodeOr<void> Run(RunOptions options, ArenaAllocator& arena) {
+static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
     auto const start_time = TimePoint::Now();
     auto const& dso_path = options.dso_path;
     Standalone standalone {};
@@ -1300,7 +1299,7 @@ static ErrorCodeOr<void> Run(RunOptions options, ArenaAllocator& arena) {
         }
     }
 
-    ArenaAllocator scratch_arena {PageAllocator::Instance()};
+    Arena scratch_arena {PageAllocator::Instance()};
 
     bool screenshot_request_was_pending = false;
     Optional<StdinTailStart> stdin_tail_start {};
@@ -1617,7 +1616,7 @@ static int Main(ArgsCstr args) {
         },
     });
 
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
     auto const cli_args_outcome = ParseCommandLineArgsStandard(arena, args, k_cli_arg_defs);
     if (cli_args_outcome.HasError()) return cli_args_outcome.Error();
     auto const cli_args = cli_args_outcome.ReleaseValue();

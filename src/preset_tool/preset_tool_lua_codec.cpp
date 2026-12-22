@@ -924,7 +924,7 @@ void BuildPresetLuaTable(lua_State* lua,
     LuaWriter w {lua};
     VisitPreset(w, preset_state);
     if (options.file_versions.HasValue()) {
-        ArenaAllocatorWithInlineStorage<64> arena {Malloc::Instance()};
+        ArenaStartingFixed<64> arena {Malloc::Instance()};
         auto const floe_str = Format(arena, "{}", options.file_versions->floe_version);
         lua_pushlstring(lua, floe_str.data, floe_str.size);
         lua_setfield(lua, -2, "floe_version");
@@ -974,7 +974,7 @@ ErrorCodeOr<void> WritePresetLuaTableShape(Writer& out) {
 }
 
 ErrorCodeOr<void> WriteParamsJson(Writer& out) {
-    ArenaAllocatorWithInlineStorage<512> arena {PageAllocator::Instance()};
+    ArenaStartingFixed<512> arena {PageAllocator::Instance()};
     json::WriteContext ctx {.out = out, .add_whitespace = true};
     TRY(json::WriteObjectBegin(ctx));
 

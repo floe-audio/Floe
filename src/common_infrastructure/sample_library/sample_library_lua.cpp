@@ -45,7 +45,7 @@ static String LuaString(lua_State* lua, int stack_index) {
 
 static String LuaTypeName(lua_State* lua, int type) { return FromNullTerminated(lua_typename(lua, type)); }
 
-static MutableString LuaValueToString(lua_State* lua, int stack_index, ArenaAllocator& arena) {
+static MutableString LuaValueToString(lua_State* lua, int stack_index, Arena& arena) {
     auto const type = lua_type(lua, stack_index);
     AllocatingWriter result {arena};
     switch (type) {
@@ -84,7 +84,7 @@ struct LuaAllocator {
         return k_invalid_bucket;
     }
 
-    void* Allocate(ArenaAllocator& arena, usize size) {
+    void* Allocate(Arena& arena, usize size) {
         max_allocation_size = Max(max_allocation_size, size);
         auto const bucket_index = BucketSizeIndex(size);
 
@@ -100,7 +100,7 @@ struct LuaAllocator {
         return arena.AllocBytes(k_bucket_sizes[bucket_index], k_max_alignment).data;
     }
 
-    void Free(ArenaAllocator& arena, void* ptr, usize size) {
+    void Free(Arena& arena, void* ptr, usize size) {
         ASSERT_HOT(ptr != nullptr);
 
         auto const bucket_index = BucketSizeIndex(size);
@@ -112,7 +112,7 @@ struct LuaAllocator {
         SinglyLinkedListPrepend(free_lists[bucket_index], (FreeBucket*)ptr);
     }
 
-    void* Reallocate(ArenaAllocator& arena, void* ptr, usize old_size, usize new_size) {
+    void* Reallocate(Arena& arena, void* ptr, usize old_size, usize new_size) {
         max_allocation_size = Max(max_allocation_size, new_size);
         ASSERT_HOT(ptr != nullptr);
 
@@ -153,8 +153,8 @@ struct PendingInstrumentItem {
 
 struct LuaState {
     lua_State* lua;
-    ArenaAllocator& result_arena;
-    ArenaAllocator& lua_arena;
+    Arena& result_arena;
+    Arena& lua_arena;
     LuaAllocator lua_allocator;
     usize initial_lua_arena_size;
     Options const& options;
@@ -163,7 +163,7 @@ struct LuaState {
     DynamicHashTable<LibraryPath, FileAttribution, Hash> files_requiring_attribution {result_arena};
     Library* library; // Null before new_library is called.
     PathPool folders_path_pool;
-    ArenaAllocator pending_items_arena {PageAllocator::Instance()};
+    Arena pending_items_arena {PageAllocator::Instance()};
     ArenaAppendList<PendingInstrumentItem<Region>> pending_regions {};
     ArenaAppendList<PendingInstrumentItem<NamedKeyRange>> pending_named_key_ranges {};
 };
@@ -171,7 +171,7 @@ struct LuaState {
 template <typename Type>
 static void MovePendingItemsToInstruments(ArenaAppendList<PendingInstrumentItem<Type>> const& pending_items,
                                           Span<Type> Instrument::* instrument_items,
-                                          ArenaAllocator& result_arena) {
+                                          Arena& result_arena) {
     for (auto const& pending : pending_items)
         ++(pending.instrument->*instrument_items).size;
 
@@ -1938,7 +1938,7 @@ static constexpr luaL_Reg k_lua_standard_libs[] = {
 };
 
 static ErrorCodeOr<Reader> CreateLuaFileReader(Library const& library, LibraryPath path) {
-    ArenaAllocatorWithInlineStorage<2000> arena {Malloc::Instance()};
+    ArenaStartingFixed<2000> arena {Malloc::Instance()};
     auto const dir = ({
         auto d = path::Directory(library.path);
         if (!d) return ErrorCode {FilesystemError::PathDoesNotExist};
@@ -2322,7 +2322,7 @@ static VoidOrError<Error> OpenFloeLuaLibrary(LuaState& ctx) {
 
 ErrorCodeOr<u64> LuaHash(String floe_lua_path, Reader& reader) {
     reader.pos = 0;
-    ArenaAllocator scratch_arena {PageAllocator::Instance()};
+    Arena scratch_arena {PageAllocator::Instance()};
 
     auto const hash_state = XXH64_createState();
     ASSERT(hash_state);
@@ -2352,11 +2352,8 @@ ErrorCodeOr<u64> LuaHash(String floe_lua_path, Reader& reader) {
     return XXH64_digest(hash_state);
 }
 
-LibraryPtrOrError ReadLua(Reader& reader,
-                          String lua_filepath,
-                          ArenaAllocator& result_arena,
-                          ArenaAllocator& scratch_arena,
-                          Options options) {
+LibraryPtrOrError
+ReadLua(Reader& reader, String lua_filepath, Arena& result_arena, Arena& scratch_arena, Options options) {
     auto const lua_source_code = ({
         auto o = reader.ReadOrFetchAll(scratch_arena);
         if (o.HasError()) return Error {o.Error(), {}};
@@ -2551,8 +2548,8 @@ LibraryPtrOrError ReadLua(Reader& reader,
 
 static LibraryPtrOrError ReadLua(String lua_code,
                                  String lua_filepath,
-                                 ArenaAllocator& result_arena,
-                                 ArenaAllocator& scratch_arena,
+                                 Arena& result_arena,
+                                 Arena& scratch_arena,
                                  Options options = {}) {
     auto reader = Reader::FromMemory(lua_code);
     return ReadLua(reader, lua_filepath, result_arena, scratch_arena, options);
@@ -3177,11 +3174,11 @@ ErrorCodeOr<void> WriteDocumentedLuaExample(Writer& writer, bool include_comment
     return k_success;
 }
 
-String LuaDefinitionsFilepath(ArenaAllocator& arena) {
+String LuaDefinitionsFilepath(Arena& arena) {
     return FloeKnownDirectory(arena, FloeKnownDirectoryType::State, "floe_api.lua"_s, {.create = true});
 }
 
-ErrorCodeOr<void> WriteLuaLspDefintionsFile(ArenaAllocator& scratch) {
+ErrorCodeOr<void> WriteLuaLspDefintionsFile(Arena& scratch) {
     auto const path = LuaDefinitionsFilepath(scratch);
     auto file = TRY(OpenFile(path, FileMode::Write()));
     Array<u8, Kb(4)> buffer;
@@ -3240,7 +3237,7 @@ TEST_CASE(TestPrintDefinitions) {
 
 TEST_CASE(TestDocumentedExampleIsValid) {
     auto& scratch_arena = tester.scratch_arena;
-    ArenaAllocator result_arena {PageAllocator::Instance()};
+    Arena result_arena {PageAllocator::Instance()};
     AllocatingWriter lua {scratch_arena};
 
     LuaCodePrinter printer;
@@ -3258,7 +3255,7 @@ TEST_CASE(TestIncorrectParameters) {
     LuaCodePrinter printer;
 
     auto check_error = [&](String lua) {
-        ArenaAllocator result_arena {PageAllocator::Instance()};
+        Arena result_arena {PageAllocator::Instance()};
         auto o = ReadLua(lua, FAKE_ABSOLUTE_PATH_PREFIX "test.lua", result_arena, arena);
         CHECK(o.Is<Error>());
         if (o.Is<Error>()) {
@@ -3322,7 +3319,7 @@ TEST_CASE(TestIncorrectParameters) {
 
 TEST_CASE(TestAutoMapKeyRange) {
     auto& arena = tester.scratch_arena;
-    ArenaAllocator result_arena {PageAllocator::Instance()};
+    Arena result_arena {PageAllocator::Instance()};
 
     auto create_lua = [&](Span<int> root_notes) {
         String const lua_pattern = R"aaa(
@@ -3403,7 +3400,7 @@ TEST_CASE(TestAutoMapKeyRange) {
 
 TEST_CASE(TestBasicFile) {
     auto& arena = tester.scratch_arena;
-    ArenaAllocator result_arena {PageAllocator::Instance()};
+    Arena result_arena {PageAllocator::Instance()};
     auto r = ReadLua(R"aaa(
     local library = floe.new_library({
         name = "Lib",
@@ -3527,7 +3524,7 @@ TEST_CASE(TestErrorHandling) {
     auto const lua_filepath = FAKE_ABSOLUTE_PATH_PREFIX "test.lua"_s;
 
     auto check = [&](ErrorCodeOr<void> expected, String lua_code, Options options = {}) {
-        ArenaAllocator result_arena {PageAllocator::Instance()};
+        Arena result_arena {PageAllocator::Instance()};
         auto const outcome = ReadLua(lua_code, lua_filepath, result_arena, scratch_arena, options);
         if (auto err = outcome.TryGetFromTag<ResultType::Error>()) {
             if (expected.Succeeded()) {
@@ -3623,7 +3620,7 @@ TEST_CASE(TestErrorHandling) {
 
 TEST_CASE(TestMidiVelocityRangeConversion) {
     auto& scratch_arena = tester.scratch_arena;
-    ArenaAllocator result_arena {PageAllocator::Instance()};
+    Arena result_arena {PageAllocator::Instance()};
     AllocatingWriter printed {scratch_arena};
 
     auto _ = ReadLua(R"aaa(
@@ -3660,7 +3657,7 @@ TEST_CASE(TestMidiVelocityRangeConversion) {
 
 TEST_CASE(TestSlices) {
     auto& arena = tester.scratch_arena;
-    ArenaAllocator result_arena {PageAllocator::Instance()};
+    Arena result_arena {PageAllocator::Instance()};
 
     SUBCASE("valid slices") {
         auto r = ReadLua(R"aaa(

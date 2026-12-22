@@ -11,13 +11,13 @@
 
 namespace sentry {
 
-String DeviceIdPath(ArenaAllocator& arena, bool create) {
+String DeviceIdPath(Arena& arena, bool create) {
     return FloeKnownDirectory(arena, FloeKnownDirectoryType::State, "device_id"_s, {.create = create});
 }
 
 // A random string that we save to disk to identify if errors occur for multiple 'users'.
 static Optional<UuidArray> DeviceId(Atomic<u64>& seed) {
-    ArenaAllocatorWithInlineStorage<2000> path_arena {PageAllocator::Instance()};
+    ArenaStartingFixed<2000> path_arena {PageAllocator::Instance()};
     auto const path = DeviceIdPath(path_arena, true);
 
     auto file = TRY_OR(OpenFile(path, FileMode::ReadWrite()), {

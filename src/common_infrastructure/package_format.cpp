@@ -112,7 +112,7 @@ void WriterAddParentFolders(mz_zip_archive& zip, String path) {
 }
 
 bool WriterAddFile(mz_zip_archive& zip, String path, Span<u8 const> data) {
-    ArenaAllocatorWithInlineStorage<200> scratch_arena {Malloc::Instance()};
+    ArenaStartingFixed<200> scratch_arena {Malloc::Instance()};
     auto const archived_path = MutableString {NullTerminated(path, scratch_arena), path.size};
 
     // archive paths use posix separators
@@ -150,7 +150,7 @@ void WriterFinalise(mz_zip_archive& zip) {
 
 static ErrorCodeOr<void> WriterAddAllFiles(mz_zip_archive& zip,
                                            String folder,
-                                           ArenaAllocator& scratch_arena,
+                                           Arena& scratch_arena,
                                            Span<String const> subdirs_in_zip,
                                            FunctionRef<void(String, Span<u8 const>)> file_read_hook,
                                            FunctionRef<bool(String subpath)> include_file = {}) {
@@ -163,7 +163,7 @@ static ErrorCodeOr<void> WriterAddAllFiles(mz_zip_archive& zip,
                                                 }));
     DEFER { dir_iterator::Destroy(it); };
     auto const subdirs_path = path::Join(scratch_arena, subdirs_in_zip);
-    ArenaAllocator inner_arena {PageAllocator::Instance()};
+    Arena inner_arena {PageAllocator::Instance()};
     while (auto entry = TRY(dir_iterator::Next(it, scratch_arena))) {
         inner_arena.Reset();
 
@@ -203,7 +203,7 @@ static bool IsInComponentSubdir(String path_in_zip) {
 
 static void WriterAddChecksumForFolder(mz_zip_archive& zip,
                                        String folder_in_archive,
-                                       ArenaAllocator& scratch_arena,
+                                       Arena& scratch_arena,
                                        String program_name) {
     AllocatingWriter checksums {scratch_arena};
     MUST(WriteCommentLine(checksums.writer,
@@ -240,7 +240,7 @@ static void WriterAddChecksumForFolder(mz_zip_archive& zip,
 
 ErrorCodeOr<Optional<String>> WriterAddLibrary(mz_zip_archive& zip,
                                                sample_lib::Library const& lib,
-                                               ArenaAllocator& scratch_arena,
+                                               Arena& scratch_arena,
                                                String program_name,
                                                FunctionRef<bool(String subpath)> include_file) {
     if (lib.file_format_specifics.tag == sample_lib::FileFormat::Mdata) {
@@ -270,7 +270,7 @@ ErrorCodeOr<Optional<String>> WriterAddLibrary(mz_zip_archive& zip,
 
 ErrorCodeOr<void> WriterAddPresetsFolder(mz_zip_archive& zip,
                                          String folder,
-                                         ArenaAllocator& scratch_arena,
+                                         Arena& scratch_arena,
                                          String program_name,
                                          FunctionRef<void(String, Span<u8 const>)> file_read_hook,
                                          FunctionRef<bool(String subpath)> include_file) {
@@ -303,7 +303,7 @@ ErrorCodeOr<mz_zip_archive_file_stat> FileStat(PackageReader& package, mz_uint f
 String PathWithoutTrailingSlash(char const* path) { return TrimEndIfMatches(FromNullTerminated(path), '/'); }
 
 static ErrorCodeOr<Span<u8 const>>
-ExtractFileToMem(PackageReader& package, mz_zip_archive_file_stat const& file_stat, ArenaAllocator& arena) {
+ExtractFileToMem(PackageReader& package, mz_zip_archive_file_stat const& file_stat, Arena& arena) {
     auto const data = arena.Alloc<u8>(file_stat.m_uncomp_size);
     if (!mz_zip_reader_extract_to_mem(&package.zip, file_stat.m_file_index, data.data, data.size, 0))
         return ZipReadError(package);
@@ -338,8 +338,8 @@ ExtractFileToFile(PackageReader& package, mz_zip_archive_file_stat const& file_s
 }
 
 static ErrorCodeOr<sample_lib::Library*>
-ReaderReadLibraryLua(PackageReader& package, String library_dir_in_zip, ArenaAllocator& arena) {
-    ArenaAllocatorWithInlineStorage<4000> scratch_arena {PageAllocator::Instance()};
+ReaderReadLibraryLua(PackageReader& package, String library_dir_in_zip, Arena& arena) {
+    ArenaStartingFixed<4000> scratch_arena {PageAllocator::Instance()};
 
     // Floe libraries can have other Lua files besides the floe.lua file. When the script is run, it will load
     // these other files from the filesystem via a relative path. We therefore need to extract all Lua files
@@ -387,10 +387,8 @@ ReaderReadLibraryLua(PackageReader& package, String library_dir_in_zip, ArenaAll
     return lib_outcome.ReleaseValue();
 }
 
-static ErrorCodeOr<sample_lib::Library*> ReaderReadLibraryMdata(PackageReader& package,
-                                                                mz_uint file_index,
-                                                                String path_in_zip,
-                                                                ArenaAllocator& arena) {
+static ErrorCodeOr<sample_lib::Library*>
+ReaderReadLibraryMdata(PackageReader& package, mz_uint file_index, String path_in_zip, Arena& arena) {
     auto const stat = TRY(FileStat(package, file_index));
     auto const mdata = TRY(ExtractFileToMem(package, stat, arena));
     auto reader = ::Reader::FromMemory(mdata);
@@ -401,8 +399,8 @@ static ErrorCodeOr<sample_lib::Library*> ReaderReadLibraryMdata(PackageReader& p
 }
 
 static ErrorCodeOr<Optional<PresetBank>>
-ReaderReadPresetBank(PackageReader& package, String bank_dir_in_zip, ArenaAllocator& arena) {
-    ArenaAllocatorWithInlineStorage<4000> scratch_arena {PageAllocator::Instance()};
+ReaderReadPresetBank(PackageReader& package, String bank_dir_in_zip, Arena& arena) {
+    ArenaStartingFixed<4000> scratch_arena {PageAllocator::Instance()};
 
     for (auto const file_index : Range(mz_zip_reader_get_num_files(&package.zip))) {
         auto const file_stat = TRY(FileStat(package, file_index));
@@ -420,7 +418,7 @@ ReaderReadPresetBank(PackageReader& package, String bank_dir_in_zip, ArenaAlloca
 }
 
 static ErrorCodeOr<HashTable<String, ChecksumValues>>
-ReaderChecksumValuesForDir(PackageReader& package, String dir_in_zip, ArenaAllocator& arena) {
+ReaderChecksumValuesForDir(PackageReader& package, String dir_in_zip, Arena& arena) {
     DynamicHashTable<String, ChecksumValues> table {arena};
     for (auto const file_index : Range(mz_zip_reader_get_num_files(&package.zip))) {
         auto const file_stat = TRY(FileStat(package, file_index));
@@ -495,7 +493,7 @@ ErrorCodeOr<void> ReaderInit(PackageReader& package) {
 void ReaderDeinit(PackageReader& package) { mz_zip_reader_end(&package.zip); }
 
 ErrorCodeOr<Optional<Component>>
-IteratePackageComponents(PackageReader& package, PackageComponentIndex& file_index, ArenaAllocator& arena) {
+IteratePackageComponents(PackageReader& package, PackageComponentIndex& file_index, Arena& arena) {
     DEFER { ++file_index; };
     for (; file_index < mz_zip_reader_get_num_files(&package.zip); ++file_index) {
         auto const file_stat = TRY_OR(FileStat(package, file_index), return ZipReadError(package););
@@ -550,7 +548,7 @@ IteratePackageComponents(PackageReader& package, PackageComponentIndex& file_ind
 
 ErrorCodeOr<void> WriterAddPackage(mz_zip_archive& zip,
                                    PackageReader& package,
-                                   ArenaAllocator& scratch_arena,
+                                   Arena& scratch_arena,
                                    FunctionRef<void(String path, Span<u8 const> file_data)> file_read_hook) {
     for (auto const file_index : Range(mz_zip_reader_get_num_files(&package.zip))) {
         auto const cursor = scratch_arena.TotalUsed();

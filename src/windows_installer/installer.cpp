@@ -138,7 +138,7 @@ static FailureGuidance GuidanceForFailure(InstallResult const& result) {
 enum class StatusIcon : u8 { Installed, Failed };
 
 // A coloured disc with a white tick or cross, on a white background.
-static Span<u8> RenderStatusIconRgba(ArenaAllocator& arena, StatusIcon icon, u16 size) {
+static Span<u8> RenderStatusIconRgba(Arena& arena, StatusIcon icon, u16 size) {
     struct Point {
         f32 x, y;
     };
@@ -254,7 +254,7 @@ struct Application {
     Thread installing_thread;
     Atomic<bool> installing_completed {false};
     MutexProtected<InstallationResults> installation_results = {};
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
 };
 
 ErrorCodeOr<Span<u8 const>> GetResource(int resource_id) {
@@ -277,7 +277,7 @@ static MutableString TempPathInSameDirAs(String dest_path, Allocator& arena, u64
 }
 
 static ErrorCodeOr<void>
-WriteFileViaRename(String dest_path, Span<u8 const> data, u64& seed, ArenaAllocator& scratch) {
+WriteFileViaRename(String dest_path, Span<u8 const> data, u64& seed, Arena& scratch) {
     return TryWithRetries([&]() -> ErrorCodeOr<void> {
         auto const temp_path = TempPathInSameDirAs(dest_path, scratch, seed);
         bool success = false;
@@ -298,7 +298,7 @@ WriteFileViaRename(String dest_path, Span<u8 const> data, u64& seed, ArenaAlloca
 }
 
 // Error reports don't include paths, so we describe the state of the install location instead.
-static String DescribeInstallFolderState(String folder, ArenaAllocator& arena) {
+static String DescribeInstallFolderState(String folder, Arena& arena) {
     auto const wide_folder =
         TRY_OR(path::MakePathForWin32(folder, arena, true), return "invalid path"_s).path;
     auto const attributes = GetFileAttributesW(wide_folder.data);
@@ -321,7 +321,7 @@ static String DescribeInstallFolderState(String folder, ArenaAllocator& arena) {
     return "link"_s;
 }
 
-static String DescribeExistingFileState(String file, ArenaAllocator& arena) {
+static String DescribeExistingFileState(String file, Arena& arena) {
     auto const wide_file = TRY_OR(path::MakePathForWin32(file, arena, true), return "invalid path"_s).path;
     auto const attributes = GetFileAttributesW(wide_file.data);
     if (attributes == INVALID_FILE_ATTRIBUTES) return "none"_s;
@@ -331,7 +331,7 @@ static String DescribeExistingFileState(String file, ArenaAllocator& arena) {
 }
 
 // Friendly names of the apps that have the file open or loaded, one per line.
-static ErrorCodeOr<AppNames> AppsUsingFile(String file, ArenaAllocator& arena) {
+static ErrorCodeOr<AppNames> AppsUsingFile(String file, Arena& arena) {
     DWORD session {};
     WCHAR session_key[CCH_RM_SESSION_KEY + 1] {};
     if (auto const r = RmStartSession(&session, 0, session_key); r != ERROR_SUCCESS)
@@ -378,7 +378,7 @@ static InstallResult TryInstall(Component const& comp, u64& seed) {
     ASSERT(comp.info.filename.size != 0);
     ASSERT(IsValidUtf8(comp.info.filename));
 
-    ArenaAllocatorWithInlineStorage<3000> arena {Malloc::Instance()};
+    ArenaStartingFixed<3000> arena {Malloc::Instance()};
 
     auto const path = path::Join(arena, Array {comp.install_dir, comp.info.filename});
     auto const write_outcome = WriteFileViaRename(path, comp.data, seed, arena);
@@ -411,7 +411,7 @@ static InstallResult TryInstall(Component const& comp, u64& seed) {
 }
 
 static void TryInstallUninstaller(u64& seed) {
-    ArenaAllocatorWithInlineStorage<3000> arena {Malloc::Instance()};
+    ArenaStartingFixed<3000> arena {Malloc::Instance()};
 
     auto const uninstaller_exe_path = TRY_OPT_OR(UninstallerPath(arena, true), return);
 
@@ -428,7 +428,7 @@ static void TryInstallUninstaller(u64& seed) {
 }
 
 static void BackgroundInstallingThread(Application& app) {
-    ArenaAllocatorWithInlineStorage<1000> arena {Malloc::Instance()};
+    ArenaStartingFixed<1000> arena {Malloc::Instance()};
     auto const start_time = TimePoint::Now();
     auto seed = RandomSeed();
     auto const previous_results =
@@ -463,7 +463,7 @@ static void UpdateSummaryPage(Application& app, GuiFramework& framework) {
     auto const results = app.installation_results.Use([](InstallationResults const& r) { return r; });
     auto const& summary = app.summary;
 
-    ArenaAllocatorWithInlineStorage<2000> arena {Malloc::Instance()};
+    ArenaStartingFixed<2000> arena {Malloc::Instance()};
 
     auto const failed = [&](usize comp_index) {
         return app.components_selected[comp_index] && results[comp_index].outcome.HasError();
@@ -878,7 +878,7 @@ Application* CreateApplication(GuiFramework& framework, u32 root_layout_id) {
                 auto& summary = app->summary;
 
                 auto const create_icon = [&](u32 parent, StatusIcon icon, u16 size) {
-                    ArenaAllocatorWithInlineStorage<4200> icon_arena {Malloc::Instance()};
+                    ArenaStartingFixed<4200> icon_arena {Malloc::Instance()};
                     return CreateWidget(
                         framework,
                         parent,

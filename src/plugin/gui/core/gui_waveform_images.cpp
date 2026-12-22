@@ -30,7 +30,7 @@ static void CreateWaveformImageAsync(WaveformImage::FuturePixels& future,
     thread_pool.Async(future,
                       ThreadPool::AsyncJob {
                           .work = [source, size]() -> ImageBytes {
-                              ArenaAllocator scratch_arena {PageAllocator::Instance()};
+                              Arena scratch_arena {PageAllocator::Instance()};
                               auto const bytes =
                                   CreateWaveformImage(source, size, PixelsAllocator(), scratch_arena);
                               return {.rgba = bytes.data, .size = size};

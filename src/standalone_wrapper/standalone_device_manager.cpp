@@ -546,7 +546,7 @@ static void SyncMidiStreamsWithEnabledInputs(DeviceManager& dm) {
 static void SaveEnabledMidiInputs(DeviceManager& dm) {
     ASSERT(g_is_logical_main_thread);
     if (!dm.store) return;
-    ArenaAllocatorWithInlineStorage<Kb(1)> scratch_arena {Malloc::Instance()};
+    ArenaStartingFixed<Kb(1)> scratch_arena {Malloc::Instance()};
     auto const joined_names = FormatJoin(scratch_arena, dm.midi.enabled_names, "\n"_s);
     persistent_store::SetValue(*dm.store, k_midi_inputs_store_key, joined_names.ToConstByteSpan());
     persistent_store::WriteIfNeeded(*dm.store);
@@ -560,7 +560,7 @@ static void SaveDeviceSelection(DeviceManager& dm, persistent_store::Id key, Str
     persistent_store::WriteIfNeeded(*dm.store);
 }
 
-static Optional<String> StorePath(ArenaAllocator& arena) {
+static Optional<String> StorePath(Arena& arena) {
     Array<char, Kb(1)> error_log_storage;
     FixedWriter error_log {error_log_storage};
 
@@ -579,7 +579,7 @@ static Optional<String> StorePath(ArenaAllocator& arena) {
     return result;
 }
 
-static void SetupDeviceStore(DeviceManager& dm, ArenaAllocator& arena) {
+static void SetupDeviceStore(DeviceManager& dm, Arena& arena) {
     ASSERT(g_is_logical_main_thread);
 
     auto const path = StorePath(arena);
@@ -618,7 +618,7 @@ static void InitPortMidi(DeviceManager& dm) {
         dm.midi.portmidi_initialised = true;
 }
 
-void InitDevices(DeviceManager& dm, ArenaAllocator& arena) {
+void InitDevices(DeviceManager& dm, Arena& arena) {
     ASSERT(g_is_logical_main_thread);
 
     SetupDeviceStore(dm, arena);

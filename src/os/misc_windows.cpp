@@ -86,7 +86,7 @@ Optional<MutableString> GetEnvironmentVariable(char const* name, Allocator& a) {
 }
 
 Optional<MutableString> GetEnvironmentVariable(String name, Allocator& a) {
-    ArenaAllocatorWithInlineStorage<4000> scratch {PageAllocator::Instance()};
+    ArenaStartingFixed<4000> scratch {PageAllocator::Instance()};
     auto const w_name = WidenAllocNullTerm(scratch, name).Value();
     auto const size = GetEnvironmentVariableW(w_name.data, nullptr, 0);
     if (size == 0) return k_nullopt;
@@ -270,7 +270,7 @@ ErrorCodeOr<LibraryHandle> LoadLibrary(String path) {
 }
 
 ErrorCodeOr<void*> SymbolFromLibrary(LibraryHandle library, String symbol_name) {
-    ArenaAllocatorWithInlineStorage<200> temp_allocator {Malloc::Instance()};
+    ArenaStartingFixed<200> temp_allocator {Malloc::Instance()};
     auto result = GetProcAddress((HMODULE)library, NullTerminated(symbol_name, temp_allocator));
     if (result == nullptr) return Win32ErrorCode(GetLastError(), "GetProcAddress");
     return (void*)result;
@@ -686,7 +686,7 @@ static constexpr ErrorCodeCategory k_error_category {
             WString error_text_wide {(const WCHAR*)buf, num_chars_written};
             while (error_text_wide.size && (Last(error_text_wide) == L'\n' || Last(error_text_wide) == L'\r'))
                 error_text_wide.size--;
-            ArenaAllocatorWithInlineStorage<sizeof(buf) * 4> temp_allocator {Malloc::Instance()};
+            ArenaStartingFixed<sizeof(buf) * 4> temp_allocator {Malloc::Instance()};
             if (auto o = Narrow(temp_allocator, error_text_wide); o.HasValue())
                 return writer.WriteChars(o.Value());
         }

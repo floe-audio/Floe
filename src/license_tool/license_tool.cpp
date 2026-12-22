@@ -64,7 +64,7 @@ static ErrorCodeOr<int> DoGenerateKeypair() {
     return 0;
 }
 
-static ErrorCodeOr<int> DoSignLicense(Span<CommandLineArg const> cli_args, ArenaAllocator& arena) {
+static ErrorCodeOr<int> DoSignLicense(Span<CommandLineArg const> cli_args, Arena& arena) {
     auto const key_arg = cli_args[ToInt(SignLicenseArgId::SecretKeyHex)];
     auto const package_key_arg = cli_args[ToInt(SignLicenseArgId::PackageKeyHex)];
     auto const email_arg = cli_args[ToInt(SignLicenseArgId::Email)];
@@ -111,7 +111,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     });
     DEFER { GlobalDeinit({.shutdown_error_reporting = true}); };
 
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
 
     auto subcommands = LicenseToolSubcommands();
     auto const parsed = TRY(ParseCommandLineSubcommandsStandard(arena,

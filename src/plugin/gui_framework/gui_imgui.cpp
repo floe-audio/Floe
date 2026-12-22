@@ -668,7 +668,7 @@ Id Context::MakeId(uintptr i) const {
     return result;
 }
 
-Context::Context(ArenaAllocator& scratch) : scratch_arena(scratch) {
+Context::Context(Arena& scratch) : scratch_arena(scratch) {
     Append(id_stack, 0u);
     Reserve(clip_stack, 32);
     Append(clip_stack, k_nullopt);

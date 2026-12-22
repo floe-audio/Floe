@@ -176,7 +176,7 @@ static Optional<sample_lib::InstrumentId> PickAnyInstrument(u64& seed,
 // uniformly within that level. Bucket-normalising by level prevents large libraries from
 // drowning small folder-mate sets.
 static Optional<sample_lib::InstrumentId> PickRandomInstrument(u64& seed,
-                                                               ArenaAllocator& arena,
+                                                               Arena& arena,
                                                                sample_lib_server::LibrariesSpan libraries,
                                                                sample_lib::InstrumentId const& origin_id,
                                                                f32 amount) {
@@ -260,7 +260,7 @@ void LoadRandomVariation(Engine& engine, f32 amount) {
     amount = Clamp(amount, 0.0f, 1.0f);
 
     PageAllocator page_allocator;
-    ArenaAllocator scratch_arena {page_allocator, Kb(16)};
+    Arena scratch_arena {page_allocator, Kb(16)};
     auto libraries =
         sample_lib_server::AllLibrariesRetained(engine.shared_engine_systems.sample_library_server,
                                                 scratch_arena);

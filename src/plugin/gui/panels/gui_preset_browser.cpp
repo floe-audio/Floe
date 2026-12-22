@@ -227,7 +227,7 @@ LoadPreset(PresetBrowserContext const& context, PresetBrowserState& state, Prese
     auto const& folder = context.presets_snapshot.folders[cursor.folder_index];
     auto const& preset = folder->folder->presets[cursor.preset_index];
 
-    ArenaAllocatorWithInlineStorage<2000> path_arena {PageAllocator::Instance()};
+    ArenaStartingFixed<2000> path_arena {PageAllocator::Instance()};
     LoadPresetFromFile(context.engine, folder->folder->FullPathForPreset(preset, path_arena));
 
     if (scroll) state.common_state.scroll_to_show_current = true;

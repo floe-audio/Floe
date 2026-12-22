@@ -35,8 +35,7 @@ static ErrorCodeOr<Reader> CreateMdataFileReader(Library const& library, Library
     }
 }
 
-static ErrorCodeOr<Library*>
-ReadMdataFile(ArenaAllocator& arena, ArenaAllocator& scratch_arena, Reader& reader) {
+static ErrorCodeOr<Library*> ReadMdataFile(Arena& arena, Arena& scratch_arena, Reader& reader) {
     static_assert(k_endianness == Endianness::Little);
     reader.pos = 0;
 
@@ -468,8 +467,7 @@ ErrorCodeOr<u64> MdataHash(String, Reader& reader) {
     return Hash(header.Name());
 }
 
-LibraryPtrOrError
-ReadMdata(Reader& reader, String filepath, ArenaAllocator& result_arena, ArenaAllocator& scratch_arena) {
+LibraryPtrOrError ReadMdata(Reader& reader, String filepath, Arena& result_arena, Arena& scratch_arena) {
     auto library = ({
         auto o = ReadMdataFile(result_arena, scratch_arena, reader);
         if (o.HasError()) {

@@ -368,7 +368,7 @@ struct LoadedProfileDisplay {
 // match, so the panel can label settings it never saw loaded via this menu. The scan only ever runs once per
 // instance (see loaded_profile_name_scan_attempted) so a permanent non-match doesn't rescan every frame.
 static Optional<LoadedProfileDisplay> DetermineLoadedProfile(PerformanceControlsPanelContext& context,
-                                                             ArenaAllocator& arena) {
+                                                             Arena& arena) {
     auto& loaded_name = context.engine.loaded_profile_name;
     auto const current = CaptureCurrentPerformanceProfile(context.engine.processor);
 

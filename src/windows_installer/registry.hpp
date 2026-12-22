@@ -28,7 +28,7 @@ PUBLIC ErrorCodeOr<void> TryWithRetries(auto&& function) {
     PanicIfReached();
 }
 
-PUBLIC Optional<String> UninstallerPath(ArenaAllocator& arena, bool create) {
+PUBLIC Optional<String> UninstallerPath(Arena& arena, bool create) {
     PWSTR wide_dir {};
     auto const hr = SHGetKnownFolderPath(FOLDERID_ProgramFiles,
                                          create ? KF_FLAG_CREATE : KF_FLAG_DEFAULT,
@@ -85,7 +85,7 @@ static bool SetRegString(HKEY h_key, wchar_t const* name, WString value, bool re
     return true;
 }
 
-PUBLIC void CreateUninstallRegistryKey(ArenaAllocator& arena, String uninstaller_exe_path) {
+PUBLIC void CreateUninstallRegistryKey(Arena& arena, String uninstaller_exe_path) {
     // Create the uninstall registry key
     HKEY h_key;
     if (!TryOrReportError(RegCreateKeyExW(HKEY_LOCAL_MACHINE,
@@ -153,7 +153,7 @@ PUBLIC void RemoveUninstallRegistryKey() {
                         Win32ErrorCode((DWORD)rc));
 }
 
-PUBLIC void RemoveFileOnReboot(String path, ArenaAllocator& arena) {
+PUBLIC void RemoveFileOnReboot(String path, Arena& arena) {
     auto const wide_path = *WidenAllocNullTerm(arena, path);
     if (!MoveFileExW(wide_path.data, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT))
         ReportError(ErrorLevel::Warning,

@@ -50,7 +50,7 @@ struct Queue {
         return first == nullptr;
     }
 
-    ArenaAllocator arena;
+    Arena arena;
     Node* first {};
     Node* last {};
     [[no_unique_address]] MutexType mutex {};

@@ -8,7 +8,7 @@
 namespace sample_lib_server {
 
 static Optional<String>
-FindLibraryLicenseFile(String library_folder, ArenaAllocator& lib_arena, ArenaAllocator& scratch_arena) {
+FindLibraryLicenseFile(String library_folder, Arena& lib_arena, Arena& scratch_arena) {
     auto it = TRY_OR(dir_iterator::Create(scratch_arena,
                                           library_folder,
                                           {
@@ -24,10 +24,8 @@ FindLibraryLicenseFile(String library_folder, ArenaAllocator& lib_arena, ArenaAl
 }
 
 static Optional<sample_lib::LibraryPtrOrError>
-DoLibraryReading(String path,
-                 ArenaAllocator& lib_arena,
-                 ScanFolders::ShouldReadLibrary const& should_read_library) {
-    ArenaAllocatorWithInlineStorage<4000> scratch_arena {PageAllocator::Instance()};
+DoLibraryReading(String path, Arena& lib_arena, ScanFolders::ShouldReadLibrary const& should_read_library) {
+    ArenaStartingFixed<4000> scratch_arena {PageAllocator::Instance()};
     using H = sample_lib::TryHelpersOutcomeToError;
 
     LogDebug(ModuleName::SampleLibraryServer, "Reading library {}", path);
@@ -58,7 +56,7 @@ DoLibraryReading(String path,
 }
 
 static ErrorCodeOr<void> DoFolderScanning(ScanFolders& sf, String path) {
-    ArenaAllocatorWithInlineStorage<4000> scratch_arena {PageAllocator::Instance()};
+    ArenaStartingFixed<4000> scratch_arena {PageAllocator::Instance()};
 
     LogDebug(ModuleName::SampleLibraryServer, "Scanning folder {}", path);
 
@@ -159,7 +157,7 @@ void SetFolders(ScanFolders& sf, Span<String const> new_folders) {
     }
 }
 
-Span<String> GetFolders(ScanFolders const& sf, ArenaAllocator& a) {
+Span<String> GetFolders(ScanFolders const& sf, Arena& a) {
     sf.mutex.Lock();
     DEFER { sf.mutex.Unlock(); };
     auto const result = a.Alloc<String>(sf.folders.size);

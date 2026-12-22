@@ -16,7 +16,7 @@ struct ChunkHeader {
     u32 unused_padding;
 };
 
-StoreTable Read(ArenaAllocator& arena, String data) {
+StoreTable Read(Arena& arena, String data) {
     StoreTable store {};
 
     auto const* data_ptr = (u8 const*)data.data;
@@ -62,7 +62,7 @@ ErrorCodeOr<void> Write(StoreTable const& store, Writer& writer) {
 }
 
 // Data is cloned.
-void AddValue(StoreTable& store, ArenaAllocator& arena, Id id, Span<u8 const> data) {
+void AddValue(StoreTable& store, Arena& arena, Id id, Span<u8 const> data) {
     auto value = arena.New<Value>(Value {
         .data = arena.Clone(data),
         .next = nullptr,
@@ -96,7 +96,7 @@ struct ReadResult {
     s128 file_last_modified {};
 };
 
-ErrorCodeOr<ReadResult> ReadEntireStoreFile(String path, ArenaAllocator& arena) {
+ErrorCodeOr<ReadResult> ReadEntireStoreFile(String path, Arena& arena) {
     LogDebug(ModuleName::PersistentStore, "Reading persistent_store file: {}", path);
 
     auto file = TRY(OpenFile(path,
@@ -182,7 +182,7 @@ void ReportFileWriteError(ErrorCode error) {
 }
 
 void WriteIfNeeded(Store& store) {
-    ArenaAllocator arena {Malloc::Instance()};
+    Arena arena {Malloc::Instance()};
     auto const write = TakeFileWriteIfNeeded(store, arena);
     if (!write) return;
     if (auto const outcome = PerformFileWrite(*write); outcome.HasError())

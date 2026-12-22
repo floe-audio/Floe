@@ -43,7 +43,7 @@ struct AsyncOperation {
     using WakeFunction = TrivialFixedSizeFunction<16, void()>;
 
     struct Node {
-        ArenaAllocator arena {Malloc::Instance()};
+        Arena arena {Malloc::Instance()};
         Request request {};
         Node* next {};
     };

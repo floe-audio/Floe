@@ -39,10 +39,8 @@ static f32 PeakAmplitude(AudioData const& audio_data) {
     PanicIfReached();
 }
 
-Span<u8> CreateWaveformImage(WaveformAudioSource source,
-                             UiSize size,
-                             Allocator& a,
-                             ArenaAllocator& scratch_allocator) {
+Span<u8>
+CreateWaveformImage(WaveformAudioSource source, UiSize size, Allocator& a, Arena& scratch_allocator) {
     f32x2 normalise_scale = 1.0f;
     if (source.tag == WaveformAudioSourceType::AudioData) {
         auto const& audio_data = *source.Get<AudioData const*>();

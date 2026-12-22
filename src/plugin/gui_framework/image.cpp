@@ -71,8 +71,7 @@ ErrorCodeOr<ImageBytes> DecodeImage(Span<u8 const> image_data, Allocator& alloca
     return DecodeJpgOrPng(image_data, allocator);
 }
 
-ErrorCodeOr<ImageBytes>
-DecodeImageFromFile(String filename, ArenaAllocator& scratch_arena, Allocator& allocator) {
+ErrorCodeOr<ImageBytes> DecodeImageFromFile(String filename, Arena& scratch_arena, Allocator& allocator) {
     auto const file_data = TRY(ReadEntireFile(filename, scratch_arena));
     return DecodeImage(file_data.ToByteSpan(), allocator);
 }
@@ -298,7 +297,7 @@ static f32 CalculateBrightnessAverage(ImageF32 image) {
 
 ImageBytes CreateBlurredLibraryBackground(ImageBytes original,
                                           Allocator& allocator,
-                                          ArenaAllocator& scratch_arena,
+                                          Arena& scratch_arena,
                                           BlurredImageBackgroundOptions options) {
     ASSERT(options.downscale_factor > 0 && options.downscale_factor <= 1);
     ASSERT(options.brightness_scaling_exponent >= 0);
@@ -401,7 +400,7 @@ f32x2 GetMaxUVToMaintainAspectRatio(ImageID img, f32x2 container_size) {
 #include "tests/framework.hpp"
 
 TEST_CASE(TestBlurZeroHeight) {
-    ArenaAllocator result_arena {PageAllocator::Instance()};
+    Arena result_arena {PageAllocator::Instance()};
 
     constexpr u16 k_width = 100;
     constexpr u16 k_height = 1;
@@ -435,7 +434,7 @@ TEST_CASE(TestBlurZeroHeight) {
 }
 
 TEST_CASE(TestBlurTallNarrowImage) {
-    ArenaAllocator result_arena {PageAllocator::Instance()};
+    Arena result_arena {PageAllocator::Instance()};
 
     constexpr u16 k_width = 2;
     constexpr u16 k_height = 100;
@@ -458,7 +457,7 @@ TEST_CASE(TestBlurTallNarrowImage) {
 }
 
 TEST_CASE(TestBlurExtremeAspectRatio) {
-    ArenaAllocator result_arena {PageAllocator::Instance()};
+    Arena result_arena {PageAllocator::Instance()};
 
     constexpr u16 k_width = 20;
     constexpr u16 k_height = 1;
@@ -489,7 +488,7 @@ TEST_CASE(TestBlurExtremeAspectRatio) {
 }
 
 TEST_CASE(TestBlurMaxRadius) {
-    ArenaAllocator result_arena {PageAllocator::Instance()};
+    Arena result_arena {PageAllocator::Instance()};
 
     constexpr u16 k_width = 64;
     constexpr u16 k_height = 64;
@@ -520,7 +519,7 @@ TEST_CASE(TestBlurMaxRadius) {
 }
 
 TEST_CASE(TestBlurPowerOfTwo) {
-    ArenaAllocator result_arena {PageAllocator::Instance()};
+    Arena result_arena {PageAllocator::Instance()};
 
     for (auto const size : Array<u16, 5> {2, 4, 8, 16, 32}) {
         auto const num_pixels = (usize)size * size;
@@ -562,7 +561,7 @@ TEST_CASE(TestBlurRealisticSizes) {
              TestSize {3840, 2160},
              TestSize {1280, 720},
          }) {
-        ArenaAllocator result_arena {PageAllocator::Instance()};
+        Arena result_arena {PageAllocator::Instance()};
 
         auto const num_pixels = (usize)size.w * size.h;
         auto rgba_data = tester.scratch_arena.Alloc<u8>(num_pixels * k_rgba_channels);

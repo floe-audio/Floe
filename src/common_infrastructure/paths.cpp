@@ -8,7 +8,7 @@
 
 #include "error_reporting.hpp"
 
-static Span<String> PossiblePrefFilePaths(ArenaAllocator& arena) {
+static Span<String> PossiblePrefFilePaths(Arena& arena) {
     BoundedArray<String, 4> result {};
 
     // Best path
@@ -65,7 +65,7 @@ static Span<String> PossiblePrefFilePaths(ArenaAllocator& arena) {
     return arena.Clone(result.Items());
 }
 
-static String AlwaysScannedFolder(ScanFolderType type, ArenaAllocator& allocator, bool create) {
+static String AlwaysScannedFolder(ScanFolderType type, Arena& allocator, bool create) {
     auto const dir_type = ({
         FloeKnownDirectoryType d {};
         switch (type) {
@@ -90,7 +90,7 @@ static String AlwaysScannedFolder(ScanFolderType type, ArenaAllocator& allocator
     return result;
 }
 
-FloePaths CreateFloePaths(ArenaAllocator& arena, bool create_folders) {
+FloePaths CreateFloePaths(Arena& arena, bool create_folders) {
     auto const possible_prefs_paths = PossiblePrefFilePaths(arena);
 
     FloePaths result {

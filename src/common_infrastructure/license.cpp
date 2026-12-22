@@ -164,7 +164,7 @@ struct LicenseBlockIterator {
 };
 
 Span<LicensePayload>
-ParseAndVerifyAll(String text, ArenaAllocator& arena, Span<TrustedSigningKey const> trusted_keys_override) {
+ParseAndVerifyAll(String text, Arena& arena, Span<TrustedSigningKey const> trusted_keys_override) {
     auto const max_blocks = ({
         usize count = 0;
         for (auto it = LicenseBlockIterator {.text = text}; it.Next();)
@@ -184,11 +184,8 @@ ParseAndVerifyAll(String text, ArenaAllocator& arena, Span<TrustedSigningKey con
     return result.SubSpan(0, num_verified);
 }
 
-ErrorCodeOr<MutableString> CreateSignedLicense(u8 key_id,
-                                               Span<u8 const> package_key,
-                                               String email,
-                                               u8 const* secret_key,
-                                               ArenaAllocator& arena) {
+ErrorCodeOr<MutableString>
+CreateSignedLicense(u8 key_id, Span<u8 const> package_key, String email, u8 const* secret_key, Arena& arena) {
     ASSERT(package_key.size == k_package_key_size);
     if (email.size > k_max_email_size) return ErrorCode {LicenseError::InvalidPayload};
 
@@ -259,7 +256,7 @@ TEST_CASE(TestLicenseRoundtrip) {
         {.id = k_test_key_id, .public_key = public_key},
     });
 
-    ArenaAllocatorWithInlineStorage<4096> arena {PageAllocator::Instance()};
+    ArenaStartingFixed<4096> arena {PageAllocator::Instance()};
     auto const license_text = REQUIRE_UNWRAP(
         CreateSignedLicense(k_test_key_id, package_key, "test@example.com"_s, secret_key.data, arena));
 
@@ -308,7 +305,7 @@ TEST_CASE(TestLicenseParseAll) {
         {.id = k_test_key_id, .public_key = public_key},
     });
 
-    ArenaAllocatorWithInlineStorage<8192> arena {PageAllocator::Instance()};
+    ArenaStartingFixed<8192> arena {PageAllocator::Instance()};
 
     constexpr usize k_num_licenses = 3;
     Array<Array<u8, k_package_key_size>, k_num_licenses> package_keys;

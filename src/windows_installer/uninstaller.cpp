@@ -125,7 +125,7 @@ Application* CreateApplication(GuiFramework& framework, u32 root_layout) {
     return app;
 }
 
-static void UninstallFloe(ArenaAllocator& scratch, Writer& error_log) {
+static void UninstallFloe(Arena& scratch, Writer& error_log) {
     auto const paths = CreateFloePaths(scratch, false);
 
     // Delete plugins.
@@ -205,7 +205,7 @@ static void UninstallFloe(ArenaAllocator& scratch, Writer& error_log) {
     }
 }
 
-static void UninstallMirage(ArenaAllocator& scratch, Writer& error_log) {
+static void UninstallMirage(Arena& scratch, Writer& error_log) {
     auto const settings_path_1 =
         KnownDirectoryWithSubdirectories(scratch,
                                          KnownDirectoryType::MirageGlobalPreferences,
@@ -246,7 +246,7 @@ void HandleUserInteraction(Application& app, GuiFramework& framework, UserIntera
                 info.widget_id == app.uninstall_mirage_buttton) {
                 // IMPROVE: not great doing this in the main thread because it might be slow.
 
-                ArenaAllocator scratch {PageAllocator::Instance()};
+                Arena scratch {PageAllocator::Instance()};
                 AllocatingWriter error_log {scratch};
 
                 String const name = info.widget_id == app.uninstall_floe_button ? "Floe"_s : "Mirage";
@@ -294,7 +294,7 @@ void OnTimer(Application&, GuiFramework&) {}
     if (app.has_error) return 1;
 
     if (app.uninstall_attempted) {
-        ArenaAllocator scratch {PageAllocator::Instance()};
+        Arena scratch {PageAllocator::Instance()};
         if (auto const uninstall_path = UninstallerPath(scratch, false)) {
             RemoveFileOnReboot(*uninstall_path, scratch);
             if (auto const dir = path::Directory(*uninstall_path)) RemoveFileOnReboot(*dir, scratch);

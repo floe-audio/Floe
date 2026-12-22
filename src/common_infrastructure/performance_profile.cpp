@@ -23,7 +23,7 @@ static bool IsIniValueSafeName(String name) {
     return true;
 }
 
-static MutableString ProfileSection(ArenaAllocator& arena) {
+static MutableString ProfileSection(Arena& arena) {
     u64 seed = RandomSeed();
     return Format(arena, "{}.{06x}", k_profile_section_prefix, RandomU64(seed) & 0xffffff);
 }
@@ -52,8 +52,7 @@ static void ForEachProfileName(prefs::PreferencesTable const& prefs, auto&& call
 }
 
 // The section string of the profile whose name matches, cloned into 'arena', or nullopt.
-static Optional<String>
-FindProfileSection(prefs::PreferencesTable const& prefs, String name, ArenaAllocator& arena) {
+static Optional<String> FindProfileSection(prefs::PreferencesTable const& prefs, String name, Arena& arena) {
     Optional<String> result;
     ForEachProfileName(prefs, [&](String section, String profile_name) {
         if (!result && profile_name == name) result = arena.Clone(section);
@@ -108,7 +107,7 @@ static bool AnyProfileExists(prefs::PreferencesTable const& prefs) {
 }
 
 static void ClearSection(prefs::Preferences& prefs, String section) {
-    ArenaAllocatorWithInlineStorage<2000> scratch {PageAllocator::Instance()};
+    ArenaStartingFixed<2000> scratch {PageAllocator::Instance()};
     ArrayList<prefs::Key> to_remove {};
     ForEachKeyInSection(prefs, section, [&](prefs::KeyValueUnion const& key, prefs::Value const*) {
         Append(to_remove, scratch, prefs::Key {prefs::SectionedKey {section, key}});
@@ -156,7 +155,7 @@ WriteProfileToSection(prefs::Preferences& prefs, String section, Profile const& 
     }
 }
 
-Span<String> ListProfileNames(prefs::PreferencesTable const& prefs, ArenaAllocator& arena) {
+Span<String> ListProfileNames(prefs::PreferencesTable const& prefs, Arena& arena) {
     ArrayList<String> result {};
     ForEachProfileName(prefs, [&](String, String name) {
         AppendIfNotAlreadyThere(result, arena, arena.Clone(name));
@@ -167,7 +166,7 @@ Span<String> ListProfileNames(prefs::PreferencesTable const& prefs, ArenaAllocat
 
 Optional<Profile> LookupProfile(prefs::PreferencesTable const& prefs, String name) {
     if (name.size > k_max_name_size) return k_nullopt;
-    ArenaAllocatorWithInlineStorage<2000> scratch {PageAllocator::Instance()};
+    ArenaStartingFixed<2000> scratch {PageAllocator::Instance()};
     auto const section = FindProfileSection(prefs, name, scratch);
     if (!section) return k_nullopt;
     return ReadProfileFromSection(prefs, *section);
@@ -196,7 +195,7 @@ Profile DefaultOrFallback(prefs::PreferencesTable const& prefs) {
 void SaveProfile(prefs::Preferences& prefs, Profile const& profile) {
     ASSERT(profile.name.size <= k_max_name_size);
 
-    ArenaAllocatorWithInlineStorage<2000> scratch {PageAllocator::Instance()};
+    ArenaStartingFixed<2000> scratch {PageAllocator::Instance()};
     auto section = FindProfileSection(prefs, profile.name, scratch);
     if (section)
         ClearSection(prefs, *section);
@@ -213,14 +212,14 @@ void SaveDefault(prefs::Preferences& prefs, Profile const& profile) {
 
 void DeleteProfile(prefs::Preferences& prefs, String name) {
     if (name.size > k_max_name_size) return;
-    ArenaAllocatorWithInlineStorage<2000> scratch {PageAllocator::Instance()};
+    ArenaStartingFixed<2000> scratch {PageAllocator::Instance()};
     if (auto const section = FindProfileSection(prefs, name, scratch)) ClearSection(prefs, *section);
 }
 
 void RenameProfile(prefs::Preferences& prefs, String old_name, String new_name) {
     if (old_name == new_name) return;
     if (new_name.size > k_max_name_size) return;
-    ArenaAllocatorWithInlineStorage<2000> scratch {PageAllocator::Instance()};
+    ArenaStartingFixed<2000> scratch {PageAllocator::Instance()};
     if (auto const section = FindProfileSection(prefs, old_name, scratch))
         prefs::SetValue(prefs,
                         prefs::SectionedKey {*section, k_name_key},
@@ -236,7 +235,7 @@ ValidateProfileName(prefs::PreferencesTable const& prefs, String name, Optional<
     if (!IsValidUtf8(trimmed)) return NameError::InvalidCharacters;
     if (!IsIniValueSafeName(trimmed)) return NameError::InvalidCharacters;
 
-    ArenaAllocatorWithInlineStorage<2000> scratch {PageAllocator::Instance()};
+    ArenaStartingFixed<2000> scratch {PageAllocator::Instance()};
     for (auto const existing : ListProfileNames(prefs, scratch)) {
         if (ignore && *ignore == existing) continue;
         if (existing == trimmed) return NameError::AlreadyExists;

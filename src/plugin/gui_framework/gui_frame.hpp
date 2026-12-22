@@ -178,7 +178,7 @@ struct GuiFrameInput {
     void* pugl_view {}; // PuglView* for the current frame
 
     // internal
-    ArenaAllocator event_arena {Malloc::Instance(), 256};
+    Arena event_arena {Malloc::Instance(), 256};
 };
 
 struct MouseTrackedRect {
@@ -283,7 +283,7 @@ struct GuiFrameOutput {
     // receive the results in GuiFrameInput::file_picker_results - check that variable every frame. Allocate
     // strings using the arena or Clone method.
     Optional<FilePickerDialogOptions> file_picker_dialog {};
-    ArenaAllocator file_picker_options_arena {Malloc::Instance()};
+    Arena file_picker_options_arena {Malloc::Instance()};
 
     // Add draw lists to render.
     MallocArrayList<DrawList*> draw_lists {};

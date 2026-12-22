@@ -67,7 +67,7 @@ static f32 AdjustedLayerParamLinear(GuiState& g, u8 layer_index, LayerParamIndex
                                index);
 }
 
-static Optional<String> WaveformTooltipText(ArenaAllocator& arena,
+static Optional<String> WaveformTooltipText(Arena& arena,
                                             LayerProcessor const& layer,
                                             Optional<param_values::PlayMode> play_mode,
                                             MultisampleDisplay multisample_display) {

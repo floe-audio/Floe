@@ -75,8 +75,8 @@ struct GuiFramework {
     Application* app {};
     BoundedArray<Widget, k_max_widgets> widgets {};
     PageAllocator page_allocator;
-    ArenaAllocator scratch_arena {page_allocator};
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena scratch_arena {page_allocator};
+    Arena arena {PageAllocator::Instance()};
     ArrayList<char> buffer {};
     bool in_timer = false;
     bool autorun_mode = false;
@@ -142,7 +142,7 @@ static WCHAR* NullTermWideString(GuiFramework& framework, String str) {
     return result.Value().data;
 }
 
-static WString WindowText(ArenaAllocator& arena, HWND window) {
+static WString WindowText(Arena& arena, HWND window) {
     auto const len = GetWindowTextLengthW(window);
     if (len <= 0) return {};
     auto const buffer = arena.Alloc<wchar_t>((usize)len + 1);
@@ -160,7 +160,7 @@ static UiSize LabelSize(HWND label, Optional<UiSize> container) {
 
     RECT r {};
     r.right = container ? container->width : LargestRepresentableValue<decltype(r.right)>();
-    ArenaAllocatorWithInlineStorage<4096> allocator {Malloc::Instance()};
+    ArenaStartingFixed<4096> allocator {Malloc::Instance()};
     auto const text = WindowText(allocator, label);
     DrawTextW(dc, text.data, (int)text.size, &r, DT_CALCRECT | k_label_draw_text_flags);
 
@@ -1088,7 +1088,7 @@ static ErrorCodeOr<int> Main(HINSTANCE h_instance, int cmd_show, ArgsCstr args) 
 
     auto const config = GetAppConfig();
 
-    ArenaAllocatorWithInlineStorage<1024> arena {PageAllocator::Instance()};
+    ArenaStartingFixed<1024> arena {PageAllocator::Instance()};
 
     auto const cli_args = TRY(ParseCommandLineArgsStandard(arena,
                                                            args,

@@ -23,10 +23,8 @@
 #include "library_inspector/library_inspector.hpp"
 #include "packager_tool/packager.hpp"
 
-static ErrorCodeOr<void> WriteLuaSectionValues(json::WriteContext& ctx,
-                                               String lua,
-                                               String identifier_prefix,
-                                               ArenaAllocator& allocator) {
+static ErrorCodeOr<void>
+WriteLuaSectionValues(json::WriteContext& ctx, String lua, String identifier_prefix, Arena& allocator) {
     Optional<String> current_section_name {};
     char const* section_start {};
     char const* section_end {};
@@ -48,7 +46,7 @@ static ErrorCodeOr<void> WriteLuaSectionValues(json::WriteContext& ctx,
 }
 
 static ErrorCodeOr<void> WriteLuaData(json::WriteContext& ctx) {
-    ArenaAllocator scratch {PageAllocator::Instance()};
+    Arena scratch {PageAllocator::Instance()};
     AllocatingWriter lua {scratch};
 
     // Lua examples with sections
@@ -76,7 +74,7 @@ static ErrorCodeOr<void> WriteLuaData(json::WriteContext& ctx) {
 }
 
 static ErrorCodeOr<void> WriteVersionData(json::WriteContext& ctx) {
-    ArenaAllocator scratch {PageAllocator::Instance()};
+    Arena scratch {PageAllocator::Instance()};
 
     // Lua version
     TRY(json::WriteKeyValue(ctx, "lua-version", String {LUA_VERSION_MAJOR "." LUA_VERSION_MINOR}));
@@ -146,7 +144,7 @@ struct GithubRelease {
     ArenaList<Asset> assets {};
 };
 
-static json::EventCallback ReleaseJsonParser(GithubRelease& release, ArenaAllocator& arena) {
+static json::EventCallback ReleaseJsonParser(GithubRelease& release, Arena& arena) {
     auto handle_asset_object = [&arena, &release](json::EventHandlerStack&, json::Event const& event) {
         if (event.type == json::EventType::HandlingStarted) {
             release.assets.Prepend(arena);
@@ -179,7 +177,7 @@ static json::EventCallback ReleaseJsonParser(GithubRelease& release, ArenaAlloca
         arena);
 }
 
-static ErrorCodeOr<String> GetGitHubReleaseJson(ArenaAllocator& arena) {
+static ErrorCodeOr<String> GetGitHubReleaseJson(Arena& arena) {
     // The GitHub API has rate limiting that we can sometimes hit during documentation generation. We
     // work-around this by using a cached response if available.
 
@@ -218,7 +216,7 @@ static ErrorCodeOr<String> GetGitHubReleaseJson(ArenaAllocator& arena) {
 }
 
 static ErrorCodeOr<void>
-WriteGithubReleaseData(json::WriteContext& ctx, GithubRelease const& release, ArenaAllocator& scratch) {
+WriteGithubReleaseData(json::WriteContext& ctx, GithubRelease const& release, Arena& scratch) {
     ArrayList<char> name {};
     for (auto& asset : release.assets) {
         // Generate base key name
@@ -238,7 +236,7 @@ WriteGithubReleaseData(json::WriteContext& ctx, GithubRelease const& release, Ar
 }
 
 static ErrorCodeOr<void> WriteGithubReleaseData(json::WriteContext& ctx) {
-    ArenaAllocator scratch {PageAllocator::Instance()};
+    Arena scratch {PageAllocator::Instance()};
 
     // Get all releases from the list endpoint
     auto const list_json_data = TRY(GetGitHubReleaseJson(scratch));
@@ -313,7 +311,7 @@ static ErrorCodeOr<void> WriteGithubReleaseData(json::WriteContext& ctx) {
 }
 
 static ErrorCodeOr<void> WritePackagerData(json::WriteContext& ctx) {
-    ArenaAllocator scratch {PageAllocator::Instance()};
+    Arena scratch {PageAllocator::Instance()};
     AllocatingWriter packager_help {scratch};
     auto subcommands = PackagerSubcommands();
     MUST(PrintSubcommandsUsage(packager_help.writer, "floe-packager", k_packager_description, subcommands));
@@ -327,7 +325,7 @@ static ErrorCodeOr<void> WritePackagerData(json::WriteContext& ctx) {
 }
 
 static ErrorCodeOr<void> WriteLibraryInspectorData(json::WriteContext& ctx) {
-    ArenaAllocator scratch {PageAllocator::Instance()};
+    Arena scratch {PageAllocator::Instance()};
     AllocatingWriter help {scratch};
     MUST(PrintUsage(help.writer,
                     "floe-library-inspector",
@@ -338,7 +336,7 @@ static ErrorCodeOr<void> WriteLibraryInspectorData(json::WriteContext& ctx) {
 }
 
 static ErrorCodeOr<void> WriteParameterData(json::WriteContext& ctx) {
-    ArenaAllocator scratch {PageAllocator::Instance()};
+    Arena scratch {PageAllocator::Instance()};
 
     Array<ParamDescriptor const*, k_num_parameters> descriptors;
     for (auto const i : Range(k_num_parameters))
@@ -367,7 +365,7 @@ static ErrorCodeOr<void> WriteParameterData(json::WriteContext& ctx) {
 }
 
 static ErrorCodeOr<void> WriteEffectsData(json::WriteContext& ctx) {
-    ArenaAllocator scratch {PageAllocator::Instance()};
+    Arena scratch {PageAllocator::Instance()};
 
     TRY(json::WriteKeyArrayBegin(ctx, "effects"));
 
@@ -384,7 +382,7 @@ static ErrorCodeOr<void> WriteEffectsData(json::WriteContext& ctx) {
 }
 
 static ErrorCodeOr<void> WriteCCMappingData(json::WriteContext& ctx) {
-    ArenaAllocator scratch {PageAllocator::Instance()};
+    Arena scratch {PageAllocator::Instance()};
 
     TRY(json::WriteKeyArrayBegin(ctx, "default-cc-mappings"));
 
@@ -406,7 +404,7 @@ static ErrorCodeOr<void> WriteCCMappingData(json::WriteContext& ctx) {
 }
 
 static ErrorCodeOr<void> WriteTagsData(json::WriteContext& ctx) {
-    ArenaAllocator scratch {PageAllocator::Instance()};
+    Arena scratch {PageAllocator::Instance()};
 
     TRY(json::WriteKeyArrayBegin(ctx, "tag-categories"));
 

@@ -384,7 +384,7 @@ struct DrawListAllocator {
 
     DrawList* Allocate(Renderer& r, Fonts const& f) { return lists.Prepend(arena, r, f); }
 
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
     ArenaList<DrawList> lists {};
 };
 

@@ -195,7 +195,7 @@ FolderNode* FirstCommonAncestor(Span<FolderNode*> nodes) {
 
 TEST_CASE(TestFolderFromString) {
     struct FolderNodeAllocator : Allocator {
-        FolderNodeAllocator(ArenaAllocator& arena) : arena(arena) {}
+        FolderNodeAllocator(Arena& arena) : arena(arena) {}
         Span<u8> DoAlloc(usize size, usize alignment) override {
             ASSERT(size == sizeof(FolderNode));
             ++used;
@@ -206,7 +206,7 @@ TEST_CASE(TestFolderFromString) {
             return false;
         }
         void DoFree(Span<u8>) override { PanicIfReached(); }
-        ArenaAllocator& arena;
+        Arena& arena;
         usize used = 0;
     };
 

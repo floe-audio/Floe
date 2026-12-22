@@ -15,7 +15,7 @@ constexpr String k_cache_filename = "library_id_cache.bin"_s;
 
 } // namespace
 
-String LibraryIdCachePath(ArenaAllocator& arena, bool create_parent_dir) {
+String LibraryIdCachePath(Arena& arena, bool create_parent_dir) {
     Array<char, Kb(1)> error_log_storage;
     FixedWriter error_log {error_log_storage};
     auto const path = FloeKnownDirectory(arena,
@@ -26,7 +26,7 @@ String LibraryIdCachePath(ArenaAllocator& arena, bool create_parent_dir) {
 }
 
 void WriteLibraryIdCache(Span<String const> id_strings) {
-    ArenaAllocatorWithInlineStorage<2000> scratch {PageAllocator::Instance()};
+    ArenaStartingFixed<2000> scratch {PageAllocator::Instance()};
     auto const path = LibraryIdCachePath(scratch, true);
 
     auto file = TRY_OR(
@@ -59,7 +59,7 @@ void WriteLibraryIdCache(Span<String const> id_strings) {
     }
 }
 
-void LoadLibraryIdCache(ArenaAllocator& arena) {
+void LoadLibraryIdCache(Arena& arena) {
     auto const path = LibraryIdCachePath(arena, false);
 
     auto file = TRY_OR(OpenFile(path,

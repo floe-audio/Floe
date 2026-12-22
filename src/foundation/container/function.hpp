@@ -84,7 +84,7 @@ struct TrivialFunctionRef<ReturnType(Args...)> {
         }
     }
 
-    TrivialFunctionRef CloneObject(ArenaAllocator& a) const {
+    TrivialFunctionRef CloneObject(Arena& a) const {
         TrivialFunctionRef result;
         result.invoke_function = invoke_function;
         if (function_object_size != 0) {

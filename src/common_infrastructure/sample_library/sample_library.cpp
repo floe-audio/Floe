@@ -11,7 +11,7 @@
 namespace sample_lib {
 
 struct LibraryIdStringRegistryData {
-    ArenaAllocatorWithInlineStorage<256> arena;
+    ArenaStartingFixed<256> arena;
     HashTable<LibraryId, String, NoHash> table;
 };
 
@@ -189,8 +189,8 @@ Optional<FileFormat> DetermineFileFormat(String path) {
 LibraryPtrOrError Read(Reader& reader,
                        FileFormat format,
                        String filepath,
-                       ArenaAllocator& result_arena,
-                       ArenaAllocator& scatch_arena,
+                       Arena& result_arena,
+                       Arena& scatch_arena,
                        Options options) {
     switch (format) {
         case FileFormat::Mdata: return ReadMdata(reader, filepath, result_arena, scatch_arena);
@@ -249,7 +249,7 @@ static auto BuildSorted(Allocator& arena, auto hash_table, FolderNode const* roo
     return result;
 }
 
-VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, ArenaAllocator& scratch_arena) {
+VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& scratch_arena) {
     if (lib.insts_by_id.size)
         FinaliseFolderTree(&lib.root_folders[ToInt(ResourceType::Instrument)], lib.insts_by_id);
     if (lib.irs_by_id.size) FinaliseFolderTree(&lib.root_folders[ToInt(ResourceType::Ir)], lib.irs_by_id);

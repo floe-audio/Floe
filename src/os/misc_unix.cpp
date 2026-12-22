@@ -120,7 +120,7 @@ Optional<MutableString> GetEnvironmentVariable(char const* name, Allocator& a) {
 }
 
 Optional<MutableString> GetEnvironmentVariable(String name, Allocator& a) {
-    ArenaAllocatorWithInlineStorage<500> scratch {PageAllocator::Instance()};
+    ArenaStartingFixed<500> scratch {PageAllocator::Instance()};
     return GetEnvironmentVariable(NullTerminated(name, scratch), a);
 }
 
@@ -272,7 +272,7 @@ ErrorCodeOr<LibraryHandle> LoadLibrary(String path) {
 }
 
 ErrorCodeOr<void*> SymbolFromLibrary(LibraryHandle library, String symbol_name) {
-    ArenaAllocatorWithInlineStorage<200> temp_allocator {Malloc::Instance()};
+    ArenaStartingFixed<200> temp_allocator {Malloc::Instance()};
     auto symbol = dlsym((void*)library, NullTerminated(symbol_name, temp_allocator));
     if (symbol == nullptr) return ErrnoErrorCode(errno, "dlsym");
     return symbol;

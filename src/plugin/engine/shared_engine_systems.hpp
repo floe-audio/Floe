@@ -34,7 +34,7 @@ struct SharedEngineSystems {
     RecursiveMutex registered_floe_instances_mutex {};
     BoundedArray<FloeInstanceIndex, k_max_num_floe_instances> registered_floe_instances {};
 
-    ArenaAllocator arena;
+    Arena arena;
     ThreadsafeErrorNotifications error_notifications {};
     FloePaths paths;
     prefs::Preferences prefs;

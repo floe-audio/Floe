@@ -82,7 +82,7 @@ struct Reader {
     ErrorCodeOr<usize> Read(void* out, usize out_size) { return Read(Span {(u8*)out, out_size}); }
 
     // if it's in-memory the arena isn't used
-    ErrorCodeOr<Span<u8 const>> ReadOrFetchAll(ArenaAllocator& arena) {
+    ErrorCodeOr<Span<u8 const>> ReadOrFetchAll(Arena& arena) {
         pos = 0;
         if (memory) {
             return Span<u8 const> {memory, size};

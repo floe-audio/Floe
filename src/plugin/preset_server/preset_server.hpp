@@ -31,7 +31,7 @@ struct PresetFolder {
     String FullPathForPreset(Preset const& preset, Allocator& a) const;
     bool IsFullPathForPreset(Preset const& preset, String path) const;
 
-    ArenaAllocator arena {Malloc::Instance(), 0, 512};
+    Arena arena {Malloc::Instance(), 0, 512};
 
     String scan_folder {};
     String folder {}; // subpath of scan_folder, if any
@@ -61,12 +61,12 @@ struct PresetServer {
 
     // Other threads can send the server an array of folders that it should scan, and folders to rescan.
     Mutex requests_mutex;
-    ArenaAllocator requests_arena {Malloc::Instance(), 0, 128};
+    Arena requests_arena {Malloc::Instance(), 0, 128};
     Optional<Span<String>> scan_folders_request {};
     ArenaAppendList<String> rescan_folder_requests {};
 
     // Preset thread. Only used by free-list allocators so it's bounded by peak usage.
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
 
     ArenaList<PresetFolder> folder_pool {}; // Allocation for folders
     PathPool scan_folder_path_pool {};
@@ -86,7 +86,7 @@ struct PresetServer {
 
     // Aggregate info rebuilt from scratch on every publish. Only read under the mutex (readers copy it), so
     // the arena can be reset each time.
-    ArenaAllocator published_arena {PageAllocator::Instance()};
+    Arena published_arena {PageAllocator::Instance()};
     TagsBitset used_tags {};
     Set<sample_lib::LibraryId, NoHash> used_libraries {};
     Set<String> authors {};
@@ -148,7 +148,7 @@ bool IsInsideFolder(PresetFolderListing const* listing, usize folder_node_hash);
 bool HasNestedBank(FolderNode const& node);
 
 // Real filepath to the folder.
-Optional<String> FolderPath(FolderNode const* folder, ArenaAllocator& arena);
+Optional<String> FolderPath(FolderNode const* folder, Arena& arena);
 
 struct PresetsSnapshot {
     // Folders that contain presets, grouped by bank in bank order, then sorted by path. These will have
@@ -177,7 +177,7 @@ struct BeginReadFoldersResult {
 // Trigger the server to start the scanning process if its not already doing so.
 void StartScanningIfNeeded(PresetServer& server);
 
-BeginReadFoldersResult BeginReadFolders(PresetServer& server, ArenaAllocator& arena);
+BeginReadFoldersResult BeginReadFolders(PresetServer& server, Arena& arena);
 void EndReadFolders(PresetServer& server, PresetServerReadHandle handle);
 
 Optional<String> FindPresetMatchingUuid(PresetServer& server, u64 preset_uuid, Allocator& allocator);

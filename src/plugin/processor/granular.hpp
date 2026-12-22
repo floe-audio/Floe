@@ -31,7 +31,7 @@ inline bool IsGranular(param_values::PlayMode mode) {
     return false;
 }
 
-inline String HarmonyIntervalName(int semitones, ArenaAllocator& arena) {
+inline String HarmonyIntervalName(int semitones, Arena& arena) {
     // Interval names for semitones 1-12 (positive direction)
     constexpr Array k_interval_names = {
         "Min 2nd"_s, // 1
@@ -106,7 +106,7 @@ constexpr Array k_harmony_presets = {
 };
 // clang-format on
 
-inline String HarmonyIntervalsLabel(HarmonyIntervalsBitset const& intervals, ArenaAllocator& arena) {
+inline String HarmonyIntervalsLabel(HarmonyIntervalsBitset const& intervals, Arena& arena) {
     // Check if the intervals match a named preset
     for (auto const& preset : k_harmony_presets)
         if (intervals == preset.intervals) return preset.name;

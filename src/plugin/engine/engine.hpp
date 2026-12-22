@@ -80,7 +80,7 @@ struct Engine : ProcessorListener {
     clap_host const& host;
     SharedEngineSystems& shared_engine_systems;
     FloeInstanceIndex const instance_index;
-    ArenaAllocator error_arena {PageAllocator::Instance()};
+    Arena error_arena {PageAllocator::Instance()};
     ThreadsafeErrorNotifications error_notifications {};
     AudioProcessor processor {host, *this, shared_engine_systems.prefs};
 

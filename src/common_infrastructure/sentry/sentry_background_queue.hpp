@@ -21,7 +21,7 @@ struct BackgroundQueue {
 namespace detail {
 
 static Optional<UuidArray>
-Submit(ArenaAllocator& scratch_arena, Sentry& sentry, String envelope, EnvelopeWriter& writer) {
+Submit(Arena& scratch_arena, Sentry& sentry, String envelope, EnvelopeWriter& writer) {
     AllocatingWriter response {scratch_arena};
     auto const o = SubmitEnvelope(sentry,
                                   envelope,
@@ -49,7 +49,7 @@ Submit(ArenaAllocator& scratch_arena, Sentry& sentry, String envelope, EnvelopeW
 static void BackgroundThread(BackgroundQueue& queue) {
     auto& sentry = InitGlobalSentry(ParseDsnOrThrow(k_dsn));
 
-    ArenaAllocatorWithInlineStorage<4000> scratch_arena {PageAllocator::Instance()};
+    ArenaStartingFixed<4000> scratch_arena {PageAllocator::Instance()};
 
     InitLogFolderIfNeeded();
 

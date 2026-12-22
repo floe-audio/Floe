@@ -60,6 +60,6 @@ inline ErrorCodeOr<void> WriteKeyValue(Context& c, String key, V const& value) {
 
 // Writes the four library-derivable top-level keys (library, instruments, irs, files_requiring_attribution)
 // into the currently-open object on `ctx`. The caller is responsible for opening the surrounding container.
-ErrorCodeOr<void> Dump(Context& ctx, sample_lib::Library const& lib, ArenaAllocator& arena);
+ErrorCodeOr<void> Dump(Context& ctx, sample_lib::Library const& lib, Arena& arena);
 
 } // namespace library_dump

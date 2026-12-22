@@ -80,7 +80,7 @@ struct ChecksumFileParser {
     usize cursor = 0uz;
 };
 
-ErrorCodeOr<ChecksumTable> ParseChecksumFile(String checksum_file_data, ArenaAllocator& arena) {
+ErrorCodeOr<ChecksumTable> ParseChecksumFile(String checksum_file_data, Arena& arena) {
     ChecksumTable checksum_values;
     ChecksumFileParser parser {checksum_file_data};
     while (auto const line = TRY(parser.ReadLine()))
@@ -88,7 +88,7 @@ ErrorCodeOr<ChecksumTable> ParseChecksumFile(String checksum_file_data, ArenaAll
     return checksum_values;
 }
 
-ErrorCodeOr<u32> ChecksumForFile(String path, ArenaAllocator& scratch_arena) {
+ErrorCodeOr<u32> ChecksumForFile(String path, Arena& scratch_arena) {
     auto const file_data = TRY(ReadEntireFile(path, scratch_arena)).ToByteSpan();
     DEFER {
         if (file_data.size) scratch_arena.Free(file_data);
@@ -96,8 +96,7 @@ ErrorCodeOr<u32> ChecksumForFile(String path, ArenaAllocator& scratch_arena) {
     return Crc32(file_data);
 }
 
-ErrorCodeOr<ChecksumTable>
-ChecksumsForFolder(String folder, ArenaAllocator& arena, ArenaAllocator& scratch_arena) {
+ErrorCodeOr<ChecksumTable> ChecksumsForFolder(String folder, Arena& arena, Arena& scratch_arena) {
     ChecksumTable checksums {};
 
     auto it = TRY(dir_iterator::RecursiveCreate(scratch_arena,
@@ -109,7 +108,7 @@ ChecksumsForFolder(String folder, ArenaAllocator& arena, ArenaAllocator& scratch
                                                 }));
     DEFER { dir_iterator::Destroy(it); };
 
-    ArenaAllocator inner_arena {PageAllocator::Instance()};
+    Arena inner_arena {PageAllocator::Instance()};
 
     while (auto entry = TRY(dir_iterator::Next(it, arena))) {
         if (entry->type == FileType::File) {
@@ -201,8 +200,7 @@ CompareChecksumsResult CompareChecksums(ChecksumTable const& authority,
     }
 }
 
-ErrorCodeOr<bool>
-FileMatchesChecksum(String filepath, ChecksumValues const& checksum, ArenaAllocator& scratch_arena) {
+ErrorCodeOr<bool> FileMatchesChecksum(String filepath, ChecksumValues const& checksum, Arena& scratch_arena) {
     auto f = TRY(OpenFile(filepath, FileMode::Read()));
     auto const file_size = TRY(f.FileSize());
     return file_size == checksum.file_size &&

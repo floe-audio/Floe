@@ -47,19 +47,19 @@ using StoreTable = HashTable<Id, Value*>;
 // Hash table API
 // =================================================================================
 
-StoreTable Read(ArenaAllocator& arena, String data);
+StoreTable Read(Arena& arena, String data);
 ErrorCodeOr<void> Write(StoreTable const& store, Writer& writer);
 
 // Data is cloned.
-void AddValue(StoreTable& store, ArenaAllocator& arena, Id id, Span<u8 const> data);
+void AddValue(StoreTable& store, Arena& arena, Id id, Span<u8 const> data);
 
 template <Arithmetic T>
-PUBLIC void AddValue(StoreTable& store, ArenaAllocator& arena, Id id, T value) {
+PUBLIC void AddValue(StoreTable& store, Arena& arena, Id id, T value) {
     AddValue(store, arena, id, Span<u8 const> {(u8 const*)&value, sizeof(T)});
 }
 
 template <Enum E>
-PUBLIC void AddValue(StoreTable& store, ArenaAllocator& arena, Id id, E value) {
+PUBLIC void AddValue(StoreTable& store, Arena& arena, Id id, E value) {
     UnderlyingType<E> const raw = ToInt(value);
     AddValue(store, arena, id, raw);
 }
@@ -88,7 +88,7 @@ void RemoveValue(StoreTable& store, Id id, Optional<Span<u8 const>> value);
 // =================================================================================
 
 struct Store : StoreTable {
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
     String const filepath;
     Atomic<u64> actual_file_last_modified_microsec {};
     TimePoint time_last_checked {}; // background thread

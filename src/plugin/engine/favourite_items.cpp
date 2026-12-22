@@ -108,7 +108,7 @@ void MigrateLegacyPresetFavourites(prefs::Preferences& prefs, PresetServer& serv
     auto const old_values = prefs::LookupValues(prefs, k_favourite_preset_key_legacy);
     if (!old_values) return;
 
-    ArenaAllocatorWithInlineStorage<2048> scratch_arena {PageAllocator::Instance()};
+    ArenaStartingFixed<2048> scratch_arena {PageAllocator::Instance()};
     auto const [snapshot, handle] = BeginReadFolders(server, scratch_arena);
     DEFER { EndReadFolders(server, handle); };
 

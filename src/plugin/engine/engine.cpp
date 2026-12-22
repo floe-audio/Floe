@@ -70,7 +70,7 @@ Optional<sample_lib::LibraryId> LibraryForOverallBackground(Engine const& engine
     return *first_lib_id;
 }
 
-static void UpdateAttributionText(Engine& engine, ArenaAllocator& scratch_arena) {
+static void UpdateAttributionText(Engine& engine, Arena& scratch_arena) {
     ASSERT(g_is_logical_main_thread);
 
     BoundedArray<sample_lib::Instrument const*, k_num_layers> insts {};
@@ -846,7 +846,7 @@ Engine::PresetFileLoadResult Engine::ReadPresetFile(PresetFileLoad const& reques
     // The file might have been moved or be on an unmounted drive. That's not worth nagging about.
     if (request.is_default_preset && GetFileType(path).ValueOr(FileType::Directory) != FileType::File)
         return k_nullopt;
-    ArenaAllocator scratch_arena {PageAllocator::Instance(), Kb(16)};
+    Arena scratch_arena {PageAllocator::Instance(), Kb(16)};
     return LoadPresetFile(path, scratch_arena);
 }
 
@@ -1008,7 +1008,7 @@ static void LoadDefaultPresetAfterActivationIfNeeded(Engine& engine) {
 }
 
 static void OnMainThread(Engine& engine) {
-    ArenaAllocatorWithInlineStorage<4000> scratch_arena {PageAllocator::Instance()};
+    ArenaStartingFixed<4000> scratch_arena {PageAllocator::Instance()};
     while (auto f = engine.main_thread_callbacks.TryPop(scratch_arena))
         (*f)();
 
@@ -1118,7 +1118,7 @@ Engine::Engine(clap_host const& host,
 }
 
 Engine::~Engine() {
-    ArenaAllocatorWithInlineStorage<1000> scratch_arena {PageAllocator::Instance()};
+    ArenaStartingFixed<1000> scratch_arena {PageAllocator::Instance()};
     Shutdown(preset_file_load, shared_engine_systems.thread_pool);
     Shutdown(preset_file_save,
              shared_engine_systems.thread_pool); // Finishes every save: they're the user's work.

@@ -16,7 +16,7 @@ struct ArenaAppendList {
 
     using Iterator = SinglyLinkedListIterator<Node, Type>;
 
-    Type* Append(ArenaAllocator& arena, Type const& value) {
+    Type* Append(Arena& arena, Type const& value) {
         auto node = arena.NewUninitialised<Node>();
         PLACEMENT_NEW(node) Node {.data = value};
         if (last)

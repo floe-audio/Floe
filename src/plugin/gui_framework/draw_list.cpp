@@ -1320,7 +1320,7 @@ void DrawList::AddTextInRect(Rect r, u32 col, String str, AddTextInRectOptions c
     auto const font_size =
         (options.font_size != 0 ? options.font_size : font->font_size) * options.font_scaling;
 
-    ArenaAllocatorWithInlineStorage<1000> temp_allocator {Malloc::Instance()};
+    ArenaStartingFixed<1000> temp_allocator {Malloc::Instance()};
 
     f32x2 text_size {-1, -1};
     auto text_pos =

@@ -412,7 +412,7 @@ struct Win32Path {
     usize prefix_size; // the number of characters for the long-path prefix
 };
 
-PUBLIC Win32Path MakePathForWin32(Span<WString> parts, ArenaAllocator& arena, bool long_path_prefix) {
+PUBLIC Win32Path MakePathForWin32(Span<WString> parts, Arena& arena, bool long_path_prefix) {
     if (parts.size == 0) return Win32Path {.path = {arena.New<wchar_t>(L'\0'), 0}, .prefix_size = 0};
 
     ArrayList<wchar_t> result {};
@@ -453,7 +453,7 @@ PUBLIC Win32Path MakePathForWin32(Span<WString> parts, ArenaAllocator& arena, bo
     return {.path = {ToOwnedSpan(result, arena).data, size}, .prefix_size = prefix_size};
 }
 
-PUBLIC ErrorCodeOr<Win32Path> MakePathForWin32(String path, ArenaAllocator& arena, bool long_path_prefix) {
+PUBLIC ErrorCodeOr<Win32Path> MakePathForWin32(String path, Arena& arena, bool long_path_prefix) {
     return path::MakePathForWin32(ArrayT<WString>({Widen(arena, path).Value()}), arena, long_path_prefix);
 }
 
@@ -559,7 +559,7 @@ struct DisplayPathOptions {
 
 PUBLIC String MakeDisplayPath(String path,
                               DisplayPathOptions options,
-                              ArenaAllocator& arena,
+                              Arena& arena,
                               Format format = Format::Native) {
     constexpr String k_stylized_dir_separator = " › "_s;
     constexpr String k_compact_symbol = "…"_s;

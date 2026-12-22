@@ -250,5 +250,5 @@ struct AtomicRefList {
     Atomic<Node*> live_list {}; // Reader or writer thread.
     Node* dead_list {}; // Writer thread.
     Node* free_list {}; // Writer thread.
-    ArenaAllocator arena {Malloc::Instance()}; // Writer thread.
+    Arena arena {Malloc::Instance()}; // Writer thread.
 };

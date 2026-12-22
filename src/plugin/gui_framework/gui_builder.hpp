@@ -190,7 +190,7 @@ struct GuiBuilder {
     bool IsLayoutPass() const { return state->pass == GuiBuilderPass::LayoutBoxes; }
     bool IsInputAndRenderPass() const { return state->pass == GuiBuilderPass::HandleInputAndRender; }
 
-    ArenaAllocator& arena; // Scratch arena, cleared each frame.
+    Arena& arena; // Scratch arena, cleared each frame.
     imgui::Context& imgui;
     Fonts& fonts;
     Config config;

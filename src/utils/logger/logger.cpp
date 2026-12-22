@@ -178,7 +178,7 @@ void Trace(ModuleName module_name, String message, SourceLocation loc) {
 constexpr auto k_log_extension = ".log"_ca;
 constexpr auto k_latest_log_filename = ConcatArrays("latest"_ca, k_log_extension);
 
-ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(ArenaAllocator& scratch_arena) {
+ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(Arena& scratch_arena) {
     InitLogFolderIfNeeded();
 
     constexpr usize k_max_log_files = 10;
@@ -284,7 +284,7 @@ LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(
         InitLogFolderIfNeeded();
 
         auto seed = RandomSeed();
-        ArenaAllocatorWithInlineStorage<500> arena {PageAllocator::Instance()};
+        ArenaStartingFixed<500> arena {PageAllocator::Instance()};
 
         auto const log_folder = *LogFolder();
         if constexpr (!IS_LINUX) ASSERT(IsValidUtf8(log_folder));

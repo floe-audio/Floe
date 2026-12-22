@@ -387,7 +387,7 @@ Optional<Version> MacosBundleVersion(String path) {
     NSString* beta_version = bundle.infoDictionary[@"Beta_Version"];
     auto const version = FromNullTerminated(version_string.UTF8String);
     if (beta_version == nil || !beta_version.length) return ParseVersionString(version);
-    ArenaAllocatorWithInlineStorage<64> temp_arena {Malloc::Instance()};
+    ArenaStartingFixed<64> temp_arena {Malloc::Instance()};
     return ParseVersionString(Format(temp_arena, "{}-Beta{}", version, beta_version.UTF8String));
 }
 
@@ -433,7 +433,7 @@ struct MacWatcher {
         FSEventStreamEventFlags flags;
     };
     Mutex event_mutex;
-    ArenaAllocator event_arena {PageAllocator::Instance()};
+    Arena event_arena {PageAllocator::Instance()};
     ArenaAppendList<Event> events;
 };
 

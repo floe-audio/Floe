@@ -77,7 +77,7 @@ void GlobalInit(GlobalInitOptions options) {
     SetPanicHook([](char const* message_c_str, SourceLocation loc, uintptr loc_pc) {
         // We don't have to be signal-safe here.
 
-        ArenaAllocatorWithInlineStorage<2000> arena {PageAllocator::Instance()};
+        ArenaStartingFixed<2000> arena {PageAllocator::Instance()};
 
         auto const stacktrace = CurrentStacktrace(ProgramCounter {loc_pc});
         auto const thread_id = CurrentThreadId();

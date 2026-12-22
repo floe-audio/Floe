@@ -33,7 +33,7 @@ enum class PresetFormat : u8 { Floe, Mirage, Count };
 Optional<PresetFormat> PresetFormatFromPath(String path);
 
 ErrorCodeOr<void> DecodeMirageJsonState(StateSnapshot& state,
-                                        ArenaAllocator& scratch_arena,
+                                        Arena& scratch_arena,
                                         String json_data,
                                         bool adapt_for_latest_version = true);
 
@@ -46,12 +46,10 @@ ErrorCodeOr<StateSnapshot>
 DecodeFromMemory(Span<u8 const> data, StateSource source, DecodeStateOptions options = {});
 
 ErrorCodeOr<StateSnapshot>
-LoadPresetFile(String filepath, ArenaAllocator& scratch_arena, DecodeStateOptions options = {});
+LoadPresetFile(String filepath, Arena& scratch_arena, DecodeStateOptions options = {});
 
-ErrorCodeOr<StateSnapshot> LoadPresetFile(PresetFormat format,
-                                          Reader& reader,
-                                          ArenaAllocator& scratch_arena,
-                                          DecodeStateOptions options = {});
+ErrorCodeOr<StateSnapshot>
+LoadPresetFile(PresetFormat format, Reader& reader, Arena& scratch_arena, DecodeStateOptions options = {});
 
 // The caller is responsible for setting state.extras.preset_uuid before calling - that value is what
 // gets embedded in the file and becomes the preset's identity.

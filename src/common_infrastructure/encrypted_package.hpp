@@ -99,6 +99,6 @@ inline Reader ReaderFromDecryptingReader(DecryptingReader& dr) {
 }
 
 // Returns the encrypted data including header.
-ErrorCodeOr<Span<u8>> Encrypt(Span<u8 const> plaintext, Span<u8 const> package_key, ArenaAllocator& arena);
+ErrorCodeOr<Span<u8>> Encrypt(Span<u8 const> plaintext, Span<u8 const> package_key, Arena& arena);
 
 } // namespace encrypted_package

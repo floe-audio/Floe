@@ -37,8 +37,7 @@ struct ImageF32 {
 
 ErrorCodeOr<ImageBytes> DecodeImage(Span<u8 const> image_data, Allocator& allocator);
 
-ErrorCodeOr<ImageBytes>
-DecodeImageFromFile(String filename, ArenaAllocator& scratch_arena, Allocator& allocator);
+ErrorCodeOr<ImageBytes> DecodeImageFromFile(String filename, Arena& scratch_arena, Allocator& allocator);
 
 Optional<ImageBytes> ResizeImage(ImageBytes image, u16 new_width, Allocator& allocator);
 
@@ -54,7 +53,7 @@ struct BlurredImageBackgroundOptions {
 
 ImageBytes CreateBlurredLibraryBackground(ImageBytes original,
                                           Allocator& allocator,
-                                          ArenaAllocator& scratch_arena,
+                                          Arena& scratch_arena,
                                           BlurredImageBackgroundOptions options);
 
 ImageID CreateImageIdChecked(Renderer& renderer, ImageBytes const& px);

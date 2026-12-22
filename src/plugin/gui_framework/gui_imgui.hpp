@@ -219,7 +219,7 @@ enum class ViewportScrollbarVisibility : u8 {
 };
 
 struct ViewportConfig {
-    ViewportConfig Clone(ArenaAllocator& arena) {
+    ViewportConfig Clone(Arena& arena) {
         auto result = *this;
         result.draw_background = result.draw_background.CloneObject(arena);
         result.draw_scrollbars = result.draw_scrollbars.CloneObject(arena);
@@ -788,7 +788,7 @@ struct Context {
     //
     //
 
-    Context(ArenaAllocator& scratch_arena);
+    Context(Arena& scratch_arena);
     void BeginFrame(ViewportConfig config, Fonts& fonts); // Call at the start of the frame
     void EndFrame(); // Call at the end of the frame
 
@@ -829,7 +829,7 @@ struct Context {
 
     bool debug_show_register_widget_overlay = false;
 
-    ArenaAllocator& scratch_arena;
+    Arena& scratch_arena;
 
     stb::STB_TexteditState stb_state = {};
     Id active_text_input = k_null_id;
@@ -856,7 +856,7 @@ struct Context {
 
     MallocArrayList<Viewport*> sorted_viewports {};
 
-    ArenaAllocator viewport_arena {Malloc::Instance(), 0, sizeof(Viewport) * 12};
+    Arena viewport_arena {Malloc::Instance(), 0, sizeof(Viewport) * 12};
 
     // Grows whenever a different BeginViewport is called for the first time. Viewports are never removed.
     ArenaAppendList<Viewport> viewports {};
@@ -915,7 +915,7 @@ struct Context {
         String name;
     };
     bool record_interactive_elements = false;
-    ArenaAllocator interactive_elements_arena {Malloc::Instance()};
+    Arena interactive_elements_arena {Malloc::Instance()};
     ArenaAppendList<InteractiveElement> interactive_elements {};
     DynamicHashTable<Id, InteractiveElement*, NoHash> interactive_elements_by_id {Malloc::Instance()};
 

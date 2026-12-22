@@ -34,8 +34,7 @@ static void NotifyAllChannelsOfLibraryChange(Server& server, sample_lib::Library
 }
 
 // server-thread. Returns true if libraries are still scanning.
-static bool
-UpdateLibraryJobs(Server& server, ArenaAllocator& scratch_arena, Optional<DirectoryWatcher>& watcher) {
+static bool UpdateLibraryJobs(Server& server, Arena& scratch_arena, Optional<DirectoryWatcher>& watcher) {
     ASSERT_EQ(CurrentThreadId(), server.server_thread_id);
     ZoneNamed(outer, true);
 
@@ -729,7 +728,7 @@ static void DumpPendingResourcesDebugInfo(PendingResources& pending_resources) {
 }
 
 static bool ConsumeResourceRequests(PendingResources& pending_resources,
-                                    ArenaAllocator& arena,
+                                    Arena& arena,
                                     ThreadsafeQueue<QueuedRequest>& request_queue) {
     ASSERT_EQ(CurrentThreadId(), pending_resources.server_thread_id);
     bool any_requests = false;
@@ -1197,7 +1196,7 @@ static void ServerThreadProc(Server& server) {
 
     server.server_thread_id = CurrentThreadId();
 
-    ArenaAllocator scratch_arena {PageAllocator::Instance(), Kb(128)};
+    Arena scratch_arena {PageAllocator::Instance(), Kb(128)};
     auto watcher = CreateDirectoryWatcher(server.error_notifications);
     DEFER {
         if (PanicOccurred()) return;
@@ -1315,8 +1314,7 @@ static sample_lib::Library* BuiltinLibrary() {
 
     static bool init = false;
     if (!Exchange(init, true)) {
-        [[clang::no_destroy]] static ArenaAllocatorWithInlineStorage<Kb(16)> alloc {
-            PageAllocator::Instance()};
+        [[clang::no_destroy]] static ArenaStartingFixed<Kb(16)> alloc {PageAllocator::Instance()};
 
         auto const embedded_irs = GetEmbeddedIrs();
 
@@ -1334,7 +1332,7 @@ static sample_lib::Library* BuiltinLibrary() {
 
             auto const id = ToString(embedded_ir.id);
 
-            ArenaAllocatorWithInlineStorage<200> scratch_arena {PageAllocator::Instance()};
+            ArenaStartingFixed<200> scratch_arena {PageAllocator::Instance()};
 
             auto ir = alloc.NewUninitialised<sample_lib::ImpulseResponse>();
             PLACEMENT_NEW(ir)
@@ -1365,7 +1363,7 @@ static sample_lib::Library* BuiltinLibrary() {
             builtin_library.irs_by_id.InsertWithoutGrowing(id, ir);
         }
 
-        ArenaAllocatorWithInlineStorage<100> scratch_arena {PageAllocator::Instance()};
+        ArenaStartingFixed<100> scratch_arena {PageAllocator::Instance()};
         MUST(sample_lib::detail::PostReadBookkeeping(builtin_library, alloc, scratch_arena));
 
         LogDebug(ModuleName::SampleLibraryServer,
@@ -1459,14 +1457,14 @@ bool WaitIfLibrariesAreScanning(Server& server, Optional<u32> timeout_ms) {
 void RequestScanningOfUnscannedFolders(Server& server) { ScanUnscannedFolders(server.scan_folders); }
 
 void RescanFolder(Server& server, String path) {
-    ArenaAllocatorWithInlineStorage<4000> scratch_arena {PageAllocator::Instance()};
+    ArenaStartingFixed<4000> scratch_arena {PageAllocator::Instance()};
     for (auto const f : GetFolders(server.scan_folders, scratch_arena))
         if (path::Equal(f, path) || path::IsWithinDirectory(path, f))
             AsyncScanFolder(server.scan_folders, f, true);
 }
 
 void RescanAllFolders(Server& server) {
-    ArenaAllocatorWithInlineStorage<4000> scratch_arena {PageAllocator::Instance()};
+    ArenaStartingFixed<4000> scratch_arena {PageAllocator::Instance()};
     for (auto const f : GetFolders(server.scan_folders, scratch_arena))
         AsyncScanFolder(server.scan_folders, f, true);
 }
@@ -1485,7 +1483,7 @@ bool LibraryLessThan(sample_lib::LibraryId const&,
     return val_a->name < val_b->name;
 }
 
-LibrariesTable MakeTable(Span<ResourcePointer<sample_lib::Library>> libs, ArenaAllocator& arena) {
+LibrariesTable MakeTable(Span<ResourcePointer<sample_lib::Library>> libs, Arena& arena) {
     LibrariesTable result;
     result.Reserve(arena, libs.size);
     for (auto const& l : libs) {
@@ -1495,7 +1493,7 @@ LibrariesTable MakeTable(Span<ResourcePointer<sample_lib::Library>> libs, ArenaA
     return result;
 }
 
-Span<ResourcePointer<sample_lib::Library>> AllLibrariesRetained(Server& server, ArenaAllocator& arena) {
+Span<ResourcePointer<sample_lib::Library>> AllLibrariesRetained(Server& server, Arena& arena) {
     // IMPROVE: is this slow to do at every request for a library?
     RequestScanningOfUnscannedFolders(server);
 
@@ -1510,7 +1508,7 @@ Span<ResourcePointer<sample_lib::Library>> AllLibrariesRetained(Server& server, 
     return ToOwnedSpan(result, arena);
 }
 
-LibrariesTable AllLibrariesRetainedAsTable(Server& server, ArenaAllocator& arena) {
+LibrariesTable AllLibrariesRetainedAsTable(Server& server, Arena& arena) {
     // IMPROVE: is this slow to do at every request for a library?
     RequestScanningOfUnscannedFolders(server);
 

@@ -282,7 +282,7 @@ static void HandleStandaloneScreenshotHotkey(GuiState& g, GuiFrameContext const&
             lib_name = (*lib_ptr)->name;
     }
 
-    ArenaAllocator scratch {PageAllocator::Instance()};
+    Arena scratch {PageAllocator::Instance()};
 
     String const slug = ({
         auto buffer = scratch.Alloc<char>(lib_name.size);
@@ -414,10 +414,10 @@ void MidPanel(GuiState& g, Rect bounds, GuiFrameContext const& frame_context) {
 constexpr u64 k_tab_id = HashFnv1a("mid_panel.tab");
 
 GuiSubsystem<MidPanelState> const g_mid_panel_subsystem {
-    .encode = [](MidPanelState const& s,
-                 imgui::Context&,
-                 persistent_store::StoreTable& out,
-                 ArenaAllocator& arena) { persistent_store::AddValue(out, arena, k_tab_id, s.tab); },
+    .encode =
+        [](MidPanelState const& s, imgui::Context&, persistent_store::StoreTable& out, Arena& arena) {
+            persistent_store::AddValue(out, arena, k_tab_id, s.tab);
+        },
     .decode =
         [](MidPanelState& s, imgui::Context&, persistent_store::StoreTable const& store) {
             persistent_store::ReadEnum(store, k_tab_id, s.tab);

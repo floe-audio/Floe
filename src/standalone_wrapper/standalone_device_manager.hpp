@@ -83,12 +83,12 @@ struct DeviceManager {
 
         bool portmidi_initialised = false;
 
-        ArenaAllocator enum_arena {PageAllocator::Instance()};
+        Arena enum_arena {PageAllocator::Instance()};
         Span<Input> inputs {};
 
         // The names of the inputs that should be open. Until the user changes it, it's whichever input is
         // the system default.
-        ArenaAllocator enabled_names_arena {Malloc::Instance()};
+        Arena enabled_names_arena {Malloc::Instance()};
         MallocArrayList<String> enabled_names {};
         bool enabled_names_chosen_by_user = false;
 
@@ -118,7 +118,7 @@ struct DeviceManager {
 
     DeviceManagerHostCallbacks host_callbacks {};
 
-    ArenaAllocator enum_arena {PageAllocator::Instance()};
+    Arena enum_arena {PageAllocator::Instance()};
 
     enum class PendingCommand : u8 { None, SelectAudio, SetMidiEnabled, SelectBackend, Refresh };
     PendingCommand pending_command = PendingCommand::None;
@@ -130,7 +130,7 @@ struct DeviceManager {
     Optional<persistent_store::Store> store;
 };
 
-void InitDevices(DeviceManager& dm, ArenaAllocator& arena);
+void InitDevices(DeviceManager& dm, Arena& arena);
 void DeinitDevices(DeviceManager& dm);
 
 void PollDeviceChanges(DeviceManager& dm);

@@ -77,7 +77,7 @@ struct TimedMidiMessage {
     MidiMessage message;
 };
 
-static Span<TimedMidiMessage> MakeNotePattern(ArenaAllocator& arena, u32 num_frames) {
+static Span<TimedMidiMessage> MakeNotePattern(Arena& arena, u32 num_frames) {
     auto const interval_frames = (u32)(k_note_interval_seconds * k_sample_rate);
     auto const hold_frames = (u32)(k_note_hold_seconds * k_sample_rate);
 

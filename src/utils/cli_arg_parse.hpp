@@ -148,7 +148,7 @@ PUBLIC ErrorCodeOr<void> PrintUsage(Writer& writer,
     return k_success;
 }
 
-PUBLIC Span<String> ArgsToStringsSpan(ArenaAllocator& arena, ArgsCstr args, bool include_program_name) {
+PUBLIC Span<String> ArgsToStringsSpan(Arena& arena, ArgsCstr args, bool include_program_name) {
     ASSERT(args.size > 0);
     auto const argv_start_index = (usize)(include_program_name ? 0 : 1);
     auto const result_size = (usize)args.size - argv_start_index;
@@ -202,9 +202,8 @@ PUBLIC KeyVal SplitKeyAndInlineValue(String arg) {
 // since flags greedily collect values until the next flag; callers wanting positionals must therefore place
 // them before any flag on the command line. (This function is arity-unaware; ParseCommandLineArgs supports
 // GNU-style mixing of positionals and flags.)
-PUBLIC HashTable<String, Span<String>> ArgsToKeyValueTable(ArenaAllocator& arena,
-                                                           Span<String const> args,
-                                                           ArrayList<String>* positionals_out = nullptr) {
+PUBLIC HashTable<String, Span<String>>
+ArgsToKeyValueTable(Arena& arena, Span<String const> args, ArrayList<String>* positionals_out = nullptr) {
     DynamicHashTable<String, Span<String>> result {arena};
     String current_key {};
     ArrayList<String> current_values {};
@@ -235,7 +234,7 @@ PUBLIC HashTable<String, Span<String>> ArgsToKeyValueTable(ArenaAllocator& arena
 }
 
 PUBLIC HashTable<String, Span<String>>
-ArgsToKeyValueTable(ArenaAllocator& arena, ArgsCstr args, ArrayList<String>* positionals_out = nullptr) {
+ArgsToKeyValueTable(Arena& arena, ArgsCstr args, ArrayList<String>* positionals_out = nullptr) {
     return ArgsToKeyValueTable(arena, ArgsToStringsSpan(arena, args, false), positionals_out);
 }
 
@@ -261,7 +260,7 @@ struct ParseCommandLineArgsOptions {
 
 // always returns a span the same size as the arg_defs, if an arg wasn't set it will have was_provided = false
 PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
-                                                              ArenaAllocator& arena,
+                                                              Arena& arena,
                                                               String program_name,
                                                               Span<String const> args,
                                                               Span<CommandLineArgDefinition const> arg_defs,
@@ -449,7 +448,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
 }
 
 PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
-                                                              ArenaAllocator& arena,
+                                                              Arena& arena,
                                                               ArgsCstr args,
                                                               Span<CommandLineArgDefinition const> arg_defs,
                                                               ParseCommandLineArgsOptions options = {}) {
@@ -462,7 +461,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
 }
 
 PUBLIC ValueOrError<Span<CommandLineArg>, int>
-ParseCommandLineArgsStandard(ArenaAllocator& arena,
+ParseCommandLineArgsStandard(Arena& arena,
                              ArgsCstr args,
                              Span<CommandLineArgDefinition const> arg_defs,
                              ParseCommandLineArgsOptions options = {
@@ -539,7 +538,7 @@ PUBLIC ErrorCodeOr<void> PrintSubcommandsUsage(Writer& writer,
 }
 
 PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
-                                                                 ArenaAllocator& arena,
+                                                                 Arena& arena,
                                                                  ArgsCstr argv,
                                                                  Span<CommandLineSubcommand const> subs,
                                                                  ParseSubcommandsOptions options = {}) {
@@ -601,7 +600,7 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
 }
 
 PUBLIC ValueOrError<ParsedSubcommand, int>
-ParseCommandLineSubcommandsStandard(ArenaAllocator& arena,
+ParseCommandLineSubcommandsStandard(Arena& arena,
                                     ArgsCstr argv,
                                     Span<CommandLineSubcommand const> subs,
                                     ParseSubcommandsOptions options = {}) {

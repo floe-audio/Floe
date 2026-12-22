@@ -91,7 +91,7 @@ static ErrorCodeOr<void> HttpRequestImpl(String url,
                                          Optional<String> body,
                                          Writer* response_writer,
                                          RequestOptions options) {
-    ArenaAllocatorWithInlineStorage<1000> temp_arena {Malloc::Instance()};
+    ArenaStartingFixed<1000> temp_arena {Malloc::Instance()};
 
     URL_COMPONENTS url_comps {};
     url_comps.dwStructSize = sizeof(URL_COMPONENTS);

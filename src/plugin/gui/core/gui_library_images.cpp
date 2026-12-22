@@ -36,7 +36,7 @@ using ImagePixelsOrFailure = ValueOrError<ImageBytes, LibraryImages::LoadFailure
 static ImagePixelsOrFailure ImagePixelsFromLibrary(sample_lib::LibraryId lib_id,
                                                    LibraryImageType type,
                                                    sample_lib_server::Server& server,
-                                                   ArenaAllocator& scratch_arena,
+                                                   Arena& scratch_arena,
                                                    Allocator& result_allocator,
                                                    bool log_failure) {
     auto const filename = FilenameForLibraryImageType(type);
@@ -110,7 +110,7 @@ static bool UsesFloeIcon(sample_lib::LibraryId lib_id) {
     return lib_id == sample_lib::k_builtin_library_id || lib_id == sample_lib::k_waveform_library_id;
 }
 
-static Optional<ImageBytes> FloeIconPixels(ArenaAllocator& result_allocator) {
+static Optional<ImageBytes> FloeIconPixels(Arena& result_allocator) {
     auto const image_data = EmbeddedIconImage();
     if (!image_data.size) return k_nullopt;
     auto outcome = DecodeImage({image_data.data, image_data.size}, result_allocator);
@@ -133,7 +133,7 @@ static void AsyncLoadIcon(sample_lib::LibraryId lib_id,
                      log_failure,
                      desired_icon_size = CheckedCast<u16>(Ceil(WwToPixels(k_library_icon_standard_size)) *
                                                           2)]() -> LibraryImages::LoadedIcon {
-                ArenaAllocator scratch_arena {PageAllocator::Instance()};
+                Arena scratch_arena {PageAllocator::Instance()};
                 auto const pixels = ({
                     ImagePixelsOrFailure p = LibraryImages::LoadFailure::Missing;
                     if (UsesFloeIcon(lib_id)) {
@@ -187,7 +187,7 @@ static void AsyncLoadBackgrounds(sample_lib::LibraryId lib_id,
                      &server,
                      log_failure,
                      window_width = GuiIo().in.window_size.width]() -> LibraryImages::LoadedBackgrounds {
-                ArenaAllocator scratch_arena {PageAllocator::Instance()};
+                Arena scratch_arena {PageAllocator::Instance()};
 
                 auto const pixels_or_failure = ({
                     ImagePixelsOrFailure p = LibraryImages::LoadFailure::Missing;

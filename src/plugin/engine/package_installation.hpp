@@ -72,7 +72,7 @@ struct InstallJob {
         FileOverwritable,
     };
 
-    ArenaAllocator& arena;
+    Arena& arena;
     Atomic<State> state {State::Installing};
     Atomic<bool> abort {false};
     String const path;
@@ -131,7 +131,7 @@ struct CreateJobOptions {
 };
 
 // [main thread]
-InstallJob* CreateInstallJob(ArenaAllocator& arena, CreateJobOptions opts);
+InstallJob* CreateInstallJob(Arena& arena, CreateJobOptions opts);
 
 // [main thread]
 void DestroyInstallJob(InstallJob* job);
@@ -180,7 +180,7 @@ struct ManagedInstallJob {
     ~ManagedInstallJob() {
         if (job) DestroyInstallJob(job);
     }
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
     InstallJob* job {};
 };
 

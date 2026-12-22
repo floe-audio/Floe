@@ -14,7 +14,7 @@ constexpr auto k_autosave_filename_prefix = "autosave"_ca;
 
 // background thread
 static ErrorCodeOr<void>
-CleanupExcessInstanceAutosaves(AutosaveState& state, FloePaths const& paths, ArenaAllocator& scratch_arena) {
+CleanupExcessInstanceAutosaves(AutosaveState& state, FloePaths const& paths, Arena& scratch_arena) {
     ZoneScoped;
 
     auto const wildcard = FormatInline<32>("*{}*", InstanceId(state));
@@ -64,7 +64,7 @@ CleanupExcessInstanceAutosaves(AutosaveState& state, FloePaths const& paths, Are
 static ErrorCodeOr<void>
 Autosave(AutosaveState& state, StateSnapshot const& snapshot, FloePaths const& paths) {
     ZoneScoped;
-    ArenaAllocatorWithInlineStorage<2000> arena {PageAllocator::Instance()};
+    ArenaStartingFixed<2000> arena {PageAllocator::Instance()};
 
     auto seed = RandomSeed();
     Array<char, 64> filename_storage;
@@ -102,9 +102,8 @@ Autosave(AutosaveState& state, StateSnapshot const& snapshot, FloePaths const& p
 }
 
 // background thread
-ErrorCodeOr<void> CleanupOldAutosavesIfNeeded(FloePaths const& paths,
-                                              ArenaAllocator& scratch_arena,
-                                              u16 k_autosave_max_age_days) {
+ErrorCodeOr<void>
+CleanupOldAutosavesIfNeeded(FloePaths const& paths, Arena& scratch_arena, u16 k_autosave_max_age_days) {
     ZoneScoped;
     constexpr auto k_wildcard =
         ConcatArrays("*"_ca, k_autosave_filename_prefix, "*"_ca, FLOE_PRESET_FILE_EXTENSION ""_ca);
@@ -194,7 +193,7 @@ void AutosaveToFileIfNeeded(AutosaveState& state, FloePaths const& paths) {
             if (error != FilesystemError::DiskFull)
                 ReportError(ErrorLevel::Error, HashFnv1a("autosave"), "autosave failed: {}", error);
         });
-        ArenaAllocatorWithInlineStorage<1000> scratch_arena {PageAllocator::Instance()};
+        ArenaStartingFixed<1000> scratch_arena {PageAllocator::Instance()};
         static bool first_call = true;
         if (Exchange(first_call, false)) {
             TRY_OR(

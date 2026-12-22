@@ -21,6 +21,6 @@ struct ScreenshotPrepContext {
 
 template <typename State>
 struct GuiSubsystem {
-    void (*encode)(State const&, imgui::Context&, persistent_store::StoreTable&, ArenaAllocator&) = nullptr;
+    void (*encode)(State const&, imgui::Context&, persistent_store::StoreTable&, Arena&) = nullptr;
     void (*decode)(State&, imgui::Context&, persistent_store::StoreTable const&) = nullptr;
 };

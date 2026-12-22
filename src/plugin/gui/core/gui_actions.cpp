@@ -7,7 +7,7 @@
 #include "preset_server/preset_server.hpp"
 
 ErrorCodeOr<void> TrashFile(TrashRequest const& request) {
-    ArenaAllocatorWithInlineStorage<Kb(1)> scratch_arena {Malloc::Instance()};
+    ArenaStartingFixed<Kb(1)> scratch_arena {Malloc::Instance()};
     TRY(TrashFileOrDirectory(request.path, scratch_arena));
     return k_success;
 }

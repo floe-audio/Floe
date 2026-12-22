@@ -19,7 +19,7 @@
 namespace ld = library_dump;
 using CliArgId = LibraryInspectorCliArgId;
 
-static ErrorCodeOr<String> ResolveLibraryFile(ArenaAllocator& arena, String input_path) {
+static ErrorCodeOr<String> ResolveLibraryFile(Arena& arena, String input_path) {
     auto const abs = TRY(CanonicalizePath(arena, input_path));
     auto const info = TRY(GetFileType(abs));
     if (info != FileType::File) return ErrorCode {CommonError::NotFound};
@@ -34,7 +34,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     });
     DEFER { GlobalDeinit({.shutdown_error_reporting = false}); };
 
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
 
     Span<String> positionals {};
     auto const cli_args = TRY(
@@ -80,8 +80,8 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
 
     AllocatingWriter lua_print {arena};
     AllocatingWriter file_check {arena};
-    ArenaAllocator lib_arena {PageAllocator::Instance()};
-    ArenaAllocator scratch_arena {PageAllocator::Instance()};
+    Arena lib_arena {PageAllocator::Instance()};
+    Arena scratch_arena {PageAllocator::Instance()};
 
     sample_lib::Library* lib = nullptr;
     Optional<sample_lib::Error> parse_error {};

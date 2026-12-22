@@ -38,7 +38,7 @@ TEST_CASE(TestPathPool) {
 }
 
 TEST_CASE(TestPathPoolFreeListReuse) {
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
     PathPool pool;
 
     auto const s1 = pool.Clone("hello_world"_s, arena);

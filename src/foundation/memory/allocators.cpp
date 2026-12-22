@@ -6,16 +6,16 @@
 
 #include "benchmarks/framework.hpp"
 
-struct ArenaAllocatorMalloc : ArenaAllocator {
-    ArenaAllocatorMalloc() : ArenaAllocator(Malloc::Instance()) {}
+struct ArenaMalloc : Arena {
+    ArenaMalloc() : Arena(Malloc::Instance()) {}
 };
 
-struct ArenaAllocatorPage : ArenaAllocator {
-    ArenaAllocatorPage() : ArenaAllocator(PageAllocator::Instance()) {}
+struct ArenaPage : Arena {
+    ArenaPage() : Arena(PageAllocator::Instance()) {}
 };
 
-struct ArenaAllocatorWithInlineStorage100 : ArenaAllocatorWithInlineStorage<100> {
-    ArenaAllocatorWithInlineStorage100() : ArenaAllocatorWithInlineStorage<100>(Malloc::Instance()) {}
+struct ArenaStartingFixed100 : ArenaStartingFixed<100> {
+    ArenaStartingFixed100() : ArenaStartingFixed<100>(Malloc::Instance()) {}
 };
 
 template <typename AllocatorType>
@@ -179,10 +179,10 @@ TEST_CASE(TestAllocatorTypes) {
     return k_success;
 }
 
-TEST_CASE(TestArenaAllocatorCursor) {
+TEST_CASE(TestArenaCursor) {
     LeakDetectingAllocator leak_detecting_allocator;
     constexpr usize k_first_region_size = 64;
-    ArenaAllocator arena {leak_detecting_allocator, k_first_region_size};
+    Arena arena {leak_detecting_allocator, k_first_region_size};
     CHECK(arena.first == arena.last);
     CHECK_OP(arena.first->BufferSize(), ==, k_first_region_size);
 
@@ -219,13 +219,13 @@ TEST_CASE(TestArenaAllocatorCursor) {
     return k_success;
 }
 
-TEST_CASE(TestArenaAllocatorInlineStorage) {
+TEST_CASE(TestArenaStartingFixed) {
     LeakDetectingAllocator leak_detecting_allocator;
 
     SUBCASE("inline storage used for first region") {
         constexpr usize k_size = 1024;
         alignas(k_max_alignment) u8 inline_storage[k_size];
-        ArenaAllocator arena(leak_detecting_allocator, {inline_storage, k_size});
+        Arena arena(leak_detecting_allocator, {inline_storage, k_size});
 
         // First allocation should come from inline storage
         auto ptr1 = arena.Alloc<u64>(10);
@@ -233,7 +233,7 @@ TEST_CASE(TestArenaAllocatorInlineStorage) {
         CHECK(arena.TotalUsed() == ptr1.size * sizeof(u64));
 
         // Fill most of inline storage
-        auto remaining_space = k_size - ArenaAllocator::Region::HeaderAllocSize() - arena.TotalUsed();
+        auto remaining_space = k_size - Arena::Region::HeaderAllocSize() - arena.TotalUsed();
         auto ptr2 = arena.Alloc<u8>(remaining_space - 64);
         CHECK(ptr2.data >= inline_storage && ptr2.data < inline_storage + k_size);
     }
@@ -241,10 +241,10 @@ TEST_CASE(TestArenaAllocatorInlineStorage) {
     SUBCASE("fallback to child allocator when inline storage full") {
         constexpr usize k_size = 256;
         alignas(k_max_alignment) u8 inline_storage[k_size];
-        ArenaAllocator arena(leak_detecting_allocator, {inline_storage, k_size});
+        Arena arena(leak_detecting_allocator, {inline_storage, k_size});
 
         // Fill inline storage
-        auto inline_capacity = k_size - ArenaAllocator::Region::HeaderAllocSize() - 32;
+        auto inline_capacity = k_size - Arena::Region::HeaderAllocSize() - 32;
         auto ptr1 = arena.Alloc<u8>(inline_capacity);
         CHECK(ptr1.data >= inline_storage && ptr1.data < inline_storage + k_size);
 
@@ -258,7 +258,7 @@ TEST_CASE(TestArenaAllocatorInlineStorage) {
         alignas(k_max_alignment) u8 inline_storage[k_size];
 
         {
-            ArenaAllocator arena(leak_detecting_allocator, {inline_storage, k_size});
+            Arena arena(leak_detecting_allocator, {inline_storage, k_size});
             auto ptr = arena.Alloc<u32>(32);
             CHECK((u8*)ptr.data >= inline_storage && (u8*)ptr.data < inline_storage + k_size);
 
@@ -271,7 +271,7 @@ TEST_CASE(TestArenaAllocatorInlineStorage) {
     }
 
     SUBCASE("empty inline storage handled gracefully") {
-        ArenaAllocator arena(leak_detecting_allocator, Span<u8> {});
+        Arena arena(leak_detecting_allocator, Span<u8> {});
 
         auto ptr = arena.Alloc<u64>(8);
         CHECK(ptr.size == 8);
@@ -280,7 +280,7 @@ TEST_CASE(TestArenaAllocatorInlineStorage) {
     SUBCASE("tiny inline storage too small for region header") {
         constexpr usize k_size = 16;
         alignas(k_max_alignment) u8 tiny_storage[k_size];
-        ArenaAllocator arena(leak_detecting_allocator, {tiny_storage, ArraySize(tiny_storage)});
+        Arena arena(leak_detecting_allocator, {tiny_storage, ArraySize(tiny_storage)});
 
         // Should fallback to child allocator since storage too small for header
         auto ptr = arena.Alloc<u32>(4);
@@ -291,14 +291,14 @@ TEST_CASE(TestArenaAllocatorInlineStorage) {
 }
 
 TEST_REGISTRATION(RegisterAllocatorTests) {
-    REGISTER_TEST(TestAllocatorTypes<ArenaAllocatorMalloc>);
-    REGISTER_TEST(TestAllocatorTypes<ArenaAllocatorPage>);
+    REGISTER_TEST(TestAllocatorTypes<ArenaMalloc>);
+    REGISTER_TEST(TestAllocatorTypes<ArenaPage>);
     REGISTER_TEST(TestAllocatorTypes<LeakDetectingAllocator>);
     REGISTER_TEST(TestAllocatorTypes<Malloc>);
     REGISTER_TEST(TestAllocatorTypes<PageAllocator>);
-    REGISTER_TEST(TestAllocatorTypes<ArenaAllocatorWithInlineStorage100>);
-    REGISTER_TEST(TestArenaAllocatorCursor);
-    REGISTER_TEST(TestArenaAllocatorInlineStorage);
+    REGISTER_TEST(TestAllocatorTypes<ArenaStartingFixed100>);
+    REGISTER_TEST(TestArenaCursor);
+    REGISTER_TEST(TestArenaStartingFixed);
 }
 
 template <typename AllocatorType>
@@ -316,7 +316,7 @@ BENCHMARK_FN void BenchmarkAllocatorSpeed() {
         for (auto const i : Range(ArraySize(sizes)))
             allocations[(cycle * ArraySize(sizes)) + i] = a.AllocBytesOversized(sizes[i], k_alignment);
 
-    if constexpr (!Same<ArenaAllocator, AllocatorType>)
+    if constexpr (!Same<Arena, AllocatorType>)
         for (auto& alloc : allocations)
             a.Free(alloc);
 }
@@ -325,10 +325,10 @@ BENCHMARK_REGISTRATION(RegisterAllocatorBenchmarks) {
     REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<Malloc>(); }, "AllocatorSpeed/Malloc");
     REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<PageAllocator>(); },
                              "AllocatorSpeed/PageAllocator");
-    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<ArenaAllocatorMalloc>(); },
+    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<ArenaMalloc>(); },
                              "AllocatorSpeed/ArenaAllocatorMalloc");
-    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<ArenaAllocatorPage>(); },
+    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<ArenaPage>(); },
                              "AllocatorSpeed/ArenaAllocatorPage");
-    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<ArenaAllocatorWithInlineStorage100>(); },
+    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<ArenaStartingFixed100>(); },
                              "AllocatorSpeed/ArenaAllocatorWithInlineStorage100");
 }

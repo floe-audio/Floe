@@ -34,7 +34,7 @@ void ErrorReportingOnPreferenceChanged(prefs::Key const& key, prefs::Value const
 }
 
 bool IsOnlineReportingDisabled() {
-    ArenaAllocatorWithInlineStorage<Kb(4)> arena {PageAllocator::Instance()};
+    ArenaStartingFixed<Kb(4)> arena {PageAllocator::Instance()};
     auto try_read = [&]() -> ErrorCodeOr<bool> {
         auto const file_data = TRY(prefs::ReadEntirePreferencesFile(PreferencesFilepath(), arena)).file_data;
         auto const table = prefs::ParsePreferencesFile(file_data, arena);

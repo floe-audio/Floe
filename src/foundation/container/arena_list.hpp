@@ -26,14 +26,14 @@ struct ArenaList {
     using Iterator = SinglyLinkedListIterator<Node, Type>;
 
     // call placement-new on the result
-    Type* PrependUninitialised(ArenaAllocator& arena) {
+    Type* PrependUninitialised(Arena& arena) {
         auto node = free_list ? SinglyLinkedListPop(free_list) : arena.NewUninitialised<Node>();
         SinglyLinkedListPrepend(first, node);
         return &node->data;
     }
 
     template <typename... Args>
-    Type* Prepend(ArenaAllocator& arena, Args&&... args) {
+    Type* Prepend(Arena& arena, Args&&... args) {
         auto ptr = PrependUninitialised(arena);
         PLACEMENT_NEW(ptr) Type {Forward<Args>(args)...};
         return ptr;

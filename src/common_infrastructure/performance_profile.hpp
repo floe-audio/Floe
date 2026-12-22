@@ -28,7 +28,7 @@ enum class NameError : u8 {
 };
 
 // All profile names, sorted. The returned strings are allocated in 'arena'.
-Span<String> ListProfileNames(prefs::PreferencesTable const& prefs, ArenaAllocator& arena);
+Span<String> ListProfileNames(prefs::PreferencesTable const& prefs, Arena& arena);
 
 // Returns the profile with this name, or nullopt if there's no such profile. Invalid values are ignored or
 // clamped.

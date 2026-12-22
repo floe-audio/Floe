@@ -34,7 +34,7 @@ struct InfoPanelState {
 struct InfoPanelContext {
     sample_lib_server::Server& server;
     VoicePool& voice_pool;
-    ArenaAllocator& scratch_arena;
+    Arena& scratch_arena;
     check_for_update::State& check_for_update_state;
     prefs::Preferences& prefs;
     Span<sample_lib_server::ResourcePointer<sample_lib::Library>> libraries;

@@ -92,7 +92,7 @@ ErrorCodeOr<void> CustomValueToString(Writer& writer, Key const& key, FormatOpti
     }
 }
 
-PreferencesTable ParsePreferencesFile(String file_data, ArenaAllocator& arena) {
+PreferencesTable ParsePreferencesFile(String file_data, Arena& arena) {
     if (file_data.size == 0) return {};
     ASSERT(file_data.size < k_max_file_size);
     ASSERT(arena.ContainsPointer((u8 const*)file_data.data));
@@ -168,7 +168,7 @@ PreferencesTable ParsePreferencesFile(String file_data, ArenaAllocator& arena) {
     return table.ToOwnedTable();
 }
 
-PreferencesTable ParseLegacyPreferencesFile(String file_data, ArenaAllocator& arena) {
+PreferencesTable ParseLegacyPreferencesFile(String file_data, Arena& arena) {
     ASSERT(file_data.size < k_max_file_size);
     ASSERT(arena.ContainsPointer((u8 const*)file_data.data));
 
@@ -333,12 +333,12 @@ PreferencesTable ParseLegacyPreferencesFile(String file_data, ArenaAllocator& ar
         }
 
         PreferencesTable& table;
-        ArenaAllocator& arena;
+        Arena& arena;
 
         u8 cc_num {};
     };
 
-    ArenaAllocatorWithInlineStorage<1000> scratch_arena {PageAllocator::Instance()};
+    ArenaStartingFixed<1000> scratch_arena {PageAllocator::Instance()};
 
     PreferencesTable table {};
 
@@ -361,7 +361,7 @@ PreferencesTable ParseLegacyPreferencesFile(String file_data, ArenaAllocator& ar
     return table;
 }
 
-ErrorCodeOr<ReadResult> ReadEntirePreferencesFile(String path, ArenaAllocator& arena) {
+ErrorCodeOr<ReadResult> ReadEntirePreferencesFile(String path, Arena& arena) {
     LogDebug(ModuleName::Preferences, "Reading preferences file: {}", path);
 
     auto file = TRY(OpenFile(path,
@@ -498,7 +498,7 @@ ErrorCodeOr<void> WritePreferencesTable(PreferencesTable const& table, Writer& w
 
 ErrorCodeOr<void>
 WritePreferencesFile(PreferencesTable const& table, String path, Optional<s128> set_last_modified) {
-    ArenaAllocatorWithInlineStorage<Kb(4)> scratch_arena {Malloc::Instance()};
+    ArenaStartingFixed<Kb(4)> scratch_arena {Malloc::Instance()};
     AllocatingWriter writer {scratch_arena};
     MUST(WritePreferencesTable(table, writer.writer));
     return WritePreferencesFileData(writer.WrittenString(), path, set_last_modified);
@@ -509,7 +509,7 @@ ErrorCodeOr<void> WritePreferencesFileData(String data, String path, Optional<s1
 
     // We want to avoid partially-written files and so use the atomic rename approach.
 
-    ArenaAllocatorWithInlineStorage<1000> scratch {PageAllocator::Instance()};
+    ArenaStartingFixed<1000> scratch {PageAllocator::Instance()};
     auto seed = RandomSeed();
     auto const temp_path =
         path::Join(scratch,
@@ -717,7 +717,7 @@ static void MarkChanged(Preferences& prefs, Key const& key, Value const* value, 
         if (prefs.on_change) prefs.on_change(key, value);
 }
 
-static ValueUnion CloneValueUnion(ValueUnion const& v, PathPool& pool, ArenaAllocator& arena) {
+static ValueUnion CloneValueUnion(ValueUnion const& v, PathPool& pool, Arena& arena) {
     ValueUnion result = v;
     if (v.tag == ValueType::String) result = pool.Clone(v.Get<String>(), arena);
     return result;
@@ -727,7 +727,7 @@ static void FreeValueUnion(ValueUnion const& v, PathPool& pool) {
     if (v.tag == ValueType::String) pool.Free(v.Get<String>());
 }
 
-static Key CloneKey(Key const& k, PathPool& pool, ArenaAllocator& arena) {
+static Key CloneKey(Key const& k, PathPool& pool, Arena& arena) {
     switch (k.tag) {
         case KeyType::GlobalString: return pool.Clone(k.Get<String>(), arena);
         case KeyType::GlobalInt: return k.Get<s64>();
@@ -1016,7 +1016,7 @@ void ReportFileWriteError(ErrorCode error) {
 }
 
 void WriteIfNeeded(Preferences& prefs) {
-    ArenaAllocator arena {Malloc::Instance()};
+    Arena arena {Malloc::Instance()};
     auto const write = TakeFileWriteIfNeeded(prefs, arena);
     if (!write) return;
     if (auto const outcome = PerformFileWrite(*write); outcome.HasError())

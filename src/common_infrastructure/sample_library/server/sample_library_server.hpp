@@ -203,7 +203,7 @@ struct ListedInstrument {
     sample_lib::LoadedInstrument inst;
     Atomic<u32> ref_count {};
     Span<ListedAudioData*> audio_data_set {};
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
 };
 
 struct ListedImpulseResponse {
@@ -217,7 +217,7 @@ struct ListedImpulseResponse {
 struct ListedLibrary {
     ~ListedLibrary() { ASSERT(instruments.Empty(), "missing instrument dereference"); }
 
-    ArenaAllocator arena;
+    Arena arena;
     sample_lib::Library* lib {};
     TimePoint scan_timepoint {};
 
@@ -262,7 +262,7 @@ struct Server {
     ThreadsafeErrorNotifications& error_notifications;
     ThreadPool& thread_pool;
     Atomic<RequestId> request_id_counter {};
-    ArenaAllocator channels_arena {Malloc::Instance()};
+    Arena channels_arena {Malloc::Instance()};
     MutexProtected<ArenaList<AsyncCommsChannel>> channels {};
     Thread thread {};
     u64 server_thread_id {};
@@ -292,7 +292,7 @@ using LibrariesSpan = Span<ResourcePointer<sample_lib::Library>>;
 
 //
 // Thread-safe. You must call Release() on all results.
-LibrariesSpan AllLibrariesRetained(Server& server, ArenaAllocator& arena);
+LibrariesSpan AllLibrariesRetained(Server& server, Arena& arena);
 
 // Thread-safe.
 inline void ReleaseAll(Span<ResourcePointer<sample_lib::Library>> libs) {
@@ -305,10 +305,10 @@ inline void ReleaseAll(LibrariesTable& table) {
     table.DeleteAll();
 }
 
-LibrariesTable MakeTable(LibrariesSpan libs, ArenaAllocator& arena); // Does not retain.
+LibrariesTable MakeTable(LibrariesSpan libs, Arena& arena); // Does not retain.
 
 // Thread-safe.
-LibrariesTable AllLibrariesRetainedAsTable(Server& server, ArenaAllocator& arena);
+LibrariesTable AllLibrariesRetainedAsTable(Server& server, Arena& arena);
 
 // Thread-safe.
 ResourcePointer<sample_lib::Library> FindLibraryRetained(Server& server, sample_lib::LibraryId id);

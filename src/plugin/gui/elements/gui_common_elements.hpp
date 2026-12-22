@@ -27,12 +27,10 @@ struct MeterTooltipText {
     String value_popup; // Current reading.
     String tooltip; // What the drawn ranges mean.
 };
-MeterTooltipText PeakMeterTooltipText(ArenaAllocator& arena,
-                                      StereoPeakMeter const& level,
-                                      DrawPeakMeterOptions const& options);
-MeterTooltipText GainReductionMeterTooltipText(ArenaAllocator& arena,
-                                               DrawGainReductionMeterOptions const& options);
-MeterTooltipText LoudnessMeterTooltipText(ArenaAllocator& arena, DrawLoudnessMeterOptions const& options);
+MeterTooltipText
+PeakMeterTooltipText(Arena& arena, StereoPeakMeter const& level, DrawPeakMeterOptions const& options);
+MeterTooltipText GainReductionMeterTooltipText(Arena& arena, DrawGainReductionMeterOptions const& options);
+MeterTooltipText LoudnessMeterTooltipText(Arena& arena, DrawLoudnessMeterOptions const& options);
 
 constexpr f32 k_mid_button_height = 22.4f;
 

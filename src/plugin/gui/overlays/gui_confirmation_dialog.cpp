@@ -13,7 +13,7 @@ static void RunAndClearCallback(ConfirmationDialogState& state, ConfirmationDial
     callback(result);
 }
 
-ArenaAllocator& BeginConfirmationDialog(ConfirmationDialogState& state) {
+Arena& BeginConfirmationDialog(ConfirmationDialogState& state) {
     state.title = {};
     state.body_text = {};
     state.callback = nullptr;

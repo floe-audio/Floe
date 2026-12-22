@@ -43,7 +43,7 @@ struct AttributionsStore {
         }
     }
 
-    bool SerialiseString(String& str, ArenaAllocator& arena) {
+    bool SerialiseString(String& str, Arena& arena) {
         // Older Floe versions in other processes assert that strings in the store are under 200 bytes.
         auto size = (u16)Min(str.size, 199uz);
         while (size && size < str.size && ((u8)str[size] & 0xc0) == 0x80)
@@ -62,7 +62,7 @@ struct AttributionsStore {
         }
     }
 
-    bool SerialiseString(Optional<String>& str, ArenaAllocator& arena) {
+    bool SerialiseString(Optional<String>& str, Arena& arena) {
         String s = str.ValueOr({});
         if (!SerialiseString(s, arena)) return false;
         if (s.size)
@@ -72,7 +72,7 @@ struct AttributionsStore {
         return true;
     }
 
-    bool Serialise(ArrayList<Item>& items, ArenaAllocator& arena) {
+    bool Serialise(ArrayList<Item>& items, Arena& arena) {
         // In the shared memory we store a block of data that we sequentially read or write.
         // Importantly, the shared memory is zero-initialised, so when it's first created we will read 0 for
         // the number of items.
@@ -101,7 +101,7 @@ struct AttributionsStore {
 
 static void AddAttributionItems(AttributionRequirementsState& reqs,
                                 ArrayList<AttributionsStore::Item>& items,
-                                ArenaAllocator& arena,
+                                Arena& arena,
                                 Span<sample_lib::Instrument const*> insts,
                                 sample_lib::ImpulseResponse const* ir) {
     auto const timestamp = CheckedCast<u32>(NanosecondsSinceEpoch() / 1'000'000'000);
@@ -168,7 +168,7 @@ static void AddAttributionItems(AttributionRequirementsState& reqs,
 
 static void SyncItemsWithSharedMemory(AttributionRequirementsState& reqs,
                                       ArrayList<AttributionsStore::Item>& items,
-                                      ArenaAllocator& scratch_arena) {
+                                      Arena& scratch_arena) {
     if (!reqs.shared_attributions_store) {
         auto o = CreateLockableSharedMemory("floe_attribution", Kb(100));
         if (o.HasValue()) reqs.shared_attributions_store = o.Value();
@@ -201,8 +201,7 @@ static void SyncItemsWithSharedMemory(AttributionRequirementsState& reqs,
     store.Serialise(items, scratch_arena);
 }
 
-PUBLIC void DeinitAttributionRequirements(AttributionRequirementsState& engine,
-                                          ArenaAllocator& scratch_arena) {
+PUBLIC void DeinitAttributionRequirements(AttributionRequirementsState& engine, Arena& scratch_arena) {
     if (!engine.shared_attributions_store) return;
 
     LockSharedMemory(*engine.shared_attributions_store);
@@ -225,7 +224,7 @@ PUBLIC void DeinitAttributionRequirements(AttributionRequirementsState& engine,
 }
 
 PUBLIC void UpdateAttributionText(AttributionRequirementsState& reqs,
-                                  ArenaAllocator& scratch_arena,
+                                  Arena& scratch_arena,
                                   Span<sample_lib::Instrument const*> insts,
                                   sample_lib::ImpulseResponse const* ir) {
     ArrayList<AttributionsStore::Item> items {};

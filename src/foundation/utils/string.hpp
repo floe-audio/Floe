@@ -154,7 +154,7 @@ PUBLIC constexpr Optional<MutableString> Narrow(Allocator& a, WString wstr) {
 }
 
 // do not Free() the result. Has a null terminator, but it is not included in the size.
-PUBLIC constexpr Optional<Span<wchar_t>> WidenAllocNullTerm(ArenaAllocator& allocator, String utf8_str) {
+PUBLIC constexpr Optional<Span<wchar_t>> WidenAllocNullTerm(Arena& allocator, String utf8_str) {
     auto const buffer = allocator.Alloc<wchar_t>(MaxWidenedStringSize(utf8_str) + 1);
     auto const size = TRY_OPT_OR(WidenToBuffer(buffer.data, utf8_str), return k_nullopt);
     buffer[size] = L'\0';
@@ -162,7 +162,7 @@ PUBLIC constexpr Optional<Span<wchar_t>> WidenAllocNullTerm(ArenaAllocator& allo
 }
 
 // do not Free() the result.
-PUBLIC constexpr Optional<MutableString> NarrowAllocNullTerm(ArenaAllocator& allocator, WString wstr) {
+PUBLIC constexpr Optional<MutableString> NarrowAllocNullTerm(Arena& allocator, WString wstr) {
     auto const buffer = allocator.Alloc<char>(MaxNarrowedStringSize(wstr) + 1);
     auto const size = TRY_OPT_OR(NarrowToBuffer(buffer.data, wstr), return k_nullopt);
     buffer[size] = '\0';
@@ -569,14 +569,14 @@ PUBLIC constexpr usize NullTerminatedSize(char const* str) {
     return size;
 }
 
-PUBLIC char* NullTerminated(String str, ArenaAllocator& a) {
+PUBLIC char* NullTerminated(String str, Arena& a) {
     auto result = a.Alloc<char>(str.size + 1);
     CopyMemory(result.data, str.data, str.size);
     result[str.size] = '\0';
     return result.data;
 }
 
-PUBLIC wchar_t* NullTerminated(WString str, ArenaAllocator& a) {
+PUBLIC wchar_t* NullTerminated(WString str, Arena& a) {
     auto result = a.Alloc<wchar_t>(str.size + 1);
     CopyMemory(result.data, str.data, str.size * sizeof(wchar_t));
     result[str.size] = L'\0';

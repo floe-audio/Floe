@@ -16,7 +16,7 @@ namespace sample_lib_server {
 // the caller.
 struct ScanFolders {
     struct LibraryReadResult {
-        ArenaAllocator arena {PageAllocator::Instance()};
+        Arena arena {PageAllocator::Instance()};
         String path {};
         Optional<sample_lib::LibraryPtrOrError> library {};
     };
@@ -39,7 +39,7 @@ struct ScanFolders {
     ThreadPool& thread_pool;
     Semaphore& work_signaller;
     mutable Mutex mutex {};
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
     PathPool path_pool {};
     BoundedArray<ScanFolder, k_max_extra_scan_folders + 1> folders {};
     ArenaList<Future<ScanFolderResult>> folder_scan_results {};
@@ -57,7 +57,7 @@ void SetFolders(ScanFolders& sf, Span<String const> new_folders);
 // Begin async scanning any unscanned-folders.
 void ScanUnscannedFolders(ScanFolders& sf);
 
-Span<String> GetFolders(ScanFolders const& sf, ArenaAllocator& a);
+Span<String> GetFolders(ScanFolders const& sf, Arena& a);
 bool IsAlwaysScannedFolder(ScanFolders const& sf, String path);
 
 // Regularly pop these to consume all results.

@@ -27,7 +27,7 @@ struct NativeFilePicker {
     HANDLE thread {};
     FilePickerDialogOptions args {};
     HWND parent {};
-    ArenaAllocator thread_arena {Malloc::Instance(), 256};
+    Arena thread_arena {Malloc::Instance(), 256};
     Span<MutableString> result {};
 };
 
@@ -180,7 +180,7 @@ void CloseNativeFilePicker(AppWindow& window) {
 }
 
 ErrorCodeOr<Span<MutableString>>
-RunFilePicker(FilePickerDialogOptions const& args, ArenaAllocator& arena, HWND parent) {
+RunFilePicker(FilePickerDialogOptions const& args, Arena& arena, HWND parent) {
     auto const ids = ({
         struct Ids {
             IID rclsid;
@@ -203,7 +203,7 @@ RunFilePicker(FilePickerDialogOptions const& args, ArenaAllocator& arena, HWND p
         i;
     });
 
-    ArenaAllocatorWithInlineStorage<2000> scratch_arena {Malloc::Instance()};
+    ArenaStartingFixed<2000> scratch_arena {Malloc::Instance()};
 
     IFileDialog* f {};
     HRESULT_TRY(CoCreateInstance(ids.rclsid, nullptr, CLSCTX_ALL, ids.riid, (void**)&f));

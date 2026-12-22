@@ -166,7 +166,7 @@ struct GrabberInteractions {
     DescribedParamValue const* scroll = nullptr; // Nullptr if the wheel does nothing.
 };
 
-static String GrabberTooltipFooter(ArenaAllocator& arena, GrabberInteractions const& interactions) {
+static String GrabberTooltipFooter(Arena& arena, GrabberInteractions const& interactions) {
     AllocatingWriter buf {arena};
 
     FormatAppend(buf, "Drag left/right for {}", interactions.horizontal_drag.info.name);

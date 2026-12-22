@@ -17,11 +17,11 @@ struct ConfirmationDialogState {
     String title {};
     String body_text {};
     TrivialFixedSizeFunction<64, void(ConfirmationDialogResult)> callback {};
-    ArenaAllocator arena {Malloc::Instance(), 0, 512};
+    Arena arena {Malloc::Instance(), 0, 512};
 };
 
 // Resets the arena and clears the previous dialog; returns the arena for the title, body and callback
 // captures.
-ArenaAllocator& BeginConfirmationDialog(ConfirmationDialogState& state);
+Arena& BeginConfirmationDialog(ConfirmationDialogState& state);
 void DoConfirmationDialog(GuiBuilder& builder, ConfirmationDialogState& state);
 void CancelConfirmationDialog(ConfirmationDialogState& state);

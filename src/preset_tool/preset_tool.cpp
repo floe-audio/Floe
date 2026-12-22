@@ -63,7 +63,7 @@ constexpr auto k_run_arg_defs = MakeCommandLineArgDefs<RunArg>({
 // inspect_library() on the same library for every preset would otherwise repeat the full
 // read/parse/serialise pipeline N times.
 struct LibraryDumpCache {
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
     DynamicHashTable<String, String> entries {arena};
 };
 
@@ -97,8 +97,8 @@ static int LuaInspectLibrary(lua_State* lua) {
         }
     }
 
-    ArenaAllocator scratch {PageAllocator::Instance()};
-    ArenaAllocator lib_arena {PageAllocator::Instance()};
+    Arena scratch {PageAllocator::Instance()};
+    Arena lib_arena {PageAllocator::Instance()};
 
     auto const format = sample_lib::DetermineFileFormat(path);
     if (!format) return luaL_error(lua, "not a recognised Floe library file: %s", path_c);
@@ -245,7 +245,7 @@ static ErrorCodeOr<void> PrintShape() {
     return writer.Flush();
 }
 
-static ErrorCodeOr<void> PrintParamsJson(ArenaAllocator& arena) {
+static ErrorCodeOr<void> PrintParamsJson(Arena& arena) {
     AllocatingWriter json {arena};
     MUST(WriteParamsJson(json.writer));
     json.AppendChar('\n');
@@ -264,7 +264,7 @@ struct ProcessPresetOptions {
     bool print_path_header;
 };
 
-static ErrorCodeOr<void> ProcessPreset(ArenaAllocator& arena, ProcessPresetOptions const& opts) {
+static ErrorCodeOr<void> ProcessPreset(Arena& arena, ProcessPresetOptions const& opts) {
     StateVersions file_versions {};
     auto const preset_state =
         TRY(LoadPresetFile(opts.preset_path,
@@ -343,8 +343,7 @@ static ErrorCodeOr<void> ProcessPreset(ArenaAllocator& arena, ProcessPresetOptio
 // If a directory, recursively append every file whose extension matches a known preset format (Floe or
 // any .mirage-* variant). We can't express that with the single-string wildcard so scan all files and
 // filter via PresetFormatFromPath.
-static ErrorCodeOr<void>
-CollectPresetFiles(ArenaAllocator& arena, String input_path, ArrayList<String>& out_files) {
+static ErrorCodeOr<void> CollectPresetFiles(Arena& arena, String input_path, ArrayList<String>& out_files) {
     auto const abs = TRY(CanonicalizePath(arena, input_path));
     auto const ft = TRY(GetFileType(abs));
     switch (ft) {
@@ -367,7 +366,7 @@ CollectPresetFiles(ArenaAllocator& arena, String input_path, ArrayList<String>& 
     return k_success;
 }
 
-static ErrorCodeOr<Span<String>> ResolvePresetPathInputs(ArenaAllocator& arena, Span<String> provided) {
+static ErrorCodeOr<Span<String>> ResolvePresetPathInputs(Arena& arena, Span<String> provided) {
     if (provided.size > 0) return provided;
     if (StdinIsTty()) {
         StdPrintF(StdStream::Err,
@@ -393,7 +392,7 @@ static ErrorCodeOr<Span<String>> ResolvePresetPathInputs(ArenaAllocator& arena, 
     return ToOwnedSpan(paths, arena);
 }
 
-static ErrorCodeOr<Span<String>> ExpandPresetFiles(ArenaAllocator& arena, Span<String> inputs) {
+static ErrorCodeOr<Span<String>> ExpandPresetFiles(Arena& arena, Span<String> inputs) {
     ArrayList<String> files {};
     for (auto const& p : inputs) {
         if (auto const r = CollectPresetFiles(arena, p, files); r.HasError()) {
@@ -422,7 +421,7 @@ static int RunOverPresets(RunOverPresetsOptions const& opts) {
     auto const print_path_header = opts.preset_files.size > 1;
     int exit_code = 0;
     for (auto const& preset_path : opts.preset_files) {
-        ArenaAllocatorWithInlineStorage<4000> scratch {PageAllocator::Instance()};
+        ArenaStartingFixed<4000> scratch {PageAllocator::Instance()};
         auto const r = ProcessPreset(scratch,
                                      {
                                          .preset_path = preset_path,
@@ -450,7 +449,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     });
     DEFER { GlobalDeinit({.shutdown_error_reporting = false}); };
 
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
 
     Span<String> inspect_positionals {};
     Span<String> run_positionals {};

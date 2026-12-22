@@ -488,7 +488,7 @@ struct Entry {
 
 struct Iterator {
     // private
-    static ErrorCodeOr<Iterator> InternalCreate(ArenaAllocator& arena, String path, Options options) {
+    static ErrorCodeOr<Iterator> InternalCreate(Arena& arena, String path, Options options) {
         if constexpr (!IS_LINUX) ASSERT(IsValidUtf8(path));
         ASSERT(path::IsAbsolute(path));
         ASSERT(options.wildcard.size);
@@ -508,7 +508,7 @@ struct Iterator {
 };
 
 struct RecursiveIterator {
-    ArenaAllocator& arena;
+    Arena& arena;
     ArenaList<Iterator> stack;
     ArrayList<char> dir_path_to_iterate;
     String base_path;
@@ -516,17 +516,16 @@ struct RecursiveIterator {
 };
 
 // NOTE: these may succeed even if the folder doesn't exist. In which case, Next() will return an error.
-ErrorCodeOr<Iterator> Create(ArenaAllocator& a, String path, Options options);
-ErrorCodeOr<RecursiveIterator> RecursiveCreate(ArenaAllocator& a, String path, Options options);
+ErrorCodeOr<Iterator> Create(Arena& a, String path, Options options);
+ErrorCodeOr<RecursiveIterator> RecursiveCreate(Arena& a, String path, Options options);
 
 void Destroy(Iterator& it);
 void Destroy(RecursiveIterator& it);
 
-ErrorCodeOr<Optional<Entry>> Next(Iterator& it, ArenaAllocator& result_arena);
-ErrorCodeOr<Optional<Entry>> Next(RecursiveIterator& it, ArenaAllocator& result_arena);
+ErrorCodeOr<Optional<Entry>> Next(Iterator& it, Arena& result_arena);
+ErrorCodeOr<Optional<Entry>> Next(RecursiveIterator& it, Arena& result_arena);
 
-inline MutableString
-FullPath(auto& iterator, Entry const& entry, ArenaAllocator& arena, bool null_terminate = false) {
+inline MutableString FullPath(auto& iterator, Entry const& entry, Arena& arena, bool null_terminate = false) {
     auto result =
         arena.Alloc<char>(iterator.base_path.size + 1 + entry.subpath.size + (null_terminate ? 1 : 0));
     usize write_pos = 0;
@@ -546,7 +545,7 @@ struct FindEntriesInFolderOptions {
 };
 
 ErrorCodeOr<Span<dir_iterator::Entry>>
-FindEntriesInFolder(ArenaAllocator& a, String directory, FindEntriesInFolderOptions options);
+FindEntriesInFolder(Arena& a, String directory, FindEntriesInFolderOptions options);
 
 // =======================================================================================================
 
@@ -669,7 +668,7 @@ struct DirectoryWatcher {
         };
 
         // private
-        void Add(Change change, ArenaAllocator& a) {
+        void Add(Change change, Arena& a) {
             if constexpr (!IS_LINUX) ASSERT(IsValidUtf8(change.subpath));
             if (ContainsSpan(change.subpath, k_temporary_directory_prefix)) return;
             // try finding the subpath+file_type and add the change to it
@@ -713,7 +712,7 @@ struct DirectoryWatcher {
             NotWatching,
         };
 
-        ArenaAllocator arena;
+        Arena arena;
         State state;
         String path;
         String resolved_path;
@@ -732,7 +731,7 @@ struct DirectoryWatcher {
     }
 
     // private
-    Span<DirectoryChanges const> AllDirectoryChanges(ArenaAllocator& result_arena) const {
+    Span<DirectoryChanges const> AllDirectoryChanges(Arena& result_arena) const {
         ArrayList<DirectoryChanges> result {};
         for (auto const& dir : watched_dirs)
             if (dir.directory_changes.HasContent()) Append(result, result_arena, dir.directory_changes);
@@ -795,7 +794,7 @@ struct DirectoryWatcher {
     }
 
     Allocator& allocator;
-    ArenaAllocator arena {allocator};
+    Arena arena {allocator};
     ArenaList<WatchedDirectory> watched_dirs;
     NativeData native_data;
 };
@@ -807,8 +806,8 @@ struct PollDirectoryChangesArgs {
     Span<DirectoryToWatch const> dirs_to_watch;
     bool retry_failed_directories = false;
     double coalesce_latency_ms = 10; // macOS only
-    ArenaAllocator& result_arena;
-    ArenaAllocator& scratch_arena;
+    Arena& result_arena;
+    Arena& scratch_arena;
 };
 
 ErrorCodeOr<Span<DirectoryWatcher::DirectoryChanges const>>

@@ -12,7 +12,7 @@ namespace benchmarks {
 
 // Values from --arg on the command line. Their meaning is defined by the benchmark that reads them.
 struct BenchmarkContext {
-    ArenaAllocator& arena;
+    Arena& arena;
     Span<String> args;
 };
 
@@ -26,7 +26,7 @@ struct BenchmarkCase {
 };
 
 struct Benchmarker {
-    ArenaAllocator arena {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
     ArrayList<BenchmarkCase> benchmark_cases {};
 };
 

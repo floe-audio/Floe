@@ -861,5 +861,4 @@ enum class WaveformAudioSourceType : u8 { AudioData, Sine, WhiteNoise };
 using WaveformAudioSource =
     TaggedUnion<WaveformAudioSourceType, TypeAndTag<AudioData const*, WaveformAudioSourceType::AudioData>>;
 
-Span<u8>
-CreateWaveformImage(WaveformAudioSource source, UiSize size, Allocator& a, ArenaAllocator& scratch_allocator);
+Span<u8> CreateWaveformImage(WaveformAudioSource source, UiSize size, Allocator& a, Arena& scratch_allocator);

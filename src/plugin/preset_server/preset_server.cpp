@@ -80,7 +80,7 @@ bool IsFactoryPresetBank(FolderNode const& bank_node) {
     return ContainsCaseInsensitiveAscii(name, "factory presets"_s);
 }
 
-Optional<String> FolderPath(FolderNode const* folder, ArenaAllocator& arena) {
+Optional<String> FolderPath(FolderNode const* folder, Arena& arena) {
     if (!folder) return k_nullopt;
 
     BoundedArray<String, 20> parts;
@@ -171,7 +171,7 @@ bool PresetFolder::IsFullPathForPreset(PresetFolder::Preset const& preset, Strin
     return matches_next(ExtensionForPreset(preset)) && pos == path.size;
 }
 
-static Span<FolderNode> CloneFolderNodes(Span<FolderNode> folders, ArenaAllocator& arena) {
+static Span<FolderNode> CloneFolderNodes(Span<FolderNode> folders, Arena& arena) {
     auto result = arena.Alloc<FolderNode>(folders.size);
     auto listings = arena.Alloc<PresetFolderListing>(folders.size);
 
@@ -254,7 +254,7 @@ static void EndReaderUsingVersion(MutexProtected<MallocArrayList<u64>>& active_v
 }
 
 // Reader thread
-BeginReadFoldersResult BeginReadFolders(PresetServer& server, ArenaAllocator& arena) {
+BeginReadFoldersResult BeginReadFolders(PresetServer& server, Arena& arena) {
     // Trigger the server to start the scanning process if its not already doing so.
     StartScanningIfNeeded(server);
 
@@ -344,7 +344,7 @@ static void DeleteUnusedFolders(PresetServer& server) {
 
 static void AddPresetToFolder(PresetFolder& folder,
                               ArenaAppendList<PresetFolder::Preset>& presets,
-                              ArenaAllocator& scratch_arena,
+                              Arena& scratch_arena,
                               dir_iterator::Entry const& entry,
                               StateSnapshot const& state,
                               u64 file_hash,
@@ -429,7 +429,7 @@ struct FoldersAggregateInfo {
         usize used = 0;
     };
 
-    FoldersAggregateInfo(ArenaAllocator& arena, usize folders_used) : arena {arena} {
+    FoldersAggregateInfo(Arena& arena, usize folders_used) : arena {arena} {
         // We must know the full size up front so no reallocation happens.
         folder_node_allocator.folders = arena.Alloc<FolderNode>(folders_used);
         listing_allocator.folders = arena.Alloc<PresetFolderListing>(folders_used);
@@ -729,7 +729,7 @@ struct FoldersAggregateInfo {
         return nullptr;
     }
 
-    void Finalise(ArenaAllocator& scratch_arena) {
+    void Finalise(Arena& scratch_arena) {
         for (auto [_, root, _] : scan_folder_nodes) {
             // Add preset bank info for banks that we know existed before Floe had metadata files.
             ForEachNode(root, [&](FolderNode* node) {
@@ -826,7 +826,7 @@ struct FoldersAggregateInfo {
                     auto listing = node.user_data.As<PresetFolderListing>();
                     ASSERT(listing);
 
-                    ArenaAllocatorWithInlineStorage<2000> temp_arena {PageAllocator::Instance()};
+                    ArenaStartingFixed<2000> temp_arena {PageAllocator::Instance()};
 
                     auto const path =
                         listing->folder
@@ -898,7 +898,7 @@ struct FoldersAggregateInfo {
         server.folder_display_order = published_arena.Clone(folder_display_order);
     }
 
-    ArenaAllocator& arena;
+    Arena& arena;
     TagsBitset used_tags {};
     Set<sample_lib::LibraryId, NoHash> used_libraries;
     Set<String> authors;
@@ -912,7 +912,7 @@ struct FoldersAggregateInfo {
 };
 
 static void
-AppendFolderAndPublish(PresetServer& server, PresetFolder* new_preset_folder, ArenaAllocator& scratch_arena) {
+AppendFolderAndPublish(PresetServer& server, PresetFolder* new_preset_folder, Arena& scratch_arena) {
     ASSERT(CurrentThreadId() == server.server_thread_id);
 
     auto const insert_point = BinarySearchForSlotToInsert(server.folders, [&](PresetFolder const* folder) {
@@ -946,7 +946,7 @@ AppendFolderAndPublish(PresetServer& server, PresetFolder* new_preset_folder, Ar
     server.published_version.FetchAdd(1, RmwMemoryOrder::AcquireRelease);
 }
 
-static void RemoveFolderAndPublish(PresetServer& server, usize index, ArenaAllocator& scratch_arena) {
+static void RemoveFolderAndPublish(PresetServer& server, usize index, Arena& scratch_arena) {
     ASSERT(CurrentThreadId() == server.server_thread_id);
 
     auto& folder = *server.folders[index];
@@ -976,7 +976,7 @@ static void RemoveFolderAndPublish(PresetServer& server, usize index, ArenaAlloc
 static void ReplaceAndPublish(PresetServer& server,
                               usize existing_index,
                               PresetFolder* new_preset_folder,
-                              ArenaAllocator& scratch_arena) {
+                              Arena& scratch_arena) {
     ASSERT(CurrentThreadId() == server.server_thread_id);
 
     auto& old_folder = *server.folders[existing_index];
@@ -1019,8 +1019,7 @@ CreatePresetFolder(PresetServer& server, String scan_folder, String subfolder_of
     return preset_folder;
 }
 
-static ErrorCodeOr<PresetBank>
-ReadPresetBankFile(String path, ArenaAllocator& arena, ArenaAllocator& scratch_arena) {
+static ErrorCodeOr<PresetBank> ReadPresetBankFile(String path, Arena& arena, Arena& scratch_arena) {
     auto const file_data = TRY(ReadEntireFile(path, scratch_arena));
     return ParsePresetBankFile(file_data, arena);
 }
@@ -1029,7 +1028,7 @@ using AncestorFolderIdentities = BoundedArray<FileIdentity, k_max_nested_folders
 
 static ErrorCodeOr<void> ScanFolder(PresetServer& server,
                                     String subfolder_of_scan_folder,
-                                    ArenaAllocator& scratch_arena,
+                                    Arena& scratch_arena,
                                     PresetServer::ScanFolder& scan_folder,
                                     AncestorFolderIdentities& ancestor_folders,
                                     u32 depth = 0) {
@@ -1173,7 +1172,7 @@ static ErrorCodeOr<void> ScanFolder(PresetServer& server,
 }
 
 static ErrorCodeOr<void>
-ScanFolder(PresetServer& server, ArenaAllocator& scratch_arena, PresetServer::ScanFolder& scan_folder) {
+ScanFolder(PresetServer& server, Arena& scratch_arena, PresetServer::ScanFolder& scan_folder) {
     ASSERT(CurrentThreadId() == server.server_thread_id);
     if (scan_folder.scanned) return k_success;
     scan_folder.scanned = true;
@@ -1196,7 +1195,7 @@ static void ServerThread(PresetServer& server) {
         if (watcher) DestoryDirectoryWatcher(*watcher);
     };
 
-    ArenaAllocator scratch_arena {PageAllocator::Instance()};
+    Arena scratch_arena {PageAllocator::Instance()};
 
     while (!server.end_thread.Load(LoadMemoryOrder::Acquire)) {
         scratch_arena.Reset();

@@ -17,7 +17,7 @@ void SharedEngineSystems::StartPollingThreadIfNeeded() {
     polling_thread.Start(
         [this]() {
             {
-                ArenaAllocatorWithInlineStorage<2000> scratch_arena {PageAllocator::Instance()};
+                ArenaStartingFixed<2000> scratch_arena {PageAllocator::Instance()};
                 auto const o = CleanupOldLogFilesIfNeeded(scratch_arena);
                 if (o.HasError())
                     LogError(ModuleName::Global, "Failed to cleanup old log files: {}", o.Error());
@@ -70,7 +70,7 @@ void SharedEngineSystems::AddMirageFoldersIfNeeded() {
              {ScanFolderType::Libraries, FloeKnownDirectoryType::MirageDefaultLibraries},
              {ScanFolderType::Presets, FloeKnownDirectoryType::MirageDefaultPresets},
          })) {
-        ArenaAllocatorWithInlineStorage<2000> path_arena {PageAllocator::Instance()};
+        ArenaStartingFixed<2000> path_arena {PageAllocator::Instance()};
         auto const dir = FloeKnownDirectory(path_arena, p.known_dir_type, k_nullopt, {.create = false});
         if (auto const o = GetFileType(dir); o.HasValue() && o.Value() == FileType::Directory)
             prefs::AddValue(prefs,
@@ -129,7 +129,7 @@ SharedEngineSystems::SharedEngineSystems()
     perf_profile::MigrateIfNeeded(prefs);
 
     if constexpr (!PRODUCTION_BUILD) {
-        ArenaAllocatorWithInlineStorage<1000> scratch {PageAllocator::Instance()};
+        ArenaStartingFixed<1000> scratch {PageAllocator::Instance()};
         auto _ = sample_lib::WriteLuaLspDefintionsFile(scratch);
     }
 

@@ -394,7 +394,7 @@ struct Options {
 };
 
 namespace detail {
-VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, ArenaAllocator& scratch_arena);
+VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& scratch_arena);
 MutableString LibraryNodePath(Library const& lib, Allocator& arena);
 void InitialiseRootFolders(Library& lib, Allocator& arena);
 
@@ -415,27 +415,23 @@ PUBLIC Range<T> MapMidiVelocityRangeToNewRange(s8 low_velo, s8 high_velo) {
 }
 } // namespace detail
 
-LibraryPtrOrError ReadLua(Reader& reader,
-                          String lua_filepath,
-                          ArenaAllocator& result_arena,
-                          ArenaAllocator& scatch_arena,
-                          Options options = {});
-
 LibraryPtrOrError
-ReadMdata(Reader& reader, String filepath, ArenaAllocator& result_arena, ArenaAllocator& scratch_arena);
+ReadLua(Reader& reader, String lua_filepath, Arena& result_arena, Arena& scatch_arena, Options options = {});
+
+LibraryPtrOrError ReadMdata(Reader& reader, String filepath, Arena& result_arena, Arena& scratch_arena);
 
 LibraryPtrOrError Read(Reader& reader,
                        FileFormat format,
                        String filepath,
-                       ArenaAllocator& result_arena,
-                       ArenaAllocator& scatch_arena,
+                       Arena& result_arena,
+                       Arena& scatch_arena,
                        Options options = {});
 
 // Lua only
 ErrorCodeOr<void> WriteDocumentedLuaExample(Writer& writer, bool include_comments = true);
 ErrorCodeOr<void> WriteLuaLspDefintionsFile(Writer& writer);
-String LuaDefinitionsFilepath(ArenaAllocator& arena);
-ErrorCodeOr<void> WriteLuaLspDefintionsFile(ArenaAllocator& scratch); // writes to standard location
+String LuaDefinitionsFilepath(Arena& arena);
+ErrorCodeOr<void> WriteLuaLspDefintionsFile(Arena& scratch); // writes to standard location
 void ForEachReferencedFile(Library const& lib, FunctionRef<void(LibraryPath)> callback);
 bool CheckAllReferencedFilesExist(Library const& lib, Writer& error_writer);
 

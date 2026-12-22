@@ -122,8 +122,7 @@ MutableString KnownDirectoryWithSubdirectories(Allocator& a,
 
 Optional<String> FloeHomeOverride() {
     static Optional<String> const result = []() -> Optional<String> {
-        [[clang::no_destroy]] static ArenaAllocatorWithInlineStorage<2000> allocator {
-            PageAllocator::Instance()};
+        [[clang::no_destroy]] static ArenaStartingFixed<2000> allocator {PageAllocator::Instance()};
         auto const value = GetEnvironmentVariable("FLOE_HOME", allocator);
         if (!value || !value->size) return k_nullopt;
         auto const absolute = TRY_OR(AbsolutePath(allocator, *value), return k_nullopt);
@@ -239,8 +238,7 @@ static String g_log_folder_path;
 static CallOnceFlag g_log_folder_flag {};
 
 void InitLogFolderIfNeeded() {
-    [[clang::no_destroy]] static ArenaAllocatorWithInlineStorage<2000> g_log_folder_allocator {
-        PageAllocator::Instance()};
+    [[clang::no_destroy]] static ArenaStartingFixed<2000> g_log_folder_allocator {PageAllocator::Instance()};
     CallOnce(g_log_folder_flag, [] {
         Array<u8, Kb(4)> buffer;
         auto writer = StdWriter(StdStream::Err, buffer);
@@ -265,8 +263,7 @@ String PreferencesFilepath(String* error_log) {
         String error_log;
     };
     static Result const result = []() {
-        [[clang::no_destroy]] static ArenaAllocatorWithInlineStorage<2000> allocator {
-            PageAllocator::Instance()};
+        [[clang::no_destroy]] static ArenaStartingFixed<2000> allocator {PageAllocator::Instance()};
         static Array<char, 200> error_log_storage;
         FixedWriter error_log_writer {error_log_storage};
         auto const path = FloeKnownDirectory(allocator,
@@ -294,16 +291,16 @@ TemporaryDirectoryWithinFolder(String existing_abs_folder, Allocator& a, u64& se
 
 // uses Rename() to move a file or folder into a given destination folder
 ErrorCodeOr<void> MoveIntoFolder(String from, String destination_folder) {
-    ArenaAllocatorWithInlineStorage<2000> path_allocator {Malloc::Instance()};
+    ArenaStartingFixed<2000> path_allocator {Malloc::Instance()};
     auto new_name = path::Join(path_allocator, Array {destination_folder, path::Filename(from)});
     return Rename(from, new_name);
 }
 
 ErrorCodeOr<Span<dir_iterator::Entry>>
-FindEntriesInFolder(ArenaAllocator& a, String folder, FindEntriesInFolderOptions options) {
+FindEntriesInFolder(Arena& a, String folder, FindEntriesInFolderOptions options) {
     ArrayList<dir_iterator::Entry> result {};
 
-    ArenaAllocatorWithInlineStorage<4000> scratch_arena {Malloc::Instance()};
+    ArenaStartingFixed<4000> scratch_arena {Malloc::Instance()};
 
     auto iterate = [&](auto create_function) -> ErrorCodeOr<void> {
         auto it = TRY(create_function(scratch_arena, folder, options.options));
@@ -323,14 +320,14 @@ FindEntriesInFolder(ArenaAllocator& a, String folder, FindEntriesInFolderOptions
 
 namespace dir_iterator {
 
-static ErrorCodeOr<Iterator> CreateSubIterator(ArenaAllocator& a, String path, Options options) {
+static ErrorCodeOr<Iterator> CreateSubIterator(Arena& a, String path, Options options) {
     // We do not pass the wildcard into the sub iterators because we need to get the folders, not just paths
     // that match the pattern.
     options.wildcard = "*";
     return Create(a, path, options);
 }
 
-ErrorCodeOr<RecursiveIterator> RecursiveCreate(ArenaAllocator& a, String path, Options options) {
+ErrorCodeOr<RecursiveIterator> RecursiveCreate(Arena& a, String path, Options options) {
     auto it = TRY(CreateSubIterator(a, path, options));
     RecursiveIterator result {
         .arena = a,
@@ -350,7 +347,7 @@ void Destroy(RecursiveIterator& it) {
         Destroy(i);
 }
 
-ErrorCodeOr<Optional<Entry>> Next(RecursiveIterator& it, ArenaAllocator& result_arena) {
+ErrorCodeOr<Optional<Entry>> Next(RecursiveIterator& it, Arena& result_arena) {
     do {
         if (it.dir_path_to_iterate.size) {
             auto sub_iterator = TRY(CreateSubIterator(result_arena, it.dir_path_to_iterate, it.options));
@@ -524,7 +521,7 @@ ErrorCodeOr<void> ReadSectionOfFileAndWriteToOtherFile(File& file_to_read_from,
 
 Optional<String>
 SearchForExistingFolderUpwards(String dir, String folder_name_to_find, Allocator& allocator) {
-    ArenaAllocatorWithInlineStorage<4000> scratch_arena {Malloc::Instance()};
+    ArenaStartingFixed<4000> scratch_arena {Malloc::Instance()};
     ArrayList<char> buf {};
     Assign(buf, scratch_arena, dir);
     AppendSpan(buf, scratch_arena, "/."_s);
@@ -554,7 +551,7 @@ TEST_CASE(TestDirectoryWatcher) {
         auto const dir = tests::TempFolderUnique(tester);
 
         struct TestPath {
-            static TestPath Create(ArenaAllocator& a, String root_dir, String subpath) {
+            static TestPath Create(Arena& a, String root_dir, String subpath) {
                 auto const full = path::Join(a, Array {root_dir, subpath});
                 return TestPath {
                     .full_path = full,

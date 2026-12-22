@@ -144,7 +144,7 @@ void OpenFilePickerLoadLicenseFile(FilePickerState& state, persistent_store::Sto
     state.data = FilePickerStateType::LoadLicenseFile;
 }
 
-static String FirstTimeSavePresetFolder(FloePaths const& paths, ArenaAllocator& arena) {
+static String FirstTimeSavePresetFolder(FloePaths const& paths, Arena& arena) {
     auto const base = paths.always_scanned_folder[ToInt(ScanFolderType::Presets)];
     auto const user_dir = path::Join(arena, Array {base, "User"_s});
     auto _ = CreateDirectory(user_dir, {.create_intermediate_directories = true});

@@ -105,7 +105,7 @@ static void IterateTableAtTop(lua_State* lua, auto&& table_pair_callback) {
 }
 
 static ErrorCodeOr<TagsByInstrument>
-LoadExistingTagsFile(sample_lib::Instrument const& inst, ArenaAllocator& arena, String& error_message) {
+LoadExistingTagsFile(sample_lib::Instrument const& inst, Arena& arena, String& error_message) {
     auto const path = path::Join(arena, Array {*path::Directory(inst.library.path), GENERATED_TAGS_FILENAME});
 
     auto const data = ({
@@ -205,7 +205,7 @@ LoadExistingTagsFile(sample_lib::Instrument const& inst, ArenaAllocator& arena, 
 }
 
 static ErrorCodeOr<void>
-WriteTagsFile(TagsByInstrument const& tags, sample_lib::Library const& library, ArenaAllocator& arena) {
+WriteTagsFile(TagsByInstrument const& tags, sample_lib::Library const& library, Arena& arena) {
     auto const temp_suffix = ".tmp"_ca;
     auto const temp_path = path::Join(
         arena,
@@ -325,7 +325,7 @@ struct InstrumentTuning {
 using TuningByInstrument = OrderedHashTable<String, InstrumentTuning>;
 
 static ErrorCodeOr<TuningByInstrument>
-LoadExistingTuningFile(sample_lib::Library const& library, ArenaAllocator& arena, String& error_message) {
+LoadExistingTuningFile(sample_lib::Library const& library, Arena& arena, String& error_message) {
     auto const path = path::Join(arena, Array {*path::Directory(library.path), GENERATED_TUNING_FILENAME});
 
     auto const data = ({
@@ -399,7 +399,7 @@ LoadExistingTuningFile(sample_lib::Library const& library, ArenaAllocator& arena
 }
 
 static ErrorCodeOr<void>
-WriteTuningFile(TuningByInstrument const& tuning, sample_lib::Library const& library, ArenaAllocator& arena) {
+WriteTuningFile(TuningByInstrument const& tuning, sample_lib::Library const& library, Arena& arena) {
     auto const temp_suffix = ".tmp"_ca;
     auto const temp_path = path::Join(
         arena,

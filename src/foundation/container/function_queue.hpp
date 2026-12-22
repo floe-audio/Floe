@@ -29,7 +29,7 @@ struct FunctionQueue {
         DoublyLinkedListAppend(*this, node);
     }
 
-    Optional<Function> TryPop(ArenaAllocator& result_arena) {
+    Optional<Function> TryPop(Arena& result_arena) {
         mutex.Lock();
         DEFER { mutex.Unlock(); };
 
@@ -51,6 +51,6 @@ struct FunctionQueue {
 
     Node* first {};
     Node* last {};
-    ArenaAllocator arena;
+    Arena arena;
     [[no_unique_address]] MutexType mutex;
 };

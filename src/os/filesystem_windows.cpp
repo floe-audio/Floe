@@ -435,7 +435,7 @@ ErrorCodeOr<MutableString> CurrentBinaryPath(Allocator& a) {
     return result;
 }
 
-static ErrorCodeOr<WString> VolumeName(const WCHAR* path, ArenaAllocator& arena) {
+static ErrorCodeOr<WString> VolumeName(const WCHAR* path, Arena& arena) {
     auto buffer = arena.Alloc<WCHAR>(100);
     if (!GetVolumePathNameW(path, buffer.data, (DWORD)buffer.size))
         return FilesystemWin32ErrorCode(GetLastError(), "GetVolumePathNameW");
@@ -444,7 +444,7 @@ static ErrorCodeOr<WString> VolumeName(const WCHAR* path, ArenaAllocator& arena)
 
 ErrorCodeOr<MutableString> TemporaryDirectoryOnSameFilesystemAs(String path, Allocator& a) {
     ASSERT(path::IsAbsolute(path));
-    ArenaAllocatorWithInlineStorage<2000> temp_path_arena {Malloc::Instance()};
+    ArenaStartingFixed<2000> temp_path_arena {Malloc::Instance()};
 
     // standard temporary directory
     Array<WCHAR, MAX_PATH + 1> standard_temp_dir_buffer;
@@ -694,7 +694,7 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
 
     MutableString result;
     if (config.subfolders.size) {
-        ArenaAllocatorWithInlineStorage<2000> temp_path_arena {Malloc::Instance()};
+        ArenaStartingFixed<2000> temp_path_arena {Malloc::Instance()};
         ArrayList<wchar_t> wide_result {};
         Assign(wide_result, temp_path_arena, wide_path);
         for (auto const subfolder : config.subfolders) {
@@ -805,7 +805,7 @@ ErrorCodeOr<MutableString> CanonicalizePath(Allocator& a, String path) {
     return result;
 }
 
-static ErrorCodeOr<void> Win32DeleteDirectory(WString windows_path, ArenaAllocator& arena) {
+static ErrorCodeOr<void> Win32DeleteDirectory(WString windows_path, Arena& arena) {
     ArrayList<wchar_t> path_buffer {};
     Assign(path_buffer, arena, windows_path);
     AppendSpan(path_buffer, arena, L"\\*");
@@ -853,7 +853,7 @@ ErrorCodeOr<String> TrashFileOrDirectory(String path, Allocator&) {
     ASSERT(IsValidUtf8(path));
     ASSERT(path::IsAbsolute(path));
 
-    ArenaAllocatorWithInlineStorage<2000> temp_path_arena {Malloc::Instance()};
+    ArenaStartingFixed<2000> temp_path_arena {Malloc::Instance()};
     ArrayList<WCHAR> wide_path {};
     auto const widened = WidenAppend(wide_path, temp_path_arena, path);
     ASSERT(widened);
@@ -927,7 +927,7 @@ ErrorCodeOr<void> Delete(String path, DeleteOptions options) {
             } else {
                 if (is_error_ok(GetLastError())) return k_success;
                 if (GetLastError() == ERROR_DIR_NOT_EMPTY) {
-                    ArenaAllocatorWithInlineStorage<2000> temp_path_arena {Malloc::Instance()};
+                    ArenaStartingFixed<2000> temp_path_arena {Malloc::Instance()};
                     return Win32DeleteDirectory(wide_path.path, temp_path_arena);
                 }
                 return FilesystemWin32ErrorCode(GetLastError(), "RemoveDirectoryW");
@@ -1035,7 +1035,7 @@ ErrorCodeOr<void> Rename(String from, String to) {
 
 namespace dir_iterator {
 
-static Entry MakeEntry(WIN32_FIND_DATAW const& data, ArenaAllocator& arena) {
+static Entry MakeEntry(WIN32_FIND_DATAW const& data, Arena& arena) {
     auto filename = Narrow(arena, FromNullTerminated(data.cFileName)).Value();
     ASSERT(IsValidUtf8(filename));
     filename.size = path::TrimDirectorySeparatorsEnd(filename).size;
@@ -1056,7 +1056,7 @@ static bool ShouldSkipFile(WString filename, bool skip_dot_files) {
     return StringIsDot(filename) || (skip_dot_files && filename.size && CharIsDot(filename[0]));
 }
 
-ErrorCodeOr<Iterator> Create(ArenaAllocator& a, String path, Options options) {
+ErrorCodeOr<Iterator> Create(Arena& a, String path, Options options) {
     path = path::TrimDirectorySeparatorsEnd(path);
     auto result = TRY(Iterator::InternalCreate(a, path, options));
     // Errors are left for Next() to report, since Create() doesn't touch the filesystem on Windows.
@@ -1082,7 +1082,7 @@ __attribute__((noinline)) static ErrorCodeOr<HANDLE> OpenSearchHandle(Iterator c
                             FIND_FIRST_EX_LARGE_FETCH);
 }
 
-ErrorCodeOr<Optional<Entry>> Next(Iterator& it, ArenaAllocator& result_arena) {
+ErrorCodeOr<Optional<Entry>> Next(Iterator& it, Arena& result_arena) {
     if (it.reached_end) return Optional<Entry> {};
 
     if (!it.handle) {
@@ -1169,7 +1169,7 @@ static bool IssueReadDirectoryChanges(WindowsWatchedDirectory& windows_dir, bool
 
 static void AppendChangesFromNotifyBuffer(Span<u8 const> notify_data,
                                           DirectoryWatcher::DirectoryChanges& directory_changes,
-                                          ArenaAllocator& result_arena) {
+                                          Arena& result_arena) {
     auto const* base = notify_data.data;
     auto const* end = notify_data.end();
     auto const min_chunk_size = sizeof(FILE_NOTIFY_INFORMATION);
@@ -1269,7 +1269,7 @@ void DestoryDirectoryWatcher(DirectoryWatcher& watcher) {
 }
 
 static ErrorCodeOr<WindowsWatchedDirectory*> WatchDirectory(DirectoryWatcher::WatchedDirectory const& dir,
-                                                            ArenaAllocator& scratch_arena) {
+                                                            Arena& scratch_arena) {
     ASSERT(IsValidUtf8(dir.path));
     auto wide_path = TRY(path::MakePathForWin32(dir.path, scratch_arena, true));
     auto handle = CreateFileW(wide_path.path.data,

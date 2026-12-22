@@ -773,10 +773,7 @@ constexpr u64 k_open_id = HashFnv1a("info_panel.open");
 
 GuiSubsystem<InfoPanelState> const g_info_panel_subsystem {
     .encode =
-        [](InfoPanelState const& s,
-           imgui::Context& imgui,
-           persistent_store::StoreTable& out,
-           ArenaAllocator& arena) {
+        [](InfoPanelState const& s, imgui::Context& imgui, persistent_store::StoreTable& out, Arena& arena) {
             persistent_store::AddValue(out, arena, k_tab_id, s.tab);
             persistent_store::AddValue(out, arena, k_opened_before_id, s.opened_before);
             persistent_store::AddValue(out, arena, k_open_id, imgui.IsModalOpen(s.k_panel_id));

@@ -31,7 +31,7 @@ struct Paths {
     String license;
 };
 
-ErrorCodeOr<Paths> ScanLibraryFolder(ArenaAllocator& arena, String library_folder) {
+ErrorCodeOr<Paths> ScanLibraryFolder(Arena& arena, String library_folder) {
     library_folder = path::TrimDirectorySeparatorsEnd(library_folder);
 
     Paths result {};
@@ -95,7 +95,7 @@ static bool IsPresetFolderFileNeeded(String subpath) {
 }
 
 static Set<String>
-BuildLibraryReferencedSet(sample_lib::Library const& lib, Paths const& paths, ArenaAllocator& arena) {
+BuildLibraryReferencedSet(sample_lib::Library const& lib, Paths const& paths, Arena& arena) {
     Set<String> referenced;
     auto add = [&](String s) {
         auto r = referenced.FindOrInsertGrowIfNeeded(arena, s);
@@ -111,7 +111,7 @@ static ErrorCodeOr<void> ReportUnreferencedLibraryFiles(sample_lib::Library cons
                                                         String library_folder,
                                                         Set<String> const& referenced,
                                                         bool omit,
-                                                        ArenaAllocator& scratch) {
+                                                        Arena& scratch) {
     auto it = TRY(dir_iterator::RecursiveCreate(scratch,
                                                 library_folder,
                                                 {
@@ -134,8 +134,7 @@ static ErrorCodeOr<void> ReportUnreferencedLibraryFiles(sample_lib::Library cons
     return k_success;
 }
 
-static ErrorCodeOr<void>
-ReportNonPresetFilesInPresetFolder(String preset_folder, bool omit, ArenaAllocator& scratch) {
+static ErrorCodeOr<void> ReportNonPresetFilesInPresetFolder(String preset_folder, bool omit, Arena& scratch) {
     auto it = TRY(dir_iterator::RecursiveCreate(scratch,
                                                 preset_folder,
                                                 {
@@ -157,7 +156,7 @@ ReportNonPresetFilesInPresetFolder(String preset_folder, bool omit, ArenaAllocat
     return k_success;
 }
 
-static ErrorCodeOr<bool> ValidateSourcePathsPortability(String folder, ArenaAllocator& scratch) {
+static ErrorCodeOr<bool> ValidateSourcePathsPortability(String folder, Arena& scratch) {
     auto it = TRY(dir_iterator::RecursiveCreate(scratch,
                                                 folder,
                                                 {
@@ -178,10 +177,10 @@ static ErrorCodeOr<bool> ValidateSourcePathsPortability(String folder, ArenaAllo
     return all_valid;
 }
 
-static ErrorCodeOr<sample_lib::Library*> ReadLua(String lua_path, ArenaAllocator& arena) {
+static ErrorCodeOr<sample_lib::Library*> ReadLua(String lua_path, Arena& arena) {
     auto const lua_data = TRY(ReadEntireFile(lua_path, arena));
     auto reader {Reader::FromMemory(lua_data)};
-    ArenaAllocator scratch_arena {PageAllocator::Instance()};
+    Arena scratch_arena {PageAllocator::Instance()};
     auto const outcome = sample_lib::ReadLua(reader, lua_path, arena, scratch_arena, {});
     if (outcome.HasError()) {
         StdPrintF(StdStream::Err,
@@ -201,7 +200,7 @@ struct AboutLibraryDocument {
 };
 
 static ErrorCodeOr<AboutLibraryDocument> WriteAboutLibraryDocument(sample_lib::Library const& lib,
-                                                                   ArenaAllocator& arena,
+                                                                   Arena& arena,
                                                                    Paths paths,
                                                                    String library_folder_in_zip) {
     ASSERT(lib.file_format_specifics.tag == sample_lib::FileFormat::Lua);
@@ -327,7 +326,7 @@ static ErrorCodeOr<void> CheckHasAnyInputSource(VerbInputs const& inputs) {
 }
 
 static String
-PackageName(ArenaAllocator& arena, sample_lib::Library const* lib, VerbInputs const& inputs, bool encrypted) {
+PackageName(Arena& arena, sample_lib::Library const* lib, VerbInputs const& inputs, bool encrypted) {
     auto const ext = encrypted ? package::k_encrypted_file_extension : package::k_file_extension;
 
     if (auto const n = inputs.package_name_override) {
@@ -410,10 +409,7 @@ static String GroupLabel(TagCategoryGroup g) {
     return {};
 }
 
-static void AddLibrary(PackageInfo& info,
-                       sample_lib::Library const& lib,
-                       ArenaAllocator& arena,
-                       ArenaAllocator& scratch) {
+static void AddLibrary(PackageInfo& info, sample_lib::Library const& lib, Arena& arena, Arena& scratch) {
     auto lib_result = info.libraries.FindOrInsertGrowIfNeeded(arena, lib.id, {});
     if (lib_result.inserted) {
         lib_result.element.data.name = arena.Clone(lib.name);
@@ -457,10 +453,8 @@ static void AddLibrary(PackageInfo& info,
     }
 }
 
-static void ProcessPresetFolderFile(PackageInfo& info,
-                                    String path_in_zip,
-                                    ArenaAllocator& arena,
-                                    Span<u8 const> file_data) {
+static void
+ProcessPresetFolderFile(PackageInfo& info, String path_in_zip, Arena& arena, Span<u8 const> file_data) {
     if (!StartsWithSpan(path_in_zip, package::k_presets_subdir)) return;
 
     auto const is_preset = PresetFormatFromPath(path_in_zip).HasValue();
@@ -522,8 +516,7 @@ static Optional<String> ContainingBankFolder(PackageInfo const& info, String fol
     }
 }
 
-static String
-PresetNameRelativeToBank(String bank_folder, String preset_folder, String name, ArenaAllocator& arena) {
+static String PresetNameRelativeToBank(String bank_folder, String preset_folder, String name, Arena& arena) {
     if (preset_folder == bank_folder) return name;
     auto sub = preset_folder;
     if (bank_folder.size) sub = path::TrimDirectorySeparatorsStart(preset_folder.SubSpan(bank_folder.size));
@@ -534,7 +527,7 @@ PresetNameRelativeToBank(String bank_folder, String preset_folder, String name, 
 static ErrorCodeOr<void> WriteTagGroups(json::WriteContext& json,
                                         String key,
                                         OrderedHashTable<String, PackageInfo::TagCount> const& tags,
-                                        ArenaAllocator& scratch) {
+                                        Arena& scratch) {
     if (tags.size == 0) return k_success;
 
     struct Entry {
@@ -571,8 +564,8 @@ static ErrorCodeOr<void> WriteTagGroups(json::WriteContext& json,
     return k_success;
 }
 
-static ErrorCodeOr<String> ToJson(PackageInfo const& info, ArenaAllocator& arena) {
-    ArenaAllocator scratch {PageAllocator::Instance()};
+static ErrorCodeOr<String> ToJson(PackageInfo const& info, Arena& arena) {
+    Arena scratch {PageAllocator::Instance()};
     AllocatingWriter json_out {arena};
     json::WriteContext json {
         .out = json_out.writer,
@@ -669,7 +662,7 @@ static ErrorCodeOr<String> ToJson(PackageInfo const& info, ArenaAllocator& arena
     return json_out.ToOwnedString();
 }
 
-static void PrintSummary(PackageInfo const& info, ArenaAllocator& arena) {
+static void PrintSummary(PackageInfo const& info, Arena& arena) {
     auto const out = StdStream::Err;
     StdPrintF(out, "\nPackage: {} ({})\n", info.name, PrettyFileSize((f64)info.package_size));
 
@@ -720,8 +713,8 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     });
     DEFER { GlobalDeinit({.shutdown_error_reporting = true}); };
 
-    ArenaAllocator arena {PageAllocator::Instance()};
-    ArenaAllocator scratch {PageAllocator::Instance()};
+    Arena arena {PageAllocator::Instance()};
+    Arena scratch {PageAllocator::Instance()};
     auto const program_name = path::Filename(FromNullTerminated(args.args[0]));
 
     Span<String> pack_positionals {};

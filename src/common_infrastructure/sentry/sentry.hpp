@@ -107,7 +107,7 @@ struct ErrorEvent {
 };
 
 struct Error : ErrorEvent {
-    ArenaAllocator arena {Malloc::Instance()};
+    Arena arena {Malloc::Instance()};
 };
 
 struct FeedbackEvent {
@@ -119,7 +119,7 @@ struct FeedbackEvent {
 };
 
 struct Feedback : FeedbackEvent {
-    ArenaAllocator arena {Malloc::Instance()};
+    Arena arena {Malloc::Instance()};
 };
 
 struct DsnInfo {
@@ -197,7 +197,7 @@ enum class SubmitFileResult : u8 {
 static ErrorCodeOr<void> ConsumeAndSubmitFiles(Sentry& sentry,
                                                String folder,
                                                String wildcard,
-                                               ArenaAllocator& scratch_arena,
+                                               Arena& scratch_arena,
                                                FunctionRef<SubmitFileResult(String file_data)> submit_file) {
     if constexpr (!k_online_reporting) return k_success;
     if (sentry.online_reporting_disabled.Load(LoadMemoryOrder::Relaxed)) return k_success;
@@ -278,7 +278,7 @@ static ErrorCodeOr<void> ConsumeAndSubmitFiles(Sentry& sentry,
 
 } // namespace detail
 
-String DeviceIdPath(ArenaAllocator& arena, bool create);
+String DeviceIdPath(Arena& arena, bool create);
 
 // We only support the format: https://<public_key>@<host>/<project_id>
 constexpr Optional<DsnInfo> ParseDsn(String dsn) {
@@ -798,7 +798,7 @@ struct SubmissionOptions {
 PUBLIC ErrorCodeOr<UuidArray> SubmitEnvelope(Sentry& sentry,
                                              String envelope_without_header,
                                              EnvelopeWriter const* existing_writer,
-                                             ArenaAllocator& scratch_arena,
+                                             Arena& scratch_arena,
                                              SubmissionOptions options) {
     ASSERT(envelope_without_header.size);
 
@@ -930,7 +930,7 @@ PUBLIC ErrorCodeOr<void> SubmitCrash(Sentry& sentry,
                                      Optional<ErrorEvent::Thread> thread,
                                      Optional<ErrorEvent::Exception> exception,
                                      String message,
-                                     ArenaAllocator& scratch_arena,
+                                     Arena& scratch_arena,
                                      SubmissionOptions options) {
     AllocatingWriter envelope_without_header {scratch_arena};
     EnvelopeWriter writer = {.writer = &envelope_without_header.writer};
@@ -955,7 +955,7 @@ PUBLIC ErrorCodeOr<void> SubmitCrash(Sentry& sentry,
 }
 
 static ErrorCodeOr<File> OpenEnvelopeFileAndAddHeader(Sentry& sentry) {
-    ArenaAllocatorWithInlineStorage<2000> path_arena {PageAllocator::Instance()};
+    ArenaStartingFixed<2000> path_arena {PageAllocator::Instance()};
     InitLogFolderIfNeeded();
     auto file = TRY(OpenFile(detail::UniqueErrorFilepath(*LogFolder(), sentry.seed, path_arena),
                              FileMode::WriteNoOverwrite()));
@@ -989,8 +989,7 @@ PUBLIC ErrorCodeOr<void> WriteFeedbackToFile(Sentry& sentry, FeedbackEvent const
     return file_writer.Flush();
 }
 
-PUBLIC ErrorCodeOr<void>
-ConsumeAndSubmitDisasterFiles(Sentry& sentry, String folder, ArenaAllocator& scratch_arena) {
+PUBLIC ErrorCodeOr<void> ConsumeAndSubmitDisasterFiles(Sentry& sentry, String folder, Arena& scratch_arena) {
     constexpr auto k_wildcard = ConcatArrays("*."_ca, k_floe_disaster_file_extension);
     return detail::ConsumeAndSubmitFiles(
         sentry,
@@ -1037,8 +1036,7 @@ ConsumeAndSubmitDisasterFiles(Sentry& sentry, String folder, ArenaAllocator& scr
         });
 }
 
-PUBLIC ErrorCodeOr<void>
-ConsumeAndSubmitErrorFiles(Sentry& sentry, String folder, ArenaAllocator& scratch_arena) {
+PUBLIC ErrorCodeOr<void> ConsumeAndSubmitErrorFiles(Sentry& sentry, String folder, Arena& scratch_arena) {
     return detail::ConsumeAndSubmitFiles(
         sentry,
         folder,

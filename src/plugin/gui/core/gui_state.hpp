@@ -57,7 +57,7 @@ struct GuiState : EngineListener {
     void OnEngineChange() override;
 
     PageAllocator page_allocator;
-    ArenaAllocator scratch_arena {page_allocator, Kb(512)};
+    Arena scratch_arena {page_allocator, Kb(512)};
 
     Fonts fonts;
 

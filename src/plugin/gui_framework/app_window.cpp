@@ -758,7 +758,7 @@ static void UpdateAndRender(AppWindow& window) {
         if (o.HasError()) LogError(ModuleName::Gui, "GUI render failed: {}", o.Error());
 
         if (window.last_result.request_screenshot) {
-            ArenaAllocator scratch {PageAllocator::Instance()};
+            Arena scratch {PageAllocator::Instance()};
             auto const& req = *window.last_result.request_screenshot;
             if (auto const shot = window.renderer->Screenshot(window.last_result.draw_lists,
                                                               req.rect,

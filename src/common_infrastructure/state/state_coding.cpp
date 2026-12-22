@@ -993,7 +993,7 @@ static void AdaptNewerParams(StateSnapshot& state, StateVersion version, StateSo
 }
 
 ErrorCodeOr<void> DecodeMirageJsonState(StateSnapshot& state,
-                                        ArenaAllocator& scratch_arena,
+                                        Arena& scratch_arena,
                                         String data,
                                         bool adapt_for_latest_version) {
     if constexpr (RUNTIME_SAFETY_CHECKS_ON) {
@@ -1511,7 +1511,7 @@ struct StateCoder {
         return k_success;
     }
 
-    ErrorCodeOr<void> CodeString(String& string, ArenaAllocator& allocator, StateVersion version_added) {
+    ErrorCodeOr<void> CodeString(String& string, Arena& allocator, StateVersion version_added) {
         if (version >= version_added) {
             u16 size = 0;
             if (IsWriting()) size = CheckedCast<u16>(string.size);
@@ -1586,7 +1586,7 @@ ErrorCodeOr<void> CodeLibraryId(StateCoder& coder, sample_lib::LibraryId& librar
 
 ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args) {
     static_assert(k_endianness == Endianness::Little, "this code makes no attempt to be endian agnostic");
-    ArenaAllocatorWithInlineStorage<1000> scratch_arena {Malloc::Instance()};
+    ArenaStartingFixed<1000> scratch_arena {Malloc::Instance()};
 
     StateCoder coder {
         .args = args,
@@ -2194,10 +2194,8 @@ Optional<PresetFormat> PresetFormatFromPath(String path) {
     return k_nullopt;
 }
 
-ErrorCodeOr<StateSnapshot> LoadPresetFile(PresetFormat format,
-                                          Reader& reader,
-                                          ArenaAllocator& scratch_arena,
-                                          DecodeStateOptions options) {
+ErrorCodeOr<StateSnapshot>
+LoadPresetFile(PresetFormat format, Reader& reader, Arena& scratch_arena, DecodeStateOptions options) {
     StateSnapshot state;
     switch (format) {
         case PresetFormat::Floe: {
@@ -2229,7 +2227,7 @@ ErrorCodeOr<StateSnapshot> LoadPresetFile(PresetFormat format,
 }
 
 ErrorCodeOr<StateSnapshot>
-LoadPresetFile(String const filepath, ArenaAllocator& scratch_arena, DecodeStateOptions options) {
+LoadPresetFile(String const filepath, Arena& scratch_arena, DecodeStateOptions options) {
     StateSnapshot state;
     auto reader = TRY(Reader::FromFile(filepath));
     return LoadPresetFile(PresetFormatFromPath(filepath).ValueOr(PresetFormat::Mirage),
@@ -2246,7 +2244,7 @@ ErrorCodeOr<void> SavePresetFile(String path, StateSnapshot const& state, bool w
     ASSERT(path.size);
     ASSERT(IsValidUtf8(path));
     ASSERT(path::IsAbsolute(path));
-    ArenaAllocatorWithInlineStorage<4000> scratch_arena {Malloc::Instance()};
+    ArenaStartingFixed<4000> scratch_arena {Malloc::Instance()};
     if (auto const ext = path::Extension(path); ext != FLOE_PRESET_FILE_EXTENSION) {
         path = FormatJoin(scratch_arena,
                           Array {path.SubSpan(0, path.size - ext.size), FLOE_PRESET_FILE_EXTENSION});
@@ -2399,7 +2397,7 @@ struct JsonPresetParam {
 
 template <typename Type>
 static ErrorCodeOr<String>
-MakeJsonPresetFromParams(ArenaAllocator& arena, Version version, Span<JsonPresetParam<Type>> params) {
+MakeJsonPresetFromParams(Arena& arena, Version version, Span<JsonPresetParam<Type>> params) {
     AllocatingWriter json {arena};
     json::WriteContext writer = {.out = json.writer, .add_whitespace = false};
 
@@ -2423,7 +2421,7 @@ MakeJsonPresetFromParams(ArenaAllocator& arena, Version version, Span<JsonPreset
 }
 
 template <typename Type>
-static ErrorCodeOr<String> MakeJsonPreset(ArenaAllocator& arena, Version version, String name, Type value) {
+static ErrorCodeOr<String> MakeJsonPreset(Arena& arena, Version version, String name, Type value) {
     Array<JsonPresetParam<Type>, 1> params {{{name, value}}};
     return MakeJsonPresetFromParams(arena, version, params.Items());
 }
