@@ -398,41 +398,15 @@ constexpr usize k_max_nested_folders = 10;
 // There's a reasonable amount of aggregating work that needs to be done. We do this separately so that under
 // the mutex all we need is to copy some contiguous data.
 struct FoldersAggregateInfo {
-    struct FolderNodeAllocator : Allocator {
-        Span<u8> DoAlloc(usize size, usize) override {
-            ASSERT(size == sizeof(FolderNode));
-            ASSERT(used != folders.size);
-            return Span<u8> {(u8*)&folders[used++], sizeof(FolderNode)};
-        }
-        bool DoTryResizeInPlace(Span<u8>, usize) override {
-            PanicIfReached();
-            return false;
-        }
-        void DoFree(Span<u8>) override { PanicIfReached(); }
-        Span<FolderNode> UsedNodes() const { return {folders.data, used}; }
-        Span<FolderNode> folders;
-        usize used = 0;
-    };
-
-    struct ListingAllocator : Allocator {
-        Span<u8> DoAlloc(usize size, usize) override {
-            ASSERT(size == sizeof(PresetFolderListing));
-            ASSERT(used != folders.size);
-            return Span<u8> {(u8*)&folders[used++], sizeof(PresetFolderListing)};
-        }
-        bool DoTryResizeInPlace(Span<u8>, usize) override {
-            PanicIfReached();
-            return false;
-        }
-        void DoFree(Span<u8>) override { PanicIfReached(); }
-        Span<PresetFolderListing> folders;
-        usize used = 0;
-    };
-
     FoldersAggregateInfo(Arena& arena, usize folders_used) : arena {arena} {
         // We must know the full size up front so no reallocation happens.
-        folder_node_allocator.folders = arena.Alloc<FolderNode>(folders_used);
-        listing_allocator.folders = arena.Alloc<PresetFolderListing>(folders_used);
+        folder_node_pool.nodes = arena.Alloc<FolderNode>(folders_used);
+        listings = arena.Alloc<PresetFolderListing>(folders_used);
+    }
+
+    PresetFolderListing* NextUninitialisedListing() {
+        ASSERT(listings_used != listings.size);
+        return &listings[listings_used++];
     }
 
     // IMPORTANT: you must call this in sorted folder order so that the nodes are created in the same order as
@@ -441,7 +415,7 @@ struct FoldersAggregateInfo {
         {
             auto found = scan_folder_nodes.FindOrInsertGrowIfNeeded(arena, folder.scan_folder, nullptr);
             if (found.inserted) {
-                found.element.data = folder_node_allocator.New<FolderNode>(FolderNode {
+                found.element.data = folder_node_pool.New(FolderNode {
                     .name = folder.scan_folder,
                 });
             }
@@ -451,15 +425,14 @@ struct FoldersAggregateInfo {
                                                folder.folder,
                                                k_max_nested_folders,
                                                {
-                                                   .node_allocator = folder_node_allocator,
-                                                   .name_allocator = k_nullopt,
+                                                   .node_pool = &folder_node_pool,
                                                });
             // It's possible that the folder is too nested, in which case we fallback to putting it inside the
             // root.
             if (!node) node = root;
 
             {
-                auto listing = listing_allocator.NewUninitialised<PresetFolderListing>();
+                auto listing = NextUninitialisedListing();
                 PLACEMENT_NEW(listing)
                 PresetFolderListing {
                     .folder = &folder,
@@ -470,7 +443,7 @@ struct FoldersAggregateInfo {
 
             for (auto n = node->parent; n; n = n->parent) {
                 if (!n->user_data) {
-                    auto listing = listing_allocator.NewUninitialised<PresetFolderListing>();
+                    auto listing = NextUninitialisedListing();
                     PLACEMENT_NEW(listing)
                     PresetFolderListing {
                         .folder = nullptr,
@@ -481,8 +454,8 @@ struct FoldersAggregateInfo {
                 }
             }
 
-            auto const index = CheckedCast<usize>(node - folder_node_allocator.folders.data);
-            ASSERT(index < folder_node_allocator.used);
+            auto const index = CheckedCast<usize>(node - folder_node_pool.nodes.data);
+            ASSERT(index < folder_node_pool.used);
             Append(folder_node_indices, arena, index);
         }
 
@@ -799,7 +772,7 @@ struct FoldersAggregateInfo {
                     // folders like LibraryName/Factory.
                     for (; node->parent && PresetBankAtNode(*node->parent) == m; node = node->parent)
                         ;
-                    auto const index = CheckedCast<usize>(node - folder_node_allocator.folders.data);
+                    auto const index = CheckedCast<usize>(node - folder_node_pool.nodes.data);
                     AppendIfNotAlreadyThere(folder_node_preset_bank_indices, arena, index);
                 }
             });
@@ -807,12 +780,12 @@ struct FoldersAggregateInfo {
             // We want to tidy up bank display names to only show what is necessary but being verbose when we
             // have to.
             for (auto const node_index : folder_node_preset_bank_indices) {
-                auto& node = folder_node_allocator.folders[node_index];
+                auto& node = folder_node_pool.nodes[node_index];
 
                 auto const name = path::Filename(node.name);
                 bool is_unique = true;
                 for (auto const other_node_index : folder_node_preset_bank_indices) {
-                    auto& other_node = folder_node_allocator.folders[other_node_index];
+                    auto& other_node = folder_node_pool.nodes[other_node_index];
                     if (&node == &other_node) continue;
                     if (!PresetBankAtNode(other_node)) continue;
                     if (name == path::Filename(other_node.name)) {
@@ -851,8 +824,8 @@ struct FoldersAggregateInfo {
 
         // Banks are listed by display name, mixing banks from different scan folders.
         Sort(folder_node_preset_bank_indices, [&](usize a, usize b) {
-            if (auto const cmp = CompareCaseInsensitiveAscii(folder_node_allocator.folders[a].display_name,
-                                                             folder_node_allocator.folders[b].display_name))
+            if (auto const cmp = CompareCaseInsensitiveAscii(folder_node_pool.nodes[a].display_name,
+                                                             folder_node_pool.nodes[b].display_name))
                 return cmp < 0;
             return a < b;
         });
@@ -862,10 +835,9 @@ struct FoldersAggregateInfo {
             auto ranks = scratch_arena.Alloc<usize>(folder_node_indices.size);
             for (auto const [folder_index, node_index] : Enumerate(folder_node_indices)) {
                 Optional<usize> rank {};
-                for (auto node = &folder_node_allocator.folders[node_index]; node && !rank;
-                     node = node->parent)
+                for (auto node = &folder_node_pool.nodes[node_index]; node && !rank; node = node->parent)
                     rank = Find(folder_node_preset_bank_indices,
-                                CheckedCast<usize>(node - folder_node_allocator.folders.data));
+                                CheckedCast<usize>(node - folder_node_pool.nodes.data));
                 ASSERT(rank.HasValue());
                 ranks[folder_index] = *rank;
             }
@@ -892,7 +864,7 @@ struct FoldersAggregateInfo {
 
         server.has_preset_type = has_preset_type;
 
-        server.folder_nodes = CloneFolderNodes(folder_node_allocator.UsedNodes(), published_arena);
+        server.folder_nodes = CloneFolderNodes(folder_node_pool.UsedNodes(), published_arena);
         server.folder_node_order_indices = published_arena.Clone(folder_node_indices);
         server.folder_node_preset_bank_indices = published_arena.Clone(folder_node_preset_bank_indices);
         server.folder_display_order = published_arena.Clone(folder_display_order);
@@ -902,8 +874,9 @@ struct FoldersAggregateInfo {
     TagsBitset used_tags {};
     Set<sample_lib::LibraryId, NoHash> used_libraries;
     Set<String> authors;
-    FolderNodeAllocator folder_node_allocator;
-    ListingAllocator listing_allocator;
+    FolderNodePool folder_node_pool;
+    Span<PresetFolderListing> listings;
+    usize listings_used = 0;
     OrderedHashTable<String, FolderNode*> scan_folder_nodes;
     ArrayList<usize> folder_node_indices {};
     ArrayList<usize> folder_node_preset_bank_indices {};

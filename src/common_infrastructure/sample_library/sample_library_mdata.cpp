@@ -293,7 +293,7 @@ static ErrorCodeOr<Library*> ReadMdataFile(Arena& arena, Arena& scratch_arena, R
                                        folders,
                                        6,
                                        {
-                                           .node_allocator = arena,
+                                           .node_arena = &arena,
                                            .name_allocator =
                                                FolderNodeAllocators::NameAllocator {
                                                    .path_pool = folders_path_pool,

@@ -41,14 +41,31 @@ struct FolderNode {
     TypeErasedUserData user_data {};
 };
 
+// A fixed block of nodes that are handed out in order, for when the nodes need to be contiguous.
+struct FolderNodePool {
+    FolderNode* New(FolderNode const& node) {
+        ASSERT(used != nodes.size);
+        auto const result = &nodes[used++];
+        PLACEMENT_NEW(result) FolderNode(node);
+        return result;
+    }
+    Span<FolderNode> UsedNodes() const { return {nodes.data, used}; }
+
+    Span<FolderNode> nodes;
+    usize used = 0;
+};
+
 struct FolderNodeAllocators {
     struct NameAllocator {
         PathPool& path_pool;
         Allocator& path_pool_arena;
     };
 
-    Allocator& node_allocator;
-    Optional<NameAllocator> name_allocator; // if null, then names are just referenced
+    // Set exactly one of these.
+    Arena* node_arena {};
+    FolderNodePool* node_pool {};
+
+    Optional<NameAllocator> name_allocator {}; // if null, then names are just referenced
 };
 
 void ForEachNode(FolderNode* tree, FunctionRef<void(FolderNode*)> func);
@@ -62,7 +79,6 @@ FolderNode* FindOrInsertFolderNode(FolderNode* root,
                                    usize max_sub_parts,
                                    FolderNodeAllocators const& allocators);
 
-void FreeFolderNode(FolderNode const* folder, FolderNodeAllocators const& allocators);
 void SetParent(FolderNode* folder, FolderNode* parent);
 void SortFolderTree(FolderNode* root);
 

@@ -1537,7 +1537,7 @@ struct TableFields<ImpulseResponse> {
                                                              StringRefFromTop(ctx),
                                                              *ctx.library,
                                                              {
-                                                                 .node_allocator = ctx.result_arena,
+                                                                 .node_arena = &ctx.result_arena,
                                                                  .name_allocator =
                                                                      FolderNodeAllocators::NameAllocator {
                                                                          .path_pool = ctx.folders_path_pool,
@@ -1651,7 +1651,7 @@ struct TableFields<Instrument> {
                                                              StringRefFromTop(ctx),
                                                              *ctx.library,
                                                              {
-                                                                 .node_allocator = ctx.result_arena,
+                                                                 .node_arena = &ctx.result_arena,
                                                                  .name_allocator =
                                                                      FolderNodeAllocators::NameAllocator {
                                                                          .path_pool = ctx.folders_path_pool,

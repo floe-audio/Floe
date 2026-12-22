@@ -71,13 +71,15 @@ FindOrInsertFolderNode(FolderNode* root, Span<String const> parts, FolderNodeAll
         auto f = FindNodeWithParts(root, root, parts.SubSpan(0, part_count));
         if (!f) {
             auto const name = parts[part_count - 1];
-            f = allocators.node_allocator.New<FolderNode>(FolderNode {
+            ASSERT((allocators.node_arena != nullptr) != (allocators.node_pool != nullptr));
+            FolderNode const new_node {
                 .name = allocators.name_allocator ? allocators.name_allocator->path_pool.Clone(
                                                         name,
                                                         allocators.name_allocator->path_pool_arena)
                                                   : name,
-            });
-            if (!f) return nullptr;
+            };
+            f = allocators.node_pool ? allocators.node_pool->New(new_node)
+                                     : allocators.node_arena->New<FolderNode>(new_node);
             SetParent(f, folder);
         }
         folder = f;
@@ -103,13 +105,6 @@ FolderNode* FindOrInsertFolderNode(FolderNode* root,
     }
 
     return FindOrInsertFolderNode(root, Span {parts.data, num_parts}, allocators);
-}
-
-void FreeFolderNode(FolderNode const* folder, FolderNodeAllocators const& allocators) {
-    if (!folder) return;
-
-    if (allocators.name_allocator) allocators.name_allocator->path_pool.Free(folder->name);
-    allocators.node_allocator.Delete(folder);
 }
 
 void SetParent(FolderNode* folder, FolderNode* parent) {
@@ -194,29 +189,13 @@ FolderNode* FirstCommonAncestor(Span<FolderNode*> nodes) {
 }
 
 TEST_CASE(TestFolderFromString) {
-    struct FolderNodeAllocator : Allocator {
-        FolderNodeAllocator(Arena& arena) : arena(arena) {}
-        Span<u8> DoAlloc(usize size, usize alignment) override {
-            ASSERT(size == sizeof(FolderNode));
-            ++used;
-            return arena.AllocBytes(size, alignment);
-        }
-        bool DoTryResizeInPlace(Span<u8>, usize) override {
-            PanicIfReached();
-            return false;
-        }
-        void DoFree(Span<u8>) override { PanicIfReached(); }
-        Arena& arena;
-        usize used = 0;
-    };
-
     auto& a = tester.scratch_arena;
     FolderNode root {
         .name = "root",
     };
-    FolderNodeAllocator folder_node_allocator(a);
+    FolderNodePool folder_node_pool {.nodes = a.Alloc<FolderNode>(8)};
     FolderNodeAllocators const allocators {
-        .node_allocator = folder_node_allocator,
+        .node_pool = &folder_node_pool,
     };
 
     SUBCASE("empty string") {
@@ -231,7 +210,7 @@ TEST_CASE(TestFolderFromString) {
         CHECK(folder->parent == &root);
         CHECK(folder->first_child == nullptr);
         CHECK(folder->next == nullptr);
-        CHECK_EQ(folder_node_allocator.used, 1uz);
+        CHECK_EQ(folder_node_pool.used, 1uz);
     }
 
     SUBCASE("nested folders") {
@@ -266,7 +245,7 @@ TEST_CASE(TestFolderFromString) {
         CHECK(root.parent == nullptr);
         CHECK(root.next == nullptr);
 
-        CHECK_EQ(folder_node_allocator.used, 3uz);
+        CHECK_EQ(folder_node_pool.used, 3uz);
     }
 
     SUBCASE("siblings") {
@@ -296,7 +275,7 @@ TEST_CASE(TestFolderFromString) {
         CHECK(folder3->first_child == nullptr);
         CHECK(folder3->next == nullptr);
 
-        CHECK_EQ(folder_node_allocator.used, 3uz);
+        CHECK_EQ(folder_node_pool.used, 3uz);
     }
 
     return k_success;
@@ -308,7 +287,7 @@ TEST_CASE(TestFirstCommonAncestor) {
         .name = "root",
     };
     FolderNodeAllocators const allocators {
-        .node_allocator = a,
+        .node_arena = &a,
     };
 
     SUBCASE("single node") {

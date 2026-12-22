@@ -1346,7 +1346,7 @@ static sample_lib::Library* BuiltinLibrary() {
                                            ToString(embedded_ir.folder),
                                            sample_lib::k_max_folders,
                                            {
-                                               .node_allocator = alloc,
+                                               .node_arena = &alloc,
                                                .name_allocator =
                                                    FolderNodeAllocators::NameAllocator {
                                                        .path_pool = folders_path_pool,
