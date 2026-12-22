@@ -7,6 +7,8 @@
 
 #include "fonts.hpp"
 
+#include <string.h> // stb_truetype calls memcpy directly in places
+
 #include "colours.hpp"
 #include "draw_list.hpp"
 

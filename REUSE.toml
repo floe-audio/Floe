@@ -35,3 +35,8 @@ SPDX-License-Identifier = "CC0-1.0"
 path = ["build_resources/reverb_irs/**.flac"]
 SPDX-FileCopyrightText = "2025 Sam Windell"
 SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = "third_party_libs/stb_textedit/stb_textedit.h"
+SPDX-FileCopyrightText = "2017 Sean Barrett"
+SPDX-License-Identifier = "MIT OR Unlicense"

@@ -59,6 +59,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterHostingTests)                                                                                  \
     X(RegisterImageTests)                                                                                    \
     X(RegisterDrawListTests)                                                                                 \
+    X(RegisterImguiTests)                                                                                    \
     X(RegisterJsonReaderTests)                                                                               \
     X(RegisterJsonWriterTests)                                                                               \
     X(RegisterLayerProcessorTests)                                                                           \

@@ -7,6 +7,7 @@
 
 #include "base/foundation/foundation.hpp"
 #include "base/os/misc.hpp"
+#include "base/testing/test_framework.hpp"
 
 #include "gui/framework/fonts.hpp"
 #include "gui_frame.hpp"
@@ -186,6 +187,8 @@ static f32 STB_TEXTEDIT_GETWIDTH(STB_TEXTEDIT_STRING* imgui, int row_start_index
 
 // NOLINTNEXTLINE(readability-identifier-naming)
 static int STB_TEXTEDIT_KEYTOTEXT(int key) { return key >= 0x10000 ? 0 : key; }
+#define STB_TEXTEDIT_KEYTOTEXT                                                                               \
+    STB_TEXTEDIT_KEYTOTEXT // stb_textedit ignores typed characters if this isn't a macro
 
 // NOLINTNEXTLINE(readability-identifier-naming)
 static Char32 const STB_TEXTEDIT_NEWLINE = '\n';
@@ -389,7 +392,8 @@ static bool STB_TEXTEDIT_INSERTCHARS(STB_TEXTEDIT_STRING* imgui, //
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wconversion"
-#include <stb_textedit.h>
+#pragma clang diagnostic ignored "-Wunused-function"
+#include "third_party_libs/stb_textedit/stb_textedit.h"
 #pragma clang diagnostic pop
 
 } // namespace stb
@@ -2655,4 +2659,75 @@ Context::TooltipBehaviour(Rect rect_in_window_coords, imgui::Id id, f64 settle_s
     };
 }
 
+struct TexteditTestRenderer : Renderer {
+    TexteditTestRenderer() : Renderer(TextureHandle {}) {}
+    ErrorCodeOr<void> Init(UiSize, void*, void*) override { return k_success; }
+    void Deinit() override {}
+    void OnResize(UiSize, void*) override {}
+    ErrorCodeOr<void> CreateFontTexture(FontAtlas&) override { return k_success; }
+    void DestroyFontTexture() override {}
+    ErrorCodeOr<TextureHandle> CreateTexture(TexturePixels) override { return TextureHandle {}; }
+    void DestroyTexture(TextureHandle&) override {}
+    ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*) override { return k_success; }
+};
+
+TEST_CASE(TestTextedit) {
+    constexpr f32 k_char_width = 10;
+
+    Font font {};
+    font.fallback_x_advance = k_char_width;
+    font.font_size = k_char_width;
+    Fonts fonts {};
+    fonts.Push(&font);
+    DEFER { fonts.Pop(); };
+    TexteditTestRenderer renderer;
+    DrawList draw_list {renderer, fonts};
+
+    Context imgui {tester.scratch_arena};
+    imgui.draw_list = &draw_list;
+
+    auto const type = [&](String text) {
+        stb::stb_textedit_initialize_state(&imgui.stb_state, false);
+        imgui.textedit_len = 0;
+        imgui.textedit_text[0] = 0;
+        for (auto const c : text)
+            stb::stb_textedit_key(&imgui, &imgui.stb_state, (int)c);
+    };
+    auto const cursor_after_key = [&](int cursor, int key) {
+        imgui.stb_state.cursor = cursor;
+        imgui.stb_state.has_preferred_x = 0;
+        stb::stb_textedit_key(&imgui, &imgui.stb_state, key);
+        return imgui.stb_state.cursor;
+    };
+
+    SUBCASE("typed characters are inserted") {
+        type("ab\nc");
+        REQUIRE_EQ(imgui.textedit_len, 4);
+        CHECK_EQ(imgui.textedit_text[0], (Char32)'a');
+        CHECK_EQ(imgui.textedit_text[2], (Char32)'\n');
+        CHECK_EQ(imgui.textedit_text[3], (Char32)'c');
+        CHECK_EQ(imgui.stb_state.cursor, 4);
+    }
+
+    SUBCASE("up and down from the start of a soft-wrapped row move by one row") {
+        type("aaaa bbbb cccc dddd");
+        imgui.textedit_wrap_width = k_char_width * 6;
+        REQUIRE_EQ(stb::TexteditLayoutRow(&imgui, 0).num_chars, 5);
+        REQUIRE_EQ(stb::TexteditLayoutRow(&imgui, 5).num_chars, 5);
+
+        CHECK_EQ(cursor_after_key(5, STB_TEXTEDIT_K_DOWN), 10);
+        CHECK_EQ(cursor_after_key(10, STB_TEXTEDIT_K_UP), 5);
+        CHECK_EQ(cursor_after_key(12, STB_TEXTEDIT_K_UP), 7);
+    }
+
+    SUBCASE("up from the first row moves to the start of the text") {
+        type("aaaa");
+        CHECK_EQ(cursor_after_key(3, STB_TEXTEDIT_K_UP), 0);
+    }
+
+    return k_success;
+}
+
 } // namespace imgui
+
+TEST_REGISTRATION(RegisterImguiTests) { REGISTER_TEST(imgui::TestTextedit); }

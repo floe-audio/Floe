@@ -72,7 +72,7 @@ using Char32 = u32;
 #undef INCLUDE_STB_TEXTEDIT_H
 #undef STB_TEXTEDIT_IMPLEMENTATION
 namespace stb {
-#include <stb_textedit.h>
+#include "third_party_libs/stb_textedit/stb_textedit.h"
 }
 
 using Id = u64;

@@ -22,8 +22,16 @@
             .hash = "N-V-__8AAExyUgDx-txe2Gg6EHaVFT1HUCXO-WGf0FBABDq-",
         },
         .stb = .{
-            .url = "git+https://github.com/nothings/stb#64e783d73879abe2e7589bc634bf6cb6f5e2baae",
-            .hash = "N-V-__8AAEcaTgC0PvsOioipLsVPn4WYe6IJlznmnWu0m5sh",
+            .url = "git+https://github.com/nothings/stb#21866938dc8288aec83f31bb02e655a0d3847cd7",
+            .hash = "N-V-__8AABpnVQAfc-_Z1Ukln4Ggju_W0TQP6avvfWaPvOBa",
+        },
+        .stb_sprintf = .{
+            .url = "git+https://github.com/nothings/stb_sprintf#d9d1bb37d2ea313eb8a734452b178b2c27bbb951",
+            .hash = "N-V-__8AAKQKAQDqnK9V7C1R7BglnESzW3dHECOJ9usnfJmo",
+        },
+        .stb_image_resize = .{
+            .url = "git+https://github.com/nothings/stb_image_resize#a4f303e34a92d1410d510cbe85a1781ce4b8c9fd",
+            .hash = "N-V-__8AALxjDQDSToEpyTPCnOOurvV-BQLxfkHSpFvj02r0",
         },
         .audio_unit_sdk = .{
             .url = "https://github.com/floe-audio/AudioUnitSDK/archive/refs/tags/v1.1.0.tar.gz",

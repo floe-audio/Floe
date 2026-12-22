@@ -302,6 +302,8 @@ fn applyUniversalSettings(
 
     step.root_module.addIncludePath(ctx.dep_xxhash.path(""));
     step.root_module.addIncludePath(ctx.dep_stb.path(""));
+    step.root_module.addIncludePath(ctx.dep_stb_sprintf.path(""));
+    step.root_module.addIncludePath(ctx.dep_stb_image_resize.path(""));
     step.root_module.addIncludePath(ctx.dep_clap.path("include"));
     step.root_module.addIncludePath(ctx.dep_icon_font_cpp_headers.path(""));
     step.root_module.addIncludePath(ctx.dep_dr_libs.path(""));
@@ -569,6 +571,8 @@ pub fn build(b: *std.Build) void {
             null,
         .dep_xxhash = b.dependency("xxhash", .{}),
         .dep_stb = b.dependency("stb", .{}),
+        .dep_stb_sprintf = b.dependency("stb_sprintf", .{}),
+        .dep_stb_image_resize = b.dependency("stb_image_resize", .{}),
         .dep_au_sdk = b.dependency("audio_unit_sdk", .{}),
         .dep_miniaudio = b.dependency("miniaudio", .{}),
         .dep_clap = b.dependency("clap", .{}),
@@ -923,7 +927,7 @@ fn buildStbSprintf(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Buil
             .gen_cdb_fragments = true,
         }).flags.items,
     });
-    obj.root_module.addIncludePath(ctx.dep_stb.path(""));
+    obj.root_module.addIncludePath(ctx.dep_stb_sprintf.path(""));
     return obj;
 }
 
@@ -1290,6 +1294,7 @@ fn buildStbImage(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.
         }).flags.items,
     });
     obj.root_module.addIncludePath(ctx.dep_stb.path(""));
+    obj.root_module.addIncludePath(ctx.dep_stb_image_resize.path(""));
     obj.root_module.link_libc = true;
     return obj;
 }

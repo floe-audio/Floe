@@ -173,11 +173,23 @@ let
       rev = "9dfde06aa546cf29d37cba287c46a906a8231733";
       hash = "sha256-XiOsDi9NywTtumBKP6ArlMoJpqKS2EMpEmx88ll+S/c=";
     };
-    "N-V-__8AAEcaTgC0PvsOioipLsVPn4WYe6IJlznmnWu0m5sh" = fetchZigGit {
+    "N-V-__8AABpnVQAfc-_Z1Ukln4Ggju_W0TQP6avvfWaPvOBa" = fetchZigGit {
       name = "stb";
       url = "https://github.com/nothings/stb";
-      rev = "64e783d73879abe2e7589bc634bf6cb6f5e2baae";
-      hash = "sha256-kx/vZBm6YLKNmlHrR8gOvIrHEIWn+WQcLyMqocC99Bk=";
+      rev = "21866938dc8288aec83f31bb02e655a0d3847cd7";
+      hash = "sha256-M6vqFKPF58KoQwroSbJUJ+2acjCyx7Fv3TtUmy+imtI=";
+    };
+    "N-V-__8AALxjDQDSToEpyTPCnOOurvV-BQLxfkHSpFvj02r0" = fetchZigGit {
+      name = "stb_image_resize";
+      url = "https://github.com/nothings/stb_image_resize";
+      rev = "a4f303e34a92d1410d510cbe85a1781ce4b8c9fd";
+      hash = "sha256-wXHYmk/Bk1N4Q2RiW747JOU9GlUFrx6secWqE5SwCYw=";
+    };
+    "N-V-__8AAKQKAQDqnK9V7C1R7BglnESzW3dHECOJ9usnfJmo" = fetchZigGit {
+      name = "stb_sprintf";
+      url = "https://github.com/nothings/stb_sprintf";
+      rev = "d9d1bb37d2ea313eb8a734452b178b2c27bbb951";
+      hash = "sha256-3tXMZov5jZns+bEXcFI0Gj3MpNOwiM7zU1/mSpLcd0g=";
     };
     "N-V-__8AANdYcwFozAnhesSHS-Tdgtfe30bGHvDiiOPNdo57" = fetchzip {
       name = "tracy";
