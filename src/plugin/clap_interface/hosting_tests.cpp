@@ -683,6 +683,35 @@ TEST_CASE(TestHostingClap) {
                                      });
                 }
 
+                SUBCASE("swapped min and max block size") {
+                    REQUIRE(plugin->activate(plugin, 44100, 1024, 1));
+                    DEFER { plugin->deactivate(plugin); };
+
+                    Thread audio_thread {};
+                    audio_thread.Start(
+                        [&] {
+                            test_host.audio_thread_id.Store(CurrentThreadId(), StoreMemoryOrder::Relaxed);
+                            REQUIRE(plugin->start_processing(plugin));
+                            DEFER { plugin->stop_processing(plugin); };
+                            Process(tester,
+                                    plugin,
+                                    tester.scratch_arena,
+                                    {
+                                        .seed = 0xca7,
+                                        .num_frames = 2048,
+                                        .num_channels = 2,
+                                        .sample_rate = 44100,
+                                        .min_block_size = 1,
+                                        .max_block_size = 1024,
+                                        .constant_block_size = 1024,
+                                        .events = {},
+                                        .capture_output = false,
+                                    });
+                        },
+                        "audio");
+                    audio_thread.Join();
+                }
+
                 SUBCASE("render does not depend on block size") {
                     // Notes are staggered like a hand-played chord so they land at different points within
                     // the internal sub-blocks. Layer 1 plays them directly; layer 0 arpeggiates them with

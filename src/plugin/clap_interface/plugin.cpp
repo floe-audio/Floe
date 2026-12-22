@@ -1627,18 +1627,15 @@ static bool ClapActivate(const struct clap_plugin* plugin,
         // enough for us to handle this case so we do.
 
         // Let's be a little lenient and allow for min/max to be swapped.
-        min_frames_count = Min(min_frames_count, max_frames_count);
-        max_frames_count = Max(min_frames_count, max_frames_count);
-
-        floe.min_block_size = min_frames_count;
-        floe.max_block_size = max_frames_count;
+        floe.min_block_size = Min(min_frames_count, max_frames_count);
+        floe.max_block_size = Max(min_frames_count, max_frames_count);
 
         auto& processor = floe.engine->processor;
         if (!g_processor_callbacks.activate(processor,
                                             {
                                                 .sample_rate = sample_rate,
-                                                .min_block_size = min_frames_count,
-                                                .max_block_size = max_frames_count,
+                                                .min_block_size = floe.min_block_size,
+                                                .max_block_size = floe.max_block_size,
                                             }))
             return false;
         floe.active = true;
