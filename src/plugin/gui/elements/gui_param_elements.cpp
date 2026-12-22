@@ -882,7 +882,7 @@ Span<f32 const> VoiceBlips01(GuiState& g,
     }
 
     if (num_blips) GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
-    return g.builder.arena.ResizeType(blips, num_blips, num_blips);
+    return blips.SubSpan(0, num_blips);
 }
 
 Box DoKnobParameter(GuiState& g,
