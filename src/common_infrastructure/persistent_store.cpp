@@ -153,7 +153,7 @@ Optional<FileWrite> TakeFileWriteIfNeeded(Store& store) {
     AllocatingWriter writer {Malloc::Instance()};
     MUST(Write(store, writer.writer));
     result.data = OwnedSpan<u8, Malloc>::FromOwnedAllocation(writer.ToOwnedSpan());
-    result.path = store.filepath;
+    result.path = OwnedString::Clone(store.filepath);
     return result;
 }
 

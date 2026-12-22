@@ -354,7 +354,7 @@ void Deinit(Preferences& preferences);
 
 struct FileWrite {
     OwnedString data {};
-    String path {}; // Not owned: must outlive the write.
+    OwnedString path {};
     s128 last_modified_ns {};
 };
 

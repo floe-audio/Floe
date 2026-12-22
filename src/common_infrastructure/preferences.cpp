@@ -1001,7 +1001,7 @@ Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Optional<String> o
     AllocatingWriter writer {Malloc::Instance()};
     MUST(WritePreferencesTable(prefs, writer.writer));
     result.data = OwnedString::FromOwnedAllocation(writer.ToOwnedString());
-    result.path = override_write_path.ValueOr(PreferencesFilepath());
+    result.path = OwnedString::Clone(override_write_path.ValueOr(PreferencesFilepath()));
     return result;
 }
 
