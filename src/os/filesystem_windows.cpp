@@ -424,28 +424,13 @@ ErrorCodeOr<void> CreateDirectory(String path, CreateDirectoryOptions options) {
     }
 }
 
-static ErrorCodeOr<WString> Win32GetRunningProgramName(ArenaAllocator& arena) {
-    ArrayList<wchar_t> result {};
-
-    // Long paths (\\?\ prefix) can be up to 32767 characters.
-    constexpr usize k_max_path_buffer_size = 32768;
-    Reserve(result, arena, MAX_PATH + 1);
-    while (true) {
-        auto const buffer_size = (DWORD)Min(result.Capacity(), k_max_path_buffer_size);
-        auto const path_len =
-            GetModuleFileNameW(CheckedPointerCast<HINSTANCE>(&__ImageBase), result.data, buffer_size);
-        if (path_len == 0) return FilesystemWin32ErrorCode(GetLastError(), "GetModuleFileNameW");
-        if (path_len < buffer_size) return WString {result.data, (usize)path_len};
-        if (buffer_size == k_max_path_buffer_size)
-            Panic("GetModuleFileNameW path exceeds the long path limit");
-        Reserve(result, arena, result.Capacity() * 4);
-    }
-}
-
 ErrorCodeOr<MutableString> CurrentBinaryPath(Allocator& a) {
-    PathArena temp_path_arena {Malloc::Instance()};
-    auto const full_wide_path = TRY(Win32GetRunningProgramName(temp_path_arena));
-    auto const result = Narrow(a, full_wide_path).Value();
+    Win32PathBuffer buffer;
+    auto const path_len =
+        GetModuleFileNameW(CheckedPointerCast<HINSTANCE>(&__ImageBase), buffer.data, (DWORD)buffer.size);
+    if (path_len == 0) return FilesystemWin32ErrorCode(GetLastError(), "GetModuleFileNameW");
+    if (path_len == buffer.size) Panic("GetModuleFileNameW path exceeds the long path limit");
+    auto const result = Narrow(a, WString {buffer.data, (usize)path_len}).Value();
     ASSERT(IsValidUtf8(result));
     return result;
 }
@@ -459,7 +444,7 @@ static ErrorCodeOr<WString> VolumeName(const WCHAR* path, ArenaAllocator& arena)
 
 ErrorCodeOr<MutableString> TemporaryDirectoryOnSameFilesystemAs(String path, Allocator& a) {
     ASSERT(path::IsAbsolute(path));
-    PathArena temp_path_arena {Malloc::Instance()};
+    ArenaAllocatorWithInlineStorage<2000> temp_path_arena {Malloc::Instance()};
 
     // standard temporary directory
     Array<WCHAR, MAX_PATH + 1> standard_temp_dir_buffer;
@@ -709,7 +694,7 @@ MutableString KnownDirectory(Allocator& a, KnownDirectoryType type, KnownDirecto
 
     MutableString result;
     if (config.subfolders.size) {
-        PathArena temp_path_arena {Malloc::Instance()};
+        ArenaAllocatorWithInlineStorage<2000> temp_path_arena {Malloc::Instance()};
         ArrayList<wchar_t> wide_result {};
         Assign(wide_result, temp_path_arena, wide_path);
         for (auto const subfolder : config.subfolders) {
@@ -792,22 +777,15 @@ ErrorCodeOr<MutableString> AbsolutePath(Allocator& a, String path) {
     ASSERT(path.size);
     ASSERT(IsValidUtf8(path));
 
-    PathArena temp_path_arena {Malloc::Instance()};
+    Win32PathBuffer path_buffer;
     // Relative paths cannot start with the long-path prefix: //?/
-    auto const wide_path = TRY(path::MakePathForWin32(path, temp_path_arena, false));
+    auto const wide_path = TRY(MakePathForWin32(path, path_buffer, false));
 
-    auto wide_buffer = temp_path_arena.Alloc<wchar_t>(MAX_PATH + 1);
-
-    auto path_len = GetFullPathNameW(wide_path.path.data, (DWORD)wide_buffer.size, wide_buffer.data, nullptr);
+    Win32PathBuffer wide_buffer;
+    auto const path_len =
+        GetFullPathNameW(wide_path.path.data, (DWORD)wide_buffer.size, wide_buffer.data, nullptr);
     if (path_len == 0) return FilesystemWin32ErrorCode(GetLastError(), "GetFullPathNameW");
-
-    if (path_len >= (DWORD)wide_buffer.size) {
-        // The buffer was too small; path_len is the size needed including the null terminator.
-        wide_buffer = temp_path_arena.Realloc(wide_buffer, 0, path_len);
-        path_len = GetFullPathNameW(wide_path.path.data, (DWORD)wide_buffer.size, wide_buffer.data, nullptr);
-        if (path_len == 0) return FilesystemWin32ErrorCode(GetLastError(), "GetFullPathNameW");
-    }
-    ASSERT(path_len < wide_buffer.size);
+    if (path_len >= wide_buffer.size) return FilesystemWin32ErrorCode(ERROR_FILENAME_EXCED_RANGE);
 
     auto result = Narrow(a, WString {wide_buffer.data, (usize)path_len}).Value();
 
@@ -875,7 +853,7 @@ ErrorCodeOr<String> TrashFileOrDirectory(String path, Allocator&) {
     ASSERT(IsValidUtf8(path));
     ASSERT(path::IsAbsolute(path));
 
-    PathArena temp_path_arena {Malloc::Instance()};
+    ArenaAllocatorWithInlineStorage<2000> temp_path_arena {Malloc::Instance()};
     ArrayList<WCHAR> wide_path {};
     auto const widened = WidenAppend(wide_path, temp_path_arena, path);
     ASSERT(widened);
@@ -949,7 +927,7 @@ ErrorCodeOr<void> Delete(String path, DeleteOptions options) {
             } else {
                 if (is_error_ok(GetLastError())) return k_success;
                 if (GetLastError() == ERROR_DIR_NOT_EMPTY) {
-                    PathArena temp_path_arena {Malloc::Instance()};
+                    ArenaAllocatorWithInlineStorage<2000> temp_path_arena {Malloc::Instance()};
                     return Win32DeleteDirectory(wide_path.path, temp_path_arena);
                 }
                 return FilesystemWin32ErrorCode(GetLastError(), "RemoveDirectoryW");

@@ -955,7 +955,7 @@ PUBLIC ErrorCodeOr<void> SubmitCrash(Sentry& sentry,
 }
 
 static ErrorCodeOr<File> OpenEnvelopeFileAndAddHeader(Sentry& sentry) {
-    PathArena path_arena {PageAllocator::Instance()};
+    ArenaAllocatorWithInlineStorage<2000> path_arena {PageAllocator::Instance()};
     InitLogFolderIfNeeded();
     auto file = TRY(OpenFile(detail::UniqueErrorFilepath(*LogFolder(), sentry.seed, path_arena),
                              FileMode::WriteNoOverwrite()));

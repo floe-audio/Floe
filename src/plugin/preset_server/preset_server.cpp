@@ -143,6 +143,34 @@ String PresetFolder::FullPathForPreset(PresetFolder::Preset const& preset, Alloc
     return path;
 }
 
+// Compares against what FullPathForPreset would return, without building it.
+bool PresetFolder::IsFullPathForPreset(PresetFolder::Preset const& preset, String path) const {
+    auto const chars_equal = [](char a, char b) {
+        if constexpr (IS_WINDOWS) {
+            if (path::IsDirectorySeparator(a) && path::IsDirectorySeparator(b)) return true;
+            return ToLowercaseAscii(a) == ToLowercaseAscii(b);
+        }
+        return a == b;
+    };
+
+    usize pos = 0;
+    auto const matches_next = [&](String part) {
+        if (path.size - pos < part.size) return false;
+        for (auto const c : part)
+            if (!chars_equal(path[pos++], c)) return false;
+        return true;
+    };
+
+    for (auto const part : Array {scan_folder, folder, preset.name}) {
+        if (!part.size) continue;
+        if (pos && !path::IsDirectorySeparator(path[pos - 1]))
+            if (pos == path.size || !path::IsDirectorySeparator(path[pos++])) return false;
+        if (!matches_next(part)) return false;
+    }
+
+    return matches_next(ExtensionForPreset(preset)) && pos == path.size;
+}
+
 static Span<FolderNode> CloneFolderNodes(Span<FolderNode> folders, ArenaAllocator& arena) {
     auto result = arena.Alloc<FolderNode>(folders.size);
     auto listings = arena.Alloc<PresetFolderListing>(folders.size);
@@ -798,7 +826,7 @@ struct FoldersAggregateInfo {
                     auto listing = node.user_data.As<PresetFolderListing>();
                     ASSERT(listing);
 
-                    PathArena temp_arena {PageAllocator::Instance()};
+                    ArenaAllocatorWithInlineStorage<2000> temp_arena {PageAllocator::Instance()};
 
                     auto const path =
                         listing->folder
@@ -1477,4 +1505,43 @@ TEST_CASE(TestPresetServer) {
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterPresetServerTests) { REGISTER_TEST(TestPresetServer); }
+TEST_CASE(TestIsFullPathForPreset) {
+    auto& scratch_arena = tester.scratch_arena;
+
+    for (auto const subfolder : Array {"sub/folder"_s, ""_s}) {
+        PresetFolder folder {};
+        folder.scan_folder = IS_WINDOWS ? "C:\\presets"_s : "/presets"_s;
+        folder.folder = subfolder;
+
+        PresetFolder::Preset const floe_preset {.name = "My Preset"_s, .file_format = PresetFormat::Floe};
+        PresetFolder::Preset const mirage_preset {
+            .name = "Old"_s,
+            .file_extension = ".mirage-wraith"_s,
+            .file_format = PresetFormat::Mirage,
+        };
+
+        for (auto const& preset : Array {floe_preset, mirage_preset}) {
+            auto const full_path = folder.FullPathForPreset(preset, scratch_arena);
+            CAPTURE(full_path);
+            CHECK(folder.IsFullPathForPreset(preset, full_path));
+            CHECK(!folder.IsFullPathForPreset(preset, full_path.SubSpan(0, full_path.size - 1)));
+            CHECK(!folder.IsFullPathForPreset(preset, full_path.SubSpan(1)));
+            CHECK(!folder.IsFullPathForPreset(preset, Format(scratch_arena, "{}x", full_path)));
+            CHECK(!folder.IsFullPathForPreset(preset, ""_s));
+
+            auto const uppercased = scratch_arena.Clone(full_path);
+            for (auto& c : uppercased)
+                c = ToUppercaseAscii(c);
+            CHECK_EQ(folder.IsFullPathForPreset(preset, uppercased), (bool)IS_WINDOWS);
+        }
+        CHECK(
+            !folder.IsFullPathForPreset(floe_preset, folder.FullPathForPreset(mirage_preset, scratch_arena)));
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterPresetServerTests) {
+    REGISTER_TEST(TestPresetServer);
+    REGISTER_TEST(TestIsFullPathForPreset);
+}

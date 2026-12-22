@@ -64,7 +64,7 @@ CleanupExcessInstanceAutosaves(AutosaveState& state, FloePaths const& paths, Are
 static ErrorCodeOr<void>
 Autosave(AutosaveState& state, StateSnapshot const& snapshot, FloePaths const& paths) {
     ZoneScoped;
-    PathArena arena {PageAllocator::Instance()};
+    ArenaAllocatorWithInlineStorage<2000> arena {PageAllocator::Instance()};
 
     auto seed = RandomSeed();
     Array<char, 64> filename_storage;

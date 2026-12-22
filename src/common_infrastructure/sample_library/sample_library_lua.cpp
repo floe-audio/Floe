@@ -1938,7 +1938,7 @@ static constexpr luaL_Reg k_lua_standard_libs[] = {
 };
 
 static ErrorCodeOr<Reader> CreateLuaFileReader(Library const& library, LibraryPath path) {
-    PathArena arena {Malloc::Instance()};
+    ArenaAllocatorWithInlineStorage<2000> arena {Malloc::Instance()};
     auto const dir = ({
         auto d = path::Directory(library.path);
         if (!d) return ErrorCode {FilesystemError::PathDoesNotExist};

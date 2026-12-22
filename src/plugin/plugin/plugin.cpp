@@ -1481,7 +1481,7 @@ static FloeClapExtension const floe_custom_ext {
             DEFER { LeaveLogicalMainThread(); };
             if (!floe.engine) return false;
 
-            PathArena path_arena {PageAllocator::Instance()};
+            ArenaAllocatorWithInlineStorage<2000> path_arena {PageAllocator::Instance()};
             path = TRY_OR(AbsolutePath(path_arena, path), {
                 ReportError(ErrorLevel::Error, SourceLocationHash(), "preset path could not be resolved");
                 return false;

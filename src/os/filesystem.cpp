@@ -122,7 +122,8 @@ MutableString KnownDirectoryWithSubdirectories(Allocator& a,
 
 Optional<String> FloeHomeOverride() {
     static Optional<String> const result = []() -> Optional<String> {
-        [[clang::no_destroy]] static PathArena allocator {PageAllocator::Instance()};
+        [[clang::no_destroy]] static ArenaAllocatorWithInlineStorage<2000> allocator {
+            PageAllocator::Instance()};
         auto const value = GetEnvironmentVariable("FLOE_HOME", allocator);
         if (!value || !value->size) return k_nullopt;
         auto const absolute = TRY_OR(AbsolutePath(allocator, *value), return k_nullopt);
@@ -238,7 +239,8 @@ static String g_log_folder_path;
 static CallOnceFlag g_log_folder_flag {};
 
 void InitLogFolderIfNeeded() {
-    [[clang::no_destroy]] static PathArena g_log_folder_allocator {PageAllocator::Instance()};
+    [[clang::no_destroy]] static ArenaAllocatorWithInlineStorage<2000> g_log_folder_allocator {
+        PageAllocator::Instance()};
     CallOnce(g_log_folder_flag, [] {
         Array<u8, Kb(4)> buffer;
         auto writer = StdWriter(StdStream::Err, buffer);
@@ -263,7 +265,8 @@ String PreferencesFilepath(String* error_log) {
         String error_log;
     };
     static Result const result = []() {
-        [[clang::no_destroy]] static PathArena allocator {PageAllocator::Instance()};
+        [[clang::no_destroy]] static ArenaAllocatorWithInlineStorage<2000> allocator {
+            PageAllocator::Instance()};
         static Array<char, 200> error_log_storage;
         FixedWriter error_log_writer {error_log_storage};
         auto const path = FloeKnownDirectory(allocator,
@@ -291,7 +294,7 @@ TemporaryDirectoryWithinFolder(String existing_abs_folder, Allocator& a, u64& se
 
 // uses Rename() to move a file or folder into a given destination folder
 ErrorCodeOr<void> MoveIntoFolder(String from, String destination_folder) {
-    PathArena path_allocator {Malloc::Instance()};
+    ArenaAllocatorWithInlineStorage<2000> path_allocator {Malloc::Instance()};
     auto new_name = path::Join(path_allocator, Array {destination_folder, path::Filename(from)});
     return Rename(from, new_name);
 }

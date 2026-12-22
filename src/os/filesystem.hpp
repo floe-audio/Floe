@@ -250,8 +250,6 @@ ErrorCodeOr<void> ReadSectionOfFileAndWriteToOtherFile(File& file_to_read_from,
 // Returned paths will use whatever the OS's path separator. And they never have a trailing path seporator.
 // =======================================================================================================
 
-using PathArena = ArenaAllocatorWithInlineStorage<2000>;
-
 // Stack buffers for passing a path to the OS without allocating. A path that doesn't fit is an error.
 #if IS_WINDOWS
 // Big: only declare these in functions that don't recurse, and no more than a couple at a time, because we

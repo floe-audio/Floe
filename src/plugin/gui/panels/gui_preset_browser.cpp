@@ -49,14 +49,11 @@ static u64 CurrentLoadedPresetUuid(PresetBrowserContext const& context) {
 static Optional<PresetCursor> ResolveCurrentLoadedCursor(PresetBrowserContext const& context) {
     // The file's UUID isn't known until it's been read, so match by path.
     if (auto const pending_path = PendingPresetFilePath(context.engine)) {
-        PathArena scratch {Malloc::Instance()};
         for (auto const [folder_index, folder_listing] : Enumerate(context.presets_snapshot.folders)) {
             auto const& folder = *folder_listing->folder;
-            for (auto const [preset_index, preset] : Enumerate(folder.presets)) {
-                scratch.Reset();
-                if (path::Equal(folder.FullPathForPreset(preset, scratch), *pending_path))
+            for (auto const [preset_index, preset] : Enumerate(folder.presets))
+                if (folder.IsFullPathForPreset(preset, *pending_path))
                     return PresetCursor {folder_index, preset_index};
-            }
         }
         return k_nullopt;
     }
@@ -91,12 +88,10 @@ static Optional<PresetCursor> ResolveCurrentLoadedCursor(PresetBrowserContext co
                                        ? (String)engine.pending_state_change->preset_path
                                        : (String)engine.pinned_snapshot.preset_path;
         if (loaded_path.size) {
-            PathArena scratch {Malloc::Instance()};
             for (auto const cursor : matches) {
-                scratch.Reset();
                 auto const& folder = *context.presets_snapshot.folders[cursor.folder_index]->folder;
                 auto const& preset = folder.presets[cursor.preset_index];
-                if (path::Equal(folder.FullPathForPreset(preset, scratch), loaded_path)) {
+                if (folder.IsFullPathForPreset(preset, loaded_path)) {
                     result = cursor;
                     break;
                 }
@@ -232,7 +227,7 @@ LoadPreset(PresetBrowserContext const& context, PresetBrowserState& state, Prese
     auto const& folder = context.presets_snapshot.folders[cursor.folder_index];
     auto const& preset = folder->folder->presets[cursor.preset_index];
 
-    PathArena path_arena {PageAllocator::Instance()};
+    ArenaAllocatorWithInlineStorage<2000> path_arena {PageAllocator::Instance()};
     LoadPresetFromFile(context.engine, folder->folder->FullPathForPreset(preset, path_arena));
 
     if (scroll) state.common_state.scroll_to_show_current = true;
@@ -543,8 +538,7 @@ void PresetBrowserItems(GuiBuilder& builder, PresetBrowserContext& context, Pres
                     .is_current = is_current,
                     .is_favourite = is_favourite,
                     .is_default = default_preset_path.size &&
-                                  path::Equal(preset_folder->folder->FullPathForPreset(preset, builder.arena),
-                                              default_preset_path),
+                                  preset_folder->folder->IsFullPathForPreset(preset, default_preset_path),
                     .is_tab_item = new_folder,
                     .icons = ({
                         // The items are normally ordered, but we want special handling for the

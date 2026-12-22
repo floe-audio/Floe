@@ -203,6 +203,8 @@ RunFilePicker(FilePickerDialogOptions const& args, ArenaAllocator& arena, HWND p
         i;
     });
 
+    ArenaAllocatorWithInlineStorage<2000> scratch_arena {Malloc::Instance()};
+
     IFileDialog* f {};
     HRESULT_TRY(CoCreateInstance(ids.rclsid, nullptr, CLSCTX_ALL, ids.riid, (void**)&f));
     ASSERT(f);
@@ -213,9 +215,7 @@ RunFilePicker(FilePickerDialogOptions const& args, ArenaAllocator& arena, HWND p
         ASSERT(IsValidUtf8(*args.default_folder));
         ASSERT(path::IsAbsolute(*args.default_folder));
 
-        PathArena temp_path_arena {Malloc::Instance()};
-
-        auto wide_dir = WidenAllocNullTerm(temp_path_arena, *args.default_folder).Value();
+        auto wide_dir = WidenAllocNullTerm(scratch_arena, *args.default_folder).Value();
         Replace(wide_dir, L'/', L'\\');
         IShellItem* item = nullptr;
         // SHCreateItemFromParsingName can fail with ERROR_FILE_NOT_FOUND. We only set the default folder
@@ -233,34 +233,31 @@ RunFilePicker(FilePickerDialogOptions const& args, ArenaAllocator& arena, HWND p
     }
 
     if (args.default_filename && args.type == FilePickerDialogOptions::Type::SaveFile) {
-        PathArena temp_path_arena {Malloc::Instance()};
-        auto wide_filename = WidenAllocNullTerm(temp_path_arena, *args.default_filename).Value();
+        auto wide_filename = WidenAllocNullTerm(scratch_arena, *args.default_filename).Value();
         f->SetFileName(wide_filename.data);
     }
 
     if (args.filters.size) {
-        PathArena temp_path_arena {Malloc::Instance()};
-        auto const win32_filters = temp_path_arena.Alloc<COMDLG_FILTERSPEC>(args.filters.size);
+        auto const win32_filters = scratch_arena.Alloc<COMDLG_FILTERSPEC>(args.filters.size);
 
         // Windows expects semicolon-separated patterns: "*.ext1;*.ext2"
         for (auto const [filter_index, filter] : Enumerate(args.filters)) {
-            AllocatingWriter combined_spec {temp_path_arena};
+            AllocatingWriter combined_spec {scratch_arena};
             for (auto const [index, w] : Enumerate(filter.wildcard_filters)) {
                 if (index) combined_spec.AppendChar(';');
                 combined_spec.Append(w);
             }
 
             win32_filters[filter_index] = COMDLG_FILTERSPEC {
-                .pszName = WidenAllocNullTerm(temp_path_arena, filter.description).Value().data,
-                .pszSpec = WidenAllocNullTerm(temp_path_arena, combined_spec.WrittenString()).Value().data,
+                .pszName = WidenAllocNullTerm(scratch_arena, filter.description).Value().data,
+                .pszSpec = WidenAllocNullTerm(scratch_arena, combined_spec.WrittenString()).Value().data,
             };
         }
         f->SetFileTypes((UINT)win32_filters.size, win32_filters.data);
     }
 
     {
-        PathArena temp_path_arena {Malloc::Instance()};
-        auto wide_title = WidenAllocNullTerm(temp_path_arena, args.title).Value();
+        auto wide_title = WidenAllocNullTerm(scratch_arena, args.title).Value();
         HRESULT_TRY(f->SetTitle(wide_title.data));
     }
 

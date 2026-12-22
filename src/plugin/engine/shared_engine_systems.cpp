@@ -70,7 +70,7 @@ void SharedEngineSystems::AddMirageFoldersIfNeeded() {
              {ScanFolderType::Libraries, FloeKnownDirectoryType::MirageDefaultLibraries},
              {ScanFolderType::Presets, FloeKnownDirectoryType::MirageDefaultPresets},
          })) {
-        PathArena path_arena {PageAllocator::Instance()};
+        ArenaAllocatorWithInlineStorage<2000> path_arena {PageAllocator::Instance()};
         auto const dir = FloeKnownDirectory(path_arena, p.known_dir_type, k_nullopt, {.create = false});
         if (auto const o = GetFileType(dir); o.HasValue() && o.Value() == FileType::Directory)
             prefs::AddValue(prefs,

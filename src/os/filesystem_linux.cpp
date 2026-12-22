@@ -100,7 +100,7 @@ static Optional<String> NamedUserHomeDirectory(String username, ArenaAllocator& 
 ErrorCodeOr<MutableString> AbsolutePath(Allocator& a, String path) {
     ASSERT(path.size);
 
-    PathArena temp_path_allocator {Malloc::Instance()};
+    ArenaAllocatorWithInlineStorage<2000> temp_path_allocator {Malloc::Instance()};
 
     // Like macOS, a ~ or ~user that can't be expanded is left as-is.
     auto const expanded_path = ({
@@ -131,7 +131,7 @@ ErrorCodeOr<MutableString> AbsolutePath(Allocator& a, String path) {
 }
 
 ErrorCodeOr<MutableString> CanonicalizePath(Allocator& a, String path) {
-    PathArena temp_path_allocator {Malloc::Instance()};
+    ArenaAllocatorWithInlineStorage<2000> temp_path_allocator {Malloc::Instance()};
     auto const absolute_path = TRY(AbsolutePath(temp_path_allocator, path));
 
     char result[PATH_MAX] {};
@@ -229,7 +229,7 @@ struct TrashLocation {
 };
 
 static ErrorCodeOr<String> TrashInto(String path, TrashLocation location, Allocator& allocator) {
-    PathArena temp_path_arena {Malloc::Instance()};
+    ArenaAllocatorWithInlineStorage<2000> temp_path_arena {Malloc::Instance()};
 
     // "A trash directory contains two subdirectories, named **info** and **files**."
     auto const files_dir = (String)path::Join(temp_path_arena, Array {location.trash_dir, "files"_s});
@@ -425,7 +425,7 @@ static ErrorCodeOr<String> TrashInto(String path, TrashLocation location, Alloca
 
 static ErrorCodeOr<String>
 TrashIntoTopDirectoryTrash(String path, String parent_dir, dev_t device, Allocator& allocator) {
-    PathArena temp_path_arena {Malloc::Instance()};
+    ArenaAllocatorWithInlineStorage<2000> temp_path_arena {Malloc::Instance()};
 
     auto const topdir = TRY(TopDirectory(parent_dir, device, temp_path_arena));
     auto const trash_dir = TRY(TopDirectoryTrashDir(topdir, temp_path_arena));
@@ -448,7 +448,7 @@ ErrorCodeOr<String> TrashFileOrDirectory(String path, Allocator& allocator) {
     ASSERT(path.size);
     ASSERT(path::IsAbsolute(path));
 
-    PathArena temp_path_arena {Malloc::Instance()};
+    ArenaAllocatorWithInlineStorage<2000> temp_path_arena {Malloc::Instance()};
 
     auto const home_trash_dir = TrashDir(temp_path_arena);
     if (!home_trash_dir) return ErrorCode {FilesystemError::NotSupported};
@@ -594,7 +594,7 @@ ErrorCodeOr<MutableString> TemporaryDirectoryOnSameFilesystemAs(String path, All
         str;
     });
 
-    PathArena temp_path_allocator {Malloc::Instance()};
+    ArenaAllocatorWithInlineStorage<2000> temp_path_allocator {Malloc::Instance()};
     auto const path_nt = NullTerminated(path, temp_path_allocator);
 
     // The probe needs an existing directory to rename into. If `path` is itself a directory use it

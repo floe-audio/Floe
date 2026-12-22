@@ -29,6 +29,7 @@ struct PresetFolder {
     };
 
     String FullPathForPreset(Preset const& preset, Allocator& a) const;
+    bool IsFullPathForPreset(Preset const& preset, String path) const;
 
     ArenaAllocator arena {Malloc::Instance(), 0, 512};
 
