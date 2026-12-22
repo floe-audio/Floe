@@ -154,7 +154,7 @@ Optional<FileWrite> TakeFileWriteIfNeeded(Store& store) {
     AllocatingWriter writer {scratch_arena};
     MUST(Write(store, writer.writer));
     Assign(result.data, writer.Written());
-    Assign(result.path, store.filepath);
+    result.path = store.filepath;
     return result;
 }
 

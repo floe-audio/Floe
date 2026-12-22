@@ -550,12 +550,9 @@ static void SyncMidiStreamsWithEnabledInputs(DeviceManager& dm) {
 static void SaveEnabledMidiInputs(DeviceManager& dm) {
     ASSERT(g_is_logical_main_thread);
     if (!dm.store) return;
-    MallocArrayList<char> joined_names {};
-    for (auto const name : dm.midi.enabled_names) {
-        if (joined_names.size) Append(joined_names, '\n');
-        AppendSpan(joined_names, name);
-    }
-    persistent_store::SetValue(*dm.store, k_midi_inputs_store_key, joined_names.Items().ToConstByteSpan());
+    ArenaAllocatorWithInlineStorage<Kb(1)> scratch_arena {Malloc::Instance()};
+    auto const joined_names = fmt::Join(scratch_arena, dm.midi.enabled_names, "\n"_s);
+    persistent_store::SetValue(*dm.store, k_midi_inputs_store_key, joined_names.ToConstByteSpan());
     persistent_store::WriteIfNeeded(*dm.store);
 }
 

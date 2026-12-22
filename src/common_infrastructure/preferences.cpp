@@ -1002,7 +1002,7 @@ Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Optional<String> o
     AllocatingWriter writer {scratch_arena};
     MUST(WritePreferencesTable(prefs, writer.writer));
     Assign(result.data, writer.WrittenString());
-    Assign(result.path, override_write_path.ValueOr(PreferencesFilepath()));
+    result.path = override_write_path.ValueOr(PreferencesFilepath());
     return result;
 }
 

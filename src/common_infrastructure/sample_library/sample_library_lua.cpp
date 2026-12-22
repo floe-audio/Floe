@@ -2136,13 +2136,14 @@ static VoidOrError<Error> TryRunLuaCode(LuaState& ctx, int r) {
             if (!lua_isstring(ctx.lua, -1))
                 return ErrorAndNotify(ctx, LuaErrorCode::Runtime, "\nUnknown error");
 
-            ArrayList<char> lua_error {};
-            Assign(lua_error, ctx.lua_arena, LuaString(ctx.lua, -1));
             // Because we are running from a string rather than file (we read the file into memory),
             // the chunkname is in a confusing format. We replace it will the actual filename.
             auto const filename = path::Filename(ctx.filepath);
             auto const chunk_msg = fmt::Format(ctx.lua_arena, "[string \"{}\"]", filename);
-            ReplaceSpan(lua_error, ctx.lua_arena, chunk_msg, filename);
+            auto const lua_error = fmt::FormatStringReplace(
+                ctx.lua_arena,
+                LuaString(ctx.lua, -1),
+                ArrayT<fmt::StringReplacement>({{.find = chunk_msg, .replacement = filename}}));
 
             return ErrorAndNotify(ctx, LuaErrorCode::Runtime, "\n{}", lua_error);
         }

@@ -300,15 +300,15 @@ static void HandleStandaloneScreenshotHotkey(GuiState& g, GuiFrameContext const&
                                                       k_nullopt,
                                                       {.create = true});
 
-    ArrayList<char> path {};
-    AppendSpan(path, scratch, dir);
-    auto const initial_size = path.size;
-    for (int n = 1;; ++n) {
-        Resize(path, scratch, initial_size);
-        fmt::Append(path, scratch, "/{}-gui-{}.png", (String)slug, n);
-        auto const t = GetFileType(path);
-        if (!t.HasValue() || t.Value() != FileType::File) break;
-    }
+    auto const path = ({
+        String candidate_path {};
+        for (int file_number = 1;; ++file_number) {
+            candidate_path = fmt::Format(scratch, "{}/{}-gui-{}.png", dir, (String)slug, file_number);
+            auto const t = GetFileType(candidate_path);
+            if (!t.HasValue() || t.Value() != FileType::File) break;
+        }
+        candidate_path;
+    });
 
     auto const& in = GuiIo().in;
     GuiFrameOutput::ScreenshotRequest req {

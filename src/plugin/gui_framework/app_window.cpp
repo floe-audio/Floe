@@ -764,25 +764,22 @@ static void UpdateAndRender(AppWindow& window) {
                                                               req.rect,
                                                               window_size,
                                                               scratch)) {
-                ArrayList<char> path {};
-                if (req.output_path.size) {
-                    AppendSpan(path, scratch, (String)req.output_path);
-                } else {
-                    AppendSpan(path,
-                               scratch,
-                               KnownDirectoryWithSubdirectories(scratch,
-                                                                KnownDirectoryType::Documents,
-                                                                Array {"Floe"_s, "Screenshots"},
-                                                                k_nullopt,
-                                                                {.create = true}));
-                    auto const initial_size = path.size;
-                    for (int n = 1;; ++n) {
-                        Resize(path, scratch, initial_size);
-                        fmt::Append(path, scratch, "/floe-{}.png", n);
-                        auto const t = GetFileType(path);
-                        if (!t.HasValue() || t.Value() != FileType::File) break;
+                auto const path = ({
+                    String candidate_path = req.output_path;
+                    if (!candidate_path.size) {
+                        auto const dir = KnownDirectoryWithSubdirectories(scratch,
+                                                                          KnownDirectoryType::Documents,
+                                                                          Array {"Floe"_s, "Screenshots"},
+                                                                          k_nullopt,
+                                                                          {.create = true});
+                        for (int file_number = 1;; ++file_number) {
+                            candidate_path = fmt::Format(scratch, "{}/floe-{}.png", dir, file_number);
+                            auto const t = GetFileType(candidate_path);
+                            if (!t.HasValue() || t.Value() != FileType::File) break;
+                        }
                     }
-                }
+                    candidate_path;
+                });
                 if (!stbi_write_png(NullTerminated(path, scratch),
                                     shot->size.width,
                                     shot->size.height,
@@ -793,10 +790,9 @@ static void UpdateAndRender(AppWindow& window) {
                 } else {
                     LogInfo(ModuleName::Gui, "Saved screenshot");
 
-                    auto const ext = path::Extension((String)path);
+                    auto const ext = path::Extension(path);
                     auto const json_path =
-                        fmt::Join(scratch,
-                                  Array {((String)path).SubSpan(0, path.size - ext.size), ".json"_s});
+                        fmt::Join(scratch, Array {path.SubSpan(0, path.size - ext.size), ".json"_s});
 
                     if (!req.overlays.size) {
                         // A previous capture of this screenshot may have had overlays.

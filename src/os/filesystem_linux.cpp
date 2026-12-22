@@ -1055,9 +1055,8 @@ PollDirectoryChanges(DirectoryWatcher& watcher, PollDirectoryChangesArgs args) {
 
                 // A new directory was created, we need to watch it if we are watching recursively
                 if (event.mask & IN_CREATE) {
-                    ArrayList<char> full_path {};
-                    Assign(full_path, args.scratch_arena, this_dir.RootDirPath());
-                    path::JoinAppend(full_path, args.scratch_arena, ArrayT<String>({subpath}));
+                    auto const full_path =
+                        path::Join(args.scratch_arena, Array {this_dir.RootDirPath(), subpath});
 
                     // watch the created dir
                     {
@@ -1093,12 +1092,11 @@ PollDirectoryChanges(DirectoryWatcher& watcher, PollDirectoryChangesArgs args) {
                                                                     }));
                         DEFER { dir_iterator::Destroy(it); };
                         while (auto const entry = TRY(dir_iterator::Next(it, args.scratch_arena))) {
-                            ArrayList<char> entry_full_path {};
-                            Assign(entry_full_path, args.scratch_arena, full_path);
-                            path::JoinAppend(entry_full_path, args.scratch_arena, entry->subpath);
+                            auto const entry_full_path =
+                                path::Join(args.scratch_arena, Array {(String)full_path, entry->subpath});
 
                             ASSERT(StartsWithSpan(entry_full_path, this_dir.RootDirPath()));
-                            auto subsubpath = entry_full_path.Items().SubSpan(this_dir.RootDirPath().size);
+                            auto subsubpath = entry_full_path.SubSpan(this_dir.RootDirPath().size);
                             if (StartsWith(subsubpath, '/')) subsubpath = subsubpath.SubSpan(1);
 
                             this_dir.dir.directory_changes.Add(

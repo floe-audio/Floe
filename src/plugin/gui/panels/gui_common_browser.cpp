@@ -3045,7 +3045,7 @@ BrowserCollection LibraryCollection(ArenaAllocator& arena, sample_lib::Library c
         .name = lib.name,
         .library_id = lib.id,
         .num_items = num_items,
-        .subtext = arena.Clone(lib.tagline),
+        .subtext = lib.tagline,
         .version = lib.revision,
         .description = LibraryDescription(arena, lib),
         .right_click_menu = LibraryRightClickMenu(lib.id),

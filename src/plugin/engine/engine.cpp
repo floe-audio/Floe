@@ -251,7 +251,7 @@ static void CompletePendingStateLoad(Engine& engine) {
     ZoneScoped;
     ASSERT(g_is_logical_main_thread);
 
-    auto const& pending_state_change = *engine.pending_state_change;
+    auto& pending_state_change = *engine.pending_state_change;
 
     for (auto const layer_index : Range(k_num_layers))
         SetInstrument(
@@ -272,11 +272,8 @@ static void CompletePendingStateLoad(Engine& engine) {
     // IMPORTANT: we clear the pending state before applying the new state because some hosts, such as Bitwig,
     // will call our param get_value during the call to rescan that we make, and we want our get_value to
     // correctly use the new values.
-    ArenaAllocatorWithInlineStorage<1000> temp_arena {Malloc::Instance()};
     auto const snapshot = pending_state_change.snapshot;
-    auto const preset_path = pending_state_change.preset_path.size
-                                 ? String(temp_arena.Clone(pending_state_change.preset_path))
-                                 : ""_s;
+    auto const preset_path = Move(pending_state_change.preset_path);
     auto const source = pending_state_change.source;
     auto const update_pinned_snapshot = pending_state_change.update_pinned_snapshot_on_complete;
     engine.pending_state_change.Clear();

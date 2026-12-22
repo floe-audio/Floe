@@ -433,7 +433,7 @@ void AddParamContextMenuBehaviour(GuiState& g, Box const& box, DescribedParamVal
 }
 
 String ParamTooltipText(DescribedParamValue const& param, ArenaAllocator& arena, bool greyed_out) {
-    if (!greyed_out) return arena.Clone(param.info.tooltip);
+    if (!greyed_out) return param.info.tooltip;
     return fmt::Format(arena, "Not active. {}", param.info.tooltip);
 }
 

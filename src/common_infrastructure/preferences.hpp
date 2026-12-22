@@ -354,7 +354,7 @@ void Deinit(Preferences& preferences);
 
 struct FileWrite {
     MallocArrayList<char> data {};
-    MallocArrayList<char> path {};
+    String path {}; // Not owned: must outlive the write.
     s128 last_modified_ns {};
 };
 
