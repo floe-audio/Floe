@@ -93,10 +93,11 @@ let
       rev = "da35f9d6c7374a95353fd1df1d394d44ab66cf01";
       hash = "sha256-ydFhQ8LTYDBnRTuETtfWwIHZpRciWfqGsZC6SuViEn0=";
     };
-    "N-V-__8AAGvoAQDmyU1FAg-fls7y6rWfjIUpUR25wnGzrQTD" = fetchzip {
+    "N-V-__8AAPfYAwBFAs1WLASNXb7nC15FRXupKUjAJU4DTU4B" = fetchZigGit {
       name = "ebur128";
-      url = "https://github.com/jiixyj/libebur128/archive/refs/tags/v1.2.6.tar.gz";
-      hash = "sha256-UKO2k+kKH/dwt2xfaYMrH/GXjEkIrnxh1kGG/3P5d3Y=";
+      url = "https://github.com/jiixyj/libebur128";
+      rev = "1f3fc73c9526c462405613e4fedca5d0f9fad9fc";
+      hash = "sha256-Ri6gZCPV/HSFlHNgmu7Duh07ukpHI4xYOsTH/5MNWeQ=";
     };
     "N-V-__8AAHSrwgDkuwylGkEyZxj-_xKsppp8z8563UYjXs2B" = fetchzip {
       name = "flac";
