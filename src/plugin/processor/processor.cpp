@@ -11,7 +11,6 @@
 #include "shared/descriptors/param_descriptors.hpp"
 
 #include "clap/ext/params.h"
-#include "clap_interface/plugin.hpp"
 #include "param.hpp"
 #include "voices.hpp"
 
@@ -412,7 +411,7 @@ static void ClearInbox(AudioProcessor& processor) {
     processor.inbox_flags.Store(0, StoreMemoryOrder::Release);
 }
 
-static void Deactivate(AudioProcessor& processor) {
+void Deactivate(AudioProcessor& processor) {
     ASSERT(g_is_logical_main_thread);
 
     if (processor.activated) {
@@ -634,7 +633,7 @@ inline void ResetProcessor(AudioProcessor& processor, ProcessBlockChanges& chang
     Reset(processor.voice_pool);
 }
 
-static bool Activate(AudioProcessor& processor, PluginActivateArgs args) {
+bool Activate(AudioProcessor& processor, ActivateArgs args) {
     ASSERT(g_is_logical_main_thread);
 
     ASSERT(args.sample_rate > 0);
@@ -1266,8 +1265,9 @@ static void SendParamChangesToMainThread(AudioProcessor& processor, ChangedParam
     RequestCoalescedHostCallback(processor);
 }
 
-static void
-FlushParameterEvents(AudioProcessor& processor, clap_input_events const& in, clap_output_events const& out) {
+void FlushParameterEvents(AudioProcessor& processor,
+                          clap_input_events const& in,
+                          clap_output_events const& out) {
     auto& params = processor.activated ? processor.audio_params : processor.main_params;
     ProcessBlockChanges changes {
         .changed_params = {params, Bitset<k_num_parameters>()},
@@ -1290,8 +1290,7 @@ FlushParameterEvents(AudioProcessor& processor, clap_input_events const& in, cla
     }
 }
 
-// Audio-thread
-static void AudioThreadReset(AudioProcessor& processor) {
+void Reset(AudioProcessor& processor) {
     // We don't clear the inbox: it holds parameter and state changes that haven't reached the audio thread
     // yet, and reset() must not change parameter values. The next process() picks them up.
     processor.voice_pool.EndAllVoicesInstantly();
@@ -1435,7 +1434,7 @@ static clap_process_status ProcessSubBlock(AudioProcessor& processor,
 
         if (flags & audio_thread_inbox::ConvolutionIRChanged) mark_convolution_for_fade_out = true;
 
-        if (flags & audio_thread_inbox::ResetAudioProcessing) AudioThreadReset(processor);
+        if (flags & audio_thread_inbox::ResetAudioProcessing) Reset(processor);
 
         if (flags & audio_thread_inbox::ResetLufsMeter) processor.lufs_meter.Reset();
 
@@ -1868,7 +1867,7 @@ void ResetLufsMeter(AudioProcessor& processor) {
     processor.host.request_process(&processor.host);
 }
 
-static void OnMainThread(AudioProcessor& processor) {
+void OnMainThread(AudioProcessor& processor) {
     ZoneScoped;
     // Clear before consuming so that anything the audio-thread pushes after this triggers a new request.
     processor.host_callback_requested.Exchange(false, RmwMemoryOrder::AcquireRelease);
@@ -1904,8 +1903,8 @@ static void OnMainThread(AudioProcessor& processor) {
     OnMainThread(processor.voice_pool);
 }
 
-static void OnThreadPoolExec(AudioProcessor& processor, u32 index) {
-    OnThreadPoolExec(processor.voice_pool, index);
+void OnThreadPoolExec(AudioProcessor& processor, u32 task_index) {
+    OnThreadPoolExec(processor.voice_pool, task_index);
 }
 
 AudioProcessor::AudioProcessor(clap_host const& host,
@@ -1954,13 +1953,3 @@ AudioProcessor::~AudioProcessor() {
     for (auto& i : lifetime_extended_insts)
         i.Release();
 }
-
-PluginCallbacks<AudioProcessor> const g_processor_callbacks {
-    .activate = Activate,
-    .deactivate = Deactivate,
-    .reset = AudioThreadReset,
-    .process = Process,
-    .flush_parameter_events = FlushParameterEvents,
-    .on_main_thread = OnMainThread,
-    .on_thread_pool_exec = OnThreadPoolExec,
-};

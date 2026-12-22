@@ -2,11 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include <clap/id.h>
+#include <clap/stream.h>
+
 #include "base/foundation/foundation.hpp"
 #include "base/threading/async_operation.hpp"
 
 #include "shared/app/autosave.hpp"
 #include "shared/app/performance_profile.hpp"
+#include "shared/app/preferences.hpp"
 #include "shared/descriptors/constants.hpp"
 #include "shared/sample_library/attribution_requirements.hpp"
 #include "shared/state/instrument.hpp"
@@ -148,7 +152,18 @@ struct Engine : ProcessorListener {
     BoundedString<k_undoable_step_name_max_size> pending_undoable_step_name {};
 };
 
-extern PluginCallbacks<Engine> const g_engine_callbacks;
+// [main-thread]
+void OnMainThread(Engine& engine);
+void OnTimer(Engine& engine, clap_id timer_id);
+void OnPreferenceChanged(Engine& engine, prefs::Key const& key, prefs::Value const* value);
+
+// [polling-thread]
+void OnPollThread(Engine& engine);
+
+// The state that the host stores in its project.
+// [main-thread]
+bool SaveHostState(Engine& engine, clap_ostream const& stream);
+bool LoadHostState(Engine& engine, clap_istream const& stream);
 
 void RunFunctionOnMainThread(Engine& engine, ThreadsafeFunctionQueue::Function function);
 

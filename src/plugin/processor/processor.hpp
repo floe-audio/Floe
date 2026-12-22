@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include <clap/events.h>
+#include <clap/host.h>
 #include <clap/process.h>
 
 #include "base/foundation/foundation.hpp"
@@ -16,7 +18,6 @@
 #include "shared/state/state_snapshot.hpp"
 
 #include "atomic_bitset.hpp"
-#include "clap_interface/plugin.hpp"
 #include "dsp/audio_processing_context.hpp"
 #include "dsp/loudness_meter.hpp"
 #include "dsp/volume_fade.hpp"
@@ -334,7 +335,37 @@ struct AudioProcessor {
     bool activated = false;
 };
 
-extern PluginCallbacks<AudioProcessor> const g_processor_callbacks;
+struct ActivateArgs {
+    f64 sample_rate;
+    u32 min_block_size;
+    u32 max_block_size;
+};
+
+// [main-thread & !active]
+bool Activate(AudioProcessor& processor, ActivateArgs args);
+
+// [main-thread & active]
+void Deactivate(AudioProcessor& processor);
+
+// Ends all voices and clears all processing state (filters, envelopes, LFOs, ...). Parameter values are
+// unchanged.
+// [audio-thread & active]
+void Reset(AudioProcessor& processor);
+
+// [audio-thread & active & processing]
+clap_process_status Process(AudioProcessor& processor, clap_process const& process);
+
+// Applies parameter changes when Process() isn't running. Must not be called concurrently with Process().
+// [active ? audio-thread : main-thread]
+void FlushParameterEvents(AudioProcessor& processor,
+                          clap_input_events const& in,
+                          clap_output_events const& out);
+
+// [audio-thread]
+void OnThreadPoolExec(AudioProcessor& processor, u32 task_index);
+
+// [main-thread]
+void OnMainThread(AudioProcessor& processor);
 
 struct SetInstrumentOptions {
     bool wipe_arp_slice_config {};

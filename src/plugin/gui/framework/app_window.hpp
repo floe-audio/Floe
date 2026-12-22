@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include <clap/ext/gui.h>
 #include <clap/ext/posix-fd-support.h>
 #include <clap/ext/timer-support.h>
 #include <clap/host.h>

@@ -196,7 +196,7 @@ bool ClapStateSave(clap_plugin const* plugin, clap_ostream const* stream) {
 
         LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func);
 
-        return g_engine_callbacks.save_state(*floe.engine, *stream);
+        return SaveHostState(*floe.engine, *stream);
     } catch (PanicException) {
         return false;
     }
@@ -225,7 +225,7 @@ static bool ClapStateLoad(clap_plugin const* plugin, clap_istream const* stream)
 
         LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func);
 
-        return g_engine_callbacks.load_state(*floe.engine, *stream);
+        return LoadHostState(*floe.engine, *stream);
     } catch (PanicException) {
         return false;
     }
@@ -1075,8 +1075,7 @@ ClapParamsFlush(clap_plugin_t const* plugin, clap_input_events_t const* in, clap
 
         if (!CheckInputEvents(in)) return;
 
-        auto& processor = floe.engine->processor;
-        g_processor_callbacks.flush_parameter_events(processor, *in, *out);
+        FlushParameterEvents(floe.engine->processor, *in, *out);
     } catch (PanicException) {
     }
 }
@@ -1256,7 +1255,7 @@ static void ClapThreadPoolExec(clap_plugin_t const* plugin, u32 task_index) {
             f;
         });
 
-        g_processor_callbacks.on_thread_pool_exec(floe.engine->processor, task_index);
+        OnThreadPoolExec(floe.engine->processor, task_index);
     } catch (PanicException) {
     }
 }
@@ -1290,7 +1289,7 @@ static void ClapTimerSupportOnTimer(clap_plugin_t const* plugin, clap_id timer_i
         prefs::PollForExternalChanges(g_shared_engine_systems->prefs);
 
         if (floe.app_window) OnClapTimer(*floe.app_window, timer_id);
-        if (floe.engine) g_engine_callbacks.on_timer(*floe.engine, timer_id);
+        if (floe.engine) OnTimer(*floe.engine, timer_id);
     } catch (PanicException) {
     }
 }
@@ -1630,13 +1629,12 @@ static bool ClapActivate(const struct clap_plugin* plugin,
         floe.min_block_size = Min(min_frames_count, max_frames_count);
         floe.max_block_size = Max(min_frames_count, max_frames_count);
 
-        auto& processor = floe.engine->processor;
-        if (!g_processor_callbacks.activate(processor,
-                                            {
-                                                .sample_rate = sample_rate,
-                                                .min_block_size = floe.min_block_size,
-                                                .max_block_size = floe.max_block_size,
-                                            }))
+        if (!Activate(floe.engine->processor,
+                      {
+                          .sample_rate = sample_rate,
+                          .min_block_size = floe.min_block_size,
+                          .max_block_size = floe.max_block_size,
+                      }))
             return false;
         floe.active = true;
         return true;
@@ -1666,8 +1664,7 @@ static void ClapDeactivate(const struct clap_plugin* plugin) {
 
         LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func);
 
-        auto& processor = floe.engine->processor;
-        g_processor_callbacks.deactivate(processor);
+        Deactivate(floe.engine->processor);
         floe.active = false;
     } catch (PanicException) {
     }
@@ -1741,8 +1738,6 @@ static bool ClapStartProcessing(const struct clap_plugin* plugin) {
 
         if (floe.processing) return true;
 
-        auto& processor = floe.engine->processor;
-        g_processor_callbacks.start_processing(processor);
         floe.processing = true;
         return true;
     } catch (PanicException) {
@@ -1774,8 +1769,6 @@ static void ClapStopProcessing(const struct clap_plugin* plugin) {
 
         if (!floe.processing) return;
 
-        auto& processor = floe.engine->processor;
-        g_processor_callbacks.stop_processing(processor);
         floe.processing = false;
     } catch (PanicException) {
     }
@@ -1795,8 +1788,7 @@ static void ClapReset(const struct clap_plugin* plugin) {
         if (!Check(floe, IsAudioThread(floe.host) != IsThreadResult::No, k_func, "not audio thread")) return;
         if (!floe.active) return;
 
-        auto& processor = floe.engine->processor;
-        g_processor_callbacks.reset(processor);
+        Reset(floe.engine->processor);
     } catch (PanicException) {
     }
 }
@@ -1835,7 +1827,7 @@ static clap_process_status ClapProcess(const struct clap_plugin* plugin, clap_pr
         // to handle so we do.
 
         ScopedFloatingPointEnvironment const fp_environment {{.mask_exceptions = false}};
-        return g_processor_callbacks.process(floe.engine->processor, *process);
+        return Process(floe.engine->processor, *process);
     } catch (PanicException) {
         return CLAP_PROCESS_ERROR;
     }
@@ -1875,9 +1867,8 @@ static void OnMainThread(FloePluginInstance& floe) {
     if (floe.engine) {
         prefs::PollForExternalChanges(g_shared_engine_systems->prefs);
 
-        auto& processor = floe.engine->processor;
-        g_processor_callbacks.on_main_thread(processor);
-        g_engine_callbacks.on_main_thread(*floe.engine);
+        OnMainThread(floe.engine->processor);
+        OnMainThread(*floe.engine);
     }
 }
 
@@ -1945,7 +1936,7 @@ void OnPollThread(FloeInstanceIndex index) {
     // Register/Unregister calls are correctly before/after.
     auto& floe = *g_floe_instances[index];
     ASSERT(floe.engine);
-    g_engine_callbacks.on_poll_thread(*floe.engine);
+    OnPollThread(*floe.engine);
 
     if constexpr (IS_LINUX) {
         if (g_final_binary_type == FinalBinaryType::Vst3 && !floe.gui_opened) {
@@ -2023,5 +2014,5 @@ void OnPreferenceChanged(FloeInstanceIndex index, prefs::Key const& key, prefs::
     HandleSizePreferenceChanged(floe, key, value);
     HandleCutoffDisplayUnitPreferenceChanged(floe, key);
 
-    g_engine_callbacks.on_preference_changed(*floe.engine, key, value);
+    OnPreferenceChanged(*floe.engine, key, value);
 }

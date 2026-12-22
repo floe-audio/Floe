@@ -1006,7 +1006,7 @@ static void LoadDefaultPresetAfterActivationIfNeeded(Engine& engine) {
     LoadDefaultPresetIfNeeded(engine);
 }
 
-static void OnMainThread(Engine& engine) {
+void OnMainThread(Engine& engine) {
     ArenaStartingFixed<4000> scratch_arena {PageAllocator::Instance()};
     while (auto f = engine.main_thread_callbacks.TryPop(scratch_arena))
         (*f)();
@@ -1135,7 +1135,7 @@ Engine::~Engine() {
     }
 }
 
-static void PluginOnTimer(Engine& engine, clap_id timer_id) {
+void OnTimer(Engine& engine, clap_id timer_id) {
     ASSERT(g_is_logical_main_thread);
     if (engine.timer_id != timer_id) return;
     OnMainThread(engine);
@@ -1145,7 +1145,7 @@ static void PluginOnTimer(Engine& engine, clap_id timer_id) {
         engine.host.request_callback(&engine.host);
 }
 
-static void PluginOnPollThread(Engine& engine) {
+void OnPollThread(Engine& engine) {
     // If we don't have a timer, we shall use this thread to trigger regular main thread calls.
     if (!engine.timer_id) {
         if (engine.last_poll_thread_time.SecondsFromNow() >= 0.5) {
@@ -1173,7 +1173,7 @@ static void PluginOnPollThread(Engine& engine) {
     AutosaveToFileIfNeeded(engine.autosave_state, engine.shared_engine_systems.paths);
 }
 
-static void PluginOnPreferenceChanged(Engine& engine, prefs::Key key, prefs::Value const* value) {
+void OnPreferenceChanged(Engine& engine, prefs::Key const& key, prefs::Value const* value) {
     ASSERT(g_is_logical_main_thread);
     OnPreferenceChanged(engine.autosave_state, key, value);
 
@@ -1220,7 +1220,7 @@ void SetToDefaultState(Engine& engine) {
     RecordUndoableStep(engine, "Reset"_s, true);
 }
 
-static bool PluginSaveState(Engine& engine, clap_ostream const& stream) {
+bool SaveHostState(Engine& engine, clap_ostream const& stream) {
     auto state = CurrentStateSnapshot(engine);
     ASSERT(state.extras.instance_id.size);
     auto outcome = CodeState(
@@ -1258,7 +1258,7 @@ static bool PluginSaveState(Engine& engine, clap_ostream const& stream) {
     return true;
 }
 
-static bool PluginLoadState(Engine& engine, clap_istream const& stream) {
+bool LoadHostState(Engine& engine, clap_istream const& stream) {
     StateSnapshot state {};
     auto const outcome =
         CodeState(state,
@@ -1357,12 +1357,3 @@ void Redo(Engine& engine) {
               {.source = StateSource::InMemorySource, .update_pinned_snapshot = false});
     RestorePinnedSnapshotFromAnchor(engine);
 }
-
-PluginCallbacks<Engine> const g_engine_callbacks {
-    .on_main_thread = OnMainThread,
-    .on_timer = PluginOnTimer,
-    .on_poll_thread = PluginOnPollThread,
-    .on_preference_changed = PluginOnPreferenceChanged,
-    .save_state = PluginSaveState,
-    .load_state = PluginLoadState,
-};
