@@ -421,8 +421,7 @@ inline bool IsBrowserSectionCollapsed(CommonBrowserState const& state, u64 secti
 
 // Combines per-value matches according to the filter mode: AND requires all selected values to match,
 // OR requires any. Single mode only has one selected value, so either policy works.
-template <typename Predicate>
-bool MatchesFilterValues(FilterSelection const& filter, FilterMode mode, Predicate&& matches_value) {
+bool MatchesFilterValues(FilterSelection const& filter, FilterMode mode, auto&& matches_value) {
     // OR: start false, flip to true on the first match, then stop.
     // AND: start true, flip to false on the first non-match, then stop.
     bool const is_or = mode == FilterMode::MultipleOr;

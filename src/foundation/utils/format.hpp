@@ -484,9 +484,8 @@ ParseBraceSection(Writer& writer, char const* p, char const* end) {
 }
 
 // 'format' is advanced to after the next brace-section
-template <typename Arg>
 [[maybe_unused]] static ErrorCodeOr<void>
-FindAndWriteNextValue(Writer& writer, String& format, Arg const& arg) {
+FindAndWriteNextValue(Writer& writer, String& format, auto const& arg) {
     auto const starting_size = format.size;
     auto const end = format.end();
     for (auto p = format.begin(); p != end; ++p) {
@@ -586,13 +585,11 @@ PUBLIC inline ErrorCodeOr<void> FormatAppendLine(Writer& writer, String format, 
     return k_success;
 }
 
-template <typename Arg>
-PUBLIC inline ErrorCodeOr<void> FormatAppendRaw(Writer& writer, Arg const& arg) {
+PUBLIC inline ErrorCodeOr<void> FormatAppendRaw(Writer& writer, auto const& arg) {
     return ValueToString(writer, arg, FormatOptions {});
 }
 
-template <typename Arg>
-PUBLIC inline ErrorCodeOr<void> FormatAppendLineRaw(Writer& writer, Arg const& arg) {
+PUBLIC inline ErrorCodeOr<void> FormatAppendLineRaw(Writer& writer, auto const& arg) {
     TRY(ValueToString(writer, arg, FormatOptions {}));
     TRY(writer.WriteChar('\n'));
     return k_success;

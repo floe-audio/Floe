@@ -41,10 +41,7 @@ struct RunConfig {
 int RunBenchmarks(Benchmarker& benchmarker, RunConfig const& config);
 
 // Same approach as Google Benchmark.
-template <typename T>
-inline void DoNotOptimise(T& val) {
-    asm volatile("" : "+r,m"(val) : : "memory");
-}
+inline void DoNotOptimise(auto& val) { asm volatile("" : "+r,m"(val) : : "memory"); }
 
 } // namespace benchmarks
 

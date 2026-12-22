@@ -465,8 +465,7 @@ struct HashTable {
         }
     }
 
-    template <typename PredicateType>
-    usize RemoveIf(PredicateType&& should_remove) {
+    usize RemoveIf(auto&& should_remove) {
         if (!elems) return 0;
 
         usize num_removed = 0;
@@ -601,9 +600,8 @@ struct DynamicHashTable {
     void DeleteIndex(usize i) { table.DeleteIndex(i); }
     void DeleteAll() { table.DeleteAll(); }
 
-    template <typename PredicateType>
-    usize RemoveIf(PredicateType&& should_remove) {
-        return table.RemoveIf(Forward<PredicateType>(should_remove));
+    usize RemoveIf(auto&& should_remove) {
+        return table.RemoveIf(Forward<decltype(should_remove)>(should_remove));
     }
 
     void Assign(Table const& other) { table.Assign(other, allocator); }
@@ -667,8 +665,7 @@ struct Set : HashTable<KeyType_, DummyValueType, k_hash_function_, k_ordering_, 
         return Table::FindOrInsertGrowIfNeeded(allocator, key, {}, hash);
     }
 
-    template <typename PredicateType>
-    usize RemoveIf(PredicateType&& should_remove) {
+    usize RemoveIf(auto&& should_remove) {
         return Table::RemoveIf(
             [&should_remove](KeyType const& key, DummyValueType const&) { return should_remove(key); });
     }
@@ -698,8 +695,7 @@ struct DynamicSet
         return (Set)result;
     }
 
-    template <typename PredicateType>
-    usize RemoveIf(PredicateType&& should_remove) {
+    usize RemoveIf(auto&& should_remove) {
         return DynamicHashTable<KeyType, DummyValueType, k_hash_function>::RemoveIf(
             [&should_remove](KeyType const& key, DummyValueType const&) { return should_remove(key); });
     }

@@ -791,12 +791,11 @@ struct SampleFetchOptions {
 // the number of frames written; fewer than out.size means playback ended. Frames within contiguous_bounds are
 // fetched via a fast path. All others go through the general path, where general_frame_hook(frame_index,
 // playhead) is called after the fetch and before the playhead is advanced.
-template <typename GeneralFrameHook>
 ALWAYS_INLINE NO_UBSAN inline u32 FetchSampleFrames(AudioData const& s,
                                                     PlayHead& playhead,
                                                     Span<f32x2> out,
                                                     SampleFetchOptions const& options,
-                                                    GeneralFrameHook&& general_frame_hook) {
+                                                    auto&& general_frame_hook) {
     ASSERT_HOT(options.increments.size >= out.size);
     ASSERT_HOT(options.end_frame <= s.num_frames);
 

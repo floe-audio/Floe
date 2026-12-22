@@ -17,8 +17,7 @@
 #include "gui/elements/gui_popup_menu.hpp"
 
 // ArpStep is a small atomic; user edits are Load/modify/Store so we don't lose neighbouring fields.
-template <typename Mutate>
-static void ModifyStep(ArpeggiatorState& s, u32 i, Mutate&& mutate) {
+static void ModifyStep(ArpeggiatorState& s, u32 i, auto&& mutate) {
     auto step = s.steps[i].Load(LoadMemoryOrder::Relaxed);
     mutate(step);
     s.steps[i].Store(step, StoreMemoryOrder::Relaxed);

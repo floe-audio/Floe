@@ -52,8 +52,7 @@ inline ErrorCodeOr<void> WriteValue(Context& c, T v) {
     return WriteValueFloat(c, (f64)v, Same<T, f32>);
 }
 
-template <typename V>
-inline ErrorCodeOr<void> WriteKeyValue(Context& c, String key, V const& value) {
+inline ErrorCodeOr<void> WriteKeyValue(Context& c, String key, auto const& value) {
     TRY(WriteKey(c, key));
     return WriteValue(c, value);
 }

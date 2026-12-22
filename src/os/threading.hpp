@@ -561,8 +561,7 @@ class MutexProtected {
     requires(ConstructibleWithArgs<Type, Args...>)
     constexpr MutexProtected(Args&&... value) : m_value(Forward<Args>(value)...) {}
 
-    template <typename Function>
-    decltype(auto) Use(Function&& function) {
+    decltype(auto) Use(auto&& function) {
         ScopedMutexLock const lock(mutex);
         return function(m_value);
     }

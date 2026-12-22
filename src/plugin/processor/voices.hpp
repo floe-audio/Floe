@@ -235,8 +235,7 @@ struct VoicePool {
             [&controller](Voice const& v) { return !v.is_active || v.controller != &controller; });
     }
 
-    template <typename Function>
-    void ForActiveSamplesInActiveVoices(Function&& f) {
+    void ForActiveSamplesInActiveVoices(auto&& f) {
         for (auto& v : voices) {
             if (v.is_active) {
                 for (auto& s : v.sound_sources)

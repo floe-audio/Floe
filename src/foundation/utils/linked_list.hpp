@@ -59,8 +59,7 @@ PUBLIC NodeType* SinglyLinkedListLast(NodeType* head) {
     return temp;
 }
 
-template <typename NodeType>
-PUBLIC usize SinglyLinkedListSize(NodeType* head) {
+PUBLIC usize SinglyLinkedListSize(auto* head) {
     usize count = 0;
     for (auto i = head; i != nullptr; i = i->next)
         ++count;
@@ -158,8 +157,7 @@ PUBLIC void DoublyLinkedListPrepend(List& list, Node* new_node) {
     list.first = new_node;
 }
 
-template <typename List>
-PUBLIC void DoublyLinkedListRemoveFirst(List& list) {
+PUBLIC void DoublyLinkedListRemoveFirst(auto& list) {
     list.first = list.first->next;
     if (list.first)
         list.first->prev = nullptr;

@@ -67,20 +67,17 @@ struct AsyncOperation {
 
 namespace detail {
 
-template <typename Node>
-void FreeNodeIfSet(Node*& node) {
+void FreeNodeIfSet(auto*& node) {
     if (node) Malloc::Instance().Delete(node);
     node = nullptr;
 }
 
-template <typename Op>
-void FreeQueued(Op& op) {
+void FreeQueued(auto& op) {
     while (op.queued)
         Malloc::Instance().Delete(SinglyLinkedListPop(op.queued));
 }
 
-template <typename Op>
-void StartNextIfIdle(Op& op, ThreadPool& thread_pool) {
+void StartNextIfIdle(auto& op, ThreadPool& thread_pool) {
     if (op.in_flight || !op.queued) return;
     op.in_flight = SinglyLinkedListPop(op.queued);
     op.in_flight->next = nullptr;
@@ -136,8 +133,7 @@ PUBLIC Optional<typename Op::Completed> TryCollect(Op& op, ThreadPool& thread_po
 }
 
 // NewestWins only: something else has made any pending requests irrelevant.
-template <typename Op>
-PUBLIC void DiscardPending(Op& op) {
+PUBLIC void DiscardPending(auto& op) {
     ASSERT(op.policy == AsyncOperationPolicy::NewestWins);
     detail::FreeQueued(op);
     if (op.in_flight) op.in_flight_discarded = true;
@@ -151,8 +147,7 @@ PUBLIC typename Op::Request const* PendingRequest(Op const& op) {
     return nullptr;
 }
 
-template <typename Op>
-PUBLIC void Shutdown(Op& op, ThreadPool& thread_pool) {
+PUBLIC void Shutdown(auto& op, ThreadPool& thread_pool) {
     switch (op.policy) {
         case AsyncOperationPolicy::NewestWins: {
             detail::FreeQueued(op);

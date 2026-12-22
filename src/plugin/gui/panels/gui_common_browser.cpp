@@ -3003,9 +3003,8 @@ static void DoLibraryRightClickMenu(GuiBuilder& builder,
 
 // Calls f(lib_id, lib_info, lib_hash, lib) for each library the browser can list: installed, and matching
 // the filter search. f returns LoopControl.
-template <typename F>
 static void
-ForEachListedLibrary(CommonBrowserState const& state, LibraryFilters const& library_filters, F&& f) {
+ForEachListedLibrary(CommonBrowserState const& state, LibraryFilters const& library_filters, auto&& f) {
     for (auto const& [lib_id, lib_info, lib_hash] : library_filters.libraries) {
         ASSERT(lib_id);
         auto const lib_ptr = library_filters.libraries_table.Find(lib_id, lib_hash);
@@ -4229,16 +4228,14 @@ struct BrowserSize {
 };
 
 // Works on anything with the two panel widths: BrowserSize, the stored resize, the options' defaults.
-template <typename Size>
-static auto& LeftPanelWidth(Size& size) {
+static auto& LeftPanelWidth(auto& size) {
     if constexpr (k_browser_results_panel_on_right)
         return size.filters_col_width;
     else
         return size.results_width;
 }
 
-template <typename Size>
-static auto& RightPanelWidth(Size& size) {
+static auto& RightPanelWidth(auto& size) {
     if constexpr (k_browser_results_panel_on_right)
         return size.results_width;
     else

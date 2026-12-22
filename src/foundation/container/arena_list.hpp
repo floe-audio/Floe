@@ -39,8 +39,7 @@ struct ArenaList {
         return ptr;
     }
 
-    template <typename FunctionType>
-    void RemoveIf(FunctionType&& should_remove_value) {
+    void RemoveIf(auto&& should_remove_value) {
         SinglyLinkedListRemoveIf(
             first,
             [&should_remove_value](Node& node) { return should_remove_value(node.data); },

@@ -156,8 +156,7 @@ inline f32 BucketDrive(usize bucket, usize num_buckets) {
     return DistortionNormTable::DriveFromBucketPosition((f32)bucket / (f32)(num_buckets - 1));
 }
 
-template <typename Function>
-void ForEachDistortionTypeInParallel(Function&& function) {
+void ForEachDistortionTypeInParallel(auto&& function) {
     Atomic<u32> next_type {0};
     auto const run_worker = [&next_type, &function]() {
         while (true) {
