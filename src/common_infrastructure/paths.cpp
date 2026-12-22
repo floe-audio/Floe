@@ -4,6 +4,7 @@
 #include "paths.hpp"
 
 #include "os/filesystem.hpp"
+#include "tests/framework.hpp"
 
 #include "error_reporting.hpp"
 
@@ -166,6 +167,19 @@ prefs::Descriptor ExtraScanFolderDescriptor(FloePaths const& paths, ScanFolderTy
     return result;
 }
 
+BoundedArray<String, k_max_extra_scan_folders>
+ExtraScanFolders(FloePaths const& paths, prefs::Value const* value_list, ScanFolderType type) {
+    auto const descriptor = ExtraScanFolderDescriptor(paths, type);
+    BoundedArray<String, k_max_extra_scan_folders> folders;
+    for (auto value = value_list; value; value = value->next) {
+        if (folders.size == k_max_extra_scan_folders) break;
+        auto const validated = prefs::ValidatedOrDefault(*value, descriptor);
+        if (validated.is_default) continue;
+        AppendIfNotAlreadyThere(folders, validated.value.Get<String>());
+    }
+    return folders;
+}
+
 prefs::Descriptor
 InstallLocationDescriptor(FloePaths const& paths, prefs::PreferencesTable const& prefs, ScanFolderType type) {
     prefs::Descriptor result {
@@ -205,3 +219,62 @@ InstallLocationDescriptor(FloePaths const& paths, prefs::PreferencesTable const&
 
     return result;
 }
+
+TEST_CASE(TestExtraScanFolders) {
+#if IS_WINDOWS
+#define TEST_ROOT "C:\\"
+#else
+#define TEST_ROOT "/"
+#endif
+
+    FloePaths paths {};
+    paths.always_scanned_folder[ToInt(ScanFolderType::Libraries)] = TEST_ROOT "always"_s;
+    auto const descriptor = ExtraScanFolderDescriptor(paths, ScanFolderType::Libraries);
+
+    prefs::Preferences preferences;
+    auto const add_raw = [&](prefs::ValueUnion const& value) {
+        prefs::AddValue(preferences, descriptor.key, value);
+    };
+    auto const folders = [&]() { return ExtraScanFolders(paths, preferences, ScanFolderType::Libraries); };
+
+    SUBCASE("hand-edited values that aren't usable folders are skipped") {
+        add_raw((s64)123);
+        add_raw(true);
+        add_raw("relative/folder"_s);
+        add_raw(TEST_ROOT "always"_s);
+        add_raw(TEST_ROOT "libraries"_s);
+
+        auto const result = folders();
+        REQUIRE_EQ(result.size, 1u);
+        CHECK_EQ(result[0], TEST_ROOT "libraries"_s);
+
+        auto const from_value_list = ExtraScanFolders(paths,
+                                                      prefs::LookupValues(preferences, descriptor.key),
+                                                      ScanFolderType::Libraries);
+        CHECK_EQ(from_value_list.size, 1u);
+    }
+
+    SUBCASE("trailing separators don't make a second folder, and both spellings are removed together") {
+        add_raw(TEST_ROOT "libraries"_s);
+        add_raw(TEST_ROOT "libraries/"_s);
+
+        auto const result = folders();
+        REQUIRE_EQ(result.size, 1u);
+        CHECK_EQ(result[0], TEST_ROOT "libraries"_s);
+
+        CHECK(prefs::RemoveValue(preferences, descriptor, result[0]));
+        CHECK_EQ(folders().size, 0u);
+        CHECK(!prefs::LookupValues(preferences, descriptor.key));
+    }
+
+    SUBCASE("every folder is returned at the limit") {
+        for (auto const folder_index : Range(k_max_extra_scan_folders + 1))
+            add_raw((String)fmt::Format(tester.scratch_arena, TEST_ROOT "libraries-{}", folder_index));
+        CHECK_EQ(folders().size, k_max_extra_scan_folders);
+    }
+
+#undef TEST_ROOT
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterPathsTests) { REGISTER_TEST(TestExtraScanFolders); }

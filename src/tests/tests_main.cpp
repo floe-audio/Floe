@@ -87,6 +87,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterParamTests)                                                                                    \
     X(RegisterPathPoolTests)                                                                                 \
     X(RegisterPathTests)                                                                                     \
+    X(RegisterPathsTests)                                                                                    \
     X(RegisterPeakMeterTests)                                                                                \
     X(RegisterPersistentStoreTests)                                                                          \
     X(RegisterPerformanceProfileTests)                                                                       \

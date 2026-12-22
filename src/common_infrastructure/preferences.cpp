@@ -885,7 +885,8 @@ void AddValue(Preferences& preferences,
     AddValue(preferences, descriptor.key, v, options);
 }
 
-bool RemoveValue(Preferences& prefs, Key const& key, ValueUnion const& value, RemoveValueOptions options) {
+static bool
+RemoveValuesIf(Preferences& prefs, Key const& key, RemoveValueOptions options, auto&& should_remove_value) {
     ASSERT(IsKeyValid(key));
     auto const existing_element = prefs.FindElement(key);
     if (!existing_element) return false;
@@ -894,7 +895,7 @@ bool RemoveValue(Preferences& prefs, Key const& key, ValueUnion const& value, Re
     bool removed = false;
     SinglyLinkedListRemoveIf(
         existing_values,
-        [&](ValueUnion const& node) { return node == value; },
+        [&](ValueUnion const& node) { return should_remove_value(node); },
         [&](Value* node) {
             FreeValueUnion(*node, prefs.path_pool);
             AddValueNodeToFreeList(prefs, node);
@@ -914,6 +915,20 @@ bool RemoveValue(Preferences& prefs, Key const& key, ValueUnion const& value, Re
     }
 
     return removed;
+}
+
+bool RemoveValue(Preferences& prefs, Key const& key, ValueUnion const& value, RemoveValueOptions options) {
+    return RemoveValuesIf(prefs, key, options, [&](ValueUnion const& node) { return node == value; });
+}
+
+bool RemoveValue(Preferences& prefs,
+                 Descriptor const& descriptor,
+                 ValueUnion const& value,
+                 RemoveValueOptions options) {
+    return RemoveValuesIf(prefs, descriptor.key, options, [&](ValueUnion const& node) {
+        auto const validated = ValidatedOrDefault(node, descriptor);
+        return !validated.is_default && validated.value == value;
+    });
 }
 
 void Remove(Preferences& prefs, Key const& key, RemoveValueOptions options) {
@@ -1795,6 +1810,46 @@ TEST_CASE(TestPreferences) {
                 CHECK(Contains(buffer, 8));
                 CHECK(Contains(buffer, 10));
             }
+
+            SUBCASE("bounded array filled to capacity") {
+                constexpr usize k_capacity = 4;
+                prefs.InsertGrowIfNeeded(tester.scratch_arena,
+                                         int_descriptor.key,
+                                         tester.scratch_arena.New<Value>((s64)0));
+                auto v = prefs.Find(int_descriptor.key);
+                for (auto const value_index : Range(k_capacity))
+                    SinglyLinkedListPrepend(*v, tester.scratch_arena.New<Value>((s64)value_index + 1));
+
+                auto const values = GetValues<s64, k_capacity>(prefs, int_descriptor);
+                CHECK_EQ(values.size, k_capacity);
+            }
+        }
+
+        SUBCASE("remove by validated value") {
+            Preferences prefs;
+            Descriptor const trimming_descriptor {
+                .key = "key"_s,
+                .value_requirements =
+                    Descriptor::StringRequirements {
+                        .validator =
+                            [](String& value) {
+                                value = TrimEndIfMatches(value, '/');
+                                return value.size != 0;
+                            },
+                    },
+                .default_value = ""_s,
+            };
+            AddValue(prefs, trimming_descriptor.key, "foo/"_s);
+            AddValue(prefs, trimming_descriptor.key, "foo"_s);
+            AddValue(prefs, trimming_descriptor.key, "bar"_s);
+
+            CHECK(RemoveValue(prefs, trimming_descriptor, "foo"_s));
+            auto const remaining = LookupValues(prefs, trimming_descriptor.key);
+            REQUIRE(remaining);
+            CHECK_EQ(remaining->Get<String>(), "bar"_s);
+            CHECK(!remaining->next);
+
+            CHECK(!RemoveValue(prefs, trimming_descriptor, "foo"_s));
         }
 
         SUBCASE("match") {

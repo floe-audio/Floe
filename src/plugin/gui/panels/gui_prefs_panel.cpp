@@ -290,7 +290,7 @@ static void FolderPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext&
             }
         if (to_remove)
             prefs::RemoveValue(context.prefs,
-                               ExtraScanFolderDescriptor(context.paths, scan_folder_type).key,
+                               ExtraScanFolderDescriptor(context.paths, scan_folder_type),
                                *to_remove);
 
         auto const contents_name = ({

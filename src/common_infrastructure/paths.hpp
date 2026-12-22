@@ -28,7 +28,13 @@ InstallLocationDescriptor(FloePaths const& paths, prefs::PreferencesTable const&
 // String list. Use this with prefs::GetValues and prefs::AddValue, prefs::RemoveValue
 prefs::Descriptor ExtraScanFolderDescriptor(FloePaths const& paths, ScanFolderType type);
 
+// Valid, de-duplicated folders. 'value_list' is the key's value list, as given to the on_change callback.
+BoundedArray<String, k_max_extra_scan_folders>
+ExtraScanFolders(FloePaths const& paths, prefs::Value const* value_list, ScanFolderType type);
+
 inline BoundedArray<String, k_max_extra_scan_folders>
 ExtraScanFolders(FloePaths const& paths, prefs::PreferencesTable const& prefs, ScanFolderType type) {
-    return prefs::GetValues<String, k_max_extra_scan_folders>(prefs, ExtraScanFolderDescriptor(paths, type));
+    return ExtraScanFolders(paths,
+                            prefs::LookupValues(prefs, ExtraScanFolderDescriptor(paths, type).key),
+                            type);
 }

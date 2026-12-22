@@ -18,6 +18,8 @@ For instance: 0.0.1. Don't change the headings.
 ## 2.0.10
 - VST3: fix a rare error on Windows when a DAW scans Floe
 - Loading and saving presets, and deleting libraries, presets or package files, no longer holds up Floe's interface or your DAW while the files are read or written, which helps with slow or network drives
+- Fix the 16th extra libraries or presets folder not showing in Preferences and not being scanned after a restart
+- Fix a crash when the preferences file is hand-edited with an invalid extra folder while Floe is running, and allow removing extra folders written with a trailing slash
 
 ## 2.0.9
 - Windows installer: give more fitting advice when security software blocks a fresh install

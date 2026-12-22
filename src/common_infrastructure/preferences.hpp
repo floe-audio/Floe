@@ -239,7 +239,7 @@ usize GetValues(PreferencesTable const& table, Descriptor const& descriptor, Spa
 template <typename Type, usize k_size>
 PUBLIC BoundedArray<Type, k_size> GetValues(PreferencesTable const& table, Descriptor const& descriptor) {
     BoundedArray<Type, k_size> result;
-    result.size = k_size - 1;
+    result.size = k_size;
     result.size = GetValues(table, descriptor, result);
     return result;
 }
@@ -322,6 +322,13 @@ struct RemoveValueOptions {
 // If the last value is removed, the key will be removed.
 bool RemoveValue(Preferences& preferences,
                  Key const& key,
+                 ValueUnion const& value,
+                 RemoveValueOptions options = {});
+
+// Removes every value that validates to 'value'. Stored text that the validator would normalise (a
+// hand-edited file for example) is matched by its normalised form.
+bool RemoveValue(Preferences& preferences,
+                 Descriptor const& descriptor,
                  ValueUnion const& value,
                  RemoveValueOptions options = {});
 

@@ -98,19 +98,10 @@ SharedEngineSystems::SharedEngineSystems()
         ASSERT(g_is_logical_main_thread);
 
         if (key == prefs::key::k_extra_libraries_folder) {
-            BoundedArray<String, k_max_extra_scan_folders> extra_scan_folders;
-            for (auto v = value; v; v = v->next) {
-                if (extra_scan_folders.size == k_max_extra_scan_folders) break;
-                AppendIfNotAlreadyThere(extra_scan_folders, v->Get<String>());
-            }
-            sample_lib_server::SetExtraScanFolders(sample_library_server, extra_scan_folders);
+            sample_lib_server::SetExtraScanFolders(sample_library_server,
+                                                   ExtraScanFolders(paths, value, ScanFolderType::Libraries));
         } else if (key == prefs::key::k_extra_presets_folder) {
-            BoundedArray<String, k_max_extra_scan_folders> extra_scan_folders;
-            for (auto v = value; v; v = v->next) {
-                if (extra_scan_folders.size == k_max_extra_scan_folders) break;
-                AppendIfNotAlreadyThere(extra_scan_folders, v->Get<String>());
-            }
-            SetExtraScanFolders(preset_server, extra_scan_folders);
+            SetExtraScanFolders(preset_server, ExtraScanFolders(paths, value, ScanFolderType::Presets));
         }
         ErrorReportingOnPreferenceChanged(key, value);
         check_for_update::OnPreferenceChanged(check_for_update_state, key, value);
