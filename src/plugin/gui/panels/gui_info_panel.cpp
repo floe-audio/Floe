@@ -407,7 +407,7 @@ static void LegalInfoPanel(GuiBuilder& builder, InfoPanelContext&, InfoPanelStat
         },
         {
             .name = "Lua",
-            .copyright = "Copyright © 1994–2023 Lua.org, PUC-Rio.",
+            .copyright = "Copyright © 1994–2026 Lua.org, PUC-Rio.",
             .licence = {mit_license, mit_license_size},
         },
         {

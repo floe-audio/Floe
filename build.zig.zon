@@ -66,8 +66,8 @@
             .hash = "N-V-__8AAOp1IQAWS232E252MiUiqLlHjRdsB9bGhonTc1H0",
         },
         .lua = .{
-            .url = "https://github.com/lua/lua/archive/refs/tags/v5.4.7.tar.gz",
-            .hash = "N-V-__8AAA2SGQDIowqfBdNuGGJ03b-aevlPIR3TaFV3knJ9",
+            .url = "https://github.com/lua/lua/archive/refs/tags/v5.4.9.tar.gz",
+            .hash = "N-V-__8AAA6nGQBVjszTSLBOr29Sjxqjle-2i5zyPMEcK-N2",
         },
         .pugl = .{
             .url = "git+https://github.com/SamWindell/pugl#9dfde06aa546cf29d37cba287c46a906a8231733",

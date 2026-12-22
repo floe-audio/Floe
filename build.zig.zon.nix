@@ -115,10 +115,10 @@ let
       rev = "f30b1e73b2d71eb331d77619c3f1de34199afc38";
       hash = "sha256-fmiZwzFVEaP4aXkJKB3LCKNRxM7/6+SXm+S/bU9et+E=";
     };
-    "N-V-__8AAA2SGQDIowqfBdNuGGJ03b-aevlPIR3TaFV3knJ9" = fetchzip {
+    "N-V-__8AAA6nGQBVjszTSLBOr29Sjxqjle-2i5zyPMEcK-N2" = fetchzip {
       name = "lua";
-      url = "https://github.com/lua/lua/archive/refs/tags/v5.4.7.tar.gz";
-      hash = "sha256-UbRpZR6ObRzKKFXDwZMxtJjzQLlUX+gCWLWz6v2mnrs=";
+      url = "https://github.com/lua/lua/archive/refs/tags/v5.4.9.tar.gz";
+      hash = "sha256-igJP2YuAAUFRkdPYDfc2qM0CHiOM/9o+e6eNrA/hRFw=";
     };
     "N-V-__8AAB9_nUSdLMKeije7VseY73LAq089gUM1JhO-EAWC" = fetchzip {
       name = "macos_sdk";
