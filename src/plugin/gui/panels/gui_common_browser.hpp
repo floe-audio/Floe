@@ -302,6 +302,9 @@ struct CommonBrowserState {
     MallocArrayList<u64> collapsed_filter_headers {};
     MallocArrayList<u64> expanded_filter_headers {};
 
+    // In WW, keyed by item id. See DoBrowserItem.
+    DynamicHashTable<u64, f32> offscreen_row_heights {Malloc::Instance()};
+
     BoundedString<100> search {};
     BoundedString<100> filter_search {};
     // Both synced from preferences each frame; filter_mode follows mode.
@@ -840,11 +843,11 @@ struct BrowserItemOptions {
     u64 id_extra {};
     String text;
     TooltipString value_popup = k_nullopt;
-    TooltipString tooltip = k_nullopt;
+    String type_name; // As it should read mid-sentence in the tooltip: "Instrument", "preset".
     String tooltip_footer {};
     u64 item_id;
     bool is_current;
-    bool is_favourite;
+    FunctionRef<bool()> is_favourite; // Only called for rows that are drawn.
     bool is_default; // Shown with a marker; only presets use this.
     bool is_tab_item; // Is a point where pressing Tab jumps to.
     BoundedArray<ItemIcon, k_num_layers + 2> icons;
@@ -858,14 +861,6 @@ struct BrowserItemResult {
 
 BrowserItemResult
 DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions const& options);
-
-// The tooltip every item row shares. item_type_name as it should read mid-sentence: "Instrument", "preset".
-inline String BrowserItemLoadTooltip(Arena& arena, String item_type_name) {
-    return Format(arena,
-                  "Click to load this {}. The browser stays open until you move the mouse away from it, "
-                  "so you can try a few in a row. Double-click to load and close straight away.",
-                  item_type_name);
-}
 
 struct FilterButtonOptions {
     FilterButtonCommonOptions common;

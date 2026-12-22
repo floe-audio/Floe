@@ -224,7 +224,7 @@ void IrBrowserItems(GuiBuilder& builder, IrBrowserContext& context, IrBrowserSta
         auto const ir_id = sample_lib::IrId {.library = lib.id, .ir_id {ir.id}};
         auto const ir_hash = sample_lib::PersistentIrHash(ir);
         auto const is_current = context.engine.processor.convo.ir_id == ir_id;
-        auto const is_favourite = IsFavourite(context.prefs, k_favourite_ir_key, ir_hash);
+        auto const is_favourite = [&]() { return IsFavourite(context.prefs, k_favourite_ir_key, ir_hash); };
 
         if (folder_section->Do(builder).tag != BrowserSection::State::Collapsed) {
             auto const item =
@@ -256,7 +256,7 @@ void IrBrowserItems(GuiBuilder& builder, IrBrowserContext& context, IrBrowserSta
 
                                       return buffer.ToOwnedString();
                                   }),
-                                  .tooltip = BrowserItemLoadTooltip(builder.arena, "IR"_s),
+                                  .type_name = "IR"_s,
                                   .item_id = ir_hash,
                                   .is_current = is_current,
                                   .is_favourite = is_favourite,
@@ -286,7 +286,7 @@ void IrBrowserItems(GuiBuilder& builder, IrBrowserContext& context, IrBrowserSta
             if (item.fired && !is_current) LoadConvolutionIr(context.engine, ir_id);
 
             if (item.favourite_toggled)
-                pending_favourite_toggle = PendingFavouriteToggle {ir_hash, is_favourite};
+                pending_favourite_toggle = PendingFavouriteToggle {ir_hash, is_favourite()};
         } else if (is_current) {
             ScrollBrowserToShowCurrent(builder, state.common_state, folder_section->heading_box);
         }
@@ -336,6 +336,8 @@ void DoIrBrowserPopup(GuiBuilder& builder, IrBrowserContext& context, IrBrowserS
     FilterItemInfo favourites_info {};
     u32 num_results = 0;
 
+    auto const favourites = prefs::LookupValues(context.prefs, k_favourite_ir_key);
+
     for (auto const l : libs) {
         if (l->irs_by_id.size == 0) continue;
         auto& lib_found = libraries.FindOrInsertWithoutGrowing(l->id, {}).element.data;
@@ -349,7 +351,7 @@ void DoIrBrowserPopup(GuiBuilder& builder, IrBrowserContext& context, IrBrowserS
             auto const skip = ShouldSkipIr(context, state, *ir);
             if (!skip) ++num_results;
 
-            if (IsFavourite(context.prefs, k_favourite_ir_key, sample_lib::PersistentIrHash(*ir))) {
+            if (favourites && IsFavourite(favourites, sample_lib::PersistentIrHash(*ir))) {
                 if (!skip) ++favourites_info.num_used_in_items_lists;
                 ++favourites_info.total_available;
             }

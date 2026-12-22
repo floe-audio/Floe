@@ -300,7 +300,9 @@ static bool InstBrowserWaveformItems(GuiBuilder& builder,
 
         auto const inst_hash = sample_lib::PersistentInstHash(pseudo_inst);
         auto const is_current = waveform_type == context.layer.instrument_id.TryGetOpt<WaveformType>();
-        auto const is_favourite = IsFavourite(context.prefs, k_favourite_inst_key, inst_hash);
+        auto const is_favourite = [&]() {
+            return IsFavourite(context.prefs, k_favourite_inst_key, inst_hash);
+        };
 
         auto const item = DoBrowserItem(
             builder,
@@ -315,7 +317,7 @@ static bool InstBrowserWaveformItems(GuiBuilder& builder,
                         "{} waveform. A simple waveform useful for layering with sampled Instruments.",
                         k_waveform_type_names[ToInt(waveform_type)]);
                 }),
-                .tooltip = BrowserItemLoadTooltip(builder.arena, "Instrument"_s),
+                .type_name = "Instrument"_s,
                 .item_id = inst_hash,
                 .is_current = is_current,
                 .is_favourite = is_favourite,
@@ -327,7 +329,7 @@ static bool InstBrowserWaveformItems(GuiBuilder& builder,
         if (item.fired && !is_current) LoadInstrument(context.engine, context.layer.index, waveform_type);
 
         if (item.favourite_toggled)
-            ToggleFavourite(context.prefs, k_favourite_inst_key, inst_hash, is_favourite);
+            ToggleFavourite(context.prefs, k_favourite_inst_key, inst_hash, is_favourite());
     }
 
     return any_drawn;
@@ -397,7 +399,9 @@ static void InstBrowserItems(GuiBuilder& builder, InstBrowserContext& context, I
 
         if (folder_section->Do(builder).tag != BrowserSection::State::Collapsed) {
             auto const inst_hash = sample_lib::PersistentInstHash(inst);
-            auto const is_favourite = IsFavourite(context.prefs, k_favourite_inst_key, inst_hash);
+            auto const is_favourite = [&]() {
+                return IsFavourite(context.prefs, k_favourite_inst_key, inst_hash);
+            };
 
             auto const item = DoBrowserItem(
                 builder,
@@ -427,7 +431,7 @@ static void InstBrowserItems(GuiBuilder& builder, InstBrowserContext& context, I
 
                         return buf.ToOwnedString();
                     }),
-                    .tooltip = BrowserItemLoadTooltip(builder.arena, "Instrument"_s),
+                    .type_name = "Instrument"_s,
                     .item_id = inst_hash,
                     .is_current = is_current,
                     .is_favourite = is_favourite,
@@ -457,7 +461,7 @@ static void InstBrowserItems(GuiBuilder& builder, InstBrowserContext& context, I
             if (item.fired && !is_current) LoadInstrument(context.engine, context.layer.index, inst_id);
 
             if (item.favourite_toggled)
-                pending_favourite_toggle = PendingFavouriteToggle {inst_hash, is_favourite};
+                pending_favourite_toggle = PendingFavouriteToggle {inst_hash, is_favourite()};
         } else if (is_current) {
             ScrollBrowserToShowCurrent(builder, common_state, folder_section->heading_box);
         }
@@ -549,6 +553,8 @@ void DoInstBrowserPopup(GuiBuilder& builder, InstBrowserContext& context, InstBr
     FilterItemInfo favourites_info {};
     u32 num_results = 0;
 
+    auto const favourites = prefs::LookupValues(context.prefs, k_favourite_inst_key);
+
     for (auto const l : libs) {
         if (l->sorted_instruments.size == 0) continue;
 
@@ -562,7 +568,7 @@ void DoInstBrowserPopup(GuiBuilder& builder, InstBrowserContext& context, InstBr
             auto const skip = ShouldSkipInstrument(context, state, *inst);
             if (!skip) ++num_results;
 
-            if (IsFavourite(context.prefs, k_favourite_inst_key, sample_lib::PersistentInstHash(*inst))) {
+            if (favourites && IsFavourite(favourites, sample_lib::PersistentInstHash(*inst))) {
                 if (!skip) ++favourites_info.num_used_in_items_lists;
                 ++favourites_info.total_available;
             }

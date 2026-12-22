@@ -479,7 +479,9 @@ void PresetBrowserItems(GuiBuilder& builder, PresetBrowserContext& context, Pres
         auto const is_current = current_loaded_cursor && *current_loaded_cursor == cursor;
 
         if (folder_section->Do(builder).tag != BrowserSection::State::Collapsed) {
-            auto const is_favourite = IsFavourite(context.prefs, FavouriteItemKey(), preset.preset_uuid);
+            auto const is_favourite = [&]() {
+                return IsFavourite(context.prefs, FavouriteItemKey(), preset.preset_uuid);
+            };
 
             auto const item = DoBrowserItem(
                 builder,
@@ -532,7 +534,7 @@ void PresetBrowserItems(GuiBuilder& builder, PresetBrowserContext& context, Pres
 
                             return buffer.ToOwnedString();
                         }),
-                    .tooltip = BrowserItemLoadTooltip(builder.arena, "preset"_s),
+                    .type_name = "preset"_s,
                     .tooltip_footer = k_right_click_tooltip_footer,
                     .item_id = preset.full_path_hash,
                     .is_current = is_current,
@@ -591,7 +593,7 @@ void PresetBrowserItems(GuiBuilder& builder, PresetBrowserContext& context, Pres
             if (item.fired && !is_current) LoadPreset(context, state, cursor, false);
 
             if (item.favourite_toggled)
-                pending_favourite_toggle = PendingFavouriteToggle {preset.preset_uuid, is_favourite};
+                pending_favourite_toggle = PendingFavouriteToggle {preset.preset_uuid, is_favourite()};
         } else if (is_current) {
             ScrollBrowserToShowCurrent(builder, state.common_state, folder_section->heading_box);
         }
@@ -811,13 +813,15 @@ void DoPresetBrowser(GuiBuilder& builder, PresetBrowserContext& context, PresetB
     FilterItemInfo favourites_info {};
     u32 num_results = 0;
 
+    auto const favourites = prefs::LookupValues(context.prefs, FavouriteItemKey());
+
     for (auto const& [folder_index, folder] : Enumerate(context.presets_snapshot.folders)) {
         auto const folder_pack = ContainingPresetBank(&folder->node);
         for (auto const& preset : folder->folder->presets) {
             bool const skip = ShouldSkipPreset(context, state, *folder, preset);
             if (!skip) ++num_results;
 
-            if (IsFavourite(context.prefs, FavouriteItemKey(), preset.preset_uuid)) {
+            if (IsFavourite(favourites, preset.preset_uuid)) {
                 if (!skip) ++favourites_info.num_used_in_items_lists;
                 ++favourites_info.total_available;
             }

@@ -478,6 +478,11 @@ static String CurrentItemUnlistedTooltip(Arena& arena, String type, CurrentItemS
 
 BrowserItemResult
 DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions const& options) {
+    // Lists can be huge, so a row that was off-screen last frame is only an empty box of the height it had.
+    auto const offscreen_height = ({
+        auto const height = state.offscreen_row_heights.Find(options.item_id);
+        height ? Optional<f32> {*height} : k_nullopt;
+    });
 
     auto item =
         DoBox(builder,
@@ -487,18 +492,49 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                   .background_fill_colours = Col {.c = options.is_current ? Col::Highlight : Col::None},
                   .background_fill_auto_hot_active_overlay = true,
                   .layout {
-                      .size = {layout::k_fill_parent, layout::k_hug_contents},
+                      .size = {layout::k_fill_parent, offscreen_height.ValueOr(layout::k_hug_contents)},
                       .contents_padding = {.l = k_browser_row_pad_x},
                       .contents_direction = layout::Direction::Row,
                   },
                   .value_popup = options.value_popup,
                   .value_popup_delay_secs = 0.4,
-                  .tooltip = options.tooltip,
+                  .tooltip = FunctionRef<String()>([&]() -> String {
+                      return Format(builder.arena,
+                                    "Click to load this {}. The browser stays open until you move the mouse "
+                                    "away from it, so you can try a few in a row. Double-click to load and "
+                                    "close straight away.",
+                                    options.type_name);
+                  }),
                   .tooltip_footer = options.tooltip_footer,
                   .tooltip_avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
                   .tooltip_placement = k_browser_results_tooltip_placement,
                   .button_behaviour = imgui::ButtonConfig {.dont_fire_on_double_click = true},
               });
+
+    auto const do_keyboard_navigation = [&]() {
+        return key_nav::DoItem(builder,
+                               state.keyboard_navigation,
+                               {
+                                   .box = item,
+                                   .panel = BrowserKeyboardNavigation::Panel::Items,
+                                   .id = options.item_id,
+                                   .is_selected = options.is_current,
+                                   .is_tab_item = options.is_tab_item,
+                               });
+    };
+
+    auto const is_near_visible = [&](Rect window_rect) {
+        return builder.imgui.IsRectVisible(window_rect.Expanded(WwToPixels(100.0f)));
+    };
+
+    if (offscreen_height) {
+        if (auto const rect = BoxRect(builder, item);
+            rect && is_near_visible(builder.imgui.ViewportRectToWindowRect(*rect))) {
+            state.offscreen_row_heights.Delete(options.item_id);
+            GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
+        }
+        return {item, false, do_keyboard_navigation()};
+    }
 
     if (options.icons.size) {
         auto const icon_container = DoBox(builder,
@@ -563,6 +599,9 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                                       });
 
         if (options.is_current) DrawLocateFlash(builder, item);
+
+        if (!is_near_visible(window_rect))
+            state.offscreen_row_heights.Insert(options.item_id, PixelsToWw(rect->h));
     }
 
     if (options.is_default) {
@@ -593,9 +632,9 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                   .font_size = k_font_icons_size * 0.7f,
                   .text_colours =
                       ColSet {
-                          .base = Col {.c = options.is_favourite ? Col::Highlight400
-                                            : item.is_hot        ? Col::Surface2
-                                                                 : Col::None},
+                          .base = Col {.c = options.is_favourite() ? Col::Highlight400
+                                            : item.is_hot          ? Col::Surface2
+                                                                   : Col::None},
                           .hot = Col {.c = Col::Highlight200},
                           .active = Col {.c = Col::Highlight200},
                       },
@@ -611,15 +650,7 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
               })
               .button_fired;
 
-    auto const fired_via_keyboard = key_nav::DoItem(builder,
-                                                    state.keyboard_navigation,
-                                                    {
-                                                        .box = item,
-                                                        .panel = BrowserKeyboardNavigation::Panel::Items,
-                                                        .id = options.item_id,
-                                                        .is_selected = options.is_current,
-                                                        .is_tab_item = options.is_tab_item,
-                                                    });
+    auto const fired_via_keyboard = do_keyboard_navigation();
 
     // Only a mouse click arms it: after a keyboard-driven load the cursor is likely already outside, so the
     // browser would close as soon as it twitched.

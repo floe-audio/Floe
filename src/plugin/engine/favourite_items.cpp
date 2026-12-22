@@ -15,8 +15,11 @@ constexpr auto k_favourite_ir_key_legacy = "favourite-ir"_s;
 constexpr auto k_favourite_preset_key_legacy = "favourite-preset"_s;
 
 bool IsFavourite(prefs::PreferencesTable const& prefs, prefs::Key const& key, u64 item_hash) {
-    auto value_list = prefs::LookupValues(prefs, key);
-    for (auto value = value_list; value; value = value->next)
+    return IsFavourite(prefs::LookupValues(prefs, key), item_hash);
+}
+
+bool IsFavourite(prefs::Value const* favourites, u64 item_hash) {
+    for (auto value = favourites; value; value = value->next)
         if (auto const v = value->TryGet<s64>())
             if (*v == (s64)item_hash) return true;
     return false;

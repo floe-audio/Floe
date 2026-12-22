@@ -15,6 +15,8 @@ constexpr auto k_favourite_ir_key = "favourite-ir-v2"_s;
 constexpr auto k_favourite_preset_key = "favourite-preset-v2"_s;
 
 bool IsFavourite(prefs::PreferencesTable const& prefs, prefs::Key const& key, u64 item_hash);
+// For checking lots of items: look up the key's values once, then check each item against them.
+bool IsFavourite(prefs::Value const* favourites, u64 item_hash);
 void AddFavourite(prefs::Preferences& prefs, prefs::Key const& key, u64 item_hash);
 void RemoveFavourite(prefs::Preferences& prefs, prefs::Key const& key, u64 item_hash);
 void ToggleFavourite(prefs::Preferences& prefs, prefs::Key const& key, u64 item_hash, bool is_favourite);
