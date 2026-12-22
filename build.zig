@@ -174,9 +174,9 @@ const FlagsBuilder = struct {
 
         // A bit of information about debug symbols:
         // DWARF is a debugging information format. It is used widely, particularly on Linux and macOS.
-        // Zig/libbacktrace, which we use for getting nice stack traces can read DWARF information from the
+        // Zig, which we use for getting nice stack traces can read DWARF information from the
         // executable on any OS. All we need to do is make sure that the DWARF info is available for
-        // Zig/libbacktrace to read.
+        // Zig to read.
         //
         // On Windows, there is the PDB format, this is a separate file that contains the debug information. Zig
         // generates this too, but we can tell it to also embed DWARF debug info into the executable, that's what the
@@ -190,10 +190,10 @@ const FlagsBuilder = struct {
         // 'dsymutil --dump-debug-map my-exe'.
         //
         // In order to aggregate the DWARF info into the final executable, we need to run 'dsymutil my-exe'. This
-        // then outputs a .dSYM folder which contains the aggregated DWARF info. Zig/libbacktrace looks for this
+        // then outputs a .dSYM folder which contains the aggregated DWARF info. Zig looks for this
         // dSYM folder adjacent to the executable.
 
-        // Include dwarf debug info, even on windows. This means we can use the Zig/libbacktraceeverywhere to get
+        // Include dwarf debug info, even on windows. This means we can use the Zig everywhere to get
         // really good stack traces.
         //
         // Production binaries don't carry debug info: it's uploaded to Sentry, which symbolicates for us. On

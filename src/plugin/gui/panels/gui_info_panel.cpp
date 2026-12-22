@@ -362,14 +362,14 @@ static void LegalInfoPanel(GuiBuilder& builder, InfoPanelContext&, InfoPanelStat
             .licence = {apache_2_0_license, apache_2_0_license_size},
         },
         {
-            .name = "Mada Font",
-            .copyright =
-                "Copyright 2015-2022 The Mada Project Authors (https://github.com/aliftype/mada), with Reserved Font Name \"Source\".",
-            .licence = {ofl_1_1_license, ofl_1_1_license_size},
+            .name = "Audio Unit SDK",
+            .copyright = "Copyright © 2000-2021 Apple Inc. All rights reserved.",
+            .licence = {apache_2_0_license, apache_2_0_license_size},
         },
         {
-            .name = "Fira Sans Font",
-            .copyright = "Copyright (c) 2012-2015, The Mozilla Foundation and Telefonica S.A.",
+            .name = "Outfit Font",
+            .copyright =
+                "Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)",
             .licence = {ofl_1_1_license, ofl_1_1_license_size},
         },
 
@@ -440,11 +440,6 @@ static void LegalInfoPanel(GuiBuilder& builder, InfoPanelContext&, InfoPanelStat
             .copyright =
                 "Copyright (c) 2016 Andrew Richards randrew@gmail.com\nCopyright (c) 2014 Leonard Ritter leonard.ritter@duangle.com",
             .licence = {mit_license, mit_license_size},
-        },
-        {
-            .name = "libbacktrace",
-            .copyright = "2012-2021 Free Software Foundation, Inc.\nWritten by Ian Lance Taylor, Google.",
-            .licence = {bsd_3_clause_license, bsd_3_clause_license_size},
         },
         {
             .name = "Lua",
