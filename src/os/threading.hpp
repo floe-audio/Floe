@@ -660,7 +660,11 @@ struct Future {
     // the consumer must not delete it.
     static constexpr u32 k_producer_using_bit = 1u << 30;
 
-    static constexpr u32 k_status_mask = ~(k_cancel_bit | k_producer_using_bit);
+    // Set by the producer when it acts on a cancellation that arrived before it started running. From then
+    // on the cancellation can't be undone.
+    static constexpr u32 k_cancel_acknowledged_bit = 1u << 29;
+
+    static constexpr u32 k_status_mask = ~(k_cancel_bit | k_producer_using_bit | k_cancel_acknowledged_bit);
 
     static bool IsInProgress(u32 s) {
         return IsAnyOf(s & k_status_mask, Array {(u32)Status::Pending, (u32)Status::Running});
@@ -752,6 +756,26 @@ struct Future {
         return false;
     }
 
+    // Consumer thread. Undoes Cancel() so that work which is already scheduled is done after all, rather than
+    // having to be scheduled again. Returns true if the work is still pending or running, with no
+    // cancellation. Returns false if there's no such work: nothing is scheduled, it has already finished, or
+    // the producer has already acted on the cancellation. In that last case, schedule again once the
+    // producer is done.
+    [[nodiscard]] bool TryUncancel() {
+        auto current = status.Load(LoadMemoryOrder::Acquire);
+        while (true) {
+            if (!IsInProgress(current)) return false;
+            if (!(current & k_cancel_bit)) return true;
+            if (current & k_cancel_acknowledged_bit) return false;
+
+            if (status.CompareExchangeWeak(current,
+                                           current & ~k_cancel_bit,
+                                           RmwMemoryOrder::AcquireRelease,
+                                           LoadMemoryOrder::Acquire))
+                return true;
+        }
+    }
+
     // Consumer thread
     // Cancels, waits for finishing if needed and resets the status. Returns the value if there is one. Once
     // this function returns, the producer thread is done with this Future (so long as it honours the Future
@@ -786,7 +810,15 @@ struct Future {
             ASSERT((current & k_status_mask) == (u32)Status::Pending);
             ASSERT(current & k_producer_using_bit);
 
-            if (current & k_cancel_bit) return false;
+            if (current & k_cancel_bit) {
+                // The consumer can undo the cancellation right up until we acknowledge it.
+                if (status.CompareExchangeWeak(current,
+                                               current | k_cancel_acknowledged_bit,
+                                               RmwMemoryOrder::AcquireRelease,
+                                               LoadMemoryOrder::Acquire))
+                    return false;
+                continue;
+            }
 
             if (status.CompareExchangeWeak(current,
                                            (u32)Status::Running | k_producer_using_bit,
@@ -808,6 +840,7 @@ struct Future {
                 // because the Finished state suggests that there is a valid payload. We retain the cancel bit
                 // so that a reader can see what happened.
                 ASSERT(current & k_cancel_bit);
+                ASSERT(current & k_cancel_acknowledged_bit);
                 status.Store((u32)Status::Inactive | k_cancel_bit | k_producer_using_bit,
                              StoreMemoryOrder::Release);
 

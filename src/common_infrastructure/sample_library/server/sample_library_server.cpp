@@ -371,10 +371,9 @@ using AudioDataAllocator = PageAllocator;
 
 ListedAudioData::~ListedAudioData() {
     ZoneScoped;
-    auto const s = state.Load(LoadMemoryOrder::Acquire);
-    ASSERT(s == FileLoadingState::CompletedCancelled || s == FileLoadingState::CompletedWithError ||
-           s == FileLoadingState::CompletedSucessfully);
     ASSERT(ref_count.Load(LoadMemoryOrder::Relaxed) == 0);
+    // The load job uses this object and the library, so it must be done before either can go.
+    auto _ = load.ShutdownAndRelease();
     if (audio_data.interleaved_samples.size)
         AudioDataAllocator::Instance().Free(audio_data.interleaved_samples.ToByteSpan());
     library_ref_count.FetchSub(1, RmwMemoryOrder::Relaxed);
@@ -392,68 +391,58 @@ ListedImpulseResponse::~ListedImpulseResponse() {
     audio_data->ref_count.FetchSub(1, RmwMemoryOrder::Relaxed);
 }
 
+static bool LoadSucceeded(ListedAudioData& audio_data) {
+    return audio_data.load.IsFinished() && audio_data.load.Result().Succeeded();
+}
+
+static Optional<ErrorCode> LoadError(ListedAudioData& audio_data) {
+    if (audio_data.load.IsFinished() && audio_data.load.Result().HasError())
+        return audio_data.load.Result().Error();
+    return k_nullopt;
+}
+
+static String LoadStatusString(ListedAudioData& audio_data) {
+    using LoadFuture = decltype(audio_data.load);
+    auto const status = audio_data.load.AcquireStatus();
+    auto const cancelled = LoadFuture::IsCancelled(status);
+    switch ((LoadFuture::Status)(status & LoadFuture::k_status_mask)) {
+        case LoadFuture::Status::Inactive: return cancelled ? "Cancelled"_s : "Inactive"_s;
+        case LoadFuture::Status::Pending: return cancelled ? "PendingCancel"_s : "PendingLoad"_s;
+        case LoadFuture::Status::Running: return "Loading"_s;
+        case LoadFuture::Status::Finished:
+            return audio_data.load.Result().Succeeded() ? "CompletedSucessfully"_s : "CompletedWithError"_s;
+    }
+    PanicIfReached();
+    return {};
+}
+
 // Just a little helper that we pass around when working with the thread pool.
 struct ThreadPoolArgs {
     ThreadPool& pool;
-    AtomicCountdown& num_thread_pool_jobs;
     Semaphore& completed_signaller;
 };
 
 static void
 LoadAudioAsync(ListedAudioData& audio_data, sample_lib::Library const& lib, ThreadPoolArgs thread_pool_args) {
-    thread_pool_args.num_thread_pool_jobs.Increase();
-    thread_pool_args.pool.AddJob([&, thread_pool_args]() {
-        try {
-            ZoneScoped;
-            DEFER {
-                thread_pool_args.completed_signaller.Signal();
-
-                // NOTE: it's important that we do this last, because once the number of thread pool jobs
-                // reaches 0, objects in the thread_pool_args could be destroyed.
-                thread_pool_args.num_thread_pool_jobs.CountDown();
-            };
-
-            {
-                auto state = audio_data.state.Load(LoadMemoryOrder::Acquire);
-                FileLoadingState new_state;
-                do {
-                    if (state == FileLoadingState::PendingLoad)
-                        new_state = FileLoadingState::Loading;
-                    else if (state == FileLoadingState::PendingCancel)
-                        new_state = FileLoadingState::CompletedCancelled;
-                    else
-                        PanicIfReached();
-                } while (!audio_data.state.CompareExchangeWeak(state,
-                                                               new_state,
-                                                               RmwMemoryOrder::AcquireRelease,
-                                                               LoadMemoryOrder::Acquire));
-
-                if (new_state == FileLoadingState::CompletedCancelled) return;
-            }
-
-            // At this point we must be in the Loading state so other threads know not to interfere. The
-            // memory ordering used with the atomic 'state' variable reflects this: the Acquire memory order
-            // above, and the Release memory order at the end.
-            ASSERT_EQ(audio_data.state.Load(LoadMemoryOrder::Acquire), FileLoadingState::Loading);
-
-            auto const outcome = [&audio_data, &lib]() -> ErrorCodeOr<AudioData> {
-                auto reader = TRY(lib.create_file_reader(lib, audio_data.path));
-                return DecodeAudioFile(reader, audio_data.path.str, AudioDataAllocator::Instance());
-            }();
-
-            FileLoadingState result;
-            if (outcome.HasValue()) {
-                audio_data.audio_data = outcome.Value();
-                result = FileLoadingState::CompletedSucessfully;
-            } else {
-                audio_data.error = outcome.Error();
-                result = FileLoadingState::CompletedWithError;
-            }
-            audio_data.state.Store(result, StoreMemoryOrder::Release);
-        } catch (PanicException) {
-            // Pass. We're an audio plugin, we don't want to crash the host.
-        }
-    });
+    thread_pool_args.pool.Async(
+        audio_data.load,
+        ThreadPool::AsyncJob {
+            .work = [&audio_data, &lib]() -> ErrorCodeOr<void> {
+                ZoneScoped;
+                try {
+                    auto reader = TRY(lib.create_file_reader(lib, audio_data.path));
+                    audio_data.audio_data =
+                        TRY(DecodeAudioFile(reader, audio_data.path.str, AudioDataAllocator::Instance()));
+                    return k_success;
+                } catch (PanicException) {
+                    // We're an audio plugin, we don't want to crash the host. The load must still finish
+                    // so that nothing waits on it forever.
+                    return ErrorCode {AudioFileError::ApiError};
+                }
+            },
+            .on_result_set = [&completed_signaller =
+                                  thread_pool_args.completed_signaller]() { completed_signaller.Signal(); },
+        });
 }
 
 // If the audio load is cancelled, or pending-cancel, then queue up a load again.
@@ -461,33 +450,28 @@ static void TriggerReloadIfAudioIsCancelled(ListedAudioData& audio_data,
                                             sample_lib::Library const& lib,
                                             ThreadPoolArgs thread_pool_args,
                                             u32 debug_inst_id) {
-    auto expected = FileLoadingState::PendingCancel;
-    if (!audio_data.state.CompareExchangeStrong(expected,
-                                                FileLoadingState::PendingLoad,
-                                                RmwMemoryOrder::AcquireRelease,
-                                                LoadMemoryOrder::Acquire)) {
-        if (expected == FileLoadingState::CompletedCancelled) {
-            audio_data.state.Store(FileLoadingState::PendingLoad, StoreMemoryOrder::Release);
-            TracyMessageEx({k_trace_category, k_trace_colour, -1u},
-                           "instID:{}, reloading CompletedCancelled audio",
-                           debug_inst_id);
-            LoadAudioAsync(audio_data, lib, thread_pool_args);
-        } else {
-            TracyMessageEx({k_trace_category, k_trace_colour, -1u},
-                           "instID:{}, reusing audio which is in state: {}",
-                           debug_inst_id,
-                           EnumToString(expected));
-        }
-    } else {
+    if (audio_data.load.TryUncancel()) {
         TracyMessageEx({k_trace_category, k_trace_colour, -1u},
-                       "instID:{}, audio swapped PendingCancel with PendingLoad",
+                       "instID:{}, reusing audio which is still loading",
                        debug_inst_id);
+        return;
     }
 
-    {
-        auto const state = audio_data.state.Load(LoadMemoryOrder::Acquire);
-        ASSERT(state != FileLoadingState::CompletedCancelled && state != FileLoadingState::PendingCancel);
+    // The job has either finished, or it saw the cancellation and is about to be done.
+    audio_data.load.WaitUntilProducerDone();
+
+    if (audio_data.load.IsFinished()) {
+        TracyMessageEx({k_trace_category, k_trace_colour, -1u},
+                       "instID:{}, reusing audio which is in state: {}",
+                       debug_inst_id,
+                       LoadStatusString(audio_data));
+        return;
     }
+
+    TracyMessageEx({k_trace_category, k_trace_colour, -1u},
+                   "instID:{}, reloading cancelled audio",
+                   debug_inst_id);
+    LoadAudioAsync(audio_data, lib, thread_pool_args);
 }
 
 static ListedAudioData* FetchOrCreateAudioData(LibrariesAtomicList::Node& lib_node,
@@ -510,8 +494,6 @@ static ListedAudioData* FetchOrCreateAudioData(LibrariesAtomicList::Node& lib_no
         .audio_data = {},
         .ref_count = 0u,
         .library_ref_count = lib_node.reader_uses,
-        .state = FileLoadingState::PendingLoad,
-        .error = {},
     };
     lib_node.reader_uses.FetchAdd(1, RmwMemoryOrder::Relaxed);
 
@@ -609,16 +591,12 @@ static void CancelLoadingAudioForInstrumentIfPossible(ListedInstrument const* i,
         auto const audio_refs = audio_data->ref_count.Load(LoadMemoryOrder::Relaxed);
         ASSERT(audio_refs != 0);
         if (audio_refs == 1) {
-            auto expected = FileLoadingState::PendingLoad;
-            audio_data->state.CompareExchangeStrong(expected,
-                                                    FileLoadingState::PendingCancel,
-                                                    RmwMemoryOrder::AcquireRelease,
-                                                    LoadMemoryOrder::Acquire);
-
             TracyMessageEx({k_trace_category, k_trace_colour, trace_id},
                            "instID:{} cancel attempt audio from state: {}",
                            i->debug_id,
-                           EnumToString(expected));
+                           LoadStatusString(*audio_data));
+
+            audio_data->load.Cancel();
 
             ++num_attempted_cancel;
         }
@@ -669,14 +647,10 @@ struct PendingResource {
 struct PendingResources {
     u64 server_thread_id;
     IntrusiveSinglyLinkedList<PendingResource> list {};
-    AtomicCountdown thread_pool_jobs {0};
 };
 
 static void DumpPendingResourcesDebugInfo(PendingResources& pending_resources) {
     ASSERT_EQ(CurrentThreadId(), pending_resources.server_thread_id);
-    LogDebug(ModuleName::SampleLibraryServer,
-             "Thread pool jobs: {}",
-             pending_resources.thread_pool_jobs.counter.Load(LoadMemoryOrder::Relaxed));
     LogDebug(ModuleName::SampleLibraryServer, "\nPending results:");
     for (auto& pending_resource : pending_resources.list) {
         LogDebug(ModuleName::SampleLibraryServer, "  Pending result: {}", pending_resource.debug_id);
@@ -696,7 +670,7 @@ static void DumpPendingResourcesDebugInfo(PendingResources& pending_resources) {
                             LogDebug(ModuleName::SampleLibraryServer,
                                      "      Audio data: {}, {}",
                                      audio_data->audio_data.hash,
-                                     EnumToString(audio_data->state.Load(LoadMemoryOrder::Acquire)));
+                                     LoadStatusString(*audio_data));
                         }
                         break;
                     }
@@ -708,7 +682,7 @@ static void DumpPendingResourcesDebugInfo(PendingResources& pending_resources) {
                         LogDebug(ModuleName::SampleLibraryServer,
                                  "      Audio data: {}, {}",
                                  ir->audio_data->audio_data.hash,
-                                 EnumToString(ir->audio_data->state.Load(LoadMemoryOrder::Acquire)));
+                                 LoadStatusString(*ir->audio_data));
                         break;
                     }
                 }
@@ -765,7 +739,6 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
 
     ThreadPoolArgs thread_pool_args {
         .pool = server.thread_pool,
-        .num_thread_pool_jobs = pending_resources.thread_pool_jobs,
         .completed_signaller = server.work_signaller,
     };
 
@@ -951,8 +924,8 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
         Optional<ErrorCode> error {};
         Optional<String> audio_path {};
         for (auto a : listed_inst.audio_data_set) {
-            if (a->state.Load(LoadMemoryOrder::Acquire) == FileLoadingState::CompletedWithError) {
-                error = a->error;
+            if (auto const load_error = LoadError(*a)) {
+                error = load_error;
                 audio_path = a->path;
                 break;
             }
@@ -1000,8 +973,7 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
             auto const num_completed = ({
                 u32 n = 0;
                 for (auto& a : i->audio_data_set)
-                    if (a->state.Load(LoadMemoryOrder::Acquire) == FileLoadingState::CompletedSucessfully)
-                        ++n;
+                    if (LoadSucceeded(*a)) ++n;
                 n;
             });
             if (num_completed == i->audio_data_set.size) {
@@ -1040,39 +1012,31 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
 
         auto& error_notifications = pending_resource.request.async_comms_channel.error_notifications;
 
-        switch (ir.audio_data->state.Load(LoadMemoryOrder::Acquire)) {
-            case FileLoadingState::CompletedSucessfully: {
-                error_notifications.RemoveError(audio_load_error_id);
-                pending_resource.state = Resource {
-                    ResourcePointer<sample_lib::LoadedIr> {
-                        ir_ptr->ir,
-                        ir_ptr->ref_count,
-                    },
-                };
-                break;
-            }
-            case FileLoadingState::CompletedWithError: {
-                auto const ir_id = pending_resource.request.request.Get<sample_lib::IrId>();
-                if (auto err = error_notifications.BeginWriteError(audio_load_error_id)) {
-                    DEFER { error_notifications.EndWriteError(*err); };
-                    WriteAdvanceTruncating(err->title, "Failed to load IR"_s);
-                    err->error_code = *ir.audio_data->error;
-                    FormatAdvanceTruncating(
-                        err->message,
-                        "File '{}', in library {} failed to load. Check your Lua file: {}",
-                        ir.audio_data->path.str,
-                        sample_lib::LookupLibraryIdString(ir_id.library).ValueOr("Unknown"),
-                        ir.ir.ir.library.path);
-                }
+        ASSERT(!ir.audio_data->load.IsInactive());
+        if (!ir.audio_data->load.IsFinished()) continue;
 
-                pending_resource.state = *ir.audio_data->error;
-                break;
+        if (auto const load_error = LoadError(*ir.audio_data)) {
+            auto const ir_id = pending_resource.request.request.Get<sample_lib::IrId>();
+            if (auto err = error_notifications.BeginWriteError(audio_load_error_id)) {
+                DEFER { error_notifications.EndWriteError(*err); };
+                WriteAdvanceTruncating(err->title, "Failed to load IR"_s);
+                err->error_code = *load_error;
+                FormatAdvanceTruncating(err->message,
+                                        "File '{}', in library {} failed to load. Check your Lua file: {}",
+                                        ir.audio_data->path.str,
+                                        sample_lib::LookupLibraryIdString(ir_id.library).ValueOr("Unknown"),
+                                        ir.ir.ir.library.path);
             }
-            case FileLoadingState::PendingLoad:
-            case FileLoadingState::Loading: break;
-            case FileLoadingState::PendingCancel:
-            case FileLoadingState::CompletedCancelled: PanicIfReached(); break;
-            case FileLoadingState::Count: PanicIfReached(); break;
+
+            pending_resource.state = *load_error;
+        } else {
+            error_notifications.RemoveError(audio_load_error_id);
+            pending_resource.state = Resource {
+                ResourcePointer<sample_lib::LoadedIr> {
+                    ir_ptr->ir,
+                    ir_ptr->ref_count,
+                },
+            };
         }
     }
 
@@ -1152,10 +1116,9 @@ static void ServerThreadUpdateMetrics(Server& server) {
     for (auto& i : server.libraries) {
         for (auto& _ : i.value.instruments)
             ++num_insts_loaded;
-        for (auto const& audio : i.value.audio_datas) {
+        for (auto& audio : i.value.audio_datas) {
             ++num_samples_loaded;
-            if (audio.state.Load(LoadMemoryOrder::Acquire) == FileLoadingState::CompletedSucessfully)
-                total_bytes_used += audio.audio_data.RamUsageBytes();
+            if (LoadSucceeded(audio)) total_bytes_used += audio.audio_data.RamUsageBytes();
         }
     }
 
@@ -1231,9 +1194,7 @@ static void ServerThreadProc(Server& server) {
 
             ZoneNamedN(working, "working", true);
 
-            TracyMessageEx({k_trace_category, k_trace_colour, {}},
-                           "poll, thread_pool_jobs: {}",
-                           pending_resources.thread_pool_jobs.counter.Load(LoadMemoryOrder::Relaxed));
+            TracyMessageEx({k_trace_category, k_trace_colour, {}}, "poll");
 
             if (ConsumeResourceRequests(pending_resources, scratch_arena, server.request_queue)) {
                 // For quick initialisation, we load libraries only when there's been a request.
@@ -1260,9 +1221,7 @@ static void ServerThreadProc(Server& server) {
         TracyMessageEx({k_trace_category, k_trace_colour, -1u}, "poll completed");
 
         // We have completed all the loading requests, but there might still be audio data that is in the
-        // thread pool. We need for them to finish before we potentially delete the memory that they rely on.
-        pending_resources.thread_pool_jobs.WaitUntilZero();
-
+        // thread pool. Removing an audio data cancels its load and waits for the job to be done with it.
         RemoveUnreferencedObjects(server);
         scratch_arena.Reset();
     }

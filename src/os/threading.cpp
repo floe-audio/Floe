@@ -215,6 +215,104 @@ TEST_CASE(TestFuture) {
         CHECK(!future.IsCancelled());
     }
 
+    SUBCASE("uncancel before the producer starts keeps the scheduled work") {
+        Future<int> future;
+        future.SetPending();
+        CHECK(future.Cancel());
+
+        CHECK(future.TryUncancel());
+        CHECK(!future.IsCancelled());
+        CHECK(future.IsInProgress());
+
+        CHECK(future.TrySetRunning());
+        future.SetResult(5);
+        future.SetProducerDone();
+        CHECK_EQ(*future.ShutdownAndRelease(), 5);
+    }
+
+    SUBCASE("uncancel fails once the producer has acted on the cancellation") {
+        Future<int> future;
+        future.SetPending();
+        CHECK(future.Cancel());
+        CHECK(!future.TrySetRunning());
+
+        CHECK(!future.TryUncancel());
+        CHECK(future.IsCancelled());
+        CHECK(future.IsInProgress());
+
+        future.SetProducerDone();
+        CHECK(!future.TryUncancel());
+        CHECK(future.IsInactive());
+
+        // It can be scheduled again.
+        future.SetPending();
+        CHECK(!future.IsCancelled());
+        CHECK(future.TrySetRunning());
+        future.SetResult(6);
+        future.SetProducerDone();
+        CHECK_EQ(*future.ShutdownAndRelease(), 6);
+    }
+
+    SUBCASE("uncancel while running") {
+        Future<int> future;
+        future.SetPending();
+        CHECK(future.TrySetRunning());
+        CHECK(future.Cancel());
+
+        CHECK(future.TryUncancel());
+        CHECK(!future.IsCancelled());
+
+        future.SetResult(7);
+        future.SetProducerDone();
+        CHECK(!future.IsCancelled());
+        CHECK_EQ(*future.ShutdownAndRelease(), 7);
+    }
+
+    SUBCASE("uncancel with no work in progress") {
+        Future<int> future;
+        CHECK(!future.TryUncancel());
+
+        future.SetPending();
+        CHECK(future.TryUncancel());
+
+        CHECK(future.TrySetRunning());
+        future.SetResult(8);
+        future.SetProducerDone();
+        CHECK(!future.TryUncancel());
+        CHECK_EQ(*future.ShutdownAndRelease(), 8);
+    }
+
+    SUBCASE("uncancel racing with the producer either keeps the work or reports that it was dropped") {
+        constexpr u32 k_num_rounds = 2000;
+        Future<u32> future;
+        Atomic<u32> round_ready {(u32)-1};
+        Thread producer;
+
+        producer.Start(
+            [&]() {
+                for (auto const round : Range(k_num_rounds)) {
+                    while (round_ready.Load(LoadMemoryOrder::Acquire) != round)
+                        SpinLoopPause();
+                    if (future.TrySetRunning()) future.SetResult(round);
+                    future.SetProducerDone();
+                }
+            },
+            "future-thread");
+        DEFER { producer.Join(); };
+
+        for (auto const round : Range(k_num_rounds)) {
+            future.SetPending();
+            CHECK(future.Cancel());
+            round_ready.Store(round, StoreMemoryOrder::Release);
+
+            auto const work_kept = future.TryUncancel();
+            CHECK(future.WaitUntilProducerDone(10000u));
+            auto const result = future.ShutdownAndRelease();
+            CHECK_EQ(result.HasValue(), work_kept);
+            if (result) CHECK_EQ(*result, round);
+        }
+    }
+
     SUBCASE("waiting") {
         Future<int> future;
         Thread thread;

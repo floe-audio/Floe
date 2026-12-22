@@ -174,16 +174,6 @@ struct AsyncCommsChannel {
 // ==========================================================================================================
 namespace detail {
 
-enum class FileLoadingState : u8 {
-    PendingLoad,
-    PendingCancel,
-    Loading,
-    CompletedSucessfully,
-    CompletedWithError,
-    CompletedCancelled,
-    Count,
-};
-
 struct ListedAudioData {
     ~ListedAudioData();
 
@@ -192,8 +182,9 @@ struct ListedAudioData {
     AudioData audio_data;
     Atomic<u32> ref_count {};
     Atomic<u32>& library_ref_count;
-    Atomic<FileLoadingState> state {FileLoadingState::PendingLoad};
-    Optional<ErrorCode> error {};
+    // The server thread is the consumer. audio_data is filled by the load and is valid once it has finished
+    // without an error.
+    Future<ErrorCodeOr<void>> load {};
 };
 
 struct ListedInstrument {
