@@ -48,8 +48,8 @@ struct Notifications : BoundedList<Notification, 10> {
 
     // We avoid basic appending because we always want to check IDs to enforce that items with the same ID are
     // not added twice.
-    void AppendUninitalisedOverwrite() = delete;
-    void AppendUninitialised() = delete;
+    void AppendUninitalisedOverwrite() = delete ("use AddOrUpdate");
+    void AppendUninitialised() = delete ("use AddOrUpdate");
 
     TimePoint dismiss_check_counter {};
 };

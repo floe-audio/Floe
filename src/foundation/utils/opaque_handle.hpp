@@ -6,15 +6,11 @@
 
 template <usize k_size>
 struct OpaqueHandle {
-    template <typename T>
-    T& As() {
+    template <typename T, typename Self>
+    CopyConst<Self, T>& As(this Self&& self) {
         static_assert(sizeof(T) == k_size);
         static_assert(alignof(T) <= __alignof__(data));
-        return *reinterpret_cast<T*>(data);
-    }
-    template <typename T>
-    T const& As() const {
-        return const_cast<OpaqueHandle*>(this)->As<T>();
+        return *(CopyConst<Self, T>*)(void const*)self.data;
     }
     alignas(8) u8 data[k_size];
 };

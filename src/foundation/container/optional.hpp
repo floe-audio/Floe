@@ -67,25 +67,20 @@ class [[nodiscard]] Optional<Type> {
         return false;
     }
 
-    ALWAYS_INLINE constexpr Type* NullableValue() { return has_value ? &value : nullptr; }
-    ALWAYS_INLINE constexpr Type const* NullableValue() const { return has_value ? &value : nullptr; }
+    ALWAYS_INLINE constexpr auto* NullableValue(this auto&& self) {
+        return self.has_value ? &self.value : nullptr;
+    }
 
     constexpr void Clear() { has_value = false; }
 
     constexpr bool HasValue() const { return has_value; }
-    constexpr Type& Value() {
-        ASSERT(has_value);
-        return value;
-    }
-    constexpr Type const& Value() const {
-        ASSERT(has_value);
-        return value;
+    constexpr auto& Value(this auto&& self) {
+        ASSERT(self.has_value);
+        return self.value;
     }
     ALWAYS_INLINE constexpr explicit operator bool() const { return has_value; }
-    constexpr Type* operator->() { return &Value(); }
-    constexpr Type& operator*() { return Value(); }
-    constexpr Type const* operator->() const { return &Value(); }
-    constexpr Type const& operator*() const { return Value(); }
+    constexpr auto* operator->(this auto&& self) { return &self.Value(); }
+    constexpr auto& operator*(this auto&& self) { return self.Value(); }
     constexpr Type ValueOr(Type fallback) const {
         if (has_value) return value;
         return fallback;
@@ -194,10 +189,8 @@ class [[nodiscard]] Optional<Type> {
 
     constexpr bool HasValue() const { return has_value; }
 
-    constexpr Type* operator->() { return &Value(); }
-    constexpr Type& operator*() { return Value(); }
-    constexpr Type const* operator->() const { return &Value(); }
-    constexpr Type const& operator*() const { return Value(); }
+    constexpr auto* operator->(this auto&& self) { return &self.Value(); }
+    constexpr auto& operator*(this auto&& self) { return self.Value(); }
 
     constexpr explicit operator bool() const { return HasValue(); }
 
@@ -211,26 +204,16 @@ class [[nodiscard]] Optional<Type> {
 
     constexpr Optional Clone(Allocator& a, CloneType clone_type = CloneType::Shallow) const;
 
-    constexpr Type& Value() {
-        ASSERT(HasValue());
-        return *(Type*)storage;
-    }
-    constexpr Type const& Value() const {
-        ASSERT(HasValue());
-        return *(Type const*)storage;
+    template <typename Self>
+    constexpr CopyConst<Self, Type>& Value(this Self&& self) {
+        ASSERT(self.HasValue());
+        return *(CopyConst<Self, Type>*)(void const*)self.storage;
     }
     constexpr Type ValueOr(Type fallback) {
         if (HasValue()) return Value();
         return fallback;
     }
-    constexpr Type* NullableValue() {
-        if (HasValue()) return &Value();
-        return nullptr;
-    }
-    constexpr Type const* NullableValue() const {
-        if (HasValue()) return &Value();
-        return nullptr;
-    }
+    constexpr auto* NullableValue(this auto&& self) { return self.HasValue() ? &self.Value() : nullptr; }
 
     constexpr auto AndThen(auto&& f) const {
         if (HasValue())

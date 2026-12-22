@@ -283,18 +283,11 @@ __attribute__((always_inline)) inline bool Any(VecType x) {
 // Copyright (c) 2021, Daniel Bertalan <dani@danielbertalan.dev>
 // SPDX-License-Identifier: BSD-2-Clause
 
-template <usize arg1, usize... others>
-struct LargestValueInTemplateArgs;
-template <usize arg>
-struct LargestValueInTemplateArgs<arg> {
-    static constexpr usize k_value = arg;
-};
-
-template <usize arg1, usize arg2, usize... others>
-struct LargestValueInTemplateArgs<arg1, arg2, others...> {
-    static constexpr usize k_value = arg1 >= arg2 ? LargestValueInTemplateArgs<arg1, others...>::k_value
-                                                  : LargestValueInTemplateArgs<arg2, others...>::k_value;
-};
+constexpr usize LargestValue(Same<usize> auto... values) {
+    usize largest = 0;
+    ((largest = values > largest ? values : largest), ...);
+    return largest;
+}
 
 template <bool B, typename T, typename F>
 struct ConditionalHelper {
@@ -309,12 +302,12 @@ template <bool B, typename T, typename F>
 using Conditional = typename ConditionalHelper<B, T, F>::Type;
 
 template <typename Type, typename... Args>
-struct TypeIsPresentInVariadicArgsStruct {
-    static constexpr bool k_value {(Same<Type, Args> || ...)};
-};
+concept IsTypePresentInVariadicArgs = (Same<Type, Args> || ...);
 
-template <typename Type, typename... Args>
-concept IsTypePresentInVariadicArgs = TypeIsPresentInVariadicArgsStruct<Type, Args...>::k_value;
+// Gives To the same constness as From. Useful with an explicit object parameter (deducing this) so that a
+// single method can serve both const and non-const objects.
+template <typename From, typename To>
+using CopyConst = Conditional<Const<RemoveReference<From>>, To const, To>;
 
 template <typename...>
 struct InvokeResultHelper {};
@@ -717,7 +710,7 @@ class ExitScopeHelper {
 };
 
 // e.g. DEFER { free(str); };
-#define DEFER [[maybe_unused]] const auto& CONCAT(defer_, __LINE__) = ExitScopeHelper() + [&]()
+#define DEFER const auto& _ = ExitScopeHelper() + [&]()
 
 #define PUBLIC [[maybe_unused]] static
 

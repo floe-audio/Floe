@@ -638,11 +638,18 @@ struct Set : HashTable<KeyType_, DummyValueType, k_hash_function_, k_ordering_, 
     using Table = HashTable<KeyType, DummyValueType, k_hash_function, k_ordering, k_less_than_function>;
 
     // delete methods that don't make sense for a set
-    bool InsertWithoutGrowing(KeyType key, DummyValueType, u64 hash = 0) = delete;
-    bool InsertGrowIfNeeded(Allocator& allocator, KeyType key, DummyValueType, u64 hash = 0) = delete;
-    Table::FindOrInsertResult FindOrInsertWithoutGrowing(KeyType key, DummyValueType, u64 hash = 0) = delete;
+    bool InsertWithoutGrowing(KeyType key,
+                              DummyValueType,
+                              u64 hash = 0) = delete ("use the overload that takes no value");
+    bool InsertGrowIfNeeded(Allocator& allocator,
+                            KeyType key,
+                            DummyValueType,
+                            u64 hash = 0) = delete ("use the overload that takes no value");
+    Table::FindOrInsertResult FindOrInsertWithoutGrowing(KeyType key, DummyValueType, u64 hash = 0) =
+        delete ("use the overload that takes no value");
     Table::FindOrInsertResult
-    FindOrInsertGrowIfNeeded(Allocator& allocator, KeyType key, DummyValueType, u64 hash = 0) = delete;
+    FindOrInsertGrowIfNeeded(Allocator& allocator, KeyType key, DummyValueType, u64 hash = 0) =
+        delete ("use the overload that takes no value");
 
     // replace with methods that make sense for a set
     static Set Create(Allocator& a, usize size) { return Set {Table::Create(a, size)}; }

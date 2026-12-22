@@ -233,7 +233,7 @@ const FlagsBuilder = struct {
         }
 
         if (options.objcpp) {
-            try self.flags.append(self.allocator, "-std=c++2b");
+            try self.flags.append(self.allocator, "-std=c++2c");
             try self.flags.append(self.allocator, "-ObjC++");
             try self.flags.append(self.allocator, "-fobjc-arc");
         }
