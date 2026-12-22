@@ -372,7 +372,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                   .text = Format(builder.arena,
                                  "{}{}",
                                  g.engine.pinned_snapshot.state.extras.display_name,
-                                 StateModifiedFromPinned(g.engine) ? " (modified)"_s : ""_s),
+                                 StateModifiedFromPinned(g) ? " (modified)"_s : ""_s),
                   .text_colours =
                       ColSet {
                           .base {.c = Col::Text, .dark_mode = true},

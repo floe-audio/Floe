@@ -136,7 +136,7 @@ static void DoPresetInfo(GuiBuilder& builder, GuiState& g, GuiFrameContext const
     // Preset name
     {
         if (snapshot.state.extras.display_name.size) {
-            auto const modified = StateModifiedFromPinned(g.engine);
+            auto const modified = StateModifiedFromPinned(g);
             auto const name = FormatInline<k_max_preset_name_size + " (modified)"_s.size>(
                 "{}{}",
                 snapshot.state.extras.display_name,

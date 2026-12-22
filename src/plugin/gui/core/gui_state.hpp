@@ -90,6 +90,7 @@ struct GuiState : EngineListener {
     // Snapshotted once at the start of each frame; consuming the swap buffer at every use site could
     // return different audio blocks within one frame.
     Array<VoiceBlipMarkerForGui, k_num_voices> voice_blip_markers {};
+    Optional<bool> state_modified_from_pinned_this_frame {};
 
     // Updated by the top panel each frame, consumed by the perform panel.
     PresetDescriptionDisplay preset_description_display {};
@@ -166,6 +167,13 @@ struct GuiState : EngineListener {
 };
 
 void GuiUpdate(GuiState& g);
+
+// Comparing against the pinned state is costly, so it's done at most once per frame.
+inline bool StateModifiedFromPinned(GuiState& g) {
+    if (!g.state_modified_from_pinned_this_frame)
+        g.state_modified_from_pinned_this_frame = StateModifiedFromPinned(g.engine);
+    return *g.state_modified_from_pinned_this_frame;
+}
 
 ErrorCodeOr<void> EncodeGuiState(GuiState& g, Writer& writer);
 void DecodeGuiState(GuiState& g, String bytes);

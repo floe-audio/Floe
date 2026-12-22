@@ -10,7 +10,7 @@
 
 void DoPinnedViewToggle(GuiState& g, Box parent) {
     auto const viewing_pinned = ViewingPinnedSnapshot(g.engine);
-    auto const modified = StateModifiedFromPinned(g.engine);
+    auto const modified = StateModifiedFromPinned(g);
     auto const has_comparison = viewing_pinned || modified;
     auto const original_selected = viewing_pinned || !modified;
 

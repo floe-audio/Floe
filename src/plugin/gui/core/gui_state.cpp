@@ -349,6 +349,7 @@ void GuiUpdate(GuiState& g) {
         check_for_update::ShowNewVersionIndicator(g.shared_engine_systems.check_for_update_state, g.prefs);
 
     g.voice_blip_markers = g.engine.processor.voice_pool.voice_blip_markers_for_gui.Consume().data;
+    g.state_modified_from_pinned_this_frame = k_nullopt;
 
     g.scratch_arena.Reset();
 
