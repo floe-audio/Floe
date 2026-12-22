@@ -29,7 +29,7 @@ This project is licensed under GPL version 3 or later. See the LICENCES folder f
 ### Build options
 Run `zig build --help` for every step and option. The main ones:
 - **Release build:** `-Dbuild-mode=production` (default is `development`; there's also `performance_profiling`).
-- **Cross-compile:** `-Dtargets=windows,mac_arm` (comma-separated; also `linux`, `mac_x86`). Linux binaries can only be built on Linux.
+- **Cross-compile:** `-Dtargets=windows,mac_arm` (comma-separated; also `linux`, `mac_x86`). Linux binaries can only be built on Linux. With multiple targets, the native one (or else the first) installs directly into the prefix and each other target into its own subfolder, such as `zig-out/x86_64-windows`.
 - **Install to plugin folders:** `--prefix <dir>` puts plugins in the standard subfolders. Use `~` on Linux, `~/Library/Audio/Plug-Ins` on macOS, `%LOCALAPPDATA%\Programs\Common` on Windows. Or copy them from `zig-out` yourself.
 
 ### Linux dependencies

@@ -180,10 +180,28 @@ pub fn maybeProcessExecutable(
     };
 }
 
+// A non-empty install_subdir nests a target's files inside the install prefix, so that several targets can be
+// installed by one build without writing to the same paths.
+pub fn installSubPath(b: *std.Build, install_subdir: []const u8, sub_path: []const u8) []const u8 {
+    if (install_subdir.len == 0) return sub_path;
+    return b.pathJoin(&.{ install_subdir, sub_path });
+}
+
+pub fn addInstallBinFile(
+    b: *std.Build,
+    install_subdir: []const u8,
+    source: std.Build.LazyPath,
+    name: []const u8,
+) *std.Build.Step.InstallFile {
+    if (install_subdir.len == 0) return b.addInstallBinFile(source, name);
+    return b.addInstallFile(source, b.pathJoin(&.{ install_subdir, "bin", name }));
+}
+
 pub fn installProcessedExecutable(
     compile_step: *std.Build.Step.Compile,
     codesign: ?CodesignInfo,
     split_debug_symbols: bool,
+    install_subdir: []const u8,
 ) struct {
     step: *std.Build.Step,
     path: std.Build.LazyPath,
@@ -192,9 +210,11 @@ pub fn installProcessedExecutable(
     const b = compile_step.step.owner;
     const processed_split = maybeProcessExecutable(compile_step, codesign, split_debug_symbols);
     const processed = processed_split.bin;
-    const install = b.addInstallBinFile(processed, compile_step.out_filename);
+    const install = addInstallBinFile(b, install_subdir, processed, compile_step.out_filename);
     if (compile_step.producesPdbFile()) {
-        const pdb_install = b.addInstallBinFile(
+        const pdb_install = addInstallBinFile(
+            b,
+            install_subdir,
             compile_step.getEmittedPdb(),
             b.fmt("{s}.pdb", .{compile_step.name}),
         );
@@ -235,6 +255,7 @@ pub fn addConfiguredPlugin(
     compile_step: *std.Build.Step.Compile,
     codesign: ?CodesignInfo,
     split_debug_symbols: bool,
+    install_subdir: []const u8,
 ) ConfiguredPlugin {
     switch (compile_step.rootModuleTarget().os.tag) {
         .linux => {
@@ -275,7 +296,7 @@ pub fn addConfiguredPlugin(
             const install_step = blk: {
                 // Subdirectory inside the prefix where the plugin will be installed. These subdirs allow for HOME to
                 // be used and the plugins will be correctly found by hosts.
-                const install_subdir = switch (plugin_type) {
+                const plugin_subdir = switch (plugin_type) {
                     .vst3 => ".vst3",
                     .clap => ".clap",
                     .au => @panic("AU not supported on Linux"),
@@ -285,11 +306,14 @@ pub fn addConfiguredPlugin(
                     const install = b.addInstallDirectory(.{
                         .source_dir = result_path,
                         .install_dir = .prefix,
-                        .install_subdir = b.pathJoin(&.{ install_subdir, plugin_path }),
+                        .install_subdir = installSubPath(b, install_subdir, b.pathJoin(&.{ plugin_subdir, plugin_path })),
                     });
                     break :blk &install.step;
                 } else {
-                    const install = b.addInstallFile(result_path, b.pathJoin(&.{ install_subdir, plugin_path }));
+                    const install = b.addInstallFile(
+                        result_path,
+                        installSubPath(b, install_subdir, b.pathJoin(&.{ plugin_subdir, plugin_path })),
+                    );
                     break :blk &install.step;
                 }
             };
@@ -321,13 +345,16 @@ pub fn addConfiguredPlugin(
             const install = blk: {
                 // This subfolder allows for the plugin to be installed to either %COMMONPROGRAMFILES% or
                 // %LOCALAPPDATA%\Programs\Common.
-                const install_subdir = switch (plugin_type) {
+                const plugin_subdir = switch (plugin_type) {
                     .vst3 => "VST3",
                     .clap => "CLAP",
                     .au => @panic("AU not supported on Windows"),
                 };
 
-                const install = b.addInstallFile(result_path, b.pathJoin(&.{ install_subdir, plugin_path }));
+                const install = b.addInstallFile(
+                    result_path,
+                    installSubPath(b, install_subdir, b.pathJoin(&.{ plugin_subdir, plugin_path })),
+                );
                 break :blk &install.step;
             };
 
@@ -486,11 +513,11 @@ pub fn addConfiguredPlugin(
                 const install = b.addInstallDirectory(.{
                     .source_dir = result_path,
                     .install_dir = .prefix,
-                    .install_subdir = b.pathJoin(&.{ switch (plugin_type) {
+                    .install_subdir = installSubPath(b, install_subdir, b.pathJoin(&.{ switch (plugin_type) {
                         .vst3 => "VST3",
                         .clap => "CLAP",
                         .au => "Components",
-                    }, install_path }),
+                    }, install_path })),
                 });
                 break :blk &install.step;
             };

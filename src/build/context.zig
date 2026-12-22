@@ -221,4 +221,6 @@ pub const TargetConfig = struct {
     bgfx_api: BgfxApi,
     // Absolute.
     cdb_fragments_dir: []const u8,
+    // Relative to the install prefix. Empty for the target that installs directly into the prefix.
+    install_subdir: []const u8 = "",
 };

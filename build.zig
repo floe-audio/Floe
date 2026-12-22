@@ -657,6 +657,14 @@ pub fn build(b: *std.Build) void {
 
     const artifacts_list = b.allocator.alloc(release_artifacts.Artifacts, targets.items.len) catch @panic("OOM");
 
+    // Targets would write to the same paths if they all installed directly into the prefix, so only one does and
+    // the rest install into a subfolder each. A single target therefore always gets the standard layout.
+    const target_index_installed_at_prefix_root: usize = blk: {
+        for (targets.items, 0..) |target, i|
+            if (targetCanRunNatively(target.result)) break :blk i;
+        break :blk 0;
+    };
+
     // Compile/install steps
     for (targets.items, 0..) |target, i| {
         if (target.result.os.tag == .windows and options.sanitize_thread)
@@ -666,7 +674,9 @@ pub fn build(b: *std.Build) void {
         if (target.result.os.tag == .linux and options.sanitize_thread and target.query.glibc_version == null)
             @panic("thread sanitiser on Linux requires a pinned glibc ABI: pass -Dtargets=linux");
 
-        const cfg = TargetConfig.create(&ctx, target, &options);
+        var cfg = TargetConfig.create(&ctx, target, &options);
+        if (i != target_index_installed_at_prefix_root)
+            cfg.install_subdir = std_extras.archAndOsPair(b, target.result);
 
         for (cdb_steps.items) |cdb_step| {
             cdb_step.addTarget(.{
@@ -3232,6 +3242,7 @@ fn doTarget(
             exe,
             .{ .description = "Floe Packager" },
             ctx.split_debug_symbols,
+            cfg.install_subdir,
         );
         top_level_steps.install_bin.dependOn(installed.step);
 
@@ -3247,7 +3258,7 @@ fn doTarget(
             .common_infrastructure = common_infrastructure,
         });
 
-        const installed = configure_binaries.installProcessedExecutable(exe, null, false);
+        const installed = configure_binaries.installProcessedExecutable(exe, null, false, cfg.install_subdir);
         top_level_steps.install_bin.dependOn(installed.step);
     }
 
@@ -3257,7 +3268,7 @@ fn doTarget(
             .embedded_files = embedded_files,
         });
 
-        const installed = configure_binaries.installProcessedExecutable(exe, null, false);
+        const installed = configure_binaries.installProcessedExecutable(exe, null, false, cfg.install_subdir);
         top_level_steps.install_bin.dependOn(installed.step);
 
         // IMPROVE: export preset-tool as a production artifact?
@@ -3272,6 +3283,7 @@ fn doTarget(
             exe,
             .{ .description = "Floe Library Inspector" },
             ctx.split_debug_symbols,
+            cfg.install_subdir,
         );
         top_level_steps.install_bin.dependOn(installed.step);
 
@@ -3292,6 +3304,7 @@ fn doTarget(
                 dso,
                 configure_binaries.CodesignInfo{ .description = "Floe CLAP Plugin" },
                 ctx.split_debug_symbols,
+                cfg.install_subdir,
             );
             top_level_steps.install_plugins.dependOn(clap.install_step);
             top_level_steps.install_clap.dependOn(clap.install_step);
@@ -3307,7 +3320,7 @@ fn doTarget(
     {
         const exe = buildStandalone(ctx, cfg, .{ .plugin = plugin });
 
-        const installed = configure_binaries.installProcessedExecutable(exe, null, false);
+        const installed = configure_binaries.installProcessedExecutable(exe, null, false, cfg.install_subdir);
         top_level_steps.install_bin.dependOn(installed.step);
 
         if (targetCanRunNatively(cfg.target)) doc_screenshots: {
@@ -3499,6 +3512,7 @@ fn doTarget(
                 dso,
                 configure_binaries.CodesignInfo{ .description = "Floe VST3 Plugin" },
                 ctx.split_debug_symbols,
+                cfg.install_subdir,
             );
             top_level_steps.install_plugins.dependOn(vst3.install_step);
             top_level_steps.install_all.dependOn(vst3.install_step);
@@ -3529,13 +3543,23 @@ fn doTarget(
         if (cfg.target.os.tag == .macos and !options.sanitize_thread) {
             const dso = buildAu(ctx, cfg, .{ .plugin = plugin });
 
-            const au = configure_binaries.addConfiguredPlugin(ctx.b, .au, dso, null, ctx.split_debug_symbols);
+            const au = configure_binaries.addConfiguredPlugin(
+                ctx.b,
+                .au,
+                dso,
+                null,
+                ctx.split_debug_symbols,
+                cfg.install_subdir,
+            );
             top_level_steps.install_plugins.dependOn(au.install_step);
             top_level_steps.install_all.dependOn(au.install_step);
 
             if (builtin.target.os.tag == .macos) {
                 const install_prefix: std.Build.LazyPath = .{ .relative = .{ .base = .install_prefix } };
-                const installed_au_path = install_prefix.path(ctx.b, "Components/Floe.component");
+                const installed_au_path = install_prefix.path(
+                    ctx.b,
+                    configure_binaries.installSubPath(ctx.b, cfg.install_subdir, "Components/Floe.component"),
+                );
 
                 // The install prefix is only known at make time, so it's checked then.
                 const check_prefix = std_extras.addStepCmd(ctx.b, "check-au-prefix");
@@ -3621,7 +3645,7 @@ fn doTarget(
                     .{ .description = "Floe Uninstaller" },
                 );
 
-                const install = ctx.b.addInstallBinFile(codesigned_exe, exe.out_filename);
+                const install = configure_binaries.addInstallBinFile(ctx.b, cfg.install_subdir, codesigned_exe, exe.out_filename);
                 top_level_steps.install_bin.dependOn(&install.step);
 
                 break :blk2 .{
@@ -3673,7 +3697,7 @@ fn doTarget(
 
             // Install
             {
-                const install = ctx.b.addInstallBinFile(codesigned_path, installer.out_filename);
+                const install = configure_binaries.addInstallBinFile(ctx.b, cfg.install_subdir, codesigned_path, installer.out_filename);
                 top_level_steps.install_bin.dependOn(&install.step);
             }
 
@@ -3719,7 +3743,7 @@ fn doTarget(
 
         const test_binary = exe.getEmittedBin();
 
-        const install = ctx.b.addInstallBinFile(test_binary, exe.out_filename);
+        const install = configure_binaries.addInstallBinFile(ctx.b, cfg.install_subdir, test_binary, exe.out_filename);
         top_level_steps.install_bin.dependOn(&install.step);
 
         const add_tests_args = struct {
@@ -3797,7 +3821,7 @@ fn doTarget(
 
         const benchmark_binary = exe.getEmittedBin();
 
-        const install = ctx.b.addInstallBinFile(benchmark_binary, exe.out_filename);
+        const install = configure_binaries.addInstallBinFile(ctx.b, cfg.install_subdir, benchmark_binary, exe.out_filename);
         top_level_steps.install_bin.dependOn(&install.step);
 
         // Run benchmarks
