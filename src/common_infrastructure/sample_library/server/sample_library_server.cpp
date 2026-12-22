@@ -501,6 +501,18 @@ static ListedAudioData* FetchOrCreateAudioData(LibrariesAtomicList::Node& lib_no
     return audio_data;
 }
 
+// Call once all of the instrument's audio has loaded. The instrument might already be in use by other
+// threads, in which case its views are already correct and must not be written to.
+static void UpdateTrimmedRegionViews(ListedInstrument& inst) {
+    for (auto& trimmed_region : inst.trimmed_regions) {
+        auto const view = sample_lib::TrimmedAudioData(trimmed_region.whole, trimmed_region.trim);
+        if (view.hash == trimmed_region.view.hash &&
+            view.interleaved_samples.data == trimmed_region.view.interleaved_samples.data)
+            continue;
+        trimmed_region.view = view;
+    }
+}
+
 static ListedInstrument* FetchOrCreateInstrument(LibrariesAtomicList::Node& lib_node,
                                                  sample_lib::Instrument const& inst,
                                                  ThreadPoolArgs thread_pool_args) {
@@ -538,23 +550,41 @@ static ListedInstrument* FetchOrCreateInstrument(LibrariesAtomicList::Node& lib_
     auto audio_data_set = new_inst->arena.Alloc<ListedAudioData*>(inst.regions.size);
     usize audio_data_set_size = 0;
 
+    auto trimmed_regions = new_inst->arena.Alloc<ListedInstrument::TrimmedRegion>(
+        CountIf(inst.regions, [](sample_lib::Region const& region) { return region.trim.HasValue(); }));
+    usize trimmed_regions_size = 0;
+
     for (auto region_index : Range(inst.regions.size)) {
         auto& region_info = inst.regions[region_index];
         auto& audio_data = new_inst->inst.audio_datas[region_index];
 
         auto ref_audio_data =
             FetchOrCreateAudioData(lib_node, region_info.path, thread_pool_args, new_inst->debug_id);
-        audio_data = &ref_audio_data->audio_data;
+
+        if (region_info.trim) {
+            auto trimmed_region = &trimmed_regions[trimmed_regions_size++];
+            PLACEMENT_NEW(trimmed_region)
+            ListedInstrument::TrimmedRegion {
+                .view = {},
+                .whole = ref_audio_data->audio_data,
+                .trim = *region_info.trim,
+            };
+            audio_data = &trimmed_region->view;
+        } else {
+            audio_data = &ref_audio_data->audio_data;
+        }
 
         if (!Contains(audio_data_set.SubSpan(0, audio_data_set_size), ref_audio_data))
             audio_data_set[audio_data_set_size++] = ref_audio_data;
 
-        if (inst.audio_file_path_for_waveform == region_info.path)
-            new_inst->inst.file_for_gui_waveform = &ref_audio_data->audio_data;
+        if (!new_inst->inst.file_for_gui_waveform && inst.audio_file_path_for_waveform == region_info.path)
+            new_inst->inst.file_for_gui_waveform = audio_data;
     }
 
     ASSERT(audio_data_set_size);
     new_inst->audio_data_set = new_inst->arena.ShrinkTo(audio_data_set, audio_data_set_size);
+    ASSERT_EQ(trimmed_regions_size, trimmed_regions.size);
+    new_inst->trimmed_regions = trimmed_regions;
 
     for (auto d : new_inst->audio_data_set)
         d->ref_count.FetchAdd(1, RmwMemoryOrder::Relaxed);
@@ -977,6 +1007,7 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
                 n;
             });
             if (num_completed == i->audio_data_set.size) {
+                UpdateTrimmedRegionViews(*i);
                 pending_resource.LoadingPercent().Store(-1, StoreMemoryOrder::Relaxed);
                 pending_resource.state =
                     Resource {ResourcePointer<sample_lib::LoadedInstrument> {i->inst, i->ref_count}};
@@ -1686,6 +1717,39 @@ TEST_CASE(TestSampleLibraryServer) {
                                                                                                  r,
                                                                                                  request);
                                CHECK(inst->audio_datas.size);
+                           },
+                   });
+        }
+
+        SUBCASE("trimmed region is a view into the shared audio file") {
+            Append(requests,
+                   scratch_arena,
+                   {
+                       .request =
+                           LoadRequestInstrumentIdWithLayer {
+                               .id =
+                                   {
+                                       .library = sample_lib::IdFromAuthorAndName("Tester", "Test Lua"),
+                                       .inst_id = "Trimmed Sample",
+                                   },
+                               .layer_index = 0,
+                           },
+                       .check_result =
+                           [&](LoadResult const& r, LoadRequest const& request) {
+                               auto inst =
+                                   ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(tester,
+                                                                                                 r,
+                                                                                                 request);
+                               REQUIRE_EQ(inst->audio_datas.size, 2u);
+                               auto const& trimmed = *inst->audio_datas[0];
+                               auto const& whole = *inst->audio_datas[1];
+                               REQUIRE(whole.num_frames > 20);
+                               CHECK_EQ(trimmed.num_frames, 10u);
+                               CHECK(trimmed.interleaved_samples.data ==
+                                     whole.interleaved_samples.data +
+                                         (10 * BytesPerSample(whole.format) * whole.channels));
+                               CHECK_NEQ(trimmed.hash, whole.hash);
+                               CHECK(inst->file_for_gui_waveform == &trimmed);
                            },
                    });
         }

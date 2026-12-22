@@ -194,6 +194,16 @@ struct ListedInstrument {
     sample_lib::LoadedInstrument inst;
     Atomic<u32> ref_count {};
     Span<ListedAudioData*> audio_data_set {};
+
+    // Regions that use only part of their audio file get their own view of it rather than pointing at the
+    // whole file. The views can only be made once the file has loaded.
+    struct TrimmedRegion {
+        AudioData view;
+        AudioData const& whole;
+        sample_lib::Region::Trim trim;
+    };
+    Span<TrimmedRegion> trimmed_regions {};
+
     Arena arena {PageAllocator::Instance()};
 };
 

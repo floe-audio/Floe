@@ -199,6 +199,28 @@ LibraryPtrOrError Read(Reader& reader,
     PanicIfReached();
 }
 
+AudioData TrimmedAudioData(AudioData const& whole, Region::Trim trim) {
+    ASSERT(whole.num_frames);
+    auto const start_frame = Min(trim.start_frame, whole.num_frames - 1);
+    auto const end_frame = Clamp(trim.end_frame.ValueOr(whole.num_frames), start_frame + 1, whole.num_frames);
+    auto const bytes_per_frame = BytesPerSample(whole.format) * whole.channels;
+
+    auto result = whole;
+    result.hash = ({
+        auto hash = HashInit();
+        HashUpdate(hash, whole.hash);
+        HashUpdate(hash, start_frame);
+        HashUpdate(hash, end_frame);
+        hash;
+    });
+    result.num_frames = end_frame - start_frame;
+    result.interleaved_samples = {
+        whole.interleaved_samples.data + ((usize)start_frame * bytes_per_frame),
+        (usize)result.num_frames * bytes_per_frame,
+    };
+    return result;
+}
+
 namespace detail {
 
 void InitialiseRootFolders(Library& lib, Allocator& arena) {
@@ -547,6 +569,45 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& s
     return k_success;
 }
 
+TEST_CASE(TestTrimmedAudioData) {
+    Array<f32, 20> samples {};
+    AudioData const whole {
+        .hash = 1234,
+        .channels = 2,
+        .sample_rate = 44100,
+        .num_frames = 10,
+        .format = AudioSampleFormat::Float32,
+        .interleaved_samples = {(u8 const*)samples.data, sizeof(samples)},
+    };
+
+    SUBCASE("start and end") {
+        auto const trimmed = TrimmedAudioData(whole, {.start_frame = 2, .end_frame = 6u});
+        CHECK_EQ(trimmed.num_frames, 4u);
+        CHECK(trimmed.interleaved_samples.data == (u8 const*)&samples[4]);
+        CHECK_EQ(trimmed.interleaved_samples.size, 4 * 2 * sizeof(f32));
+        CHECK_EQ(trimmed.channels, whole.channels);
+        CHECK_EQ(trimmed.sample_rate, whole.sample_rate);
+        CHECK_NEQ(trimmed.hash, whole.hash);
+        CHECK_NEQ(trimmed.hash, TrimmedAudioData(whole, {.start_frame = 2, .end_frame = 7u}).hash);
+    }
+
+    SUBCASE("no end means the end of the file") {
+        auto const trimmed = TrimmedAudioData(whole, {.start_frame = 7});
+        CHECK_EQ(trimmed.num_frames, 3u);
+        CHECK(trimmed.interleaved_samples.data == (u8 const*)&samples[14]);
+    }
+
+    SUBCASE("out of range values are clamped leaving at least one frame") {
+        CHECK_EQ(TrimmedAudioData(whole, {.start_frame = 4, .end_frame = 500u}).num_frames, 6u);
+
+        auto const past_end = TrimmedAudioData(whole, {.start_frame = 500, .end_frame = 600u});
+        CHECK_EQ(past_end.num_frames, 1u);
+        CHECK(past_end.interleaved_samples.data == (u8 const*)&samples[18]);
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestConvertVelocityRange) {
     auto check = [&](s8 low_velo, s8 high_velo, Range<u16> expected_out) {
         auto const out = MapMidiVelocityRangeToNewRange<u16>(low_velo, high_velo);
@@ -589,6 +650,7 @@ TEST_CASE(TestLibraryLicenseFilename) {
 } // namespace sample_lib
 
 TEST_REGISTRATION(RegisterLibraryTests) {
+    REGISTER_TEST(sample_lib::detail::TestTrimmedAudioData);
     REGISTER_TEST(sample_lib::detail::TestConvertVelocityRange);
     REGISTER_TEST(sample_lib::detail::TestLibraryLicenseFilename);
 }

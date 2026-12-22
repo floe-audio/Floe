@@ -53,6 +53,35 @@ floe.add_region(same_sample_twice, {
 })
 
 -- ================================================================================
+local trimmed_sample = floe.new_instrument(library, {
+    name = "Trimmed Sample",
+    folders = "Folder",
+    description = "Description",
+    tags = {},
+    waveform_audio_path = "Samples/a.flac",
+})
+
+floe.add_region(trimmed_sample, {
+    root_key = 30,
+    path = "Samples/a.flac",
+    trim = { start_frame = 10, end_frame = 20 },
+    trigger_criteria = {
+        trigger_event = "note-on",
+        key_range = { 0, 60 },
+        velocity_range = { 0, 100 },
+    },
+})
+floe.add_region(trimmed_sample, {
+    root_key = 60,
+    path = "Samples/a.flac",
+    trigger_criteria = {
+        trigger_event = "note-on",
+        key_range = { 60, 128 },
+        velocity_range = { 0, 100 },
+    },
+})
+
+-- ================================================================================
 local auto_mapped_samples = floe.new_instrument(library, {
     name = "Auto Mapped Samples",
     folders = "Folder",

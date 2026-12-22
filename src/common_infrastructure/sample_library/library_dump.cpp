@@ -240,6 +240,13 @@ static ErrorCodeOr<void> WriteRegion(Context& ctx, sample_lib::Region const& reg
     TRY(WriteKeyValue(ctx, "sample_path", (String)region.path));
     TRY(WriteKeyValue(ctx, "root_key", (s64)region.root_key));
 
+    if (region.trim) {
+        TRY(WriteKeyObjectBegin(ctx, "trim"));
+        TRY(WriteKeyValue(ctx, "start_frame", (s64)region.trim->start_frame));
+        if (region.trim->end_frame) TRY(WriteKeyValue(ctx, "end_frame", (s64)*region.trim->end_frame));
+        TRY(WriteObjectEnd(ctx));
+    }
+
     TRY(WriteKeyObjectBegin(ctx, "trigger"));
     TRY(WriteKeyValue(ctx, "event", TriggerEventString(region.trigger.trigger_event)));
     TRY(WriteKeyValue(ctx, "key_low", (s64)region.trigger.key_range.start));

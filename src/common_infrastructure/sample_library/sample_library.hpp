@@ -143,7 +143,18 @@ struct Region {
     Span<Slice> slices {};
     u8 loop_beats {};
     f32 native_bpm {};
+
+    // The region only uses this part of the audio file. Every other frame value in the region is relative
+    // to the trimmed audio.
+    struct Trim {
+        u32 start_frame {};
+        Optional<u32> end_frame {}; // Exclusive. nullopt = end of the file.
+    };
+    Optional<Trim> trim {};
 };
+
+// A view into the given audio; no samples are copied.
+AudioData TrimmedAudioData(AudioData const& whole, Region::Trim trim);
 
 struct Library;
 

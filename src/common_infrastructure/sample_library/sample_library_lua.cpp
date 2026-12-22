@@ -198,6 +198,7 @@ enum class InterpretedTypes : u8 {
     RegionTimbreLayering,
     RegionPlayback,
     RegionSlice,
+    RegionTrim,
     TriggerCriteria,
     FileAttribution,
     NamedKeyRange,
@@ -499,7 +500,8 @@ struct TableFields<Region::AudioProperties> {
             case Field::StartOffsetFrames:
                 return {
                     .name = "start_offset_frames",
-                    .description_sentence = "The number of frames to skip at the start of the audio data.",
+                    .description_sentence =
+                        "The frame that playback starts from. The audio before it is still part of the sample, so a loop can extend back into it. To cut audio out altogether, use the region's trim instead.",
                     .example = "0",
                     .default_value = "0",
                     .lua_type = LUA_TNUMBER,
@@ -788,6 +790,55 @@ struct TableFields<Region::Slice> {
                             auto const val = luaL_checkinteger(ctx.lua, -1);
                             if (val < 1) luaL_error(ctx.lua, "'%s' must be at least 1", info.name.data);
                             FIELD_OBJ.length_proportion = (u32)val;
+                        },
+                };
+            case Field::Count: break;
+        }
+        return {};
+    }
+};
+
+template <>
+struct TableFields<Region::Trim> {
+    using Type = Region::Trim;
+
+    enum class Field : u8 {
+        StartFrame,
+        EndFrame,
+        Count,
+    };
+    static constexpr FieldInfo FieldInfo(Field f) {
+        switch (f) {
+            case Field::StartFrame:
+                return {
+                    .name = "start_frame",
+                    .description_sentence = "The first frame of the audio file to use.",
+                    .example = "48000",
+                    .default_value = "0",
+                    .lua_type = LUA_TNUMBER,
+                    .required = false,
+                    .set =
+                        [](SET_FIELD_VALUE_ARGS) {
+                            auto const val = luaL_checkinteger(ctx.lua, -1);
+                            if (val < 0)
+                                luaL_error(ctx.lua, "'%s' should be a positive integer", info.name.data);
+                            FIELD_OBJ.start_frame = (u32)val;
+                        },
+                };
+            case Field::EndFrame:
+                return {
+                    .name = "end_frame",
+                    .description_sentence =
+                        "The frame of the audio file to stop at. Exclusive. Must be greater than start_frame.",
+                    .example = "96000",
+                    .default_value = "the end of the file",
+                    .lua_type = LUA_TNUMBER,
+                    .required = false,
+                    .set =
+                        [](SET_FIELD_VALUE_ARGS) {
+                            auto const val = luaL_checkinteger(ctx.lua, -1);
+                            if (val < 1) luaL_error(ctx.lua, "'%s' must be at least 1", info.name.data);
+                            FIELD_OBJ.end_frame = (u32)val;
                         },
                 };
             case Field::Count: break;
@@ -1159,6 +1210,7 @@ struct TableFields<Region> {
         Slices,
         LoopBeats,
         NativeBpm,
+        Trim,
         Count,
     };
 
@@ -1307,6 +1359,26 @@ struct TableFields<Region> {
                             if (val < 1.0 || val > 999.0)
                                 luaL_error(ctx.lua, "'%s' must be between 1 and 999", info.name.data);
                             FIELD_OBJ.native_bpm = (f32)val;
+                        },
+                };
+            case Field::Trim:
+                return {
+                    .name = "trim",
+                    .description_sentence =
+                        "Use only part of the audio file, as if it had been trimmed in an audio editor. Every other frame value in this region (start_offset_frames, loop points, slices, fades) is relative to the trimmed audio. Many regions can each use a different part of one long file.",
+                    .default_value = "the whole file",
+                    .lua_type = LUA_TTABLE,
+                    .subtype = InterpretedTypes::RegionTrim,
+                    .required = false,
+                    .set =
+                        [](SET_FIELD_VALUE_ARGS) {
+                            Region::Trim trim {};
+                            InterpretTable(ctx, -1, trim);
+                            if (trim.end_frame && *trim.end_frame <= trim.start_frame)
+                                luaL_error(ctx.lua,
+                                           "'%s': end_frame must be greater than start_frame",
+                                           info.name.data);
+                            FIELD_OBJ.trim = trim;
                         },
                 };
             case Field::Count: break;
@@ -2832,6 +2904,7 @@ struct LuaCodePrinter {
                     struct_fields[i] = FieldInfosSpan<Region::Playback>();
                     break;
                 case InterpretedTypes::RegionSlice: struct_fields[i] = FieldInfosSpan<Region::Slice>(); break;
+                case InterpretedTypes::RegionTrim: struct_fields[i] = FieldInfosSpan<Region::Trim>(); break;
                 case InterpretedTypes::RegionTimbreLayering:
                     struct_fields[i] = FieldInfosSpan<Region::TimbreLayering>();
                     break;
@@ -3961,6 +4034,153 @@ TEST_CASE(TestSlices) {
     return k_success;
 }
 
+TEST_CASE(TestRegionTrim) {
+    auto& arena = tester.scratch_arena;
+    Arena result_arena {PageAllocator::Instance()};
+
+    auto const first_region = [&](LibraryPtrOrError const& r) -> Region const& {
+        if (auto err = r.TryGet<Error>()) tester.log.Error("Error: {}, {}", err->code, err->message);
+        REQUIRE(!r.Is<Error>());
+        auto inst_ptr = r.Get<Library*>()->insts_by_id.Find("Inst1");
+        REQUIRE(inst_ptr);
+        REQUIRE((*inst_ptr)->regions.size == 1);
+        return (*inst_ptr)->regions[0];
+    };
+
+    SUBCASE("no trim by default") {
+        auto r = ReadLua(R"aaa(
+        local library = floe.new_library({
+            name = "Lib",
+            tagline = "tagline",
+            author = "Sam",
+            background_image_path = "",
+            icon_image_path = "",
+        })
+        local instrument = floe.new_instrument(library, {
+            name = "Inst1",
+        })
+        floe.add_region(instrument, {
+            path = "Samples/long.flac",
+            root_key = 60,
+        })
+        return library
+        )aaa",
+                         FAKE_ABSOLUTE_PATH_PREFIX "test.lua",
+                         result_arena,
+                         arena);
+        CHECK(!first_region(r).trim);
+    }
+
+    SUBCASE("start and end") {
+        auto r = ReadLua(R"aaa(
+        local library = floe.new_library({
+            name = "Lib",
+            tagline = "tagline",
+            author = "Sam",
+            background_image_path = "",
+            icon_image_path = "",
+        })
+        local instrument = floe.new_instrument(library, {
+            name = "Inst1",
+        })
+        floe.add_region(instrument, {
+            path = "Samples/long.flac",
+            root_key = 60,
+            trim = { start_frame = 48000, end_frame = 96000 },
+        })
+        return library
+        )aaa",
+                         FAKE_ABSOLUTE_PATH_PREFIX "test.lua",
+                         result_arena,
+                         arena);
+        auto const& region = first_region(r);
+        REQUIRE(region.trim);
+        CHECK_EQ(region.trim->start_frame, 48000u);
+        REQUIRE(region.trim->end_frame);
+        CHECK_EQ(*region.trim->end_frame, 96000u);
+    }
+
+    SUBCASE("end defaults to the end of the file") {
+        auto r = ReadLua(R"aaa(
+        local library = floe.new_library({
+            name = "Lib",
+            tagline = "tagline",
+            author = "Sam",
+            background_image_path = "",
+            icon_image_path = "",
+        })
+        local instrument = floe.new_instrument(library, {
+            name = "Inst1",
+        })
+        floe.add_region(instrument, {
+            path = "Samples/long.flac",
+            root_key = 60,
+            trim = { start_frame = 48000 },
+        })
+        return library
+        )aaa",
+                         FAKE_ABSOLUTE_PATH_PREFIX "test.lua",
+                         result_arena,
+                         arena);
+        auto const& region = first_region(r);
+        REQUIRE(region.trim);
+        CHECK_EQ(region.trim->start_frame, 48000u);
+        CHECK(!region.trim->end_frame);
+    }
+
+    SUBCASE("end not after start is an error") {
+        auto r = ReadLua(R"aaa(
+        local library = floe.new_library({
+            name = "Lib",
+            tagline = "tagline",
+            author = "Sam",
+            background_image_path = "",
+            icon_image_path = "",
+        })
+        local instrument = floe.new_instrument(library, {
+            name = "Inst1",
+        })
+        floe.add_region(instrument, {
+            path = "Samples/long.flac",
+            root_key = 60,
+            trim = { start_frame = 48000, end_frame = 48000 },
+        })
+        return library
+        )aaa",
+                         FAKE_ABSOLUTE_PATH_PREFIX "test.lua",
+                         result_arena,
+                         arena);
+        CHECK(r.Is<Error>());
+    }
+
+    SUBCASE("negative start is an error") {
+        auto r = ReadLua(R"aaa(
+        local library = floe.new_library({
+            name = "Lib",
+            tagline = "tagline",
+            author = "Sam",
+            background_image_path = "",
+            icon_image_path = "",
+        })
+        local instrument = floe.new_instrument(library, {
+            name = "Inst1",
+        })
+        floe.add_region(instrument, {
+            path = "Samples/long.flac",
+            root_key = 60,
+            trim = { start_frame = -1 },
+        })
+        return library
+        )aaa",
+                         FAKE_ABSOLUTE_PATH_PREFIX "test.lua",
+                         result_arena,
+                         arena);
+        CHECK(r.Is<Error>());
+    }
+
+    return k_success;
+}
+
 } // namespace sample_lib
 
 TEST_REGISTRATION(RegisterLibraryLuaTests) {
@@ -3973,4 +4193,5 @@ TEST_REGISTRATION(RegisterLibraryLuaTests) {
     REGISTER_TEST(sample_lib::TestAutoMapKeyRange);
     REGISTER_TEST(sample_lib::TestMidiVelocityRangeConversion);
     REGISTER_TEST(sample_lib::TestSlices);
+    REGISTER_TEST(sample_lib::TestRegionTrim);
 }
