@@ -14,12 +14,9 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
 
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                    .contents_gap = k_default_spacing,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = {k_fill, k_hug},
+                                .gap = k_default_spacing,
+                                .direction = Direction::Column,
                             });
 
     for (auto it = notifications.begin(); it != notifications.end();) {
@@ -39,47 +36,38 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
         DEFER { builder.imgui.PopId(); };
 
         auto const notification = DoBox(builder,
+                                        root,
                                         {
-                                            .parent = root,
-                                            .background_fill_colours = Col {.c = Col::Background0},
+                                            .size = {k_fill, k_hug},
+                                            .padding = {.lrtb = k_default_spacing},
+                                            .gap = k_default_spacing,
+                                            .direction = Direction::Column,
+                                            .cross_align = CrossAlign::Start,
+                                            .fill = Col {.c = Col::Background0},
+                                            .radius = k_corner_rounding,
                                             .drop_shadow = true,
-                                            .corner_rounding = k_corner_rounding,
-                                            .layout {
-                                                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                .contents_padding = {.lrtb = k_default_spacing},
-                                                .contents_gap = k_default_spacing,
-                                                .contents_direction = layout::Direction::Column,
-                                                .contents_align = layout::Alignment::Start,
-                                                .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                            },
                                         });
         auto const title_container = DoBox(builder,
+                                           notification,
                                            {
-                                               .parent = notification,
-                                               .layout {
-                                                   .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                   .contents_direction = layout::Direction::Row,
-                                                   .contents_align = layout::Alignment::Justify,
-                                               },
+                                               .size = {k_fill, k_hug},
+                                               .direction = Direction::Row,
+                                               .align = Align::Justify,
                                            });
 
         auto const lhs_container = DoBox(builder,
+                                         title_container,
                                          {
-                                             .parent = title_container,
-                                             .layout {
-                                                 .size = {layout::k_hug_contents, layout::k_hug_contents},
-                                                 .contents_gap = 8,
-                                                 .contents_direction = layout::Direction::Row,
-                                                 .contents_align = layout::Alignment::Start,
-                                             },
+                                             .gap = 8,
+                                             .direction = Direction::Row,
                                          });
 
         if (n.icon == Notification::IconType::Busy) {
             // A slowly turning arc, so it's clear the GUI hasn't frozen during long operations.
             auto const spinner = DoBox(builder,
+                                       lhs_container,
                                        {
-                                           .parent = lhs_container,
-                                           .layout {.size = k_font_icons_size},
+                                           .size = k_font_icons_size,
                                        });
             if (auto const r = BoxRect(builder, spinner)) {
                 auto const window_rect = builder.imgui.ViewportRectToWindowRect(*r);
@@ -91,8 +79,8 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
             GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
         } else if (n.icon != Notification::IconType::None) {
             DoBox(builder,
+                  lhs_container,
                   {
-                      .parent = lhs_container,
                       .text = ({
                           String str {};
                           switch (n.icon) {
@@ -104,9 +92,8 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
                           }
                           str;
                       }),
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
-                      .text_colours = {({
+                      .text_colour = {({
                           Col::Id c {};
                           switch (n.icon) {
                               case Notification::IconType::None:
@@ -121,25 +108,23 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
         }
 
         DoBox(builder,
+              lhs_container,
               {
-                  .parent = lhs_container,
                   .text = n.title,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
               });
 
         bool dismiss_clicked = false;
         if (n.dismissable) {
             if (DoBox(builder,
+                      title_container,
                       {
-                          .parent = title_container,
                           .text = ICON_FA_XMARK,
-                          .text_sizing = TextSizing::Hug,
                           .font = FontType::Icons,
-                          .background_fill_auto_hot_active_overlay = true,
-                          .corner_rounding = k_corner_rounding,
-                          .button_behaviour = imgui::ButtonConfig {},
-                          .extra_margin_for_mouse_events = 8,
+                          .radius = k_corner_rounding,
+                          .button = true,
+                          .hit_margin = 8,
+                          .highlight = true,
                       })
                     .button_fired) {
                 dismiss_clicked = true;
@@ -148,11 +133,12 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
 
         if (n.message.size) {
             DoBox(builder,
+                  notification,
                   {
-                      .parent = notification,
                       .text = n.message,
-                      .text_sizing = TextSizing::WrapToParent,
                       .font = FontType::Body,
+                      .text_overflow = TextOverflow::Wrap,
+                      .size = {k_fill, k_hug},
                   });
         }
 

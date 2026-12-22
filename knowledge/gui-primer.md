@@ -15,10 +15,14 @@ The every box needs a unique ID so that it can be tracked through its 2-pass sys
 - The loc_hash argument to DoBox (default set to SourceLocationHash())
 - The id_extra field of BoxConfig
 - The current ID pushed via imgui.PushId()/PopId()
-- The ID of the box's .parent box
+- The ID of the box's parent box
 
-k_hug_contents and k_fill_parent:
-Our layout system supports these handle constants to help more easily build UIs. Important though: when using the BoxConfig - k_hug_contents does NOT mean the .text field is measured and hugged, you must instead use the .text_sizing field (TextSizing::Hug, HugWidth or WrapToParent).
+Boxes:
+- The parent is an argument: DoBox(builder, parent, {...}). Only the first box of a viewport, the root, has no parent.
+- BoxConfig's .size takes WW sizes or the special values k_hug and k_fill, per axis. On a box with .text, a k_hug axis is the size of the text, so a label needs no size at all. For wrapped text, give the box a width and set .text_overflow = TextOverflow::Wrap.
+- Children start at the start of their parent's direction (.align = Align::Start) and are centred across it (.cross_align = CrossAlign::Middle) unless set otherwise.
+- .button = true makes a box clickable. A box that isn't a button is drawn in its parent's hot/active state, so the text and icons inside a button follow the button.
+- In a ColSet, .active defaults to .hot and .hot defaults to .base.
 
 ## Floe's GUI implementation
 

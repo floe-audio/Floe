@@ -41,7 +41,7 @@ Box DoKnobParameter(GuiState& g,
                     ParameterComponentOptions options = {});
 
 struct MenuParameterComponentOptions {
-    f32 width = layout::k_hug_contents;
+    f32 width = k_hug;
     bool greyed_out = false;
     bool label = true;
     bool allow_text_overflow = false;
@@ -61,7 +61,7 @@ Box DoMenuParameter(GuiState& g,
                     MenuParameterComponentOptions options = {});
 
 struct ButtonParameterComponentOptions {
-    f32 width = layout::k_hug_contents;
+    f32 width = k_hug;
     f32 height = k_mid_button_height;
     Margins margins {};
     f32 extra_clickable_width = 0; // Clickable space after the label.

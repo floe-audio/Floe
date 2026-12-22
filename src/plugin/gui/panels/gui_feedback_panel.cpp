@@ -20,33 +20,30 @@ static void FeedbackPanel(GuiBuilder& builder, FeedbackPanelContext& context, Fe
     DoModalDivider(builder, root, {.horizontal = true});
 
     auto const panel = DoBox(builder,
+                             root,
                              {
-                                 .parent = root,
-                                 .layout {
-                                     .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                     .contents_padding = {.lrtb = k_default_spacing},
-                                     .contents_gap = k_default_spacing,
-                                     .contents_direction = layout::Direction::Column,
-                                     .contents_align = layout::Alignment::Start,
-                                     .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                 },
+                                 .size = {k_fill, k_fill},
+                                 .padding = {.lrtb = k_default_spacing},
+                                 .gap = k_default_spacing,
+                                 .direction = Direction::Column,
+                                 .cross_align = CrossAlign::Start,
                              });
 
     DoBox(
         builder,
+        panel,
         {
-            .parent = panel,
             .text =
                 "Help us improve - share bug reports, feature requests, or any other feedback to make Floe better."_s,
-            .text_sizing = TextSizing::WrapToParent,
             .font = FontType::Body,
+            .text_overflow = TextOverflow::Wrap,
+            .size = {k_fill, k_hug},
         });
 
     DoBox(builder,
+          panel,
           {
-              .parent = panel,
               .text = "Description:"_s,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
           });
 
@@ -54,17 +51,16 @@ static void FeedbackPanel(GuiBuilder& builder, FeedbackPanelContext& context, Fe
                                              panel,
                                              {
                                                  .text = state.description,
-                                                 .size = f32x2 {layout::k_fill_parent, 90},
+                                                 .size = f32x2 {k_fill, 90},
                                                  .multiline = true,
                                              });
     if (description_field.result && description_field.result->buffer_changed)
         AssignTruncating(state.description, description_field.result->text);
 
     DoBox(builder,
+          panel,
           {
-              .parent = panel,
               .text = "Email (optional):"_s,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
           });
 
@@ -72,7 +68,7 @@ static void FeedbackPanel(GuiBuilder& builder, FeedbackPanelContext& context, Fe
                                        panel,
                                        {
                                            .text = state.email,
-                                           .size = f32x2 {layout::k_fill_parent, 30},
+                                           .size = f32x2 {k_fill, 30},
                                        });
     if (email_field.result && email_field.result->buffer_changed)
         AssignTruncating(state.email, email_field.result->text);

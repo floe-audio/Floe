@@ -393,19 +393,14 @@ void AddParamContextMenuBehaviour(GuiState& g,
                                                           indices;
                                                       })](Box root) {
                                  // A named wrapper so the screenshot can find the menu.
-                                 auto const menu =
-                                     is_menu_screenshot
-                                         ? DoBox(g.builder,
-                                                 {
-                                                     .parent = root,
-                                                     .layout {
-                                                         .size = layout::k_hug_contents,
-                                                         .contents_direction = layout::Direction::Column,
-                                                         .contents_align = layout::Alignment::Start,
-                                                     },
-                                                     .name = "knob-menu"_s,
-                                                 })
-                                         : root;
+                                 auto const menu = is_menu_screenshot
+                                                       ? DoBox(g.builder,
+                                                               root,
+                                                               {
+                                                                   .direction = Direction::Column,
+                                                                   .name = "knob-menu"_s,
+                                                               })
+                                                       : root;
                                  DoParamContextMenu(g, menu, indices);
                              },
                      });
@@ -436,11 +431,7 @@ String ParamTooltipText(DescribedParamValue const& param, Arena& arena, bool gre
 static void DoDistortionTypeMenuItems(GuiState& g, ParamIndex param_index) {
     auto const menu_root = DoBox(g.builder,
                                  {
-                                     .layout {
-                                         .size = layout::k_hug_contents,
-                                         .contents_direction = layout::Direction::Column,
-                                         .contents_align = layout::Alignment::Start,
-                                     },
+                                     .direction = Direction::Column,
                                  });
     auto const current = g.engine.processor.main_params.IntValue<int>(param_index);
 
@@ -545,11 +536,7 @@ String ParamValuePopupText(GuiState const& g, DescribedParamValue const& param, 
 static void DoParamMenuItems(GuiState& g, ParamIndex param_index) {
     auto const menu_root = DoBox(g.builder,
                                  {
-                                     .layout {
-                                         .size = layout::k_hug_contents,
-                                         .contents_direction = layout::Direction::Column,
-                                         .contents_align = layout::Alignment::Start,
-                                     },
+                                     .direction = Direction::Column,
                                  });
     auto const current = g.engine.processor.main_params.IntValue<int>(param_index);
 
@@ -629,15 +616,12 @@ Box DoMenuParameter(GuiState& g,
     if (legacy_override) options.greyed_out = true;
 
     auto const container = DoBox(g.builder,
+                                 parent,
                                  {
-                                     .parent = parent,
                                      .id_extra = (u64)param.info.id,
-                                     .layout {
-                                         .size = {options.width, layout::k_hug_contents},
-                                         .contents_gap = k_row_button_label_gap_y,
-                                         .contents_direction = layout::Direction::Column,
-                                         .contents_align = layout::Alignment::Start,
-                                     },
+                                     .size = {options.width, k_hug},
+                                     .gap = k_row_button_label_gap_y,
+                                     .direction = Direction::Column,
                                  });
 
     auto const row = DoMidPanelPrevNextRow(g.builder, container, options.width);
@@ -645,39 +629,36 @@ Box DoMenuParameter(GuiState& g,
     Optional<f32> new_val {};
 
     // We want a special behaviour when doing hug-contents.
-    auto const menu_btn_width = options.width == layout::k_hug_contents
+    auto const menu_btn_width = options.width == k_hug
                                     ? (PixelsToWw(g.imgui.draw_list->fonts.Current()->LargestStringWidth(
                                            0,
                                            ParameterMenuItems(param.info.index))) +
                                        2)
-                                    : layout::k_fill_parent;
+                                    : k_fill;
 
     // Menu text button that opens a popup.
     auto const menu_btn = DoBox(
         g.builder,
+        row,
         {
-            .parent = row,
             .text = options.override_button_text.size ? options.override_button_text
                                                       : ParamMenuText(param.info.index, param.LinearValue()),
-            .text_colours = options.greyed_out ? Colours {k_glass_text_dimmed_col}
-                                               : Colours {ColSet {
-                                                     .base = k_glass_text_col,
-                                                     .hot = k_glass_text_hot_col,
-                                                     .active = k_glass_text_hot_col,
-                                                 }},
-            .text_justification = TextJustification::CentredLeft,
-            .text_overflow = options.allow_text_overflow ? TextOverflowType::AllowOverflow
-                                                         : TextOverflowType::ShowDotsOnRight,
-            .layout {
-                .size = {menu_btn_width, k_mid_button_height},
-            },
+            .text_colour = options.greyed_out ? Colours {k_glass_text_dimmed_col}
+                                              : Colours {ColSet {
+                                                    .base = k_glass_text_col,
+                                                    .hot = k_glass_text_hot_col,
+                                                }},
+            .text_justify = TextJustification::CentredLeft,
+            .text_overflow = options.allow_text_overflow ? TextOverflow::Allow : TextOverflow::DotsOnRight,
+            .size = {menu_btn_width, k_mid_button_height},
+            .button = true,
             .tooltip = FunctionRef<String()> {[&]() -> String {
                 if (options.override_tooltip.size) return options.override_tooltip;
                 return ParamTooltipText(param, g.builder.arena);
             }},
             .tooltip_footer = ParamMenuTooltipFooter(param),
-            .tooltip_avoid_box = options.tooltip_avoid_box ? options.tooltip_avoid_box : &container,
-            .button_behaviour = imgui::ButtonConfig {},
+            .tooltip_placement = {.avoid_box =
+                                      options.tooltip_avoid_box ? options.tooltip_avoid_box : &container},
         });
 
     auto const popup_id = (imgui::Id)(SourceLocationHash() ^ param.info.id);
@@ -780,16 +761,14 @@ Box DoMenuParameter(GuiState& g,
     // Label.
     if (options.label)
         DoBox(g.builder,
+              container,
               {
-                  .parent = container,
                   .text = options.override_label.size ? options.override_label : param.info.gui_label,
-                  .text_colours =
+                  .text_colour =
                       options.greyed_out ? Colours {k_glass_text_dimmed_col} : Colours {k_glass_text_col},
-                  .text_justification = TextJustification::Centred,
-                  .text_overflow = TextOverflowType::ShowDotsOnRight,
-                  .layout {
-                      .size = {layout::k_fill_parent, k_font_body_size},
-                  },
+                  .text_justify = TextJustification::Centred,
+                  .text_overflow = TextOverflow::DotsOnRight,
+                  .size = {k_fill, k_font_body_size},
               });
 
     return container;
@@ -892,15 +871,18 @@ Box DoKnobParameter(GuiState& g,
 
     auto container =
         DoBox(g.builder,
+              parent,
               {
-                  .parent = parent,
                   .id_extra = param.info.id,
-                  .layout {
-                      .size = layout::k_hug_contents,
-                      .contents_gap = 2,
-                      .contents_direction = layout::Direction::Column,
-                      .contents_align = layout::Alignment::Start,
-                  },
+                  .gap = 2,
+                  .direction = Direction::Column,
+                  .tooltip = FunctionRef<String()> {[&]() -> String {
+                      if (options.override_tooltip.size) return options.override_tooltip;
+                      return ParamTooltipText(param,
+                                              g.builder.arena,
+                                              options.greyed_out && !inactive_reason_in_popup);
+                  }},
+                  .tooltip_footer = k_dragger_tooltip_footer,
                   .value_popup = FunctionRef<String()> {[&]() -> String {
                       if (options.override_value_popup.size) return options.override_value_popup;
                       if (options.is_fake) return {};
@@ -909,13 +891,6 @@ Box DoKnobParameter(GuiState& g,
                           return Format(g.builder.arena, "{} (inactive: {})", text, options.inactive_reason);
                       return text;
                   }},
-                  .tooltip = FunctionRef<String()> {[&]() -> String {
-                      if (options.override_tooltip.size) return options.override_tooltip;
-                      return ParamTooltipText(param,
-                                              g.builder.arena,
-                                              options.greyed_out && !inactive_reason_in_popup);
-                  }},
-                  .tooltip_footer = k_dragger_tooltip_footer,
               });
 
     auto val = param.LinearValue();
@@ -998,11 +973,9 @@ Box DoKnobParameter(GuiState& g,
 
     if (auto const r = BoxRect(g.builder,
                                DoBox(g.builder,
+                                     container,
                                      {
-                                         .parent = container,
-                                         .layout {
-                                             .size = {knob_width, knob_height},
-                                         },
+                                         .size = {knob_width, knob_height},
                                      }))) {
         auto const current_percent =
             MapTo01(new_val ? *new_val : val, param.info.linear_range.min, param.info.linear_range.max);
@@ -1058,14 +1031,12 @@ Box DoKnobParameter(GuiState& g,
 
     if (options.label) {
         DoBox(g.builder,
+              container,
               {
-                  .parent = container,
                   .text = options.override_label.size ? options.override_label : param.info.gui_label,
-                  .text_colours = options.greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
-                  .text_justification = TextJustification::Centred,
-                  .layout {
-                      .size = {knob_width, k_font_body_size},
-                  },
+                  .text_colour = options.greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
+                  .text_justify = TextJustification::Centred,
+                  .size = {knob_width, k_font_body_size},
               });
     }
 
@@ -1084,21 +1055,20 @@ Box DoVerticalSliderParameter(GuiState& g,
 
     auto container =
         DoBox(g.builder,
+              parent,
               {
-                  .parent = parent,
                   .id_extra = param.info.id,
-                  .layout {
-                      .size = {options.width, options.height},
-                  },
-                  .value_popup = options.is_fake ? TooltipString {k_nullopt}
-                                                 : TooltipString {FunctionRef<String()> {[&]() -> String {
-                                                       return ParamValuePopupText(g, param, g.builder.arena);
-                                                   }}},
+                  .size = {options.width, options.height},
+                  .align = Align::Middle,
                   .tooltip = FunctionRef<String()> {[&]() -> String {
                       if (options.override_tooltip.size) return options.override_tooltip;
                       return ParamTooltipText(param, g.builder.arena);
                   }},
                   .tooltip_footer = k_dragger_tooltip_footer,
+                  .value_popup = options.is_fake ? TooltipString {k_nullopt}
+                                                 : TooltipString {FunctionRef<String()> {[&]() -> String {
+                                                       return ParamValuePopupText(g, param, g.builder.arena);
+                                                   }}},
               });
 
     auto val = param.LinearValue();
@@ -1228,26 +1198,23 @@ Box DoButtonParameter(GuiState& g,
 
     auto const container =
         DoBox(g.builder,
+              parent,
               {
-                  .parent = parent,
                   .id_extra = (u64)param.info.id,
-                  .layout {
-                      .size = {options.width, options.height},
-                      .margins = options.margins,
-                      .contents_padding = {.r = options.extra_clickable_width},
-                      .contents_direction = layout::Direction::Row,
-                      .contents_align = layout::Alignment::Start,
-                      .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                  },
+                  .size = {options.width, options.height},
+                  .margins = options.margins,
+                  .padding = {.r = options.extra_clickable_width},
+                  .direction = Direction::Row,
+                  .cross_align = CrossAlign::Middle,
+                  .button =
+                      imgui::ButtonConfig {
+                          .cursor_type = interactive ? CursorType::Hand : CursorType::Default,
+                      },
                   .tooltip = FunctionRef<String()> {[&]() -> String {
                       if (options.override_tooltip.size) return options.override_tooltip;
                       return ParamTooltipText(param, g.builder.arena);
                   }},
                   .tooltip_footer = interactive ? ParamClickableTooltipFooter(param) : String {},
-                  .button_behaviour =
-                      imgui::ButtonConfig {
-                          .cursor_type = interactive ? CursorType::Hand : CursorType::Default,
-                      },
               });
 
     // Toggle icon.
@@ -1256,7 +1223,7 @@ Box DoButtonParameter(GuiState& g,
                  {
                      .state = state,
                      .greyed_out = options.greyed_out,
-                     .parent_dictates_hot_and_active = interactive,
+                     .highlight_with_parent = interactive,
                      .on_colour = options.on_colour,
                  });
 
@@ -1264,21 +1231,16 @@ Box DoButtonParameter(GuiState& g,
     auto const label_colours = ({
         auto const base = options.greyed_out ? k_glass_text_dimmed_col : k_glass_text_col;
         auto const hot = interactive ? k_glass_text_hot_col : base;
-        Colours {ColSet {.base = base, .hot = hot, .active = hot}};
+        Colours {ColSet {.base = base, .hot = hot}};
     });
-    DoBox(
-        g.builder,
-        {
-            .parent = container,
-            .text = label_text,
-            .text_sizing = options.width == layout::k_hug_contents ? TextSizing::HugWidth : TextSizing::None,
-            .text_colours = label_colours,
-            .text_justification = TextJustification::CentredLeft,
-            .parent_dictates_hot_and_active = interactive,
-            .layout {
-                .size = {layout::k_fill_parent, options.height},
-            },
-        });
+    DoBox(g.builder,
+          container,
+          {
+              .text = label_text,
+              .text_colour = label_colours,
+              .text_justify = TextJustification::CentredLeft,
+              .size = {options.width == k_hug ? k_hug : k_fill, options.height},
+          });
 
     // Toggle behaviour.
     if (interactive && container.button_fired)
@@ -1308,36 +1270,32 @@ DoMuteSoloButton(GuiState& g, Box parent, DescribedParamValue const& param, bool
     Corners const corners = vertical ? (is_solo ? (Corners)0b0011 : (Corners)0b1100)
                                      : (is_solo ? (Corners)0b0110 : (Corners)0b1001);
 
-    auto const btn = DoBox(
-        g.builder,
-        {
-            .parent = parent,
-            .id_extra = is_solo,
-            .text = is_solo ? ICON_FA_S : ICON_FA_M,
-            .font = FontType::Icons,
-            .font_size = 10,
-            .text_colours = state ? Colours {ColSet {
-                                        .base = k_mute_solo_text_on_col,
-                                        .hot = k_mute_solo_text_on_hot_col,
-                                        .active = k_mute_solo_text_on_hot_col,
-                                    }}
-                                  : Colours {ColSet {
-                                        .base = Col {.c = Col::White, .alpha = 170},
-                                        .hot = k_glass_text_hot_col,
-                                        .active = k_glass_text_hot_col,
-                                    }},
-            .text_justification = TextJustification::Centred,
-            .background_fill_colours = state ? Colours {on_back_col} : Colours {Col {.c = Col::None}},
-            .corner_rounding = k_corner_rounding,
-            .rounded_corners = corners,
-            .layout {
-                .size = layout::k_fill_parent,
-            },
-            .tooltip =
-                FunctionRef<String()> {[&]() -> String { return ParamTooltipText(param, g.builder.arena); }},
-            .tooltip_footer = ParamClickableTooltipFooter(param),
-            .button_behaviour = imgui::ButtonConfig {},
-        });
+    auto const btn = DoBox(g.builder,
+                           parent,
+                           {
+                               .id_extra = is_solo,
+                               .text = is_solo ? ICON_FA_S : ICON_FA_M,
+                               .font = FontType::Icons,
+                               .font_size = 10,
+                               .text_colour = state ? Colours {ColSet {
+                                                          .base = k_mute_solo_text_on_col,
+                                                          .hot = k_mute_solo_text_on_hot_col,
+                                                      }}
+                                                    : Colours {ColSet {
+                                                          .base = Col {.c = Col::White, .alpha = 170},
+                                                          .hot = k_glass_text_hot_col,
+                                                      }},
+                               .text_justify = TextJustification::Centred,
+                               .size = k_fill,
+                               .fill = state ? Colours {on_back_col} : Colours {Col {.c = Col::None}},
+                               .radius = k_corner_rounding,
+                               .rounded_corners = corners,
+                               .button = true,
+                               .tooltip = FunctionRef<String()> {[&]() -> String {
+                                   return ParamTooltipText(param, g.builder.arena);
+                               }},
+                               .tooltip_footer = ParamClickableTooltipFooter(param),
+                           });
 
     if (btn.button_fired) SetParameterValue(g.engine.processor, param.info.index, state ? 0.0f : 1.0f, {});
 
@@ -1354,16 +1312,13 @@ void DoMuteSoloButtons(GuiState& g,
 
     f32 const w = vertical ? extent : extent * 2;
     f32 const h = vertical ? extent * 2 : extent;
-    auto const direction = vertical ? layout::Direction::Column : layout::Direction::Row;
+    auto const direction = vertical ? Direction::Column : Direction::Row;
 
     auto const container = DoBox(g.builder,
+                                 parent,
                                  {
-                                     .parent = parent,
-                                     .layout {
-                                         .size = {w, h},
-                                         .contents_direction = direction,
-                                         .contents_align = layout::Alignment::Start,
-                                     },
+                                     .size = {w, h},
+                                     .direction = direction,
                                      .name = options.name,
                                  });
 
@@ -1402,15 +1357,11 @@ Box DoIntParameter(GuiState& g,
     if (legacy_override) options.greyed_out = true;
 
     auto const container = DoBox(g.builder,
+                                 parent,
                                  {
-                                     .parent = parent,
                                      .id_extra = (u64)param.info.id,
-                                     .layout {
-                                         .size = layout::k_hug_contents,
-                                         .contents_gap = k_row_button_label_gap_y,
-                                         .contents_direction = layout::Direction::Column,
-                                         .contents_align = layout::Alignment::Start,
-                                     },
+                                     .gap = k_row_button_label_gap_y,
+                                     .direction = Direction::Column,
                                  });
 
     auto const row = DoMidPanelPrevNextRow(g.builder, container, options.width);
@@ -1428,21 +1379,19 @@ Box DoIntParameter(GuiState& g,
     // Dragger text area.
     auto const dragger_box =
         DoBox(g.builder,
+              row,
               {
-                  .parent = row,
                   .text = display_string,
-                  .text_colours = Colours {options.greyed_out ? k_glass_text_dimmed_col : k_glass_text_col},
-                  .text_justification = TextJustification::CentredLeft,
-                  .text_overflow = TextOverflowType::AllowOverflow,
-                  .layout {
-                      .size = {layout::k_fill_parent, k_mid_button_height},
-                  },
+                  .text_colour = Colours {options.greyed_out ? k_glass_text_dimmed_col : k_glass_text_col},
+                  .text_justify = TextJustification::CentredLeft,
+                  .size = {k_fill, k_mid_button_height},
                   .tooltip = FunctionRef<String()> {[&]() -> String {
                       if (options.override_tooltip.size) return options.override_tooltip;
                       return ParamTooltipText(param, g.builder.arena, options.greyed_out);
                   }},
                   .tooltip_footer = k_dragger_tooltip_footer,
-                  .tooltip_avoid_box = options.tooltip_avoid_box ? options.tooltip_avoid_box : &container,
+                  .tooltip_placement = {.avoid_box = options.tooltip_avoid_box ? options.tooltip_avoid_box
+                                                                               : &container},
               });
 
     // Dragger behaviour.
@@ -1545,16 +1494,14 @@ Box DoIntParameter(GuiState& g,
     // Label.
     if (options.label)
         DoBox(g.builder,
+              container,
               {
-                  .parent = container,
                   .text = options.override_label.size ? options.override_label : param.info.gui_label,
-                  .text_colours =
+                  .text_colour =
                       options.greyed_out ? Colours {k_glass_text_dimmed_col} : Colours {k_glass_text_col},
-                  .text_justification = TextJustification::Centred,
-                  .text_overflow = TextOverflowType::ShowDotsOnRight,
-                  .layout {
-                      .size = {layout::k_fill_parent, k_font_body_size},
-                  },
+                  .text_justify = TextJustification::Centred,
+                  .text_overflow = TextOverflow::DotsOnRight,
+                  .size = {k_fill, k_font_body_size},
               });
 
     return container;
@@ -1569,15 +1516,11 @@ Box DoPercentDraggerParameter(GuiState& g,
     if (legacy_override) options.greyed_out = true;
 
     auto const container = DoBox(g.builder,
+                                 parent,
                                  {
-                                     .parent = parent,
                                      .id_extra = (u64)param.info.id,
-                                     .layout {
-                                         .size = layout::k_hug_contents,
-                                         .contents_gap = k_row_button_label_gap_y,
-                                         .contents_direction = layout::Direction::Column,
-                                         .contents_align = layout::Alignment::Start,
-                                     },
+                                     .gap = k_row_button_label_gap_y,
+                                     .direction = Direction::Column,
                                  });
 
     auto const row = DoMidPanelPrevNextRow(g.builder, container, options.width);
@@ -1589,19 +1532,17 @@ Box DoPercentDraggerParameter(GuiState& g,
 
     auto const dragger_box = DoBox(
         g.builder,
+        row,
         {
-            .parent = row,
             .text = display_string,
-            .text_colours = Colours {options.greyed_out ? k_glass_text_dimmed_col : k_glass_text_col},
-            .text_justification = TextJustification::CentredLeft,
-            .text_overflow = TextOverflowType::AllowOverflow,
-            .layout {
-                .size = {layout::k_fill_parent, k_mid_button_height},
-            },
+            .text_colour = Colours {options.greyed_out ? k_glass_text_dimmed_col : k_glass_text_col},
+            .text_justify = TextJustification::CentredLeft,
+            .size = {k_fill, k_mid_button_height},
             .tooltip =
                 FunctionRef<String()> {[&]() -> String { return ParamTooltipText(param, g.builder.arena); }},
             .tooltip_footer = k_dragger_tooltip_footer,
-            .tooltip_avoid_box = options.tooltip_avoid_box ? options.tooltip_avoid_box : &container,
+            .tooltip_placement = {.avoid_box =
+                                      options.tooltip_avoid_box ? options.tooltip_avoid_box : &container},
         });
 
     if (auto const viewport_r = BoxRect(g.builder, dragger_box)) {
@@ -1685,16 +1626,14 @@ Box DoPercentDraggerParameter(GuiState& g,
 
     if (options.label)
         DoBox(g.builder,
+              container,
               {
-                  .parent = container,
                   .text = options.override_label.size ? options.override_label : param.info.gui_label,
-                  .text_colours =
+                  .text_colour =
                       options.greyed_out ? Colours {k_glass_text_dimmed_col} : Colours {k_glass_text_col},
-                  .text_justification = TextJustification::Centred,
-                  .text_overflow = TextOverflowType::ShowDotsOnRight,
-                  .layout {
-                      .size = {layout::k_fill_parent, k_font_body_size},
-                  },
+                  .text_justify = TextJustification::Centred,
+                  .text_overflow = TextOverflow::DotsOnRight,
+                  .size = {k_fill, k_font_body_size},
               });
 
     return container;

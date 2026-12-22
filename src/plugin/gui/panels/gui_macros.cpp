@@ -63,36 +63,32 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
 
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = {220, layout::k_hug_contents},
-                                    .contents_padding = {.lr = k_menu_item_padding_x, .tb = 6},
-                                    .contents_gap = 8,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = {220, k_hug},
+                                .padding = {.lr = k_menu_item_padding_x, .tb = 6},
+                                .gap = 8,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
 
     DoBox(builder,
+          root,
           {
-              .parent = root,
               .text = Format(builder.arena,
                              "{} ({}) across {}",
                              descriptor.gui_label,
                              descriptor.ModuleString(" › "_s),
                              macro_name),
-              .text_sizing = TextSizing::WrapToParent,
-              .text_colours = k_dark_text_col,
+              .text_colour = k_dark_text_col,
+              .text_overflow = TextOverflow::Wrap,
+              .size = {k_fill, k_hug},
           });
 
     auto const knobs_row = DoBox(builder,
+                                 root,
                                  {
-                                     .parent = root,
-                                     .layout {
-                                         .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                         .contents_direction = layout::Direction::Row,
-                                         .contents_align = layout::Alignment::Justify,
-                                     },
+                                     .size = {k_fill, k_hug},
+                                     .direction = Direction::Row,
+                                     .align = Align::Justify,
                                  });
 
     auto const live_range = UnclampedMacroDestinationRange(processor.main_params.values,
@@ -116,44 +112,40 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
         });
 
         auto const column = DoBox(builder,
+                                  knobs_row,
                                   {
-                                      .parent = knobs_row,
                                       .id_extra = ToInt(end),
-                                      .layout {
-                                          .size = {95, layout::k_hug_contents},
-                                          .contents_gap = 3,
-                                          .contents_direction = layout::Direction::Column,
-                                          .contents_align = layout::Alignment::Start,
-                                          .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                      },
+                                      .size = {95, k_hug},
+                                      .gap = 3,
+                                      .direction = Direction::Column,
+                                      .cross_align = CrossAlign::Middle,
                                   });
 
         DoBox(builder,
+              column,
               {
-                  .parent = column,
                   .id_extra = ToInt(end),
                   .text = Format(builder.arena, "Macro at {}", end_info.percent_text),
-                  .text_sizing = TextSizing::Hug,
-                  .text_colours = k_dark_text_dimmed_col,
+                  .text_colour = k_dark_text_dimmed_col,
               });
 
         auto const knob_box = DoBox(builder,
+                                    column,
                                     {
-                                        .parent = column,
                                         .id_extra = ToInt(end),
-                                        .layout {.size = {k_small_knob_width, k_small_knob_width}},
+                                        .size = {k_small_knob_width, k_small_knob_width},
                                     });
 
         auto value = Clamp(end_info.unclamped_value, linear_range.min, linear_range.max);
 
         DoBox(builder,
+              column,
               {
-                  .parent = column,
                   .id_extra = ToInt(end),
                   .text = value_string(value),
-                  .text_colours = k_dark_text_col,
-                  .text_justification = TextJustification::Centred,
-                  .layout {.size = {layout::k_fill_parent, k_font_body_size}},
+                  .text_colour = k_dark_text_col,
+                  .text_justify = TextJustification::Centred,
+                  .size = {k_fill, k_font_body_size},
               });
 
         auto const r = BoxRect(builder, knob_box);
@@ -272,8 +264,8 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
 
     DoBox(
         builder,
+        root,
         {
-            .parent = root,
             .text = Format(builder.arena,
                            "Now {} with {} at {.0}%",
                            value_string(AdjustedLinearValue(processor.main_params.values,
@@ -282,8 +274,9 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
                                                             param_index)),
                            macro_name,
                            processor.main_params.values[ToInt(macro_param_index)] * 100),
-            .text_sizing = TextSizing::WrapToParent,
-            .text_colours = k_dark_text_dimmed_col,
+            .text_colour = k_dark_text_dimmed_col,
+            .text_overflow = TextOverflow::Wrap,
+            .size = {k_fill, k_hug},
         });
 
     if (CheckboxButton(
@@ -316,18 +309,15 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
     };
 
     auto const macro_box = DoBox(builder,
+                                 parent,
                                  {
-                                     .parent = parent,
-                                     .corner_rounding = k_corner_rounding,
-                                     .layout {
-                                         .size = layout::k_fill_parent,
-                                         .margins = {.lrtb = 3},
-                                         .contents_padding = {.lr = 5},
-                                         .contents_gap = 6,
-                                         .contents_direction = layout::Direction::Row,
-                                         .contents_align = layout::Alignment::Start,
-                                         .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                     },
+                                     .size = k_fill,
+                                     .margins = {.lrtb = 3},
+                                     .padding = {.lr = 5},
+                                     .gap = 6,
+                                     .direction = Direction::Row,
+                                     .cross_align = CrossAlign::Middle,
+                                     .radius = k_corner_rounding,
                                  });
     for (auto const [macro_index, param_index] : Enumerate<u8>(k_macro_params)) {
         builder.imgui.PushId(macro_index);
@@ -336,30 +326,24 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
         auto& dests = g.engine.processor.main_macro_destinations[macro_index];
 
         auto const container = DoBox(builder,
+                                     macro_box,
                                      {
-                                         .parent = macro_box,
-                                         .layout {
-                                             .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                             .contents_gap = 4,
-                                             .contents_direction = layout::Direction::Column,
-                                             .contents_align = layout::Alignment::Start,
-                                             .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                         },
+                                         .size = {k_fill, k_hug},
+                                         .gap = 4,
+                                         .direction = Direction::Column,
+                                         .cross_align = CrossAlign::Start,
                                      });
 
         constexpr f32 k_text_input_x_padding = 4;
 
         auto const knobs_box = DoBox(builder,
+                                     container,
                                      {
-                                         .parent = container,
-                                         .layout {
-                                             .size = layout::k_hug_contents,
-                                             .contents_padding = {.l = k_text_input_x_padding},
-                                             .contents_gap = 4,
-                                             .contents_direction = layout::Direction::Row,
-                                             .contents_align = layout::Alignment::Middle,
-                                             .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                         },
+                                         .padding = {.l = k_text_input_x_padding},
+                                         .gap = 4,
+                                         .direction = Direction::Row,
+                                         .align = Align::Middle,
+                                         .cross_align = CrossAlign::Middle,
                                      });
         auto const knob = DoKnobParameter(g,
                                           knobs_box,
@@ -376,13 +360,11 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
 
         auto const destination_box =
             DoBox(builder,
+                  knobs_box,
                   {
-                      .parent = knobs_box,
-                      .layout {
-                          .size = {(k_dest_knob_size * k_max_macro_destinations) +
-                                       (k_dest_knob_gap_x * (k_max_macro_destinations - 1)),
-                                   k_dest_knob_size},
-                      },
+                      .size = {(k_dest_knob_size * k_max_macro_destinations) +
+                                   (k_dest_knob_gap_x * (k_max_macro_destinations - 1)),
+                               k_dest_knob_size},
                   });
 
         Optional<u8> remove_destination_index {};
@@ -885,11 +867,9 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
 
         auto const name_input = DoBox(
             builder,
+            container,
             {
-                .parent = container,
-                .layout {
-                    .size = {100, k_font_body_size + 6},
-                },
+                .size = {100, k_font_body_size + 6},
                 .tooltip =
                     "Rename the macro to say what it does in this preset, such as Brightness or Swell. The name is saved with the preset and labels the macro knob everywhere it appears."_s,
             });

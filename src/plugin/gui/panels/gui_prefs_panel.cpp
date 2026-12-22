@@ -26,57 +26,48 @@
 static void
 PreferencesLhsTextWidget(GuiBuilder& builder, Box parent, String text, u64 id_extra = SourceLocationHash()) {
     DoBox(builder,
+          parent,
           {
-              .parent = parent,
               .id_extra = id_extra,
               .text = text,
               .font = FontType::Body,
-              .layout {
-                  .size = {190.0f, k_font_body_size},
-              },
+              .size = {190.0f, k_font_body_size},
           });
 }
 
 static void
 PreferencesRhsText(GuiBuilder& builder, Box parent, String text, u64 id_extra = SourceLocationHash()) {
     DoBox(builder,
+          parent,
           {
-              .parent = parent,
               .id_extra = id_extra,
               .text = text,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::BodyItalic,
-              .text_colours = Col {.c = Col::Subtext0},
+              .text_colour = Col {.c = Col::Subtext0},
           });
 }
 
 static Box PreferencesRow(GuiBuilder& builder, Box parent, u64 id_extra = SourceLocationHash()) {
     return DoBox(builder,
+                 parent,
                  {
-                     .parent = parent,
                      .id_extra = id_extra,
-                     .layout {
-                         .size = {layout::k_fill_parent, layout::k_hug_contents},
-                         .contents_direction = layout::Direction::Row,
-                         .contents_align = layout::Alignment::Start,
-                         .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                     },
+                     .size = {k_fill, k_hug},
+                     .direction = Direction::Row,
+                     .cross_align = CrossAlign::Start,
                  });
 }
 
 static Box
 PreferencesRhsColumn(GuiBuilder& builder, Box parent, f32 gap, u64 id_extra = SourceLocationHash()) {
     return DoBox(builder,
+                 parent,
                  {
-                     .parent = parent,
                      .id_extra = id_extra,
-                     .layout {
-                         .size = {layout::k_fill_parent, layout::k_hug_contents},
-                         .contents_gap = gap,
-                         .contents_direction = layout::Direction::Column,
-                         .contents_align = layout::Alignment::Start,
-                         .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                     },
+                     .size = {k_fill, k_hug},
+                     .gap = gap,
+                     .direction = Direction::Column,
+                     .cross_align = CrossAlign::Start,
                  });
 }
 
@@ -92,84 +83,73 @@ static FolderSelectorResult PreferencesFolderSelector(GuiBuilder& builder,
                                                       bool deletable,
                                                       u64 id_extra = SourceLocationHash()) {
     auto const container = DoBox(builder,
+                                 parent,
                                  {
-                                     .parent = parent,
                                      .id_extra = id_extra,
-                                     .layout {
-                                         .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                         .contents_gap = k_small_gap,
-                                         .contents_direction = layout::Direction::Column,
-                                         .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                     },
+                                     .size = {k_fill, k_hug},
+                                     .gap = k_small_gap,
+                                     .direction = Direction::Column,
+                                     .cross_align = CrossAlign::Start,
                                  });
 
     auto const path_container = DoBox(builder,
+                                      container,
                                       {
-                                          .parent = container,
-                                          .background_fill_colours = Col {.c = Col::Background1},
-                                          .corner_rounding = k_corner_rounding,
-                                          .layout {
-                                              .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                              .contents_padding = {.lr = 5, .tb = 2},
-                                              .contents_direction = layout::Direction::Row,
-                                              .contents_align = layout::Alignment::Justify,
-                                          },
+                                          .size = {k_fill, k_hug},
+                                          .padding = {.lr = 5, .tb = 2},
+                                          .direction = Direction::Row,
+                                          .align = Align::Justify,
+                                          .fill = Col {.c = Col::Background1},
+                                          .radius = k_corner_rounding,
                                       });
 
     auto const display_path = path::MakeDisplayPath(path, {.compact_middle_sections = true}, builder.arena);
     DoBox(builder,
+          path_container,
           {
-              .parent = path_container,
               .text = display_path,
               .font = FontType::Body,
-              .text_overflow = TextOverflowType::ShowDotsOnRight,
-              .layout {
-                  .size = {layout::k_fill_parent, k_font_body_size},
-              },
+              .text_overflow = TextOverflow::DotsOnRight,
+              .size = {k_fill, k_font_body_size},
               .value_popup = display_path.data == path.data ? TooltipString(k_nullopt) : path,
           });
     auto const icon_button_container = DoBox(builder,
+                                             path_container,
                                              {
-                                                 .parent = path_container,
-                                                 .layout {
-                                                     .size = {layout::k_hug_contents, layout::k_hug_contents},
-                                                     .contents_gap = k_small_gap,
-                                                     .contents_direction = layout::Direction::Row,
-                                                 },
+                                                 .gap = k_small_gap,
+                                                 .direction = Direction::Row,
                                              });
 
     FolderSelectorResult result {};
     if (deletable) {
         result.delete_pressed = DoBox(builder,
+                                      icon_button_container,
                                       {
-                                          .parent = icon_button_container,
                                           .text = ICON_FA_TRASH,
-                                          .text_sizing = TextSizing::Hug,
                                           .font = FontType::Icons,
                                           .font_size = k_font_icons_size * 0.8f,
-                                          .text_colours = Col {.c = Col::Subtext0},
-                                          .background_fill_auto_hot_active_overlay = true,
-                                          .corner_rounding = k_corner_rounding,
+                                          .text_colour = Col {.c = Col::Subtext0},
+                                          .radius = k_corner_rounding,
+                                          .button = true,
+                                          .hit_margin = 2,
+                                          .highlight = true,
                                           .tooltip = "Stop scanning this folder"_s,
-                                          .button_behaviour = imgui::ButtonConfig {},
-                                          .extra_margin_for_mouse_events = 2,
                                       })
                                     .button_fired;
     }
     result.open_pressed =
         DoBox(builder,
+              icon_button_container,
               {
-                  .parent = icon_button_container,
                   .text = ICON_FA_UP_RIGHT_FROM_SQUARE,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.8f,
-                  .text_colours = Col {.c = Col::Subtext0},
-                  .background_fill_auto_hot_active_overlay = true,
-                  .corner_rounding = k_corner_rounding,
+                  .text_colour = Col {.c = Col::Subtext0},
+                  .radius = k_corner_rounding,
+                  .button = true,
+                  .hit_margin = 2,
+                  .highlight = true,
                   .tooltip = (String)FormatInline<64>("Open folder in {}"_s, GetFileBrowserAppName()),
-                  .button_behaviour = imgui::ButtonConfig {},
-                  .extra_margin_for_mouse_events = 2,
               })
             .button_fired;
 
@@ -226,13 +206,10 @@ static void FolderPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext&
 
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = 28,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = 28,
+                                .direction = Direction::Column,
                             });
 
     for (auto const scan_folder_type : EnumIterator<ScanFolderType>()) {
@@ -326,11 +303,7 @@ InstallLocationMenu(GuiBuilder& builder, PreferencesPanelContext& context, ScanF
 
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_hug_contents,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .direction = Direction::Column,
                             });
 
     Array<char, 200> subtext_storage;
@@ -385,36 +358,29 @@ InstallLocationMenu(GuiBuilder& builder, PreferencesPanelContext& context, ScanF
     }
 
     DoBox(builder,
+          root,
           {
-              .parent = root,
-              .background_fill_colours = Col {.c = Col::Overlay0},
-              .layout {
-                  .size = {layout::k_fill_parent, PixelsToWw(1.0f)},
-                  .margins {.tb = k_menu_item_padding_y},
-              },
+              .size = {k_fill, PixelsToWw(1.0f)},
+              .margins {.tb = k_menu_item_padding_y},
+              .fill = Col {.c = Col::Overlay0},
           });
 
-    auto const add_button =
-        DoBox(builder,
-              {
-                  .parent = root,
-                  .background_fill_auto_hot_active_overlay = true,
-                  .layout {
-                      .size = {layout::k_fill_parent, layout::k_hug_contents},
-                      .contents_padding = {.l = (k_menu_item_padding_x * 2) + k_icon_button_size,
-                                           .r = k_menu_item_padding_x,
-                                           .tb = k_menu_item_padding_y},
-                      .contents_direction = layout::Direction::Row,
-                      .contents_align = layout::Alignment::Start,
-                  },
-                  .tooltip = "Select a new folder"_s,
-                  .button_behaviour = imgui::ButtonConfig {},
-              });
+    auto const add_button = DoBox(builder,
+                                  root,
+                                  {
+                                      .size = {k_fill, k_hug},
+                                      .padding = {.l = (k_menu_item_padding_x * 2) + k_icon_button_size,
+                                                  .r = k_menu_item_padding_x,
+                                                  .tb = k_menu_item_padding_y},
+                                      .direction = Direction::Row,
+                                      .button = true,
+                                      .highlight = true,
+                                      .tooltip = "Select a new folder"_s,
+                                  });
     DoBox(builder,
+          add_button,
           {
-              .parent = add_button,
               .text = "Add folder",
-              .text_sizing = TextSizing::Hug,
           });
 
     if (add_button.button_fired) {
@@ -430,13 +396,10 @@ InstallLocationMenu(GuiBuilder& builder, PreferencesPanelContext& context, ScanF
 static void PackagesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext& context) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = k_medium_gap,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_medium_gap,
+                                .direction = Direction::Column,
                             });
 
     for (auto const scan_folder_type : EnumIterator<ScanFolderType>()) {
@@ -473,7 +436,7 @@ static void PackagesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContex
                                         {
                                             .text = menu_text,
                                             .tooltip = "Select install location"_s,
-                                            .width = layout::k_fill_parent,
+                                            .width = k_fill,
                                         });
         if (btn.button_fired) builder.imgui.OpenPopupMenu(popup_id, btn.imgui_id);
 
@@ -498,12 +461,7 @@ static void PackagesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContex
         auto const rhs = PreferencesRhsColumn(builder, row, k_small_gap);
         PreferencesRhsText(builder, rhs, "Install libraries and presets from a package file");
         if (!context.package_install_jobs.Full()) {
-            auto const button_container =
-                DoBox(builder,
-                      {
-                          .parent = rhs,
-                          .layout {.size = {layout::k_hug_contents, layout::k_hug_contents}},
-                      });
+            auto const button_container = DoBox(builder, rhs, {});
             if (TextButton(builder,
                            button_container,
                            {.text = "Install package",
@@ -570,13 +528,10 @@ constexpr s64 AlignTo(s64 value, s64 alignment) {
 static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext& context) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = k_medium_gap,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_medium_gap,
+                                .direction = Direction::Column,
                             });
 
     {
@@ -623,57 +578,51 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
         PreferencesLhsTextWidget(builder, default_preset_row, "Default Preset");
 
         auto const rhs = DoBox(builder,
+                               default_preset_row,
                                {
-                                   .parent = default_preset_row,
-                                   .layout {
-                                       .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                       .contents_gap = k_small_gap,
-                                       .contents_direction = layout::Direction::Column,
-                                       .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                   },
+                                   .size = {k_fill, k_hug},
+                                   .gap = k_small_gap,
+                                   .direction = Direction::Column,
+                                   .cross_align = CrossAlign::Start,
                                });
 
         auto const default_preset = ResolveDefaultPreset(context.prefs);
 
         auto const name_row = DoBox(builder,
+                                    rhs,
                                     {
-                                        .parent = rhs,
-                                        .layout {
-                                            .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                            .contents_gap = k_small_gap,
-                                            .contents_direction = layout::Direction::Row,
-                                            .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                        },
+                                        .size = {k_fill, k_hug},
+                                        .gap = k_small_gap,
+                                        .direction = Direction::Row,
+                                        .align = Align::Middle,
+                                        .cross_align = CrossAlign::Middle,
                                     });
 
         DoBox(builder,
+              name_row,
               {
-                  .parent = name_row,
                   .text = default_preset ? path::FilenameWithoutExtension(default_preset->path) : "None"_s,
                   .font = FontType::Body,
-                  .text_overflow = TextOverflowType::ShowDotsOnRight,
-                  .layout {
-                      .size = {layout::k_fill_parent, k_font_body_size},
-                  },
+                  .text_overflow = TextOverflow::DotsOnRight,
+                  .size = {k_fill, k_font_body_size},
+                  .tooltip = DefaultPresetDescriptor().long_description,
                   .value_popup =
                       default_preset ? TooltipString(default_preset->path) : TooltipString(k_nullopt),
-                  .tooltip = DefaultPresetDescriptor().long_description,
               });
 
         if (default_preset) {
             if (DoBox(builder,
+                      name_row,
                       {
-                          .parent = name_row,
                           .text = ICON_FA_TRASH,
-                          .text_sizing = TextSizing::Hug,
                           .font = FontType::Icons,
                           .font_size = k_font_icons_size * 0.8f,
-                          .text_colours = Col {.c = Col::Subtext0},
-                          .background_fill_auto_hot_active_overlay = true,
-                          .corner_rounding = k_corner_rounding,
+                          .text_colour = Col {.c = Col::Subtext0},
+                          .radius = k_corner_rounding,
+                          .button = true,
+                          .hit_margin = 2,
+                          .highlight = true,
                           .tooltip = "Clear the default preset"_s,
-                          .button_behaviour = imgui::ButtonConfig {},
-                          .extra_margin_for_mouse_events = 2,
                       })
                     .button_fired) {
                 ClearDefaultPreset(context.prefs);
@@ -724,11 +673,7 @@ static void DeviceSelectionMenu(GuiBuilder& builder, PreferencesPanelContext& co
     auto const host = context.standalone_host;
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_hug_contents,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .direction = Direction::Column,
                             });
 
     HostDeviceInfo current {};
@@ -762,13 +707,10 @@ static void DevicesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
     if (!host) return;
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = k_medium_gap,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_medium_gap,
+                                .direction = Direction::Column,
                             });
 
     struct DeviceRow {
@@ -799,7 +741,7 @@ static void DevicesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
                                         {
                                             .text = menu_text,
                                             .tooltip = "Select device"_s,
-                                            .width = layout::k_fill_parent,
+                                            .width = k_fill,
                                         });
         if (btn.button_fired) builder.imgui.OpenPopupMenu(popup_id, btn.imgui_id);
 
@@ -832,14 +774,11 @@ static void DevicesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
             DEFER { builder.imgui.PopId(); };
 
             auto const input_row = DoBox(builder,
+                                         rhs,
                                          {
-                                             .parent = rhs,
-                                             .layout {
-                                                 .size = layout::k_hug_contents,
-                                                 .contents_gap = k_medium_gap,
-                                                 .contents_direction = layout::Direction::Row,
-                                                 .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                             },
+                                             .gap = k_medium_gap,
+                                             .direction = Direction::Row,
+                                             .cross_align = CrossAlign::Middle,
                                          });
             if (CheckboxButton(builder,
                                input_row,
@@ -938,11 +877,10 @@ PreferencesPanel(GuiBuilder& builder, PreferencesPanelContext& context, Preferen
                           [f, &context](GuiBuilder& builder) { f(builder, context); };
                       }),
                       .bounds = DoBox(builder,
+                                      root,
                                       {
-                                          .parent = root,
-                                          .layout {
-                                              .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                          },
+                                          .size = {k_fill, k_fill},
+                                          .align = Align::Middle,
                                       }),
                       .imgui_id = builder.imgui.MakeId((u64)state.tab + 999999),
                       .viewport_config = k_default_modal_subviewport,

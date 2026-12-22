@@ -27,16 +27,13 @@ constexpr f32 k_field_width = 60.0f;
 
 static Box TableRow(GuiBuilder& builder, Box parent, u64 id_extra = SourceLocationHash()) {
     return DoBox(builder,
+                 parent,
                  {
-                     .parent = parent,
                      .id_extra = id_extra,
-                     .layout {
-                         .size = {layout::k_fill_parent, layout::k_hug_contents},
-                         .contents_gap = 0,
-                         .contents_direction = layout::Direction::Row,
-                         .contents_align = layout::Alignment::Start,
-                         .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                     },
+                     .size = {k_fill, k_hug},
+                     .gap = 0,
+                     .direction = Direction::Row,
+                     .cross_align = CrossAlign::Middle,
                  });
 }
 
@@ -47,32 +44,28 @@ static void TableHeaderText(GuiBuilder& builder,
                             TextJustification justify = TextJustification::CentredLeft,
                             u64 id_extra = SourceLocationHash()) {
     DoBox(builder,
+          parent,
           {
-              .parent = parent,
               .id_extra = id_extra,
               .text = text,
               .font = FontType::Body,
-              .text_colours = Col {.c = Col::Subtext0},
-              .text_justification = justify,
-              .text_overflow = TextOverflowType::ShowDotsOnRight,
-              .layout {
-                  .size = {width, k_font_body_size},
-              },
+              .text_colour = Col {.c = Col::Subtext0},
+              .text_justify = justify,
+              .text_overflow = TextOverflow::DotsOnRight,
+              .size = {width, k_font_body_size},
           });
 }
 
 static void
 TableCellText(GuiBuilder& builder, Box parent, String text, f32 width, u64 id_extra = SourceLocationHash()) {
     DoBox(builder,
+          parent,
           {
-              .parent = parent,
               .id_extra = id_extra,
               .text = text,
-              .text_justification = TextJustification::CentredLeft,
-              .text_overflow = TextOverflowType::ShowDotsOnRight,
-              .layout {
-                  .size = {width, k_font_body_size},
-              },
+              .text_justify = TextJustification::CentredLeft,
+              .text_overflow = TextOverflow::DotsOnRight,
+              .size = {width, k_font_body_size},
           });
 }
 
@@ -101,39 +94,31 @@ static void TextEntryRow(GuiBuilder& builder,
                          Box root) {
     bool const is_rename = state.text_entry_mode == PerformanceControlsPanelState::TextEntryMode::Rename;
 
-    auto const container = DoBox(builder,
-                                 {
-                                     .parent = root,
-                                     .layout {
-                                         .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                         .contents_padding = {.lr = k_menu_item_padding_x,
-                                                              .t = k_small_gap,
-                                                              .b = k_menu_item_padding_y},
-                                         .contents_gap = k_small_gap,
-                                         .contents_direction = layout::Direction::Column,
-                                         .contents_align = layout::Alignment::Start,
-                                     },
-                                 });
+    auto const container =
+        DoBox(builder,
+              root,
+              {
+                  .size = {k_fill, k_hug},
+                  .padding = {.lr = k_menu_item_padding_x, .t = k_small_gap, .b = k_menu_item_padding_y},
+                  .gap = k_small_gap,
+                  .direction = Direction::Column,
+              });
 
     DoBox(builder,
+          container,
           {
-              .parent = container,
               .text = is_rename ? "Rename profile"_s : "Save current settings as a new profile"_s,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::BodyItalic,
-              .text_colours = Col {.c = Col::Subtext0},
+              .text_colour = Col {.c = Col::Subtext0},
           });
 
     auto const row = DoBox(builder,
+                           container,
                            {
-                               .parent = container,
-                               .layout {
-                                   .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                   .contents_gap = k_small_gap,
-                                   .contents_direction = layout::Direction::Row,
-                                   .contents_align = layout::Alignment::Start,
-                                   .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                               },
+                               .size = {k_fill, k_hug},
+                               .gap = k_small_gap,
+                               .direction = Direction::Row,
+                               .cross_align = CrossAlign::Middle,
                            });
 
     bool submit = false;
@@ -187,12 +172,11 @@ static void TextEntryRow(GuiBuilder& builder,
 
     if (state.name_error) {
         DoBox(builder,
+              container,
               {
-                  .parent = container,
                   .text = NameErrorString(*state.name_error),
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::BodyItalic,
-                  .text_colours = Col {.c = Col::Red},
+                  .text_colour = Col {.c = Col::Red},
               });
     }
 }
@@ -209,30 +193,25 @@ static void ProfileRow(GuiBuilder& builder,
     DEFER { builder.imgui.PopId(); };
 
     auto const row = DoBox(builder,
+                           root,
                            {
-                               .parent = root,
-                               .layout {
-                                   .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                   .contents_direction = layout::Direction::Row,
-                                   .contents_align = layout::Alignment::Start,
-                                   .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                               },
+                               .size = {k_fill, k_hug},
+                               .direction = Direction::Row,
+                               .cross_align = CrossAlign::Middle,
                            });
 
     if (DoBox(builder,
+              row,
               {
-                  .parent = row,
                   .text = name,
                   .font = FontType::Body,
-                  .text_justification = TextJustification::CentredLeft,
-                  .text_overflow = TextOverflowType::ShowDotsOnRight,
-                  .background_fill_auto_hot_active_overlay = true,
-                  .layout {
-                      .size = {layout::k_fill_parent, k_table_row_height},
-                      .margins = {.l = k_menu_item_padding_x},
-                  },
+                  .text_justify = TextJustification::CentredLeft,
+                  .text_overflow = TextOverflow::DotsOnRight,
+                  .size = {k_fill, k_table_row_height},
+                  .margins = {.l = k_menu_item_padding_x},
+                  .button = imgui::ButtonConfig {.closes_popup_or_modal = true},
+                  .highlight = true,
                   .tooltip = "Load this profile, applying it to the current instance"_s,
-                  .button_behaviour = imgui::ButtonConfig {.closes_popup_or_modal = true},
               })
             .button_fired) {
         if (auto const profile = perf_profile::LookupProfile(context.prefs, name)) {
@@ -314,11 +293,7 @@ static void ProfileMenuContent(GuiBuilder& builder,
                                PerformanceControlsPanelState& state) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_hug_contents,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .direction = Direction::Column,
                             });
 
     if (state.text_entry_mode != PerformanceControlsPanelState::TextEntryMode::None) {
@@ -330,15 +305,12 @@ static void ProfileMenuContent(GuiBuilder& builder,
 
     if (names.size == 0) {
         DoBox(builder,
+              root,
               {
-                  .parent = root,
                   .text = "No profiles yet"_s,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::BodyItalic,
-                  .text_colours = Col {.c = Col::Subtext0},
-                  .layout {
-                      .margins = {.lr = k_menu_item_padding_x, .tb = k_menu_item_padding_y},
-                  },
+                  .text_colour = Col {.c = Col::Subtext0},
+                  .margins = {.lr = k_menu_item_padding_x, .tb = k_menu_item_padding_y},
               });
     } else {
         for (auto const name : names)
@@ -440,30 +412,23 @@ static void ReproducibilityTab(GuiBuilder& builder, PerformanceControlsPanelCont
 
     auto const controls = DoBox(builder,
                                 {
-                                    .layout {
-                                        .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                        .contents_padding = {.lrtb = k_default_spacing},
-                                        .contents_gap = 14,
-                                        .contents_direction = layout::Direction::Column,
-                                        .contents_align = layout::Alignment::Start,
-                                        .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                    },
+                                    .size = {k_fill, k_hug},
+                                    .padding = {.lrtb = k_default_spacing},
+                                    .gap = 14,
+                                    .direction = Direction::Column,
+                                    .cross_align = CrossAlign::Start,
                                     .name = "reproducibility.controls"_s,
                                 });
 
     // Named hugging wrappers so the doc screenshot can number each setting.
     auto const named_row = [&](String name) {
         return DoBox(builder,
+                     controls,
                      {
-                         .parent = controls,
                          .id_extra = HashFnv1a(name),
-                         .layout {
-                             .size = layout::k_hug_contents,
-                             .contents_gap = k_medium_gap,
-                             .contents_direction = layout::Direction::Row,
-                             .contents_align = layout::Alignment::Start,
-                             .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                         },
+                         .gap = k_medium_gap,
+                         .direction = Direction::Row,
+                         .cross_align = CrossAlign::Middle,
                          .name = name,
                      });
     };
@@ -533,14 +498,11 @@ static void MpeTab(GuiBuilder& builder, PerformanceControlsPanelContext& context
 
     auto const controls = DoBox(builder,
                                 {
-                                    .layout {
-                                        .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                        .contents_padding = {.lrtb = k_default_spacing},
-                                        .contents_gap = 14,
-                                        .contents_direction = layout::Direction::Column,
-                                        .contents_align = layout::Alignment::Start,
-                                        .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                    },
+                                    .size = {k_fill, k_hug},
+                                    .padding = {.lrtb = k_default_spacing},
+                                    .gap = 14,
+                                    .direction = Direction::Column,
+                                    .cross_align = CrossAlign::Start,
                                     .name = "mpe.controls"_s,
                                 });
 
@@ -568,12 +530,13 @@ static void MpeTab(GuiBuilder& builder, PerformanceControlsPanelContext& context
     }
 
     DoBox(builder,
+          controls,
           {
-              .parent = controls,
               .text = "Configure what press and slide control on each layer's CONFIG page."_s,
-              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::BodyItalic,
-              .text_colours = Col {.c = Col::Subtext0},
+              .text_colour = Col {.c = Col::Subtext0},
+              .text_overflow = TextOverflow::Wrap,
+              .size = {k_fill, k_hug},
           });
 
     if (settings != initial_settings)
@@ -592,16 +555,13 @@ static void MidiCcTableContent(GuiBuilder& builder,
                                PerformanceControlsPanelState& state) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding =
-                                        {
-                                            .tb = 6,
-                                        },
-                                    .contents_gap = 0,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = k_fill,
+                                .padding =
+                                    {
+                                        .tb = 6,
+                                    },
+                                .gap = 0,
+                                .direction = Direction::Column,
                             });
 
     bool has_any_assignments = false;
@@ -627,51 +587,44 @@ static void MidiCcTableContent(GuiBuilder& builder,
 
             {
                 auto const cc_container = DoBox(builder,
+                                                row,
                                                 {
-                                                    .parent = row,
-                                                    .layout {
-                                                        .size = {k_cc_col_width, layout::k_hug_contents},
-                                                        .contents_direction = layout::Direction::Row,
-                                                        .contents_align = layout::Alignment::Start,
-                                                    },
+                                                    .size = {k_cc_col_width, k_hug},
+                                                    .direction = Direction::Row,
                                                 });
                 DoBox(builder,
+                      cc_container,
                       {
-                          .parent = cc_container,
                           .text = Format(builder.arena, "{}", cc_num),
-                          .text_sizing = TextSizing::Hug,
-                          .text_justification = TextJustification::CentredLeft,
+                          .text_justify = TextJustification::CentredLeft,
                       });
             }
 
             TableCellText(builder,
                           row,
                           Format(builder.arena, "{} ({})", descriptor.name, descriptor.ModuleString(" › ")),
-                          layout::k_fill_parent);
+                          k_fill);
 
             {
                 auto const remove_btn =
                     DoBox(builder,
+                          row,
                           {
-                              .parent = row,
                               .text = ICON_FA_TRASH,
                               .font = FontType::Icons,
                               .font_size = k_font_icons_size * 0.8f,
-                              .text_colours =
+                              .text_colour =
                                   ColSet {
                                       .base = Col {.c = Col::Subtext0},
                                       .hot = Col {.c = Col::Text},
-                                      .active = Col {.c = Col::Text},
                                   },
-                              .text_justification = TextJustification::Centred,
-                              .background_fill_auto_hot_active_overlay = true,
-                              .corner_rounding = k_corner_rounding,
-                              .layout {
-                                  .size = {k_icon_col_width, k_table_row_height},
-                              },
+                              .text_justify = TextJustification::Centred,
+                              .size = {k_icon_col_width, k_table_row_height},
+                              .radius = k_corner_rounding,
+                              .button = true,
+                              .hit_margin = 2,
+                              .highlight = true,
                               .tooltip = "Remove this MIDI CC mapping from this instance"_s,
-                              .button_behaviour = imgui::ButtonConfig {},
-                              .extra_margin_for_mouse_events = 2,
                           });
 
                 if (remove_btn.button_fired) UnlearnMidiCC(context.engine.processor, param_index, (u7)cc_num);
@@ -682,23 +635,23 @@ static void MidiCcTableContent(GuiBuilder& builder,
     if (!has_any_assignments) {
         DoBox(
             builder,
+            root,
             {
-                .parent = root,
                 .text =
                     "No MIDI CC assignments. Right-click a parameter and select 'MIDI CC Learn' to create one.",
-                .text_sizing = TextSizing::WrapToParent,
                 .font = FontType::BodyItalic,
-                .text_colours = Col {.c = Col::Subtext0},
+                .text_colour = Col {.c = Col::Subtext0},
+                .text_overflow = TextOverflow::Wrap,
+                .size = {k_fill, k_hug},
             });
     }
 
     auto const add_container = DoBox(builder,
+                                     root,
                                      {
-                                         .parent = root,
-                                         .layout {
-                                             .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                             .margins = {.t = 8},
-                                         },
+                                         .size = {k_fill, k_hug},
+                                         .margins = {.t = 8},
+                                         .align = Align::Middle,
                                      });
 
     if (state.add_cc_expanded) {
@@ -737,27 +690,23 @@ static s64 NearestLearnableCc(s64 value) {
 static void AddCcParamMenuContent(GuiBuilder& builder, PerformanceControlsPanelState& state) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = f32x2 {240, 380},
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = f32x2 {240, 380},
+                                .direction = Direction::Column,
                             });
 
     SearchBox(builder,
               DoBox(builder,
+                    root,
                     {
-                        .parent = root,
-                        .layout {
-                            .size = {layout::k_fill_parent, layout::k_hug_contents},
-                            .margins = {.lr = 4},
-                        },
+                        .size = {k_fill, k_hug},
+                        .margins = {.lr = 4},
+                        .align = Align::Middle,
                     }),
               {
                   .text = state.add_cc_param_search,
                   .tooltip = "Search parameters"_s,
                   .placeholder = "Search parameters"_s,
-                  .size = {layout::k_fill_parent, k_font_body_size * 1.3f},
+                  .size = {k_fill, k_font_body_size * 1.3f},
               });
 
     MenuDivider(builder, root);
@@ -769,11 +718,8 @@ static void AddCcParamMenuContent(GuiBuilder& builder, PerformanceControlsPanelS
                 [&state](GuiBuilder& builder) {
                     auto const root = DoBox(builder,
                                             {
-                                                .layout {
-                                                    .size = layout::k_fill_parent,
-                                                    .contents_direction = layout::Direction::Column,
-                                                    .contents_align = layout::Alignment::Start,
-                                                },
+                                                .size = k_fill,
+                                                .direction = Direction::Column,
                                             });
 
                     bool any_match = false;
@@ -808,22 +754,20 @@ static void AddCcParamMenuContent(GuiBuilder& builder, PerformanceControlsPanelS
 
                     if (!any_match) {
                         DoBox(builder,
+                              root,
                               {
-                                  .parent = root,
                                   .text = "No matching parameters"_s,
-                                  .text_sizing = TextSizing::Hug,
                                   .font = FontType::BodyItalic,
-                                  .text_colours = Col {.c = Col::Subtext0},
-                                  .layout {
-                                      .margins = {.lr = k_menu_item_padding_x, .tb = k_menu_item_padding_y},
-                                  },
+                                  .text_colour = Col {.c = Col::Subtext0},
+                                  .margins = {.lr = k_menu_item_padding_x, .tb = k_menu_item_padding_y},
                               });
                     }
                 },
             .bounds = DoBox(builder,
+                            root,
                             {
-                                .parent = root,
-                                .layout {.size = layout::k_fill_parent},
+                                .size = k_fill,
+                                .align = Align::Middle,
                             }),
             .imgui_id = SourceLocationHash(),
             .viewport_config = k_default_modal_subviewport,
@@ -845,18 +789,19 @@ static void AddCcAssignmentRow(GuiBuilder& builder,
                                PerformanceControlsPanelState& state,
                                Box parent) {
     auto const row = DoBox(builder,
+                           parent,
                            {
-                               .parent = parent,
-                               .layout {
-                                   .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                   .contents_gap = k_medium_gap,
-                                   .contents_direction = layout::Direction::Row,
-                                   .contents_align = layout::Alignment::Start,
-                                   .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                               },
+                               .size = {k_fill, k_hug},
+                               .gap = k_medium_gap,
+                               .direction = Direction::Row,
+                               .cross_align = CrossAlign::Middle,
                            });
 
-    DoBox(builder, {.parent = row, .text = "Assign CC"_s, .text_sizing = TextSizing::Hug});
+    DoBox(builder,
+          row,
+          {
+              .text = "Assign CC"_s,
+          });
 
     if (auto const v = IntField(builder,
                                 row,
@@ -869,7 +814,11 @@ static void AddCcAssignmentRow(GuiBuilder& builder,
         state.add_cc_number = *v;
     }
 
-    DoBox(builder, {.parent = row, .text = "to"_s, .text_sizing = TextSizing::Hug});
+    DoBox(builder,
+          row,
+          {
+              .text = "to"_s,
+          });
 
     auto const popup_id = builder.imgui.MakeId("perf-add-cc-param-picker"_s);
 
@@ -919,30 +868,26 @@ static void MidiCcTab(GuiBuilder& builder,
                       PerformanceControlsPanelState& state) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.lrtb = k_default_spacing},
+                                .direction = Direction::Column,
                             });
 
     {
         auto const header_container = DoBox(builder,
+                                            root,
                                             {
-                                                .parent = root,
-                                                .layout {
-                                                    .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                },
+                                                .size = {k_fill, k_hug},
+                                                .align = Align::Middle,
                                             });
 
         auto const header_row = TableRow(builder, header_container);
         TableHeaderText(builder, header_row, "CC"_s, k_cc_col_width);
-        TableHeaderText(builder, header_row, "Parameter"_s, layout::k_fill_parent);
+        TableHeaderText(builder, header_row, "Parameter"_s, k_fill);
         DoBox(builder,
+              header_row,
               {
-                  .parent = header_row,
-                  .layout {.size = {k_icon_col_width, k_font_body_size}},
+                  .size = {k_icon_col_width, k_font_body_size},
               });
     }
 
@@ -951,11 +896,10 @@ static void MidiCcTab(GuiBuilder& builder,
         {
             .run = [&context, &state](GuiBuilder& builder) { MidiCcTableContent(builder, context, state); },
             .bounds = DoBox(builder,
+                            root,
                             {
-                                .parent = root,
-                                .layout {
-                                    .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                },
+                                .size = {k_fill, k_fill},
+                                .align = Align::Middle,
                             }),
             .imgui_id = builder.imgui.MakeId("PerformanceControlsCcContent"_s),
             .viewport_config = ({
@@ -985,21 +929,17 @@ static void PerformanceControlsPanel(GuiBuilder& builder,
     // the current settings the ones new instances start with. The row has a fixed height so swapping the
     // button for the confirmation chip doesn't shift the content below.
     {
-        auto const row =
-            DoBox(builder,
-                  {
-                      .parent = root,
-                      .layout {
-                          .size = {layout::k_fill_parent, k_font_body_size + (2 * k_button_padding_y)},
-                          .margins = {.b = 10},
-                          .contents_padding = {.lr = k_default_spacing},
-                          .contents_gap = k_medium_gap,
-                          .contents_direction = layout::Direction::Row,
-                          .contents_align = layout::Alignment::Start,
-                          .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                      },
-                      .name = "performance-controls.defaults-row"_s,
-                  });
+        auto const row = DoBox(builder,
+                               root,
+                               {
+                                   .size = {k_fill, k_font_body_size + (2 * k_button_padding_y)},
+                                   .margins = {.b = 10},
+                                   .padding = {.lr = k_default_spacing},
+                                   .gap = k_medium_gap,
+                                   .direction = Direction::Row,
+                                   .cross_align = CrossAlign::Middle,
+                                   .name = "performance-controls.defaults-row"_s,
+                               });
 
         if (!state.new_instance_defaults_cache)
             state.new_instance_defaults_cache = perf_profile::DefaultOrFallback(context.prefs);
@@ -1008,49 +948,41 @@ static void PerformanceControlsPanel(GuiBuilder& builder,
         bool const matches_defaults = current == *state.new_instance_defaults_cache;
 
         DoBox(builder,
+              row,
               {
-                  .parent = row,
                   .text = "Settings on this page apply to this instance only."_s,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::BodyItalic,
-                  .text_colours = Col {.c = Col::Subtext0},
+                  .text_colour = Col {.c = Col::Subtext0},
               });
 
         if (matches_defaults) {
             // Inert confirmation chip occupying the same slot as the action button, so the control reads as
             // one thing changing state rather than a button being swapped for a sentence.
-            auto const chip =
-                DoBox(builder,
-                      {
-                          .parent = row,
-                          .background_fill_colours = Col {.c = Col::Background2},
-                          .corner_rounding = k_corner_rounding,
-                          .layout {
-                              .size = layout::k_hug_contents,
-                              .contents_padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
-                              .contents_gap = k_small_gap,
-                              .contents_direction = layout::Direction::Row,
-                              .contents_align = layout::Alignment::Start,
-                              .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                          },
-                          .tooltip = "New Floe instances start with these settings"_s,
-                      });
+            auto const chip = DoBox(builder,
+                                    row,
+                                    {
+                                        .padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
+                                        .gap = k_small_gap,
+                                        .direction = Direction::Row,
+                                        .cross_align = CrossAlign::Middle,
+                                        .fill = Col {.c = Col::Background2},
+                                        .radius = k_corner_rounding,
+                                        .tooltip = "New Floe instances start with these settings"_s,
+                                    });
             DoBox(builder,
+                  chip,
                   {
-                      .parent = chip,
                       .text = ICON_FA_CHECK,
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                       .font_size = k_font_icons_size * 0.8f,
-                      .text_colours = Col {.c = Col::Subtext0},
+                      .text_colour = Col {.c = Col::Subtext0},
                   });
             DoBox(builder,
+                  chip,
                   {
-                      .parent = chip,
                       .text = "Default for new instances"_s,
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Body,
-                      .text_colours = Col {.c = Col::Subtext0},
+                      .text_colour = Col {.c = Col::Subtext0},
                   });
         } else {
             if (TextButton(
@@ -1123,11 +1055,10 @@ static void PerformanceControlsPanel(GuiBuilder& builder,
                               }
                           },
                       .bounds = DoBox(builder,
+                                      root,
                                       {
-                                          .parent = root,
-                                          .layout {
-                                              .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                          },
+                                          .size = {k_fill, k_fill},
+                                          .align = Align::Middle,
                                       }),
                       .imgui_id = builder.imgui.MakeId((u64)ToInt(state.tab) + 999999),
                       .viewport_config = k_default_modal_subviewport,

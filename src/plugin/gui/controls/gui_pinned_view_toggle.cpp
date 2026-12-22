@@ -25,56 +25,47 @@ void DoPinnedViewToggle(GuiState& g, Box parent) {
 
     auto const track = DoBox(
         g.builder,
+        parent,
         {
-            .parent = parent,
-            .background_fill_colours = has_comparison
-                                           ? Colours {ColSet {
-                                                 .base = Col {.c = Col::White, .alpha = scale(18)},
-                                                 .hot = Col {.c = Col::White, .alpha = scale(26)},
-                                                 .active = Col {.c = Col::White, .alpha = scale(34)},
-                                             }}
-                                           : Colours {Col {.c = Col::White, .alpha = scale(18)}},
-            .corner_rounding = k_corner_rounding,
-            .layout {
-                .size = {(segment_width * 2) + (k_track_padding * 2), height},
-                .contents_padding = {.lr = k_track_padding, .tb = k_track_padding},
-                .contents_direction = layout::Direction::Row,
-            },
+            .size = {(segment_width * 2) + (k_track_padding * 2), height},
+            .padding = {.lr = k_track_padding, .tb = k_track_padding},
+            .direction = Direction::Row,
+            .align = Align::Middle,
+            .fill = has_comparison ? Colours {ColSet {
+                                         .base = Col {.c = Col::White, .alpha = scale(18)},
+                                         .hot = Col {.c = Col::White, .alpha = scale(26)},
+                                         .active = Col {.c = Col::White, .alpha = scale(34)},
+                                     }}
+                                   : Colours {Col {.c = Col::White, .alpha = scale(18)}},
+            .radius = k_corner_rounding,
+            .button = has_comparison,
             .tooltip =
                 viewing_pinned
                     ? "You're hearing the original: the preset as it was last loaded or saved. Switch back to Modified to return to your changes.\n\nCareful: editing anything while viewing the original discards your modifications, but you can always use the Undo button in the top panel."_s
                 : modified
                     ? "Flick between your modified version and the original: the preset as it was last loaded or saved. It's an easy way to check whether your changes are actually an improvement.\n\nCareful: editing anything while viewing the original discards your modifications, but you can always use the Undo button in the top panel."_s
                     : "Compare your changes against the preset. Once you've modified something, this lets you flick between the preset as it was last loaded or saved and your modified version, so you can hear exactly what your changes have done."_s,
-            .button_behaviour =
-                has_comparison ? Optional<imgui::ButtonConfig> {imgui::ButtonConfig {}} : k_nullopt,
         });
 
     auto const do_segment = [&](String label, bool selected, u64 segment_id) {
-        auto const cell = DoBox(
-            g.builder,
-            {
-                .parent = track,
-                .id_extra = segment_id,
-                .background_fill_colours = selected ? Colours {Col {.c = Col::White, .alpha = scale(40)}}
-                                                    : Colours {Col {.c = Col::None}},
-                .parent_dictates_hot_and_active = true,
-                .corner_rounding = k_corner_rounding * 0.85f,
-                .layout {
-                    .size = {segment_width, layout::k_fill_parent},
-                    .contents_align = layout::Alignment::Middle,
-                    .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                },
-            });
+        auto const cell = DoBox(g.builder,
+                                track,
+                                {
+                                    .id_extra = segment_id,
+                                    .size = {segment_width, k_fill},
+                                    .align = Align::Middle,
+                                    .cross_align = CrossAlign::Middle,
+                                    .fill = selected ? Colours {Col {.c = Col::White, .alpha = scale(40)}}
+                                                     : Colours {Col {.c = Col::None}},
+                                    .radius = k_corner_rounding * 0.85f,
+                                });
         DoBox(g.builder,
+              cell,
               {
-                  .parent = cell,
                   .text = label,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
                   .font_size = font_size_scale != 1.0f ? k_font_body_size * font_size_scale : 0,
-                  .text_colours = Col {.c = Col::White, .alpha = scale(selected ? 240 : 130)},
-                  .parent_dictates_hot_and_active = true,
+                  .text_colour = Col {.c = Col::White, .alpha = scale(selected ? 240 : 130)},
               });
     };
 

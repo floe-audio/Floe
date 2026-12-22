@@ -267,13 +267,10 @@ static bool InstBrowserWaveformItems(GuiBuilder& builder,
                                      InstBrowserState& state,
                                      Box const root) {
     auto const container = DoBox(builder,
+                                 root,
                                  {
-                                     .parent = root,
-                                     .layout =
-                                         {
-                                             .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                             .contents_direction = layout::Direction::Column,
-                                         },
+                                     .size = {k_fill, k_hug},
+                                     .direction = Direction::Column,
                                  });
 
     auto& common_state = state.common_state;

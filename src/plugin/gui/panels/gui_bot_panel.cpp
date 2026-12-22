@@ -20,31 +20,25 @@ static bool IconButton(GuiBuilder& builder,
                        f32 font_scale = 1.0f,
                        u64 id_extra = SourceLocationHash()) {
     auto const button = DoBox(builder,
+                              parent,
                               {
-                                  .parent = parent,
                                   .id_extra = id_extra,
-                                  .layout {
-                                      .size = layout::k_hug_contents,
-                                      .contents_padding = {.lr = 3, .tb = 2},
-                                  },
+                                  .padding = {.lr = 3, .tb = 2},
+                                  .button = true,
                                   .tooltip = tooltip,
-                                  .button_behaviour = imgui::ButtonConfig {},
                               });
 
     DoBox(builder,
+          button,
           {
-              .parent = button,
               .text = icon,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = k_font_icons_size * font_scale,
-              .text_colours =
+              .text_colour =
                   ColSet {
                       .base = k_dark_icon_col,
                       .hot {.c = Col::Highlight},
-                      .active {.c = Col::Highlight},
                   },
-              .parent_dictates_hot_and_active = true,
           });
     return button.button_fired;
 }
@@ -58,15 +52,13 @@ static Optional<s64> OctaveDragger(GuiBuilder& builder,
     auto percent = MapTo01((f32)value, (f32)oct_lowest, (f32)oct_highest);
     auto const box =
         DoBox(builder,
+              parent,
               {
-                  .parent = parent,
                   .id_extra = id_extra,
-                  .layout {
-                      .size = {28, k_font_body_size},
-                      .contents_direction = layout::Direction::Row,
-                      .contents_align = layout::Alignment::Middle,
-                      .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                  },
+                  .size = {28, k_font_body_size},
+                  .direction = Direction::Row,
+                  .align = Align::Middle,
+                  .cross_align = CrossAlign::Middle,
                   .tooltip = "The octave offset of the on-screen keyboard. It only changes which "
                              "notes the keyboard shows; it doesn't transpose anything you play from "
                              "a MIDI keyboard or your DAW."_s,
@@ -159,30 +151,25 @@ static void DoBotPanel(GuiState& g) {
 
     auto const root = DoBox(builder,
                             {
-                                .background_fill_colours = Col {.c = Col::Background0, .dark_mode = true},
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_gap = 0,
-                                    .contents_direction = layout::Direction::Row,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                },
+                                .size = k_fill,
+                                .gap = 0,
+                                .direction = Direction::Row,
+                                .cross_align = CrossAlign::Middle,
+                                .fill = Col {.c = Col::Background0, .dark_mode = true},
                                 .name = "bot-panel"_s,
                             });
 
     if (!perform_tab_active) {
         auto const tabs = DoBox(builder,
+                                root,
                                 {
-                                    .parent = root,
-                                    .background_fill_colours = Col {.c = Col::Background0, .dark_mode = true},
-                                    .layout {
-                                        .size = {55, layout::k_fill_parent},
-                                        .contents_padding = {.lr = 3, .tb = 6},
-                                        .contents_gap = 2,
-                                        .contents_direction = layout::Direction::Column,
-                                        .contents_align = layout::Alignment::Middle,
-                                        .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                    },
+                                    .size = {55, k_fill},
+                                    .padding = {.lr = 3, .tb = 6},
+                                    .gap = 2,
+                                    .direction = Direction::Column,
+                                    .align = Align::Middle,
+                                    .cross_align = CrossAlign::Start,
+                                    .fill = Col {.c = Col::Background0, .dark_mode = true},
                                     .name = "bot-panel.tabs"_s,
                                 });
 
@@ -200,7 +187,7 @@ static void DoBotPanel(GuiState& g) {
                                    name,
                                    {
                                        .is_selected = type == g.bottom_panel_state.type,
-                                       .width = layout::k_fill_parent,
+                                       .width = k_fill,
                                        .tooltip = tooltip,
                                    },
                                    id_extra);
@@ -224,12 +211,10 @@ static void DoBotPanel(GuiState& g) {
         constexpr int k_perform_starting_octave = -1;
 
         auto const keyboard = DoBox(builder,
+                                    root,
                                     {
-                                        .parent = root,
-                                        .layout {
-                                            .size = layout::k_fill_parent,
-                                            .margins = {.lrtb = 3},
-                                        },
+                                        .size = k_fill,
+                                        .margins = {.lrtb = 3},
                                     });
         if (auto const r = BoxRect(builder, keyboard)) {
             if (auto key = KeyboardGui(g, *r, k_perform_starting_octave, k_perform_num_octaves)) {
@@ -247,19 +232,16 @@ static void DoBotPanel(GuiState& g) {
         // Macro knobs.
         {
             auto const macro_box = DoBox(builder,
+                                         root,
                                          {
-                                             .parent = root,
-                                             .background_fill_colours = Col {.c = Col::None},
-                                             .corner_rounding = k_corner_rounding,
-                                             .layout {
-                                                 .size = {layout::k_hug_contents, layout::k_fill_parent},
-                                                 .margins = {.lrtb = 3},
-                                                 .contents_padding = {.lr = 20},
-                                                 .contents_gap = 30,
-                                                 .contents_direction = layout::Direction::Row,
-                                                 .contents_align = layout::Alignment::Start,
-                                                 .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                             },
+                                             .size = {k_hug, k_fill},
+                                             .margins = {.lrtb = 3},
+                                             .padding = {.lr = 20},
+                                             .gap = 30,
+                                             .direction = Direction::Row,
+                                             .cross_align = CrossAlign::Middle,
+                                             .fill = Col {.c = Col::None},
+                                             .radius = k_corner_rounding,
                                              .name = "bot-panel.play-macros"_s,
                                          });
 
@@ -283,12 +265,10 @@ static void DoBotPanel(GuiState& g) {
 
         {
             auto const keyboard = DoBox(builder,
+                                        root,
                                         {
-                                            .parent = root,
-                                            .layout {
-                                                .size = layout::k_fill_parent,
-                                                .margins = {.l = 0, .r = 3, .tb = 3},
-                                            },
+                                            .size = k_fill,
+                                            .margins = {.l = 0, .r = 3, .tb = 3},
                                             .name = "bot-keyboard"_s,
                                         });
             if (auto const r = BoxRect(builder, keyboard)) {
@@ -307,14 +287,12 @@ static void DoBotPanel(GuiState& g) {
 
         {
             auto const octave_box = DoBox(builder,
+                                          root,
                                           {
-                                              .parent = root,
-                                              .layout {
-                                                  .size = {layout::k_hug_contents, layout::k_fill_parent},
-                                                  .contents_direction = layout::Direction::Column,
-                                                  .contents_align = layout::Alignment::Middle,
-                                                  .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                              },
+                                              .size = {k_hug, k_fill},
+                                              .direction = Direction::Column,
+                                              .align = Align::Middle,
+                                              .cross_align = CrossAlign::Middle,
                                               .name = "bot-panel.octave"_s,
                                           });
 

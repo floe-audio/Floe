@@ -23,14 +23,11 @@
 static void DoUtilitiesPanel(GuiBuilder& builder, LibraryDevPanelContext& context, LibraryDevPanelState&) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = k_default_spacing,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_default_spacing,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
 
     if (TextButton(
@@ -252,24 +249,22 @@ WriteTagsFile(TagsByInstrument const& tags, sample_lib::Library const& library, 
 static void DoTagBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, LibraryDevPanelState&) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = k_default_spacing,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_default_spacing,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
 
     DoBox(
         builder,
+        root,
         {
-            .parent = root,
             .text =
                 "Select tags for the 1st layer's instrument. These are written to \"" GENERATED_TAGS_FILENAME
                 "\" in the library's folder. Use this file when doing floe.new_instrument().",
-            .text_sizing = TextSizing::WrapToParent,
+            .text_overflow = TextOverflow::Wrap,
+            .size = {k_fill, k_hug},
         });
 
     if (context.engine.Layer(0).instrument.tag != InstrumentType::Sampler) return;
@@ -448,19 +443,16 @@ static void
 DoTuningBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, LibraryDevPanelState&) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = k_default_spacing,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_default_spacing,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
 
     DoBox(builder,
+          root,
           {
-              .parent = root,
               .text =
                   "Build a pitch-correction table for instruments that play slightly out of tune. Setup: "
                   "load the instrument to correct into layer 1 (its Pitch and Detune must be 0), and load "
@@ -468,7 +460,8 @@ DoTuningBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, Libra
                   "the instrument's pitch, then click Write tuning. The correction (i.e. the inverse of the "
                   "sine's offset) is appended to \"" GENERATED_TUNING_FILENAME
                   "\" in the library's folder, keyed by instrument ID, ready to be applied in floe.lua."_s,
-              .text_sizing = TextSizing::WrapToParent,
+              .text_overflow = TextOverflow::Wrap,
+              .size = {k_fill, k_hug},
           });
 
     auto const& target_inst = context.engine.Layer(0).instrument;
@@ -492,11 +485,10 @@ DoTuningBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, Libra
 
     auto const status_line = [&](String text, bool ok, u64 id_extra) {
         DoBox(builder,
+              root,
               {
-                  .parent = root,
                   .id_extra = id_extra,
                   .text = Format(builder.arena, "{} {}", ok ? "[OK]"_s : "[--]"_s, text),
-                  .text_sizing = TextSizing::Hug,
               });
     };
 
@@ -514,10 +506,11 @@ DoTuningBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, Libra
 
     DoBox(
         builder,
+        root,
         {
-            .parent = root,
             .text = Format(builder.arena, "Will write: semitones = {}, cents = {}", out_semitones, out_cents),
-            .text_sizing = TextSizing::WrapToParent,
+            .text_overflow = TextOverflow::Wrap,
+            .size = {k_fill, k_hug},
         });
 
     if (!TextButton(builder,
@@ -607,11 +600,10 @@ static void DoPanel(GuiBuilder& builder, LibraryDevPanelContext& context, Librar
                           [f, &context, &state](GuiBuilder& builder) { f(builder, context, state); };
                       }),
                       .bounds = DoBox(builder,
+                                      root,
                                       {
-                                          .parent = root,
-                                          .layout {
-                                              .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                          },
+                                          .size = {k_fill, k_fill},
+                                          .align = Align::Middle,
                                       }),
                       .imgui_id = builder.imgui.MakeId((u64)state.tab + 999999),
                       .viewport_config = k_default_modal_subviewport,

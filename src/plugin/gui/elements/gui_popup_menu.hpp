@@ -31,7 +31,7 @@ constexpr imgui::ViewportConfig k_dark_popup_menu_viewport = [] {
 struct MenuOpenButtonOptions {
     String text;
     TooltipString tooltip = k_nullopt;
-    f32 width = layout::k_hug_contents;
+    f32 width = k_hug;
     GuiSurface surface = GuiSurface::Light;
 };
 

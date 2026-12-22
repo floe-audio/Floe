@@ -22,55 +22,52 @@ static void AttributionPanel(GuiBuilder& builder, AttributionPanelContext& conte
     DoModalDivider(builder, root, {.horizontal = true});
 
     auto const main_container = DoBox(builder,
+                                      root,
                                       {
-                                          .parent = root,
-                                          .layout {
-                                              .size = layout::k_fill_parent,
-                                              .contents_padding = {.lrtb = k_default_spacing},
-                                              .contents_gap = k_default_spacing,
-                                              .contents_direction = layout::Direction::Column,
-                                              .contents_align = layout::Alignment::Start,
-                                              .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                          },
+                                          .size = k_fill,
+                                          .padding = {.lrtb = k_default_spacing},
+                                          .gap = k_default_spacing,
+                                          .direction = Direction::Column,
+                                          .cross_align = CrossAlign::Start,
                                       });
 
     DoBox(
         builder,
+        main_container,
         {
-            .parent = main_container,
             .text =
                 "Floe is currently using sounds that require crediting the authors. If you publish your work, make the text below available alongside your work in a manner reasonable for the medium (description box, album notes, credits roll, etc.).",
-            .text_sizing = TextSizing::WrapToParent,
+            .text_overflow = TextOverflow::Wrap,
+            .size = {k_fill, k_hug},
         });
 
     DoBox(
         builder,
+        main_container,
         {
-            .parent = main_container,
             .text =
                 "This text is generated based on the sounds you have loaded in any instance of Floe. This window will disappear if there's no attribution required.",
-            .text_sizing = TextSizing::WrapToParent,
+            .text_overflow = TextOverflow::Wrap,
+            .size = {k_fill, k_hug},
         });
 
     auto const button_container = DoBox(builder,
+                                        main_container,
                                         {
-                                            .parent = main_container,
-                                            .layout {
-                                                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                .contents_gap = 8,
-                                                .contents_direction = layout::Direction::Row,
-                                                .contents_align = layout::Alignment::Start,
-                                            },
+                                            .size = {k_fill, k_hug},
+                                            .gap = 8,
+                                            .direction = Direction::Row,
                                         });
 
     if (TextButton(builder, button_container, {.text = "Copy text", .is_default = true}))
         Assign(GuiIo().out.set_clipboard_text, context.attribution_text);
 
     DoBox(builder,
+          main_container,
           {
-              .parent = main_container,
               .text = context.attribution_text,
-              .text_sizing = TextSizing::WrapToParent,
+              .text_overflow = TextOverflow::Wrap,
+              .size = {k_fill, k_hug},
           });
 }
 

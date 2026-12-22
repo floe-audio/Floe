@@ -75,13 +75,9 @@ static void DoTabRightClickMenu(GuiState& g,
         // A named wrapper so screenshots can find the menu.
         auto const root =
             DoBox(g.builder,
+                  popup_root,
                   {
-                      .parent = popup_root,
-                      .layout {
-                          .size = layout::k_hug_contents,
-                          .contents_direction = layout::Direction::Column,
-                          .contents_align = layout::Alignment::Start,
-                      },
+                      .direction = Direction::Column,
                       .name = layer_index == 0 && tab_module == ParameterModule::Main ? "layer-tab-menu"_s
                                                                                       : String {},
                   });
@@ -132,7 +128,7 @@ static void DoLoopModeSelector(GuiState& g, Box parent, LayerProcessor& layer) {
     auto const default_mode_str =
         (String)Format(g.scratch_arena, "Default: {}", default_loop_behaviour.value.name);
 
-    auto const row = DoMidPanelPrevNextRow(g.builder, parent, layout::k_fill_parent);
+    auto const row = DoMidPanelPrevNextRow(g.builder, parent, k_fill);
     if (layer.index == 0)
         if (auto const r = BoxRect(g.builder, row))
             g.imgui.RegisterNamedRect("playback.loop-selector"_s, g.imgui.ViewportRectToWindowRect(*r));
@@ -142,20 +138,18 @@ static void DoLoopModeSelector(GuiState& g, Box parent, LayerProcessor& layer) {
     // Text button showing current mode
     auto const menu_btn = DoBox(
         g.builder,
+        row,
         {
-            .parent = row,
             .text = actual_loop_behaviour.value.name,
-            .text_colours =
+            .text_colour =
                 ColSet {
                     .base = k_glass_text_col,
                     .hot = k_glass_text_hot_col,
-                    .active = k_glass_text_hot_col,
                 },
-            .text_justification = TextJustification::CentredLeft,
-            .text_overflow = TextOverflowType::ShowDotsOnRight,
-            .layout {
-                .size = {layout::k_fill_parent, k_mid_button_height},
-            },
+            .text_justify = TextJustification::CentredLeft,
+            .text_overflow = TextOverflow::DotsOnRight,
+            .size = {k_fill, k_mid_button_height},
+            .button = true,
             .tooltip = FunctionRef<String()> {[&]() -> String {
                 AllocatingWriter buf {g.scratch_arena};
                 FormatAppend(
@@ -174,7 +168,6 @@ static void DoLoopModeSelector(GuiState& g, Box parent, LayerProcessor& layer) {
                     FormatAppend(buf, " {}", actual_loop_behaviour.reason);
                 return buf.ToOwnedString();
             }},
-            .button_behaviour = imgui::ButtonConfig {},
         });
 
     // Popup menu
@@ -201,11 +194,7 @@ static void DoLoopModeSelector(GuiState& g, Box parent, LayerProcessor& layer) {
                         auto const popup_root =
                             DoBox(g.builder,
                                   {
-                                      .layout {
-                                          .size = layout::k_hug_contents,
-                                          .contents_direction = layout::Direction::Column,
-                                          .contents_align = layout::Alignment::Start,
-                                      },
+                                      .direction = Direction::Column,
                                       .name = layer.index == 0 ? "loop-mode-menu"_s : String {},
                                   });
 
@@ -304,13 +293,10 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
     // Selector row container
     auto const selector_box = DoBox(g.builder,
                                     {
-                                        .layout {
-                                            .size = PixelsToWw(g.imgui.CurrentVpSize()),
-                                            .contents_padding {.r = 3.44f},
-                                            .contents_direction = layout::Direction::Row,
-                                            .contents_align = layout::Alignment::Start,
-                                            .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                        },
+                                        .size = PixelsToWw(g.imgui.CurrentVpSize()),
+                                        .padding {.r = 3.44f},
+                                        .direction = Direction::Row,
+                                        .cross_align = CrossAlign::Middle,
                                     });
 
     // Background drawing
@@ -366,31 +352,25 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
 
     auto const inst_button = DoBox(
         g.builder,
+        selector_box,
         {
-            .parent = selector_box,
-            .layout {
-                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                .contents_direction = layout::Direction::Row,
-                .contents_align = layout::Alignment::Start,
-                .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-            },
+            .size = {k_fill, k_hug},
+            .direction = Direction::Row,
+            .cross_align = CrossAlign::Middle,
+            .button = true,
             .tooltip =
                 layer_obj.instrument.tag != InstrumentType::None
                     ? "Open the Instrument Browser to choose a different Instrument for this layer. The Instrument is the sound source that this layer plays.\n\nRight-click for more options, including copying and pasting Instruments and whole layers."_s
                     : "Open the Instrument Browser to choose an Instrument for this layer. The Instrument is the sound source that this layer plays.\n\nThis layer is silent until it has an Instrument."_s,
-            .button_behaviour = imgui::ButtonConfig {},
             .name = layer_index == 0 ? "layer-top.inst-selector"_s : String {},
         });
 
     // Icon box
     if (icon_tex) {
         auto const icon_box = DoBox(g.builder,
+                                    inst_button,
                                     {
-                                        .parent = inst_button,
-                                        .parent_dictates_hot_and_active = true,
-                                        .layout {
-                                            .size = {22.54f, layout::k_fill_parent},
-                                        },
+                                        .size = {22.54f, k_fill},
                                     });
         if (auto const r = BoxRect(g.builder, icon_box)) {
             auto const icon_r = r->Reduced(r->h / 10);
@@ -400,22 +380,19 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
 
     // Text box
     DoBox(g.builder,
+          inst_button,
           {
-              .parent = inst_button,
               .text = inst_name,
-              .text_colours =
+              .text_colour =
                   ColSet {
                       .base = k_glass_text_col,
                       .hot = k_glass_text_hot_col,
                       .active = k_glass_text_on_col,
                   },
-              .text_justification = TextJustification::CentredLeft,
-              .text_overflow = TextOverflowType::ShowDotsOnRight,
-              .parent_dictates_hot_and_active = true,
-              .layout {
-                  .size = {layout::k_fill_parent, k_mid_button_height},
-                  .margins {.l = icon_tex ? 0.0f : 7.54f},
-              },
+              .text_justify = TextJustification::CentredLeft,
+              .text_overflow = TextOverflow::DotsOnRight,
+              .size = {k_fill, k_mid_button_height},
+              .margins {.l = icon_tex ? 0.0f : 7.54f},
           });
 
     if (inst_button.button_fired) {
@@ -433,14 +410,10 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
     DoInstSelectorRightClickMenu(g, inst_button, layer_index);
 
     auto const nav_box = DoBox(g.builder,
+                               selector_box,
                                {
-                                   .parent = selector_box,
-                                   .layout {
-                                       .size = layout::k_hug_contents,
-                                       .contents_direction = layout::Direction::Row,
-                                       .contents_align = layout::Alignment::Start,
-                                       .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                   },
+                                   .direction = Direction::Row,
+                                   .cross_align = CrossAlign::Middle,
                                    .name = layer_index == 0 ? "layer-top.inst-navigation"_s : String {},
                                });
 
@@ -513,11 +486,9 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
 
 static void DoInstSelector(GuiState& g, GuiFrameContext const& frame_context, u8 layer_index, Box root) {
     auto const bounds = DoBox(g.builder,
+                              root,
                               {
-                                  .parent = root,
-                                  .layout {
-                                      .size = {layout::k_fill_parent, k_mid_button_height},
-                                  },
+                                  .size = {k_fill, k_mid_button_height},
                               });
 
     g.imgui.PushId(layer_index);
@@ -584,27 +555,22 @@ void DoInstrumentInfoStrip(GuiState& g, u8 layer_index, Box parent) {
     if (!segments.size) return;
 
     auto const strip = DoBox(g.builder,
+                             parent,
                              {
-                                 .parent = parent,
-                                 .layout {
-                                     .size = {layout::k_fill_parent, 20},
-                                     .contents_gap = 6,
-                                     .contents_direction = layout::Direction::Row,
-                                     .contents_align = layout::Alignment::Start,
-                                     .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                 },
+                                 .size = {k_fill, 20},
+                                 .gap = 6,
+                                 .direction = Direction::Row,
+                                 .cross_align = CrossAlign::Middle,
                              });
 
     Optional<Rect> text_bounds {};
     for (auto const i : Range(segments.size)) {
         if (i > 0) {
             auto const dot = DoBox(g.builder,
+                                   strip,
                                    {
-                                       .parent = strip,
                                        .id_extra = i,
-                                       .layout {
-                                           .size = {3, 3},
-                                       },
+                                       .size = {3, 3},
                                    });
             if (auto const r = BoxRect(g.builder, dot)) {
                 auto const window_r = g.imgui.ViewportRectToWindowRect(*r);
@@ -615,14 +581,13 @@ void DoInstrumentInfoStrip(GuiState& g, u8 layer_index, Box parent) {
         }
 
         auto const text = DoBox(g.builder,
+                                strip,
                                 {
-                                    .parent = strip,
                                     .id_extra = i,
                                     .text = segments[i],
-                                    .text_sizing = TextSizing::Hug,
                                     .font = FontType::Heading3,
-                                    .text_colours = k_glass_text_dimmed_col,
-                                    .text_justification = TextJustification::CentredLeft,
+                                    .text_colour = k_glass_text_dimmed_col,
+                                    .text_justify = TextJustification::CentredLeft,
                                 });
         if (auto const r = BoxRect(g.builder, text)) {
             auto const window_r = g.imgui.ViewportRectToWindowRect(*r);
@@ -641,14 +606,12 @@ static void DoMixerRow(GuiState& g, u8 layer_index, Box root) {
     constexpr f32 k_vol_slider_height = 75;
 
     auto const container = DoBox(g.builder,
+                                 root,
                                  {
-                                     .parent = root,
-                                     .layout {
-                                         .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                         .contents_gap = 24,
-                                         .contents_direction = layout::Direction::Row,
-                                         .contents_align = layout::Alignment::Middle,
-                                     },
+                                     .size = {k_fill, k_hug},
+                                     .gap = 24,
+                                     .direction = Direction::Row,
+                                     .align = Align::Middle,
                                  });
 
     // Mute/Solo column (vertical)
@@ -661,14 +624,10 @@ static void DoMixerRow(GuiState& g, u8 layer_index, Box root) {
     // Volume: peak meter + vertical slider
     {
         auto const vol_col = DoBox(g.builder,
+                                   container,
                                    {
-                                       .parent = container,
-                                       .layout {
-                                           .size = layout::k_hug_contents,
-                                           .contents_gap = 4,
-                                           .contents_direction = layout::Direction::Row,
-                                           .contents_align = layout::Alignment::Start,
-                                       },
+                                       .gap = 4,
+                                       .direction = Direction::Row,
                                        .name = layer_index == 0 ? "layer-top.volume"_s : String {},
                                    });
 
@@ -682,17 +641,9 @@ static void DoMixerRow(GuiState& g, u8 layer_index, Box root) {
             .show_warning_zones = false,
         };
         auto const meter_box = DoBox(g.builder,
+                                     vol_col,
                                      {
-                                         .parent = vol_col,
-                                         .layout {
-                                             .size = {k_peak_meter_standard_width, k_vol_slider_height},
-                                         },
-                                         .value_popup = FunctionRef<String()> {[&]() -> String {
-                                             return PeakMeterTooltipText(g.builder.arena,
-                                                                         layer_processor.peak_meter,
-                                                                         peak_meter_options)
-                                                 .value_popup;
-                                         }},
+                                         .size = {k_peak_meter_standard_width, k_vol_slider_height},
                                          .tooltip = FunctionRef<String()> {[&]() -> String {
                                              return Format(g.builder.arena,
                                                            "Level of this layer's output.\n\n{}",
@@ -700,6 +651,12 @@ static void DoMixerRow(GuiState& g, u8 layer_index, Box root) {
                                                                                 layer_processor.peak_meter,
                                                                                 peak_meter_options)
                                                                .tooltip);
+                                         }},
+                                         .value_popup = FunctionRef<String()> {[&]() -> String {
+                                             return PeakMeterTooltipText(g.builder.arena,
+                                                                         layer_processor.peak_meter,
+                                                                         peak_meter_options)
+                                                 .value_popup;
                                          }},
                                      });
         if (auto const r = BoxRect(g.builder, meter_box))
@@ -727,15 +684,12 @@ static void DoMixerRow(GuiState& g, u8 layer_index, Box root) {
     // Middle column: Pan knob + Stereo Width knob
     {
         auto const mid_col = DoBox(g.builder,
+                                   container,
                                    {
-                                       .parent = container,
-                                       .layout {
-                                           .size = layout::k_hug_contents,
-                                           .contents_gap = 6,
-                                           .contents_direction = layout::Direction::Column,
-                                           .contents_align = layout::Alignment::Middle,
-                                           .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                       },
+                                       .gap = 6,
+                                       .direction = Direction::Column,
+                                       .align = Align::Middle,
+                                       .cross_align = CrossAlign::Middle,
                                        .name = layer_index == 0 ? "layer-top.pan-stereo"_s : String {},
                                    });
 
@@ -759,15 +713,12 @@ static void DoMixerRow(GuiState& g, u8 layer_index, Box root) {
     // Right column: Pitch + Detune
     {
         auto const right_col = DoBox(g.builder,
+                                     container,
                                      {
-                                         .parent = container,
-                                         .layout {
-                                             .size = layout::k_hug_contents,
-                                             .contents_gap = 4,
-                                             .contents_direction = layout::Direction::Column,
-                                             .contents_align = layout::Alignment::Middle,
-                                             .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                         },
+                                         .gap = 4,
+                                         .direction = Direction::Column,
+                                         .align = Align::Middle,
+                                         .cross_align = CrossAlign::Middle,
                                          .name = layer_index == 0 ? "layer-top.tuning"_s : String {},
                                      });
 
@@ -791,10 +742,10 @@ static void DoMixerRow(GuiState& g, u8 layer_index, Box root) {
 
 static void DoWhitespace(GuiBuilder& builder, Box parent, f32 height, u64 loc_hash = SourceLocationHash()) {
     DoBox(builder,
+          parent,
           {
-              .parent = parent,
               .id_extra = loc_hash,
-              .layout {.size = {1, height}},
+              .size = {1, height},
           });
 }
 
@@ -803,18 +754,16 @@ static void DoPageTabs(GuiState& g, u8 layer_index, Box parent) {
     auto& layer_state = g.layer_panel_states[layer_index];
 
     auto const tabs_row = DoBox(g.builder,
+                                parent,
                                 {
-                                    .parent = parent,
-                                    .background_fill_colours = Col {.c = Col::Black, .alpha = 20},
-                                    .corner_rounding = k_panel_rounding,
-                                    .layout {
-                                        .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                        .contents_padding = {.lr = 3, .tb = 3},
-                                        .contents_gap = 2,
-                                        .contents_direction = layout::Direction::Row,
-                                        .contents_align = layout::Alignment::Middle,
-                                        .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                    },
+                                    .size = {k_fill, k_hug},
+                                    .padding = {.lr = 3, .tb = 3},
+                                    .gap = 2,
+                                    .direction = Direction::Row,
+                                    .align = Align::Middle,
+                                    .cross_align = CrossAlign::Middle,
+                                    .fill = Col {.c = Col::Black, .alpha = 20},
+                                    .radius = k_panel_rounding,
                                     .name = layer_index == 0 ? "layer.page-tabs"_s : String {},
                                 });
 
@@ -935,15 +884,12 @@ static void DoFilterPage(GuiState& g, u8 layer_index, Box parent) {
     constexpr f32 k_small_knob_w = 24.0f;
 
     auto const page = DoBox(g.builder,
+                            parent,
                             {
-                                .parent = parent,
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .margins = {.t = 15},
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = k_fill,
+                                .margins = {.t = 15},
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
 
     RegisterLayerNamedRect(
@@ -960,11 +906,9 @@ static void DoFilterPage(GuiState& g, u8 layer_index, Box parent) {
     // Visual filter at top.
     {
         auto const vis_box = DoBox(g.builder,
+                                   page,
                                    {
-                                       .parent = page,
-                                       .layout {
-                                           .size = {layout::k_fill_parent, 80},
-                                       },
+                                       .size = {k_fill, 80},
                                        .name = layer_index == 0 ? "main.filter-graph"_s : String {},
                                    });
         if (auto const r = BoxRect(g.builder, vis_box)) DoFilterGraph(g, layer_index, *r, greyed_out);
@@ -974,28 +918,21 @@ static void DoFilterPage(GuiState& g, u8 layer_index, Box parent) {
 
     // Envelope and controls side by side.
     auto const bottom_row = DoBox(g.builder,
+                                  page,
                                   {
-                                      .parent = page,
-                                      .layout {
-                                          .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                          .contents_gap = 12,
-                                          .contents_direction = layout::Direction::Row,
-                                          .contents_align = layout::Alignment::Start,
-                                      },
+                                      .size = {k_fill, k_hug},
+                                      .gap = 12,
+                                      .direction = Direction::Row,
                                   });
 
     // Type menu + compact knobs.
     {
         auto const controls_col = DoBox(g.builder,
+                                        bottom_row,
                                         {
-                                            .parent = bottom_row,
-                                            .layout {
-                                                .size = {layout::k_hug_contents, layout::k_hug_contents},
-                                                .contents_gap = 8,
-                                                .contents_direction = layout::Direction::Column,
-                                                .contents_align = layout::Alignment::Start,
-                                                .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                            },
+                                            .gap = 8,
+                                            .direction = Direction::Column,
+                                            .cross_align = CrossAlign::Middle,
                                             .name = layer_index == 0 ? "main.filter-controls"_s : String {},
                                         });
 
@@ -1009,15 +946,12 @@ static void DoFilterPage(GuiState& g, u8 layer_index, Box parent) {
                         });
 
         auto const knobs_row = DoBox(g.builder,
+                                     controls_col,
                                      {
-                                         .parent = controls_col,
-                                         .layout {
-                                             .size = layout::k_hug_contents,
-                                             .contents_gap = 12,
-                                             .contents_direction = layout::Direction::Row,
-                                             .contents_align = layout::Alignment::Middle,
-                                             .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                         },
+                                         .gap = 12,
+                                         .direction = Direction::Row,
+                                         .align = Align::Middle,
+                                         .cross_align = CrossAlign::Middle,
                                      });
 
         {
@@ -1053,11 +987,9 @@ static void DoFilterPage(GuiState& g, u8 layer_index, Box parent) {
     // Narrower envelope.
     {
         auto const envelope_box = DoBox(g.builder,
+                                        bottom_row,
                                         {
-                                            .parent = bottom_row,
-                                            .layout {
-                                                .size = {layout::k_fill_parent, 60},
-                                            },
+                                            .size = {k_fill, 60},
                                             .name = layer_index == 0 ? "main.filter-envelope"_s : String {},
                                         });
 
@@ -1083,14 +1015,11 @@ static void DoEqPage(GuiState& g, u8 layer_index, Box parent) {
     constexpr f32 k_small_knob_w = 24.0f;
 
     auto const page = DoBox(g.builder,
+                            parent,
                             {
-                                .parent = parent,
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = k_fill,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
 
     // EqOn heading
@@ -1108,11 +1037,9 @@ static void DoEqPage(GuiState& g, u8 layer_index, Box parent) {
     // Visual EQ at top.
     {
         auto const vis_box = DoBox(g.builder,
+                                   page,
                                    {
-                                       .parent = page,
-                                       .layout {
-                                           .size = {layout::k_fill_parent, 140},
-                                       },
+                                       .size = {k_fill, 140},
                                        .name = layer_index == 0 ? "eq.graph"_s : String {},
                                    });
         if (auto const r = BoxRect(g.builder, vis_box)) DoEqGraph(g, layer_index, *r, greyed_out);
@@ -1122,14 +1049,11 @@ static void DoEqPage(GuiState& g, u8 layer_index, Box parent) {
 
     // Compact band control rows at the bottom.
     auto const bands_container = DoBox(g.builder,
+                                       page,
                                        {
-                                           .parent = page,
-                                           .layout {
-                                               .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                               .contents_gap = 8,
-                                               .contents_direction = layout::Direction::Column,
-                                               .contents_align = layout::Alignment::Start,
-                                           },
+                                           .size = {k_fill, k_hug},
+                                           .gap = 8,
+                                           .direction = Direction::Column,
                                            .name = layer_index == 0 ? "eq.bands"_s : String {},
                                        });
 
@@ -1139,38 +1063,31 @@ static void DoEqPage(GuiState& g, u8 layer_index, Box parent) {
                                     LayerParamIndex gain_param,
                                     u8 band_number) {
         auto const row = DoBox(g.builder,
+                               bands_container,
                                {
-                                   .parent = bands_container,
                                    .id_extra = band_number,
-                                   .layout {
-                                       .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                       .contents_gap = 20,
-                                       .contents_direction = layout::Direction::Row,
-                                       .contents_align = layout::Alignment::Middle,
-                                       .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                   },
+                                   .size = {k_fill, k_hug},
+                                   .gap = 20,
+                                   .direction = Direction::Row,
+                                   .align = Align::Middle,
+                                   .cross_align = CrossAlign::Middle,
                                });
 
         auto const label_and_menu = DoBox(g.builder,
+                                          row,
                                           {
-                                              .parent = row,
-                                              .layout {
-                                                  .size = layout::k_hug_contents,
-                                                  .contents_gap = 5,
-                                                  .contents_direction = layout::Direction::Row,
-                                                  .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                              },
+                                              .gap = 5,
+                                              .direction = Direction::Row,
+                                              .cross_align = CrossAlign::Middle,
                                           });
 
         DoBox(g.builder,
+              label_and_menu,
               {
-                  .parent = label_and_menu,
                   .text = Format(g.scratch_arena, "{}", band_number),
-                  .text_colours = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
-                  .text_justification = TextJustification::CentredLeft,
-                  .layout {
-                      .size = {8, k_font_body_size},
-                  },
+                  .text_colour = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
+                  .text_justify = TextJustification::CentredLeft,
+                  .size = {8, k_font_body_size},
               });
 
         DoMenuParameter(g,
@@ -1281,13 +1198,9 @@ static Box DoVariationButton(GuiState& g, u8 layer_index, Box row, VariationButt
                         auto const root =
                             DoBox(g.builder,
                                   {
-                                      .layout {
-                                          .size = layout::k_hug_contents,
-                                          .contents_padding = {.lr = 8, .tb = 6},
-                                          .contents_gap = 6,
-                                          .contents_direction = layout::Direction::Column,
-                                          .contents_align = layout::Alignment::Start,
-                                      },
+                                      .padding = {.lr = 8, .tb = 6},
+                                      .gap = 6,
+                                      .direction = Direction::Column,
                                       .name = is_screenshot_subject ? "granular.variation-menu"_s : String {},
                                   });
 
@@ -1297,27 +1210,21 @@ static Box DoVariationButton(GuiState& g, u8 layer_index, Box row, VariationButt
                         auto const do_row = [&](DescribedParamValue const& param,
                                                 bool greyed_out,
                                                 u64 loc_hash = SourceLocationHash()) {
-                            auto const param_row =
-                                DoBox(g.builder,
-                                      {
-                                          .parent = root,
-                                          .id_extra = loc_hash,
-                                          .layout {
-                                              .size = layout::k_hug_contents,
-                                              .contents_gap = k_page_row_gap_x,
-                                              .contents_direction = layout::Direction::Row,
-                                              .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                          },
-                                      });
+                            auto const param_row = DoBox(g.builder,
+                                                         root,
+                                                         {
+                                                             .id_extra = loc_hash,
+                                                             .gap = k_page_row_gap_x,
+                                                             .direction = Direction::Row,
+                                                             .cross_align = CrossAlign::Middle,
+                                                         });
                             DoBox(g.builder,
+                                  param_row,
                                   {
-                                      .parent = param_row,
                                       .text = param.info.gui_label,
-                                      .text_colours = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
-                                      .text_justification = TextJustification::CentredRight,
-                                      .layout {
-                                          .size = {70, k_font_body_size},
-                                      },
+                                      .text_colour = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
+                                      .text_justify = TextJustification::CentredRight,
+                                      .size = {70, k_font_body_size},
                                       .tooltip = FunctionRef<String()> {[&]() -> String {
                                           return ParamTooltipText(param, g.builder.arena, greyed_out);
                                       }},
@@ -1355,15 +1262,12 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
     bool const greyed_out = !params.BoolValue(layer_index, LayerParamIndex::LfoOn);
 
     auto const page = DoBox(g.builder,
+                            parent,
                             {
-                                .parent = parent,
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_gap = k_page_row_gap_y,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                },
+                                .size = k_fill,
+                                .gap = k_page_row_gap_y,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Middle,
                             });
 
     // LfoOn
@@ -1373,13 +1277,10 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
         "lfo.on"_s,
         DoButtonParameter(g,
                           DoBox(g.builder,
+                                page,
                                 {
-                                    .parent = page,
-                                    .layout {
-                                        .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                        .contents_direction = layout::Direction::Row,
-                                        .contents_align = layout::Alignment::Start,
-                                    },
+                                    .size = {k_fill, k_hug},
+                                    .direction = Direction::Row,
                                 }),
                           params.DescribedValue(layer_index, LayerParamIndex::LfoOn),
                           {.extra_clickable_width = k_section_toggle_extra_clickable_width}));
@@ -1388,11 +1289,9 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
 
     // Visual display of the LFO shape.
     auto const vis_box = DoBox(g.builder,
+                               page,
                                {
-                                   .parent = page,
-                                   .layout {
-                                       .size = {layout::k_fill_parent, 70},
-                                   },
+                                   .size = {k_fill, 70},
                                    .name = layer_index == 0 ? "lfo.display"_s : String {},
                                });
     // We defer it so it's drawn using the latest versions of parameter values that might have been modified
@@ -1405,15 +1304,11 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
 
     // Menu + label rows
     auto const menu_rows = DoBox(g.builder,
+                                 page,
                                  {
-                                     .parent = page,
-                                     .layout {
-                                         .size = layout::k_hug_contents,
-                                         .contents_gap = k_page_row_gap_y,
-                                         .contents_direction = layout::Direction::Column,
-                                         .contents_align = layout::Alignment::Start,
-                                         .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                     },
+                                     .gap = k_page_row_gap_y,
+                                     .direction = Direction::Column,
+                                     .cross_align = CrossAlign::Middle,
                                      .name = layer_index == 0 ? "lfo.menus"_s : String {},
                                  });
     auto const do_menu_label_row = [&](LayerParamIndex param_index,
@@ -1423,46 +1318,39 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
         auto const param = params.DescribedValue(layer_index, param_index);
 
         auto const row = DoBox(g.builder,
+                               menu_rows,
                                {
-                                   .parent = menu_rows,
                                    .id_extra = loc_hash,
-                                   .layout {
-                                       .size = layout::k_hug_contents,
-                                       .contents_direction = layout::Direction::Row,
-                                       .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                   },
+                                   .direction = Direction::Row,
+                                   .cross_align = CrossAlign::Middle,
                                });
 
         auto const label_cell = DoBox(g.builder,
+                                      row,
                                       {
-                                          .parent = row,
-                                          .layout {
-                                              .size = {48, k_font_body_size},
-                                              .contents_padding = {.r = k_page_row_gap_x},
-                                              .contents_gap = 3,
-                                              .contents_direction = layout::Direction::Row,
-                                              .contents_align = layout::Alignment::End,
-                                              .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                          },
+                                          .size = {48, k_font_body_size},
+                                          .padding = {.r = k_page_row_gap_x},
+                                          .gap = 3,
+                                          .direction = Direction::Row,
+                                          .align = Align::End,
+                                          .cross_align = CrossAlign::Middle,
                                       });
 
         if (warning_tooltip.size)
             DoBox(g.builder,
+                  label_cell,
                   {
-                      .parent = label_cell,
                       .text = ICON_FA_TRIANGLE_EXCLAMATION,
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
-                      .text_colours = {Col {.c = Col::Yellow}},
+                      .text_colour = {Col {.c = Col::Yellow}},
                       .value_popup = warning_tooltip,
                   });
 
         DoBox(g.builder,
+              label_cell,
               {
-                  .parent = label_cell,
                   .text = param.info.gui_label,
-                  .text_sizing = TextSizing::Hug,
-                  .text_colours = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
+                  .text_colour = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
               });
 
         auto const tooltip = ({
@@ -1536,14 +1424,11 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
     // Knobs row: Amount + Rate column
     {
         auto const knobs_row = DoBox(g.builder,
+                                     page,
                                      {
-                                         .parent = page,
-                                         .layout {
-                                             .size = layout::k_hug_contents,
-                                             .contents_gap = 20,
-                                             .contents_direction = layout::Direction::Row,
-                                             .contents_align = layout::Alignment::Middle,
-                                         },
+                                         .gap = 20,
+                                         .direction = Direction::Row,
+                                         .align = Align::Middle,
                                          .name = layer_index == 0 ? "lfo.knobs"_s : String {},
                                      });
 
@@ -1565,15 +1450,12 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
 
         // Rate column
         auto const rate_col = DoBox(g.builder,
+                                    knobs_row,
                                     {
-                                        .parent = knobs_row,
-                                        .layout {
-                                            .size = layout::k_hug_contents,
-                                            .contents_gap = 3,
-                                            .contents_direction = layout::Direction::Column,
-                                            .contents_align = layout::Alignment::Middle,
-                                            .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                        },
+                                        .gap = 3,
+                                        .direction = Direction::Column,
+                                        .align = Align::Middle,
+                                        .cross_align = CrossAlign::Middle,
                                     });
 
         if (params.BoolValue(layer_index, LayerParamIndex::LfoSyncSwitch)) {
@@ -1601,7 +1483,7 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
                           rate_col,
                           sync_param,
                           {
-                              .width = layout::k_hug_contents,
+                              .width = k_hug,
                               .greyed_out = greyed_out,
                               .override_tooltip = ParamTooltipText(sync_param, g.builder.arena, greyed_out),
                           });
@@ -1619,16 +1501,13 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
     constexpr auto k_wide_control_width = 156;
 
     auto const page = DoBox(g.builder,
+                            parent,
                             {
-                                .parent = parent,
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .margins = {.t = 15},
-                                    .contents_gap = 6,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                },
+                                .size = k_fill,
+                                .margins = {.t = 15},
+                                .gap = 6,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Middle,
                             });
 
     // Helper for int dragger + label rows (Transpose, PitchBend)
@@ -1636,26 +1515,21 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
         auto const param = params.DescribedValue(layer_index, param_index);
 
         auto const row = DoBox(g.builder,
+                               page,
                                {
-                                   .parent = page,
                                    .id_extra = loc_hash,
-                                   .layout {
-                                       .size = layout::k_hug_contents,
-                                       .contents_gap = k_page_row_gap_x,
-                                       .contents_direction = layout::Direction::Row,
-                                       .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                   },
+                                   .gap = k_page_row_gap_x,
+                                   .direction = Direction::Row,
+                                   .cross_align = CrossAlign::Middle,
                                });
 
         DoBox(g.builder,
+              row,
               {
-                  .parent = row,
                   .text = param.info.gui_label,
-                  .text_colours = k_glass_text_col,
-                  .text_justification = TextJustification::CentredRight,
-                  .layout {
-                      .size = {k_play_label_width, k_font_body_size},
-                  },
+                  .text_colour = k_glass_text_col,
+                  .text_justify = TextJustification::CentredRight,
+                  .size = {k_play_label_width, k_font_body_size},
                   .tooltip = FunctionRef<String()> {[&]() -> String { return param.info.tooltip; }},
               });
 
@@ -1685,37 +1559,30 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
         bool const state = param.BoolValue();
 
         auto const row = DoBox(g.builder,
+                               page,
                                {
-                                   .parent = page,
                                    .id_extra = (u64)param.info.id,
-                                   .layout {
-                                       .size = layout::k_hug_contents,
-                                       .contents_gap = k_page_row_gap_x,
-                                       .contents_direction = layout::Direction::Row,
-                                       .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                   },
+                                   .gap = k_page_row_gap_x,
+                                   .direction = Direction::Row,
+                                   .cross_align = CrossAlign::Middle,
+                                   .button = true,
                                    .tooltip = FunctionRef<String()> {[&]() -> String {
                                        return ParamTooltipText(param, g.builder.arena);
                                    }},
                                    .tooltip_footer = ParamClickableTooltipFooter(param),
-                                   .button_behaviour = imgui::ButtonConfig {},
                                });
 
         DoBox(g.builder,
+              row,
               {
-                  .parent = row,
                   .text = param.info.gui_label,
-                  .text_colours =
+                  .text_colour =
                       ColSet {
                           .base = k_glass_text_col,
                           .hot = k_glass_text_hot_col,
-                          .active = k_glass_text_hot_col,
                       },
-                  .text_justification = TextJustification::CentredRight,
-                  .parent_dictates_hot_and_active = true,
-                  .layout {
-                      .size = {k_play_label_width, k_font_body_size},
-                  },
+                  .text_justify = TextJustification::CentredRight,
+                  .size = {k_play_label_width, k_font_body_size},
               });
 
         DoToggleIcon(g.builder,
@@ -1738,25 +1605,20 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
         auto const param = params.DescribedValue(layer_index, LayerParamIndex::MonophonicMode);
 
         auto const row = DoBox(g.builder,
+                               page,
                                {
-                                   .parent = page,
-                                   .layout {
-                                       .size = layout::k_hug_contents,
-                                       .contents_gap = k_page_row_gap_x,
-                                       .contents_direction = layout::Direction::Row,
-                                       .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                   },
+                                   .gap = k_page_row_gap_x,
+                                   .direction = Direction::Row,
+                                   .cross_align = CrossAlign::Middle,
                                });
 
         DoBox(g.builder,
+              row,
               {
-                  .parent = row,
                   .text = param.info.gui_label,
-                  .text_colours = k_glass_text_col,
-                  .text_justification = TextJustification::CentredRight,
-                  .layout {
-                      .size = {k_play_label_width, k_font_body_size},
-                  },
+                  .text_colour = k_glass_text_col,
+                  .text_justify = TextJustification::CentredRight,
+                  .size = {k_play_label_width, k_font_body_size},
                   .tooltip = FunctionRef<String()> {[&]() -> String { return param.info.tooltip; }},
               });
 
@@ -1771,26 +1633,21 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
         bool const mpe_enabled =
             g.engine.processor.performance_settings.Load(LoadMemoryOrder::Relaxed).mpe_enabled;
         auto const row = DoBox(g.builder,
+                               page,
                                {
-                                   .parent = page,
-                                   .layout {
-                                       .size = layout::k_hug_contents,
-                                       .contents_gap = k_page_row_gap_x,
-                                       .contents_direction = layout::Direction::Row,
-                                       .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                   },
+                                   .gap = k_page_row_gap_x,
+                                   .direction = Direction::Row,
+                                   .cross_align = CrossAlign::Middle,
                                });
 
         DoBox(
             g.builder,
+            row,
             {
-                .parent = row,
                 .text = "MPE"_s,
-                .text_colours = k_glass_text_col,
-                .text_justification = TextJustification::CentredRight,
-                .layout {
-                    .size = {k_play_label_width, k_font_body_size},
-                },
+                .text_colour = k_glass_text_col,
+                .text_justify = TextJustification::CentredRight,
+                .size = {k_play_label_width, k_font_body_size},
                 .tooltip =
                     "MIDI Polyphonic Expression (MPE) gives every note its own channel, so a compatible keyboard can shape one note of a chord without touching the rest. Floe always applies per-note pitch bend; press and slide are yours to route here.\n\n"
                     "MPE has to be switched on in the Performance Controls panel first."_s,
@@ -1799,97 +1656,73 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
         // Like MenuOpenButton, but the summary mixes icon-font and body-font segments.
         auto const menu_btn = DoBox(
             g.builder,
+            row,
             {
-                .parent = row,
-                .background_fill_colours = k_glass_control_back_col,
-                .background_fill_auto_hot_active_overlay = true,
-                .corner_rounding = k_corner_rounding,
-                .layout {
-                    .size = {k_wide_control_width, layout::k_hug_contents},
-                    .contents_padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
-                    .contents_gap = 4,
-                    .contents_direction = layout::Direction::Row,
-                    .contents_align = layout::Alignment::Justify,
-                    .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                },
+                .size = {k_wide_control_width, k_hug},
+                .padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
+                .gap = 4,
+                .direction = Direction::Row,
+                .align = Align::Justify,
+                .cross_align = CrossAlign::Middle,
+                .fill = k_glass_control_back_col,
+                .radius = k_corner_rounding,
+                .button = true,
+                .highlight = true,
                 .tooltip =
                     "Open this layer's press and slide routing. The summary shows what each is set to: the target icon is press, the up-down arrow is slide.\n\n"
                     "This needs a MIDI Polyphonic Expression (MPE) keyboard, and MPE switched on in the Performance Controls panel."_s,
-                .button_behaviour = imgui::ButtonConfig {},
             });
 
         auto const summary_colours = ColSet {
             .base = k_glass_text_col,
             .hot = k_glass_text_hot_col,
-            .active = k_glass_text_hot_col,
         };
 
         {
             auto const segments = DoBox(g.builder,
+                                        menu_btn,
                                         {
-                                            .parent = menu_btn,
-                                            .parent_dictates_hot_and_active = true,
-                                            .layout {
-                                                .size = layout::k_hug_contents,
-                                                .contents_gap = 6,
-                                                .contents_direction = layout::Direction::Row,
-                                                .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                            },
+                                            .gap = 6,
+                                            .direction = Direction::Row,
+                                            .cross_align = CrossAlign::Middle,
                                         });
 
             auto const do_segment =
                 [&](String icon, DescribedParamValue const& dest, u64 loc_hash = SourceLocationHash()) {
-                    auto const segment =
-                        DoBox(g.builder,
-                              {
-                                  .parent = segments,
-                                  .id_extra = loc_hash,
-                                  .parent_dictates_hot_and_active = true,
-                                  .layout {
-                                      .size = layout::k_hug_contents,
-                                      .contents_gap = 3,
-                                      .contents_direction = layout::Direction::Row,
-                                      .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                  },
-                              });
+                    auto const segment = DoBox(g.builder,
+                                               segments,
+                                               {
+                                                   .id_extra = loc_hash,
+                                                   .gap = 3,
+                                                   .direction = Direction::Row,
+                                                   .cross_align = CrossAlign::Middle,
+                                               });
                     DoBox(g.builder,
+                          segment,
                           {
-                              .parent = segment,
                               .text = icon,
-                              .text_sizing = TextSizing::Hug,
                               .font = FontType::Icons,
                               .font_size = 10,
-                              .text_colours =
-                                  ColSet {
-                                      .base = k_glass_text_dimmed_col,
-                                      .hot = k_glass_text_dimmed_col,
-                                      .active = k_glass_text_dimmed_col,
-                                  },
-                              .parent_dictates_hot_and_active = true,
+                              .text_colour = k_glass_text_dimmed_col,
                           });
                     DoBox(g.builder,
+                          segment,
                           {
-                              .parent = segment,
                               .text = ParamMenuText(dest.info.index, dest.LinearValue()),
-                              .text_sizing = TextSizing::Hug,
-                              .text_colours = summary_colours,
-                              .parent_dictates_hot_and_active = true,
+                              .text_colour = summary_colours,
                           });
                 };
 
             if (!mpe_enabled) {
                 DoBox(g.builder,
+                      segments,
                       {
-                          .parent = segments,
                           .text = "Inactive"_s,
-                          .text_sizing = TextSizing::Hug,
-                          .text_colours =
+                          .text_colour =
                               ColSet {
                                   .base = k_glass_text_dimmed_col,
                                   .hot = k_glass_text_col,
-                                  .active = k_glass_text_col,
                               },
-                          .parent_dictates_hot_and_active = true,
                       });
             } else {
                 do_segment(ICON_FA_BULLSEYE, press_dest);
@@ -1898,13 +1731,11 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
         }
 
         DoBox(g.builder,
+              menu_btn,
               {
-                  .parent = menu_btn,
                   .text = ICON_FA_CARET_DOWN,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
-                  .text_colours = summary_colours,
-                  .parent_dictates_hot_and_active = true,
+                  .text_colour = summary_colours,
               });
 
         auto const popup_id = (imgui::Id)(SourceLocationHash() ^ (u64)layer_index);
@@ -1922,53 +1753,41 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
 
                             auto const root = DoBox(g.builder,
                                                     {
-                                                        .layout {
-                                                            .size = layout::k_hug_contents,
-                                                            .contents_padding = {.lr = 8, .tb = 6},
-                                                            .contents_gap = 6,
-                                                            .contents_direction = layout::Direction::Column,
-                                                            .contents_align = layout::Alignment::Start,
-                                                        },
+                                                        .padding = {.lr = 8, .tb = 6},
+                                                        .gap = 6,
+                                                        .direction = Direction::Column,
                                                     });
 
                             if (!mpe_enabled) {
                                 auto const note = DoBox(
                                     g.builder,
+                                    root,
                                     {
-                                        .parent = root,
-                                        .layout {
-                                            .size = layout::k_hug_contents,
-                                            .contents_gap = 4,
-                                            .contents_direction = layout::Direction::Row,
-                                            .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                        },
+                                        .gap = 4,
+                                        .direction = Direction::Row,
+                                        .cross_align = CrossAlign::Middle,
+                                        .button = true,
                                         .tooltip =
                                             "Press and slide only have an effect when MPE is enabled for this instance. Click to open the Performance Controls panel"_s,
-                                        .button_behaviour = imgui::ButtonConfig {},
                                     });
 
                                 DoBox(g.builder,
+                                      note,
                                       {
-                                          .parent = note,
                                           .text = ICON_FA_TRIANGLE_EXCLAMATION,
-                                          .text_sizing = TextSizing::Hug,
                                           .font = FontType::Icons,
-                                          .text_colours = {Col {.c = Col::Yellow}},
-                                          .parent_dictates_hot_and_active = true,
+                                          .text_colour = {Col {.c = Col::Yellow}},
                                       });
 
                                 DoBox(g.builder,
+                                      note,
                                       {
-                                          .parent = note,
                                           .text = "MPE is off — open Performance Controls"_s,
-                                          .text_sizing = TextSizing::Hug,
-                                          .text_colours =
+                                          .text_colour =
                                               ColSet {
                                                   .base = k_dark_text_dimmed_col,
                                                   .hot = k_dark_text_col,
-                                                  .active = k_dark_text_col,
                                               },
-                                          .parent_dictates_hot_and_active = true,
                                       });
 
                                 if (note.button_fired) {
@@ -1983,31 +1802,25 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                                 auto const dest_param = params.DescribedValue(layer_index, dest_index);
                                 auto const amount_param = params.DescribedValue(layer_index, amount_index);
 
-                                auto const mpe_row =
-                                    DoBox(g.builder,
-                                          {
-                                              .parent = root,
-                                              .id_extra = loc_hash,
-                                              .layout {
-                                                  .size = layout::k_hug_contents,
-                                                  .contents_gap = k_narrow_control_gap_x,
-                                                  .contents_direction = layout::Direction::Row,
-                                                  .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                              },
-                                          });
+                                auto const mpe_row = DoBox(g.builder,
+                                                           root,
+                                                           {
+                                                               .id_extra = loc_hash,
+                                                               .gap = k_narrow_control_gap_x,
+                                                               .direction = Direction::Row,
+                                                               .cross_align = CrossAlign::Middle,
+                                                           });
 
                                 auto const mpe_label_cell =
                                     DoBox(g.builder,
+                                          mpe_row,
                                           {
-                                              .parent = mpe_row,
-                                              .layout {
-                                                  .size = {55, k_font_body_size},
-                                                  .margins {.r = k_page_row_gap_x - k_narrow_control_gap_x},
-                                                  .contents_gap = 3,
-                                                  .contents_direction = layout::Direction::Row,
-                                                  .contents_align = layout::Alignment::End,
-                                                  .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                              },
+                                              .size = {55, k_font_body_size},
+                                              .margins {.r = k_page_row_gap_x - k_narrow_control_gap_x},
+                                              .gap = 3,
+                                              .direction = Direction::Row,
+                                              .align = Align::End,
+                                              .cross_align = CrossAlign::Middle,
                                           });
 
                                 auto const warning_tooltip = ({
@@ -2037,22 +1850,20 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
 
                                 if (warning_tooltip.size) {
                                     DoBox(g.builder,
+                                          mpe_label_cell,
                                           {
-                                              .parent = mpe_label_cell,
                                               .text = ICON_FA_TRIANGLE_EXCLAMATION,
-                                              .text_sizing = TextSizing::Hug,
                                               .font = FontType::Icons,
-                                              .text_colours = {Col {.c = Col::Yellow}},
+                                              .text_colour = {Col {.c = Col::Yellow}},
                                               .value_popup = warning_tooltip,
                                           });
                                 }
 
                                 DoBox(g.builder,
+                                      mpe_label_cell,
                                       {
-                                          .parent = mpe_label_cell,
                                           .text = dest_param.info.gui_label,
-                                          .text_sizing = TextSizing::Hug,
-                                          .text_colours = k_glass_text_col,
+                                          .text_colour = k_glass_text_col,
                                           .tooltip = FunctionRef<String()> {[&]() -> String {
                                               return dest_param.info.tooltip;
                                           }},
@@ -2093,40 +1904,31 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
     }
 
     auto const key_range_rows = DoBox(g.builder,
+                                      page,
                                       {
-                                          .parent = page,
-                                          .layout {
-                                              .size = layout::k_hug_contents,
-                                              .contents_gap = k_page_row_gap_y,
-                                              .contents_direction = layout::Direction::Column,
-                                              .contents_align = layout::Alignment::Start,
-                                          },
+                                          .gap = k_page_row_gap_y,
+                                          .direction = Direction::Column,
                                           .name = layer_index == 0 ? "key-range-rows"_s : String {},
                                       });
 
     // Key Range row
     {
         auto const row = DoBox(g.builder,
+                               key_range_rows,
                                {
-                                   .parent = key_range_rows,
-                                   .layout {
-                                       .size = layout::k_hug_contents,
-                                       .contents_gap = k_narrow_control_gap_x,
-                                       .contents_direction = layout::Direction::Row,
-                                       .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                   },
+                                   .gap = k_narrow_control_gap_x,
+                                   .direction = Direction::Row,
+                                   .cross_align = CrossAlign::Middle,
                                });
 
         DoBox(g.builder,
+              row,
               {
-                  .parent = row,
                   .text = "Key Range"_s,
-                  .text_colours = k_glass_text_col,
-                  .text_justification = TextJustification::CentredRight,
-                  .layout {
-                      .size = {k_play_label_width, k_font_body_size},
-                      .margins {.r = k_page_row_gap_x - k_narrow_control_gap_x},
-                  },
+                  .text_colour = k_glass_text_col,
+                  .text_justify = TextJustification::CentredRight,
+                  .size = {k_play_label_width, k_font_body_size},
+                  .margins {.r = k_page_row_gap_x - k_narrow_control_gap_x},
                   .tooltip = params.DescribedValue(layer_index, LayerParamIndex::KeyRangeLow).info.tooltip,
               });
 
@@ -2152,27 +1954,22 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
     // Key Fade row
     {
         auto const row = DoBox(g.builder,
+                               key_range_rows,
                                {
-                                   .parent = key_range_rows,
-                                   .layout {
-                                       .size = layout::k_hug_contents,
-                                       .contents_gap = k_narrow_control_gap_x,
-                                       .contents_direction = layout::Direction::Row,
-                                       .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                   },
+                                   .gap = k_narrow_control_gap_x,
+                                   .direction = Direction::Row,
+                                   .cross_align = CrossAlign::Middle,
                                });
 
         DoBox(
             g.builder,
+            row,
             {
-                .parent = row,
                 .text = "Key Fade"_s,
-                .text_colours = k_glass_text_col,
-                .text_justification = TextJustification::CentredRight,
-                .layout {
-                    .size = {k_play_label_width, k_font_body_size},
-                    .margins {.r = k_page_row_gap_x - k_narrow_control_gap_x},
-                },
+                .text_colour = k_glass_text_col,
+                .text_justify = TextJustification::CentredRight,
+                .size = {k_play_label_width, k_font_body_size},
+                .margins {.r = k_page_row_gap_x - k_narrow_control_gap_x},
                 .tooltip = params.DescribedValue(layer_index, LayerParamIndex::KeyRangeLowFade).info.tooltip,
             });
 
@@ -2220,37 +2017,31 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
         });
 
         auto const col = DoBox(g.builder,
+                               page,
                                {
-                                   .parent = page,
-                                   .layout {
-                                       .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                       .margins = {.t = 4},
-                                       .contents_gap = 2,
-                                       .contents_direction = layout::Direction::Column,
-                                       .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                   },
+                                   .size = {k_fill, k_hug},
+                                   .margins = {.t = 4},
+                                   .gap = 2,
+                                   .direction = Direction::Column,
+                                   .cross_align = CrossAlign::Middle,
                                    .name = layer_index == 0 ? "velocity-curve"_s : String {},
                                });
         // Label
         DoBox(g.builder,
+              col,
               {
-                  .parent = col,
                   .text = "Velocity to volume curve"_s,
-                  .text_colours = k_glass_text_col,
-                  .text_justification = TextJustification::CentredLeft,
-                  .layout {
-                      .size = {layout::k_fill_parent, k_font_body_size},
-                  },
+                  .text_colour = k_glass_text_col,
+                  .text_justify = TextJustification::CentredLeft,
+                  .size = {k_fill, k_font_body_size},
                   .tooltip = k_velocity_curve_tooltip,
               });
 
         // Element
         auto const velo_box = DoBox(g.builder,
+                                    col,
                                     {
-                                        .parent = col,
-                                        .layout {
-                                            .size = {layout::k_fill_parent, 80},
-                                        },
+                                        .size = {k_fill, 80},
                                     });
 
         if (auto const r = BoxRect(g.builder, velo_box)) {
@@ -2328,37 +2119,28 @@ HarmonySelectionMenu(GuiState& g, LayerProcessor& layer, Box parent, HarmonyInte
                     [&g, &layer](GuiBuilder&) {
                         auto const popup_root = DoBox(g.builder,
                                                       {
-                                                          .layout {
-                                                              .size = layout::k_fill_parent,
-                                                              .contents_direction = layout::Direction::Row,
-                                                              .contents_align = layout::Alignment::Start,
-                                                          },
+                                                          .size = k_fill,
+                                                          .direction = Direction::Row,
                                                       });
 
                         // Left column: presets
                         {
-                            auto const presets_col =
-                                DoBox(g.builder,
-                                      {
-                                          .parent = popup_root,
-                                          .layout {
-                                              .size = {layout::k_hug_contents, layout::k_fill_parent},
-                                              .contents_direction = layout::Direction::Column,
-                                              .contents_align = layout::Alignment::Start,
-                                          },
-                                      });
+                            auto const presets_col = DoBox(g.builder,
+                                                           popup_root,
+                                                           {
+                                                               .size = {k_hug, k_fill},
+                                                               .direction = Direction::Column,
+                                                           });
 
                             DoBox(g.builder,
+                                  presets_col,
                                   {
-                                      .parent = presets_col,
                                       .text = "PRESETS"_s,
                                       .font = FontType::Heading3,
-                                      .text_colours = Col {.c = Col::Subtext0},
-                                      .text_justification = TextJustification::CentredLeft,
-                                      .layout {
-                                          .size = {layout::k_fill_parent, 20},
-                                          .margins = {.l = 8, .t = 2, .b = 2},
-                                      },
+                                      .text_colour = Col {.c = Col::Subtext0},
+                                      .text_justify = TextJustification::CentredLeft,
+                                      .size = {k_fill, 20},
+                                      .margins = {.l = 8, .t = 2, .b = 2},
                                   });
 
                             auto const current_intervals = layer.harmony_intervals.GetBlockwise();
@@ -2366,14 +2148,12 @@ HarmonySelectionMenu(GuiState& g, LayerProcessor& layer, Box parent, HarmonyInte
                                 auto const& preset = k_harmony_presets[i];
                                 if (preset.divider_before)
                                     DoBox(g.builder,
+                                          presets_col,
                                           {
-                                              .parent = presets_col,
                                               .id_extra = SourceLocationHash() + i,
-                                              .background_fill_colours = Col {.c = Col::Surface2},
-                                              .layout {
-                                                  .size = {layout::k_fill_parent, 1},
-                                                  .margins = {.tb = 2},
-                                              },
+                                              .size = {k_fill, 1},
+                                              .margins = {.tb = 2},
+                                              .fill = Col {.c = Col::Surface2},
                                           });
                                 bool const is_selected = current_intervals == preset.intervals;
                                 auto const item = MenuItem(g.builder,
@@ -2394,12 +2174,10 @@ HarmonySelectionMenu(GuiState& g, LayerProcessor& layer, Box parent, HarmonyInte
 
                         // Divider
                         DoBox(g.builder,
+                              popup_root,
                               {
-                                  .parent = popup_root,
-                                  .background_fill_colours = Col {.c = Col::Surface2},
-                                  .layout {
-                                      .size = {1, layout::k_fill_parent},
-                                  },
+                                  .size = {1, k_fill},
+                                  .fill = Col {.c = Col::Surface2},
                               });
 
                         // Right column: interval grid (manually laid out)
@@ -2411,11 +2189,9 @@ HarmonySelectionMenu(GuiState& g, LayerProcessor& layer, Box parent, HarmonyInte
                             constexpr f32 k_pad = 4;
 
                             auto const grid_box = DoBox(g.builder,
+                                                        popup_root,
                                                         {
-                                                            .parent = popup_root,
-                                                            .layout {
-                                                                .size = layout::k_fill_parent,
-                                                            },
+                                                            .size = k_fill,
                                                         });
 
                             if (auto const vp_r = BoxRect(g.builder, grid_box)) {
@@ -2550,14 +2326,11 @@ static void DoPlaybackPage(GuiState& g, u8 layer_index, Box parent) {
     }
 
     auto const page = DoBox(g.builder,
+                            parent,
                             {
-                                .parent = parent,
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_gap = k_page_row_gap_y,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = k_fill,
+                                .gap = k_page_row_gap_y,
+                                .direction = Direction::Column,
                             });
 
     // Waveform Instruments ignore play mode, reverse and loop mode, so those controls are hidden.
@@ -2574,7 +2347,7 @@ static void DoPlaybackPage(GuiState& g, u8 layer_index, Box parent) {
             page,
             param,
             {
-                .width = layout::k_fill_parent,
+                .width = k_fill,
                 .label = false,
                 .do_extra_row_buttons = IsGranular(play_mode) ? FunctionRef<void(Box)> {[&](Box row) {
                     {
@@ -2621,21 +2394,17 @@ static void DoPlaybackPage(GuiState& g, u8 layer_index, Box parent) {
     // Waveform display + info strip
     {
         auto const waveform_group = DoBox(g.builder,
+                                          page,
                                           {
-                                              .parent = page,
-                                              .layout {
-                                                  .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                  .contents_direction = layout::Direction::Column,
-                                              },
+                                              .size = {k_fill, k_hug},
+                                              .direction = Direction::Column,
                                           });
 
         if (auto const r = BoxRect(g.builder,
                                    DoBox(g.builder,
+                                         waveform_group,
                                          {
-                                             .parent = waveform_group,
-                                             .layout {
-                                                 .size = {layout::k_fill_parent, 78},
-                                             },
+                                             .size = {k_fill, 78},
                                              .name = layer_index == 0 ? "playback.waveform"_s : String {},
                                          })))
             DoWaveformElement(
@@ -2654,13 +2423,10 @@ static void DoPlaybackPage(GuiState& g, u8 layer_index, Box parent) {
         auto const button =
             DoButtonParameter(g,
                               DoBox(g.builder,
+                                    page,
                                     {
-                                        .parent = page,
-                                        .layout {
-                                            .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                            .contents_direction = layout::Direction::Row,
-                                            .contents_align = layout::Alignment::Start,
-                                        },
+                                        .size = {k_fill, k_hug},
+                                        .direction = Direction::Row,
                                     }),
                               param,
                               {.extra_clickable_width = k_section_toggle_extra_clickable_width});
@@ -2672,26 +2438,23 @@ static void DoPlaybackPage(GuiState& g, u8 layer_index, Box parent) {
 
     if (!is_waveform_synth && IsGranular(play_mode)) {
         auto const granular_container = DoBox(g.builder,
+                                              page,
                                               {
-                                                  .parent = page,
-                                                  .layout {
-                                                      .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                      .margins = {.t = 2},
-                                                      .contents_gap = 12,
-                                                      .contents_direction = layout::Direction::Column,
-                                                  },
+                                                  .size = {k_fill, k_hug},
+                                                  .margins = {.t = 2},
+                                                  .gap = 12,
+                                                  .direction = Direction::Column,
                                               });
 
         auto const do_heading = [&g](Box parent, String text, u64 loc_hash = SourceLocationHash()) {
             DoBox(g.builder,
+                  parent,
                   {
-                      .parent = parent,
                       .id_extra = loc_hash,
                       .text = text,
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Heading3,
-                      .text_colours = k_glass_text_dimmed_col,
-                      .text_justification = TextJustification::CentredLeft,
+                      .text_colour = k_glass_text_dimmed_col,
+                      .text_justify = TextJustification::CentredLeft,
                   });
         };
 
@@ -2707,49 +2470,38 @@ static void DoPlaybackPage(GuiState& g, u8 layer_index, Box parent) {
 
         auto const do_row = [&g](Box parent, u64 loc_hash = SourceLocationHash()) {
             return DoBox(g.builder,
+                         parent,
                          {
-                             .parent = parent,
                              .id_extra = loc_hash,
-                             .layout {
-                                 .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                 .contents_gap = 42,
-                                 .contents_direction = layout::Direction::Row,
-                                 .contents_align = layout::Alignment::Start,
-                                 .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                             },
+                             .size = {k_fill, k_hug},
+                             .gap = 42,
+                             .direction = Direction::Row,
+                             .cross_align = CrossAlign::Start,
                          });
         };
 
         auto const do_section = [&g,
                                  layer_index](Box parent, String name, u64 loc_hash = SourceLocationHash()) {
             return DoBox(g.builder,
+                         parent,
                          {
-                             .parent = parent,
                              .id_extra = loc_hash,
-                             .layout {
-                                 .size = layout::k_hug_contents,
-                                 .contents_gap = 4,
-                                 .contents_direction = layout::Direction::Column,
-                                 .contents_align = layout::Alignment::Start,
-                                 .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                             },
+                             .gap = 4,
+                             .direction = Direction::Column,
+                             .cross_align = CrossAlign::Start,
                              .name = layer_index == 0 ? name : String {},
                          });
         };
 
         auto const do_knob_container = [&g](Box parent, u64 loc_hash = SourceLocationHash()) {
             return DoBox(g.builder,
+                         parent,
                          {
-                             .parent = parent,
                              .id_extra = loc_hash,
-                             .layout {
-                                 .size = layout::k_hug_contents,
-                                 .margins = {.l = 2},
-                                 .contents_gap = 30,
-                                 .contents_direction = layout::Direction::Row,
-                                 .contents_align = layout::Alignment::Start,
-                                 .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                             },
+                             .margins = {.l = 2},
+                             .gap = 30,
+                             .direction = Direction::Row,
+                             .cross_align = CrossAlign::Start,
                          });
         };
 
@@ -2789,13 +2541,12 @@ static void DoPlaybackPage(GuiState& g, u8 layer_index, Box parent) {
 
                 // Inner box to allow the harmony menu to sit closer to the knob box.
                 auto const row_inner = DoBox(g.builder,
+                                             section,
                                              {
-                                                 .parent = section,
-                                                 .layout {
-                                                     .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                     .contents_gap = 20, // Gap before harmony menu.
-                                                     .contents_direction = layout::Direction::Row,
-                                                 },
+                                                 .size = {k_fill, k_hug},
+                                                 .gap = 20, // Gap before harmony menu.
+                                                 .direction = Direction::Row,
+                                                 .align = Align::Middle,
                                              });
 
                 auto const knob_box = do_knob_container(row_inner);
@@ -2831,14 +2582,11 @@ static void DoEnvelopeSection(GuiState& g, u8 layer_index, Box parent) {
     auto& params = g.engine.processor.main_params;
 
     auto const section = DoBox(g.builder,
+                               parent,
                                {
-                                   .parent = parent,
-                                   .layout {
-                                       .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                       .contents_direction = layout::Direction::Column,
-                                       .contents_align = layout::Alignment::Start,
-                                       .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                   },
+                                   .size = {k_fill, k_hug},
+                                   .direction = Direction::Column,
+                                   .cross_align = CrossAlign::Start,
                                    .name = layer_index == 0 ? "main.volume-envelope"_s : String {},
                                });
 
@@ -2862,13 +2610,11 @@ static void DoEnvelopeSection(GuiState& g, u8 layer_index, Box parent) {
 
     {
         auto const envelope_box = DoBox(g.builder,
+                                        section,
                                         {
-                                            .parent = section,
-                                            .layout {
-                                                .size = {layout::k_fill_parent, 80},
-                                                .margins {
-                                                    .tb = 10,
-                                                },
+                                            .size = {k_fill, 80},
+                                            .margins {
+                                                .tb = 10,
                                             },
                                         });
 
@@ -2889,13 +2635,10 @@ static void DoEnvelopeSection(GuiState& g, u8 layer_index, Box parent) {
 
 static void DoMainPage(GuiState& g, u8 layer_index, Box parent) {
     auto const page = DoBox(g.builder,
+                            parent,
                             {
-                                .parent = parent,
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = k_fill,
+                                .direction = Direction::Column,
                             });
 
     DoEnvelopeSection(g, layer_index, page);
@@ -2930,27 +2673,22 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
     auto const show_if_non_editable = [&](bool editable) { return editable || !is_sliced; };
 
     auto const page = DoBox(g.builder,
+                            parent,
                             {
-                                .parent = parent,
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_gap = k_page_row_gap_y,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                },
+                                .size = k_fill,
+                                .gap = k_page_row_gap_y,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Middle,
                             });
 
     // Heading row: ArpOn toggle + ArpMode menu. Hidden for sliced instruments.
     if (snapshot.activation == ArpGuiSnapshot::Activation::UserDefined) {
         auto const heading_row = DoBox(g.builder,
+                                       page,
                                        {
-                                           .parent = page,
-                                           .layout {
-                                               .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                               .contents_direction = layout::Direction::Row,
-                                               .contents_align = layout::Alignment::Justify,
-                                           },
+                                           .size = {k_fill, k_hug},
+                                           .direction = Direction::Row,
+                                           .align = Align::Justify,
                                            .name = layer_index == 0 ? "arp.heading-row"_s : String {},
                                        });
         DoButtonParameter(g,
@@ -2966,9 +2704,9 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
     // Step sequencer
     {
         auto const seq_box = DoBox(g.builder,
+                                   page,
                                    {
-                                       .parent = page,
-                                       .layout {.size = {layout::k_fill_parent, is_sliced ? 120.0f : 165.0f}},
+                                       .size = {k_fill, is_sliced ? 120.0f : 165.0f},
                                    });
 
         if (auto const r = BoxRect(g.builder, seq_box)) {
@@ -3001,85 +2739,71 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
     constexpr f32 k_control_width = 68;
 
     auto const controls = DoBox(g.builder,
+                                page,
                                 {
-                                    .parent = page,
-                                    .layout {
-                                        .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                        .contents_gap = 12,
-                                        .contents_direction = layout::Direction::Column,
-                                        .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                    },
+                                    .size = {k_fill, k_hug},
+                                    .gap = 12,
+                                    .direction = Direction::Column,
+                                    .cross_align = CrossAlign::Start,
                                 });
 
     auto const do_heading = [&](Box parent, String text, u64 loc_hash = SourceLocationHash()) {
         DoBox(g.builder,
+              parent,
               {
-                  .parent = parent,
                   .id_extra = loc_hash,
                   .text = text,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Heading3,
-                  .text_colours = k_glass_text_dimmed_col,
-                  .text_justification = TextJustification::CentredLeft,
+                  .text_colour = k_glass_text_dimmed_col,
+                  .text_justify = TextJustification::CentredLeft,
               });
     };
 
     auto const do_section = [&](Box parent, String name, u64 loc_hash = SourceLocationHash()) {
         return DoBox(g.builder,
+                     parent,
                      {
-                         .parent = parent,
                          .id_extra = loc_hash,
-                         .layout {
-                             .size = layout::k_hug_contents,
-                             .contents_gap = 4,
-                             .contents_direction = layout::Direction::Column,
-                             .contents_align = layout::Alignment::Start,
-                             .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                         },
+                         .gap = 4,
+                         .direction = Direction::Column,
+                         .cross_align = CrossAlign::Start,
                          .name = layer_index == 0 ? name : String {},
                      });
     };
 
     auto const do_control_row = [&](Box parent, u64 loc_hash = SourceLocationHash()) {
         return DoBox(g.builder,
+                     parent,
                      {
-                         .parent = parent,
                          .id_extra = loc_hash,
-                         .layout {
-                             .size = layout::k_hug_contents,
-                             .margins = {.l = 2},
-                             .contents_gap = 6,
-                             .contents_direction = layout::Direction::Row,
-                             .contents_align = layout::Alignment::Start,
-                             .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                         },
+                         .margins = {.l = 2},
+                         .gap = 6,
+                         .direction = Direction::Row,
+                         .cross_align = CrossAlign::Start,
                      });
     };
 
     auto const do_label = [&](Box parent, String text, bool grey, u64 loc_hash = SourceLocationHash()) {
         DoBox(g.builder,
+              parent,
               {
-                  .parent = parent,
                   .id_extra = loc_hash,
                   .text = text,
-                  .text_colours = grey ? k_glass_text_dimmed_col : k_glass_text_col,
-                  .text_justification = TextJustification::Centred,
-                  .layout {.size = {k_control_width, k_font_body_size}},
+                  .text_colour = grey ? k_glass_text_dimmed_col : k_glass_text_col,
+                  .text_justify = TextJustification::Centred,
+                  .size = {k_control_width, k_font_body_size},
               });
     };
 
     auto const do_cell = [&](Box parent, u64 loc_hash = SourceLocationHash()) {
         return DoBox(g.builder,
+                     parent,
                      {
-                         .parent = parent,
                          .id_extra = loc_hash,
-                         .layout {
-                             .size = layout::k_hug_contents,
-                             .contents_gap = 2,
-                             .contents_direction = layout::Direction::Column,
-                             .contents_align = layout::Alignment::Middle,
-                             .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                         },
+                         .gap = 2,
+                         .direction = Direction::Column,
+                         .align = Align::Middle,
+                         .cross_align = CrossAlign::Middle,
                      });
     };
 
@@ -3090,19 +2814,17 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
             bool const state = param.BoolValue();
 
             auto const btn = DoBox(g.builder,
+                                   cell,
                                    {
-                                       .parent = cell,
-                                       .layout {
-                                           .size = {k_control_width, k_mid_button_height},
-                                           .contents_align = layout::Alignment::Middle,
-                                           .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                       },
+                                       .size = {k_control_width, k_mid_button_height},
+                                       .align = Align::Middle,
+                                       .cross_align = CrossAlign::Middle,
+                                       .button = true,
                                        .tooltip = FunctionRef<String()> {[&]() -> String {
                                            return ParamTooltipText(param, g.builder.arena);
                                        }},
                                        .tooltip_footer = ParamClickableTooltipFooter(param),
-                                       .tooltip_avoid_box = &cell,
-                                       .button_behaviour = imgui::ButtonConfig {},
+                                       .tooltip_placement = {.avoid_box = &cell},
                                    });
 
             DoToggleIcon(g.builder, btn, {.state = state, .greyed_out = grey});
@@ -3148,17 +2870,16 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
         auto const prev_next_row = DoMidPanelPrevNextRow(g.builder, cell, k_control_width);
 
         auto const dragger_box = DoBox(g.builder,
+                                       prev_next_row,
                                        {
-                                           .parent = prev_next_row,
                                            .text = display_string,
-                                           .text_colours = grey ? k_glass_text_dimmed_col : k_glass_text_col,
-                                           .text_justification = TextJustification::CentredLeft,
-                                           .text_overflow = TextOverflowType::AllowOverflow,
-                                           .layout {.size = {layout::k_fill_parent, k_mid_button_height}},
+                                           .text_colour = grey ? k_glass_text_dimmed_col : k_glass_text_col,
+                                           .text_justify = TextJustification::CentredLeft,
+                                           .size = {k_fill, k_mid_button_height},
                                            .tooltip = tooltip,
                                            .tooltip_footer = "Shift-drag for fine control. " MODIFIER_KEY_NAME
                                                              "-click to reset. Double-click to type."_s,
-                                           .tooltip_avoid_box = &cell,
+                                           .tooltip_placement = {.avoid_box = &cell},
                                        });
 
         Optional<int> new_val {};
@@ -3241,17 +2962,17 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
             auto const rate_text = param_values::k_arp_synced_rate_strings[ToInt(synced)];
             DoBox(
                 g.builder,
+                cell,
                 {
-                    .parent = cell,
                     .text = rate_text,
-                    .text_colours = secondary_greyed ? k_glass_text_dimmed_col : k_glass_text_col,
-                    .text_justification = TextJustification::Centred,
-                    .background_fill_colours = k_glass_control_back_col,
-                    .corner_rounding = k_corner_rounding,
-                    .layout {.size = {k_control_width, k_mid_button_height}},
+                    .text_colour = secondary_greyed ? k_glass_text_dimmed_col : k_glass_text_col,
+                    .text_justify = TextJustification::Centred,
+                    .size = {k_control_width, k_mid_button_height},
+                    .fill = k_glass_control_back_col,
+                    .radius = k_corner_rounding,
                     .tooltip =
                         "The step rate Floe has chosen for this sliced Instrument, based on the loop's own recorded speed and your host tempo. Set Auto Rate to Off if you'd rather pick the rate yourself."_s,
-                    .tooltip_avoid_box = &cell,
+                    .tooltip_placement = {.avoid_box = &cell},
                 });
             do_label(cell, "Rate"_s, secondary_greyed);
         } else {
@@ -3306,18 +3027,16 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
             auto const cell = do_cell(row);
             auto const rec_btn = DoBox(
                 g.builder,
+                cell,
                 {
-                    .parent = cell,
-                    .layout {
-                        .size = {k_control_width, k_mid_button_height},
-                        .contents_align = layout::Alignment::Middle,
-                        .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                    },
+                    .size = {k_control_width, k_mid_button_height},
+                    .align = Align::Middle,
+                    .cross_align = CrossAlign::Middle,
+                    .button = true,
                     .tooltip =
                         "Fill the Fixed Notes sequence by playing it in. Click to start recording, then play on your keyboard: each note you press lands on the next step, and recording stops by itself once the last step is filled. Click again to stop early.\n\n"
                         "Only the notes are recorded — each step keeps the velocity, gate and tie you've already set."_s,
-                    .tooltip_avoid_box = &cell,
-                    .button_behaviour = imgui::ButtonConfig {},
+                    .tooltip_placement = {.avoid_box = &cell},
                     .name = layer_index == 0 ? "arp.record-button"_s : String {},
                 });
 
@@ -3420,28 +3139,22 @@ void DoLayerPanel(GuiState& g, GuiFrameContext const& frame_context, u8 layer_in
         g.layer_panel_states[layer_index].selected_page = LayerPageType::Config;
 
     auto const root = DoBox(g.builder,
+                            parent,
                             {
-                                .parent = parent,
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = k_fill,
+                                .direction = Direction::Column,
                             });
 
     // Top controls: houses the instrument selector and will later contain volume, tune, pan, etc.
     auto const top_controls = DoBox(g.builder,
+                                    root,
                                     {
-                                        .parent = root,
-                                        .layout {
-                                            .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                            .contents_padding {
-                                                .lr = 6.3f,
-                                                .t = 6.3f,
-                                            },
-                                            .contents_direction = layout::Direction::Column,
-                                            .contents_align = layout::Alignment::Start,
+                                        .size = {k_fill, k_hug},
+                                        .padding {
+                                            .lr = 6.3f,
+                                            .t = 6.3f,
                                         },
+                                        .direction = Direction::Column,
                                         .name = layer_index == 0 ? "layer-top.controls"_s : String {},
                                     });
 
@@ -3458,12 +3171,11 @@ void DoLayerPanel(GuiState& g, GuiFrameContext const& frame_context, u8 layer_in
     DoPageTabs(g, layer_index, root);
 
     auto const page_container = DoBox(g.builder,
+                                      root,
                                       {
-                                          .parent = root,
-                                          .layout {
-                                              .size = layout::k_fill_parent,
-                                              .contents_padding = {.lr = 15, .tb = 12},
-                                          },
+                                          .size = k_fill,
+                                          .padding = {.lr = 15, .tb = 12},
+                                          .align = Align::Middle,
                                           .name = layer_index == 0 ? "layer.page-container"_s : String {},
                                       });
 

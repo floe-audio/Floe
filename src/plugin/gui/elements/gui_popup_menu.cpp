@@ -26,51 +26,42 @@ Box MenuOpenButton(GuiBuilder& builder, Box parent, MenuOpenButtonOptions const&
                 return ColSet {
                     .base = k_glass_text_col,
                     .hot = k_glass_text_hot_col,
-                    .active = k_glass_text_hot_col,
                 };
         }
         PanicIfReached();
     }();
 
-    auto const button =
-        DoBox(builder,
-              {
-                  .parent = parent,
-                  .id_extra = id_extra,
-                  .background_fill_colours = background_colours,
-                  .background_fill_auto_hot_active_overlay = true,
-                  .corner_rounding = k_corner_rounding,
-                  .layout {
-                      .size = {options.width, layout::k_hug_contents},
-                      .contents_padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
-                      .contents_gap = 4,
-                      .contents_align = layout::Alignment::Justify,
-                  },
-                  .tooltip = options.tooltip,
-                  .button_behaviour = imgui::ButtonConfig {},
-              });
+    auto const button = DoBox(builder,
+                              parent,
+                              {
+                                  .id_extra = id_extra,
+                                  .size = {options.width, k_hug},
+                                  .padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
+                                  .gap = 4,
+                                  .align = Align::Justify,
+                                  .fill = background_colours,
+                                  .radius = k_corner_rounding,
+                                  .button = true,
+                                  .highlight = true,
+                                  .tooltip = options.tooltip,
+                              });
 
     DoBox(builder,
+          button,
           {
-              .parent = button,
               .text = options.text,
               .font = FontType::Body,
-              .text_colours = text_colours,
-              .text_overflow = TextOverflowType::ShowDotsOnRight,
-              .parent_dictates_hot_and_active = true,
-              .layout {
-                  .size = {layout::k_fill_parent, k_font_body_size},
-              },
+              .text_colour = text_colours,
+              .text_overflow = TextOverflow::DotsOnRight,
+              .size = {k_fill, k_font_body_size},
           });
 
     DoBox(builder,
+          button,
           {
-              .parent = button,
               .text = ICON_FA_CARET_DOWN,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
-              .text_colours = text_colours,
-              .parent_dictates_hot_and_active = true,
+              .text_colour = text_colours,
           });
 
     return button;
@@ -78,66 +69,58 @@ Box MenuOpenButton(GuiBuilder& builder, Box parent, MenuOpenButtonOptions const&
 
 Box MenuItem(GuiBuilder& builder, Box parent, MenuItemOptions const& options, u64 id_extra) {
     bool const disabled = options.mode == MenuItemOptions::Mode::Disabled;
-    auto const item =
-        DoBox(builder,
-              {
-                  .parent = parent,
-                  .id_extra = id_extra,
-                  .background_fill_auto_hot_active_overlay = !disabled,
-                  .layout {
-                      .size = {layout::k_fill_parent, layout::k_hug_contents},
-                      .contents_direction = layout::Direction::Row,
-                  },
-                  .tooltip = options.tooltip,
-                  .tooltip_avoid_viewport_id = builder.imgui.curr_viewport->id,
-                  .tooltip_placement = TooltipPlacement::RightThenBelow,
-                  .button_behaviour = disabled ? Optional<imgui::ButtonConfig> {}
-                                               : Optional<imgui::ButtonConfig> {imgui::ButtonConfig {}},
-              });
+    auto const item = DoBox(builder,
+                            parent,
+                            {
+                                .id_extra = id_extra,
+                                .size = {k_fill, k_hug},
+                                .direction = Direction::Row,
+                                .align = Align::Middle,
+                                .button = !disabled,
+                                .highlight = !disabled,
+                                .tooltip = options.tooltip,
+                                .tooltip_placement {
+                                    .side = TooltipPlacement::RightThenBelow,
+                                    .avoid_viewport_id = builder.imgui.curr_viewport->id,
+                                },
+                            });
 
     if (item.button_fired && options.close_on_click) builder.imgui.CloseTopMenu();
 
     if (!options.no_icon_gap)
         DoBox(builder,
+              item,
               {
-                  .parent = item,
                   .text = options.is_selected ? String(ICON_FA_CHECK) : "",
                   .font = FontType::Icons,
-                  .text_colours = Col {.c = Col::Subtext0},
-                  .layout {
-                      .size = k_icon_button_size,
-                      .margins {.l = k_menu_item_padding_x},
-                  },
+                  .text_colour = Col {.c = Col::Subtext0},
+                  .size = k_icon_button_size,
+                  .margins {.l = k_menu_item_padding_x},
               });
 
     auto const text_container =
         DoBox(builder,
+              item,
               {
-                  .parent = item,
-                  .layout {
-                      .size = {layout::k_fill_parent, layout::k_hug_contents},
-                      .contents_padding = {.lr = k_menu_item_padding_x, .tb = k_menu_item_padding_y},
-                      .contents_direction = layout::Direction::Column,
-                      .contents_align = layout::Alignment::Start,
-                      .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                  },
+                  .size = {k_fill, k_hug},
+                  .padding = {.lr = k_menu_item_padding_x, .tb = k_menu_item_padding_y},
+                  .direction = Direction::Column,
+                  .cross_align = CrossAlign::Start,
               });
     DoBox(builder,
+          text_container,
           {
-              .parent = text_container,
               .text = options.text,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
-              .text_colours =
+              .text_colour =
                   Col {.c = options.mode != MenuItemOptions::Mode::Active ? Col::Overlay1 : Col::Text},
           });
     if (options.subtext && options.subtext->size) {
         DoBox(builder,
+              text_container,
               {
-                  .parent = text_container,
                   .text = *options.subtext,
-                  .text_sizing = TextSizing::Hug,
-                  .text_colours = Col {.c = Col::Subtext0},
+                  .text_colour = Col {.c = Col::Subtext0},
               });
     }
 
@@ -149,63 +132,55 @@ Box MenuSubmenuItem(GuiBuilder& builder, Box parent, MenuSubmenuItemOptions cons
     auto const submenu_is_open = builder.imgui.IsPopupMenuOpen(submenu_popup_id);
 
     auto const item = DoBox(builder,
+                            parent,
                             {
-                                .parent = parent,
                                 .id_extra = id_extra,
-                                .background_fill_auto_hot_active_overlay = true,
+                                .size = {k_fill, k_hug},
+                                .direction = Direction::Row,
+                                .align = Align::Middle,
+                                .button = true,
+                                .highlight = true,
                                 .show_as_hot = submenu_is_open,
-                                .layout {
-                                    .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                    .contents_direction = layout::Direction::Row,
-                                },
-                                .button_behaviour = imgui::ButtonConfig {},
                             });
 
     // The submenu is 'selected' when it contains the currently-active item. This is a different meaning to a
     // MenuItem's checkmark, so we mark the category with a subtle dot rather than a tick.
     DoBox(builder,
+          item,
           {
-              .parent = item,
               .text = options.is_selected ? String(ICON_FA_CIRCLE) : "",
               .font = FontType::Icons,
               .font_size = k_font_body_size * 0.3f,
-              .text_colours = Col {.c = Col::Subtext0},
-              .text_justification = TextJustification::Centred,
-              .layout {
-                  .size = k_icon_button_size,
-                  .margins {.l = k_menu_item_padding_x},
-              },
+              .text_colour = Col {.c = Col::Subtext0},
+              .text_justify = TextJustification::Centred,
+              .size = k_icon_button_size,
+              .margins {.l = k_menu_item_padding_x},
           });
 
-    auto const label_row =
-        DoBox(builder,
-              {
-                  .parent = item,
-                  .layout {
-                      .size = {layout::k_fill_parent, layout::k_hug_contents},
-                      .contents_padding = {.lr = k_menu_item_padding_x, .tb = k_menu_item_padding_y},
-                      .contents_direction = layout::Direction::Row,
-                      .contents_align = layout::Alignment::Justify,
-                  },
-              });
+    auto const label_row = DoBox(builder,
+                                 item,
+                                 {
+                                     .size = {k_fill, k_hug},
+                                     .padding = {.lr = k_menu_item_padding_x, .tb = k_menu_item_padding_y},
+                                     .direction = Direction::Row,
+                                     .align = Align::Justify,
+                                 });
 
     DoBox(builder,
+          label_row,
           {
-              .parent = label_row,
               .text = options.text,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
           });
 
     DoBox(builder,
+          label_row,
           {
-              .parent = label_row,
               .text = ICON_FA_CARET_RIGHT,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = k_font_body_size * 0.7f,
-              .text_colours = Col {.c = Col::Subtext0},
-              .layout {.margins = {.l = 20}},
+              .text_colour = Col {.c = Col::Subtext0},
+              .margins = {.l = 20},
           });
 
     if (auto const item_r = BoxRect(builder, item)) {
@@ -222,15 +197,10 @@ Box MenuSubmenuItem(GuiBuilder& builder, Box parent, MenuSubmenuItemOptions cons
                           .run =
                               [do_submenu_items = options.do_submenu_items.CloneObject(builder.arena)](
                                   GuiBuilder& viewport_builder) {
-                                  auto const submenu_root =
-                                      DoBox(viewport_builder,
-                                            {
-                                                .layout {
-                                                    .size = layout::k_hug_contents,
-                                                    .contents_direction = layout::Direction::Column,
-                                                    .contents_align = layout::Alignment::Start,
-                                                },
-                                            });
+                                  auto const submenu_root = DoBox(viewport_builder,
+                                                                  {
+                                                                      .direction = Direction::Column,
+                                                                  });
                                   do_submenu_items(submenu_root);
                               },
                           .bounds = item,
@@ -264,11 +234,7 @@ void DoRightClickMenu(GuiState& g, RightClickMenuOptions const& options) {
                           [&g, do_menu_items = options.do_menu_items](GuiBuilder&) {
                               auto const root = DoBox(g.builder,
                                                       {
-                                                          .layout {
-                                                              .size = layout::k_hug_contents,
-                                                              .contents_direction = layout::Direction::Column,
-                                                              .contents_align = layout::Alignment::Start,
-                                                          },
+                                                          .direction = Direction::Column,
                                                       });
                               do_menu_items(root);
                           },

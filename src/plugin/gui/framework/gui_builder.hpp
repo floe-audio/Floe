@@ -217,14 +217,25 @@ void DoBoxViewport(GuiBuilder& builder, BoxViewportConfig const& cfg);
 
 constexpr f32 k_default_font_size = 0;
 
-enum class TextSizing : u8 {
-    None, // The box is sized by layout.size; the text is drawn inside it.
-    Hug, // layout.size is replaced by the size of the text.
-    HugWidth, // Width comes from the text, height from layout.size.
-    WrapToParent, // Fills the parent's width, wrapping the text. Height comes from the wrapped text.
-};
+using layout::Anchor;
+using layout::Direction;
+using Align = layout::Alignment;
+using CrossAlign = layout::CrossAxisAlign;
 
-enum class BackgroundShape : u8 { Rectangle, Circle, Count };
+// Special values for BoxConfig::size, set per axis.
+constexpr f32 k_hug = layout::k_hug_contents; // As large as the box's children, or its text.
+constexpr f32 k_fill = layout::k_fill_parent; // Fills the parent's available space.
+constexpr f32 k_fill_or_hug = layout::k_fill_or_hug; // Whichever of the two is larger.
+
+// A value for BoxConfig::radius: the fill is a circle, as large as fits in the box.
+constexpr f32 k_round = 1e6f;
+
+enum class TextOverflow : u8 {
+    Allow, // The text is drawn past the box's edges.
+    DotsOnRight, // The end of the text is replaced with dots.
+    DotsOnLeft, // The start of the text is replaced with dots.
+    Wrap, // The text wraps at the box's width, so the width can't be k_hug.
+};
 
 enum class TooltipStringType : u8 { None, Function, String };
 
@@ -233,6 +244,8 @@ using TooltipString = TaggedUnion<TooltipStringType,
                                   TypeAndTag<FunctionRef<String()>, TooltipStringType::Function>,
                                   TypeAndTag<String, TooltipStringType::String>>;
 
+// A colour for each interaction state. A hot or active colour left as Col::None uses the colour of the
+// state before it: active falls back to hot, hot falls back to base.
 struct ColSet {
     Col base {};
     Col hot {};
@@ -240,89 +253,140 @@ struct ColSet {
 };
 
 struct Colours {
-    constexpr Colours(Col c) { s.base = s.hot = s.active = c; }
-    constexpr Colours(ColSet set) { s = set; }
-    ColSet s;
+    constexpr Colours(Col c) : base(c), hot(c), active(c) {}
+    constexpr Colours(ColSet set)
+        : base(set.base)
+        , hot(set.hot.c != Col::None ? set.hot : base)
+        , active(set.active.c != Col::None ? set.active : hot) {}
+    Col base;
+    Col hot;
+    Col active;
 };
 
-enum class BackgroundTexFillMode : u8 {
-    Stretch, // Stretch the image to fill the entire box (default behavior)
-    Cover, // Maintain aspect ratio, crop image to fill box completely
-    Count,
+enum class ImageFillMode : u8 {
+    Stretch, // Stretch the image to fill the whole box.
+    Cover, // Keep the image's aspect ratio, cropping it so that it fills the box.
 };
 
+struct BoxImage {
+    ImageID const* id {};
+    u8 alpha = 255;
+    ImageFillMode fill_mode = ImageFillMode::Stretch;
+};
+
+// Makes a box clickable: true for a standard left-click button, or a config for anything else.
+struct BoxButton {
+    BoxButton() = default;
+    BoxButton(bool enabled) {
+        if (enabled) config = imgui::ButtonConfig {};
+    }
+    BoxButton(imgui::ButtonConfig const& c) : config(c) {}
+    BoxButton(Optional<imgui::ButtonConfig> const& c) : config(c) {}
+    Optional<imgui::ButtonConfig> config {};
+};
+
+struct BoxTooltipPlacement {
+    TooltipPlacement side = TooltipPlacement::BelowThenAbove;
+    imgui::Id avoid_viewport_id = 0; // The tooltip is placed outside this viewport. 0 = avoid nothing.
+    Box const* avoid_box = nullptr; // The tooltip is placed outside the visible part of this box.
+};
+
+// The default for BoxConfig::text, so that an empty string can be told apart from no text at all.
+inline constexpr char k_no_text_marker = 0;
+constexpr String k_no_text {&k_no_text_marker, 0};
+
+// Sizes are in WW units. The parent box is an argument to DoBox rather than a field.
 struct BoxConfig {
-    // Specifies the parent box for this box. This is used for layout. Use this instead of layout.parent.
-    Optional<Box> parent {};
     u64 id_extra = 0;
 
-    // Draws this text in the box.
-    String text {};
-    TextSizing text_sizing = TextSizing::None;
+    //
+    // Text
+    //
 
+    // Draws this text in the box. Any k_hug axis of the box's size is taken from the text, even if the text
+    // is an empty string.
+    String text = k_no_text;
     FontType font {FontType::Body};
     f32 font_size = k_default_font_size;
-    Colours text_colours = Col {.c = Col::Text};
-    TextJustification text_justification = TextJustification::TopLeft;
+    Colours text_colour = Col {.c = Col::Text};
+    TextJustification text_justify = TextJustification::TopLeft;
+    TextOverflow text_overflow = TextOverflow::Allow;
     MultilineTextAlignment multiline_alignment = MultilineTextAlignment::Left;
-    TextOverflowType text_overflow = TextOverflowType::AllowOverflow;
 
-    Colours background_fill_colours = Col {.c = Col::None};
-    BackgroundShape background_shape = BackgroundShape::Rectangle;
-    // Instead of using the hot/active variants from background_fill_colours, always use the base
-    // colour and blend a semi-transparent highlight overlay on top for hot (hovered) and active
-    // (pressed) states.
-    bool background_fill_auto_hot_active_overlay = false;
+    //
+    // Layout
+    //
+
+    // A size, or k_hug, k_fill or k_fill_or_hug. Set both axes to one value with a single assignment, or
+    // each with braces: {k_fill, 20}.
+    f32x2 size = k_hug;
+    Margins margins {}; // Space around the box.
+    Anchor anchor = Anchor::None; // Rarely needed: forces the box to an edge of its parent.
+    bool line_break = false; // In a parent with wrap_children, puts this box on a new line.
+
+    // The fields below arrange this box's children.
+    Margins padding {}; // Space between the box's edges and its children.
+    f32x2 gap {}; // Space between children.
+    Direction direction = Direction::Row;
+    bool wrap_children = false; // Children that don't fit along the direction go on a new line.
+    Align align = Align::Start; // Where children sit along the direction.
+    CrossAlign cross_align = CrossAlign::Middle; // Where children sit across the direction.
+
+    //
+    // Surface
+    //
+
+    Colours fill = Col {.c = Col::None};
+    Colours border = Col {.c = Col::None};
+    Edges border_edges = 0b1111; // Which sides of the border to draw. Fewer than all 4 are drawn square.
+    f32 radius = 0; // Rounds the fill, border and image. k_round for a circle.
+    Corners rounded_corners = 0b1111; // Which corners radius applies to.
     bool drop_shadow = false;
-    ImageID const* background_tex {};
-    u8 background_tex_alpha = 255;
-    BackgroundTexFillMode background_tex_fill_mode = BackgroundTexFillMode::Stretch;
+    BoxImage image {};
 
-    Colours border_colours = Col {.c = Col::None};
-    bool border_auto_hot_active_overlay = false;
+    //
+    // Interaction
+    //
 
-    bool parent_dictates_hot_and_active = false;
-
+    // A box that isn't a button takes its hot (hovered) and active (pressed) state from its parent, so the
+    // contents of a button are drawn in the same state as the button.
+    BoxButton button {};
+    u8 hit_margin = 0; // Extends the area that responds to the mouse beyond the box, in pixels.
+    // Blends a highlight over the fill and border while hot or active, instead of using their hot and
+    // active colours.
+    bool highlight = false;
     // Draw in the hot style regardless of the cursor, e.g. a menu item whose submenu is open.
     bool show_as_hot = false;
 
-    // Rounds the fill, border and texture. 0 for square corners.
-    f32 corner_rounding = 0;
-    Corners rounded_corners = 0b1111; // Which corners corner_rounding applies to.
+    //
+    // Tooltips
+    //
 
-    // Which sides of the border to draw. Anything other than all 4 is drawn square.
-    Edges border_edges = 0b1111;
-
-    layout::ItemOptions layout {}; // Setting parent here is an error, use BoxConfig::parent instead.
-
-    // For rows of long scrolling lists. While the box is well outside the visible area, the returned Box has
-    // contents_culled set and any hug-contents axis keeps the size it had when it was last built in full:
-    // return early instead of building the box's children.
-    bool cull_contents_when_offscreen = false;
-
-    // Shown immediately while hovered or dragged, regardless of preferences. For information the UI doesn't
-    // otherwise show: a knob's value, a meter's level, a preset's description.
-    TooltipString value_popup = k_nullopt;
-    // How long the mouse must be over the element before the value popup appears. Raise it for dense lists,
-    // where a popup on every row would flicker as the cursor sweeps down them.
-    f64 value_popup_delay_secs = imgui::Context::k_tooltip_settle_secs;
-    // Help text. Shown in italics after the mouse rests on the element, only if the show-tooltips
-    // preference is on. Placed beside the value popup when both are present.
+    // Help text. Shown in italics after the mouse rests on the box, only if the show-tooltips preference is
+    // on. Placed beside the value popup when both are present.
     TooltipString tooltip = k_nullopt;
     // Interaction hints (e.g. "double-click to type"). Shown dimmer beneath the tooltip text.
     String tooltip_footer {};
-    // Placement options below apply to both boxes.
-    imgui::Id tooltip_avoid_viewport_id = 0; // 0 = avoid nothing.
-    Box const* tooltip_avoid_box = nullptr; // Tooltip is placed outside the visible part of this box.
-    TooltipPlacement tooltip_placement = TooltipPlacement::BelowThenAbove;
+    // Shown immediately while hovered or dragged, regardless of preferences. For information the UI doesn't
+    // otherwise show: a knob's value, a meter's level, a preset's description.
+    TooltipString value_popup = k_nullopt;
+    // How long the mouse must be over the box before the value popup appears. Raise it for dense lists,
+    // where a popup on every row would flicker as the cursor sweeps down them.
+    f64 value_popup_delay_secs = imgui::Context::k_tooltip_settle_secs;
+    BoxTooltipPlacement tooltip_placement {}; // Applies to the tooltip and the value popup.
 
-    Optional<imgui::ButtonConfig> button_behaviour = k_nullopt;
-    u8 extra_margin_for_mouse_events = 0;
+    // For rows of long scrolling lists. While the box is well outside the visible area, the returned Box has
+    // contents_culled set and any k_hug axis keeps the size it had when it was last built in full: return
+    // early instead of building the box's children.
+    bool cull_contents_when_offscreen = false;
 
     String name {};
 };
 
-NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash = SourceLocationHash());
+// The root box: the first box in a box-viewport, which all others are inside.
+Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash = SourceLocationHash());
+
+Box DoBox(GuiBuilder& builder, Box parent, BoxConfig const& config, u64 loc_hash = SourceLocationHash());
 
 // Returns k_nullopt if we're in the layout pass. Otherwise, returns a viewport-relative rectangle that you
 // can use to add IMGUI behaviours, or do custom drawing in. Use this to add additional functionality that

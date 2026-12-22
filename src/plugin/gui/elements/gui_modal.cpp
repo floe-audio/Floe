@@ -12,11 +12,8 @@
 Box DoModalRootBox(GuiBuilder& builder, String name) {
     return DoBox(builder,
                  {
-                     .layout {
-                         .size = layout::k_fill_parent,
-                         .contents_direction = layout::Direction::Column,
-                         .contents_align = layout::Alignment::Start,
-                     },
+                     .size = k_fill,
+                     .direction = Direction::Column,
                      .name = name,
                  });
 }
@@ -25,38 +22,35 @@ Box DoModalRootBox(GuiBuilder& builder, String name) {
 Box DoModalHeader(GuiBuilder& builder, ModalHeaderConfig const& config) {
     ASSERT(config.title.size);
     auto const title_container = DoBox(builder,
+                                       config.parent,
                                        {
-                                           .parent = config.parent,
-                                           .layout {
-                                               .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                               .contents_padding = {.lrtb = k_default_spacing},
-                                               .contents_gap = k_default_spacing * 1.2f,
-                                               .contents_direction = layout::Direction::Row,
-                                               .contents_align = layout::Alignment::Justify,
-                                           },
+                                           .size = {k_fill, k_hug},
+                                           .padding = {.lrtb = k_default_spacing},
+                                           .gap = k_default_spacing * 1.2f,
+                                           .direction = Direction::Row,
+                                           .align = Align::Justify,
                                        });
 
     DoBox(builder,
-          {.parent = title_container,
-           .text = config.title,
-           .font = FontType::Heading1,
-           .layout {
-               .size = {layout::k_fill_parent, k_font_heading1_size},
-           }});
+          title_container,
+          {
+              .text = config.title,
+              .font = FontType::Heading1,
+              .size = {k_fill, k_font_heading1_size},
+          });
 
     if (config.trailing_content) config.trailing_content(builder, title_container);
 
     if (config.modeless) {
         if (DoBox(builder,
+                  title_container,
                   {
-                      .parent = title_container,
                       .text = *config.modeless ? ICON_FA_UNLOCK : ICON_FA_LOCK,
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
-                      .background_fill_auto_hot_active_overlay = true,
-                      .corner_rounding = k_corner_rounding,
-                      .button_behaviour = imgui::ButtonConfig {},
-                      .extra_margin_for_mouse_events = 8,
+                      .radius = k_corner_rounding,
+                      .button = true,
+                      .hit_margin = 8,
+                      .highlight = true,
                   })
                 .button_fired) {
             if (!config.modeless) builder.imgui.CloseTopModal();
@@ -65,18 +59,17 @@ Box DoModalHeader(GuiBuilder& builder, ModalHeaderConfig const& config) {
     }
 
     DoBox(builder,
+          title_container,
           {
-              .parent = title_container,
               .text = ICON_FA_XMARK,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
-              .background_fill_auto_hot_active_overlay = true,
-              .corner_rounding = k_corner_rounding,
-              .button_behaviour =
+              .radius = k_corner_rounding,
+              .button =
                   imgui::ButtonConfig {
                       .closes_popup_or_modal = true,
                   },
-              .extra_margin_for_mouse_events = 8,
+              .hit_margin = 8,
+              .highlight = true,
           });
 
     return title_container;
@@ -84,17 +77,16 @@ Box DoModalHeader(GuiBuilder& builder, ModalHeaderConfig const& config) {
 
 Box DoModalDivider(GuiBuilder& builder, Box parent, DividerOptions options, u64 id_extra) {
     auto const one_pixel = PixelsToWw(1.0f);
-    auto const box = DoBox(builder,
-                           {
-                               .parent = parent,
-                               .id_extra = id_extra,
-                               .layout {
-                                   .size = options.horizontal ? f32x2 {layout::k_fill_parent, one_pixel}
-                                                              : f32x2 {one_pixel, layout::k_fill_parent},
-                                   .margins = {.lr = options.vertical ? options.margin : 0,
-                                               .tb = options.horizontal ? options.margin : 0},
-                               },
-                           });
+    auto const box =
+        DoBox(builder,
+              parent,
+              {
+                  .id_extra = id_extra,
+                  .size = options.horizontal ? f32x2 {k_fill, one_pixel} : f32x2 {one_pixel, k_fill},
+                  .margins = {.lr = options.vertical ? options.margin : 0,
+                              .tb = options.horizontal ? options.margin : 0},
+                  .align = Align::Middle,
+              });
 
     // Bypass DoBox's background fill so the line lands on a pixel boundary regardless of the layout's
     // sub-pixel position. Without this, a 1-px-tall fill at e.g. y=12.5 spreads across two rows at ~50%
@@ -124,60 +116,50 @@ Box DoModalDivider(GuiBuilder& builder, Box parent, DividerOptions options, u64 
 Box DoModalTabBar(GuiBuilder& builder, ModalTabBarConfig const& config) {
     constexpr auto k_tab_border = 4;
     auto const tab_container = DoBox(builder,
+                                     config.parent,
                                      {
-                                         .parent = config.parent,
-                                         .background_fill_colours = Col {.c = Col::Background1},
-                                         .layout {
-                                             .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                             .contents_padding = {.lr = k_tab_border, .t = k_tab_border},
-                                             .contents_direction = layout::Direction::Row,
-                                             .contents_align = layout::Alignment::Start,
-                                             .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                         },
+                                         .size = {k_fill, k_hug},
+                                         .padding = {.lr = k_tab_border, .t = k_tab_border},
+                                         .direction = Direction::Row,
+                                         .cross_align = CrossAlign::Start,
+                                         .fill = Col {.c = Col::Background1},
                                      });
 
     for (auto const tab : config.tabs) {
         bool const is_current = tab.index == config.current_tab_index;
 
-        auto const tab_box =
-            DoBox(builder,
-                  {
-                      .parent = tab_container,
-                      .id_extra = tab.index,
-                      .background_fill_colours = Col {.c = is_current ? Col::Background0 : Col::None},
-                      .background_fill_auto_hot_active_overlay = true,
-                      .corner_rounding = k_corner_rounding,
-                      .rounded_corners = 0b1100,
-                      .layout {
-                          .size = layout::k_hug_contents,
-                          .contents_padding = {.lr = k_default_spacing, .tb = 4},
-                          .contents_gap = 5,
-                          .contents_direction = layout::Direction::Row,
-                      },
-                      .button_behaviour =
-                          is_current ? k_nullopt : Optional<imgui::ButtonConfig>(imgui::ButtonConfig {}),
-                  });
+        auto const tab_box = DoBox(builder,
+                                   tab_container,
+                                   {
+                                       .id_extra = tab.index,
+                                       .padding = {.lr = k_default_spacing, .tb = 4},
+                                       .gap = 5,
+                                       .direction = Direction::Row,
+                                       .fill = Col {.c = is_current ? Col::Background0 : Col::None},
+                                       .radius = k_corner_rounding,
+                                       .rounded_corners = 0b1100,
+                                       .button = !is_current,
+                                       .highlight = true,
+                                   });
 
         if (tab_box.button_fired) config.current_tab_index = tab.index;
 
         if (tab.icon) {
             DoBox(builder,
+                  tab_box,
                   BoxConfig {
-                      .parent = tab_box,
                       .text = *tab.icon,
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                       .font_size = k_font_icons_size * 0.8f,
-                      .text_colours = Col {.c = is_current ? Col::Subtext0 : Col::Surface2},
+                      .text_colour = Col {.c = is_current ? Col::Subtext0 : Col::Surface2},
                   });
         }
 
         DoBox(builder,
+              tab_box,
               {
-                  .parent = tab_box,
                   .text = tab.text,
-                  .text_sizing = TextSizing::Hug,
-                  .text_colours = Col {.c = is_current ? Col::Text : Col::Subtext0},
+                  .text_colour = Col {.c = is_current ? Col::Text : Col::Subtext0},
               });
     }
 
@@ -214,45 +196,36 @@ bool CheckboxButton(GuiBuilder& builder,
                     u64 id_extra) {
     auto const dark_mode = NeedsDarkModeColours(surface);
     auto const button = DoBox(builder,
+                              parent,
                               {
-                                  .parent = parent,
                                   .id_extra = id_extra,
-                                  .layout {
-                                      .size = {layout::k_hug_contents, layout::k_hug_contents},
-                                      .contents_gap = text ? k_medium_gap : 0.0f,
-                                      .contents_direction = layout::Direction::Row,
-                                      .contents_align = layout::Alignment::Start,
-                                  },
+                                  .gap = text ? k_medium_gap : 0.0f,
+                                  .direction = Direction::Row,
+                                  .button = true,
                                   .tooltip = tooltip,
-                                  .button_behaviour = imgui::ButtonConfig {},
                               });
 
     DoBox(builder,
+          button,
           {
-              .parent = button,
               .text = state ? ICON_FA_CHECK : ""_s,
               .font = FontType::Icons,
               .font_size = k_font_icons_size * 0.7f,
-              .text_colours = Col {.c = Col::Text, .dark_mode = dark_mode},
-              .text_justification = TextJustification::Centred,
-              .background_fill_colours = Col {.c = Col::Background2, .dark_mode = dark_mode},
-              .background_fill_auto_hot_active_overlay = true,
-              .border_colours = Col {.c = Col::Overlay0, .dark_mode = dark_mode},
-              .border_auto_hot_active_overlay = true,
-              .parent_dictates_hot_and_active = true,
-              .corner_rounding = k_corner_rounding,
-              .layout {
-                  .size = k_icon_button_size,
-              },
+              .text_colour = Col {.c = Col::Text, .dark_mode = dark_mode},
+              .text_justify = TextJustification::Centred,
+              .size = k_icon_button_size,
+              .fill = Col {.c = Col::Background2, .dark_mode = dark_mode},
+              .border = Col {.c = Col::Overlay0, .dark_mode = dark_mode},
+              .radius = k_corner_rounding,
+              .highlight = true,
           });
 
     if (text)
         DoBox(builder,
+              button,
               {
-                  .parent = button,
                   .text = *text,
-                  .text_sizing = TextSizing::Hug,
-                  .text_colours = Col {.c = Col::Text, .dark_mode = dark_mode},
+                  .text_colour = Col {.c = Col::Text, .dark_mode = dark_mode},
               });
 
     return button.button_fired;
@@ -261,37 +234,30 @@ bool CheckboxButton(GuiBuilder& builder,
 bool TextButton(GuiBuilder& builder, Box parent, TextButtonOptions const& options, u64 id_extra) {
     auto const button = DoBox(
         builder,
+        parent,
         {
-            .parent = parent,
             .id_extra = id_extra,
-            .background_fill_colours =
-                Col {.c = options.is_default && !options.disabled ? Col::Highlight400 : Col::Background2},
-            .background_fill_auto_hot_active_overlay = !options.disabled,
-            .corner_rounding = k_corner_rounding,
-            .layout {
-                .size = {options.fill_x ? layout::k_fill_parent : layout::k_hug_contents,
-                         layout::k_hug_contents},
-                .contents_padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
-            },
+            .size = {options.fill_x ? k_fill : k_hug, k_hug},
+            .padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
+            .align = Align::Middle,
+            .fill = Col {.c = options.is_default && !options.disabled ? Col::Highlight400 : Col::Background2},
+            .radius = k_corner_rounding,
+            .button = !options.disabled,
+            .highlight = !options.disabled,
             .tooltip = options.disabled ? k_nullopt : options.tooltip,
-            .button_behaviour =
-                options.disabled ? k_nullopt : Optional<imgui::ButtonConfig>(imgui::ButtonConfig {}),
         });
 
     DoBox(builder,
+          button,
           {
-              .parent = button,
               .text = options.text,
-              .text_sizing = options.fill_x ? TextSizing::None : TextSizing::Hug,
               .font = FontType::Body,
-              .text_colours = Col {.c = options.disabled     ? Col::Surface1
-                                        : options.is_default ? Col::Highlight950
-                                                             : Col::Text},
-              .text_justification = TextJustification::Centred,
-              .text_overflow = TextOverflowType::ShowDotsOnRight,
-              .layout {
-                  .size = {layout::k_fill_parent, k_font_body_size},
-              },
+              .text_colour = Col {.c = options.disabled     ? Col::Surface1
+                                       : options.is_default ? Col::Highlight950
+                                                            : Col::Text},
+              .text_justify = TextJustification::Centred,
+              .text_overflow = TextOverflow::DotsOnRight,
+              .size = options.fill_x ? f32x2 {k_fill, k_font_body_size} : f32x2(k_hug),
           });
 
     return button.button_fired;
@@ -306,33 +272,29 @@ Box IconButton(GuiBuilder& builder,
                u64 id_extra,
                bool closes_popup_or_modal,
                bool disabled) {
-    auto const button =
-        DoBox(builder,
-              {
-                  .parent = parent,
-                  .id_extra = id_extra,
-                  .background_fill_auto_hot_active_overlay = !disabled,
-                  .corner_rounding = k_corner_rounding,
-                  .layout {
-                      .size = size,
-                      .contents_align = layout::Alignment::Middle,
-                      .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                  },
-                  .tooltip = tooltip,
-                  .button_behaviour = disabled ? k_nullopt
-                                               : Optional<imgui::ButtonConfig>(imgui::ButtonConfig {
-                                                     .closes_popup_or_modal = closes_popup_or_modal,
-                                                 }),
-              });
+    auto const button = DoBox(builder,
+                              parent,
+                              {
+                                  .id_extra = id_extra,
+                                  .size = size,
+                                  .align = Align::Middle,
+                                  .cross_align = CrossAlign::Middle,
+                                  .radius = k_corner_rounding,
+                                  .button = disabled ? k_nullopt
+                                                     : Optional<imgui::ButtonConfig>(imgui::ButtonConfig {
+                                                           .closes_popup_or_modal = closes_popup_or_modal,
+                                                       }),
+                                  .highlight = !disabled,
+                                  .tooltip = tooltip,
+                              });
 
     DoBox(builder,
+          button,
           {
-              .parent = button,
               .text = icon,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = font_size,
-              .text_colours = Col {.c = disabled ? Col::Surface1 : Col::Subtext0},
+              .text_colour = Col {.c = disabled ? Col::Surface1 : Col::Subtext0},
           });
 
     return button;
@@ -342,19 +304,19 @@ TextInputResult TextInput(GuiBuilder& builder, Box parent, TextInputOptions cons
     auto const dm = NeedsDarkModeColours(options.surface);
     auto const box =
         DoBox(builder,
+              parent,
               {
-                  .parent = parent,
                   .id_extra = id_extra,
-                  .background_fill_colours =
-                      Col {.c = options.background ? Col::Background2 : Col::None, .dark_mode = dm},
-                  .border_colours =
+                  .size = options.size,
+                  .align = Align::Middle,
+                  .fill = Col {.c = options.background ? Col::Background2 : Col::None, .dark_mode = dm},
+                  .border =
                       ColSet {
                           .base = {.c = options.border ? Col::Overlay0 : Col::None, .dark_mode = dm},
                           .hot = {.c = options.border ? Col::Overlay1 : Col::None, .dark_mode = dm},
                           .active = {.c = options.border ? Col::Blue : Col::None, .dark_mode = dm},
                       },
-                  .corner_rounding = k_corner_rounding,
-                  .layout {.size = options.size},
+                  .radius = k_corner_rounding,
                   .tooltip = options.tooltip,
               });
 
@@ -402,32 +364,24 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
     auto value = Clamp(options.value, min, max);
     auto const initial_value = value;
     auto const container = DoBox(builder,
+                                 parent,
                                  {
-                                     .parent = parent,
                                      .id_extra = id_extra,
-                                     .layout {
-                                         .size = layout::k_hug_contents,
-                                         .contents_gap = k_medium_gap,
-                                         .contents_direction = layout::Direction::Row,
-                                         .contents_align = layout::Alignment::Start,
-                                         .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                     },
+                                     .gap = k_medium_gap,
+                                     .direction = Direction::Row,
+                                     .cross_align = CrossAlign::Middle,
                                  });
 
-    auto const item_container =
-        DoBox(builder,
-              {
-                  .parent = container,
-                  .background_fill_colours = Col {.c = Col::Background2, .dark_mode = dm},
-                  .border_colours = Col {.c = Col::Overlay0, .dark_mode = dm},
-                  .corner_rounding = k_corner_rounding,
-                  .layout {
-                      .size = layout::k_hug_contents,
-                      .contents_padding = {.l = 4},
-                      .contents_direction = layout::Direction::Row,
-                      .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                  },
-              });
+    auto const item_container = DoBox(builder,
+                                      container,
+                                      {
+                                          .padding = {.l = 4},
+                                          .direction = Direction::Row,
+                                          .cross_align = CrossAlign::Middle,
+                                          .fill = Col {.c = Col::Background2, .dark_mode = dm},
+                                          .border = Col {.c = Col::Overlay0, .dark_mode = dm},
+                                          .radius = k_corner_rounding,
+                                      });
 
     String display_string;
     if (options.midi_note_names && value >= 0 && value <= 127)
@@ -439,15 +393,12 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
 
     // Dragger text area.
     auto const dragger_box = DoBox(builder,
+                                   item_container,
                                    {
-                                       .parent = item_container,
                                        .text = display_string,
-                                       .text_colours = text_col,
-                                       .text_justification = TextJustification::CentredLeft,
-                                       .text_overflow = TextOverflowType::AllowOverflow,
-                                       .layout {
-                                           .size = {options.width, 20},
-                                       },
+                                       .text_colour = text_col,
+                                       .text_justify = TextJustification::CentredLeft,
+                                       .size = {options.width, 20},
                                        .tooltip = options.tooltip,
                                    });
 
@@ -503,40 +454,36 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
     auto const k_button_width = 13.0f;
 
     if (DoBox(builder,
+              item_container,
               {
-                  .parent = item_container,
                   .text = ICON_FA_CARET_LEFT,
                   .font = FontType::Icons,
-                  .text_colours = text_col,
-                  .text_justification = TextJustification::Centred,
-                  .background_fill_auto_hot_active_overlay = !greyed,
-                  .corner_rounding = k_corner_rounding,
+                  .text_colour = text_col,
+                  .text_justify = TextJustification::Centred,
+                  .size = {k_button_width, k_fill},
+                  .radius = k_corner_rounding,
                   .rounded_corners = 0b1001,
-                  .layout {
-                      .size = {k_button_width, layout::k_fill_parent},
-                  },
+                  .button = !greyed,
+                  .highlight = !greyed,
                   .tooltip = greyed ? TooltipString(k_nullopt) : TooltipString("Decrease value"_s),
-                  .button_behaviour = greyed ? Optional<imgui::ButtonConfig> {} : imgui::ButtonConfig {},
               })
             .button_fired) {
         value = options.constrainer(value - 1);
     }
 
     if (DoBox(builder,
+              item_container,
               {
-                  .parent = item_container,
                   .text = ICON_FA_CARET_RIGHT,
                   .font = FontType::Icons,
-                  .text_colours = text_col,
-                  .text_justification = TextJustification::Centred,
-                  .background_fill_auto_hot_active_overlay = !greyed,
-                  .corner_rounding = k_corner_rounding,
+                  .text_colour = text_col,
+                  .text_justify = TextJustification::Centred,
+                  .size = {k_button_width, k_fill},
+                  .radius = k_corner_rounding,
                   .rounded_corners = 0b0110,
-                  .layout {
-                      .size = {k_button_width, layout::k_fill_parent},
-                  },
+                  .button = !greyed,
+                  .highlight = !greyed,
                   .tooltip = greyed ? TooltipString(k_nullopt) : TooltipString("Increase value"_s),
-                  .button_behaviour = greyed ? Optional<imgui::ButtonConfig> {} : imgui::ButtonConfig {},
               })
             .button_fired) {
         value = options.constrainer(value + 1);
@@ -556,11 +503,10 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
     // label
     if (options.label.size)
         DoBox(builder,
+              container,
               {
-                  .parent = container,
                   .text = options.label,
-                  .text_sizing = TextSizing::Hug,
-                  .text_colours = Col {.c = Col::Text, .dark_mode = dm},
+                  .text_colour = Col {.c = Col::Text, .dark_mode = dm},
                   .tooltip = options.tooltip,
               });
 
@@ -572,37 +518,31 @@ void SearchBox(GuiBuilder& builder, Box parent, SearchBoxOptions const& options,
     auto const dm = NeedsDarkModeColours(options.surface);
 
     auto const box = DoBox(builder,
+                           parent,
                            {
-                               .parent = parent,
                                .id_extra = id_extra,
-                               .background_fill_colours = Col {.c = Col::Surface0, .dark_mode = dm},
-                               .corner_rounding = k_corner_rounding,
-                               .layout {
-                                   .size = options.size,
-                                   .contents_padding = {.lr = k_small_gap},
-                                   .contents_direction = layout::Direction::Row,
-                                   .contents_align = layout::Alignment::Start,
-                                   .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                               },
+                               .size = options.size,
+                               .padding = {.lr = k_small_gap},
+                               .direction = Direction::Row,
+                               .cross_align = CrossAlign::Middle,
+                               .fill = Col {.c = Col::Surface0, .dark_mode = dm},
+                               .radius = k_corner_rounding,
                            });
 
     DoBox(builder,
+          box,
           {
-              .parent = box,
               .text = ICON_FA_MAGNIFYING_GLASS,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = options.size.y * 0.8f,
-              .text_colours = Col {.c = Col::Subtext0, .dark_mode = dm},
+              .text_colour = Col {.c = Col::Subtext0, .dark_mode = dm},
           });
 
     auto const text_input_box = DoBox(builder,
+                                      box,
                                       {
-                                          .parent = box,
-                                          .corner_rounding = k_corner_rounding,
-                                          .layout {
-                                              .size = {layout::k_fill_parent, options.size.y},
-                                          },
+                                          .size = {k_fill, options.size.y},
+                                          .radius = k_corner_rounding,
                                           .tooltip = options.tooltip,
                                       });
 
@@ -645,16 +585,15 @@ void SearchBox(GuiBuilder& builder, Box parent, SearchBoxOptions const& options,
 
     if (options.text.size) {
         if (DoBox(builder,
+                  box,
                   {
-                      .parent = box,
                       .text = ICON_FA_XMARK,
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                       .font_size = options.size.y * 0.9f,
-                      .text_colours = Col {.c = Col::Subtext0, .dark_mode = dm},
-                      .background_fill_auto_hot_active_overlay = true,
+                      .text_colour = Col {.c = Col::Subtext0, .dark_mode = dm},
+                      .button = true,
+                      .highlight = true,
                       .tooltip = "Clear search"_s,
-                      .button_behaviour = imgui::ButtonConfig {},
                   })
                 .button_fired) {
             options.text.size = 0;

@@ -232,41 +232,53 @@ Optional<Rect> BoxRect(GuiBuilder& builder, Box const& box) {
     return layout::GetRect(builder.state->layout, box.layout_id);
 }
 
-NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
-    auto const id =
-        builder.imgui.MakeId(loc_hash ^ config.id_extra ^ (config.parent ? config.parent->imgui_id : 0));
-    ASSERT_HOT(config.parent || builder.state->pass != GuiBuilderPass::LayoutBoxes ||
-                   builder.state->layout.num_items == 0,
-               "DoBox requires a parent unless it's the first item (root)");
-    ASSERT_HOT(!(config.button_behaviour && config.parent_dictates_hot_and_active),
-               "button_behaviour conflicts with parent_dictates_hot_and_active: "
-               "tooltip/child hot tracking would diverge from the button's own id");
-    ASSERT_HOT(!config.layout.parent, "use BoxConfig::parent instead of layout.parent");
+NO_UBSAN static Box
+DoBoxWithOptionalParent(GuiBuilder& builder, Box const* parent, BoxConfig const& config, u64 loc_hash) {
+    auto const id = builder.imgui.MakeId(loc_hash ^ config.id_extra ^ (parent ? parent->imgui_id : 0));
     auto const& cache = builder.state->viewport_cache;
     auto const font = builder.fonts.atlas[ToInt(config.font)];
     auto const font_size = config.font_size != 0 ? config.font_size * cache.pixels_per_ww : font->font_size;
     ASSERT_HOT(font_size > 0);
     ASSERT_HOT(font_size < 10000);
 
+    auto const has_text = config.text.data != k_no_text.data;
+
     // IMPORTANT: if the string is very long, it needs to be word-wrapped manually by including newlines in
     // the text. This is necessary because our text rendering system is bad at doing huge amounts of
     // word-wrapping. It still renders text that isn't visible unless there's no word-wrapping, in which case
     // it's does skip rendering off-screen text.
-    auto const text_sizing = (config.text_sizing == TextSizing::WrapToParent && config.text.size >= 10000)
-                                 ? TextSizing::Hug
-                                 : config.text_sizing;
+    auto const text_too_long_to_wrap =
+        config.text_overflow == TextOverflow::Wrap && config.text.size >= 10000;
+    auto const wrap_text = has_text && config.text_overflow == TextOverflow::Wrap && !text_too_long_to_wrap;
+    ASSERT_HOT(!wrap_text || config.size.x != k_hug, "wrapped text needs a width to wrap at");
 
     switch (builder.state->pass) {
         case GuiBuilderPass::LayoutBoxes: {
+            ASSERT_HOT((parent != nullptr) != (builder.state->layout.num_items == 0),
+                       "only the first box of a viewport is a root, all others need a parent");
+
             auto const culled_size =
                 config.cull_contents_when_offscreen ? builder.culled_box_sizes.Find(id) : nullptr;
 
+            auto const wrapped_text_sets_height = wrap_text && config.size.y == k_hug;
+
             auto const box = Box {
                 .layout_id = layout::CreateItem(builder.state->layout, builder.arena, ({
-                                                    layout::ItemOptions layout = config.layout;
+                                                    layout::ItemOptions layout {
+                                                        .size = config.size,
+                                                        .margins = config.margins,
+                                                        .anchor = config.anchor,
+                                                        .line_break = config.line_break,
+                                                        .contents_padding = config.padding,
+                                                        .contents_gap = config.gap,
+                                                        .contents_direction = config.direction,
+                                                        .contents_multiline = config.wrap_children,
+                                                        .contents_align = config.align,
+                                                        .contents_cross_axis_align = config.cross_align,
+                                                    };
 
-                                                    if (config.parent) [[likely]]
-                                                        layout.parent = config.parent->layout_id;
+                                                    if (parent) [[likely]]
+                                                        layout.parent = parent->layout_id;
 
                                                     // If the size is a pixel size (not one of the special
                                                     // values), convert it to pixels.
@@ -277,7 +289,7 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
 
                                                     if (culled_size) {
                                                         for (auto const axis : Range(2))
-                                                            if (layout.size[axis] == layout::k_hug_contents)
+                                                            if (layout.size[axis] == k_hug)
                                                                 layout.size[axis] = (*culled_size)[axis] *
                                                                                     cache.pixels_per_ww;
                                                     }
@@ -287,17 +299,23 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
                                                     layout.contents_padding.lrtb *= cache.pixels_per_ww;
 
                                                     // Root items need a real size.
-                                                    if (builder.state->layout.num_items == 0) {
-                                                        if (layout.size.x == layout::k_fill_parent)
+                                                    if (!parent) {
+                                                        if (layout.size.x == k_fill)
                                                             layout.size.x = builder.imgui.CurrentVpWidth();
-                                                        if (layout.size.y == layout::k_fill_parent)
+                                                        if (layout.size.y == k_fill)
                                                             layout.size.y = builder.imgui.CurrentVpHeight();
                                                     }
 
-                                                    switch (text_sizing) {
-                                                        case TextSizing::None: break;
-                                                        case TextSizing::Hug:
-                                                        case TextSizing::HugWidth: {
+                                                    if (wrapped_text_sets_height) {
+                                                        // We can't know the text's height until we know the
+                                                        // box's width.
+                                                        layout.size.y = 1;
+                                                        layout.set_item_height_after_width_calculated = true;
+                                                    } else if (has_text && !wrap_text) {
+                                                        auto const hug_x =
+                                                            config.size.x == k_hug || text_too_long_to_wrap;
+                                                        auto const hug_y = config.size.y == k_hug;
+                                                        if (hug_x || hug_y) {
                                                             auto const text_size =
                                                                 font->CalcTextSize(config.text,
                                                                                    {
@@ -305,18 +323,8 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
                                                                                        .max_width = FLT_MAX,
                                                                                    });
                                                             ASSERT(text_size[1] > 0);
-                                                            layout.size.x = text_size.x;
-                                                            if (text_sizing == TextSizing::Hug)
-                                                                layout.size.y = text_size.y;
-                                                            break;
-                                                        }
-                                                        case TextSizing::WrapToParent: {
-                                                            // We can't know the text size until we know the
-                                                            // parent width.
-                                                            layout.size = {layout::k_fill_parent, 1};
-                                                            layout.set_item_height_after_width_calculated =
-                                                                true;
-                                                            break;
+                                                            if (hug_x) layout.size.x = text_size.x;
+                                                            if (hug_y) layout.size.y = text_size.y;
                                                         }
                                                     }
 
@@ -326,7 +334,7 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
                 .contents_culled = culled_size != nullptr,
             };
 
-            if (text_sizing == TextSizing::WrapToParent) {
+            if (wrapped_text_sets_height) {
                 builder.state->word_wrapped_texts.InsertGrowIfNeeded(
                     builder.arena,
                     box.layout_id,
@@ -371,8 +379,8 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
                 auto const margins = layout::GetMargins(builder.state->layout, box.layout_id);
                 auto bb = layout::GetRect(builder.state->layout, box.layout_id);
                 auto far_edge = bb.pos + bb.size + margins.lrtb.yw;
-                if (config.parent) {
-                    auto const parent_rect = layout::GetRect(builder.state->layout, config.parent->layout_id);
+                if (parent) {
+                    auto const parent_rect = layout::GetRect(builder.state->layout, parent->layout_id);
                     far_edge = Max(Min(far_edge, parent_rect.pos + parent_rect.size), bb.pos + bb.size);
                 }
                 bb.size = far_edge - bb.pos;
@@ -395,18 +403,16 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
             builder.fonts.Push(font);
             DEFER { builder.fonts.Pop(); };
 
-            auto const mouse_rect = rect.Expanded(config.extra_margin_for_mouse_events);
+            auto const mouse_rect = rect.Expanded(config.hit_margin);
 
-            if (config.button_behaviour) {
-                box.button_fired =
-                    builder.imgui.ButtonBehaviour(mouse_rect, box.imgui_id, *config.button_behaviour);
-                box.is_active = builder.imgui.IsActive(box.imgui_id, config.button_behaviour->mouse_button);
+            if (auto const button = config.button.config) {
+                box.button_fired = builder.imgui.ButtonBehaviour(mouse_rect, box.imgui_id, *button);
+                box.is_active = builder.imgui.IsActive(box.imgui_id, button->mouse_button);
                 box.is_hot = builder.imgui.IsHot(box.imgui_id);
-            } else if (config.parent_dictates_hot_and_active) {
-                // Mirror the parent's state onto our persistent fields so descendants that also opt in
-                // see the originating button's state through us, not a default-false value.
-                box.is_active = config.parent->is_active;
-                box.is_hot = config.parent->is_hot;
+            } else if (parent) {
+                // Stored on the box so that the state passes down through any depth of non-button boxes.
+                box.is_active = parent->is_active;
+                box.is_hot = parent->is_hot;
             }
 
             if (builder.imgui.record_interactive_elements) {
@@ -417,10 +423,10 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
                 // Text labels the element itself, or failing that the button this box sits inside. Icon
                 // glyphs aren't meaningful as labels.
                 if (config.text.size && config.font != FontType::Icons) {
-                    auto const text_element =
-                        own_element     ? own_element
-                        : config.parent ? builder.imgui.FindInteractiveElement(config.parent->imgui_id)
-                                        : nullptr;
+                    auto const text_element = own_element ? own_element
+                                              : parent
+                                                  ? builder.imgui.FindInteractiveElement(parent->imgui_id)
+                                                  : nullptr;
                     if (text_element && !text_element->text.size)
                         text_element->text = arena.Clone(config.text);
                 }
@@ -430,95 +436,63 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
             // Drawing
             //
 
-            bool32 const is_active =
-                config.parent_dictates_hot_and_active ? config.parent->is_active : box.is_active;
-            bool32 const is_hot =
-                config.show_as_hot ||
-                (config.parent_dictates_hot_and_active ? config.parent->is_hot : box.is_hot);
+            bool32 const is_active = box.is_active;
+            bool32 const is_hot = config.show_as_hot || box.is_hot;
 
-            if (auto const background_fill = ({
-                    Col c {};
-                    if (config.background_fill_auto_hot_active_overlay)
-                        c = config.background_fill_colours.s.base;
-                    else if (is_active)
-                        c = config.background_fill_colours.s.active;
-                    else if (is_hot)
-                        c = config.background_fill_colours.s.hot;
-                    else
-                        c = config.background_fill_colours.s.base;
-                    c;
-                });
-                background_fill.c != Col::None || config.background_fill_auto_hot_active_overlay) {
+            auto const colour_for_state = [&](Colours const& colours) {
+                return is_active ? colours.active : is_hot ? colours.hot : colours.base;
+            };
+
+            auto const with_highlight = [&](u32 col) {
+                if (is_hot)
+                    return col ? BlendColours(col, k_auto_hot_white_overlay) : k_auto_hot_white_overlay;
+                if (is_active)
+                    return col ? BlendColours(col, k_auto_active_white_overlay) : k_auto_active_white_overlay;
+                return col;
+            };
+
+            if (auto const fill = config.highlight ? config.fill.base : colour_for_state(config.fill);
+                fill.c != Col::None || config.highlight) {
 
                 auto r = rect;
-                // If we normally don't show a background, then we can assume that hot/active colours are
+                // If we normally don't show a fill, then we can assume that hot/active colours are
                 // exclusively for the mouse so we should use the mouse rectangle.
-                if (config.background_fill_colours.s.base.c == Col::None) r = mouse_rect;
+                if (config.fill.base.c == Col::None) r = mouse_rect;
 
-                auto const rounding = Min(cache.WwToPixels(config.corner_rounding), Min(r.w, r.h) / 2);
+                auto const rounding = Min(cache.WwToPixels(config.radius), Min(r.w, r.h) / 2);
 
-                u32 col_u32 = ToU32(background_fill);
-                if (config.background_fill_auto_hot_active_overlay) {
-                    if (is_hot)
-                        col_u32 = col_u32 ? BlendColours(col_u32, k_auto_hot_white_overlay)
-                                          : k_auto_hot_white_overlay;
-                    else if (is_active)
-                        col_u32 = col_u32 ? BlendColours(col_u32, k_auto_active_white_overlay)
-                                          : k_auto_active_white_overlay;
-                }
+                auto const col_u32 = config.highlight ? with_highlight(ToU32(fill)) : ToU32(fill);
 
                 if (config.drop_shadow)
                     builder.config.draw_drop_shadow(builder.imgui, r, {.rounding = rounding});
 
-                switch (config.background_shape) {
-                    case BackgroundShape::Rectangle:
-                        cache.draw_list->AddRectFilled(r, col_u32, rounding, config.rounded_corners);
-                        break;
-                    case BackgroundShape::Circle: {
-                        auto const centre = r.Centre();
-                        auto const radius = Min(r.w, r.h) / 2;
-                        cache.draw_list->AddCircleFilled(centre, radius, col_u32);
-                        break;
-                    }
-                    case BackgroundShape::Count: PanicIfReached();
-                }
+                if (config.radius == k_round)
+                    cache.draw_list->AddCircleFilled(r.Centre(), Min(r.w, r.h) / 2, col_u32);
+                else
+                    cache.draw_list->AddRectFilled(r, col_u32, rounding, config.rounded_corners);
             }
 
-            if (config.background_tex) {
+            if (config.image.id) {
                 auto const col =
-                    ((u32)config.background_tex_alpha << 24) | 0x00FFFFFF; // Alpha in high bits, RGB as white
+                    ((u32)config.image.alpha << 24) | 0x00FFFFFF; // Alpha in high bits, RGB as white
 
-                f32x2 uv0 {0, 0};
-                f32x2 uv1 {1, 1};
-
-                switch (config.background_tex_fill_mode) {
-                    case BackgroundTexFillMode::Stretch: {
-                        // Default behaviour - stretch image to fill entire box
-                        uv0 = {0, 0};
-                        uv1 = {1, 1};
-                        break;
+                auto const uv1 = ({
+                    f32x2 uv {1, 1};
+                    switch (config.image.fill_mode) {
+                        case ImageFillMode::Stretch: break;
+                        case ImageFillMode::Cover:
+                            uv = GetMaxUVToMaintainAspectRatio(*config.image.id, f32x2 {rect.w, rect.h});
+                            break;
                     }
-                    case BackgroundTexFillMode::Cover: {
-                        // Use GetMaxUVToMaintainAspectRatio to crop the image while maintaining aspect ratio
-                        auto const container_size = f32x2 {rect.w, rect.h};
-                        auto const max_uv =
-                            GetMaxUVToMaintainAspectRatio(*config.background_tex, container_size);
+                    uv;
+                });
 
-                        uv0 = {0, 0};
-                        uv1 = max_uv;
-                        break;
-                    }
-                    case BackgroundTexFillMode::Count: PanicIfReached();
-                }
-
-                // Convert ImageID to TextureHandle for rendering
-                if (auto const texture = GuiIo().in.renderer->GetTextureFromImage(*config.background_tex)) {
-                    auto const rounding =
-                        Min(cache.WwToPixels(config.corner_rounding), Min(rect.w, rect.h) / 2);
+                if (auto const texture = GuiIo().in.renderer->GetTextureFromImage(*config.image.id)) {
+                    auto const rounding = Min(cache.WwToPixels(config.radius), Min(rect.w, rect.h) / 2);
                     cache.draw_list->AddImageRounded(*texture,
                                                      rect.Min(),
                                                      rect.Max(),
-                                                     uv0,
+                                                     {0, 0},
                                                      uv1,
                                                      col,
                                                      rounding,
@@ -526,72 +500,67 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
                 }
             }
 
-            if (auto const border = ({
-                    Col c {};
-                    if (config.border_auto_hot_active_overlay)
-                        c = config.border_colours.s.base;
-                    else if (is_active)
-                        c = config.border_colours.s.active;
-                    else if (is_hot)
-                        c = config.border_colours.s.hot;
+            {
+                // The highlight only applies to a border that's there to begin with.
+                auto const highlight_border = config.highlight && config.border.base.c != Col::None;
+
+                if (auto const border =
+                        highlight_border ? config.border.base : colour_for_state(config.border);
+                    border.c != Col::None) {
+
+                    auto r = rect;
+                    if (config.border.base.c == Col::None) r = mouse_rect;
+
+                    auto const col_u32 = highlight_border ? with_highlight(ToU32(border)) : ToU32(border);
+
+                    if (config.border_edges == 0b1111)
+                        cache.draw_list->AddRect(r,
+                                                 col_u32,
+                                                 cache.WwToPixels(config.radius),
+                                                 config.rounded_corners);
                     else
-                        c = config.border_colours.s.base;
-                    c;
-                });
-                border.c != Col::None || config.border_auto_hot_active_overlay) {
-
-                auto r = rect;
-                if (config.border_colours.s.base.c == Col::None) r = mouse_rect;
-
-                u32 col_u32 = ToU32(border);
-                if (config.border_auto_hot_active_overlay) {
-                    if (is_hot)
-                        col_u32 = col_u32 ? BlendColours(col_u32, k_auto_hot_white_overlay)
-                                          : k_auto_hot_white_overlay;
-                    else if (is_active)
-                        col_u32 = col_u32 ? BlendColours(col_u32, k_auto_active_white_overlay)
-                                          : k_auto_active_white_overlay;
+                        cache.draw_list->AddBorderEdges(r, col_u32, config.border_edges);
                 }
-
-                if (config.border_edges == 0b1111)
-                    cache.draw_list->AddRect(r,
-                                             col_u32,
-                                             cache.WwToPixels(config.corner_rounding),
-                                             config.rounded_corners);
-                else
-                    cache.draw_list->AddBorderEdges(r, col_u32, config.border_edges);
             }
 
             if (config.text.size) {
-                auto const effective_wrap_width = text_sizing == TextSizing::WrapToParent ? rect.w : 0;
+                auto const effective_wrap_width = wrap_text ? rect.w : 0;
                 auto text_pos = rect.pos;
                 Optional<f32x2> text_size;
-                if (config.text_justification != TextJustification::TopLeft) {
+                if (config.text_justify != TextJustification::TopLeft) {
                     text_size = builder.fonts.CalcTextSize(
                         config.text,
                         {.font_size = font_size, .wrap_width = effective_wrap_width});
-                    text_pos = AlignWithin(rect, *text_size, config.text_justification);
+                    text_pos = AlignWithin(rect, *text_size, config.text_justify);
                 }
 
-                String text = config.text;
-                if (config.text_overflow != TextOverflowType::AllowOverflow) {
-                    text = OverflowText({
-                        .font = font,
-                        .font_size = font_size,
-                        .r = rect,
-                        .str = config.text,
-                        .overflow_type = config.text_overflow,
-                        .font_scaling = 1,
-                        .text_size = text_size,
-                        .allocator = builder.arena,
-                        .text_pos = text_pos,
-                    });
-                }
+                auto const text = ({
+                    String t = config.text;
+                    Optional<TextOverflowType> dots {};
+                    switch (config.text_overflow) {
+                        case TextOverflow::Allow:
+                        case TextOverflow::Wrap: break;
+                        case TextOverflow::DotsOnRight: dots = TextOverflowType::ShowDotsOnRight; break;
+                        case TextOverflow::DotsOnLeft: dots = TextOverflowType::ShowDotsOnLeft; break;
+                    }
+                    if (dots) {
+                        t = OverflowText({
+                            .font = font,
+                            .font_size = font_size,
+                            .r = rect,
+                            .str = config.text,
+                            .overflow_type = *dots,
+                            .font_scaling = 1,
+                            .text_size = text_size,
+                            .allocator = builder.arena,
+                            .text_pos = text_pos,
+                        });
+                    }
+                    t;
+                });
 
                 cache.draw_list->AddText(text_pos,
-                                         ToU32(is_hot      ? config.text_colours.s.hot
-                                               : is_active ? config.text_colours.s.active
-                                                           : config.text_colours.s.base),
+                                         ToU32(colour_for_state(config.text_colour)),
                                          text,
                                          {
                                              .wrap_width = effective_wrap_width,
@@ -604,12 +573,12 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
             if (config.tooltip.tag != TooltipStringType::None ||
                 config.value_popup.tag != TooltipStringType::None) {
                 auto avoid_r = rect;
-                if (config.tooltip_avoid_viewport_id != 0) {
-                    if (auto w = builder.imgui.FindViewport(config.tooltip_avoid_viewport_id))
+                if (config.tooltip_placement.avoid_viewport_id != 0) {
+                    if (auto w = builder.imgui.FindViewport(config.tooltip_placement.avoid_viewport_id))
                         avoid_r = Rect::MakeRectThatEnclosesRects(avoid_r, w->visible_bounds);
                 }
-                if (config.tooltip_avoid_box) {
-                    if (auto const avoid_box_r = BoxRect(builder, *config.tooltip_avoid_box)) {
+                if (config.tooltip_placement.avoid_box) {
+                    if (auto const avoid_box_r = BoxRect(builder, *config.tooltip_placement.avoid_box)) {
                         auto visible_avoid_box_r = builder.imgui.ViewportRectToWindowRect(*avoid_box_r);
                         if (Rect::Intersection(visible_avoid_box_r,
                                                builder.imgui.curr_viewport->visible_bounds))
@@ -617,7 +586,7 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
                     }
                 }
                 Tooltip(builder,
-                        config.parent_dictates_hot_and_active ? config.parent->imgui_id : box.imgui_id,
+                        box.imgui_id,
                         rect,
                         {
                             .value_popup = config.value_popup,
@@ -625,7 +594,7 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
                             .tooltip = config.tooltip,
                             .tooltip_footer = config.tooltip_footer,
                             .avoid_r = avoid_r,
-                            .placement = config.tooltip_placement,
+                            .placement = config.tooltip_placement.side,
                         });
             }
 
@@ -634,4 +603,12 @@ NO_UBSAN Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
     }
 
     return {};
+}
+
+Box DoBox(GuiBuilder& builder, BoxConfig const& config, u64 loc_hash) {
+    return DoBoxWithOptionalParent(builder, nullptr, config, loc_hash);
+}
+
+Box DoBox(GuiBuilder& builder, Box parent, BoxConfig const& config, u64 loc_hash) {
+    return DoBoxWithOptionalParent(builder, &parent, config, loc_hash);
 }

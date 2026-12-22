@@ -46,65 +46,51 @@ bool DoTagsGui(GuiBuilder& builder, TagsBitset& tags, Box const& root) {
         if (category == TagCategory::ReverbType) continue;
 
         auto const category_box = DoBox(builder,
+                                        root,
                                         {
-                                            .parent = root,
                                             .id_extra = (u64)category,
-                                            .layout {
-                                                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                .contents_gap = k_default_spacing / 3,
-                                                .contents_direction = layout::Direction::Column,
-                                                .contents_align = layout::Alignment::Start,
-                                                .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                            },
+                                            .size = {k_fill, k_hug},
+                                            .gap = k_default_spacing / 3,
+                                            .direction = Direction::Column,
+                                            .cross_align = CrossAlign::Start,
                                         });
 
         auto const info = Tags(category);
 
         {
 
-            auto const heading_box =
-                DoBox(builder,
-                      {
-                          .parent = category_box,
-                          .layout {
-                              .size = {layout::k_fill_parent, layout::k_hug_contents},
-                              .contents_gap = k_default_spacing / 3,
-                              .contents_direction = layout::Direction::Row,
-                              .contents_align = layout::Alignment::Start,
-                              .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                          },
-                      });
+            auto const heading_box = DoBox(builder,
+                                           category_box,
+                                           {
+                                               .size = {k_fill, k_hug},
+                                               .gap = k_default_spacing / 3,
+                                               .direction = Direction::Row,
+                                               .cross_align = CrossAlign::Middle,
+                                           });
             DoBox(builder,
+                  heading_box,
                   {
-                      .parent = heading_box,
                       .text = info.font_awesome_icon,
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                   });
 
             DoBox(builder,
+                  heading_box,
                   {
-                      .parent = heading_box,
                       .text = FormatInline<k_max_tag_size + 3>("{}:", info.name),
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Body,
-                      .layout {
-                          .line_break = true,
-                      },
+                      .line_break = true,
                   });
         }
 
         auto const tags_list = DoBox(builder,
+                                     category_box,
                                      {
-                                         .parent = category_box,
-                                         .layout {
-                                             .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                             .contents_gap = k_default_spacing / 2.5f,
-                                             .contents_direction = layout::Direction::Row,
-                                             .contents_multiline = true,
-                                             .contents_align = layout::Alignment::Start,
-                                             .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                         },
+                                         .size = {k_fill, k_hug},
+                                         .gap = k_default_spacing / 2.5f,
+                                         .direction = Direction::Row,
+                                         .wrap_children = true,
+                                         .cross_align = CrossAlign::Start,
                                      });
 
         bool category_disallow_more_selection = ShouldGreyOutTagCategory(category, selected_tags);
@@ -118,19 +104,18 @@ bool DoTagsGui(GuiBuilder& builder, TagsBitset& tags, Box const& root) {
 
             auto const button = DoBox(
                 builder,
+                tags_list,
                 BoxConfig {
-                    .parent = tags_list,
                     .id_extra = (u64)tag,
                     .text = tag_info.name,
-                    .text_sizing = TextSizing::Hug,
                     .font = FontType::Body,
-                    .text_colours = Col {.c = grey_out ? Col::Overlay2 : Col::Text},
-                    .background_fill_colours = Col {.c = is_selected ? Col::Highlight : Col::Background1},
-                    .background_fill_auto_hot_active_overlay = true,
-                    .corner_rounding = k_corner_rounding,
+                    .text_colour = Col {.c = grey_out ? Col::Overlay2 : Col::Text},
+                    .fill = Col {.c = is_selected ? Col::Highlight : Col::Background1},
+                    .radius = k_corner_rounding,
                     .rounded_corners = 0b1100,
+                    .button = true,
+                    .highlight = true,
                     .tooltip = tag_info.description.size ? TooltipString(tag_info.description) : k_nullopt,
-                    .button_behaviour = imgui::ButtonConfig {},
                 });
 
             if (button.button_fired) {
@@ -147,43 +132,37 @@ static void
 SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePresetPanelState& state) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = k_default_spacing,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_default_spacing,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
 
     DoBox(
         builder,
+        root,
         {
-            .parent = root,
             .text =
                 "Save the current state of Floe to a preset file. Its name is determined by its file name."_s,
-            .text_sizing = TextSizing::WrapToParent,
             .font = FontType::Body,
+            .text_overflow = TextOverflow::Wrap,
+            .size = {k_fill, k_hug},
         });
 
     {
         auto const author_box = DoBox(builder,
+                                      root,
                                       {
-                                          .parent = root,
-                                          .layout {
-                                              .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                              .contents_gap = k_default_spacing / 3,
-                                              .contents_direction = layout::Direction::Row,
-                                              .contents_align = layout::Alignment::Start,
-                                              .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                          },
+                                          .size = {k_fill, k_hug},
+                                          .gap = k_default_spacing / 3,
+                                          .direction = Direction::Row,
+                                          .cross_align = CrossAlign::Start,
                                       });
         DoBox(builder,
+              author_box,
               {
-                  .parent = author_box,
                   .text = "Author:"_s,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
               });
 
@@ -225,21 +204,17 @@ SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePreset
 
     {
         auto const container = DoBox(builder,
+                                     root,
                                      {
-                                         .parent = root,
-                                         .layout {
-                                             .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                             .contents_gap = k_default_spacing / 3,
-                                             .contents_direction = layout::Direction::Column,
-                                             .contents_align = layout::Alignment::Start,
-                                             .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                         },
+                                         .size = {k_fill, k_hug},
+                                         .gap = k_default_spacing / 3,
+                                         .direction = Direction::Column,
+                                         .cross_align = CrossAlign::Start,
                                      });
         DoBox(builder,
+              container,
               {
-                  .parent = container,
                   .text = "Description:"_s,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
               });
 
@@ -247,7 +222,7 @@ SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePreset
                                                      container,
                                                      {
                                                          .text = state.metadata.description,
-                                                         .size = f32x2 {layout::k_fill_parent, 80},
+                                                         .size = f32x2 {k_fill, 80},
                                                          .multiline = true,
                                                      });
             description_field.result && description_field.result->buffer_changed)
@@ -255,15 +230,12 @@ SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePreset
     }
 
     auto const tags_container = DoBox(builder,
+                                      root,
                                       {
-                                          .parent = root,
-                                          .layout {
-                                              .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                              .contents_gap = k_default_spacing,
-                                              .contents_direction = layout::Direction::Column,
-                                              .contents_align = layout::Alignment::Start,
-                                              .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                          },
+                                          .size = {k_fill, k_hug},
+                                          .gap = k_default_spacing,
+                                          .direction = Direction::Column,
+                                          .cross_align = CrossAlign::Start,
                                           .name = "save-preset.tags"_s,
                                       });
     DoTagsGui(builder, state.metadata.tags, tags_container);
@@ -310,11 +282,10 @@ void DoSavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, Sav
                         {
                             .run = [&](GuiBuilder& builder) { SavePresetPanel(builder, context, state); },
                             .bounds = DoBox(builder,
+                                            root,
                                             {
-                                                .parent = root,
-                                                .layout {
-                                                    .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                                },
+                                                .size = {k_fill, k_fill},
+                                                .align = Align::Middle,
                                                 .name = "save-preset.contents"_s,
                                             }),
                             .imgui_id = k_save_panel_contents_imgui_id,
@@ -324,18 +295,15 @@ void DoSavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, Sav
                     DoModalDivider(builder, root, {.horizontal = true});
 
                     // bottom buttons
-                    auto const button_container =
-                        DoBox(builder,
-                              {
-                                  .parent = root,
-                                  .layout {
-                                      .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                      .contents_padding = {.lrtb = k_default_spacing},
-                                      .contents_gap = k_default_spacing,
-                                      .contents_direction = layout::Direction::Row,
-                                      .contents_align = layout::Alignment::End,
-                                  },
-                              });
+                    auto const button_container = DoBox(builder,
+                                                        root,
+                                                        {
+                                                            .size = {k_fill, k_hug},
+                                                            .padding = {.lrtb = k_default_spacing},
+                                                            .gap = k_default_spacing,
+                                                            .direction = Direction::Row,
+                                                            .align = Align::End,
+                                                        });
 
                     DoExperimentalModeIndicatorIfNeeded(builder, button_container, context.prefs);
 

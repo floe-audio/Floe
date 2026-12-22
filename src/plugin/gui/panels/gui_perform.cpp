@@ -33,13 +33,14 @@
 static void
 DoSectionLabel(GuiBuilder& builder, Box parent, String text, u64 loc_hash = SourceLocationHash()) {
     DoBox(builder,
+          parent,
           {
-              .parent = parent,
               .id_extra = loc_hash,
               .text = text,
-              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::Heading3,
-              .text_colours = Col {.c = Col::White, .alpha = 120},
+              .text_colour = Col {.c = Col::White, .alpha = 120},
+              .text_overflow = TextOverflow::Wrap,
+              .size = {k_fill, k_hug},
           });
 }
 
@@ -47,15 +48,12 @@ static void DoPresetInfo(GuiBuilder& builder, GuiState& g, GuiFrameContext const
     auto const& snapshot = g.engine.pinned_snapshot;
 
     auto const container = DoBox(builder,
+                                 parent,
                                  {
-                                     .parent = parent,
-                                     .layout {
-                                         .size = {500, layout::k_hug_contents},
-                                         .contents_gap = 5,
-                                         .contents_direction = layout::Direction::Column,
-                                         .contents_align = layout::Alignment::Start,
-                                         .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                     },
+                                     .size = {500, k_hug},
+                                     .gap = 5,
+                                     .direction = Direction::Column,
+                                     .cross_align = CrossAlign::Middle,
                                      .name = "perform.preset-info"_s,
                                  });
 
@@ -86,15 +84,12 @@ static void DoPresetInfo(GuiBuilder& builder, GuiState& g, GuiFrameContext const
         if (library_name.size) {
             auto const lib_name_row = DoBox(
                 builder,
+                container,
                 {
-                    .parent = container,
-                    .layout {
-                        .size = {layout::k_hug_contents, layout::k_hug_contents},
-                        .contents_gap = 6,
-                        .contents_direction = layout::Direction::Row,
-                        .contents_align = layout::Alignment::Middle,
-                        .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                    },
+                    .gap = 6,
+                    .direction = Direction::Row,
+                    .align = Align::Middle,
+                    .cross_align = CrossAlign::Middle,
                     .tooltip = mixed ? "This preset uses Instruments from more than one sample library."_s
                                      : "The sample library that this preset's Instruments come from."_s,
                 });
@@ -108,26 +103,23 @@ static void DoPresetInfo(GuiBuilder& builder, GuiState& g, GuiFrameContext const
                                                    LibraryImagesTypes::Icon);
                 if (imgs.icon) {
                     DoBox(builder,
+                          lib_name_row,
                           {
-                              .parent = lib_name_row,
-                              .background_tex = imgs.icon.NullableValue(),
-                              .layout {
-                                  .size = 26,
-                                  .margins = {.t = WwToPixels(1.0f)},
-                              },
+                              .size = 26,
+                              .margins = {.t = WwToPixels(1.0f)},
+                              .image = {.id = imgs.icon.NullableValue()},
                           });
                 }
             }
 
             DoBox(builder,
+                  lib_name_row,
                   {
-                      .parent = lib_name_row,
                       .text = library_name,
-                      .text_sizing = TextSizing::Hug,
                       .font = library_name.data != k_mixed_libraries.data ? FontType::LargeTitle
                                                                           : FontType::Heading1,
-                      .text_colours = Col {.c = Col::White},
-                      .text_justification = TextJustification::Centred,
+                      .text_colour = Col {.c = Col::White},
+                      .text_justify = TextJustification::Centred,
                   });
         }
     }
@@ -142,15 +134,16 @@ static void DoPresetInfo(GuiBuilder& builder, GuiState& g, GuiFrameContext const
                 modified ? " (modified)"_s : ""_s);
             DoBox(
                 builder,
+                container,
                 {
-                    .parent = container,
                     .text = name,
-                    .text_sizing = TextSizing::WrapToParent,
                     .font = library_name.size && library_name.data != k_mixed_libraries.data
                                 ? FontType::Heading1
                                 : FontType::LargeTitle,
-                    .text_colours = Col {.c = Col::White},
-                    .text_justification = TextJustification::Centred,
+                    .text_colour = Col {.c = Col::White},
+                    .text_justify = TextJustification::Centred,
+                    .text_overflow = TextOverflow::Wrap,
+                    .size = {k_fill, k_hug},
                     .tooltip =
                         modified
                             ? "The name of the current preset. You've changed something since loading it, so it's marked as '(modified)'. Tip: the COMPARE toggle below lets you flick between the original preset and your modified version."_s
@@ -172,25 +165,22 @@ static void DoInstButtonContents(GuiState& g, GuiBuilder& builder, u8 layer_inde
     auto const inst_btn = DoBox(
         builder,
         {
-            .background_fill_colours =
+            .size = PixelsToWw(window_r.size),
+            .direction = Direction::Column,
+            .cross_align = CrossAlign::Start,
+            .fill =
                 ColSet {
                     .base = Col {.c = Col::None},
                     .hot = Col {.c = Col::White, .alpha = 10},
                     .active = Col {.c = Col::White, .alpha = 18},
                 },
-            .corner_rounding = k_corner_rounding,
+            .radius = k_corner_rounding,
             .rounded_corners = BrowserOpenerCornersToRound(g.imgui, browser_id, window_r),
-            .layout {
-                .size = PixelsToWw(window_r.size),
-                .contents_direction = layout::Direction::Column,
-                .contents_align = layout::Alignment::Start,
-                .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-            },
+            .button = true,
             .tooltip =
                 active
                     ? "Open the Instrument Browser to choose a different Instrument for this layer. The Instrument is the sound source that this layer plays.\n\nAlso shown, in italics, is the library or folder it comes from."_s
                     : "Open the Instrument Browser to choose an Instrument for this layer. The Instrument is the sound source that this layer plays.\n\nThis layer is silent until it has an Instrument."_s,
-            .button_behaviour = imgui::ButtonConfig {},
         });
 
     if (g.imgui.IsModalOpen(browser_id))
@@ -210,22 +200,19 @@ static void DoInstButtonContents(GuiState& g, GuiBuilder& builder, u8 layer_inde
 
         if (inst_name.size) {
             DoBox(builder,
+                  inst_btn,
                   {
-                      .parent = inst_btn,
                       .text = inst_name,
                       .font = FontType::Body,
-                      .text_colours =
+                      .text_colour =
                           ColSet {
                               .base = Col {.c = Col::White, .alpha = 200},
                               .hot = Col {.c = Col::White, .alpha = 240},
                               .active = Col {.c = Col::White, .alpha = 255},
                           },
-                      .text_overflow = TextOverflowType::ShowDotsOnRight,
-                      .parent_dictates_hot_and_active = true,
-                      .layout {
-                          .size = {layout::k_fill_parent, k_font_body_size},
-                          .margins = {.l = 2, .t = k_inst_name_top_margin},
-                      },
+                      .text_overflow = TextOverflow::DotsOnRight,
+                      .size = {k_fill, k_font_body_size},
+                      .margins = {.l = 2, .t = k_inst_name_top_margin},
                   });
 
             if (auto sampled_inst = layer.instrument.TryGetFromTag<InstrumentType::Sampler>()) {
@@ -235,38 +222,32 @@ static void DoInstButtonContents(GuiState& g, GuiBuilder& builder, u8 layer_inde
                         inst.folder->display_name.size ? inst.folder->display_name : inst.folder->name;
                     auto const folder_name = StripNumberedPrefix(raw_folder_name);
                     DoBox(builder,
+                          inst_btn,
                           {
-                              .parent = inst_btn,
                               .text = folder_name,
                               .font = FontType::BodyItalic,
-                              .text_colours = Col {.c = Col::White, .alpha = 120},
-                              .text_overflow = TextOverflowType::ShowDotsOnRight,
-                              .parent_dictates_hot_and_active = true,
-                              .layout {
-                                  .size = {layout::k_fill_parent, k_font_body_size},
-                                  .margins = {.l = 2},
-                              },
+                              .text_colour = Col {.c = Col::White, .alpha = 120},
+                              .text_overflow = TextOverflow::DotsOnRight,
+                              .size = {k_fill, k_font_body_size},
+                              .margins = {.l = 2},
                           });
                 }
             }
         }
     } else {
         DoBox(builder,
+              inst_btn,
               {
-                  .parent = inst_btn,
                   .text = "None"_s,
                   .font = FontType::Body,
-                  .text_colours =
+                  .text_colour =
                       ColSet {
                           .base = Col {.c = Col::White, .alpha = 60},
                           .hot = Col {.c = Col::White, .alpha = 120},
                           .active = Col {.c = Col::White, .alpha = 160},
                       },
-                  .parent_dictates_hot_and_active = true,
-                  .layout {
-                      .size = {layout::k_fill_parent, k_font_body_size},
-                      .margins = {.l = 2, .t = k_inst_name_top_margin},
-                  },
+                  .size = {k_fill, k_font_body_size},
+                  .margins = {.l = 2, .t = k_inst_name_top_margin},
               });
     }
 
@@ -277,27 +258,21 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
     auto& params = g.engine.processor.main_params;
 
     auto const column = DoBox(builder,
+                              parent,
                               {
-                                  .parent = parent,
-                                  .layout {
-                                      .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                      .contents_direction = layout::Direction::Column,
-                                      .contents_align = layout::Alignment::Start,
-                                      .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                  },
+                                  .size = {k_fill, k_fill},
+                                  .direction = Direction::Column,
+                                  .cross_align = CrossAlign::Start,
                               });
 
     auto const layers_row = DoBox(builder,
+                                  column,
                                   {
-                                      .parent = column,
-                                      .layout {
-                                          .size = layout::k_fill_parent,
-                                          .contents_padding = {.lr = 0},
-                                          .contents_gap = 0,
-                                          .contents_direction = layout::Direction::Row,
-                                          .contents_align = layout::Alignment::Start,
-                                          .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                      },
+                                      .size = k_fill,
+                                      .padding = {.lr = 0},
+                                      .gap = 0,
+                                      .direction = Direction::Row,
+                                      .cross_align = CrossAlign::Start,
                                       .name = "perform.layers"_s,
                                   });
 
@@ -307,65 +282,50 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
 
         auto const cell =
             DoBox(builder,
+                  layers_row,
                   {
-                      .parent = layers_row,
                       .id_extra = layer_index,
-                      .border_colours = Col {.c = Col::White, .alpha = 14},
+                      .size = {k_fill, k_fill},
+                      .padding = {.lr = 6, .b = 9},
+                      .gap = 0,
+                      .direction = Direction::Column,
+                      .cross_align = CrossAlign::Start,
+                      .border = Col {.c = Col::White, .alpha = 14},
                       .border_edges = (Edges)((layer_index < k_num_layers - 1) ? 0b0100 : 0b0000),
-                      .layout {
-                          .size = {layout::k_fill_parent, layout::k_fill_parent},
-                          .contents_padding = {.lr = 6, .b = 9},
-                          .contents_gap = 0,
-                          .contents_direction = layout::Direction::Column,
-                          .contents_align = layout::Alignment::Start,
-                          .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                      },
                   });
 
         {
             auto const heading_row = DoBox(builder,
+                                           cell,
                                            {
-                                               .parent = cell,
-                                               .layout {
-                                                   .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                   .contents_gap = 6,
-                                                   .contents_direction = layout::Direction::Row,
-                                                   .contents_align = layout::Alignment::Start,
-                                                   .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                               },
+                                               .size = {k_fill, k_hug},
+                                               .gap = 6,
+                                               .direction = Direction::Row,
+                                               .cross_align = CrossAlign::Start,
                                            });
 
             DoBox(builder,
+                  heading_row,
                   {
-                      .parent = heading_row,
                       .text = Format(g.scratch_arena, "LAYER {}", layer_index + 1),
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Heading3,
-                      .text_colours = Col {.c = Col::White, .alpha = (u8)(active ? 100 : 60)},
-                      .text_justification = TextJustification::CentredLeft,
-                      .layout {
-                          .margins = {.l = 2, .t = 10},
-                      },
+                      .text_colour = Col {.c = Col::White, .alpha = (u8)(active ? 100 : 60)},
+                      .text_justify = TextJustification::CentredLeft,
+                      .margins = {.l = 2, .t = 10},
                   });
 
             DoBox(builder,
+                  heading_row,
                   {
-                      .parent = heading_row,
-                      .layout {
-                          .size = {layout::k_fill_parent, 0},
-                      },
+                      .size = {k_fill, 0},
                   });
 
             if (active) {
-                auto const mute_solo_wrapper =
-                    DoBox(builder,
-                          {
-                              .parent = heading_row,
-                              .layout {
-                                  .size = {layout::k_hug_contents, layout::k_hug_contents},
-                                  .margins = {.t = 6},
-                              },
-                          });
+                auto const mute_solo_wrapper = DoBox(builder,
+                                                     heading_row,
+                                                     {
+                                                         .margins = {.t = 6},
+                                                     });
                 DoMuteSoloButtons(
                     g,
                     mute_solo_wrapper,
@@ -378,40 +338,32 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
         }
 
         auto const body_row = DoBox(builder,
+                                    cell,
                                     {
-                                        .parent = cell,
-                                        .layout {
-                                            .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                            .margins = {.t = 0},
-                                            .contents_gap = 4,
-                                            .contents_direction = layout::Direction::Row,
-                                            .contents_align = layout::Alignment::Start,
-                                            .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                        },
+                                        .size = {k_fill, k_fill},
+                                        .margins = {.t = 0},
+                                        .gap = 4,
+                                        .direction = Direction::Row,
+                                        .cross_align = CrossAlign::Middle,
                                     });
 
         auto const left_col = DoBox(builder,
+                                    body_row,
                                     {
-                                        .parent = body_row,
-                                        .layout {
-                                            .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                            .contents_gap = 2,
-                                            .contents_direction = layout::Direction::Column,
-                                            .contents_align = layout::Alignment::Start,
-                                            .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                        },
+                                        .size = {k_fill, k_fill},
+                                        .gap = 2,
+                                        .direction = Direction::Column,
+                                        .cross_align = CrossAlign::Start,
                                     });
 
         {
-            auto const inst_btn_bounds = DoBox(
-                builder,
-                {
-                    .parent = left_col,
-                    .id_extra = layer_index,
-                    .layout {
-                        .size = {layout::k_fill_parent, (k_font_body_size * 2) + k_inst_name_top_margin},
-                    },
-                });
+            auto const inst_btn_bounds =
+                DoBox(builder,
+                      left_col,
+                      {
+                          .id_extra = layer_index,
+                          .size = {k_fill, (k_font_body_size * 2) + k_inst_name_top_margin},
+                      });
 
             g.imgui.PushId(layer_index);
             DEFER { g.imgui.PopId(); };
@@ -430,12 +382,10 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
 
         {
             auto const waveform_box = DoBox(builder,
+                                            left_col,
                                             {
-                                                .parent = left_col,
-                                                .layout {
-                                                    .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                                    .margins = {.t = 2, .r = 3},
-                                                },
+                                                .size = {k_fill, k_fill},
+                                                .margins = {.t = 2, .r = 3},
                                             });
             if (active) {
                 if (auto const r = BoxRect(builder, waveform_box))
@@ -443,17 +393,14 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
             }
         }
 
-        auto const meter_and_level_box =
-            DoBox(g.builder,
-                  {
-                      .parent = body_row,
-                      .layout {
-                          .size = {layout::k_hug_contents, layout::k_fill_parent},
-                          .margins = {.t = 5},
-                          .contents_gap = 4,
-                          .contents_direction = layout::Direction::Row,
-                      },
-                  });
+        auto const meter_and_level_box = DoBox(g.builder,
+                                               body_row,
+                                               {
+                                                   .size = {k_hug, k_fill},
+                                                   .margins = {.t = 5},
+                                                   .gap = 4,
+                                                   .direction = Direction::Row,
+                                               });
 
         {
             auto const options = DrawPeakMeterOptions {
@@ -464,21 +411,19 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
             };
             auto const meter_box = DoBox(
                 builder,
+                meter_and_level_box,
                 {
-                    .parent = meter_and_level_box,
-                    .layout {
-                        .size = {6, layout::k_fill_parent},
-                    },
-                    .value_popup = active ? TooltipString {FunctionRef<String()> {[&]() -> String {
-                        return PeakMeterTooltipText(builder.arena, layer.peak_meter, options).value_popup;
-                    }}}
-                                          : TooltipString {k_nullopt},
+                    .size = {6, k_fill},
                     .tooltip = active ? TooltipString {FunctionRef<String()> {[&]() -> String {
                         return Format(builder.arena,
                                       "Level of this layer's output.\n\n{}",
                                       PeakMeterTooltipText(builder.arena, layer.peak_meter, options).tooltip);
                     }}}
                                       : TooltipString {k_nullopt},
+                    .value_popup = active ? TooltipString {FunctionRef<String()> {[&]() -> String {
+                        return PeakMeterTooltipText(builder.arena, layer.peak_meter, options).value_popup;
+                    }}}
+                                          : TooltipString {k_nullopt},
                 });
             if (active) {
                 if (auto const r = BoxRect(builder, meter_box))
@@ -494,17 +439,15 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                 volume_param,
                 {
                     .width = 12,
-                    .height = layout::k_fill_parent,
+                    .height = k_fill,
                     .voice_blips_01 =
                         VoiceBlips01(g, layer_index, param_values::MpeDestination::Volume, volume_param),
                 });
         } else {
             DoBox(builder,
+                  meter_and_level_box,
                   {
-                      .parent = meter_and_level_box,
-                      .layout {
-                          .size = {12, layout::k_fill_parent},
-                      },
+                      .size = {12, k_fill},
                   });
         }
     }
@@ -517,66 +460,52 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
         }
 
     auto const utility_row = DoBox(builder,
+                                   column,
                                    {
-                                       .parent = column,
-                                       .border_colours = Col {.c = Col::White, .alpha = 14},
+                                       .size = {k_fill, k_hug},
+                                       .padding = {.lr = 10},
+                                       .gap = 10,
+                                       .direction = Direction::Row,
+                                       .cross_align = CrossAlign::Middle,
+                                       .border = Col {.c = Col::White, .alpha = 14},
                                        .border_edges = 0b1000, // top
-                                       .layout {
-                                           .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                           .contents_padding = {.lr = 10},
-                                           .contents_gap = 10,
-                                           .contents_direction = layout::Direction::Row,
-                                           .contents_align = layout::Alignment::Start,
-                                           .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                       },
                                    });
 
     {
         auto const vary_section = DoBox(builder,
+                                        utility_row,
                                         {
-                                            .parent = utility_row,
-                                            .layout {
-                                                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                .contents_padding = {.tb = 10},
-                                                .contents_gap = 4,
-                                                .contents_direction = layout::Direction::Column,
-                                                .contents_align = layout::Alignment::Start,
-                                                .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                            },
+                                            .size = {k_fill, k_hug},
+                                            .padding = {.tb = 10},
+                                            .gap = 4,
+                                            .direction = Direction::Column,
+                                            .cross_align = CrossAlign::Start,
                                         });
 
         auto const header_row = DoBox(builder,
+                                      vary_section,
                                       {
-                                          .parent = vary_section,
-                                          .layout {
-                                              .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                              .contents_gap = 8,
-                                              .contents_direction = layout::Direction::Row,
-                                              .contents_align = layout::Alignment::Start,
-                                              .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                          },
+                                          .size = {k_fill, k_hug},
+                                          .gap = 8,
+                                          .direction = Direction::Row,
+                                          .cross_align = CrossAlign::Middle,
                                       });
 
         DoSectionLabel(builder, header_row, "RANDOM VARIATION"_s);
 
         auto const hover_text_box = DoBox(builder,
+                                          header_row,
                                           {
-                                              .parent = header_row,
-                                              .layout {
-                                                  .size = {layout::k_fill_parent, k_font_body_size},
-                                              },
+                                              .size = {k_fill, k_font_body_size},
                                           });
 
         auto const pill = DoBox(builder,
+                                vary_section,
                                 {
-                                    .parent = vary_section,
-                                    .layout {
-                                        .size = {layout::k_fill_parent, k_mid_button_height},
-                                        .contents_gap = 6,
-                                        .contents_direction = layout::Direction::Row,
-                                        .contents_align = layout::Alignment::Start,
-                                        .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                    },
+                                    .size = {k_fill, k_mid_button_height},
+                                    .gap = 6,
+                                    .direction = Direction::Row,
+                                    .cross_align = CrossAlign::Middle,
                                     .name = "perform.variation-strip"_s,
                                 });
 
@@ -594,19 +523,17 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
 
         auto const strip = DoBox(
             builder,
+            pill,
             {
-                .parent = pill,
                 .id_extra = 1,
-                .background_fill_colours = Col {.c = Col::White, .alpha = 12},
-                .corner_rounding = k_corner_rounding,
-                .layout {
-                    .size = {layout::k_fill_parent, layout::k_fill_parent},
-                },
+                .size = {k_fill, k_fill},
+                .fill = Col {.c = Col::White, .alpha = 12},
+                .radius = k_corner_rounding,
+                .button = true,
                 .tooltip =
                     any_active
                         ? "Click anywhere on this strip to load a Random Variation: a fresh take on the loaded preset, built from its Instruments, effects and macros.\n\nWhere you click sets how far it strays from that preset. Towards the left keeps things close with small, related tweaks. Towards the right gets wilder: Instruments swapped, layers added, effects toggled and bigger parameter moves.\n\nEvery variation starts from the preset as it was loaded, not from the previous variation, so you can roll as many as you like without drifting ever further away. Each one is a single undo step, and the undo button in the top bar steps back through them. If you want to create a new basis on which to explore variations, you'll need to save the current state as a preset."_s
                         : "Click anywhere on this strip to load a random sound. Nothing is loaded at the moment, so Floe will pick an Instrument at random and build a sound around it."_s,
-                .button_behaviour = imgui::ButtonConfig {},
             });
 
         String hover_label = {};
@@ -725,25 +652,19 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
     }
 
     DoBox(builder,
+          utility_row,
           {
-              .parent = utility_row,
-              .background_fill_colours = Col {.c = Col::White, .alpha = 20},
-              .layout {
-                  .size = {1, layout::k_fill_parent},
-              },
+              .size = {1, k_fill},
+              .fill = Col {.c = Col::White, .alpha = 20},
           });
 
     auto const compare_section = DoBox(builder,
+                                       utility_row,
                                        {
-                                           .parent = utility_row,
-                                           .layout {
-                                               .size = {layout::k_hug_contents, layout::k_hug_contents},
-                                               .contents_padding = {.tb = 10},
-                                               .contents_gap = 4,
-                                               .contents_direction = layout::Direction::Column,
-                                               .contents_align = layout::Alignment::Start,
-                                               .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                           },
+                                           .padding = {.tb = 10},
+                                           .gap = 4,
+                                           .direction = Direction::Column,
+                                           .cross_align = CrossAlign::Start,
                                            .name = "perform.compare"_s,
                                        });
 
@@ -757,18 +678,15 @@ static void DoMacrosColumn(GuiBuilder& builder, GuiState& g, Box parent) {
     constexpr f32 k_macro_knob_width = 32;
 
     auto const column = DoBox(builder,
+                              parent,
                               {
-                                  .parent = parent,
-                                  .border_colours = Col {.c = Col::White, .alpha = 20},
+                                  .size = {k_macros_column_width, k_fill},
+                                  .padding = {.lr = 10, .tb = 10},
+                                  .gap = 4,
+                                  .direction = Direction::Column,
+                                  .cross_align = CrossAlign::Start,
+                                  .border = Col {.c = Col::White, .alpha = 20},
                                   .border_edges = 0b0100, // right
-                                  .layout {
-                                      .size = {k_macros_column_width, layout::k_fill_parent},
-                                      .contents_padding = {.lr = 10, .tb = 10},
-                                      .contents_gap = 4,
-                                      .contents_direction = layout::Direction::Column,
-                                      .contents_align = layout::Alignment::Start,
-                                      .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                  },
                                   .name = "perform.macros"_s,
                               });
 
@@ -776,30 +694,24 @@ static void DoMacrosColumn(GuiBuilder& builder, GuiState& g, Box parent) {
 
     // 2x2 grid
     auto const grid = DoBox(builder,
+                            column,
                             {
-                                .parent = column,
-                                .layout {
-                                    .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                    .margins = {.t = 14},
-                                    .contents_gap = 8,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = {k_fill, k_hug},
+                                .margins = {.t = 14},
+                                .gap = 8,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
 
     for (usize row = 0; row < 2; row++) {
         auto const grid_row = DoBox(builder,
+                                    grid,
                                     {
-                                        .parent = grid,
                                         .id_extra = row,
-                                        .layout {
-                                            .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                            .contents_gap = 4,
-                                            .contents_direction = layout::Direction::Row,
-                                            .contents_align = layout::Alignment::Start,
-                                            .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                        },
+                                        .size = {k_fill, k_hug},
+                                        .gap = 4,
+                                        .direction = Direction::Row,
+                                        .cross_align = CrossAlign::Start,
                                     });
 
         for (usize col = 0; col < 2; col++) {
@@ -809,14 +721,12 @@ static void DoMacrosColumn(GuiBuilder& builder, GuiState& g, Box parent) {
 
             // Wrapper to give each knob equal space in the row
             auto const cell = DoBox(builder,
+                                    grid_row,
                                     {
-                                        .parent = grid_row,
                                         .id_extra = col,
-                                        .layout {
-                                            .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                            .contents_align = layout::Alignment::Middle,
-                                            .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                        },
+                                        .size = {k_fill, k_hug},
+                                        .align = Align::Middle,
+                                        .cross_align = CrossAlign::Middle,
                                     });
             DoKnobParameter(g,
                             cell,
@@ -843,18 +753,15 @@ static void DoDescriptionColumn(GuiBuilder& builder, GuiState& g, Box parent) {
 
     auto const column = DoBox(
         builder,
+        parent,
         {
-            .parent = parent,
-            .border_colours = Col {.c = Col::White, .alpha = 20},
+            .size = {k_desc_column_width, k_fill},
+            .padding = {.lr = 10, .tb = 10},
+            .gap = 6,
+            .direction = Direction::Column,
+            .cross_align = CrossAlign::Start,
+            .border = Col {.c = Col::White, .alpha = 20},
             .border_edges = 0b0001, // left
-            .layout {
-                .size = {k_desc_column_width, layout::k_fill_parent},
-                .contents_padding = {.lr = 10, .tb = 10},
-                .contents_gap = 6,
-                .contents_direction = layout::Direction::Column,
-                .contents_align = layout::Alignment::Start,
-                .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-            },
             .tooltip = [&]() -> String {
                 switch (display.kind) {
                     case LongDescriptionKind::User:
@@ -895,12 +802,13 @@ static void DoDescriptionColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                                  : display.bottom_text;
 
     DoBox(builder,
+          column,
           {
-              .parent = column,
               .text = bottom_text,
-              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::BodyItalic,
-              .text_colours = Col {.c = Col::White, .alpha = (u8)(empty ? 90 : 170)},
+              .text_colour = Col {.c = Col::White, .alpha = (u8)(empty ? 90 : 170)},
+              .text_overflow = TextOverflow::Wrap,
+              .size = {k_fill, k_hug},
           });
 }
 
@@ -917,15 +825,12 @@ void MidPanelPerformContent(GuiBuilder& builder,
                             Box) {
     // Root fills the entire mid panel area
     auto const root = DoBox(builder,
+                            parent,
                             {
-                                .parent = parent,
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lr = 0, .t = 15},
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                },
+                                .size = k_fill,
+                                .padding = {.lr = 0, .t = 15},
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Middle,
                             });
 
     // Preset info row: [prev] [info] [next]
@@ -933,44 +838,39 @@ void MidPanelPerformContent(GuiBuilder& builder,
         constexpr f32 k_nav_btn_size = 32;
 
         auto const info_row = DoBox(builder,
+                                    root,
                                     {
-                                        .parent = root,
-                                        .layout {
-                                            .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                            .contents_direction = layout::Direction::Row,
-                                            .contents_align = layout::Alignment::Middle,
-                                            .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                        },
+                                        .size = {k_fill, k_hug},
+                                        .direction = Direction::Row,
+                                        .align = Align::Middle,
+                                        .cross_align = CrossAlign::Start,
                                     });
 
         auto const do_nav_button = [&](Box parent, String icon, String tooltip, u64 id_extra) {
             auto const btn = DoBox(builder,
+                                   parent,
                                    {
-                                       .parent = parent,
                                        .id_extra = id_extra,
-                                       .background_fill_colours =
+                                       .size = {k_nav_btn_size, k_nav_btn_size},
+                                       .margins = {.t = 16},
+                                       .align = Align::Middle,
+                                       .cross_align = CrossAlign::Middle,
+                                       .fill =
                                            ColSet {
                                                .base = Col {.c = Col::White, .alpha = 12},
                                                .hot = Col {.c = Col::White, .alpha = 25},
                                                .active = Col {.c = Col::White, .alpha = 35},
                                            },
-                                       .corner_rounding = k_corner_rounding,
-                                       .layout {
-                                           .size = {k_nav_btn_size, k_nav_btn_size},
-                                           .margins = {.t = 16},
-                                           .contents_align = layout::Alignment::Middle,
-                                           .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                       },
+                                       .radius = k_corner_rounding,
+                                       .button = true,
                                        .tooltip = tooltip,
-                                       .button_behaviour = imgui::ButtonConfig {},
                                    });
             DoBox(builder,
+                  btn,
                   {
-                      .parent = btn,
                       .text = icon,
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
-                      .text_colours = Col {.c = Col::White, .alpha = 180},
+                      .text_colour = Col {.c = Col::White, .alpha = 180},
                   });
             return btn;
         };
@@ -1023,14 +923,11 @@ void MidPanelPerformContent(GuiBuilder& builder,
     // Folder name badge at the bottom of the top section
     if (auto const folder_name = PinnedPresetFolderName(g.engine); folder_name.size) {
         auto const badge = DoBox(builder,
+                                 root,
                                  {
-                                     .parent = root,
-                                     .corner_rounding = k_corner_rounding,
-                                     .layout {
-                                         .size = {layout::k_hug_contents, layout::k_hug_contents},
-                                         .margins = {.t = 8},
-                                         .contents_padding = {.lr = 8, .tb = 4},
-                                     },
+                                     .margins = {.t = 8},
+                                     .padding = {.lr = 8, .tb = 4},
+                                     .radius = k_corner_rounding,
                                      .tooltip = "The folder that this preset lives in."_s,
                                      .name = "perform.folder-badge"_s,
                                  });
@@ -1040,22 +937,19 @@ void MidPanelPerformContent(GuiBuilder& builder,
                                        builder.imgui.ViewportRectToWindowRect(*r),
                                        LibraryForOverallBackground(g.engine));
         DoBox(builder,
+              badge,
               {
-                  .parent = badge,
                   .text = folder_name,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
-                  .text_colours = Col {.c = Col::White, .alpha = 160},
+                  .text_colour = Col {.c = Col::White, .alpha = 160},
               });
     }
 
     // Spacer pushes the central panel to the bottom
     DoBox(builder,
+          root,
           {
-              .parent = root,
-              .layout {
-                  .size = {0, layout::k_fill_parent},
-              },
+              .size = {0, k_fill},
           });
 
     bool const collapsed =
@@ -1066,39 +960,33 @@ void MidPanelPerformContent(GuiBuilder& builder,
     {
         auto const toggle_bar = DoBox(
             builder,
+            root,
             {
-                .parent = root,
-                .layout {
-                    .size = {300, 100},
-                    .contents_align = layout::Alignment::Middle,
-                    .contents_cross_axis_align = layout::CrossAxisAlign::End,
-                },
+                .size = {300, 100},
+                .align = Align::Middle,
+                .cross_align = CrossAlign::End,
+                .button = true,
                 .tooltip =
                     collapsed
                         ? "Show the bottom panel again, with the macros, layers and preset description."_s
                         : "Hide the bottom panel so you can see the library's artwork in full. Click again to bring it back."_s,
-                .button_behaviour = imgui::ButtonConfig {},
             });
 
         // The screenshot shows the hover-only icon so the docs can point at it.
         auto const show_icon = collapsed || IsScreenshotRequest("perform"_s);
         DoBox(builder,
+              toggle_bar,
               {
-                  .parent = toggle_bar,
                   .text = (collapsed ? ICON_FA_CHEVRON_UP ""_s : ICON_FA_CHEVRON_DOWN ""_s),
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.9f,
-                  .text_colours =
+                  .text_colour =
                       ColSet {
                           .base = Col {.c = Col::White, .alpha = (u8)(show_icon ? 160 : 0)},
                           .hot = Col {.c = Col::White, .alpha = (u8)(collapsed ? 220 : 180)},
                           .active = Col {.c = Col::White, .alpha = 220},
                       },
-                  .parent_dictates_hot_and_active = true,
-                  .layout {
-                      .margins = {.b = 4},
-                  },
+                  .margins = {.b = 4},
                   .name = "perform.collapse-icon"_s,
               });
 
@@ -1123,16 +1011,14 @@ void MidPanelPerformContent(GuiBuilder& builder,
                                          attr->license_name)
                                 : Format(g.scratch_arena, "Image by {}", attr->attributed_to);
                         DoBox(builder,
+                              root,
                               {
-                                  .parent = root,
                                   .text = attribution_text,
                                   .font = FontType::BodyItalic,
-                                  .text_colours = Col {.c = Col::White, .alpha = 90},
-                                  .text_justification = TextJustification::CentredRight,
-                                  .layout {
-                                      .size = {layout::k_fill_parent, k_font_body_size},
-                                      .margins = {.r = 10, .b = 4},
-                                  },
+                                  .text_colour = Col {.c = Col::White, .alpha = 90},
+                                  .text_justify = TextJustification::CentredRight,
+                                  .size = {k_fill, k_font_body_size},
+                                  .margins = {.r = 10, .b = 4},
                               });
                     }
                 }
@@ -1140,14 +1026,11 @@ void MidPanelPerformContent(GuiBuilder& builder,
         }
 
         auto const central_panel = DoBox(builder,
+                                         root,
                                          {
-                                             .parent = root,
-                                             .layout {
-                                                 .size = {layout::k_fill_parent, 170},
-                                                 .contents_direction = layout::Direction::Row,
-                                                 .contents_align = layout::Alignment::Start,
-                                                 .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                             },
+                                             .size = {k_fill, 170},
+                                             .direction = Direction::Row,
+                                             .cross_align = CrossAlign::Start,
                                          });
 
         if (auto const r = BoxRect(builder, central_panel))

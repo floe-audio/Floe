@@ -37,7 +37,7 @@ constexpr f32 k_mid_button_height = 22.4f;
 // Reusable row with prev/next arrow buttons. Add your content to the row, then call
 // DoMidPanelPrevNextButtons.
 Box DoMidPanelPrevNextRow(GuiBuilder& builder,
-                          Optional<Box> parent,
+                          Optional<Box> parent, // k_nullopt to make the row the root box.
                           f32 width,
                           Corners round_corners = 0b1111);
 
@@ -70,17 +70,17 @@ void DoExperimentalModeIndicatorIfNeeded(GuiBuilder& builder, Box parent, prefs:
 struct TabButtonOptions {
     bool is_selected;
     bool show_dot_indicator = false;
-    f32 width = layout::k_hug_contents;
+    f32 width = k_hug;
     TooltipString tooltip = k_nullopt;
     String tooltip_footer = {};
 };
 Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions const& options, u64 id_extra);
 
-// Toggle icon for use inside a parent container with button_behaviour.
+// Toggle icon for use inside a parent box that's a button.
 struct ToggleIconOptions {
     bool state;
     bool greyed_out = false;
-    bool parent_dictates_hot_and_active = true;
+    bool highlight_with_parent = true; // Off: the icon keeps its colour while the parent is hot or active.
     f32 width = 0; // 0 means use default icon width
     TextJustification justify = TextJustification::CentredLeft;
     Optional<Col> on_colour {}; // Custom colour for the "on" state icon.

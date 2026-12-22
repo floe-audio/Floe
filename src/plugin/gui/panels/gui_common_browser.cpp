@@ -480,19 +480,16 @@ BrowserItemResult
 DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions const& options) {
     auto item =
         DoBox(builder,
+              options.parent,
               {
-                  .parent = options.parent,
                   .id_extra = options.id_extra,
-                  .background_fill_colours = Col {.c = options.is_current ? Col::Highlight : Col::None},
-                  .background_fill_auto_hot_active_overlay = true,
-                  .layout {
-                      .size = {layout::k_fill_parent, layout::k_hug_contents},
-                      .contents_padding = {.l = k_browser_row_pad_x},
-                      .contents_direction = layout::Direction::Row,
-                  },
-                  .cull_contents_when_offscreen = true,
-                  .value_popup = options.value_popup,
-                  .value_popup_delay_secs = 0.4,
+                  .size = {k_fill, k_hug},
+                  .padding = {.l = k_browser_row_pad_x},
+                  .direction = Direction::Row,
+                  .align = Align::Middle,
+                  .fill = Col {.c = options.is_current ? Col::Highlight : Col::None},
+                  .button = imgui::ButtonConfig {.dont_fire_on_double_click = true},
+                  .highlight = true,
                   .tooltip = FunctionRef<String()>([&]() -> String {
                       return Format(builder.arena,
                                     "Click to load this {}. The browser stays open until you move the mouse "
@@ -501,9 +498,13 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                                     options.type_name);
                   }),
                   .tooltip_footer = options.tooltip_footer,
-                  .tooltip_avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
-                  .tooltip_placement = k_browser_results_tooltip_placement,
-                  .button_behaviour = imgui::ButtonConfig {.dont_fire_on_double_click = true},
+                  .value_popup = options.value_popup,
+                  .value_popup_delay_secs = 0.4,
+                  .tooltip_placement {
+                      .side = k_browser_results_tooltip_placement,
+                      .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
+                  },
+                  .cull_contents_when_offscreen = true,
               });
 
     auto const do_keyboard_navigation = [&]() {
@@ -522,15 +523,13 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
 
     if (options.icons.size) {
         auto const icon_container = DoBox(builder,
+                                          item,
                                           {
-                                              .parent = item,
-                                              .layout {
-                                                  .size = {layout::k_hug_contents, layout::k_fill_parent},
-                                                  .margins = {.r = k_browser_spacing / 2},
-                                                  .contents_gap = {1, 0},
-                                                  .contents_direction = layout::Direction::Row,
-                                                  .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                              },
+                                              .size = {k_hug, k_fill},
+                                              .margins = {.r = k_browser_spacing / 2},
+                                              .gap = {1, 0},
+                                              .direction = Direction::Row,
+                                              .cross_align = CrossAlign::Middle,
                                           });
         for (auto const [i, icon] : Enumerate(options.icons)) {
             switch (icon.tag) {
@@ -538,23 +537,20 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                 case ItemIconType::Image: {
                     auto const tex = icon.Get<ImageID>();
                     DoBox(builder,
+                          icon_container,
                           {
-                              .parent = icon_container,
                               .id_extra = i,
-                              .background_tex = &tex,
-                              .layout {
-                                  .size = k_library_icon_standard_size,
-                              },
+                              .size = k_library_icon_standard_size,
+                              .image = {.id = &tex},
                           });
                     break;
                 }
                 case ItemIconType::Font: {
                     DoBox(builder,
+                          icon_container,
                           {
-                              .parent = icon_container,
                               .id_extra = i,
                               .text = icon.Get<String>(),
-                              .text_sizing = TextSizing::Hug,
                               .font = FontType::Icons,
                           });
                     break;
@@ -564,11 +560,12 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
     }
 
     DoBox(builder,
+          item,
           {
-              .parent = item,
               .text = options.text,
-              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::Body,
+              .text_overflow = TextOverflow::Wrap,
+              .size = {k_fill, k_hug},
           });
 
     if (auto const rect = BoxRect(builder, item)) {
@@ -587,16 +584,14 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
     if (options.is_default) {
         DoBox(
             builder,
+            item,
             {
-                .parent = item,
                 .text = ICON_FA_HOUSE,
                 .font = FontType::Icons,
                 .font_size = k_font_icons_size * 0.7f,
-                .text_colours = Col {.c = Col::Subtext0},
-                .text_justification = TextJustification::CentredLeft,
-                .layout {
-                    .size = {16, layout::k_fill_parent},
-                },
+                .text_colour = Col {.c = Col::Subtext0},
+                .text_justify = TextJustification::CentredLeft,
+                .size = {16, k_fill},
                 .tooltip =
                     "Your default preset. Floe loads it whenever you open a new instance. Right-click any preset to make it the default."_s,
             });
@@ -605,28 +600,27 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
     auto const favourite_toggled =
         !!DoBox(
               builder,
+              item,
               {
-                  .parent = item,
                   .text = ICON_FA_STAR,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.7f,
-                  .text_colours =
+                  .text_colour =
                       ColSet {
                           .base = Col {.c = options.is_favourite() ? Col::Highlight400
                                             : item.is_hot          ? Col::Surface2
                                                                    : Col::None},
                           .hot = Col {.c = Col::Highlight200},
-                          .active = Col {.c = Col::Highlight200},
                       },
-                  .text_justification = TextJustification::Centred,
-                  .layout {
-                      .size = {5 + (k_browser_row_pad_x * 2), layout::k_fill_parent},
-                  },
+                  .text_justify = TextJustification::Centred,
+                  .size = {5 + (k_browser_row_pad_x * 2), k_fill},
+                  .button = true,
                   .tooltip =
                       "Mark this as a favourite. Favourites are shared by every Floe instance, and the star button in the toolbar shows only them."_s,
-                  .tooltip_avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
-                  .tooltip_placement = k_browser_results_tooltip_placement,
-                  .button_behaviour = imgui::ButtonConfig {},
+                  .tooltip_placement {
+                      .side = k_browser_results_tooltip_placement,
+                      .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
+                  },
               })
               .button_fired;
 
@@ -642,15 +636,12 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
 Box DoBrowserItemsRoot(GuiBuilder& builder) {
     return DoBox(builder,
                  {
-                     .layout {
-                         .size = layout::k_fill_parent,
-                         // Between folder sections only: the gap is not applied before the first, which
-                         // would just be empty space at the top of the list.
-                         .contents_gap = k_browser_spacing,
-                         .contents_direction = layout::Direction::Column,
-                         .contents_align = layout::Alignment::Start,
-                         .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                     },
+                     .size = k_fill,
+                     // Between folder sections only: the gap is not applied before the first, which
+                     // would just be empty space at the top of the list.
+                     .gap = k_browser_spacing,
+                     .direction = Direction::Column,
+                     .cross_align = CrossAlign::Start,
                  });
 }
 
@@ -738,15 +729,14 @@ void DoBrowserEmptyListMessage(GuiBuilder& builder,
     });
 
     DoBox(builder,
+          root,
           {
-              .parent = root,
               .text = text,
-              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::Body,
-              .text_colours = Col {.c = Col::Subtext0},
-              .layout {
-                  .margins = {.lr = k_browser_row_pad_x, .tb = k_browser_spacing},
-              },
+              .text_colour = Col {.c = Col::Subtext0},
+              .text_overflow = TextOverflow::Wrap,
+              .size = {k_fill, k_hug},
+              .margins = {.lr = k_browser_row_pad_x, .tb = k_browser_spacing},
           });
 
     // The search and Favourites only refine what the filters or selection let through, so with those
@@ -754,22 +744,21 @@ void DoBrowserEmptyListMessage(GuiBuilder& builder,
     if ((searching || favourites_only) && scoped) {
         auto const button =
             DoBox(builder,
+                  root,
                   {
-                      .parent = root,
-                      .background_fill_colours =
+                      .size = {k_hug, k_browser_item_height},
+                      .margins = {.l = k_browser_row_pad_x, .b = k_browser_spacing},
+                      .padding {.lr = k_default_spacing / 2},
+                      .align = Align::Middle,
+                      .cross_align = CrossAlign::Middle,
+                      .fill =
                           ColSet {
                               .base = Col {.c = Col::Highlight},
                               .hot = Col {.c = Col::Highlight100},
                               .active = Col {.c = Col::Highlight},
                           },
-                      .corner_rounding = k_corner_rounding,
-                      .layout {
-                          .size = {layout::k_hug_contents, k_browser_item_height},
-                          .margins = {.l = k_browser_row_pad_x, .b = k_browser_spacing},
-                          .contents_padding {.lr = k_default_spacing / 2},
-                          .contents_align = layout::Alignment::Middle,
-                          .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                      },
+                      .radius = k_corner_rounding,
+                      .button = true,
                       .tooltip = (String)Format(builder.arena,
                                                 "Clear the {} but keep your {}, so it covers all {}.",
                                                 SelectionNoun(state),
@@ -777,14 +766,12 @@ void DoBrowserEmptyListMessage(GuiBuilder& builder,
                                                 : searching                  ? "search"_s
                                                                              : "Favourites"_s,
                                                 plural_item_type_name),
-                      .button_behaviour = imgui::ButtonConfig {},
                       .name = "browser.search-all-button"_s,
                   });
         DoBox(builder,
+              button,
               {
-                  .parent = button,
                   .text = Format(builder.arena, searching ? "Search all {}"_s : "Show all {}"_s, items),
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Heading3,
               });
         if (button.button_fired) {
@@ -1055,7 +1042,6 @@ static Colours BrowserRowColours(bool is_selected) {
     return ColSet {
         .base {.c = is_selected ? Col::Highlight300 : Col::None, .alpha = 37},
         .hot {.c = is_selected ? Col::Highlight200 : Col::Overlay0, .dark_mode = true, .alpha = 37},
-        .active {.c = is_selected ? Col::Highlight200 : Col::Overlay0, .dark_mode = true, .alpha = 37},
     };
 }
 
@@ -1072,43 +1058,35 @@ static void DoRowNameAndCount(GuiBuilder& builder,
                               Col text_colours,
                               FontType name_font = FontType::Body) {
     DoBox(builder,
+          row,
           {
-              .parent = row,
               .text = name,
               .font = name_font,
-              .text_colours = text_colours,
-              .text_overflow = TextOverflowType::ShowDotsOnRight,
-              .parent_dictates_hot_and_active = true,
-              .layout {
-                  .size = f32x2 {layout::k_fill_parent, k_font_body_size},
-              },
+              .text_colour = text_colours,
+              .text_overflow = TextOverflow::DotsOnRight,
+              .size = f32x2 {k_fill, k_font_body_size},
           });
 
     DoBox(builder,
+          row,
           {
-              .parent = row,
               .text = FormatInline<16>("({})"_s, count),
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Heading3,
-              .text_colours = text_colours,
-              .parent_dictates_hot_and_active = true,
+              .text_colour = text_colours,
           });
 }
 
 // A caret in a fixed-width slot, so carets line up in a column whatever they point at.
 static void DoRowCaret(GuiBuilder& builder, Box const& row, String icon, f32 width, bool dark_mode = true) {
     DoBox(builder,
+          row,
           {
-              .parent = row,
               .text = icon,
               .font = FontType::Icons,
               .font_size = k_font_icons_size * 0.6f,
-              .text_colours = Col {.c = Col::Subtext0, .dark_mode = dark_mode},
-              .text_justification = TextJustification::Centred,
-              .parent_dictates_hot_and_active = true,
-              .layout {
-                  .size = {width, k_font_body_size},
-              },
+              .text_colour = Col {.c = Col::Subtext0, .dark_mode = dark_mode},
+              .text_justify = TextJustification::Centred,
+              .size = {width, k_font_body_size},
           });
 }
 
@@ -1133,51 +1111,47 @@ Box DoFilterButton(GuiBuilder& builder,
 
     f32 const lr_spacing = 4;
 
-    auto const button =
-        DoBox(builder,
-              {
-                  .parent = options.common.parent,
-                  .id_extra = options.common.id_extra,
-                  .background_fill_colours = options.common.is_selected
-                                                 ? Colours {Col {.c = Col::Highlight}}
-                                                 : Colours {ColSet {
-                                                       .base = Col {.c = Col::Background2, .dark_mode = true},
-                                                       .hot = Col {.c = Col::Surface1, .dark_mode = true},
-                                                       .active = Col {.c = Col::Surface1, .dark_mode = true},
-                                                   }},
-                  .background_fill_auto_hot_active_overlay = true,
-                  .corner_rounding = k_corner_rounding,
-                  .layout {
-                      .size {
-                          layout::k_hug_contents,
-                          k_browser_item_height,
-                      },
-                      .contents_padding {
-                          .l = !options.icon ? lr_spacing : 0,
-                          .r = lr_spacing,
-                      },
-                      .contents_align = layout::Alignment::Start,
-                      .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                  },
-                  .value_popup = options.common.value_popup,
-                  .tooltip = FilterValueTooltip(builder.arena, state, options.common, num_used),
-                  .tooltip_avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
-                  .tooltip_placement = k_browser_filters_tooltip_placement,
-                  .button_behaviour = imgui::ButtonConfig {},
-              });
+    auto const button = DoBox(
+        builder,
+        options.common.parent,
+        {
+            .id_extra = options.common.id_extra,
+            .size =
+                {
+                    k_hug,
+                    k_browser_item_height,
+                },
+            .padding {
+                .l = !options.icon ? lr_spacing : 0,
+                .r = lr_spacing,
+            },
+            .cross_align = CrossAlign::Middle,
+            .fill = options.common.is_selected ? Colours {Col {.c = Col::Highlight}}
+                                               : Colours {ColSet {
+                                                     .base = Col {.c = Col::Background2, .dark_mode = true},
+                                                     .hot = Col {.c = Col::Surface1, .dark_mode = true},
+                                                 }},
+            .radius = k_corner_rounding,
+            .button = true,
+            .highlight = true,
+            .tooltip = FilterValueTooltip(builder.arena, state, options.common, num_used),
+            .value_popup = options.common.value_popup,
+            .tooltip_placement {
+                .side = k_browser_filters_tooltip_placement,
+                .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
+            },
+        });
 
     bool grey_out = false;
     if (options.common.filter_mode == FilterMode::MultipleAnd) grey_out = num_used == 0;
 
     if (options.icon) {
         DoBox(builder,
+              button,
               {
-                  .parent = button,
-                  .background_tex = options.icon,
-                  .layout {
-                      .size = k_library_icon_standard_size,
-                      .margins = {.r = 3},
-                  },
+                  .size = k_library_icon_standard_size,
+                  .margins = {.r = 3},
+                  .image = {.id = options.icon},
               });
     }
 
@@ -1185,24 +1159,16 @@ Box DoFilterButton(GuiBuilder& builder,
     bool const dark_mode_text = !options.common.is_selected;
 
     DoBox(builder,
+          button,
           {
-              .parent = button,
               .text = options.common.text,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
-              .text_colours =
+              .text_colour =
                   ColSet {
                       .base = Col {.c = grey_out ? Col::Surface1 : Col::Text, .dark_mode = dark_mode_text},
                       .hot = Col {.c = Col::Text, .dark_mode = dark_mode_text},
-                      .active = Col {.c = Col::Text, .dark_mode = dark_mode_text},
                   },
-              .text_overflow = TextOverflowType::AllowOverflow,
-              .parent_dictates_hot_and_active = true,
-              .layout =
-                  {
-                      .size = f32x2 {999},
-                      .margins = {.l = options.icon ? 0 : k_browser_spacing / 2},
-                  },
+              .margins = {.l = options.icon ? 0 : k_browser_spacing / 2},
           });
 
     auto const k_numbering_font = FontType::Heading3;
@@ -1210,23 +1176,19 @@ Box DoFilterButton(GuiBuilder& builder,
     auto const total_text = NumUsedForFilterString(builder, info.total_available, k_numbering_font);
 
     DoBox(builder,
+          button,
           {
-              .parent = button,
               .text = total_text.str,
               .font = k_numbering_font,
-              .text_colours =
+              .text_colour =
                   ColSet {
                       .base = Col {.c = grey_out ? Col::Surface1 : Col::Text, .dark_mode = dark_mode_text},
                       .hot = Col {.c = Col::Text, .dark_mode = dark_mode_text},
-                      .active = Col {.c = Col::Text, .dark_mode = dark_mode_text},
                   },
-              .text_justification = TextJustification::CentredLeft,
-              .parent_dictates_hot_and_active = true,
-              .corner_rounding = k_corner_rounding,
-              .layout {
-                  .size = {total_text.size.x, layout::k_fill_parent},
-                  .margins = {.l = 3},
-              },
+              .text_justify = TextJustification::CentredLeft,
+              .size = {total_text.size.x, k_fill},
+              .margins = {.l = 3},
+              .radius = k_corner_rounding,
           });
 
     auto const fired_via_keyboard = key_nav::DoItem(builder,
@@ -1256,47 +1218,43 @@ Box DoFilterTreeButton(GuiBuilder& builder,
         (lines.lined ? (lines.depth * k_tree_indent) + (k_tree_indent - k_browser_row_pad_x) : 0);
 
     auto const button_outer = DoBox(builder,
+                                    options.common.parent,
                                     {
-                                        .parent = options.common.parent,
                                         .id_extra = options.common.id_extra,
-                                        .layout {
-                                            .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                            .contents_padding = {.l = gutter_width},
-                                        },
+                                        .size = {k_fill, k_hug},
+                                        .padding = {.l = gutter_width},
+                                        .align = Align::Middle,
                                     });
 
     auto const button =
         DoBox(builder,
+              button_outer,
               {
-                  .parent = button_outer,
                   .id_extra = options.common.id_extra,
-                  .background_fill_colours = BrowserRowColours(options.common.is_selected),
-                  .background_fill_auto_hot_active_overlay = false,
-                  .layout {
-                      .size {
-                          layout::k_fill_parent,
+                  .size =
+                      {
+                          k_fill,
                           k_browser_item_height,
                       },
-                      .contents_padding {.lr = k_browser_row_pad_x},
-                      .contents_align = layout::Alignment::Start,
-                      .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                  },
-                  .value_popup = options.common.value_popup,
+                  .padding {.lr = k_browser_row_pad_x},
+                  .cross_align = CrossAlign::Middle,
+                  .fill = BrowserRowColours(options.common.is_selected),
+                  .button = true,
                   .tooltip = FilterValueTooltip(builder.arena, state, options.common, num_used),
-                  .tooltip_avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
-                  .tooltip_placement = k_browser_filters_tooltip_placement,
-                  .button_behaviour = imgui::ButtonConfig {},
+                  .value_popup = options.common.value_popup,
+                  .tooltip_placement {
+                      .side = k_browser_filters_tooltip_placement,
+                      .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
+                  },
               });
 
     if (options.icon) {
         DoBox(builder,
+              button,
               {
-                  .parent = button,
-                  .background_tex = options.icon,
-                  .layout {
-                      .size = k_library_icon_standard_size,
-                      .margins = {.r = 3},
-                  },
+                  .size = k_library_icon_standard_size,
+                  .margins = {.r = 3},
+                  .image = {.id = options.icon},
               });
     }
 
@@ -1438,20 +1396,16 @@ static void DoCollectionIcon(GuiBuilder& builder,
                              f32 size = k_library_icon_standard_size) {
     if (auto const icon = LoadedCollectionIcon(builder, source)) {
         DoBox(builder,
+              parent,
               {
-                  .parent = parent,
-                  .background_tex = &*icon,
-                  .layout {
-                      .size = size,
-                  },
+                  .size = size,
+                  .image = {.id = &*icon},
               });
     } else if (!source.library_id) {
         auto const placeholder = DoBox(builder,
+                                       parent,
                                        {
-                                           .parent = parent,
-                                           .layout {
-                                               .size = size,
-                                           },
+                                           .size = size,
                                        });
         if (auto const rect = BoxRect(builder, placeholder)) {
             auto const window_rect = builder.imgui.ViewportRectToWindowRect(*rect);
@@ -1491,23 +1445,22 @@ static bool DoBrowseDrillDownRow(GuiBuilder& builder,
     auto const compact = state.filters_width_tier == BrowserWidthTier::Compact;
     auto const row =
         DoBox(builder,
+              options.parent,
               {
-                  .parent = options.parent,
                   .id_extra = options.id,
-                  .background_fill_colours = BrowserRowColours(false),
-                  .layout {
-                      .size = {layout::k_fill_parent, k_browse_row_height},
-                      .contents_padding = {.lr = k_browser_row_pad_x},
-                      .contents_gap = k_browser_row_pad_x,
-                      .contents_align = layout::Alignment::Start,
-                      .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                  },
-                  .value_popup = options.value_popup,
+                  .size = {k_fill, k_browse_row_height},
+                  .padding = {.lr = k_browser_row_pad_x},
+                  .gap = k_browser_row_pad_x,
+                  .cross_align = CrossAlign::Middle,
+                  .fill = BrowserRowColours(false),
+                  .button = true,
                   .tooltip = compact ? (String)Format(builder.arena, "{}\n\n{}", entry.name, entry.tooltip)
                                      : entry.tooltip,
-                  .tooltip_avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
-                  .tooltip_placement = k_browser_filters_tooltip_placement,
-                  .button_behaviour = imgui::ButtonConfig {},
+                  .value_popup = options.value_popup,
+                  .tooltip_placement {
+                      .side = k_browser_filters_tooltip_placement,
+                      .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
+                  },
                   .name = options.name,
               });
 
@@ -1518,17 +1471,14 @@ static bool DoBrowseDrillDownRow(GuiBuilder& builder,
         DoCollectionIcon(builder, row, *options.collection_icon);
     } else {
         DoBox(builder,
+              row,
               {
-                  .parent = row,
                   .text = entry.icon,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.8f,
-                  .text_colours = k_dark_text_dimmed_col,
-                  .text_justification = TextJustification::Centred,
-                  .parent_dictates_hot_and_active = true,
-                  .layout {
-                      .size = k_library_icon_standard_size,
-                  },
+                  .text_colour = k_dark_text_dimmed_col,
+                  .text_justify = TextJustification::Centred,
+                  .size = k_library_icon_standard_size,
               });
     }
 
@@ -1726,19 +1676,16 @@ struct BrowsePageTitleOptions {
 // headings — same font, case and spacing — minus the caret, since a page isn't something you collapse.
 static Box DoBrowsePageTitle(GuiBuilder& builder, BrowsePageTitleOptions const& options) {
     auto const row = DoBox(builder,
+                           options.parent,
                            {
-                               .parent = options.parent,
                                .id_extra = HashFnv1a(options.title.text),
-                               .layout {
-                                   .size = {layout::k_fill_parent, k_browser_item_height},
-                                   .contents_padding = {.lr = k_browser_row_pad_x},
-                                   .contents_gap = k_browser_row_pad_x,
-                                   .contents_direction = layout::Direction::Row,
-                                   .contents_align = layout::Alignment::Start,
-                                   .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                               },
+                               .size = {k_fill, k_browser_item_height},
+                               .padding = {.lr = k_browser_row_pad_x},
+                               .gap = k_browser_row_pad_x,
+                               .direction = Direction::Row,
+                               .cross_align = CrossAlign::Middle,
                                .value_popup = options.value_popup,
-                               .tooltip_placement = k_browser_filters_tooltip_placement,
+                               .tooltip_placement = {.side = k_browser_filters_tooltip_placement},
                            });
 
     if (options.collection_icon) {
@@ -1747,36 +1694,32 @@ static Box DoBrowsePageTitle(GuiBuilder& builder, BrowsePageTitleOptions const& 
         DoCollectionIcon(builder, row, *options.collection_icon, k_font_heading3_size);
     } else if (options.title.icon.size) {
         DoBox(builder,
+              row,
               {
-                  .parent = row,
                   .text = options.title.icon,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.7f,
-                  .text_colours = k_dark_text_dimmed_col,
+                  .text_colour = k_dark_text_dimmed_col,
               });
     }
 
     DoBox(builder,
+          row,
           {
-              .parent = row,
               .text = UppercaseAscii(builder.arena, options.title.text),
               .font = FontType::Heading3,
-              .text_colours = k_dark_text_dimmed_col,
-              .text_overflow = TextOverflowType::ShowDotsOnRight,
-              .layout {
-                  .size = {layout::k_fill_parent, k_font_heading3_size},
-              },
+              .text_colour = k_dark_text_dimmed_col,
+              .text_overflow = TextOverflow::DotsOnRight,
+              .size = {k_fill, k_font_heading3_size},
           });
 
     if (options.count) {
         DoBox(builder,
+              row,
               {
-                  .parent = row,
                   .text = FormatInline<16>("({})"_s, *options.count),
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Heading3,
-                  .text_colours = k_dark_text_faint_col,
+                  .text_colour = k_dark_text_faint_col,
               });
     }
 
@@ -2121,12 +2064,9 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
     // full-height and edge-to-edge, and a crumb's text sits in the same place whether or not it's a button.
     auto const row = DoBox(builder,
                            {
-                               .layout {
-                                   .size = {layout::k_fill_parent, k_browser_item_height},
-                                   .contents_direction = layout::Direction::Row,
-                                   .contents_align = layout::Alignment::Start,
-                                   .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                               },
+                               .size = {k_fill, k_browser_item_height},
+                               .direction = Direction::Row,
+                               .cross_align = CrossAlign::Middle,
                                .name = "browser.breadcrumb-row"_s,
                            });
 
@@ -2136,36 +2076,33 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
                              f32 font_scale = k_breadcrumb_home_icon_scale,
                              u64 id_extra = 0) {
         DoBox(builder,
+              parent,
               {
-                  .parent = parent,
                   .id_extra = id_extra,
                   .text = icon,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * font_scale,
-                  .text_colours = colours,
-                  .parent_dictates_hot_and_active = true,
+                  .text_colour = colours,
               });
     };
 
     auto const do_cell = [&](u64 id_extra, bool clickable, TooltipString tooltip) {
         return DoBox(builder,
+                     row,
                      {
-                         .parent = row,
                          .id_extra = id_extra,
-                         .background_fill_auto_hot_active_overlay = clickable,
-                         .corner_rounding = k_corner_rounding,
-                         .layout {
-                             .size = {layout::k_hug_contents, k_browser_item_height},
-                             .contents_padding = {.lr = k_browser_spacing},
-                             .contents_align = layout::Alignment::Middle,
-                             .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                         },
+                         .size = {k_hug, k_browser_item_height},
+                         .padding = {.lr = k_browser_spacing},
+                         .align = Align::Middle,
+                         .cross_align = CrossAlign::Middle,
+                         .radius = k_corner_rounding,
+                         .button = clickable,
+                         .highlight = clickable,
                          .tooltip = tooltip,
-                         .tooltip_avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
-                         .tooltip_placement = k_browser_filters_tooltip_placement,
-                         .button_behaviour =
-                             clickable ? Optional<imgui::ButtonConfig> {imgui::ButtonConfig {}} : k_nullopt,
+                         .tooltip_placement {
+                             .side = k_browser_filters_tooltip_placement,
+                             .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
+                         },
                          .name = "browser.breadcrumb"_s,
                      });
     };
@@ -2173,7 +2110,6 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
     auto const clickable_colours = Colours {ColSet {
         .base = k_dark_text_dimmed_col,
         .hot = k_dark_text_col,
-        .active = k_dark_text_col,
     }};
 
     // To the keyboard the bar is one item in the panel's up/down order. Left and right move along its
@@ -2226,13 +2162,12 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
 
     auto const do_separator = [&](u64 id_extra) {
         DoBox(builder,
+              row,
               {
-                  .parent = row,
                   .id_extra = id_extra,
                   .text = "›"_s,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
-                  .text_colours = k_dark_text_faint_col,
+                  .text_colour = k_dark_text_faint_col,
               });
     };
 
@@ -2246,23 +2181,18 @@ static void DoBrowseBreadcrumb(GuiBuilder& builder,
         auto const clickable = action.HasValue();
         auto const crumb = do_cell(id_extra, clickable, tooltip);
         DoBox(builder,
+              crumb,
               {
-                  .parent = crumb,
                   .text = text,
-                  .text_sizing = width ? TextSizing::None : TextSizing::Hug,
                   .font = FontType::Heading3,
-                  .text_colours = clickable ? clickable_colours : Colours {k_dark_text_col},
-                  .text_overflow = TextOverflowType::ShowDotsOnRight,
-                  .border_colours = Colours {ColSet {
+                  .text_colour = clickable ? clickable_colours : Colours {k_dark_text_col},
+                  .text_overflow = TextOverflow::DotsOnRight,
+                  .size = width ? f32x2 {*width, k_font_heading3_size} : f32x2(k_hug),
+                  .border = Colours {ColSet {
                       .base = Col {.c = clickable ? Col::Overlay1 : Col::None, .dark_mode = true},
                       .hot = Col {.c = clickable ? Col::Subtext0 : Col::None, .dark_mode = true},
-                      .active = Col {.c = clickable ? Col::Subtext0 : Col::None, .dark_mode = true},
                   }},
-                  .parent_dictates_hot_and_active = true,
                   .border_edges = 0b0010,
-                  .layout {
-                      .size = {width.ValueOr(0), k_font_heading3_size},
-                  },
               });
         if (clickable) handle_crumb_click(crumb, *action);
     };
@@ -2401,9 +2331,9 @@ static void DoBrowseRootRows(GuiBuilder& builder,
         if (index == list.num_collection_sections) {
             if (index) {
                 DoBox(builder,
+                      parent,
                       {
-                          .parent = parent,
-                          .layout {.size = {layout::k_fill_parent, k_browser_spacing}},
+                          .size = {k_fill, k_browser_spacing},
                       });
             }
             DoBrowsePageTitle(builder, {.parent = parent, .title = {.text = "Browse by attribute"_s}});
@@ -2478,40 +2408,36 @@ static void DoFilterModeCollection(GuiBuilder& builder,
     if (collapsed && is_selected && IsScreenshotRequest("browser-full"_s)) collapsed = false;
 
     auto const collection = DoBox(builder,
+                                  options.common.parent,
                                   {
-                                      .parent = options.common.parent,
                                       .id_extra = options.common.id_extra,
-                                      .layout {
-                                          .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                          .contents_padding = {.l = k_tree_indent},
-                                          .contents_direction = layout::Direction::Column,
-                                          .contents_align = layout::Alignment::Start,
-                                          .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                      },
+                                      .size = {k_fill, k_hug},
+                                      .padding = {.l = k_tree_indent},
+                                      .direction = Direction::Column,
+                                      .cross_align = CrossAlign::Start,
                                       .name = options.name,
                                   });
 
     auto const header = DoBox(
         builder,
+        collection,
         {
-            .parent = collection,
-            .background_fill_colours = BrowserRowColours(false),
-            .layout {
-                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                .contents_padding = {.lr = k_browser_row_pad_x, .tb = 2},
-                .contents_gap = k_browser_row_pad_x,
-                .contents_align = layout::Alignment::Start,
-                .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-            },
-            .value_popup = options.common.value_popup,
+            .size = {k_fill, k_hug},
+            .padding = {.lr = k_browser_row_pad_x, .tb = 2},
+            .gap = k_browser_row_pad_x,
+            .cross_align = CrossAlign::Middle,
+            .fill = BrowserRowColours(false),
+            .button = true,
             .tooltip = (String)Format(
                 builder.arena,
                 "Expand to see the {}'s folders. The All row selects the whole {}, and the rows below it select single folders.",
                 options.collection_noun,
                 options.collection_noun),
-            .tooltip_avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
-            .tooltip_placement = k_browser_filters_tooltip_placement,
-            .button_behaviour = imgui::ButtonConfig {},
+            .value_popup = options.common.value_popup,
+            .tooltip_placement {
+                .side = k_browser_filters_tooltip_placement,
+                .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
+            },
         });
 
     if (options.right_click_menu) {
@@ -2560,13 +2486,11 @@ static void DoFilterModeCollection(GuiBuilder& builder,
 
     // The gap at the foot closes the open collection before the next one's header.
     auto const body = DoBox(builder,
+                            collection,
                             {
-                                .parent = collection,
-                                .layout {
-                                    .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                    .contents_padding = {.b = k_tree_inner_gap},
-                                    .contents_direction = layout::Direction::Column,
-                                },
+                                .size = {k_fill, k_hug},
+                                .padding = {.b = k_tree_inner_gap},
+                                .direction = Direction::Column,
                             });
 
     // Top-level rows have no lines; their text sits on the collection's content column.
@@ -2633,16 +2557,13 @@ static void DoBrowseModeOpenCollection(GuiBuilder& builder,
                                        FilterItemInfo const& info,
                                        FilterCollectionOptions const& options) {
     auto const body = DoBox(builder,
+                            options.common.parent,
                             {
-                                .parent = options.common.parent,
                                 .id_extra = options.common.id_extra,
-                                .layout {
-                                    .size = {layout::k_fill_parent, layout::k_fill_or_hug},
-                                    .contents_padding = {.tb = k_tree_inner_gap},
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = {k_fill, k_fill_or_hug},
+                                .padding = {.tb = k_tree_inner_gap},
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                                 .name = options.name,
                             });
 
@@ -2678,15 +2599,14 @@ static void DoBrowseModeOpenCollection(GuiBuilder& builder,
     // failed to load.
     if (!any_folders) {
         DoBox(builder,
+              body,
               {
-                  .parent = body,
                   .text = Format(builder.arena, "This {} has no subfolders.", options.collection_noun),
-                  .text_sizing = TextSizing::WrapToParent,
                   .font = FontType::BodyItalic,
-                  .text_colours = k_dark_text_faint_col,
-                  .layout {
-                      .margins = {.lr = k_browser_row_pad_x, .tb = 3},
-                  },
+                  .text_colour = k_dark_text_faint_col,
+                  .text_overflow = TextOverflow::Wrap,
+                  .size = {k_fill, k_hug},
+                  .margins = {.lr = k_browser_row_pad_x, .tb = 3},
               });
     }
 }
@@ -2730,34 +2650,27 @@ BrowserSection::Result BrowserSection::Do(GuiBuilder& builder) {
     DEFER { builder.imgui.PopId(); };
 
     auto const container = DoBox(builder,
+                                 parent,
                                  {
-                                     .parent = parent,
-                                     .layout =
-                                         {
-                                             .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                             .margins = {.t = subsection ? k_tree_inner_gap : 0},
-                                             .contents_padding = {.l = subsection ? k_tree_indent : 0},
-                                             .contents_direction = layout::Direction::Column,
-                                             .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                         },
+                                     .size = {k_fill, k_hug},
+                                     .margins = {.t = subsection ? k_tree_inner_gap : 0},
+                                     .padding = {.l = subsection ? k_tree_indent : 0},
+                                     .direction = Direction::Column,
+                                     .cross_align = CrossAlign::Start,
                                  });
 
     if (!skip_heading && (heading || folder)) {
-        auto const heading_container =
-            DoBox(builder,
-                  {
-                      .parent = container,
-                      .background_fill_auto_hot_active_overlay = true,
-                      .layout {
-                          .size = {layout::k_fill_parent, k_browser_item_height},
-                          .contents_padding = {.lr = k_browser_row_pad_x},
-                          .contents_gap = k_browser_row_pad_x,
-                          .contents_direction = layout::Direction::Row,
-                          .contents_align = layout::Alignment::Start,
-                          .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                      },
-                      .button_behaviour = imgui::ButtonConfig {},
-                  });
+        auto const heading_container = DoBox(builder,
+                                             container,
+                                             {
+                                                 .size = {k_fill, k_browser_item_height},
+                                                 .padding = {.lr = k_browser_row_pad_x},
+                                                 .gap = k_browser_row_pad_x,
+                                                 .direction = Direction::Row,
+                                                 .cross_align = CrossAlign::Middle,
+                                                 .button = true,
+                                                 .highlight = true,
+                                             });
         heading_box = heading_container;
 
         auto const heading_fired_via_keyboard =
@@ -2793,13 +2706,12 @@ BrowserSection::Result BrowserSection::Do(GuiBuilder& builder) {
 
         if (icon) {
             DoBox(builder,
+                  heading_container,
                   {
-                      .parent = heading_container,
                       .text = *icon,
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                       .font_size = k_font_icons_size * 0.7f,
-                      .text_colours = Col {.c = Col::Subtext0, .dark_mode = dark_mode},
+                      .text_colour = Col {.c = Col::Subtext0, .dark_mode = dark_mode},
                   });
         }
 
@@ -2839,16 +2751,13 @@ BrowserSection::Result BrowserSection::Do(GuiBuilder& builder) {
 
             if (text.size) {
                 text_box = DoBox(builder,
+                                 heading_container,
                                  {
-                                     .parent = heading_container,
                                      .text = text,
                                      .font = FontType::Heading3,
-                                     .text_colours = Col {.c = Col::Subtext0, .dark_mode = dark_mode},
-                                     .text_overflow = TextOverflowType::ShowDotsOnRight,
-                                     .parent_dictates_hot_and_active = true,
-                                     .layout {
-                                         .size = {layout::k_fill_parent, k_font_heading3_size},
-                                     },
+                                     .text_colour = Col {.c = Col::Subtext0, .dark_mode = dark_mode},
+                                     .text_overflow = TextOverflow::DotsOnRight,
+                                     .size = {k_fill, k_font_heading3_size},
                                  });
             }
         }
@@ -2888,20 +2797,16 @@ BrowserSection::Result BrowserSection::Do(GuiBuilder& builder) {
         return box_cache;
     }
 
-    box_cache = DoBox(builder,
-                      {
-                          .parent = container,
-                          .layout {
-                              .size = {layout::k_fill_parent, layout::k_hug_contents},
-                              .contents_padding = {.l = k_tree_content_inset,
-                                                   .r = k_browser_row_pad_x,
-                                                   .tb = k_tree_inner_gap},
-                              .contents_gap = k_tree_inner_gap,
-                              .contents_direction = layout::Direction::Row,
-                              .contents_multiline = true,
-                              .contents_align = layout::Alignment::Start,
-                          },
-                      });
+    box_cache =
+        DoBox(builder,
+              container,
+              {
+                  .size = {k_fill, k_hug},
+                  .padding = {.l = k_tree_content_inset, .r = k_browser_row_pad_x, .tb = k_tree_inner_gap},
+                  .gap = k_tree_inner_gap,
+                  .direction = Direction::Row,
+                  .wrap_children = true,
+              });
     return box_cache;
 }
 
@@ -2916,11 +2821,7 @@ static void DoLibraryRightClickMenu(GuiBuilder& builder,
                                     LibraryFilters const& library_filters) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_hug_contents,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .direction = Direction::Column,
                             });
 
     auto const find_library = [&](u64 library_hash) -> Optional<sample_lib::LibraryId> {
@@ -3461,17 +3362,13 @@ static void DoFilterTreeTags(GuiBuilder& builder,
         DoUntaggedValue(builder, context, tags_filters, [&]() -> Optional<Box> {
             auto const outer = SectionContents(builder, tags_section);
             if (!outer) return k_nullopt;
-            return DoBox(builder,
-                         {
-                             .parent = *outer,
-                             .layout {
-                                 .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                 .contents_padding = {.l = k_tree_content_inset,
-                                                      .r = k_browser_row_pad_x,
-                                                      .tb = k_tree_inner_gap},
-                                 .contents_align = layout::Alignment::Start,
-                             },
-                         });
+            return DoBox(
+                builder,
+                *outer,
+                {
+                    .size = {k_fill, k_hug},
+                    .padding = {.l = k_tree_content_inset, .r = k_browser_row_pad_x, .tb = k_tree_inner_gap},
+                });
         });
     }
 }
@@ -3549,12 +3446,9 @@ static void DoBrowsePage(GuiBuilder& builder,
                          BrowseRootRowList const& root_rows) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = k_fill,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
 
     switch (CurrentBrowseLevel(context.state)) {
@@ -3572,13 +3466,10 @@ static void
 DoFilterTree(GuiBuilder& builder, BrowserPopupContext& context, BrowserPopupOptions const& options) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_gap = k_tree_inner_gap * 2,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = k_fill,
+                                .gap = k_tree_inner_gap * 2,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
 
     if (options.do_extra_filters_top) options.do_extra_filters_top(builder, root);
@@ -3700,51 +3591,43 @@ static void DoBrowserModeToggle(GuiBuilder& builder,
                                 BrowserPopupContext& context,
                                 BrowserPopupOptions const& options,
                                 Box const& parent) {
-    auto const container =
-        DoBox(builder,
-              {
-                  .parent = parent,
-                  .background_fill_colours = Col {.c = Col::Background2, .dark_mode = true},
-                  .corner_rounding = k_corner_rounding,
-                  .layout {
-                      .size = layout::k_hug_contents,
-                      .contents_padding = {.lrtb = 2},
-                      .contents_gap = 2,
-                      .contents_direction = layout::Direction::Row,
-                  },
-                  .name = "browser.mode-toggle"_s,
-              });
+    auto const container = DoBox(builder,
+                                 parent,
+                                 {
+                                     .padding = {.lrtb = 2},
+                                     .gap = 2,
+                                     .direction = Direction::Row,
+                                     .fill = Col {.c = Col::Background2, .dark_mode = true},
+                                     .radius = k_corner_rounding,
+                                     .name = "browser.mode-toggle"_s,
+                                 });
 
     for (auto const mode : EnumIterator<BrowserMode>()) {
         auto const is_selected = context.state.mode == mode;
 
-        auto const segment = DoBox(
-            builder,
-            {
-                .parent = container,
-                .id_extra = (u64)mode,
-                .background_fill_colours = is_selected ? Colours {Col {.c = Col::Surface1, .dark_mode = true}}
-                                                       : Colours {Col {.c = Col::None}},
-                .background_fill_auto_hot_active_overlay = !is_selected,
-                .corner_rounding = k_corner_rounding,
-                .layout {
-                    .size = {k_browser_item_height * 1.3f, k_browser_item_height - 4},
-                    .contents_align = layout::Alignment::Middle,
-                    .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                },
-                .tooltip = BrowserModeTooltip(builder.arena, mode, options),
-                .button_behaviour = imgui::ButtonConfig {},
-            });
+        auto const segment =
+            DoBox(builder,
+                  container,
+                  {
+                      .id_extra = (u64)mode,
+                      .size = {k_browser_item_height * 1.3f, k_browser_item_height - 4},
+                      .align = Align::Middle,
+                      .cross_align = CrossAlign::Middle,
+                      .fill = is_selected ? Colours {Col {.c = Col::Surface1, .dark_mode = true}}
+                                          : Colours {Col {.c = Col::None}},
+                      .radius = k_corner_rounding,
+                      .button = true,
+                      .highlight = !is_selected,
+                      .tooltip = BrowserModeTooltip(builder.arena, mode, options),
+                  });
 
         DoBox(builder,
+              segment,
               {
-                  .parent = segment,
                   .text = mode == BrowserMode::Browse ? ICON_FA_LIST : ICON_FA_FILTER,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.7f,
-                  .text_colours = is_selected ? k_dark_text_col : k_dark_text_dimmed_col,
-                  .parent_dictates_hot_and_active = true,
+                  .text_colour = is_selected ? k_dark_text_col : k_dark_text_dimmed_col,
               });
 
         if (segment.button_fired && !is_selected) SwitchBrowserMode(context, options, mode);
@@ -3754,11 +3637,7 @@ static void DoBrowserModeToggle(GuiBuilder& builder,
 static Box DoBrowserMenuRoot(GuiBuilder& builder, String name) {
     return DoBox(builder,
                  {
-                     .layout {
-                         .size = layout::k_hug_contents,
-                         .contents_direction = layout::Direction::Column,
-                         .contents_align = layout::Alignment::Start,
-                     },
+                     .direction = Direction::Column,
                      .name = name,
                  });
 }
@@ -3789,29 +3668,25 @@ static Box ToolbarIconButton(GuiBuilder& builder,
                              bool dark_mode,
                              u64 id_extra = SourceLocationHash()) {
     auto const button = DoBox(builder,
+                              parent,
                               {
-                                  .parent = parent,
                                   .id_extra = id_extra,
-                                  .background_fill_auto_hot_active_overlay = true,
-                                  .corner_rounding = k_corner_rounding,
-                                  .layout {
-                                      .size = {k_browser_item_height, k_browser_item_height},
-                                      .contents_align = layout::Alignment::Middle,
-                                      .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                  },
+                                  .size = {k_browser_item_height, k_browser_item_height},
+                                  .align = Align::Middle,
+                                  .cross_align = CrossAlign::Middle,
+                                  .radius = k_corner_rounding,
+                                  .button = true,
+                                  .highlight = true,
                                   .tooltip = tooltip,
-                                  .button_behaviour = imgui::ButtonConfig {},
                               });
 
     DoBox(builder,
+          button,
           {
-              .parent = button,
               .text = icon,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = k_font_icons_size * 0.8f,
-              .text_colours = Col {.c = Col::Subtext0, .dark_mode = dark_mode},
-              .parent_dictates_hot_and_active = true,
+              .text_colour = Col {.c = Col::Subtext0, .dark_mode = dark_mode},
           });
 
     return button;
@@ -3905,35 +3780,29 @@ static void DoToolbarSearch(GuiBuilder& builder, ToolbarSearchOptions const& opt
     }
 
     auto const box = DoBox(builder,
+                           options.parent,
                            {
-                               .parent = options.parent,
-                               .background_fill_colours = Col {.c = Col::Background2, .dark_mode = dm},
-                               .corner_rounding = k_corner_rounding,
-                               .layout {
-                                   .size = {layout::k_fill_parent, k_browser_item_height},
-                                   .contents_padding = {.lr = k_browser_spacing / 2},
-                                   .contents_direction = layout::Direction::Row,
-                                   .contents_align = layout::Alignment::Start,
-                                   .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                               },
+                               .size = {k_fill, k_browser_item_height},
+                               .padding = {.lr = k_browser_spacing / 2},
+                               .direction = Direction::Row,
+                               .cross_align = CrossAlign::Middle,
+                               .fill = Col {.c = Col::Background2, .dark_mode = dm},
+                               .radius = k_corner_rounding,
                            });
 
     DoBox(builder,
+          box,
           {
-              .parent = box,
               .text = ICON_FA_MAGNIFYING_GLASS,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = k_font_icons_size * 0.8f,
-              .text_colours = Col {.c = Col::Subtext0, .dark_mode = dm},
+              .text_colour = Col {.c = Col::Subtext0, .dark_mode = dm},
           });
 
     auto const text_input = DoBox(builder,
+                                  box,
                                   {
-                                      .parent = box,
-                                      .layout {
-                                          .size = {layout::k_fill_parent, k_browser_item_height},
-                                      },
+                                      .size = {k_fill, k_browser_item_height},
                                       .tooltip = options.tooltip,
                                   });
 
@@ -3976,29 +3845,24 @@ static void DoToolbarSearch(GuiBuilder& builder, ToolbarSearchOptions const& opt
         key_nav::DrawFocusBox(builder, *r);
 
     if (options.text.size) {
-        auto const clear_button =
-            DoBox(builder,
-                  {
-                      .parent = box,
-                      .background_fill_auto_hot_active_overlay = true,
-                      .corner_rounding = k_corner_rounding,
-                      .layout {
-                          .size = {k_browser_item_height - 4, k_browser_item_height - 4},
-                          .contents_align = layout::Alignment::Middle,
-                          .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                      },
-                      .tooltip = "Clear the search."_s,
-                      .button_behaviour = imgui::ButtonConfig {},
-                  });
+        auto const clear_button = DoBox(builder,
+                                        box,
+                                        {
+                                            .size = {k_browser_item_height - 4, k_browser_item_height - 4},
+                                            .align = Align::Middle,
+                                            .cross_align = CrossAlign::Middle,
+                                            .radius = k_corner_rounding,
+                                            .button = true,
+                                            .highlight = true,
+                                            .tooltip = "Clear the search."_s,
+                                        });
         DoBox(builder,
+              clear_button,
               {
-                  .parent = clear_button,
                   .text = ICON_FA_XMARK,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.8f,
-                  .text_colours = Col {.c = Col::Subtext0, .dark_mode = dm},
-                  .parent_dictates_hot_and_active = true,
+                  .text_colour = Col {.c = Col::Subtext0, .dark_mode = dm},
               });
         if (clear_button.button_fired) options.text.size = 0;
     }
@@ -4014,20 +3878,16 @@ static void DoResultsFooter(GuiBuilder& builder,
     auto& state = context.state;
     auto const row = DoBox(
         builder,
+        parent,
         {
-            .parent = parent,
-            .layout {
-                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                .contents_padding = {.lr = k_browser_spacing},
-                // The segments are words, so the gap between them is a space.
-                .contents_gap =
-                    {PixelsToWw(builder.fonts.atlas[ToInt(FontType::BodyItalic)]->CalcTextSize(" "_s, {}).x),
-                     2},
-                .contents_direction = layout::Direction::Row,
-                .contents_multiline = true,
-                .contents_align = layout::Alignment::Start,
-                .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-            },
+            .size = {k_fill, k_hug},
+            .padding = {.lr = k_browser_spacing},
+            // The segments are words, so the gap between them is a space.
+            .gap = {PixelsToWw(builder.fonts.atlas[ToInt(FontType::BodyItalic)]->CalcTextSize(" "_s, {}).x),
+                    2},
+            .direction = Direction::Row,
+            .wrap_children = true,
+            .cross_align = CrossAlign::Middle,
             .name = "browser.results-summary"_s,
         });
 
@@ -4035,15 +3895,14 @@ static void DoResultsFooter(GuiBuilder& builder,
 
     auto const do_words = [&](String text) {
         DoBox(builder,
+              row,
               {
-                  .parent = row,
                   .id_extra = segment_index++,
                   .text = text,
-                  .text_sizing = TextSizing::HugWidth,
                   .font = FontType::BodyItalic,
-                  .text_colours = Col {.c = Col::Subtext0},
-                  .text_justification = TextJustification::CentredLeft,
-                  .layout {.size = {1, k_browser_item_height}},
+                  .text_colour = Col {.c = Col::Subtext0},
+                  .text_justify = TextJustification::CentredLeft,
+                  .size = {k_hug, k_browser_item_height},
               });
     };
 
@@ -4059,60 +3918,50 @@ static void DoResultsFooter(GuiBuilder& builder,
         auto const text_width =
             builder.fonts.atlas[ToInt(FontType::BodyItalic)]->CalcTextSize(text, {}).x / pixels_per_ww;
         auto const button = DoBox(builder,
+                                  row,
                                   {
-                                      .parent = row,
                                       .id_extra = segment_index++,
-                                      .background_fill_colours =
+                                      .size = {k_hug, k_browser_item_height - 4},
+                                      .padding = {.lr = k_removable_padding},
+                                      .gap = k_removable_padding,
+                                      .direction = Direction::Row,
+                                      .align = Align::Middle,
+                                      .cross_align = CrossAlign::Middle,
+                                      .fill =
                                           ColSet {
                                               .base = Col {.c = Col::Background2},
                                               .hot = Col {.c = Col::Surface0},
                                               .active = Col {.c = Col::Surface1},
                                           },
-                                      .corner_rounding = k_corner_rounding,
-                                      .layout {
-                                          .size = {layout::k_hug_contents, k_browser_item_height - 4},
-                                          .contents_padding = {.lr = k_removable_padding},
-                                          .contents_gap = k_removable_padding,
-                                          .contents_direction = layout::Direction::Row,
-                                          .contents_align = layout::Alignment::Middle,
-                                          .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                      },
+                                      .radius = k_corner_rounding,
+                                      .button = true,
                                       .tooltip = tooltip,
-                                      .button_behaviour = imgui::ButtonConfig {},
                                   });
         DoBox(builder,
+              button,
               {
-                  .parent = button,
                   .text = text,
                   .font = FontType::BodyItalic,
-                  .text_colours =
+                  .text_colour =
                       ColSet {
                           .base = Col {.c = Col::Subtext0},
                           .hot = Col {.c = Col::Text},
-                          .active = Col {.c = Col::Text},
                       },
-                  .text_overflow = TextOverflowType::ShowDotsOnRight,
-                  .parent_dictates_hot_and_active = true,
-                  .layout {
-                      .size = f32x2 {Min(text_width, max_removable_text_width), k_font_body_size},
-                  },
+                  .text_overflow = TextOverflow::DotsOnRight,
+                  .size = f32x2 {Min(text_width, max_removable_text_width), k_font_body_size},
               });
         DoBox(builder,
+              button,
               {
-                  .parent = button,
                   .text = ICON_FA_XMARK,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.6f,
-                  .text_colours =
+                  .text_colour =
                       ColSet {
                           .base = Col {.c = Col::Overlay1},
                           .hot = Col {.c = Col::Text},
-                          .active = Col {.c = Col::Text},
                       },
-                  .parent_dictates_hot_and_active = true,
-                  .layout {
-                      .size = k_removable_icon_size,
-                  },
+                  .size = k_removable_icon_size,
               });
         return button.button_fired;
     };
@@ -4302,19 +4151,17 @@ static void DoBrowserResizeGrip(GuiBuilder& builder,
     auto& state = context.state;
     auto const grip = DoBox(
         builder,
+        overlay_parent,
         {
-            .parent = overlay_parent,
-            .layout {
-                .size = k_browser_spacing * 2,
-                .anchor = layout::Anchor::Right | layout::Anchor::Bottom,
-            },
-            .tooltip =
-                "Drag to resize the browser. Double-click to reset its size. Floe remembers the size."_s,
-            .button_behaviour =
+            .size = k_browser_spacing * 2,
+            .anchor = Anchor::Right | Anchor::Bottom,
+            .button =
                 imgui::ButtonConfig {
                     .event = MouseButtonEvent::Down,
                     .cursor_type = CursorType::UpLeftDownRight,
                 },
+            .tooltip =
+                "Drag to resize the browser. Double-click to reset its size. Floe remembers the size."_s,
         });
 
     auto const& input = GuiIo().in;
@@ -4378,18 +4225,16 @@ static void DoBrowserPanelSplitter(GuiBuilder& builder,
     auto const splitter = DoBox(
         builder,
         {
-            .layout {
-                .size = layout::k_fill_parent,
-            },
-            .tooltip =
-                k_browser_results_panel_on_right
-                    ? "Drag to resize the filters panel. Double-click to reset its width. Floe remembers the size."_s
-                    : "Drag to resize the results panel. Double-click to reset its width. Floe remembers the size."_s,
-            .button_behaviour =
+            .size = k_fill,
+            .button =
                 imgui::ButtonConfig {
                     .event = MouseButtonEvent::Down,
                     .cursor_type = CursorType::HorizontalArrows,
                 },
+            .tooltip =
+                k_browser_results_panel_on_right
+                    ? "Drag to resize the filters panel. Double-click to reset its width. Floe remembers the size."_s
+                    : "Drag to resize the results panel. Double-click to reset its width. Floe remembers the size."_s,
             .name = "browser.panel-splitter"_s,
         });
 
@@ -4518,33 +4363,26 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
 
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = {layout::k_hug_contents, size.height},
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = {k_hug, size.height},
+                                .direction = Direction::Column,
                                 .name = "browser.modal"_s,
                             });
 
     // The panels sit in a row. The splitter strip lies over them, across their border, so that both keep
     // running edge to edge.
     auto const main_section = DoBox(builder,
+                                    root,
                                     {
-                                        .parent = root,
-                                        .layout {
-                                            .size = {layout::k_hug_contents, layout::k_fill_parent},
-                                            .contents_direction = layout::Direction::Overlay,
-                                        },
+                                        .size = {k_hug, k_fill},
+                                        .direction = Direction::Overlay,
+                                        .align = Align::Middle,
                                     });
 
     auto const panels_row = DoBox(builder,
+                                  main_section,
                                   {
-                                      .parent = main_section,
-                                      .layout {
-                                          .size = layout::k_fill_parent,
-                                          .contents_direction = layout::Direction::Row,
-                                          .contents_align = layout::Alignment::Start,
-                                      },
+                                      .size = k_fill,
+                                      .direction = Direction::Row,
                                   });
 
     // A strip along the bottom of each panel. The two halves share a height and a rule above them, so they
@@ -4553,29 +4391,23 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
     // on top of them, even when a search has grown to fill the row.
     auto const do_toolbar = [&](Box const& panel, bool dark_mode, bool on_right, String name) {
         DoBox(builder,
+              panel,
               {
-                  .parent = panel,
-                  .background_fill_colours = Col {.c = Col::Surface1, .dark_mode = dark_mode},
-                  .layout {
-                      .size = {layout::k_fill_parent, PixelsToWw(1.0f)},
-                  },
+                  .size = {k_fill, PixelsToWw(1.0f)},
+                  .fill = Col {.c = Col::Surface1, .dark_mode = dark_mode},
               });
 
-        return DoBox(
-            builder,
-            {
-                .parent = panel,
-                .layout {
-                    .size = {layout::k_fill_parent, layout::k_hug_contents},
-                    .contents_padding = {.l = k_browser_spacing / 2,
-                                         .r = (k_browser_spacing / 2) + (on_right ? k_browser_spacing : 0)},
-                    .contents_gap = k_browser_spacing / 2,
-                    .contents_direction = layout::Direction::Row,
-                    .contents_align = layout::Alignment::Start,
-                    .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                },
-                .name = name,
-            });
+        return DoBox(builder,
+                     panel,
+                     {
+                         .size = {k_fill, k_hug},
+                         .padding = {.l = k_browser_spacing / 2,
+                                     .r = (k_browser_spacing / 2) + (on_right ? k_browser_spacing : 0)},
+                         .gap = k_browser_spacing / 2,
+                         .direction = Direction::Row,
+                         .cross_align = CrossAlign::Middle,
+                         .name = name,
+                     });
     };
 
     // Each panel fills its own half with its own colour rather than one background spanning the browser
@@ -4590,40 +4422,34 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
 
     auto const do_results_panel = [&]() {
         return DoBox(builder,
+                     panels_row,
                      {
-                         .parent = panels_row,
-                         .background_fill_colours = Col {.c = Col::Background0},
-                         .corner_rounding = k_corner_rounding,
+                         .size = {size.results_width, k_fill},
+                         .padding = {.b = k_browser_spacing},
+                         .gap = k_browser_spacing,
+                         .direction = Direction::Column,
+                         .cross_align = CrossAlign::Start,
+                         .fill = Col {.c = Col::Background0},
+                         .radius = k_corner_rounding,
                          .rounded_corners =
                              k_browser_results_panel_on_right ? right_panel_corners : left_panel_corners,
-                         .layout {
-                             .size = {size.results_width, layout::k_fill_parent},
-                             .contents_padding = {.b = k_browser_spacing},
-                             .contents_gap = k_browser_spacing,
-                             .contents_direction = layout::Direction::Column,
-                             .contents_align = layout::Alignment::Start,
-                             .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                         },
                          .name = "browser.results-panel"_s,
                      });
     };
 
     auto const do_filters_panel = [&]() {
         return DoBox(builder,
+                     panels_row,
                      {
-                         .parent = panels_row,
-                         .background_fill_colours = k_dark_panel_back_col,
-                         .corner_rounding = k_corner_rounding,
+                         .size = {size.filters_col_width, k_fill},
+                         .margins = {.lrtb = 0},
+                         .padding = {.b = k_browser_spacing},
+                         .gap = k_browser_spacing,
+                         .direction = Direction::Column,
+                         .fill = k_dark_panel_back_col,
+                         .radius = k_corner_rounding,
                          .rounded_corners =
                              k_browser_results_panel_on_right ? left_panel_corners : right_panel_corners,
-                         .layout {
-                             .size = {size.filters_col_width, layout::k_fill_parent},
-                             .margins = {.lrtb = 0},
-                             .contents_padding = {.b = k_browser_spacing},
-                             .contents_gap = k_browser_spacing,
-                             .contents_direction = layout::Direction::Column,
-                             .contents_align = layout::Alignment::Start,
-                         },
                          .name = "browser.filters-panel"_s,
                      });
     };
@@ -4637,14 +4463,11 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
 
     auto const splitter_strip =
         DoBox(builder,
+              main_section,
               {
-                  .parent = main_section,
-                  .layout {
-                      .size = {k_browser_splitter_reach_into_left + k_browser_splitter_reach_into_right,
-                               layout::k_fill_parent},
-                      .margins = {.l = LeftPanelWidth(size) - k_browser_splitter_reach_into_left},
-                      .anchor = layout::Anchor::Left,
-                  },
+                  .size = {k_browser_splitter_reach_into_left + k_browser_splitter_reach_into_right, k_fill},
+                  .margins = {.l = LeftPanelWidth(size) - k_browser_splitter_reach_into_left},
+                  .anchor = Anchor::Left,
               });
 
     {
@@ -4683,14 +4506,11 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
         // The tree and the rule marking its foot share a gapless column, so the rule sits on the bottom of
         // the scrolling region instead of floating between it and the breadcrumb.
         auto const filters_column = DoBox(builder,
+                                          filters_panel,
                                           {
-                                              .parent = filters_panel,
-                                              .layout {
-                                                  .size = layout::k_fill_parent,
-                                                  .contents_direction = layout::Direction::Column,
-                                                  .contents_align = layout::Alignment::Start,
-                                                  .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                              },
+                                              .size = k_fill,
+                                              .direction = Direction::Column,
+                                              .cross_align = CrossAlign::Start,
                                           });
 
         // Browse mode: every level names itself, so where the drill-down has landed is readable without
@@ -4732,11 +4552,10 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                                   }
                               },
                           .bounds = DoBox(builder,
+                                          filters_column,
                                           {
-                                              .parent = filters_column,
-                                              .layout {
-                                                  .size = layout::k_fill_parent,
-                                              },
+                                              .size = k_fill,
+                                              .align = Align::Middle,
                                           }),
                           .imgui_id = filters_viewport_id,
                           // No padding: rows run edge to edge like a menu, and the scrollbar takes width from
@@ -4768,11 +4587,10 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                                       DoBrowseBreadcrumb(builder, context, options, size.filters_col_width);
                                   },
                               .bounds = DoBox(builder,
+                                              filters_panel,
                                               {
-                                                  .parent = filters_panel,
-                                                  .layout {
-                                                      .size = {layout::k_fill_parent, k_browser_item_height},
-                                                  },
+                                                  .size = {k_fill, k_browser_item_height},
+                                                  .align = Align::Middle,
                                               }),
                               .imgui_id = builder.imgui.MakeId("breadcrumb"),
                               .viewport_config = ({
@@ -4787,15 +4605,12 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
         auto const toolbar_row =
             do_toolbar(filters_panel, true, !k_browser_results_panel_on_right, "browser.filters-toolbar"_s);
         auto const toolbar = DoBox(builder,
+                                   toolbar_row,
                                    {
-                                       .parent = toolbar_row,
-                                       .layout {
-                                           .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                           .contents_gap = k_browser_spacing / 2,
-                                           .contents_direction = layout::Direction::Row,
-                                           .contents_align = layout::Alignment::Start,
-                                           .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                       },
+                                       .size = {k_fill, k_hug},
+                                       .gap = k_browser_spacing / 2,
+                                       .direction = Direction::Row,
+                                       .cross_align = CrossAlign::Middle,
                                    });
 
         // Browse mode searches nothing: its root is a short list and an attribute page shows every value it
@@ -4834,31 +4649,27 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
         if (filter_mode && controls_fit) {
             auto const match_button =
                 DoBox(builder,
+                      toolbar,
                       {
-                          .parent = toolbar,
-                          .background_fill_auto_hot_active_overlay = true,
-                          .corner_rounding = k_corner_rounding,
-                          .layout {
-                              .size = {layout::k_hug_contents, k_browser_item_height},
-                              .contents_padding = {.lr = k_browser_spacing / 2},
-                              .contents_align = layout::Alignment::Middle,
-                              .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                          },
+                          .size = {k_hug, k_browser_item_height},
+                          .padding = {.lr = k_browser_spacing / 2},
+                          .align = Align::Middle,
+                          .cross_align = CrossAlign::Middle,
+                          .radius = k_corner_rounding,
+                          .button = true,
+                          .highlight = true,
                           .tooltip = (String)Format(builder.arena,
                                                     "How selected filters combine. {} Click to change.",
                                                     FilterModeDescription(context.state.filter_mode)),
-                          .button_behaviour = imgui::ButtonConfig {},
                           .name = "browser.match-button"_s,
                       });
 
             DoBox(builder,
+                  match_button,
                   {
-                      .parent = match_button,
                       .text = FilterModeTextAbbreviated(context.state.filter_mode),
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Body,
-                      .text_colours = k_dark_text_dimmed_col,
-                      .parent_dictates_hot_and_active = true,
+                      .text_colour = k_dark_text_dimmed_col,
                   });
 
             auto const match_popup_id = builder.imgui.MakeId("matchmode");
@@ -4910,25 +4721,21 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
         // The list and the rule marking its foot share a gapless column, so the rule sits on the bottom of
         // the scrolling region instead of floating between it and the footer.
         auto const results_column = DoBox(builder,
+                                          results_panel,
                                           {
-                                              .parent = results_panel,
-                                              .layout {
-                                                  .size = layout::k_fill_parent,
-                                                  .contents_direction = layout::Direction::Column,
-                                                  .contents_align = layout::Alignment::Start,
-                                                  .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                              },
+                                              .size = k_fill,
+                                              .direction = Direction::Column,
+                                              .cross_align = CrossAlign::Start,
                                           });
 
         DoBoxViewport(builder,
                       {
                           .run = [&](GuiBuilder& builder) { options.do_items(builder); },
                           .bounds = DoBox(builder,
+                                          results_column,
                                           {
-                                              .parent = results_column,
-                                              .layout {
-                                                  .size = layout::k_fill_parent,
-                                              },
+                                              .size = k_fill,
+                                              .align = Align::Middle,
                                           }),
                           .imgui_id = results_viewport_id,
                           // No padding: rows run edge to edge like a menu, and the scrollbar takes width
@@ -5079,53 +4886,45 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
 
             auto const button = DoBox(
                 builder,
+                toolbar,
                 {
-                    .parent = toolbar,
-                    .background_fill_colours =
+                    .size = {k_hug, k_browser_item_height},
+                    .padding = {.lr = k_browser_spacing / 2},
+                    .gap = 3,
+                    .align = Align::Middle,
+                    .cross_align = CrossAlign::Middle,
+                    .fill =
                         is_selected ? Colours {Col {.c = Col::Highlight}} : Colours {Col {.c = Col::None}},
-                    .background_fill_auto_hot_active_overlay = true,
-                    .corner_rounding = k_corner_rounding,
-                    .layout {
-                        .size = {layout::k_hug_contents, k_browser_item_height},
-                        .contents_padding = {.lr = k_browser_spacing / 2},
-                        .contents_gap = 3,
-                        .contents_align = layout::Alignment::Middle,
-                        .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                    },
+                    .radius = k_corner_rounding,
+                    .button = true,
+                    .highlight = true,
                     .tooltip =
                         "Show only your favourites, within whatever the list is currently showing. Hover an item and click its star to make it a favourite."_s,
-                    .button_behaviour = imgui::ButtonConfig {},
                     .name = "browser.favourites-button"_s,
                 });
 
             auto const text_colours = ColSet {
                 .base = Col {.c = grey_out ? Col::Surface1 : (is_selected ? Col::Text : Col::Subtext0)},
                 .hot = Col {.c = Col::Text},
-                .active = Col {.c = Col::Text},
             };
 
             DoBox(builder,
+                  button,
                   {
-                      .parent = button,
                       .text = ICON_FA_STAR,
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Icons,
                       .font_size = k_font_icons_size * 0.8f,
-                      .text_colours = text_colours,
-                      .parent_dictates_hot_and_active = true,
+                      .text_colour = text_colours,
                   });
 
             DoBox(builder,
+                  button,
                   {
-                      .parent = button,
                       .text = favourites_count.str,
                       .font = FontType::Heading3,
-                      .text_colours = text_colours,
-                      .text_justification = TextJustification::CentredLeft,
-                      .parent_dictates_hot_and_active = true,
-                      .layout {
-                          .size = {favourites_count.size.x, layout::k_fill_parent},
-                      },
+                      .text_colour = text_colours,
+                      .text_justify = TextJustification::CentredLeft,
+                      .size = {favourites_count.size.x, k_fill},
                   });
 
             if (button.button_fired) context.state.favourites.Toggle(1, "Favourites"_s);

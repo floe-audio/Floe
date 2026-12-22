@@ -93,30 +93,23 @@ PUBLIC String ExistingInstallationSentence(package::ExistingInstalledComponent s
 // Small underlined text that acts as a secondary action. Returns true when clicked.
 static bool LicenseDialogLink(GuiBuilder& builder, Box parent, String label) {
     auto const link = DoBox(builder,
+                            parent,
                             {
-                                .parent = parent,
-                                .layout {
-                                    .size = {layout::k_hug_contents, layout::k_hug_contents},
-                                },
-                                .button_behaviour = imgui::ButtonConfig {},
+                                .button = true,
                             });
     DoBox(builder,
+          link,
           {
-              .parent = link,
               .text = label,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Body,
-              .text_colours = Colours {ColSet {
+              .text_colour = Colours {ColSet {
                   .base = Col {.c = Col::Subtext1},
                   .hot = Col {.c = Col::Text},
-                  .active = Col {.c = Col::Text},
               }},
-              .border_colours = Colours {ColSet {
+              .border = Colours {ColSet {
                   .base = Col {.c = Col::Overlay1},
                   .hot = Col {.c = Col::Subtext1},
-                  .active = Col {.c = Col::Subtext1},
               }},
-              .parent_dictates_hot_and_active = true,
               .border_edges = 0b0010,
           });
     return link.button_fired;
@@ -132,29 +125,28 @@ static void CancelJobsAwaitingLicenseKey(package::InstallJobs& package_install_j
             job.job->state.Store(package::InstallJob::State::DoneCancelled, StoreMemoryOrder::Release);
 }
 
-static Box LicenseDialogRow(GuiBuilder& builder, Box parent, layout::Alignment align, u64 id_extra = 0) {
+static Box LicenseDialogRow(GuiBuilder& builder, Box parent, Align align, u64 id_extra = 0) {
     return DoBox(builder,
+                 parent,
                  {
-                     .parent = parent,
                      .id_extra = id_extra,
-                     .layout {
-                         .size = {layout::k_fill_parent, layout::k_hug_contents},
-                         .contents_gap = k_medium_gap,
-                         .contents_direction = layout::Direction::Row,
-                         .contents_align = align,
-                         .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                     },
+                     .size = {k_fill, k_hug},
+                     .gap = k_medium_gap,
+                     .direction = Direction::Row,
+                     .align = align,
+                     .cross_align = CrossAlign::Middle,
                  });
 }
 
 static void LicenseDialogErrorText(GuiBuilder& builder, Box parent, String text) {
     DoBox(builder,
+          parent,
           {
-              .parent = parent,
               .text = text,
-              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::Body,
-              .text_colours = Col {.c = Col::Red},
+              .text_colour = Col {.c = Col::Red},
+              .text_overflow = TextOverflow::Wrap,
+              .size = {k_fill, k_hug},
           });
 }
 
@@ -171,43 +163,40 @@ static void PackageLicensePerProductInputs(GuiBuilder& builder,
         DEFER { builder.imgui.PopId(); };
 
         auto const container = DoBox(builder,
+                                     root,
                                      {
-                                         .parent = root,
-                                         .layout {
-                                             .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                             .contents_gap = k_medium_gap,
-                                             .contents_direction = layout::Direction::Column,
-                                             .contents_align = layout::Alignment::Start,
-                                             .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                         },
+                                         .size = {k_fill, k_hug},
+                                         .gap = k_medium_gap,
+                                         .direction = Direction::Column,
+                                         .cross_align = CrossAlign::Start,
                                      });
 
         if (show_package_names)
             DoBox(builder,
+                  container,
                   {
-                      .parent = container,
                       .text = path::FilenameWithoutExtension(job.job->path),
-                      .text_sizing = TextSizing::WrapToParent,
                       .font = FontType::Body,
-                      .text_colours = Col {.c = Col::Text},
+                      .text_colour = Col {.c = Col::Text},
+                      .text_overflow = TextOverflow::Wrap,
+                      .size = {k_fill, k_hug},
                   });
 
-        auto const text_input =
-            TextInput(builder,
-                      container,
-                      {
-                          .text = job.job->pasted_license_text,
-                          .size = {layout::k_fill_parent, show_package_names ? 70.0f : 140.0f},
-                          .border = true,
-                          .background = true,
-                          .multiline = true,
-                      });
+        auto const text_input = TextInput(builder,
+                                          container,
+                                          {
+                                              .text = job.job->pasted_license_text,
+                                              .size = {k_fill, show_package_names ? 70.0f : 140.0f},
+                                              .border = true,
+                                              .background = true,
+                                              .multiline = true,
+                                          });
         if (text_input.result && text_input.result->buffer_changed)
             AssignTruncating(job.job->pasted_license_text, text_input.result->text);
 
         if (job.job->error_buffer.size) LicenseDialogErrorText(builder, container, job.job->error_buffer);
 
-        auto const button_row = LicenseDialogRow(builder, container, layout::Alignment::End);
+        auto const button_row = LicenseDialogRow(builder, container, Align::End);
         if (TextButton(builder, button_row, {.text = "Paste"})) {
             builder.imgui.SetTextInputFocus(text_input.box.imgui_id, job.job->pasted_license_text, true);
             GuiIo().out.wants.clipboard_text_paste = true;
@@ -253,53 +242,43 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
 
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = {500, layout::k_hug_contents},
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = k_default_spacing,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = {500, k_hug},
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_default_spacing,
+                                .direction = Direction::Column,
                             });
 
     // Heading: lock icon, title, then a subtitle.
     {
         auto const heading = DoBox(builder,
+                                   root,
                                    {
-                                       .parent = root,
-                                       .layout {
-                                           .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                           .contents_gap = k_medium_gap,
-                                           .contents_direction = layout::Direction::Row,
-                                           .contents_align = layout::Alignment::Start,
-                                           .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                       },
+                                       .size = {k_fill, k_hug},
+                                       .gap = k_medium_gap,
+                                       .direction = Direction::Row,
+                                       .cross_align = CrossAlign::Start,
                                    });
         DoBox(builder,
+              heading,
               {
-                  .parent = heading,
                   .text = ICON_FA_LOCK,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
-                  .text_colours = Col {.c = Col::Highlight600},
+                  .text_colour = Col {.c = Col::Highlight600},
               });
         auto const heading_text = DoBox(builder,
+                                        heading,
                                         {
-                                            .parent = heading,
-                                            .layout {
-                                                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                .contents_gap = k_small_gap,
-                                                .contents_direction = layout::Direction::Column,
-                                                .contents_align = layout::Alignment::Start,
-                                                .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                            },
+                                            .size = {k_fill, k_hug},
+                                            .gap = k_small_gap,
+                                            .direction = Direction::Column,
+                                            .cross_align = CrossAlign::Start,
                                         });
 
         auto const subject =
             several ? String {Format(builder.arena, "{} packages", awaiting_jobs.size)} : single_package_name;
         DoBox(builder,
+              heading_text,
               {
-                  .parent = heading_text,
                   .text = ({
                       String title {};
                       switch (panel_state.license_input_mode) {
@@ -315,18 +294,20 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
                       }
                       title;
                   }),
-                  .text_sizing = TextSizing::WrapToParent,
+                  .text_overflow = TextOverflow::Wrap,
+                  .size = {k_fill, k_hug},
               });
 
         switch (panel_state.license_input_mode) {
             case Mode::AllKeysAtOnce:
                 if (several)
                     DoBox(builder,
+                          heading_text,
                           {
-                              .parent = heading_text,
                               .text = "One license file unlocks them all."_s,
-                              .text_sizing = TextSizing::WrapToParent,
                               .font = FontType::Body,
+                              .text_overflow = TextOverflow::Wrap,
+                              .size = {k_fill, k_hug},
                           });
                 break;
             case Mode::PerProduct: break;
@@ -337,48 +318,45 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
         case Mode::AllKeysAtOnce: {
             if (several) {
                 auto const list = DoBox(builder,
+                                        root,
                                         {
-                                            .parent = root,
-                                            .layout {
-                                                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                .contents_gap = k_small_gap,
-                                                .contents_direction = layout::Direction::Column,
-                                                .contents_align = layout::Alignment::Start,
-                                                .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                            },
+                                            .size = {k_fill, k_hug},
+                                            .gap = k_small_gap,
+                                            .direction = Direction::Column,
+                                            .cross_align = CrossAlign::Start,
                                         });
                 constexpr usize k_max_listed = 8;
                 for (auto [index, job] : Enumerate<u64>(awaiting_jobs)) {
                     if (index == k_max_listed) {
                         DoBox(builder,
+                              list,
                               {
-                                  .parent = list,
                                   .text = Format(builder.arena,
                                                  "... and {} more",
                                                  awaiting_jobs.size - k_max_listed),
-                                  .text_sizing = TextSizing::Hug,
                                   .font = FontType::Body,
-                                  .text_colours = Col {.c = Col::Subtext0},
+                                  .text_colour = Col {.c = Col::Subtext0},
                               });
                         break;
                     }
-                    auto const row = LicenseDialogRow(builder, list, layout::Alignment::Start, index);
+                    auto const row = LicenseDialogRow(builder, list, Align::Start, index);
                     DoBox(builder,
+                          row,
                           {
-                              .parent = row,
                               .text = ICON_FA_CIRCLE,
                               .font = FontType::Icons,
                               .font_size = k_font_body_size * 0.3f,
-                              .text_colours = Col {.c = Col::Subtext0},
-                              .text_justification = TextJustification::Centred,
-                              .layout {.size = k_icon_button_size},
+                              .text_colour = Col {.c = Col::Subtext0},
+                              .text_justify = TextJustification::Centred,
+                              .size = k_icon_button_size,
                           });
                     DoBox(builder,
+                          row,
                           {
-                              .parent = row,
                               .text = path::FilenameWithoutExtension(job->path),
-                              .text_sizing = TextSizing::WrapToParent,
                               .font = FontType::Body,
+                              .text_overflow = TextOverflow::Wrap,
+                              .size = {k_fill, k_hug},
                           });
                 }
             }
@@ -412,12 +390,16 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
 
             DoModalDivider(builder, root, {.horizontal = true, .subtle = true});
 
-            auto const button_row = LicenseDialogRow(builder, root, layout::Alignment::Start);
+            auto const button_row = LicenseDialogRow(builder, root, Align::Start);
             if (LicenseDialogLink(builder,
                                   button_row,
                                   several ? "Paste keys instead"_s : "Paste a key instead"_s))
                 switch_mode(Mode::PerProduct);
-            DoBox(builder, {.parent = button_row, .layout {.size = {layout::k_fill_parent, 1}}});
+            DoBox(builder,
+                  button_row,
+                  {
+                      .size = {k_fill, 1},
+                  });
             if (TextButton(builder, button_row, {.text = "Cancel"}))
                 CancelJobsAwaitingLicenseKey(package_install_jobs);
             if (TextButton(builder,
@@ -434,10 +416,14 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
 
             DoModalDivider(builder, root, {.horizontal = true, .subtle = true});
 
-            auto const button_row = LicenseDialogRow(builder, root, layout::Alignment::Start);
+            auto const button_row = LicenseDialogRow(builder, root, Align::Start);
             if (LicenseDialogLink(builder, button_row, "Use a license file instead"_s))
                 switch_mode(Mode::AllKeysAtOnce);
-            DoBox(builder, {.parent = button_row, .layout {.size = {layout::k_fill_parent, 1}}});
+            DoBox(builder,
+                  button_row,
+                  {
+                      .size = {k_fill, 1},
+                  });
             if (TextButton(builder, button_row, {.text = "Cancel"}))
                 CancelJobsAwaitingLicenseKey(package_install_jobs);
             break;
@@ -469,48 +455,40 @@ UserDecisionSegmentedControl(GuiBuilder& builder, Box parent, package::InstallJo
         Append(segments, Segment {.label = "Keep both", .decision = Decision::InstallCopy});
 
     auto const trough = DoBox(builder,
+                              parent,
                               {
-                                  .parent = parent,
-                                  .background_fill_colours = Col {.c = Col::Background2},
-                                  .corner_rounding = k_corner_rounding,
-                                  .layout {
-                                      .size = {layout::k_hug_contents, layout::k_hug_contents},
-                                      .contents_padding = {.lrtb = 2},
-                                      .contents_gap = 2,
-                                      .contents_direction = layout::Direction::Row,
-                                  },
+                                  .padding = {.lrtb = 2},
+                                  .gap = 2,
+                                  .direction = Direction::Row,
+                                  .fill = Col {.c = Col::Background2},
+                                  .radius = k_corner_rounding,
                               });
 
     for (auto [segment_index, segment] : Enumerate<u64>(segments)) {
         auto const is_selected = component.user_decision == segment.decision;
-        auto const button =
-            DoBox(builder,
-                  {
-                      .parent = trough,
-                      .id_extra = segment_index,
-                      .background_fill_colours = Col {.c = is_selected ? Col::Background0 : Col::None},
-                      .background_fill_auto_hot_active_overlay = !is_selected,
-                      .corner_rounding = k_corner_rounding,
-                      .layout {
-                          .size = {layout::k_hug_contents, layout::k_hug_contents},
-                          .contents_padding = {.lr = 10, .tb = 3},
-                      },
-                      .button_behaviour = imgui::ButtonConfig {},
-                  });
+        auto const button = DoBox(builder,
+                                  trough,
+                                  {
+                                      .id_extra = segment_index,
+                                      .padding = {.lr = 10, .tb = 3},
+                                      .fill = Col {.c = is_selected ? Col::Background0 : Col::None},
+                                      .radius = k_corner_rounding,
+                                      .button = true,
+                                      .highlight = !is_selected,
+                                  });
         DoBox(builder,
+              button,
               {
-                  .parent = button,
                   .text = segment.label,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
-                  .text_colours = Col {.c = is_selected ? Col::Text : Col::Subtext1},
+                  .text_colour = Col {.c = is_selected ? Col::Text : Col::Subtext1},
               });
         if (button.button_fired) component.user_decision = segment.decision;
     }
 
     DoBox(builder,
+          parent,
           {
-              .parent = parent,
               .text = ({
                   String consequence {};
                   switch (component.user_decision) {
@@ -521,9 +499,10 @@ UserDecisionSegmentedControl(GuiBuilder& builder, Box parent, package::InstallJo
                   }
                   consequence;
               }),
-              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::Body,
-              .text_colours = Col {.c = Col::Subtext1},
+              .text_colour = Col {.c = Col::Subtext1},
+              .text_overflow = TextOverflow::Wrap,
+              .size = {k_fill, k_hug},
           });
 }
 
@@ -542,114 +521,102 @@ PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job, Threa
 
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = {500, layout::k_hug_contents},
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = k_default_spacing,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = {500, k_hug},
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_default_spacing,
+                                .direction = Direction::Column,
                             });
 
     {
         auto const heading = DoBox(builder,
+                                   root,
                                    {
-                                       .parent = root,
-                                       .layout {
-                                           .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                           .contents_gap = k_medium_gap,
-                                           .contents_direction = layout::Direction::Row,
-                                           .contents_align = layout::Alignment::Start,
-                                           .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                       },
+                                       .size = {k_fill, k_hug},
+                                       .gap = k_medium_gap,
+                                       .direction = Direction::Row,
+                                       .cross_align = CrossAlign::Start,
                                    });
         DoBox(builder,
+              heading,
               {
-                  .parent = heading,
                   .text = ICON_FA_CIRCLE_INFO,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
-                  .text_colours = Col {.c = Col::Highlight600},
+                  .text_colour = Col {.c = Col::Highlight600},
               });
         auto const heading_text = DoBox(builder,
+                                        heading,
                                         {
-                                            .parent = heading,
-                                            .layout {
-                                                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                .contents_gap = k_small_gap,
-                                                .contents_direction = layout::Direction::Column,
-                                                .contents_align = layout::Alignment::Start,
-                                                .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                            },
+                                            .size = {k_fill, k_hug},
+                                            .gap = k_small_gap,
+                                            .direction = Direction::Column,
+                                            .cross_align = CrossAlign::Start,
                                         });
         DoBox(builder,
+              heading_text,
               {
-                  .parent = heading_text,
                   .text = several ? Format(builder.arena,
                                            "Parts of {} are already installed",
                                            path::FilenameWithoutExtension(job.path))
                                   : Format(builder.arena,
                                            "{} is already installed",
                                            ComponentDisplayName(*components_to_decide[0]).Items()),
-                  .text_sizing = TextSizing::WrapToParent,
+                  .text_overflow = TextOverflow::Wrap,
+                  .size = {k_fill, k_hug},
               });
         DoBox(builder,
+              heading_text,
               {
-                  .parent = heading_text,
                   .text = several ? "Choose what to do with each."_s
                                   : String {Format(builder.arena,
                                                    "{} Choose what to do.",
                                                    ExistingInstallationSentence(
                                                        components_to_decide[0]->existing_installation_status,
                                                        builder.arena))},
-                  .text_sizing = TextSizing::WrapToParent,
                   .font = FontType::Body,
+                  .text_overflow = TextOverflow::Wrap,
+                  .size = {k_fill, k_hug},
               });
     }
 
     for (auto [component_index, component] : Enumerate<u64>(components_to_decide)) {
         auto const item = DoBox(builder,
+                                root,
                                 {
-                                    .parent = root,
                                     .id_extra = component_index,
-                                    .layout {
-                                        .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                        .contents_gap = 8,
-                                        .contents_direction = layout::Direction::Column,
-                                        .contents_align = layout::Alignment::Start,
-                                        .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                    },
+                                    .size = {k_fill, k_hug},
+                                    .gap = 8,
+                                    .direction = Direction::Column,
+                                    .cross_align = CrossAlign::Start,
                                 });
 
         if (several) {
             auto const description = DoBox(builder,
+                                           item,
                                            {
-                                               .parent = item,
-                                               .layout {
-                                                   .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                   .contents_gap = k_small_gap,
-                                                   .contents_direction = layout::Direction::Column,
-                                                   .contents_align = layout::Alignment::Start,
-                                                   .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                               },
+                                               .size = {k_fill, k_hug},
+                                               .gap = k_small_gap,
+                                               .direction = Direction::Column,
+                                               .cross_align = CrossAlign::Start,
                                            });
             auto const display_name = ComponentDisplayName(*component);
             DoBox(builder,
+                  description,
                   {
-                      .parent = description,
                       .text = display_name,
-                      .text_sizing = TextSizing::WrapToParent,
                       .font = FontType::Body,
-                      .text_colours = Col {.c = Col::Text},
+                      .text_colour = Col {.c = Col::Text},
+                      .text_overflow = TextOverflow::Wrap,
+                      .size = {k_fill, k_hug},
                   });
             DoBox(builder,
+                  description,
                   {
-                      .parent = description,
                       .text = ExistingInstallationSentence(component->existing_installation_status,
                                                            builder.arena),
-                      .text_sizing = TextSizing::WrapToParent,
                       .font = FontType::Body,
-                      .text_colours = Col {.c = Col::Subtext1},
+                      .text_colour = Col {.c = Col::Subtext1},
+                      .text_overflow = TextOverflow::Wrap,
+                      .size = {k_fill, k_hug},
                   });
         }
 
@@ -659,14 +626,12 @@ PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job, Threa
     DoModalDivider(builder, root, {.horizontal = true, .subtle = true});
 
     auto const button_row = DoBox(builder,
+                                  root,
                                   {
-                                      .parent = root,
-                                      .layout {
-                                          .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                          .contents_gap = k_medium_gap,
-                                          .contents_direction = layout::Direction::Row,
-                                          .contents_align = layout::Alignment::End,
-                                      },
+                                      .size = {k_fill, k_hug},
+                                      .gap = k_medium_gap,
+                                      .direction = Direction::Row,
+                                      .align = Align::End,
                                   });
     if (TextButton(builder, button_row, {.text = "Cancel"}))
         job.state.Store(package::InstallJob::State::DoneCancelled, StoreMemoryOrder::Release);
@@ -689,128 +654,111 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
 
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = {500, layout::k_hug_contents},
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = k_default_spacing,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = {500, k_hug},
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_default_spacing,
+                                .direction = Direction::Column,
                             });
 
     // Heading: title, then the licence as a subtitle.
     {
         auto const heading = DoBox(builder,
+                                   root,
                                    {
-                                       .parent = root,
-                                       .layout {
-                                           .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                           .contents_gap = k_medium_gap,
-                                           .contents_direction = layout::Direction::Row,
-                                           .contents_align = layout::Alignment::Start,
-                                           .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                       },
+                                       .size = {k_fill, k_hug},
+                                       .gap = k_medium_gap,
+                                       .direction = Direction::Row,
+                                       .cross_align = CrossAlign::Start,
                                    });
         DoBox(builder,
+              heading,
               {
-                  .parent = heading,
                   .text = anything_installed ? ICON_FA_CHECK : ICON_FA_CIRCLE_INFO,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
-                  .text_colours = Col {.c = anything_installed ? Col::Green : Col::Subtext0},
+                  .text_colour = Col {.c = anything_installed ? Col::Green : Col::Subtext0},
               });
         auto const heading_text = DoBox(builder,
+                                        heading,
                                         {
-                                            .parent = heading,
-                                            .layout {
-                                                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                .contents_gap = k_small_gap,
-                                                .contents_direction = layout::Direction::Column,
-                                                .contents_align = layout::Alignment::Start,
-                                                .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                            },
+                                            .size = {k_fill, k_hug},
+                                            .gap = k_small_gap,
+                                            .direction = Direction::Column,
+                                            .cross_align = CrossAlign::Start,
                                         });
         DoBox(builder,
+              heading_text,
               {
-                  .parent = heading_text,
                   .text = anything_installed ? "Installation complete"_s : "Nothing new to install"_s,
-                  .text_sizing = TextSizing::Hug,
               });
         if (record.license_email.size)
             DoBox(builder,
+                  heading_text,
                   {
-                      .parent = heading_text,
                       .text = Format(builder.arena, "Licensed to {}", record.license_email),
-                      .text_sizing = TextSizing::WrapToParent,
                       .font = FontType::Body,
+                      .text_overflow = TextOverflow::Wrap,
+                      .size = {k_fill, k_hug},
                   });
     }
 
     // What was installed: one row per component.
     {
         auto const list = DoBox(builder,
+                                root,
                                 {
-                                    .parent = root,
-                                    .layout {
-                                        .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                        .contents_gap = k_medium_gap,
-                                        .contents_direction = layout::Direction::Column,
-                                        .contents_align = layout::Alignment::Start,
-                                        .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                    },
+                                    .size = {k_fill, k_hug},
+                                    .gap = k_medium_gap,
+                                    .direction = Direction::Column,
+                                    .cross_align = CrossAlign::Start,
                                 });
         for (auto [index, component] : Enumerate<u64>(record.components)) {
             auto const row = DoBox(builder,
+                                   list,
                                    {
-                                       .parent = list,
                                        .id_extra = index,
-                                       .layout {
-                                           .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                           .contents_gap = k_medium_gap,
-                                           .contents_direction = layout::Direction::Row,
-                                           .contents_align = layout::Alignment::Start,
-                                           .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                       },
+                                       .size = {k_fill, k_hug},
+                                       .gap = k_medium_gap,
+                                       .direction = Direction::Row,
+                                       .cross_align = CrossAlign::Middle,
                                    });
             DoBox(builder,
+                  row,
                   {
-                      .parent = row,
                       .text = ICON_FA_CIRCLE,
                       .font = FontType::Icons,
                       .font_size = k_font_body_size * 0.3f,
-                      .text_colours = Col {.c = Col::Subtext0},
-                      .text_justification = TextJustification::Centred,
-                      .layout {.size = k_icon_button_size},
+                      .text_colour = Col {.c = Col::Subtext0},
+                      .text_justify = TextJustification::Centred,
+                      .size = k_icon_button_size,
                   });
             // Fills the row's leftover width so the result stays on the right.
             DoBox(builder,
+                  row,
                   {
-                      .parent = row,
                       .text = component.name,
-                      .text_sizing = TextSizing::WrapToParent,
                       .font = FontType::Body,
+                      .text_overflow = TextOverflow::Wrap,
+                      .size = {k_fill, k_hug},
                   });
             DoBox(builder,
+                  row,
                   {
-                      .parent = row,
                       .text = ({
                           auto action = builder.arena.Clone(component.action_taken);
                           if (action.size) action[0] = ToUppercaseAscii(action[0]);
                           String {action};
                       }),
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Body,
-                      .text_colours = Col {.c = component.installed ? Col::Green : Col::Subtext0},
+                      .text_colour = Col {.c = component.installed ? Col::Green : Col::Subtext0},
                   });
         }
         if (record.num_truncated)
             DoBox(builder,
+                  list,
                   {
-                      .parent = list,
                       .text = Format(builder.arena, "... and {} more", record.num_truncated),
-                      .text_sizing = TextSizing::Hug,
                       .font = FontType::Body,
-                      .text_colours = Col {.c = Col::Subtext0},
+                      .text_colour = Col {.c = Col::Subtext0},
                   });
     }
 
@@ -819,15 +767,12 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
     // Actions, applied on Done.
     {
         auto const options = DoBox(builder,
+                                   root,
                                    {
-                                       .parent = root,
-                                       .layout {
-                                           .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                           .contents_gap = k_medium_gap,
-                                           .contents_direction = layout::Direction::Column,
-                                           .contents_align = layout::Alignment::Start,
-                                           .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                       },
+                                       .size = {k_fill, k_hug},
+                                       .gap = k_medium_gap,
+                                       .direction = Direction::Column,
+                                       .cross_align = CrossAlign::Start,
                                    });
         if (record.default_preset_path.size && !record.default_preset_auto_loaded) {
             if (CheckboxButton(builder,
@@ -848,14 +793,12 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
     }
 
     auto const button_row = DoBox(builder,
+                                  root,
                                   {
-                                      .parent = root,
-                                      .layout {
-                                          .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                          .contents_gap = k_medium_gap,
-                                          .contents_direction = layout::Direction::Row,
-                                          .contents_align = layout::Alignment::End,
-                                      },
+                                      .size = {k_fill, k_hug},
+                                      .gap = k_medium_gap,
+                                      .direction = Direction::Row,
+                                      .align = Align::End,
                                   });
 
     if (TextButton(builder, button_row, {.text = "Done", .is_default = true})) {

@@ -40,11 +40,7 @@ static Optional<ImageID> LogoImage(GuiState& g) {
 static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
     auto const root = DoBox(g.builder,
                             {
-                                .layout {
-                                    .size = layout::k_hug_contents,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .direction = Direction::Column,
                                 .name = "main-menu"_s,
                             });
 
@@ -243,31 +239,25 @@ static Box DoTopPanelIconButton(GuiBuilder& builder,
                                 TooltipString value_popup = k_nullopt) {
     // We use a wrapper so that the interactable area is larger and touches the adjacent buttons.
     auto const button = DoBox(builder,
+                              parent,
                               {
-                                  .parent = parent,
                                   .id_extra = id_extra,
-                                  .layout {
-                                      .size = layout::k_hug_contents,
-                                      .contents_padding = {.lr = padding_x, .tb = 3},
-                                  },
-                                  .value_popup = value_popup,
+                                  .padding = {.lr = padding_x, .tb = 3},
+                                  .button = true,
                                   .tooltip = tooltip,
-                                  .button_behaviour = imgui::ButtonConfig {},
+                                  .value_popup = value_popup,
                               });
     DoBox(builder,
+          button,
           {
-              .parent = button,
               .text = icon,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = k_font_icons_size * font_scale,
-              .text_colours =
+              .text_colour =
                   ColSet {
                       .base = colour,
                       .hot = disabled ? colour : Col {.c = Col::Highlight},
-                      .active = disabled ? colour : Col {.c = Col::Highlight},
                   },
-              .parent_dictates_hot_and_active = true,
           });
     return button;
 }
@@ -281,18 +271,15 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
     auto preset_box = DoBox(
         builder,
         {
-            .background_fill_colours = Col {.c = Col::Surface0, .dark_mode = true},
-            .corner_rounding = k_corner_rounding,
+            .size = PixelsToWw(builder.imgui.CurrentVpSize()),
+            .padding = {.l = 7, .r = 4, .tb = 2},
+            .direction = Direction::Row,
+            .cross_align = CrossAlign::Middle,
+            .fill = Col {.c = Col::Surface0, .dark_mode = true},
+            .radius = k_corner_rounding,
             .rounded_corners = BrowserOpenerCornersToRound(builder.imgui,
                                                            browser_id,
                                                            builder.imgui.curr_viewport->unpadded_bounds),
-            .layout {
-                .size = PixelsToWw(builder.imgui.CurrentVpSize()),
-                .contents_padding = {.l = 7, .r = 4, .tb = 2},
-                .contents_direction = layout::Direction::Row,
-                .contents_align = layout::Alignment::Start,
-                .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-            },
             .name = "top-panel.preset-box"_s,
         });
 
@@ -314,15 +301,14 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
 
         auto preset_box_left = DoBox(
             builder,
+            preset_box,
             {
-                .parent = preset_box,
-                .layout {
-                    .size = {layout::k_fill_parent, k_font_body_size + k_font_body_italic_size},
-                    .contents_direction = layout::Direction::Column,
-                },
+                .size = {k_fill, k_font_body_size + k_font_body_italic_size},
+                .direction = Direction::Column,
+                .align = Align::Middle,
+                .button = true,
                 .tooltip =
                     "Open the Preset Browser, where you can choose from all the presets installed.\n\nThis area shows the name of the current preset, with a short description underneath. If you've changed anything since loading it, the name is marked as '(modified)'. Tip: the COMPARE toggle on the PERFORM page lets you flick between the original preset and your modified version."_s,
-                .button_behaviour = imgui::ButtonConfig {},
             });
 
         if (preset_box_left.button_fired) {
@@ -367,22 +353,18 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
         });
 
         DoBox(builder,
+              preset_box_left,
               {
-                  .parent = preset_box_left,
                   .text = Format(builder.arena,
                                  "{}{}",
                                  g.engine.pinned_snapshot.state.extras.display_name,
                                  StateModifiedFromPinned(g) ? " (modified)"_s : ""_s),
-                  .text_colours =
+                  .text_colour =
                       ColSet {
                           .base = k_dark_text_col,
                           .hot {.c = Col::Highlight},
-                          .active {.c = Col::Highlight},
                       },
-                  .parent_dictates_hot_and_active = true,
-                  .layout {
-                      .size = {layout::k_fill_parent, k_font_body_size},
-                  },
+                  .size = {k_fill, k_font_body_size},
               });
 
         {
@@ -426,21 +408,17 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                                          ? (String)Format(builder.arena, "{}…", display.top_text)
                                          : display.top_text;
             auto const desc_box = DoBox(builder,
+                                        preset_box_left,
                                         {
-                                            .parent = preset_box_left,
                                             .text = desc_text,
                                             .font = FontType::BodyItalic,
-                                            .text_colours =
+                                            .text_colour =
                                                 ColSet {
                                                     .base = k_dark_text_dimmed_col,
                                                     .hot {.c = Col::Subtext1, .dark_mode = true},
-                                                    .active {.c = Col::Subtext1, .dark_mode = true},
                                                 },
-                                            .text_overflow = TextOverflowType::ShowDotsOnRight,
-                                            .parent_dictates_hot_and_active = true,
-                                            .layout {
-                                                .size = {layout::k_fill_parent, k_font_body_italic_size},
-                                            },
+                                            .text_overflow = TextOverflow::DotsOnRight,
+                                            .size = {k_fill, k_font_body_italic_size},
                                         });
             if (auto const r = BoxRect(builder, desc_box)) g.top_panel_description_width = r->w;
         }
@@ -566,15 +544,12 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
     auto const root_size = PixelsToWw(builder.imgui.CurrentVpSize());
     auto root = DoBox(builder,
                       {
-                          .background_fill_colours = Col {.c = Col::Background0, .dark_mode = true},
-                          .layout {
-                              .size = root_size,
-                              .contents_padding = {.lr = k_default_spacing},
-                              .contents_gap = k_default_spacing,
-                              .contents_direction = layout::Direction::Row,
-                              .contents_align = layout::Alignment::Start,
-                              .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                          },
+                          .size = root_size,
+                          .padding = {.lr = k_default_spacing},
+                          .gap = k_default_spacing,
+                          .direction = Direction::Row,
+                          .cross_align = CrossAlign::Middle,
+                          .fill = Col {.c = Col::Background0, .dark_mode = true},
                           .name = "top-panel"_s,
                       });
 
@@ -586,38 +561,33 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
     auto const logo_image = LogoImage(g);
     if (logo_image && All(logo_image->size.ToFloat2() > f32x2(0)))
         DoBox(builder,
+              root,
               {
-                  .parent = root,
-                  .background_tex = logo_image.NullableValue(),
-                  .layout {
-                      .size = scale_size_to_fit_height(logo_image->size.ToFloat2(), root_size.y * 0.5f),
-                  },
+                  .size = scale_size_to_fit_height(logo_image->size.ToFloat2(), root_size.y * 0.5f),
+                  .image = {.id = logo_image.NullableValue()},
                   .name = "top-panel.logo"_s,
               });
 
     DoBox(builder,
+          root,
           {
-              .parent = root,
               .text = Format(builder.arena,
                              "v" FLOE_VERSION_STRING "  {}",
                              prefs::GetBool(g.engine.shared_engine_systems.prefs,
                                             SettingDescriptor(GuiPreference::ShowInstanceName))
                                  ? String {InstanceId(g.engine.autosave_state)}
                                  : ""_s),
-              .text_sizing = TextSizing::Hug,
-              .text_colours = k_dark_text_dimmed_col,
+              .text_colour = k_dark_text_dimmed_col,
               .name = "top-panel.version"_s,
           });
 
     {
         auto const preset_box_bounds =
             DoBox(builder,
+                  root,
                   {
-                      .parent = root,
-                      .layout {
-                          // The name and description column plus the box's vertical padding.
-                          .size = {layout::k_fill_parent, k_font_body_size + k_font_body_italic_size + 4},
-                      },
+                      // The name and description column plus the box's vertical padding.
+                      .size = {k_fill, k_font_body_size + k_font_body_italic_size + 4},
                   });
         DoBrowserOpenerViewport(
             builder,
@@ -631,11 +601,8 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
     }
 
     auto right_icon_buttons_container = DoBox(builder,
+                                              root,
                                               {
-                                                  .parent = root,
-                                                  .layout {
-                                                      .size = layout::k_hug_contents,
-                                                  },
                                                   .name = "top-panel.buttons"_s,
                                               });
     DoExperimentalModeIndicatorIfNeeded(builder, right_icon_buttons_container, g.prefs);
@@ -739,13 +706,11 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
                                  6);
         if (g.show_new_version_indicator) {
             DoBox(builder,
+                  dots_button,
                   {
-                      .parent = dots_button,
-                      .background_fill_colours = Col {.c = Col::Red},
-                      .background_shape = BackgroundShape::Circle,
-                      .layout {
-                          .size = 7,
-                      },
+                      .size = 7,
+                      .fill = Col {.c = Col::Red},
+                      .radius = k_round,
                   });
         }
 
@@ -770,13 +735,10 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
     }
 
     auto const knob_container = DoBox(builder,
+                                      root,
                                       {
-                                          .parent = root,
-                                          .layout {
-                                              .size = layout::k_hug_contents,
-                                              .contents_gap = 15,
-                                              .contents_direction = layout::Direction::Row,
-                                          },
+                                          .gap = 15,
+                                          .direction = Direction::Row,
                                           .name = "top-panel.master-knobs"_s,
                                       });
 
@@ -823,14 +785,11 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
                     });
 
     auto const meter_box = DoBox(builder,
+                                 root,
                                  {
-                                     .parent = root,
-                                     .layout {
-                                         .size = {layout::k_hug_contents, 37},
-                                         .contents_gap = 8,
-                                         .contents_direction = layout::Direction::Row,
-                                         .contents_align = layout::Alignment::Start,
-                                     },
+                                     .size = {k_hug, 37},
+                                     .gap = 8,
+                                     .direction = Direction::Row,
                                      .name = "top-panel.meters"_s,
                                  });
 
@@ -846,20 +805,18 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
         };
         auto const peak_meter_box = DoBox(
             builder,
+            meter_box,
             {
-                .parent = meter_box,
-                .layout {
-                    .size = {k_peak_meter_standard_width, layout::k_fill_parent},
-                },
-                .value_popup = FunctionRef<String()> {[&]() -> String {
-                    return PeakMeterTooltipText(builder.arena, g.engine.processor.peak_meter, options)
-                        .value_popup;
-                }},
+                .size = {k_peak_meter_standard_width, k_fill},
                 .tooltip = FunctionRef<String()> {[&]() -> String {
                     return Format(
                         builder.arena,
                         "Level of the audio leaving Floe, measured after the Master Volume. The meter flashes red if the signal clips above 0 dB.\n\n{}",
                         PeakMeterTooltipText(builder.arena, g.engine.processor.peak_meter, options).tooltip);
+                }},
+                .value_popup = FunctionRef<String()> {[&]() -> String {
+                    return PeakMeterTooltipText(builder.arena, g.engine.processor.peak_meter, options)
+                        .value_popup;
                 }},
             });
         if (auto const viewport_r = BoxRect(builder, peak_meter_box))
@@ -887,31 +844,27 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
 
         auto const container = DoBox(
             builder,
+            meter_box,
             {
-                .parent = meter_box,
-                .layout {
-                    .size = {layout::k_hug_contents, layout::k_fill_parent},
-                    .contents_gap = 4,
-                    .contents_direction = layout::Direction::Row,
-                },
-                .value_popup = FunctionRef<String()> {[&]() -> String {
-                    return LoudnessMeterTooltipText(builder.arena, loudness_options).value_popup;
-                }},
+                .size = {k_hug, k_fill},
+                .gap = 4,
+                .direction = Direction::Row,
                 .tooltip = FunctionRef<String()> {[&]() -> String {
                     return Format(
                         builder.arena,
                         "Perceived loudness of the audio leaving Floe, measured in LUFS after the Master Volume. This reflects how loud the sound actually feels rather than its highest sample values.\n\nThe coloured bar shows short-term loudness (S, the last 3 seconds) and the white marker line shows momentary loudness (M, the last 400 ms).\n\nThe green region is a rough guide of a sensible level for Floe to be sending into your mix.\n\n{}",
                         LoudnessMeterTooltipText(builder.arena, loudness_options).tooltip);
                 }},
+                .value_popup = FunctionRef<String()> {[&]() -> String {
+                    return LoudnessMeterTooltipText(builder.arena, loudness_options).value_popup;
+                }},
             });
 
         if (auto const viewport_r = BoxRect(builder,
                                             DoBox(builder,
+                                                  container,
                                                   {
-                                                      .parent = container,
-                                                      .layout {
-                                                          .size = {11, layout::k_fill_parent},
-                                                      },
+                                                      .size = {11, k_fill},
                                                   })))
             DrawLoudnessMeter(g.imgui, builder.imgui.RegisterAndConvertRect(*viewport_r), loudness_options);
 
@@ -920,76 +873,67 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
         // Fixed width: the readouts change every frame while playing and a hugging column would jitter the
         // whole row.
         auto const readout_box = DoBox(builder,
+                                       container,
                                        {
-                                           .parent = container,
-                                           .layout {
-                                               .size = {k_loudness_readout_width, layout::k_fill_parent},
-                                               .contents_direction = layout::Direction::Column,
-                                               .contents_align = layout::Alignment::Middle,
-                                           },
+                                           .size = {k_loudness_readout_width, k_fill},
+                                           .direction = Direction::Column,
+                                           .align = Align::Middle,
                                        });
 
         DoBox(builder,
+              readout_box,
               {
-                  .parent = readout_box,
                   .text = "LUFS"_s,
                   .font_size = k_readout_font_size,
-                  .text_colours = k_dark_text_faint_col,
-                  .text_justification = TextJustification::CentredLeft,
-                  .layout {.size = {layout::k_fill_parent, k_readout_font_size}},
+                  .text_colour = k_dark_text_faint_col,
+                  .text_justify = TextJustification::CentredLeft,
+                  .size = {k_fill, k_readout_font_size},
               });
 
         auto const readout_row = DoBox(builder,
+                                       readout_box,
                                        {
-                                           .parent = readout_box,
-                                           .layout {
-                                               .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                               .contents_direction = layout::Direction::Row,
-                                               .contents_align = layout::Alignment::Middle,
-                                           },
+                                           .size = {k_fill, k_hug},
+                                           .direction = Direction::Row,
+                                           .align = Align::Middle,
                                        });
 
         auto const prefix_column = DoBox(builder,
+                                         readout_row,
                                          {
-                                             .parent = readout_row,
-                                             .layout {
-                                                 .size = {layout::k_hug_contents, layout::k_hug_contents},
-                                                 .contents_direction = layout::Direction::Column,
-                                                 .contents_align = layout::Alignment::Middle,
-                                             },
+                                             .direction = Direction::Column,
+                                             .align = Align::Middle,
                                          });
 
         auto const value_column = DoBox(builder,
+                                        readout_row,
                                         {
-                                            .parent = readout_row,
-                                            .layout {
-                                                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                .contents_direction = layout::Direction::Column,
-                                                .contents_align = layout::Alignment::Middle,
-                                            },
+                                            .size = {k_fill, k_hug},
+                                            .direction = Direction::Column,
+                                            .align = Align::Middle,
                                         });
 
         auto const do_readout = [&](u64 index, String prefix, f32 lufs) {
             DoBox(builder,
+                  prefix_column,
                   {
-                      .parent = prefix_column,
                       .id_extra = index,
                       .text = prefix,
                       .font_size = k_readout_font_size,
-                      .text_colours = k_dark_text_faint_col,
-                      .layout {.size = {k_readout_font_size, k_readout_font_size}},
+                      .text_colour = k_dark_text_faint_col,
+                      .size = {k_readout_font_size, k_readout_font_size},
                   });
             DoBox(builder,
+                  value_column,
                   {
-                      .parent = value_column,
                       .id_extra = index,
                       .text = lufs <= LufsMeter::k_silence_floor_lufs
                                   ? String {"-∞"}
                                   : String {Format(builder.arena, "{.1}", lufs)},
                       .font_size = k_readout_font_size,
-                      .text_colours = k_dark_text_dimmed_col,
-                      .text_justification = TextJustification::CentredLeft,
-                      .layout {.size = {layout::k_fill_parent, k_readout_font_size}},
+                      .text_colour = k_dark_text_dimmed_col,
+                      .text_justify = TextJustification::CentredLeft,
+                      .size = {k_fill, k_readout_font_size},
                   });
         };
         do_readout(0, "M"_s, snapshot.momentary_lufs);

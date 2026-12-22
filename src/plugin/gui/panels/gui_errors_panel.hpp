@@ -31,24 +31,19 @@ PUBLIC void DoErrorsPanel(GuiBuilder& builder,
                   {
                       .run =
                           [error_notifications](GuiBuilder& builder) {
-                              auto const root =
-                                  DoBox(builder,
-                                        {
-                                            .layout {
-                                                .size = {400, layout::k_hug_contents},
-                                                .contents_padding = {.lrtb = k_default_spacing},
-                                                .contents_gap = k_default_spacing,
-                                                .contents_direction = layout::Direction::Column,
-                                                .contents_align = layout::Alignment::Start,
-                                                .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                            },
-                                        });
+                              auto const root = DoBox(builder,
+                                                      {
+                                                          .size = {400, k_hug},
+                                                          .padding = {.lrtb = k_default_spacing},
+                                                          .gap = k_default_spacing,
+                                                          .direction = Direction::Column,
+                                                          .cross_align = CrossAlign::Start,
+                                                      });
 
                               DoBox(builder,
+                                    root,
                                     {
-                                        .parent = root,
                                         .text = "Error",
-                                        .text_sizing = TextSizing::Hug,
                                         .font = FontType::Heading1,
                                     });
 
@@ -66,11 +61,12 @@ PUBLIC void DoErrorsPanel(GuiBuilder& builder,
 
                                       // Title
                                       DoBox(builder,
+                                            root,
                                             {
-                                                .parent = root,
                                                 .text = e.title,
-                                                .text_sizing = TextSizing::WrapToParent,
                                                 .font = FontType::Heading2,
+                                                .text_overflow = TextOverflow::Wrap,
+                                                .size = {k_fill, k_hug},
                                             });
 
                                       // Description
@@ -84,26 +80,23 @@ PUBLIC void DoErrorsPanel(GuiBuilder& builder,
 
                                           if (error_text.Written().size)
                                               DoBox(builder,
+                                                    root,
                                                     {
-                                                        .parent = root,
                                                         .text = error_text.WrittenString(),
-                                                        .text_sizing = TextSizing::WrapToParent,
                                                         .font = FontType::Body,
+                                                        .text_overflow = TextOverflow::Wrap,
+                                                        .size = {k_fill, k_hug},
                                                     });
                                       }
 
                                       // Buttons
-                                      auto const button_container = DoBox(
-                                          builder,
-                                          {
-                                              .parent = root,
-                                              .layout {
-                                                  .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                  .contents_gap = 8,
-                                                  .contents_direction = layout::Direction::Row,
-                                                  .contents_align = layout::Alignment::Start,
-                                              },
-                                          });
+                                      auto const button_container = DoBox(builder,
+                                                                          root,
+                                                                          {
+                                                                              .size = {k_fill, k_hug},
+                                                                              .gap = 8,
+                                                                              .direction = Direction::Row,
+                                                                          });
 
                                       if (TextButton(builder, button_container, {.text = "Copy message"_s})) {
                                           auto& clipboard = GuiIo().out.set_clipboard_text;

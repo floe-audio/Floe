@@ -24,33 +24,29 @@ Arena& BeginConfirmationDialog(ConfirmationDialogState& state) {
 static void ConfirmationDialogContent(GuiBuilder& builder, ConfirmationDialogState& state) {
     auto const panel = DoBox(builder,
                              {
-                                 .layout {
-                                     .size = layout::k_fill_parent,
-                                     .contents_padding = {.lrtb = k_default_spacing},
-                                     .contents_gap = k_default_spacing,
-                                     .contents_direction = layout::Direction::Column,
-                                     .contents_align = layout::Alignment::Start,
-                                     .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                 },
+                                 .size = k_fill,
+                                 .padding = {.lrtb = k_default_spacing},
+                                 .gap = k_default_spacing,
+                                 .direction = Direction::Column,
+                                 .cross_align = CrossAlign::Start,
                              });
 
     DoBox(builder,
+          panel,
           {
-              .parent = panel,
               .text = state.body_text,
-              .text_sizing = TextSizing::WrapToParent,
               .font = FontType::Body,
+              .text_overflow = TextOverflow::Wrap,
+              .size = {k_fill, k_hug},
           });
 
     auto const buttons_container = DoBox(builder,
+                                         panel,
                                          {
-                                             .parent = panel,
-                                             .layout {
-                                                 .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                 .contents_gap = k_default_spacing,
-                                                 .contents_direction = layout::Direction::Row,
-                                                 .contents_align = layout::Alignment::End,
-                                             },
+                                             .size = {k_fill, k_hug},
+                                             .gap = k_default_spacing,
+                                             .direction = Direction::Row,
+                                             .align = Align::End,
                                          });
 
     if (TextButton(builder, buttons_container, {.text = "Cancel"})) {
@@ -79,11 +75,10 @@ static void ConfirmationDialog(GuiBuilder& builder, ConfirmationDialogState& sta
                   {
                       .run = [&state](GuiBuilder& b) { ConfirmationDialogContent(b, state); },
                       .bounds = DoBox(builder,
+                                      root,
                                       {
-                                          .parent = root,
-                                          .layout {
-                                              .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                          },
+                                          .size = {k_fill, k_fill},
+                                          .align = Align::Middle,
                                       }),
                       .imgui_id = builder.imgui.MakeId("ConfirmDialogContent"),
                       .viewport_config = k_default_modal_subviewport,

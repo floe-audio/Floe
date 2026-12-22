@@ -9,16 +9,12 @@
 static void LoadingOverlayPanel(GuiBuilder& builder, String text) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_hug_contents,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                },
+                                .padding = {.lrtb = k_default_spacing},
                             });
     DoBox(builder,
+          root,
           {
-              .parent = root,
               .text = text,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Heading1,
           });
 }

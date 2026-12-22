@@ -13,10 +13,7 @@
 #include "gui/elements/gui_element_drawing.hpp"
 
 static ColSet MidIconButtonColours(bool greyed_out, bool is_on = false) {
-    if (greyed_out)
-        return {.base = k_glass_icon_dimmed_col,
-                .hot = k_glass_icon_dimmed_col,
-                .active = k_glass_icon_dimmed_col};
+    if (greyed_out) return {.base = k_glass_icon_dimmed_col};
     return {
         .base = is_on ? k_glass_text_on_col : k_glass_icon_col,
         .hot = k_glass_text_hot_col,
@@ -25,20 +22,17 @@ static ColSet MidIconButtonColours(bool greyed_out, bool is_on = false) {
 }
 
 Box DoMidPanelPrevNextRow(GuiBuilder& builder, Optional<Box> parent, f32 width, Corners round_corners) {
-    return DoBox(builder,
-                 {
-                     .parent = parent,
-                     .background_fill_colours = k_glass_control_back_col,
-                     .corner_rounding = k_corner_rounding,
-                     .rounded_corners = round_corners,
-                     .layout {
-                         .size = {width, layout::k_hug_contents},
-                         .contents_padding = {.l = 7.5f, .r = 2.9f},
-                         .contents_direction = layout::Direction::Row,
-                         .contents_align = layout::Alignment::Middle,
-                         .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                     },
-                 });
+    BoxConfig const config {
+        .size = {width, k_hug},
+        .padding = {.l = 7.5f, .r = 2.9f},
+        .direction = Direction::Row,
+        .align = Align::Middle,
+        .cross_align = CrossAlign::Middle,
+        .fill = k_glass_control_back_col,
+        .radius = k_corner_rounding,
+        .rounded_corners = round_corners,
+    };
+    return parent ? DoBox(builder, *parent, config) : DoBox(builder, config);
 }
 
 static Box DoMidIconButton(GuiBuilder& builder,
@@ -52,29 +46,22 @@ static Box DoMidIconButton(GuiBuilder& builder,
                            String value_popup = {}) {
     auto const btn =
         DoBox(builder,
+              parent,
               {
-                  .parent = parent,
                   .id_extra = id_extra ? *id_extra : Hash(icon),
-                  .layout {
-                      .size = layout::k_hug_contents,
-                  },
-                  .value_popup = value_popup.size ? TooltipString {value_popup} : TooltipString {k_nullopt},
+                  .button = true,
                   .tooltip = tooltip,
-                  .button_behaviour = imgui::ButtonConfig {},
+                  .value_popup = value_popup.size ? TooltipString {value_popup} : TooltipString {k_nullopt},
               });
     DoBox(builder,
+          btn,
           {
-              .parent = btn,
               .text = icon,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = font_size,
-              .text_colours = MidIconButtonColours(greyed_out, is_on),
-              .text_justification = TextJustification::Centred,
-              .parent_dictates_hot_and_active = true,
-              .layout {
-                  .margins = {.lrtb = 2.1f},
-              },
+              .text_colour = MidIconButtonColours(greyed_out, is_on),
+              .text_justify = TextJustification::Centred,
+              .margins = {.lrtb = 2.1f},
           });
     return btn;
 }
@@ -198,23 +185,19 @@ void DoExperimentalModeIndicatorIfNeeded(GuiBuilder& builder,
 
     auto const flask = DoBox(
         builder,
+        parent,
         {
-            .parent = parent,
-            .layout {
-                .size = layout::k_hug_contents,
-                .contents_padding = {.lr = 5, .tb = 3},
-            },
+            .padding = {.lr = 5, .tb = 3},
             .tooltip =
                 "Experimental mode is enabled. Features may change or be removed. Presets and DAW projects that use experimental features may not be compatible with future versions of Floe. Disable in preferences."_s,
         });
     DoBox(builder,
+          flask,
           {
-              .parent = flask,
               .text = ICON_FA_FLASK,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Icons,
               .font_size = k_font_icons_size * 0.9f,
-              .text_colours = Col {.c = Col::SkyBlue},
+              .text_colour = Col {.c = Col::SkyBlue},
           });
 }
 
@@ -224,56 +207,48 @@ static constexpr Col k_tab_text_col {.c = Col::White, .alpha = 150};
 static constexpr Col k_tab_text_hot_col {.c = Col::White, .alpha = 220};
 
 Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions const& options, u64 id_extra) {
-    auto const btn = DoBox(
-        builder,
-        {
-            .parent = parent,
-            .id_extra = id_extra,
-            .background_fill_colours = options.is_selected ? Colours {k_tab_background_selected_col}
-                                                           : Colours {ColSet {
-                                                                 .base = Col {.c = Col::None},
-                                                                 .hot = k_tab_background_hot_col,
-                                                                 .active = k_tab_background_selected_col,
-                                                             }},
-            .corner_rounding = 4.0f,
-            .layout {
-                .size = {options.width, layout::k_hug_contents},
-                .contents_padding =
-                    options.width == layout::k_hug_contents ? Margins {.lr = 8, .tb = 4} : Margins {.tb = 4},
-                .contents_gap = 4,
-                .contents_direction = layout::Direction::Row,
-                .contents_align = layout::Alignment::Middle,
-                .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-            },
-            .tooltip = options.tooltip,
-            .tooltip_footer = options.tooltip_footer,
-            .button_behaviour = imgui::ButtonConfig {},
-        });
+    auto const btn =
+        DoBox(builder,
+              parent,
+              {
+                  .id_extra = id_extra,
+                  .size = {options.width, k_hug},
+                  .padding = options.width == k_hug ? Margins {.lr = 8, .tb = 4} : Margins {.tb = 4},
+                  .gap = 4,
+                  .direction = Direction::Row,
+                  .align = Align::Middle,
+                  .cross_align = CrossAlign::Middle,
+                  .fill = options.is_selected ? Colours {k_tab_background_selected_col}
+                                              : Colours {ColSet {
+                                                    .base = Col {.c = Col::None},
+                                                    .hot = k_tab_background_hot_col,
+                                                    .active = k_tab_background_selected_col,
+                                                }},
+                  .radius = 4.0f,
+                  .button = true,
+                  .tooltip = options.tooltip,
+                  .tooltip_footer = options.tooltip_footer,
+              });
 
     DoBox(builder,
+          btn,
           {
-              .parent = btn,
               .text = text,
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Heading3,
-              .text_colours = options.is_selected ? Colours {k_glass_text_on_col}
-                                                  : Colours {ColSet {
-                                                        .base = k_tab_text_col,
-                                                        .hot = k_tab_text_hot_col,
-                                                        .active = k_glass_text_on_col,
-                                                    }},
-              .text_justification = TextJustification::Centred,
-              .parent_dictates_hot_and_active = true,
+              .text_colour = options.is_selected ? Colours {k_glass_text_on_col}
+                                                 : Colours {ColSet {
+                                                       .base = k_tab_text_col,
+                                                       .hot = k_tab_text_hot_col,
+                                                       .active = k_glass_text_on_col,
+                                                   }},
+              .text_justify = TextJustification::Centred,
           });
 
     if (options.show_dot_indicator) {
         auto const dot_box = DoBox(builder,
+                                   btn,
                                    {
-                                       .parent = btn,
-                                       .parent_dictates_hot_and_active = true,
-                                       .layout {
-                                           .size = {4, 4},
-                                       },
+                                       .size = {4, 4},
                                    });
         if (auto const r = BoxRect(builder, dot_box)) {
             auto const window_r = builder.imgui.ViewportRectToWindowRect(*r);
@@ -289,18 +264,17 @@ Box DoToggleIcon(GuiBuilder& builder, Box parent, ToggleIconOptions const& optio
     auto on_colour = options.on_colour ? *options.on_colour : k_glass_text_on_col;
     if (options.greyed_out) on_colour.alpha = 150;
 
-    return DoBox(
-        builder,
-        {
-            .parent = parent,
-            .text = options.state ? ICON_FA_TOGGLE_ON : ICON_FA_TOGGLE_OFF,
-            .font = FontType::Icons,
-            .font_size = k_font_icons_size * 0.75f,
-            .text_colours = options.state ? Colours {on_colour} : MidIconButtonColours(options.greyed_out),
-            .text_justification = options.justify,
-            .parent_dictates_hot_and_active = options.parent_dictates_hot_and_active,
-            .layout {
-                .size = {options.width == layout::k_hug_contents ? 20 : options.width, k_mid_button_height},
-            },
-        });
+    auto const colours =
+        options.state ? Colours {on_colour} : Colours {MidIconButtonColours(options.greyed_out)};
+
+    return DoBox(builder,
+                 parent,
+                 {
+                     .text = options.state ? ICON_FA_TOGGLE_ON : ICON_FA_TOGGLE_OFF,
+                     .font = FontType::Icons,
+                     .font_size = k_font_icons_size * 0.75f,
+                     .text_colour = options.highlight_with_parent ? colours : Colours {colours.base},
+                     .text_justify = options.justify,
+                     .size = {options.width == k_hug ? 20 : options.width, k_mid_button_height},
+                 });
 }

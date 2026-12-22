@@ -16,13 +16,12 @@ DoLayersContainer(GuiBuilder& builder, GuiState& g, GuiFrameContext const& frame
         prefs::GetBool(g.prefs, SettingDescriptor(GuiPreference::DefaultBackgroundForMixedLibraries));
 
     auto const layers_row = DoBox(builder,
+                                  parent,
                                   {
-                                      .parent = parent,
-                                      .layout {
-                                          .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                          .contents_gap = 8,
-                                          .contents_direction = layout::Direction::Row,
-                                      },
+                                      .size = {k_fill, k_fill},
+                                      .gap = 8,
+                                      .direction = Direction::Row,
+                                      .align = Align::Middle,
                                       .name = "layers-row"_s,
                                   });
 
@@ -34,12 +33,11 @@ DoLayersContainer(GuiBuilder& builder, GuiState& g, GuiFrameContext const& frame
 
     for (auto const layer_index : Range<u8>(k_num_layers)) {
         auto const layer_box = DoBox(builder,
+                                     layers_row,
                                      {
-                                         .parent = layers_row,
                                          .id_extra = layer_index,
-                                         .layout {
-                                             .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                         },
+                                         .size = {k_fill, k_fill},
+                                         .align = Align::Middle,
                                      });
 
         if (auto const r = BoxRect(builder, layer_box)) {
@@ -125,15 +123,12 @@ void MidPanelLayersContent(GuiBuilder& builder,
     }
 
     auto const root = DoBox(builder,
+                            parent,
                             {
-                                .parent = parent,
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.t = 6.08f},
-                                    .contents_gap = k_subpanel_gap_x,
-                                    .contents_direction = layout::Direction::Row,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.t = 6.08f},
+                                .gap = k_subpanel_gap_x,
+                                .direction = Direction::Row,
                             });
 
     DoLayersContainer(builder, g, frame_context, root);

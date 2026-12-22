@@ -205,15 +205,10 @@ void DoCurveMap(GuiState& g,
                         {
                             .run =
                                 [&](GuiBuilder&) {
-                                    auto const root =
-                                        DoBox(g.builder,
-                                              {
-                                                  .layout {
-                                                      .size = layout::k_hug_contents,
-                                                      .contents_direction = layout::Direction::Column,
-                                                      .contents_align = layout::Alignment::Start,
-                                                  },
-                                              });
+                                    auto const root = DoBox(g.builder,
+                                                            {
+                                                                .direction = Direction::Column,
+                                                            });
                                     if (MenuItem(
                                             g.builder,
                                             root,
@@ -324,15 +319,10 @@ void DoCurveMap(GuiState& g,
                             {
                                 .run =
                                     [&](GuiBuilder&) {
-                                        auto const root =
-                                            DoBox(g.builder,
-                                                  {
-                                                      .layout {
-                                                          .size = layout::k_hug_contents,
-                                                          .contents_direction = layout::Direction::Column,
-                                                          .contents_align = layout::Alignment::Start,
-                                                      },
-                                                  });
+                                        auto const root = DoBox(g.builder,
+                                                                {
+                                                                    .direction = Direction::Column,
+                                                                });
                                         if (MenuItem(g.builder,
                                                      root,
                                                      {

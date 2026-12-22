@@ -284,11 +284,7 @@ static void DoFxRackContextMenuPopup(GuiState& g) {
                           [&](GuiBuilder&) {
                               auto const root = DoBox(g.builder,
                                                       {
-                                                          .layout {
-                                                              .size = layout::k_hug_contents,
-                                                              .contents_direction = layout::Direction::Column,
-                                                              .contents_align = layout::Alignment::Start,
-                                                          },
+                                                          .direction = Direction::Column,
                                                       });
                               DoFxRackContextMenuItems(g, root);
                           },
@@ -361,41 +357,29 @@ static Box DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool at_rack_top
 
     auto const heading_btn =
         DoBox(g.builder,
+              parent,
               {
-                  .parent = parent,
                   .id_extra = ToInt(fx.type),
-                  .background_fill_colours = back_col,
-                  .corner_rounding = k_panel_rounding,
+                  .padding {.lr = k_fx_heading_text_pad_lr},
+                  .fill = back_col,
+                  .radius = k_panel_rounding,
                   .rounded_corners = at_rack_top_left ? Corners {0b1010} : Corners {0b0010},
-                  .layout {
-                      .size = layout::k_hug_contents,
-                      .contents_padding {.lr = k_fx_heading_text_pad_lr},
-                  },
-                  .button_behaviour = imgui::ButtonConfig {},
+                  .button = true,
+                  .tooltip = FunctionRef<String()> {[&]() -> String {
+                      return Format(g.scratch_arena,
+                                    "Drag to move this effect up or down the chain.\n\n{}"_s,
+                                    k_effect_info[ToInt(fx.type)].description);
+                  }},
+                  .tooltip_footer = k_right_click_tooltip_footer,
               });
 
     DoBox(g.builder,
+          heading_btn,
           {
-              .parent = heading_btn,
               .text = name,
-              .text_sizing = TextSizing::HugWidth,
-              .text_colours =
-                  ColSet {
-                      .base = k_glass_text_col,
-                      .hot = k_glass_text_col,
-                      .active = k_glass_text_col,
-                  },
-              .text_justification = TextJustification::CentredLeft,
-              .parent_dictates_hot_and_active = true,
-              .layout {
-                  .size = {1, k_fx_heading_h},
-              },
-              .tooltip = FunctionRef<String()> {[&]() -> String {
-                  return Format(g.scratch_arena,
-                                "Drag to move this effect up or down the chain.\n\n{}"_s,
-                                k_effect_info[ToInt(fx.type)].description);
-              }},
-              .tooltip_footer = k_right_click_tooltip_footer,
+              .text_colour = k_glass_text_col,
+              .text_justify = TextJustification::CentredLeft,
+              .size = {k_hug, k_fx_heading_h},
           });
 
     return heading_btn;
@@ -403,15 +387,13 @@ static Box DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool at_rack_top
 
 static Box DoEffectParamContainer(GuiBuilder& builder, Box parent, u64 loc_hash = SourceLocationHash()) {
     return DoBox(builder,
+                 parent,
                  {
-                     .parent = parent,
-                     .layout {
-                         .size = {layout::k_fill_parent, layout::k_hug_contents},
-                         .contents_gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
-                         .contents_direction = layout::Direction::Row,
-                         .contents_multiline = true,
-                         .contents_align = layout::Alignment::Middle,
-                     },
+                     .size = {k_fill, k_hug},
+                     .gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
+                     .direction = Direction::Row,
+                     .wrap_children = true,
+                     .align = Align::Middle,
                  },
                  loc_hash);
 }
@@ -452,20 +434,19 @@ static void DoImpulseResponseSelectorRow(GuiState& g, GuiFrameContext const& fra
     // IR name button
     auto const ir_btn = DoBox(
         g.builder,
+        btn_row,
         {
-            .parent = btn_row,
             .text = ir_name,
-            .text_colours = greyed_out ? Colours {k_glass_text_dimmed_col}
-                                       : Colours {ColSet {
-                                             .base = k_glass_text_col,
-                                             .hot = k_glass_text_hot_col,
-                                             .active = k_glass_text_on_col,
-                                         }},
-            .text_justification = TextJustification::CentredLeft,
-            .text_overflow = TextOverflowType::ShowDotsOnRight,
-            .layout {
-                .size = {layout::k_fill_parent, k_mid_button_height},
-            },
+            .text_colour = greyed_out ? Colours {k_glass_text_dimmed_col}
+                                      : Colours {ColSet {
+                                            .base = k_glass_text_col,
+                                            .hot = k_glass_text_hot_col,
+                                            .active = k_glass_text_on_col,
+                                        }},
+            .text_justify = TextJustification::CentredLeft,
+            .text_overflow = TextOverflow::DotsOnRight,
+            .size = {k_fill, k_mid_button_height},
+            .button = true,
             .tooltip = FunctionRef<String()> {[&]() -> String {
                 AllocatingWriter buffer {g.scratch_arena};
                 if (greyed_out) buffer.Append("Not active. "_s);
@@ -477,7 +458,6 @@ static void DoImpulseResponseSelectorRow(GuiState& g, GuiFrameContext const& fra
                     FormatAppend(buffer, "\n\n{}: {}", ir_name, *ir->description);
                 return buffer.ToOwnedString();
             }},
-            .button_behaviour = imgui::ButtonConfig {},
         });
 
     if (ir_btn.button_fired) {
@@ -548,21 +528,17 @@ static void DoImpulseResponseSelector(GuiState& g,
                                       bool greyed_out) {
     // Selector row
     auto const selector_row = DoBox(g.builder,
+                                    param_container,
                                     {
-                                        .parent = param_container,
-                                        .layout {
-                                            .size = {193, layout::k_hug_contents},
-                                            .contents_padding {.r = 3},
-                                            .contents_direction = layout::Direction::Column,
-                                        },
+                                        .size = {193, k_hug},
+                                        .padding {.r = 3},
+                                        .direction = Direction::Column,
                                     });
 
     auto const btn_row_bounds = DoBox(g.builder,
+                                      selector_row,
                                       {
-                                          .parent = selector_row,
-                                          .layout {
-                                              .size = {layout::k_fill_parent, k_mid_button_height},
-                                          },
+                                          .size = {k_fill, k_mid_button_height},
                                       });
     DoBrowserOpenerViewport(
         g.builder,
@@ -577,14 +553,12 @@ static void DoImpulseResponseSelector(GuiState& g,
 
     // Label below
     DoBox(g.builder,
+          selector_row,
           {
-              .parent = selector_row,
               .text = "Impulse"_s,
-              .text_colours = greyed_out ? Colours {k_glass_text_dimmed_col} : Colours {k_glass_text_col},
-              .text_justification = TextJustification::Centred,
-              .layout {
-                  .size = {layout::k_fill_parent, k_font_body_size},
-              },
+              .text_colour = greyed_out ? Colours {k_glass_text_dimmed_col} : Colours {k_glass_text_col},
+              .text_justify = TextJustification::Centred,
+              .size = {k_fill, k_font_body_size},
           });
 }
 
@@ -715,12 +689,11 @@ static void DoSwitchboard(GuiState& g, Box root) {
     // whole fill the panel, whatever the effect is doing.
     for (auto const slot : Range(k_num_effect_types)) {
         slots[slot] = DoBox(g.builder,
+                            root,
                             {
-                                .parent = root,
                                 .id_extra = (u64)slot,
-                                .layout {
-                                    .size = {150.0f, 30},
-                                },
+                                .size = {150.0f, 30},
+                                .align = Align::Middle,
                             });
     }
 
@@ -905,13 +878,10 @@ constexpr f32 k_gain_reduction_meter_w = 9.0f;
 // Row of meters sitting alongside an effect's knobs.
 static Box DoFxMetersRow(GuiState& g, Box param_container) {
     return DoBox(g.builder,
+                 param_container,
                  {
-                     .parent = param_container,
-                     .layout {
-                         .size = layout::k_hug_contents,
-                         .contents_gap = 16,
-                         .contents_direction = layout::Direction::Row,
-                     },
+                     .gap = 16,
+                     .direction = Direction::Row,
                  });
 }
 
@@ -929,36 +899,30 @@ static void DoFxMeterColumn(GuiState& g,
                             FunctionRef<void(Rect)> draw,
                             FunctionRef<MeterTooltipText()> text) {
     auto const column = DoBox(g.builder,
+                              options.parent,
                               {
-                                  .parent = options.parent,
                                   .id_extra = options.id_extra,
-                                  .layout {
-                                      .size = {options.width, layout::k_hug_contents},
-                                      .contents_gap = 3,
-                                      .contents_direction = layout::Direction::Column,
-                                  },
+                                  .size = {options.width, k_hug},
+                                  .gap = 3,
+                                  .direction = Direction::Column,
                               });
     auto const meter_box =
         DoBox(g.builder,
+              column,
               {
-                  .parent = column,
-                  .layout {
-                      .size = {layout::k_fill_parent, 40},
-                  },
-                  .value_popup = FunctionRef<String()> {[&]() -> String { return text().value_popup; }},
+                  .size = {k_fill, 40},
                   .tooltip = FunctionRef<String()> {[&]() -> String { return text().tooltip; }},
+                  .value_popup = FunctionRef<String()> {[&]() -> String { return text().value_popup; }},
               });
     if (auto const r = BoxRect(g.builder, meter_box)) draw(g.imgui.ViewportRectToWindowRect(*r));
     DoBox(g.builder,
+          column,
           {
-              .parent = column,
               .text = options.label,
-              .text_colours =
+              .text_colour =
                   options.greyed_out ? Colours {k_glass_text_dimmed_col} : Colours {k_glass_text_col},
-              .text_justification = TextJustification::Centred,
-              .layout {
-                  .size = {layout::k_fill_parent, k_font_body_size},
-              },
+              .text_justify = TextJustification::Centred,
+              .size = {k_fill, k_font_body_size},
           });
 }
 
@@ -984,7 +948,11 @@ static void DoEffectParams(GuiState& g,
             // stay centred at the same point, and the knob appears in the right spacer without shifting
             // the rest of the layout.
             if (has_bass_mono)
-                DoBox(g.builder, {.parent = param_container, .layout {.size = {layout::k_fill_parent, 0}}});
+                DoBox(g.builder,
+                      param_container,
+                      {
+                          .size = {k_fill, 0},
+                      });
 
             DoMenuParameter(g,
                             param_container,
@@ -1002,17 +970,13 @@ static void DoEffectParams(GuiState& g,
                             });
 
             if (has_bass_mono) {
-                auto const right_spacer =
-                    DoBox(g.builder,
-                          {
-                              .parent = param_container,
-                              .layout {
-                                  .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                  .contents_direction = layout::Direction::Row,
-                                  .contents_align = layout::Alignment::Start,
-                                  .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                              },
-                          });
+                auto const right_spacer = DoBox(g.builder,
+                                                param_container,
+                                                {
+                                                    .size = {k_fill, k_hug},
+                                                    .direction = Direction::Row,
+                                                    .cross_align = CrossAlign::Middle,
+                                                });
                 DoKnobParameter(g,
                                 right_spacer,
                                 params.DescribedValue(ParamIndex::StereoWidenBassMono),
@@ -1030,11 +994,9 @@ static void DoEffectParams(GuiState& g,
                 params.IntValue<param_values::DistortionType>(ParamIndex::DistortionType));
 
             auto const vis_box = DoBox(g.builder,
+                                       param_container,
                                        {
-                                           .parent = param_container,
-                                           .layout {
-                                               .size = {120, 50},
-                                           },
+                                           .size = {120, 50},
                                        });
             if (auto const r = BoxRect(g.builder, vis_box)) DoDistortionDisplay(g, *r, greyed_out);
 
@@ -1077,7 +1039,7 @@ static void DoEffectParams(GuiState& g,
                 param_container,
                 params.DescribedValue(ParamIndex::DistortionAutoGain),
                 {
-                    .width = layout::k_hug_contents,
+                    .width = k_hug,
                     .height = k_fx_heading_h,
                     .greyed_out = greyed_out,
                     .on_colour = highlight_col,
@@ -1092,11 +1054,9 @@ static void DoEffectParams(GuiState& g,
 
         case EffectType::BitCrush: {
             auto const vis_box = DoBox(g.builder,
+                                       param_container,
                                        {
-                                           .parent = param_container,
-                                           .layout {
-                                               .size = {120, 50},
-                                           },
+                                           .size = {120, 50},
                                        });
             if (auto const r = BoxRect(g.builder, vis_box)) DoBitCrushDisplay(g, *r, greyed_out);
 
@@ -1165,21 +1125,18 @@ static void DoEffectParams(GuiState& g,
             if (type == param_values::CompressorType::Vintage) {
                 // Give the button a slot exactly as wide as the Modern type's 2 extra knobs so the rest of
                 // the row doesn't move when switching type.
-                auto const auto_gain_slot =
-                    DoBox(g.builder,
-                          {
-                              .parent = param_container,
-                              .layout {
-                                  .size = {(k_knob_w * 2) + k_fx_controls_gap_x, layout::k_hug_contents},
-                                  .contents_direction = layout::Direction::Row,
-                                  .contents_align = layout::Alignment::Middle,
-                                  .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                              },
-                          });
+                auto const auto_gain_slot = DoBox(g.builder,
+                                                  param_container,
+                                                  {
+                                                      .size = {(k_knob_w * 2) + k_fx_controls_gap_x, k_hug},
+                                                      .direction = Direction::Row,
+                                                      .align = Align::Middle,
+                                                      .cross_align = CrossAlign::Middle,
+                                                  });
                 DoButtonParameter(g,
                                   auto_gain_slot,
                                   params.DescribedValue(ParamIndex::CompressorAutoGain),
-                                  {.width = layout::k_hug_contents,
+                                  {.width = k_hug,
                                    .height = k_fx_heading_h,
                                    .greyed_out = greyed_out,
                                    .on_colour = highlight_col});
@@ -1266,11 +1223,9 @@ static void DoEffectParams(GuiState& g,
             bool const using_gain = engine.processor.filter_effect.IsUsingGainParam(params);
 
             auto const vis_box = DoBox(g.builder,
+                                       param_container,
                                        {
-                                           .parent = param_container,
-                                           .layout {
-                                               .size = {200, 70},
-                                           },
+                                           .size = {200, 70},
                                        });
             if (auto const r = BoxRect(g.builder, vis_box)) {
                 DoEffectFilterGraph(g, *r, greyed_out);
@@ -1307,7 +1262,11 @@ static void DoEffectParams(GuiState& g,
             else
                 // We leave space for the gain knob even when it's not active so that the layout doesn't jump
                 // around while the user is interacting with it.
-                DoBox(g.builder, {.parent = param_container, .layout {.size = {k_knob_w, 1}}});
+                DoBox(g.builder,
+                      param_container,
+                      {
+                          .size = {k_knob_w, 1},
+                      });
 
             break;
         }
@@ -1326,11 +1285,9 @@ static void DoEffectParams(GuiState& g,
             DoKnobJoiningLine(g, rate_knob, depth_knob);
 
             auto const hp_vis = DoBox(g.builder,
+                                      param_container,
                                       {
-                                          .parent = param_container,
-                                          .layout {
-                                              .size = {200, 70},
-                                          },
+                                          .size = {200, 70},
                                       });
             if (auto const r = BoxRect(g.builder, hp_vis)) DoChorusHighpassGraph(g, *r, greyed_out);
 
@@ -1360,48 +1317,39 @@ static void DoEffectParams(GuiState& g,
             };
 
             auto const reverb_root = DoBox(g.builder,
+                                           param_container,
                                            {
-                                               .parent = param_container,
-                                               .layout {
-                                                   .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                   .contents_gap = {0, k_fx_controls_gap_y * 2},
-                                                   .contents_direction = layout::Direction::Column,
-                                                   .contents_align = layout::Alignment::Start,
-                                               },
+                                               .size = {k_fill, k_hug},
+                                               .gap = {0, k_fx_controls_gap_y * 2},
+                                               .direction = Direction::Column,
                                            });
 
             auto const vis_row = DoBox(g.builder,
+                                       reverb_root,
                                        {
-                                           .parent = reverb_root,
-                                           .layout {
-                                               .size = layout::k_hug_contents,
-                                               .contents_gap = {k_fx_controls_gap_x, 0},
-                                               .contents_direction = layout::Direction::Row,
-                                           },
+                                           .gap = {k_fx_controls_gap_x, 0},
+                                           .direction = Direction::Row,
                                        });
 
             // Pre-filter group: visualiser + Pre LP / Pre HP stacked vertically.
             auto const pre_group = DoBox(g.builder,
+                                         vis_row,
                                          {
-                                             .parent = vis_row,
-                                             .layout {
-                                                 .size = layout::k_hug_contents,
-                                                 .contents_gap = {k_reverb_pair_gap, 0},
-                                                 .contents_direction = layout::Direction::Row,
-                                                 .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                             },
+                                             .gap = {k_reverb_pair_gap, 0},
+                                             .direction = Direction::Row,
+                                             .cross_align = CrossAlign::Middle,
                                          });
-            auto const pre_vis =
-                DoBox(g.builder, {.parent = pre_group, .layout {.size = {k_reverb_vis_w, k_reverb_vis_h}}});
+            auto const pre_vis = DoBox(g.builder,
+                                       pre_group,
+                                       {
+                                           .size = {k_reverb_vis_w, k_reverb_vis_h},
+                                       });
             if (auto const r = BoxRect(g.builder, pre_vis)) DoReverbPreFilterGraph(g, *r, greyed_out);
             auto const pre_knobs = DoBox(g.builder,
+                                         pre_group,
                                          {
-                                             .parent = pre_group,
-                                             .layout {
-                                                 .size = layout::k_hug_contents,
-                                                 .contents_gap = {0, k_fx_controls_gap_y},
-                                                 .contents_direction = layout::Direction::Column,
-                                             },
+                                             .gap = {0, k_fx_controls_gap_y},
+                                             .direction = Direction::Column,
                                          });
             DoKnobParameter(g,
                             pre_knobs,
@@ -1414,40 +1362,34 @@ static void DoEffectParams(GuiState& g,
 
             // Post-shelf group: visualiser + 2x2 grid (Lo-Shelf,Lo-Gain / Hi-Shelf,Hi-Gain).
             auto const post_group = DoBox(g.builder,
+                                          vis_row,
                                           {
-                                              .parent = vis_row,
-                                              .layout {
-                                                  .size = layout::k_hug_contents,
-                                                  .contents_gap = {k_reverb_pair_gap, 0},
-                                                  .contents_direction = layout::Direction::Row,
-                                                  .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                              },
+                                              .gap = {k_reverb_pair_gap, 0},
+                                              .direction = Direction::Row,
+                                              .cross_align = CrossAlign::Middle,
                                           });
-            auto const post_vis =
-                DoBox(g.builder, {.parent = post_group, .layout {.size = {k_reverb_vis_w, k_reverb_vis_h}}});
+            auto const post_vis = DoBox(g.builder,
+                                        post_group,
+                                        {
+                                            .size = {k_reverb_vis_w, k_reverb_vis_h},
+                                        });
             if (auto const r = BoxRect(g.builder, post_vis)) DoReverbPostShelfGraph(g, *r, greyed_out);
             auto const post_grid = DoBox(g.builder,
+                                         post_group,
                                          {
-                                             .parent = post_group,
-                                             .layout {
-                                                 .size = layout::k_hug_contents,
-                                                 .contents_gap = {0, k_fx_controls_gap_y},
-                                                 .contents_direction = layout::Direction::Column,
-                                             },
+                                             .gap = {0, k_fx_controls_gap_y},
+                                             .direction = Direction::Column,
                                          });
             for (auto const row_pair : Array<Array<ParamIndex, 2>, 2> {{
                      {ParamIndex::ReverbLowShelfCutoff, ParamIndex::ReverbLowShelfGain},
                      {ParamIndex::ReverbHighShelfCutoff, ParamIndex::ReverbHighShelfGain},
                  }}) {
                 auto const row = DoBox(g.builder,
+                                       post_grid,
                                        {
-                                           .parent = post_grid,
                                            .id_extra = (u64)row_pair[0],
-                                           .layout {
-                                               .size = layout::k_hug_contents,
-                                               .contents_gap = {k_fx_controls_gap_x, 0},
-                                               .contents_direction = layout::Direction::Row,
-                                           },
+                                           .gap = {k_fx_controls_gap_x, 0},
+                                           .direction = Direction::Row,
                                        });
                 auto const k0 = DoKnobParameter(g, row, params.DescribedValue(row_pair[0]), knob_opts);
                 auto const k1 = DoKnobParameter(g, row, params.DescribedValue(row_pair[1]), knob_opts);
@@ -1456,15 +1398,13 @@ static void DoEffectParams(GuiState& g,
 
             // Bottom row: remaining reverb knobs.
             auto const knob_row = DoBox(g.builder,
+                                        reverb_root,
                                         {
-                                            .parent = reverb_root,
-                                            .layout {
-                                                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                .contents_gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
-                                                .contents_direction = layout::Direction::Row,
-                                                .contents_multiline = true,
-                                                .contents_align = layout::Alignment::Middle,
-                                            },
+                                            .size = {k_fill, k_hug},
+                                            .gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
+                                            .direction = Direction::Row,
+                                            .wrap_children = true,
+                                            .align = Align::Middle,
                                         });
 
             DoKnobParameter(g, knob_row, params.DescribedValue(ParamIndex::ReverbDecayTimeMs), knob_opts);
@@ -1472,14 +1412,11 @@ static void DoEffectParams(GuiState& g,
             DoKnobParameter(g, knob_row, params.DescribedValue(ParamIndex::ReverbDelay), knob_opts);
 
             auto const chorus_box = DoBox(g.builder,
+                                          knob_row,
                                           {
-                                              .parent = knob_row,
-                                              .layout {
-                                                  .size = layout::k_hug_contents,
-                                                  .margins = {.l = 8},
-                                                  .contents_gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
-                                                  .contents_direction = layout::Direction::Row,
-                                              },
+                                              .margins = {.l = 8},
+                                              .gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
+                                              .direction = Direction::Row,
                                           });
             auto const mod_rate = DoKnobParameter(g,
                                                   chorus_box,
@@ -1502,17 +1439,13 @@ static void DoEffectParams(GuiState& g,
                 auto knob_parent = param_container;
                 if (info.grouping_within_module != 0) {
                     if (!group_container || info.grouping_within_module != previous_group) {
-                        group_container =
-                            DoBox(g.builder,
-                                  {
-                                      .parent = param_container,
-                                      .id_extra = (u64)i,
-                                      .layout {
-                                          .size = layout::k_hug_contents,
-                                          .contents_gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
-                                          .contents_direction = layout::Direction::Row,
-                                      },
-                                  });
+                        group_container = DoBox(g.builder,
+                                                param_container,
+                                                {
+                                                    .id_extra = (u64)i,
+                                                    .gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
+                                                    .direction = Direction::Row,
+                                                });
                     }
                     knob_parent = *group_container;
                     if (info.grouping_within_module == previous_group) {
@@ -1545,27 +1478,22 @@ static void DoEffectParams(GuiState& g,
             bool const synced = params.BoolValue(ParamIndex::DelayTimeSyncSwitch);
 
             auto const time_group = DoBox(g.builder,
+                                          param_container,
                                           {
-                                              .parent = param_container,
-                                              .layout {
-                                                  .size = {150, layout::k_hug_contents},
-                                                  .contents_gap = {0, k_fx_controls_gap_y},
-                                                  .contents_direction = layout::Direction::Column,
-                                                  .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                              },
+                                              .size = {150, k_hug},
+                                              .gap = {0, k_fx_controls_gap_y},
+                                              .direction = Direction::Column,
+                                              .cross_align = CrossAlign::Middle,
                                           });
 
-            auto const time_row =
-                DoBox(g.builder,
-                      {
-                          .parent = time_group,
-                          .layout {
-                              .size = {layout::k_fill_parent, (k_knob_w * 0.96f) + 2 + k_font_body_size},
-                              .contents_gap = synced ? 4 : k_fx_controls_gap_x,
-                              .contents_align = layout::Alignment::Middle,
-                              .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                          },
-                      });
+            auto const time_row = DoBox(g.builder,
+                                        time_group,
+                                        {
+                                            .size = {k_fill, (k_knob_w * 0.96f) + 2 + k_font_body_size},
+                                            .gap = synced ? 4 : k_fx_controls_gap_x,
+                                            .align = Align::Middle,
+                                            .cross_align = CrossAlign::Middle,
+                                        });
             // Time params (conditional)
             if (synced) {
                 DoMenuParameter(g,
@@ -1593,7 +1521,7 @@ static void DoEffectParams(GuiState& g,
             DoButtonParameter(g,
                               time_group,
                               params.DescribedValue(ParamIndex::DelayTimeSyncSwitch),
-                              {.width = layout::k_hug_contents,
+                              {.width = k_hug,
                                .height = k_fx_heading_h,
                                .greyed_out = greyed_out,
                                .on_colour = highlight_col});
@@ -1610,20 +1538,17 @@ static void DoEffectParams(GuiState& g,
                             {.greyed_out = greyed_out});
 
             auto sub = DoBox(g.builder,
+                             param_container,
                              {
-                                 .parent = param_container,
-                                 .layout {
-                                     .size = layout::k_hug_contents,
-                                     .contents_gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
-                                     .contents_direction = layout::Direction::Row,
-                                     .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                 },
+                                 .gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
+                                 .direction = Direction::Row,
+                                 .cross_align = CrossAlign::Middle,
                              });
             if (auto const r = BoxRect(g.builder,
                                        DoBox(g.builder,
+                                             sub,
                                              {
-                                                 .parent = sub,
-                                                 .layout {.size = {190, 70}},
+                                                 .size = {190, 70},
                                              })))
                 DoDelayFilterGraph(g, *r, greyed_out);
             auto const cutoff_knob = DoKnobParameter(
@@ -1644,11 +1569,9 @@ static void DoEffectParams(GuiState& g,
             DoImpulseResponseSelector(g, frame_context, param_container, greyed_out);
 
             auto const hp_vis = DoBox(g.builder,
+                                      param_container,
                                       {
-                                          .parent = param_container,
-                                          .layout {
-                                              .size = {200, 70},
-                                          },
+                                          .size = {200, 70},
                                       });
             if (auto const r = BoxRect(g.builder, hp_vis))
                 DoConvolutionReverbHighpassGraph(g, *r, greyed_out);
@@ -1673,29 +1596,25 @@ static void DoEffectParams(GuiState& g,
             constexpr f32 k_small_knob_w = 24.0f;
 
             auto const eq_root = DoBox(g.builder,
+                                       param_container,
                                        {
-                                           .parent = param_container,
-                                           .layout {
-                                               .size = layout::k_hug_contents,
-                                               .contents_gap = {16, 0},
-                                               .contents_direction = layout::Direction::Row,
-                                               .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                           },
+                                           .gap = {16, 0},
+                                           .direction = Direction::Row,
+                                           .cross_align = CrossAlign::Middle,
                                        });
 
-            auto const vis =
-                DoBox(g.builder, {.parent = eq_root, .layout {.size = {k_eq_vis_w, k_eq_vis_h}}});
+            auto const vis = DoBox(g.builder,
+                                   eq_root,
+                                   {
+                                       .size = {k_eq_vis_w, k_eq_vis_h},
+                                   });
             if (auto const r = BoxRect(g.builder, vis)) DoEffectEqGraph(g, *r, greyed_out);
 
             auto const bands_container = DoBox(g.builder,
+                                               eq_root,
                                                {
-                                                   .parent = eq_root,
-                                                   .layout {
-                                                       .size = layout::k_hug_contents,
-                                                       .contents_gap = 8,
-                                                       .contents_direction = layout::Direction::Column,
-                                                       .contents_align = layout::Alignment::Start,
-                                                   },
+                                                   .gap = 8,
+                                                   .direction = Direction::Column,
                                                });
 
             constexpr Array<Array<ParamIndex, 4>, k_num_eq_bands> k_band_params {{
@@ -1709,39 +1628,29 @@ static void DoEffectParams(GuiState& g,
                 auto const band_number = (u8)(band_idx + 1);
 
                 auto const row = DoBox(g.builder,
+                                       bands_container,
                                        {
-                                           .parent = bands_container,
                                            .id_extra = band_number,
-                                           .layout {
-                                               .size = layout::k_hug_contents,
-                                               .contents_gap = 20,
-                                               .contents_direction = layout::Direction::Row,
-                                               .contents_align = layout::Alignment::Start,
-                                               .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                           },
+                                           .gap = 20,
+                                           .direction = Direction::Row,
+                                           .cross_align = CrossAlign::Middle,
                                        });
 
-                auto const label_and_menu =
-                    DoBox(g.builder,
-                          {
-                              .parent = row,
-                              .layout {
-                                  .size = layout::k_hug_contents,
-                                  .contents_gap = 5,
-                                  .contents_direction = layout::Direction::Row,
-                                  .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                              },
-                          });
+                auto const label_and_menu = DoBox(g.builder,
+                                                  row,
+                                                  {
+                                                      .gap = 5,
+                                                      .direction = Direction::Row,
+                                                      .cross_align = CrossAlign::Middle,
+                                                  });
 
                 DoBox(g.builder,
+                      label_and_menu,
                       {
-                          .parent = label_and_menu,
                           .text = Format(g.scratch_arena, "{}", band_number),
-                          .text_colours = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
-                          .text_justification = TextJustification::CentredLeft,
-                          .layout {
-                              .size = {8, k_font_body_size},
-                          },
+                          .text_colour = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
+                          .text_justify = TextJustification::CentredLeft,
+                          .size = {8, k_font_body_size},
                       });
 
                 DoMenuParameter(g,
@@ -1920,26 +1829,20 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
         auto const highlight_col = cols.highlight;
 
         auto const section = DoBox(g.builder,
+                                   root,
                                    {
-                                       .parent = root,
-                                       .layout {
-                                           .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                           .contents_direction = layout::Direction::Row,
-                                           .contents_align = layout::Alignment::Start,
-                                           .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                       },
+                                       .size = {k_fill, k_hug},
+                                       .direction = Direction::Row,
+                                       .cross_align = CrossAlign::Start,
                                    });
 
         auto const left_pane = DoBox(g.builder,
+                                     section,
                                      {
-                                         .parent = section,
-                                         .layout {
-                                             .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                             .contents_padding = {.b = 8},
-                                             .contents_direction = layout::Direction::Column,
-                                             .contents_align = layout::Alignment::Start,
-                                             .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                         },
+                                         .size = {k_fill, k_hug},
+                                         .padding = {.b = 8},
+                                         .direction = Direction::Column,
+                                         .cross_align = CrossAlign::Start,
                                      });
 
         // The first heading sits in the rack panel's rounded corner when unscrolled.
@@ -1971,33 +1874,29 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
         }
 
         auto const params_row = DoBox(g.builder,
+                                      left_pane,
                                       {
-                                          .parent = left_pane,
-                                          .layout {
-                                              .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                              .contents_padding = {.lr = 12, .tb = 8},
-                                              .contents_direction = layout::Direction::Row,
-                                              .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                          },
+                                          .size = {k_fill, k_hug},
+                                          .padding = {.lr = 12, .tb = 8},
+                                          .direction = Direction::Row,
+                                          .align = Align::Middle,
+                                          .cross_align = CrossAlign::Middle,
                                       });
 
         auto const param_container = DoEffectParamContainer(g.builder, params_row);
 
-        auto const common_controls =
-            DoBox(g.builder,
-                  {
-                      .parent = section,
-                      .border_colours = k_rack_divider_col,
-                      .border_edges = 0b0001,
-                      .layout {
-                          .size = {layout::k_hug_contents, layout::k_fill_parent},
-                          .contents_padding = {.l = 16, .r = 4, .tb = 4},
-                          .contents_gap = 8,
-                          .contents_direction = layout::Direction::Row,
-                          .contents_align = layout::Alignment::Middle,
-                          .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                      },
-                  });
+        auto const common_controls = DoBox(g.builder,
+                                           section,
+                                           {
+                                               .size = {k_hug, k_fill},
+                                               .padding = {.l = 16, .r = 4, .tb = 4},
+                                               .gap = 8,
+                                               .direction = Direction::Row,
+                                               .align = Align::Middle,
+                                               .cross_align = CrossAlign::Middle,
+                                               .border = k_rack_divider_col,
+                                               .border_edges = 0b0001,
+                                           });
 
         DoEffectParams(g, frame_context, *fx, param_container, highlight_col, bypassed);
         if (effect_sections.size == 0)
@@ -2011,36 +1910,30 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
                         {.width = 30.0f, .knob_highlight_col = highlight_col, .greyed_out = bypassed});
 
         auto const icon_col = DoBox(g.builder,
+                                    common_controls,
                                     {
-                                        .parent = common_controls,
-                                        .layout {
-                                            .size = layout::k_hug_contents,
-                                            .contents_gap = 4,
-                                            .contents_direction = layout::Direction::Column,
-                                            .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                        },
+                                        .gap = 4,
+                                        .direction = Direction::Column,
+                                        .cross_align = CrossAlign::Middle,
                                     });
 
         {
             auto const close_btn = DoBox(
                 g.builder,
+                icon_col,
                 {
-                    .parent = icon_col,
                     .text = String {ICON_FA_XMARK},
                     .font = FontType::Icons,
-                    .text_colours =
+                    .text_colour =
                         ColSet {
                             .base = k_glass_icon_col,
                             .hot = k_glass_text_hot_col,
-                            .active = k_glass_text_hot_col,
                         },
-                    .text_justification = TextJustification::Centred,
-                    .layout {
-                        .size = {19, 17},
-                    },
+                    .text_justify = TextJustification::Centred,
+                    .size = {19, 17},
+                    .button = true,
                     .tooltip =
                         "Remove this effect from the rack. You can add it back from the switchboard on the left whenever you want it again."_s,
-                    .button_behaviour = imgui::ButtonConfig {},
                 });
             if (close_btn.button_fired) {
                 BeginUndoableStep(g.engine, "Remove FX"_s);
@@ -2054,25 +1947,22 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
             bool const is_on = !bypassed;
             auto const bypass_btn = DoBox(
                 g.builder,
+                icon_col,
                 {
-                    .parent = icon_col,
                     .text = String {ICON_FA_POWER_OFF},
                     .font = FontType::Icons,
-                    .text_colours =
+                    .text_colour =
                         ColSet {
                             .base = is_on ? cols.highlight : k_glass_icon_col,
                             .hot = k_glass_text_hot_col,
-                            .active = k_glass_text_hot_col,
                         },
-                    .text_justification = TextJustification::Centred,
-                    .layout {
-                        .size = {19, 17},
-                    },
+                    .text_justify = TextJustification::Centred,
+                    .size = {19, 17},
+                    .button = true,
                     .tooltip =
                         is_on
                             ? "Bypass this effect, letting the sound pass straight through while it stays in the rack. Useful for hearing exactly what it's contributing.\n\nA bypassed effect is skipped by the audio engine entirely, so it costs no CPU."_s
                             : "Un-bypass this effect so it processes the sound again."_s,
-                    .button_behaviour = imgui::ButtonConfig {},
                 });
             if (bypass_btn.button_fired)
                 SetParameterValue(g.engine.processor,
@@ -2278,15 +2168,11 @@ static void DoEffects(GuiState& g, GuiFrameContext const& frame_context, Box str
                                   g.engine.processor.desired_effects_order.Load(LoadMemoryOrder::Relaxed),
                                   g.engine.processor.effects_ordered_by_type);
 
-                              auto const effects_col =
-                                  DoBox(g.builder,
-                                        {
-                                            .layout {
-                                                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                .contents_direction = layout::Direction::Column,
-                                                .contents_align = layout::Alignment::Start,
-                                            },
-                                        });
+                              auto const effects_col = DoBox(g.builder,
+                                                             {
+                                                                 .size = {k_fill, k_hug},
+                                                                 .direction = Direction::Column,
+                                                             });
 
                               // Registered before the effect sections so each effect's own menu takes
                               // precedence; this only fires on the empty space of the rack.
@@ -2301,7 +2187,11 @@ static void DoEffects(GuiState& g, GuiFrameContext const& frame_context, Box str
                               DoEffectDragAndDrop(g, effect_sections, ordered_effects);
 
                               // Add gap at bottom so you can see the last border.
-                              DoBox(g.builder, {.parent = effects_col, .layout {.size = {1, 9}}});
+                              DoBox(g.builder,
+                                    effects_col,
+                                    {
+                                        .size = {1, 9},
+                                    });
                           },
                       .bounds = strip_parent,
                       .imgui_id = SourceLocationHash(),
@@ -2425,29 +2315,24 @@ void MidPanelEffectsContent(GuiBuilder& builder,
     }
 
     auto const root = DoBox(builder,
+                            parent,
                             {
-                                .parent = parent,
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.t = 6.08f},
-                                    .contents_gap = 8,
-                                    .contents_direction = layout::Direction::Row,
-                                    .contents_align = layout::Alignment::Middle,
-                                },
+                                .size = k_fill,
+                                .padding = {.t = 6.08f},
+                                .gap = 8,
+                                .direction = Direction::Row,
+                                .align = Align::Middle,
                             });
 
     // Switchboard
     {
         auto const switchboard = DoBox(builder,
+                                       root,
                                        {
-                                           .parent = root,
-                                           .layout {
-                                               .size = {layout::k_hug_contents, layout::k_fill_parent},
-                                               .contents_padding = {.lr = 8, .tb = 8},
-                                               .contents_gap = 4,
-                                               .contents_direction = layout::Direction::Column,
-                                               .contents_align = layout::Alignment::Start,
-                                           },
+                                           .size = {k_hug, k_fill},
+                                           .padding = {.lr = 8, .tb = 8},
+                                           .gap = 4,
+                                           .direction = Direction::Column,
                                            .name = "effects.switchboard"_s,
                                        });
 
@@ -2462,11 +2347,10 @@ void MidPanelEffectsContent(GuiBuilder& builder,
     // Effects rack
     {
         auto const rack = DoBox(builder,
+                                root,
                                 {
-                                    .parent = root,
-                                    .layout {
-                                        .size = layout::k_fill_parent,
-                                    },
+                                    .size = k_fill,
+                                    .align = Align::Middle,
                                     .name = "effects.rack"_s,
                                 });
 

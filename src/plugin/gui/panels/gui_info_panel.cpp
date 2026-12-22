@@ -19,22 +19,18 @@ static void LibrariesInfoPanel(GuiBuilder& builder, InfoPanelContext& context, I
 
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = k_default_spacing,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_default_spacing,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
 
     // heading
     DoBox(builder,
+          root,
           {
-              .parent = root,
               .text = FormatInlineTruncating<500>("Installed Libraries ({})", context.libraries.size - 1),
-              .text_sizing = TextSizing::Hug,
               .font = FontType::Heading1,
           });
 
@@ -44,52 +40,47 @@ static void LibrariesInfoPanel(GuiBuilder& builder, InfoPanelContext& context, I
 
         // create a 'card' container object
         auto const card = DoBox(builder,
+                                root,
                                 {
-                                    .parent = root,
                                     .id_extra = Hash(lib->id),
-                                    .border_colours = Col {.c = Col::Background2},
-                                    .corner_rounding = k_corner_rounding,
-                                    .layout {
-                                        .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                        .contents_padding = {.lrtb = 8},
-                                        .contents_gap = 4,
-                                        .contents_direction = layout::Direction::Column,
-                                        .contents_align = layout::Alignment::Start,
-                                        .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                    },
+                                    .size = {k_fill, k_hug},
+                                    .padding = {.lrtb = 8},
+                                    .gap = 4,
+                                    .direction = Direction::Column,
+                                    .cross_align = CrossAlign::Start,
+                                    .border = Col {.c = Col::Background2},
+                                    .radius = k_corner_rounding,
                                     .name = named_first_card ? String {} : "info-panel.first-library-card"_s,
                                 });
         named_first_card = true;
         DoBox(builder,
+              card,
               {
-                  .parent = card,
                   .text = FormatJoinInlineTruncating<128>(Array {lib->name, lib->author}, " - "),
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Heading2,
               });
         DoBox(builder,
+              card,
               {
-                  .parent = card,
                   .text = lib->tagline,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Body,
               });
         if (lib->description) {
             DoBox(builder,
+                  card,
                   {
-                      .parent = card,
                       .text = *lib->description,
-                      .text_sizing = TextSizing::WrapToParent,
+                      .text_overflow = TextOverflow::Wrap,
+                      .size = {k_fill, k_hug},
                   });
         }
 
         auto do_text_line = [&](String text, u64 id_extra = SourceLocationHash()) {
             DoBox(builder,
+                  card,
                   {
-                      .parent = card,
                       .id_extra = id_extra,
                       .text = text,
-                      .text_sizing = TextSizing::Hug,
                   });
         };
 
@@ -117,15 +108,12 @@ static void LibrariesInfoPanel(GuiBuilder& builder, InfoPanelContext& context, I
                                                  })));
 
         auto const button_row = DoBox(builder,
+                                      card,
                                       {
-                                          .parent = card,
-                                          .layout {
-                                              .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                              .contents_padding = {.t = 2},
-                                              .contents_gap = 10,
-                                              .contents_direction = layout::Direction::Row,
-                                              .contents_align = layout::Alignment::Start,
-                                          },
+                                          .size = {k_fill, k_hug},
+                                          .padding = {.t = 2},
+                                          .gap = 10,
+                                          .direction = Direction::Row,
                                       });
         if (lib->library_url)
             if (TextButton(builder, button_row, {.text = "Library Website", .tooltip = *lib->library_url}))
@@ -184,46 +172,39 @@ static void LibrariesInfoPanel(GuiBuilder& builder, InfoPanelContext& context, I
 
     // Make sure there's a gap at the end of the scroll region.
     DoBox(builder,
+          root,
           {
-              .parent = root,
-              .layout {
-                  .size = {1, 1},
-              },
+              .size = {1, 1},
           });
 }
 
 static void AboutInfoPanel(GuiBuilder& builder, InfoPanelContext& context, InfoPanelState&) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = k_default_spacing,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_default_spacing,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
     DoBox(
         builder,
+        root,
         {
-            .parent = root,
             .text =
                 "Floe v" FLOE_VERSION_STRING "\n\n"
                 "Floe is a free, open source audio plugin that lets you find, perform and transform sounds from sample libraries - from realistic instruments to synthesised tones.",
-            .text_sizing = TextSizing::WrapToParent,
+            .text_overflow = TextOverflow::Wrap,
+            .size = {k_fill, k_hug},
         });
 
     {
         auto const button_box = DoBox(builder,
+                                      root,
                                       {
-                                          .parent = root,
-                                          .layout {
-                                              .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                              .contents_gap = k_default_spacing,
-                                              .contents_direction = layout::Direction::Row,
-                                              .contents_align = layout::Alignment::Start,
-                                          },
+                                          .size = {k_fill, k_hug},
+                                          .gap = k_default_spacing,
+                                          .direction = Direction::Row,
                                       });
 
         if (TextButton(builder,
@@ -239,43 +220,34 @@ static void AboutInfoPanel(GuiBuilder& builder, InfoPanelContext& context, InfoP
             check_for_update::NewerVersionAvailable(context.check_for_update_state, context.prefs)) {
         {
             auto const text_row = DoBox(builder,
+                                        root,
                                         {
-                                            .parent = root,
-                                            .layout {
-                                                .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                .contents_gap = k_default_spacing / 4,
-                                                .contents_direction = layout::Direction::Row,
-                                                .contents_align = layout::Alignment::Start,
-                                            },
+                                            .size = {k_fill, k_hug},
+                                            .gap = k_default_spacing / 4,
+                                            .direction = Direction::Row,
                                         });
             if (!new_version->is_ignored) {
                 DoBox(builder,
+                      text_row,
                       {
-                          .parent = text_row,
-                          .background_fill_colours = Col {.c = Col::Red},
-                          .background_shape = BackgroundShape::Circle,
-                          .layout {
-                              .size = 5,
-                          },
+                          .size = 5,
+                          .fill = Col {.c = Col::Red},
+                          .radius = k_round,
                       });
             }
             DoBox(builder,
+                  text_row,
                   {
-                      .parent = text_row,
                       .text = Format(builder.arena, "New version available: v{}", new_version->version),
-                      .text_sizing = TextSizing::Hug,
                   });
         }
         {
             auto const button_box = DoBox(builder,
+                                          root,
                                           {
-                                              .parent = root,
-                                              .layout {
-                                                  .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                                  .contents_gap = k_default_spacing,
-                                                  .contents_direction = layout::Direction::Row,
-                                                  .contents_align = layout::Alignment::Start,
-                                              },
+                                              .size = {k_fill, k_hug},
+                                              .gap = k_default_spacing,
+                                              .direction = Direction::Row,
                                           });
 
             if (!new_version->is_ignored) {
@@ -300,26 +272,20 @@ static void AboutInfoPanel(GuiBuilder& builder, InfoPanelContext& context, InfoP
 static void MetricsInfoPanel(GuiBuilder& builder, InfoPanelContext& context, InfoPanelState&) {
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = k_default_spacing,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_default_spacing,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
 
     auto do_line = [&](String text, u64 id_extra = SourceLocationHash()) {
         DoBox(builder,
+              root,
               {
-                  .parent = root,
                   .id_extra = id_extra,
                   .text = text,
-                  .layout =
-                      {
-                          .size = {layout::k_fill_parent, layout::k_hug_contents},
-                      },
+                  .size = {k_fill, k_hug},
               });
     };
 
@@ -496,23 +462,21 @@ static void LegalInfoPanel(GuiBuilder& builder, InfoPanelContext&, InfoPanelStat
 
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = 4,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = 4,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
 
     DoBox(
         builder,
+        root,
         {
-            .parent = root,
             .text =
                 "Floe is free and open source under the GPLv3 licence. We also use the following third-party code.",
-            .text_sizing = TextSizing::WrapToParent,
+            .text_overflow = TextOverflow::Wrap,
+            .size = {k_fill, k_hug},
         });
 
     for (auto [i, txt] : Enumerate(k_third_party_licence_texts)) {
@@ -520,49 +484,45 @@ static void LegalInfoPanel(GuiBuilder& builder, InfoPanelContext&, InfoPanelStat
         DEFER { builder.imgui.PopId(); };
 
         auto const button = DoBox(builder,
+                                  root,
                                   {
-                                      .parent = root,
-                                      .layout {
-                                          .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                          .contents_gap = 4,
-                                          .contents_direction = layout::Direction::Row,
-                                          .contents_align = layout::Alignment::Start,
-                                      },
-                                      .button_behaviour = imgui::ButtonConfig {},
+                                      .size = {k_fill, k_hug},
+                                      .gap = 4,
+                                      .direction = Direction::Row,
+                                      .button = true,
                                   });
         DoBox(builder,
+              button,
               {
-                  .parent = button,
                   .text = open[i] ? ICON_FA_CARET_DOWN : ICON_FA_CARET_RIGHT,
-                  .text_sizing = TextSizing::Hug,
                   .font = FontType::Icons,
-                  .text_colours =
+                  .text_colour =
                       ColSet {
                           .base {.c = Col::Text},
                           .hot {.c = Col::Subtext0},
                           .active {.c = Col::Text},
                       },
-                  .parent_dictates_hot_and_active = true,
               });
         DoBox(builder,
+              button,
               {
-                  .parent = button,
                   .text = txt.name,
-                  .text_sizing = TextSizing::Hug,
               });
 
         if (open[i]) {
             DoBox(builder,
+                  root,
                   {
-                      .parent = root,
                       .text = txt.copyright,
-                      .text_sizing = TextSizing::WrapToParent,
+                      .text_overflow = TextOverflow::Wrap,
+                      .size = {k_fill, k_hug},
                   });
             DoBox(builder,
+                  root,
                   {
-                      .parent = root,
                       .text = txt.licence,
-                      .text_sizing = TextSizing::WrapToParent,
+                      .text_overflow = TextOverflow::Wrap,
+                      .size = {k_fill, k_hug},
                   });
         }
 
@@ -580,14 +540,11 @@ static void TermsOfUseInfoPanel(GuiBuilder& builder, InfoPanelContext& context, 
 
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_fill_parent,
-                                    .contents_padding = {.lrtb = k_default_spacing},
-                                    .contents_gap = 4,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                    .contents_cross_axis_align = layout::CrossAxisAlign::Start,
-                                },
+                                .size = k_fill,
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = 4,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
                             });
 
     bool any_licenses = false;
@@ -595,42 +552,37 @@ static void TermsOfUseInfoPanel(GuiBuilder& builder, InfoPanelContext& context, 
         if (lib->license_path) any_licenses = true;
 
     DoBox(builder,
+          root,
           {
-              .parent = root,
               .text = any_licenses
                           ? "Each library's license file sets out how you're allowed to use its sounds."_s
                           : "None of your installed libraries include a license file."_s,
-              .text_sizing = TextSizing::WrapToParent,
+              .text_overflow = TextOverflow::Wrap,
+              .size = {k_fill, k_hug},
           });
 
     for (auto lib : context.libraries) {
         if (!lib->license_path) continue;
 
         auto const row = DoBox(builder,
+                               root,
                                {
-                                   .parent = root,
                                    .id_extra = Hash(lib->id),
-                                   .layout {
-                                       .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                       .contents_gap = 10,
-                                       .contents_direction = layout::Direction::Row,
-                                       .contents_align = layout::Alignment::Justify,
-                                   },
+                                   .size = {k_fill, k_hug},
+                                   .gap = 10,
+                                   .direction = Direction::Row,
+                                   .align = Align::Justify,
                                });
         DoBox(builder,
+              row,
               {
-                  .parent = row,
                   .text = FormatJoinInlineTruncating<128>(Array {lib->name, lib->author}, " - "),
-                  .text_sizing = TextSizing::Hug,
               });
         auto const buttons = DoBox(builder,
+                                   row,
                                    {
-                                       .parent = row,
-                                       .layout {
-                                           .size = layout::k_hug_contents,
-                                           .contents_gap = k_small_gap,
-                                           .contents_direction = layout::Direction::Row,
-                                       },
+                                       .gap = k_small_gap,
+                                       .direction = Direction::Row,
                                    });
         if (TextButton(builder,
                        buttons,
@@ -642,19 +594,18 @@ static void TermsOfUseInfoPanel(GuiBuilder& builder, InfoPanelContext& context, 
             OpenFileInDefaultApp(*lib->license_path);
         if (auto const dir = path::Directory(*lib->license_path))
             if (DoBox(builder,
+                      buttons,
                       {
-                          .parent = buttons,
                           .text = ICON_FA_UP_RIGHT_FROM_SQUARE,
-                          .text_sizing = TextSizing::Hug,
                           .font = FontType::Icons,
                           .font_size = k_font_icons_size * 0.8f,
-                          .text_colours = Col {.c = Col::Subtext0},
-                          .background_fill_auto_hot_active_overlay = true,
-                          .corner_rounding = k_corner_rounding,
+                          .text_colour = Col {.c = Col::Subtext0},
+                          .radius = k_corner_rounding,
+                          .button = true,
+                          .hit_margin = 2,
+                          .highlight = true,
                           .tooltip = (String)FormatInlineTruncating<500>("Open folder in {}",
                                                                          GetFileBrowserAppName()),
-                          .button_behaviour = imgui::ButtonConfig {},
-                          .extra_margin_for_mouse_events = 2,
                       })
                     .button_fired)
                 OpenFolderInFileBrowser(*dir);
@@ -712,11 +663,10 @@ static void InfoPanel(GuiBuilder& builder, InfoPanelContext& context, InfoPanelS
                           [f, &context, &state](GuiBuilder& builder) { f(builder, context, state); };
                       }),
                       .bounds = DoBox(builder,
+                                      root,
                                       {
-                                          .parent = root,
-                                          .layout {
-                                              .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                          },
+                                          .size = {k_fill, k_fill},
+                                          .align = Align::Middle,
                                       }),
                       .imgui_id = builder.imgui.MakeId((u64)state.tab + 999999),
                       .viewport_config = k_default_modal_subviewport,

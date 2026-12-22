@@ -189,38 +189,31 @@ static MidPanelTabBarResult
 DoMidPanelTabBar(GuiBuilder& builder, GuiState& g, GuiFrameContext const& frame_context, Box parent) {
     // Full-width row: [left spacer] [centred tabs] [right extras area]
     auto const tab_row = DoBox(builder,
+                               parent,
                                {
-                                   .parent = parent,
-                                   .layout {
-                                       .size = {layout::k_fill_parent, layout::k_hug_contents},
-                                       .margins = {.t = 5},
-                                       .contents_direction = layout::Direction::Row,
-                                       .contents_align = layout::Alignment::Middle,
-                                       .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                   },
+                                   .size = {k_fill, k_hug},
+                                   .margins = {.t = 5},
+                                   .direction = Direction::Row,
+                                   .align = Align::Middle,
+                                   .cross_align = CrossAlign::Middle,
                                });
 
     // Left spacer to balance the right extras area, keeping tabs centred
     DoBox(builder,
+          tab_row,
           {
-              .parent = tab_row,
-              .layout {
-                  .size = {layout::k_fill_parent, 1},
-              },
+              .size = {k_fill, 1},
           });
 
     // Centred tab buttons container
     auto const tab_bar = DoBox(builder,
+                               tab_row,
                                {
-                                   .parent = tab_row,
-                                   .layout {
-                                       .size = layout::k_hug_contents,
-                                       .contents_padding = {.lr = 3, .tb = 3},
-                                       .contents_gap = 2,
-                                       .contents_direction = layout::Direction::Row,
-                                       .contents_align = layout::Alignment::Middle,
-                                       .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                   },
+                                   .padding = {.lr = 3, .tb = 3},
+                                   .gap = 2,
+                                   .direction = Direction::Row,
+                                   .align = Align::Middle,
+                                   .cross_align = CrossAlign::Middle,
                                    .name = "mid-panel.tab-bar"_s,
                                });
 
@@ -254,15 +247,13 @@ DoMidPanelTabBar(GuiBuilder& builder, GuiState& g, GuiFrameContext const& frame_
 
     // Right extras area for page-specific buttons (e.g. randomise)
     auto const extras = DoBox(builder,
+                              tab_row,
                               {
-                                  .parent = tab_row,
-                                  .layout {
-                                      .size = {layout::k_fill_parent, layout::k_fill_parent},
-                                      .contents_padding = {.r = 8},
-                                      .contents_direction = layout::Direction::Row,
-                                      .contents_align = layout::Alignment::End,
-                                      .contents_cross_axis_align = layout::CrossAxisAlign::Middle,
-                                  },
+                                  .size = {k_fill, k_fill},
+                                  .padding = {.r = 8},
+                                  .direction = Direction::Row,
+                                  .align = Align::End,
+                                  .cross_align = CrossAlign::Middle,
                               });
 
     return {extras};
@@ -343,10 +334,9 @@ void MidPanel(GuiState& g, Rect bounds, GuiFrameContext const& frame_context) {
                 [&](GuiBuilder& builder) {
                     auto const root = DoBox(builder,
                                             {
-                                                .layout {
-                                                    .size = layout::k_fill_parent,
-                                                    .contents_direction = layout::Direction::Column,
-                                                },
+                                                .size = k_fill,
+                                                .direction = Direction::Column,
+                                                .align = Align::Middle,
                                                 .name = "mid-panel",
                                             });
 
@@ -376,12 +366,11 @@ void MidPanel(GuiState& g, Rect bounds, GuiFrameContext const& frame_context) {
                         DoMidPanelTabBar(builder, g, frame_context, root).tab_extra_buttons_box;
 
                     auto const content = DoBox(builder,
+                                               root,
                                                {
-                                                   .parent = root,
-                                                   .layout {
-                                                       .size = layout::k_fill_parent,
-                                                       .contents_padding = {.lr = 8.08f, .b = 6.08f},
-                                                   },
+                                                   .size = k_fill,
+                                                   .padding = {.lr = 8.08f, .b = 6.08f},
+                                                   .align = Align::Middle,
                                                    .name = "mid-panel.content"_s,
                                                });
 

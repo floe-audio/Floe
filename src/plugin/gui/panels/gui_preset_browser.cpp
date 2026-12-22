@@ -287,11 +287,7 @@ void PresetRightClickMenu(GuiBuilder& builder,
 
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_hug_contents,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .direction = Direction::Column,
                             });
 
     struct PresetAndFolder {
@@ -361,11 +357,7 @@ void PresetFolderRightClickMenu(GuiBuilder& builder,
 
     auto const root = DoBox(builder,
                             {
-                                .layout {
-                                    .size = layout::k_hug_contents,
-                                    .contents_direction = layout::Direction::Column,
-                                    .contents_align = layout::Alignment::Start,
-                                },
+                                .direction = Direction::Column,
                                 .name = "preset-browser.folder-menu"_s,
                             });
 
@@ -1093,15 +1085,14 @@ void DoPresetBrowser(GuiBuilder& builder, PresetBrowserContext& context, PresetB
 
     auto const do_no_user_banks_message = [&](GuiBuilder& builder, Box const& parent) {
         DoBox(builder,
+              parent,
               {
-                  .parent = parent,
                   .text = "Presets you save appear here."_s,
-                  .text_sizing = TextSizing::WrapToParent,
                   .font = FontType::Body,
-                  .text_colours = Col {.c = Col::Subtext0},
-                  .layout {
-                      .margins = {.lr = k_browser_row_pad_x, .tb = k_browser_spacing},
-                  },
+                  .text_colour = Col {.c = Col::Subtext0},
+                  .text_overflow = TextOverflow::Wrap,
+                  .size = {k_fill, k_hug},
+                  .margins = {.lr = k_browser_row_pad_x, .tb = k_browser_spacing},
               });
     };
 
