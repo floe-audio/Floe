@@ -13,6 +13,7 @@ namespace persistent_store {
 struct ChunkHeader {
     u64 id;
     u32 size;
+    u32 unused_padding;
 };
 
 StoreTable Read(ArenaAllocator& arena, String data) {
@@ -51,6 +52,7 @@ ErrorCodeOr<void> Write(StoreTable const& store, Writer& writer) {
             ChunkHeader const header {
                 .id = id,
                 .size = (u32)v->data.size,
+                .unused_padding = 0,
             };
             TRY(writer.WriteBytes({(u8 const*)&header, sizeof(header)}));
             if (v->data.size) TRY(writer.WriteBytes({v->data.data, v->data.size}));
