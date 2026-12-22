@@ -9,6 +9,7 @@
 #include "dsp/filters.hpp"
 #include "engine/engine.hpp"
 #include "gui/controls/gui_filter_graph_draw.hpp"
+#include "gui/controls/gui_spectrum.hpp"
 #include "gui/core/gui_prefs.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_param_elements.hpp"
@@ -1407,6 +1408,8 @@ DoEqBandRightClickMenu(GuiState& g, Rect window_r, imgui::Id interaction_id, EqB
 
 static void DoEqGraphImpl(GuiState& g,
                           Span<EqBandParams const> band_params,
+                          EqSpectrumDisplayState& spectrum,
+                          EqSpectrumTaps& spectrum_taps,
                           Rect viewport_r,
                           bool greyed_out,
                           String description) {
@@ -1427,6 +1430,7 @@ static void DoEqGraphImpl(GuiState& g,
     auto const& freq_info = k_param_descriptors[ToInt(band_params[0].freq)];
 
     filter_graph_draw::DrawBackground(imgui, viewport_r, freq_info);
+    DoEqSpectrum(g, spectrum, spectrum_taps, viewport_r, freq_info, greyed_out);
     DoFilterGraphAreaTooltip(g, viewport_r, description);
 
     struct Band {
@@ -1589,16 +1593,20 @@ void DoEqGraph(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out) {
     DoEqGraphImpl(
         g,
         bands,
+        g.layer_eq_spectrums[layer_index],
+        g.engine.processor.layer_processors[layer_index].eq_spectrum_taps,
         viewport_r,
         greyed_out,
-        "The combined response of this layer's three EQ bands. Drag a band's handle to move it, scroll over it to change its Resonance, or right-click it to change its type or copy and paste the whole band."_s);
+        "The combined response of this layer's three EQ bands. Behind it is the live sound: the filled shape is after the EQ, the faint line is before it. Drag a band's handle to move it, scroll over it to change its Resonance, or right-click it to change its type or copy and paste the whole band."_s);
 }
 
 void DoEffectEqGraph(GuiState& g, Rect viewport_r, bool greyed_out) {
     DoEqGraphImpl(
         g,
         k_effect_eq_band_params,
+        g.effect_eq_spectrum,
+        g.engine.processor.eq.spectrum_taps,
         viewport_r,
         greyed_out,
-        "The combined response of the EQ's three bands. Drag a band's handle to move it, scroll over it to change its Resonance, or right-click it to change its type or copy and paste the whole band."_s);
+        "The combined response of the EQ's three bands. Behind it is the live sound: the filled shape is after the EQ, the faint line is before it. Drag a band's handle to move it, scroll over it to change its Resonance, or right-click it to change its type or copy and paste the whole band."_s);
 }

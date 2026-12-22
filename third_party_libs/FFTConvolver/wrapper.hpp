@@ -17,3 +17,11 @@ void Process(StereoConvolver& convolver,
              float* output_r,
              int num_frames);
 void Zero(StereoConvolver& convolver);
+
+struct RealFft;
+
+// Size must be a power of 2.
+RealFft* CreateRealFft(int size);
+void DestroyRealFft(RealFft* fft);
+// Input is 'size' samples, aligned for SIMD. Outputs are (size / 2) + 1 values.
+void ForwardRealFft(RealFft& fft, float const* input, float* re, float* im);

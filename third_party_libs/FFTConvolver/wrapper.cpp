@@ -1,6 +1,7 @@
 // Copyright 2018-2024 Sam Windell
 // SPDX-License-Identifier: MIT
 
+#include "AudioFFT.h"
 #include "TwoStageFFTConvolver.h"
 
 struct StereoConvolver {
@@ -54,3 +55,17 @@ void Zero(StereoConvolver& convolver) {
     convolver.convolvers[0].zero();
     convolver.convolvers[1].zero();
 }
+
+struct RealFft {
+    audiofft::AudioFFT fft;
+};
+
+RealFft* CreateRealFft(int size) {
+    auto result = new RealFft();
+    result->fft.init((size_t)size);
+    return result;
+}
+
+void DestroyRealFft(RealFft* fft) { delete fft; }
+
+void ForwardRealFft(RealFft& fft, float const* input, float* re, float* im) { fft.fft.fft(input, re, im); }

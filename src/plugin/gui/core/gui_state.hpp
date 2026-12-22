@@ -10,6 +10,7 @@
 #include "engine/engine.hpp"
 #include "gui/controls/gui_distortion_display.hpp"
 #include "gui/controls/gui_envelope.hpp"
+#include "gui/controls/gui_spectrum.hpp"
 #include "gui/controls/gui_waveform.hpp"
 #include "gui/core/gui_actions.hpp"
 #include "gui/core/gui_file_picker.hpp"
@@ -83,6 +84,10 @@ struct GuiState : EngineListener {
     MidPanelState mid_panel_state {};
     MacrosGuiState macros_gui_state {};
     DistortionDisplayState distortion_display_state {};
+
+    SpectrumAnalyser spectrum_analyser {};
+    Array<EqSpectrumDisplayState, k_num_layers> layer_eq_spectrums {};
+    EqSpectrumDisplayState effect_eq_spectrum {};
     Optional<TimePoint> screenshot_clear_since {};
     OwnedString last_ui_dump {};
     f32x2 curve_map_add_point_click_pos {};

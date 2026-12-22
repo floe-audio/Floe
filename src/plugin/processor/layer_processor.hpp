@@ -18,6 +18,7 @@
 #include "dsp/filters.hpp"
 #include "dsp/midi.hpp"
 #include "dsp/peak_meter.hpp"
+#include "dsp/spectrum_tap.hpp"
 #include "dsp/synced_timings.hpp"
 #include "dsp/volume_fade.hpp"
 #include "param.hpp"
@@ -261,6 +262,7 @@ struct LayerProcessor {
     f32 lfo_unsynced_hz {};
     bool lfo_is_synced {};
     EqBands eq_bands;
+    EqSpectrumTaps eq_spectrum_taps {};
 
     ArpeggiatorState arp_state {};
 

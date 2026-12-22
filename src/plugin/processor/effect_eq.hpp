@@ -6,6 +6,7 @@
 #include "base/foundation/foundation.hpp"
 
 #include "dsp/eq_bands.hpp"
+#include "dsp/spectrum_tap.hpp"
 #include "effect.hpp"
 
 class Eq final : public Effect {
@@ -47,6 +48,8 @@ class Eq final : public Effect {
     EffectProcessResult
     ProcessBlock(Span<f32x2> io_frames, AudioProcessingContext const& context, void*) override {
         ZoneNamedN(process_block, "Eq ProcessBlock", true);
+        spectrum_taps.pre.Write(io_frames, context.sample_rate);
+        DEFER { spectrum_taps.post.Write(io_frames, context.sample_rate); };
         if (!ShouldProcessBlock()) return EffectProcessResult::Done;
 
         for (auto& frame : io_frames)
@@ -56,4 +59,5 @@ class Eq final : public Effect {
     }
 
     EqBands eq_bands {};
+    EqSpectrumTaps spectrum_taps {};
 };

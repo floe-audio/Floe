@@ -103,6 +103,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterSamplePlayheadTests)                                                                           \
     X(RegisterSentryTests)                                                                                   \
     X(RegisterLegacyParamLogicTests)                                                                         \
+    X(RegisterSpectrumTests)                                                                                 \
     X(RegisterStateCodingTests)                                                                              \
     X(RegisterStringTests)                                                                                   \
     X(RegisterTaggedUnionTests)                                                                              \

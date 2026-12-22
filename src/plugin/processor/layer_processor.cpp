@@ -1098,8 +1098,12 @@ LayerProcessResult ProcessLayer(LayerProcessor& layer,
         return result;
     }
 
+    layer.eq_spectrum_taps.pre.Write(*result.output, context.sample_rate);
+    auto post_eq_writer = layer.eq_spectrum_taps.post.BeginBlock(args.num_frames, context.sample_rate);
+
     for (auto& frame : *result.output) {
         frame = layer.eq_bands.Process(context, frame);
+        post_eq_writer.Add(frame);
 
         frame *= layer.gain_smoother.LowPass(layer.gain * layer.mute_solo_gain,
                                              context.one_pole_smoothing_cutoff_10ms);
@@ -1115,6 +1119,8 @@ LayerProcessResult ProcessLayer(LayerProcessor& layer,
         if (fade.state_changed == VolumeFade::State::Silent)
             result.instrument_swapped = OnInstChangeFadeSilent(layer, voice_pool, context);
     }
+
+    post_eq_writer.Finish();
 
     ASSERT_HOT(!layer.inst_change_fade.IsSilent());
 
