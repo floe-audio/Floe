@@ -359,15 +359,14 @@ struct FileWrite {
 };
 
 // Serialises the preferences if they've changed, so the file can be written on another thread.
-Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& preferences,
-                                          Optional<String> override_write_path = {});
+Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& preferences);
 
 // Any thread.
 ErrorCodeOr<void> PerformFileWrite(FileWrite const& write);
 
 void ReportFileWriteError(ErrorCode error);
 
-void WriteIfNeeded(Preferences& preferences, Optional<String> override_write_path = {});
+void WriteIfNeeded(Preferences& preferences);
 
 struct PollForExternalChangesOptions {
     bool ignore_rate_limiting {};

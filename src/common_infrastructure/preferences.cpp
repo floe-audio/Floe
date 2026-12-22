@@ -991,7 +991,7 @@ void Deinit(Preferences& prefs) {
     if (prefs.watcher.HasValue()) DestoryDirectoryWatcher(prefs.watcher.Value());
 }
 
-Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Optional<String> override_write_path) {
+Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs) {
     if (!prefs.write_to_file_needed) return k_nullopt;
     prefs.write_to_file_needed = false;
 
@@ -1001,7 +1001,7 @@ Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Optional<String> o
     AllocatingWriter writer {Malloc::Instance()};
     MUST(WritePreferencesTable(prefs, writer.writer));
     result.data = OwnedString::FromOwnedAllocation(writer.ToOwnedString());
-    result.path = OwnedString::Clone(override_write_path.ValueOr(PreferencesFilepath()));
+    result.path = OwnedString::Clone(PreferencesFilepath());
     return result;
 }
 
@@ -1015,8 +1015,8 @@ void ReportFileWriteError(ErrorCode error) {
         ReportError(ErrorLevel::Error, SourceLocationHash(), "failed to write preferences file: {}", error);
 }
 
-void WriteIfNeeded(Preferences& prefs, Optional<String> override_write_path) {
-    auto const write = TakeFileWriteIfNeeded(prefs, override_write_path);
+void WriteIfNeeded(Preferences& prefs) {
+    auto const write = TakeFileWriteIfNeeded(prefs);
     if (!write) return;
     if (auto const outcome = PerformFileWrite(*write); outcome.HasError())
         ReportFileWriteError(outcome.Error());
