@@ -395,9 +395,7 @@ struct Direct3D9Renderer : public Renderer {
                         vtx_dst++;
                         vtx_src++;
                     }
-                    memcpy(idx_dst,
-                           draw_list->idx_buffer.data,
-                           (usize)draw_list->idx_buffer.size * sizeof(DrawIdx));
+                    memcpy(idx_dst, draw_list->idx_buffer.data, draw_list->idx_buffer.size * sizeof(DrawIdx));
                     idx_dst += draw_list->idx_buffer.size;
                 }
 

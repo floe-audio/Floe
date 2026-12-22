@@ -172,8 +172,7 @@ bool FontAtlas::Build() {
         stbtt_pack_range range;
     };
     auto* tmp_array =
-        (FontTempBuildData*)GlobalAllocOversizeAllowed({(usize)config_data.size * sizeof(FontTempBuildData)})
-            .data;
+        (FontTempBuildData*)GlobalAllocOversizeAllowed({config_data.size * sizeof(FontTempBuildData)}).data;
 
     // Initialize font information early (so we can error without any cleanup) + count glyphs
     u32 total_glyph_count = 0;
