@@ -885,7 +885,7 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
                                        (void const*)inst,
                                        lib->value.lib->name,
                                        inst_id);
-                    } else {
+                    } else if (!libraries_are_still_loading) {
                         if (auto err = error_notifications.BeginWriteError(find_inst_error_id)) {
                             DEFER { error_notifications.EndWriteError(*err); };
                             WriteAdvanceTruncating(err->title, "Instrument not found"_s);
@@ -919,7 +919,7 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
                                        "option: load IR, {}, {}",
                                        ir_id.library,
                                        ir_id.ir_id);
-                    } else {
+                    } else if (!libraries_are_still_loading) {
                         if (auto err = error_notifications.BeginWriteError(find_ir_error_id)) {
                             DEFER { error_notifications.EndWriteError(*err); };
                             WriteAdvanceTruncating(err->title, "IR not found"_s);
