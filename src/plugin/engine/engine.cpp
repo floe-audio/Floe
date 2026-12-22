@@ -861,9 +861,9 @@ static void RequestPresetFileLoad(Engine& engine, String path, bool is_default_p
     ++engine.state_generation;
     engine.loading_default_preset = is_default_preset;
 
-    Engine::PresetFileLoad request {.is_default_preset = is_default_preset};
-    request.path = OwnedString::Clone(path);
-    Submit(engine.preset_file_load, engine.shared_engine_systems.thread_pool, Move(request));
+    auto& pending = NewRequest(engine.preset_file_load);
+    pending.request = {.path = pending.arena.Clone(path), .is_default_preset = is_default_preset};
+    Submit(engine.preset_file_load, engine.shared_engine_systems.thread_pool, pending);
 }
 
 static void OnPresetFileLoaded(Engine& engine,
@@ -927,7 +927,7 @@ OnPresetFileSaved(Engine& engine, Engine::PresetFileSave& request, ErrorCodeOr<v
 void LoadPresetFromFile(Engine& engine, String path) { RequestPresetFileLoad(engine, path, false); }
 
 Optional<String> PendingPresetFilePath(Engine const& engine) {
-    if (auto const request = PendingRequest(engine.preset_file_load)) return (String)request->path;
+    if (auto const request = PendingRequest(engine.preset_file_load)) return request->path;
     return k_nullopt;
 }
 
@@ -951,13 +951,15 @@ void SaveCurrentStateToFile(Engine& engine, String path) {
     ASSERT(IsValidUtf8(path));
     ASSERT(path::IsAbsolute(path));
 
-    Engine::PresetFileSave request {
+    auto& pending = NewRequest(engine.preset_file_save);
+    auto& request = pending.request;
+    request = {
+        .path = pending.arena.Clone(path),
         .state = CurrentStateSnapshot(engine),
         .state_generation = engine.state_generation,
         .write_experimental_params =
             prefs::GetBool(engine.shared_engine_systems.prefs, ExperimentalParamsPreferenceDescriptor()),
     };
-    request.path = OwnedString::Clone(path);
 
     // Mint a new UUID only when the snapshot has none, or the user is saving to a different
     // file than the currently-pinned one. An empty pinned preset_path is treated as "unknown",
@@ -970,7 +972,7 @@ void SaveCurrentStateToFile(Engine& engine, String path) {
         request.state.extras.preset_uuid = RandomU64(seed);
     }
 
-    Submit(engine.preset_file_save, engine.shared_engine_systems.thread_pool, Move(request));
+    Submit(engine.preset_file_save, engine.shared_engine_systems.thread_pool, pending);
 }
 
 void RunFunctionOnMainThread(Engine& engine, ThreadsafeFunctionQueue::Function function) {

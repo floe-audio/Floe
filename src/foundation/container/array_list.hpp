@@ -19,8 +19,7 @@
 //   MallocArrayList). It frees its memory when it goes out of scope.
 // - BoundedArray: a fixed amount of inline storage.
 //
-// Items are plain data: they must be trivially copyable, and are copied and discarded as bytes. For items
-// that own resources, use ObjectList (object_list.hpp).
+// Items are plain data: they must be trivially copyable, and are copied and discarded as bytes.
 //
 // Every function that adds items says in its name what happens when there isn't enough space:
 // - 'Try': returns false and leaves the array as it was.
@@ -224,7 +223,7 @@ template <AllocatedList ListType>
 constexpr void Reserve(ListType& list, Allocator& allocator, usize new_capacity) {
     using Type = typename ListType::ValueType;
     static_assert(TriviallyCopyable<Type>,
-                  "items are copied and discarded as bytes; use an ObjectList for items that own resources");
+                  "items are copied and discarded as bytes, so they can't own resources");
 
     auto const current_capacity = list.Capacity();
     if (new_capacity <= current_capacity) return;

@@ -266,9 +266,9 @@ void CheckForFilePickerResults(GuiFrameInput const& frame_input,
         }
         case FilePickerStateType::LoadLicenseFile: {
             auto const& license_path = frame_input.file_picker_results.first->data;
-            LicenseFileRead request {};
-            request.path = OwnedString::Clone(license_path);
-            Submit(context.license_file_read, context.thread_pool, Move(request));
+            auto& pending = NewRequest(context.license_file_read);
+            pending.request = {.path = pending.arena.Clone(license_path)};
+            Submit(context.license_file_read, context.thread_pool, pending);
             RememberPickedFileFolder(store, k_load_license_last_path_store_id, license_path);
             break;
         }

@@ -36,7 +36,7 @@ struct FilePickerState {
 };
 
 struct LicenseFileRead {
-    OwnedString path {};
+    String path {};
 };
 
 using LicenseFileReadOperation = AsyncOperation<LicenseFileRead, ErrorCodeOr<OwnedString>>;

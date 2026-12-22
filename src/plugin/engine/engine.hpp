@@ -50,14 +50,14 @@ struct Engine : ProcessorListener {
     };
 
     struct PresetFileLoad {
-        OwnedString path {};
+        String path {};
         bool is_default_preset {};
     };
     // Nullopt when a default preset's file is missing: not worth an error.
     using PresetFileLoadResult = Optional<ErrorCodeOr<StateSnapshot>>;
 
     struct PresetFileSave {
-        OwnedString path {};
+        String path {};
         StateSnapshot state {};
         u32 state_generation {};
         bool write_experimental_params {};

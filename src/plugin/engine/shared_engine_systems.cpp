@@ -164,16 +164,21 @@ void WriteFilesInBackgroundIfNeeded(SharedEngineSystems& systems) {
 
     if (auto const done = TryCollect(systems.prefs_file_write, thread_pool); done && done->result.HasError())
         prefs::ReportFileWriteError(done->result.Error());
-    if (!PendingRequest(systems.prefs_file_write))
-        if (auto write = prefs::TakeFileWriteIfNeeded(systems.prefs))
-            Submit(systems.prefs_file_write, thread_pool, Move(*write));
+    if (!PendingRequest(systems.prefs_file_write) && systems.prefs.write_to_file_needed) {
+        auto& pending = NewRequest(systems.prefs_file_write);
+        pending.request = *prefs::TakeFileWriteIfNeeded(systems.prefs, pending.arena);
+        Submit(systems.prefs_file_write, thread_pool, pending);
+    }
 
     if (auto const done = TryCollect(systems.persistent_store_file_write, thread_pool);
         done && done->result.HasError())
         persistent_store::ReportFileWriteError(done->result.Error());
-    if (!PendingRequest(systems.persistent_store_file_write))
-        if (auto write = persistent_store::TakeFileWriteIfNeeded(systems.persistent_store))
-            Submit(systems.persistent_store_file_write, thread_pool, Move(*write));
+    if (!PendingRequest(systems.persistent_store_file_write) &&
+        systems.persistent_store.write_to_file_needed) {
+        auto& pending = NewRequest(systems.persistent_store_file_write);
+        pending.request = *persistent_store::TakeFileWriteIfNeeded(systems.persistent_store, pending.arena);
+        Submit(systems.persistent_store_file_write, thread_pool, pending);
+    }
 }
 
 void SharedEngineSystems::RequestGuiUpdateForAllInstances() {

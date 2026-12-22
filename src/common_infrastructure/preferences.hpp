@@ -353,13 +353,14 @@ Optional<usize> Init(Preferences& preferences, Span<String const> possible_paths
 void Deinit(Preferences& preferences);
 
 struct FileWrite {
-    OwnedString data {};
-    OwnedString path {};
+    String data {};
+    String path {};
     s128 last_modified_ns {};
 };
 
-// Serialises the preferences if they've changed, so the file can be written on another thread.
-Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& preferences);
+// Serialises the preferences if they've changed, so the file can be written on another thread. The result
+// points into the allocator's memory.
+Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& preferences, Allocator& allocator);
 
 // Any thread.
 ErrorCodeOr<void> PerformFileWrite(FileWrite const& write);

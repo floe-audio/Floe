@@ -991,17 +991,17 @@ void Deinit(Preferences& prefs) {
     if (prefs.watcher.HasValue()) DestoryDirectoryWatcher(prefs.watcher.Value());
 }
 
-Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs) {
+Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Allocator& allocator) {
     if (!prefs.write_to_file_needed) return k_nullopt;
     prefs.write_to_file_needed = false;
 
     prefs.last_known_file_modified_time = NanosecondsSinceEpoch();
     FileWrite result {.last_modified_ns = prefs.last_known_file_modified_time};
 
-    AllocatingWriter writer {Malloc::Instance()};
+    AllocatingWriter writer {allocator};
     MUST(WritePreferencesTable(prefs, writer.writer));
-    result.data = OwnedString::FromOwnedAllocation(writer.ToOwnedString());
-    result.path = OwnedString::Clone(PreferencesFilepath());
+    result.data = writer.ToOwnedString();
+    result.path = allocator.Clone(PreferencesFilepath());
     return result;
 }
 
@@ -1016,7 +1016,8 @@ void ReportFileWriteError(ErrorCode error) {
 }
 
 void WriteIfNeeded(Preferences& prefs) {
-    auto const write = TakeFileWriteIfNeeded(prefs);
+    ArenaAllocator arena {Malloc::Instance()};
+    auto const write = TakeFileWriteIfNeeded(prefs, arena);
     if (!write) return;
     if (auto const outcome = PerformFileWrite(*write); outcome.HasError())
         ReportFileWriteError(outcome.Error());

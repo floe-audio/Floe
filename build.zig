@@ -3073,7 +3073,6 @@ fn buildTests(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
             "src/foundation/container/circular_buffer.cpp",
             "src/foundation/container/function.cpp",
             "src/foundation/container/function_queue.cpp",
-            "src/foundation/container/object_list.cpp",
             "src/foundation/container/hash_table.cpp",
             "src/foundation/container/optional.cpp",
             "src/foundation/container/owned_span.cpp",

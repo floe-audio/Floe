@@ -233,9 +233,6 @@ using MallocArrayList = OwningArrayList<Type, Malloc>;
 template <typename Type>
 using PageArrayList = OwningArrayList<Type, PageAllocator>;
 
-template <typename Type>
-using MallocObjectList = ObjectList<Type, Malloc>;
-
 using OwnedString = OwnedSpan<char, Malloc>;
 
 enum class StdStream : u8 { Out, Err };

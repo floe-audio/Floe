@@ -148,13 +148,14 @@ PUBLIC void SetFlag(Store& store, Id id, bool state) {
 }
 
 struct FileWrite {
-    OwnedSpan<u8, Malloc> data {};
-    OwnedString path {};
+    Span<u8 const> data {};
+    String path {};
     s128 last_modified_ns {};
 };
 
-// Main-thread. Serialises the store if it has changed, so the file can be written on another thread.
-Optional<FileWrite> TakeFileWriteIfNeeded(Store& store);
+// Main-thread. Serialises the store if it has changed, so the file can be written on another thread. The
+// result points into the allocator's memory.
+Optional<FileWrite> TakeFileWriteIfNeeded(Store& store, Allocator& allocator);
 
 // Any thread.
 ErrorCodeOr<void> PerformFileWrite(FileWrite const& write);

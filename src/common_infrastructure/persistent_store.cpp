@@ -145,17 +145,17 @@ static bool InitIfNeeded(Store& store) {
     return true;
 }
 
-Optional<FileWrite> TakeFileWriteIfNeeded(Store& store) {
+Optional<FileWrite> TakeFileWriteIfNeeded(Store& store, Allocator& allocator) {
     if (!store.write_to_file_needed) return k_nullopt;
     store.write_to_file_needed = false;
 
     FileWrite result {.last_modified_ns = NanosecondsSinceEpoch()};
     store.file_last_modified_microsec = (u64)(result.last_modified_ns / 1000);
 
-    AllocatingWriter writer {Malloc::Instance()};
+    AllocatingWriter writer {allocator};
     MUST(Write(store, writer.writer));
-    result.data = OwnedSpan<u8, Malloc>::FromOwnedAllocation(writer.ToOwnedSpan());
-    result.path = OwnedString::Clone(store.filepath);
+    result.data = writer.ToOwnedSpan();
+    result.path = allocator.Clone(store.filepath);
     return result;
 }
 
@@ -182,7 +182,8 @@ void ReportFileWriteError(ErrorCode error) {
 }
 
 void WriteIfNeeded(Store& store) {
-    auto const write = TakeFileWriteIfNeeded(store);
+    ArenaAllocator arena {Malloc::Instance()};
+    auto const write = TakeFileWriteIfNeeded(store, arena);
     if (!write) return;
     if (auto const outcome = PerformFileWrite(*write); outcome.HasError())
         ReportFileWriteError(outcome.Error());
@@ -308,14 +309,14 @@ TEST_CASE(TestPersistentStore) {
         auto const filepath = tests::TempFilename(tester);
         {
             Store store {.filepath = filepath};
-            CHECK(!TakeFileWriteIfNeeded(store));
+            CHECK(!TakeFileWriteIfNeeded(store, tester.scratch_arena));
 
             SetValue(store, 1, "value1"_s.ToConstByteSpan());
             CHECK(GetFileType(filepath).HasError());
 
-            auto const write = TakeFileWriteIfNeeded(store);
+            auto const write = TakeFileWriteIfNeeded(store, tester.scratch_arena);
             REQUIRE(write);
-            CHECK(!TakeFileWriteIfNeeded(store));
+            CHECK(!TakeFileWriteIfNeeded(store, tester.scratch_arena));
             REQUIRE(!PerformFileWrite(*write).HasError());
         }
         {
