@@ -13,8 +13,6 @@
 #include "processor/sample_processing.hpp"
 #include "servers/sample_library_server.hpp"
 
-inline Allocator& PixelsAllocator() { return PageAllocator::Instance(); }
-
 static void CreateWaveformImageAsync(WaveformImage::FuturePixels& future,
                                      WaveformAudioSource source,
                                      Instrument const& inst,
@@ -27,21 +25,22 @@ static void CreateWaveformImageAsync(WaveformImage::FuturePixels& future,
         inst.TryGetOpt<sample_lib_server::ResourcePointer<sample_lib::LoadedInstrument>>().ValueOr({});
     if (inst_ref) inst_ref.Retain();
 
-    thread_pool.Async(future,
-                      ThreadPool::AsyncJob {
-                          .work = [source, size]() -> ImageBytes {
-                              Arena scratch_arena {PageAllocator::Instance()};
-                              auto const bytes =
-                                  CreateWaveformImage(source, size, PixelsAllocator(), scratch_arena);
-                              return {.rgba = bytes.data, .size = size};
-                          },
-                          .cleanup =
-                              [inst_ref]() mutable { // Capture the RefCounted handle.
-                                  if (inst_ref) inst_ref.Release();
-                              },
-                          .on_result_set = [instance_index]() { RequestGuiUpdate(instance_index); },
-                          .priority = JobPriority::High,
-                      });
+    thread_pool.Async(
+        future,
+        ThreadPool::AsyncJob {
+            .work = [source, size]() -> ImageBytes {
+                Arena scratch_arena {PageAllocator::Instance()};
+                auto const bytes =
+                    CreateWaveformImage(source, size, ImagePixelsAllocator::Instance(), scratch_arena);
+                return {.rgba = bytes.data, .size = size};
+            },
+            .cleanup =
+                [inst_ref]() mutable { // Capture the RefCounted handle.
+                    if (inst_ref) inst_ref.Release();
+                },
+            .on_result_set = [instance_index]() { RequestGuiUpdate(instance_index); },
+            .priority = JobPriority::High,
+        });
 }
 
 static u64 TableKey(u64 source_hash, UiSize size) {
@@ -159,10 +158,8 @@ void StartFrame(WaveformImagesTable& table, Renderer& renderer) {
     for (auto [_, waveform, _] : table.table) {
         // Consume any finished loading operations.
         if (waveform.loading_pixels) {
-            if (auto const result = waveform.loading_pixels->TryReleaseResult()) {
+            if (auto const result = waveform.loading_pixels->TryReleaseResult())
                 waveform.image_id = CreateImageIdChecked(renderer, *result); // Create GPU resource.
-                result->Free(PixelsAllocator());
-            }
         }
     }
 }
@@ -180,7 +177,7 @@ ReleaseWaveformResources(WaveformImagesTable& table, Renderer& renderer, Wavefor
     // The job still owns it; the orphan sweep in EndFrame removes it once the job stops.
     if (future->Cancel()) return;
 
-    if (auto const result = future->TryReleaseResult()) result->Free(PixelsAllocator());
+    if (auto const result = future->TryReleaseResult()) result->Free(ImagePixelsAllocator::Instance());
     table.loading_pixels.Remove(future);
 }
 
@@ -189,7 +186,7 @@ void EndFrame(WaveformImagesTable& table, Renderer& renderer, Span<Instrument co
     table.loading_pixels.RemoveIf([](WaveformImage::FuturePixels& future) {
         auto const status = future.AcquireStatus();
         if (future.IsProducerDone(status) && future.IsCancelled(status)) {
-            if (auto const result = future.TryReleaseResult()) result->Free(PixelsAllocator());
+            if (auto const result = future.TryReleaseResult()) result->Free(ImagePixelsAllocator::Instance());
             return true;
         }
         return false;
@@ -229,7 +226,8 @@ void InvalidateAllWaveformImages(WaveformImagesTable& table, Renderer& renderer)
 
 void Shutdown(WaveformImagesTable& table) {
     for (auto& pixels : table.loading_pixels)
-        if (auto image_bytes = pixels.ShutdownAndRelease(10000u)) image_bytes->Free(PixelsAllocator());
+        if (auto image_bytes = pixels.ShutdownAndRelease(10000u))
+            image_bytes->Free(ImagePixelsAllocator::Instance());
 
     table.loading_pixels.Clear();
     table.table.DeleteAll();
@@ -252,7 +250,10 @@ struct NullRenderer : Renderer {
     void OnResize(UiSize, void*) override {}
     ErrorCodeOr<void> CreateFontTexture(FontAtlas&) override { return k_success; }
     void DestroyFontTexture() override {}
-    ErrorCodeOr<TextureHandle> CreateTexture(u8 const*, UiSize, u16) override { return (TextureHandle)1; }
+    ErrorCodeOr<TextureHandle> CreateTexture(TexturePixels pixels) override {
+        pixels.release(pixels.data, nullptr);
+        return (TextureHandle)1;
+    }
     void DestroyTexture(TextureHandle&) override {}
     ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*) override { return k_success; }
 };

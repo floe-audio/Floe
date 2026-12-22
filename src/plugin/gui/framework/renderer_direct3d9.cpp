@@ -164,8 +164,10 @@ struct Direct3D9Renderer : public Renderer {
             LogError(ModuleName::Gui, "Failed to reset device: {}", outcome.Error());
     }
 
-    ErrorCodeOr<TextureHandle> CreateTexture(u8 const* data, UiSize size, u16 bytes_per_pixel) override {
+    ErrorCodeOr<TextureHandle> CreateTexture(TexturePixels pixels) override {
         ZoneScoped;
+        DEFER { pixels.release(pixels.data, nullptr); };
+        auto const [data, size, bytes_per_pixel, _] = pixels;
         Trace(ModuleName::Gui);
         LPDIRECT3DTEXTURE9 texture = nullptr;
         bool success = false;

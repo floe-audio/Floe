@@ -22,6 +22,16 @@ constexpr ImageID k_invalid_image_id = {0, {}};
 
 enum class TextureHandle : u64 {};
 
+// Pixels that are handed over to the renderer. The renderer calls release once it's finished with them, even
+// if creating the texture fails. This can be after the creating function returns, and on any thread.
+struct TexturePixels {
+    using ReleaseFunction = void (*)(void* data, void* user_data);
+    u8* data;
+    UiSize size;
+    u16 bytes_per_pixel; // 3 for RGB, 4 for RGBA.
+    ReleaseFunction release;
+};
+
 struct Renderer {
     Renderer(TextureHandle invalid_texture) : invalid_texture(invalid_texture) {}
     virtual ~Renderer() {}
@@ -36,8 +46,7 @@ struct Renderer {
     virtual void DestroyFontTexture() = 0;
 
     // Never store a TextureHandle longer than a single frame. It can become invalidated between frames.
-    // Data should be either RGB or RGBA bytes and bytes_per_pixel set accordingly.
-    virtual ErrorCodeOr<TextureHandle> CreateTexture(u8 const* data, UiSize size, u16 bytes_per_pixel) = 0;
+    virtual ErrorCodeOr<TextureHandle> CreateTexture(TexturePixels pixels) = 0;
     virtual void DestroyTexture(TextureHandle& id) = 0;
 
     virtual ErrorCodeOr<void> Render(Span<DrawList*> draw_lists, UiSize window_size, void* native_window) = 0;
@@ -79,10 +88,10 @@ struct Renderer {
         return GetTextureFromImage(*id);
     }
 
-    ErrorCodeOr<ImageID> CreateImageID(u8 const* data, UiSize size, u16 bytes_per_pixel) {
-        auto tex = TRY(CreateTexture(data, size, bytes_per_pixel));
+    ErrorCodeOr<ImageID> CreateImageID(TexturePixels pixels) {
+        auto tex = TRY(CreateTexture(pixels));
         ASSERT(tex != invalid_texture);
-        auto const id = ImageID {image_id_counter++, size};
+        auto const id = ImageID {image_id_counter++, pixels.size};
         Append(textures, IdAndTexture {id, tex});
         return id;
     }

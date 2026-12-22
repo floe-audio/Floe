@@ -11,6 +11,19 @@
 
 constexpr u16 k_rgba_channels = 4;
 
+// Shares a heap with stb_image so that decoded pixels can be used without copying them.
+class ImagePixelsAllocator final : public Allocator {
+  public:
+    Span<u8> DoAlloc(usize size, usize alignment) override;
+    bool DoTryResizeInPlace(Span<u8> allocation, usize new_size) override;
+    void DoFree(Span<u8> allocation) override;
+
+    static Allocator& Instance() {
+        static ImagePixelsAllocator a;
+        return a;
+    }
+};
+
 struct ImageBytes {
     usize NumPixels() const { return (usize)(size.width * size.height); }
     usize NumBytes() const { return NumPixels() * k_rgba_channels; }
@@ -35,9 +48,10 @@ struct ImageF32 {
     UiSize size;
 };
 
-ErrorCodeOr<ImageBytes> DecodeImage(Span<u8 const> image_data, Allocator& allocator);
+// The result is allocated with ImagePixelsAllocator.
+ErrorCodeOr<ImageBytes> DecodeImage(Span<u8 const> image_data);
 
-ErrorCodeOr<ImageBytes> DecodeImageFromFile(String filename, Arena& scratch_arena, Allocator& allocator);
+ErrorCodeOr<ImageBytes> DecodeImageFromFile(String filename, Arena& scratch_arena);
 
 Optional<ImageBytes> ResizeImage(ImageBytes image, u16 new_width, Allocator& allocator);
 
@@ -56,6 +70,7 @@ ImageBytes CreateBlurredLibraryBackground(ImageBytes original,
                                           Arena& scratch_arena,
                                           BlurredImageBackgroundOptions options);
 
-ImageID CreateImageIdChecked(Renderer& renderer, ImageBytes const& px);
+// Takes ownership of the pixels, which must be allocated with ImagePixelsAllocator.
+ImageID CreateImageIdChecked(Renderer& renderer, ImageBytes px);
 
 f32x2 GetMaxUVToMaintainAspectRatio(ImageID img, f32x2 container_size);

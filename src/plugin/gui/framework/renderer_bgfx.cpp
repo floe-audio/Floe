@@ -377,8 +377,9 @@ struct BgfxRenderer : public Renderer {
         }
     }
 
-    ErrorCodeOr<TextureHandle> CreateTexture(u8 const* data, UiSize size, u16 bytes_per_pixel) override {
+    ErrorCodeOr<TextureHandle> CreateTexture(TexturePixels pixels) override {
         ZoneScoped;
+        auto const [data, size, bytes_per_pixel, release] = pixels;
         Trace(ModuleName::Bgfx);
         ASSERT(bytes_per_pixel == 3 || bytes_per_pixel == 4);
         ASSERT(size.width && size.height);
@@ -392,13 +393,14 @@ struct BgfxRenderer : public Renderer {
                  bytes_per_pixel,
                  format);
 
-        auto const tex = bgfx::createTexture2D(size.width,
-                                               size.height,
-                                               false,
-                                               1,
-                                               format,
-                                               BGFX_SAMPLER_UVW_CLAMP,
-                                               bgfx::copy(data, size.width * size.height * bytes_per_pixel));
+        auto const tex = bgfx::createTexture2D(
+            size.width,
+            size.height,
+            false,
+            1,
+            format,
+            BGFX_SAMPLER_UVW_CLAMP,
+            bgfx::makeRef(data, (u32)size.width * size.height * bytes_per_pixel, release));
 
         if (!bgfx::isValid(tex)) return Error("failed to create texture");
         return TextureHandle {tex.idx};

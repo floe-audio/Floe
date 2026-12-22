@@ -5,6 +5,7 @@
 
 #include <stb_image.h>
 #include <stb_image_resize2.h>
+#include <stdlib.h>
 
 #include "base/diagnostics/logger.hpp"
 #include "base/foundation/foundation.hpp"
@@ -15,7 +16,20 @@
 
 #include "gui/framework/renderer.hpp"
 
-static ErrorCodeOr<ImageBytes> DecodeJpgOrPng(Span<u8 const> image_data, Allocator& allocator) {
+Span<u8> ImagePixelsAllocator::DoAlloc(usize size, usize alignment) {
+    ASSERT(alignment <= alignof(max_align_t));
+    auto const data = (u8*)malloc(size);
+    if (!data) return {};
+    return {data, size};
+}
+
+bool ImagePixelsAllocator::DoTryResizeInPlace(Span<u8> allocation, usize new_size) {
+    return new_size < allocation.size;
+}
+
+void ImagePixelsAllocator::DoFree(Span<u8> allocation) { stbi_image_free(allocation.data); }
+
+static ErrorCodeOr<ImageBytes> DecodeJpgOrPng(Span<u8 const> image_data) {
     if (!image_data.size) return ErrorCode(CommonError::InvalidFileFormat);
     if (image_data.size > (usize)LargestRepresentableValue<int>())
         return ErrorCode(CommonError::InvalidFileFormat);
@@ -54,26 +68,17 @@ static ErrorCodeOr<ImageBytes> DecodeJpgOrPng(Span<u8 const> image_data, Allocat
         return ErrorCode(CommonError::InvalidFileFormat);
     }
 
-    // It's a bit silly, but stb_image doesn't let us allocate the image data in an arena allocator, so we
-    // just copy it here.
-    auto const num_bytes = CheckedCast<usize>(width) * CheckedCast<usize>(height) * k_rgba_channels;
-    auto rgba_arena = allocator.Alloc<u8>(num_bytes);
-    CopyMemory(rgba_arena.data, rgba, num_bytes);
-    stbi_image_free(rgba);
-
     return ImageBytes {
-        .rgba = rgba_arena.data,
+        .rgba = rgba,
         .size = {CheckedCast<u16>(width), CheckedCast<u16>(height)},
     };
 }
 
-ErrorCodeOr<ImageBytes> DecodeImage(Span<u8 const> image_data, Allocator& allocator) {
-    return DecodeJpgOrPng(image_data, allocator);
-}
+ErrorCodeOr<ImageBytes> DecodeImage(Span<u8 const> image_data) { return DecodeJpgOrPng(image_data); }
 
-ErrorCodeOr<ImageBytes> DecodeImageFromFile(String filename, Arena& scratch_arena, Allocator& allocator) {
+ErrorCodeOr<ImageBytes> DecodeImageFromFile(String filename, Arena& scratch_arena) {
     auto const file_data = TRY(ReadEntireFile(filename, scratch_arena));
-    return DecodeImage(file_data.ToByteSpan(), allocator);
+    return DecodeImage(file_data.ToByteSpan());
 }
 
 Optional<ImageBytes> ResizeImage(ImageBytes image, u16 new_width, Allocator& allocator) {
@@ -365,9 +370,14 @@ ImageBytes CreateBlurredLibraryBackground(ImageBytes original,
     return result;
 }
 
-ImageID CreateImageIdChecked(Renderer& renderer, ImageBytes const& px) {
+ImageID CreateImageIdChecked(Renderer& renderer, ImageBytes px) {
     ASSERT(px.rgba);
-    auto const outcome = renderer.CreateImageID(px.rgba, px.size, k_rgba_channels);
+    auto const outcome = renderer.CreateImageID({
+        .data = px.rgba,
+        .size = px.size,
+        .bytes_per_pixel = k_rgba_channels,
+        .release = [](void* data, void*) { stbi_image_free(data); },
+    });
     if (outcome.HasError()) {
         LogError(ModuleName::Gui,
                  "Failed to create a texture (size {}x{}): {}",
@@ -398,6 +408,8 @@ f32x2 GetMaxUVToMaintainAspectRatio(ImageID img, f32x2 container_size) {
 // ============================================================
 
 #include "base/testing/test_framework.hpp"
+
+#include "build_resources/embedded_files.h"
 
 TEST_CASE(TestBlurZeroHeight) {
     Arena result_arena {PageAllocator::Instance()};
@@ -590,7 +602,28 @@ TEST_CASE(TestBlurRealisticSizes) {
     return k_success;
 }
 
+TEST_CASE(TestDecodeImage) {
+    SUBCASE("embedded image") {
+        auto const file = EmbeddedDefaultBackground();
+        auto const image = TRY(DecodeImage({file.data, file.size}));
+        DEFER { image.Free(ImagePixelsAllocator::Instance()); };
+        REQUIRE(image.rgba);
+        CHECK(image.size.width > 0);
+        CHECK(image.size.height > 0);
+        CHECK_EQ(image.rgba[3], 255); // JPEGs are always opaque.
+        CHECK_EQ(image.rgba[image.NumBytes() - 1], 255);
+    }
+
+    SUBCASE("invalid data") {
+        CHECK(DecodeImage({}).HasError());
+        CHECK(DecodeImage("not an image"_s.ToByteSpan()).HasError());
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterImageTests) {
+    REGISTER_TEST(TestDecodeImage);
     REGISTER_TEST(TestBlurZeroHeight);
     REGISTER_TEST(TestBlurTallNarrowImage);
     REGISTER_TEST(TestBlurExtremeAspectRatio);

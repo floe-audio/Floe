@@ -37,7 +37,6 @@ static ImagePixelsOrFailure ImagePixelsFromLibrary(sample_lib::LibraryId lib_id,
                                                    LibraryImageType type,
                                                    sample_lib_server::Server& server,
                                                    Arena& scratch_arena,
-                                                   Allocator& result_allocator,
                                                    bool log_failure) {
     auto const filename = FilenameForLibraryImageType(type);
 
@@ -70,7 +69,7 @@ static ImagePixelsOrFailure ImagePixelsFromLibrary(sample_lib::LibraryId lib_id,
                 String const library_subdir = lib->name == "Wraith Demo" ? "Wraith" : lib->name;
                 auto const path =
                     path::Join(scratch_arena, Array {*dir, "Images"_s, library_subdir, filename});
-                auto outcome = DecodeImageFromFile(path, scratch_arena, result_allocator);
+                auto outcome = DecodeImageFromFile(path, scratch_arena);
                 if (outcome.HasValue()) return outcome.ReleaseValue();
             }
         }
@@ -95,7 +94,7 @@ static ImagePixelsOrFailure ImagePixelsFromLibrary(sample_lib::LibraryId lib_id,
         TRY_OR(reader.ReadOrFetchAll(scratch_arena),
                return err("error reading", error, LibraryImages::LoadFailure::Unavailable));
 
-    auto pixels = TRY_OR(DecodeImage(file_data, result_allocator),
+    auto pixels = TRY_OR(DecodeImage(file_data),
                          return err("error decoding", error, LibraryImages::LoadFailure::Missing));
 
     ASSERT(pixels.size.width && pixels.size.height, "ImageBytes cannot be empty");
@@ -103,17 +102,15 @@ static ImagePixelsOrFailure ImagePixelsFromLibrary(sample_lib::LibraryId lib_id,
     return pixels;
 }
 
-inline Allocator& ImageBytesAllocator() { return PageAllocator::Instance(); }
-
 // Floe's own built-in resources (IRs and waveforms) don't ship an icon file; they use Floe's icon.
 static bool UsesFloeIcon(sample_lib::LibraryId lib_id) {
     return lib_id == sample_lib::k_builtin_library_id || lib_id == sample_lib::k_waveform_library_id;
 }
 
-static Optional<ImageBytes> FloeIconPixels(Arena& result_allocator) {
+static Optional<ImageBytes> FloeIconPixels() {
     auto const image_data = EmbeddedIconImage();
     if (!image_data.size) return k_nullopt;
-    auto outcome = DecodeImage({image_data.data, image_data.size}, result_allocator);
+    auto outcome = DecodeImage({image_data.data, image_data.size});
     if (outcome.HasError()) return k_nullopt;
     return outcome.ReleaseValue();
 }
@@ -137,12 +134,11 @@ static void AsyncLoadIcon(sample_lib::LibraryId lib_id,
                 auto const pixels = ({
                     ImagePixelsOrFailure p = LibraryImages::LoadFailure::Missing;
                     if (UsesFloeIcon(lib_id)) {
-                        if (auto floe_icon = FloeIconPixels(scratch_arena)) p = *floe_icon;
+                        if (auto floe_icon = FloeIconPixels()) p = *floe_icon;
                     } else {
                         p = ImagePixelsFromLibrary(lib_id,
                                                    LibraryImageType::Icon,
                                                    server,
-                                                   scratch_arena,
                                                    scratch_arena,
                                                    log_failure);
                     }
@@ -150,9 +146,10 @@ static void AsyncLoadIcon(sample_lib::LibraryId lib_id,
                 });
                 if (pixels.HasError()) return {.failure = pixels.Error()};
                 auto const source = pixels.ReleaseValue();
-                return {.icon = ResizeImage(source, desired_icon_size, ImageBytesAllocator()).OrElse([&] {
-                    return source.Clone(ImageBytesAllocator());
-                })};
+                auto const resized = ResizeImage(source, desired_icon_size, ImagePixelsAllocator::Instance());
+                if (!resized) return {.icon = source};
+                source.Free(ImagePixelsAllocator::Instance());
+                return {.icon = *resized};
             },
             .on_result_set = [instance_index]() { RequestGuiUpdate(instance_index); },
         });
@@ -193,12 +190,11 @@ static void AsyncLoadBackgrounds(sample_lib::LibraryId lib_id,
                     ImagePixelsOrFailure p = LibraryImages::LoadFailure::Missing;
                     if (lib_id == k_default_background_lib_id) {
                         auto const image_data = EmbeddedDefaultBackground();
-                        p = MUST(DecodeImage({image_data.data, image_data.size}, scratch_arena));
+                        p = MUST(DecodeImage({image_data.data, image_data.size}));
                     } else {
                         p = ImagePixelsFromLibrary(lib_id,
                                                    LibraryImageType::Background,
                                                    server,
-                                                   scratch_arena,
                                                    scratch_arena,
                                                    log_failure);
                     }
@@ -212,22 +208,25 @@ static void AsyncLoadBackgrounds(sample_lib::LibraryId lib_id,
 
                 // If the image is quite a lot larger than we need, resize it down to avoid storing a huge
                 // image on the GPU
-                auto const background =
-                    (f32)pixels.size.width > (f32)window_width * 1.3f
-                        ? ResizeImage(pixels, window_width, ImageBytesAllocator()).OrElse([&] {
-                              return pixels.Clone(ImageBytesAllocator());
-                          })
-                        : pixels.Clone(ImageBytesAllocator());
+                auto background = pixels;
+                if ((f32)pixels.size.width > (f32)window_width * 1.3f) {
+                    if (auto const resized =
+                            ResizeImage(pixels, window_width, ImagePixelsAllocator::Instance())) {
+                        pixels.Free(ImagePixelsAllocator::Instance());
+                        background = *resized;
+                    }
+                }
 
                 if (reload_background) result.background = background;
 
                 if (reload_blurred_background)
-                    result.blurred_background = CreateBlurredLibraryBackground(background,
-                                                                               ImageBytesAllocator(),
-                                                                               scratch_arena,
-                                                                               blur_options);
+                    result.blurred_background =
+                        CreateBlurredLibraryBackground(background,
+                                                       ImagePixelsAllocator::Instance(),
+                                                       scratch_arena,
+                                                       blur_options);
 
-                if (!reload_background) background.Free(ImageBytesAllocator());
+                if (!reload_background) background.Free(ImagePixelsAllocator::Instance());
 
                 return result;
             },
@@ -330,8 +329,9 @@ void InvalidateAllLibraryImages(LibraryImagesTable& table, Renderer& renderer) {
 }
 
 static void FreeLoadedBackgrounds(LibraryImages::LoadedBackgrounds const& backgrounds) {
-    if (backgrounds.background) backgrounds.background->Free(ImageBytesAllocator());
-    if (backgrounds.blurred_background) backgrounds.blurred_background->Free(ImageBytesAllocator());
+    if (backgrounds.background) backgrounds.background->Free(ImagePixelsAllocator::Instance());
+    if (backgrounds.blurred_background)
+        backgrounds.blurred_background->Free(ImagePixelsAllocator::Instance());
 }
 
 void Shutdown(LibraryImagesTable& table) {
@@ -340,7 +340,7 @@ void Shutdown(LibraryImagesTable& table) {
     for (auto [_, imgs, _] : table.table) {
         if (imgs.loading_icon) {
             if (auto const loaded = imgs.loading_icon->ShutdownAndRelease(60000u))
-                if (loaded->icon) loaded->icon->Free(ImageBytesAllocator());
+                if (loaded->icon) loaded->icon->Free(ImagePixelsAllocator::Instance());
         }
 
         if (imgs.loading_backgrounds) {
@@ -395,10 +395,9 @@ void BeginFrame(LibraryImagesTable& table) {
         if (imgs.loading_icon) {
             if (auto result = imgs.loading_icon->TryReleaseResult()) {
                 if (imgs.icon_load.generation_at_start != imgs.generation) {
-                    if (result->icon) result->icon->Free(ImageBytesAllocator());
+                    if (result->icon) result->icon->Free(ImagePixelsAllocator::Instance());
                 } else if (result->icon) {
                     imgs.icon = CreateImageIdChecked(renderer, *result->icon);
-                    result->icon->Free(ImageBytesAllocator());
                     imgs.icon_load.failure = k_nullopt;
                 } else {
                     ASSERT(result->failure.HasValue());
@@ -416,14 +415,10 @@ void BeginFrame(LibraryImagesTable& table) {
                                       *result->failure,
                                       Hash(lib_id) ^ SourceLocationHash());
                 } else {
-                    if (result->background) {
+                    if (result->background)
                         imgs.background = CreateImageIdChecked(renderer, *result->background);
-                        result->background->Free(ImageBytesAllocator());
-                    }
-                    if (result->blurred_background) {
+                    if (result->blurred_background)
                         imgs.blurred_background = CreateImageIdChecked(renderer, *result->blurred_background);
-                        result->blurred_background->Free(ImageBytesAllocator());
-                    }
                     imgs.backgrounds_load.failure = k_nullopt;
                 }
             }

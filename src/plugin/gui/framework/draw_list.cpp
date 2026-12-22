@@ -1138,7 +1138,10 @@ struct NullRenderer : public Renderer {
     void OnResize(UiSize, void*) override {}
     ErrorCodeOr<void> CreateFontTexture(FontAtlas&) override { return k_success; }
     void DestroyFontTexture() override {}
-    ErrorCodeOr<TextureHandle> CreateTexture(u8 const*, UiSize, u16) override { return invalid_texture; }
+    ErrorCodeOr<TextureHandle> CreateTexture(TexturePixels pixels) override {
+        pixels.release(pixels.data, nullptr);
+        return invalid_texture;
+    }
     void DestroyTexture(TextureHandle&) override {}
     ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*) override { return k_success; }
 };

@@ -258,8 +258,10 @@ struct OpenGLRenderer : public Renderer {
         return k_success;
     }
 
-    ErrorCodeOr<TextureHandle> CreateTexture(u8 const* data, UiSize size, u16 bytes_per_pixel) override {
+    ErrorCodeOr<TextureHandle> CreateTexture(TexturePixels pixels) override {
         ZoneScoped;
+        DEFER { pixels.release(pixels.data, nullptr); };
+        auto const [data, size, bytes_per_pixel, _] = pixels;
         TracyGpuZone("CreateTexture");
         Trace(ModuleName::Gui);
         ASSERT(bytes_per_pixel == 3 || bytes_per_pixel == 4);
