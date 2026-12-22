@@ -42,8 +42,8 @@
             .hash = "N-V-__8AAGmhJwCgYJPq2gsgLHgz0NyUXE5fXq0lnOkCEVp3",
         },
         .dr_libs = .{
-            .url = "git+https://github.com/mackron/dr_libs#da35f9d6c7374a95353fd1df1d394d44ab66cf01",
-            .hash = "N-V-__8AAJpbLQAEwHIs7OLypQPQ7n5ICizvwIEb98KtT_9_",
+            .url = "git+https://github.com/mackron/dr_libs#dfbebc36e7a17a0f9511798c1bd77d96f0e74413",
+            .hash = "N-V-__8AAOM1GwBuN-Hmn39XgJrgp7gWL2F7pQKt-UnM-7OJ",
         },
         .ebur128 = .{
             .url = "git+https://github.com/jiixyj/libebur128#1f3fc73c9526c462405613e4fedca5d0f9fad9fc",

@@ -86,11 +86,11 @@ let
       url = "https://github.com/free-audio/clap-wrapper/archive/refs/tags/v0.18.0.tar.gz";
       hash = "sha256-wwAuVtW9bEU4/XGXKFaXIweAqFso0GXg2g4LeVu/11E=";
     };
-    "N-V-__8AAJpbLQAEwHIs7OLypQPQ7n5ICizvwIEb98KtT_9_" = fetchZigGit {
+    "N-V-__8AAOM1GwBuN-Hmn39XgJrgp7gWL2F7pQKt-UnM-7OJ" = fetchZigGit {
       name = "dr_libs";
       url = "https://github.com/mackron/dr_libs";
-      rev = "da35f9d6c7374a95353fd1df1d394d44ab66cf01";
-      hash = "sha256-ydFhQ8LTYDBnRTuETtfWwIHZpRciWfqGsZC6SuViEn0=";
+      rev = "dfbebc36e7a17a0f9511798c1bd77d96f0e74413";
+      hash = "sha256-AbBnvCxz+JE93cTMrQm6Hcjs9b1XXwrsDZ4PMQWcAfQ=";
     };
     "N-V-__8AAPfYAwBFAs1WLASNXb7nC15FRXupKUjAJU4DTU4B" = fetchZigGit {
       name = "ebur128";

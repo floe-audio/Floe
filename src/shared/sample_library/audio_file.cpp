@@ -359,13 +359,19 @@ static ErrorCodeOr<AudioData> DecodeWav(Reader& reader, Allocator& allocator) {
             auto const new_pos = ({
                 s64 pos {};
                 switch (origin) {
-                    case drwav_seek_origin_start: pos = offset; break;
-                    case drwav_seek_origin_current: pos = (s64)context.reader.pos + offset; break;
+                    case DRWAV_SEEK_SET: pos = offset; break;
+                    case DRWAV_SEEK_CUR: pos = (s64)context.reader.pos + offset; break;
+                    case DRWAV_SEEK_END: pos = (s64)context.reader.size + offset; break;
                 }
                 pos;
             });
             if (new_pos < 0 || (u64)new_pos > context.reader.size) return DRWAV_FALSE;
             context.reader.pos = (usize)new_pos;
+            return DRWAV_TRUE;
+        },
+        [](void* user_data, drwav_int64* cursor) -> drwav_bool32 {
+            auto& context = *(Context*)user_data;
+            *cursor = (drwav_int64)context.reader.pos;
             return DRWAV_TRUE;
         },
         &context,
@@ -562,6 +568,27 @@ TEST_CASE(TestAudioFormats) {
         auto reader = TRY(Reader::FromFile(p));
         auto outcome = DecodeAudioFile(reader, p, a);
         CHECK(outcome.HasError());
+    }
+
+    SUBCASE("truncated WAV loads the audio that is present") {
+        auto const p = path::Join(a, Array {dir, "24bit-stereo.wav"_s});
+        auto const file_data = TRY(ReadEntireFile(p, a));
+
+        auto full_reader = Reader::FromMemory(file_data);
+        auto const full = TRY(DecodeAudioFile(full_reader, p, a));
+
+        auto truncated_reader = Reader::FromMemory(String(file_data).SubSpan(0, file_data.size / 2));
+        auto const truncated = TRY(DecodeAudioFile(truncated_reader, p, a));
+
+        CHECK_EQ(truncated.channels, full.channels);
+        CHECK(truncated.num_frames != 0);
+        CHECK(truncated.num_frames < full.num_frames);
+        for (auto const sample_index : Range(truncated.NumSamples()))
+            if (SampleAsFloat(truncated, sample_index) != SampleAsFloat(full, sample_index)) {
+                CAPTURE(sample_index);
+                CHECK(false);
+                break;
+            }
     }
 
     SUBCASE("FLAC with wrong STREAMINFO total samples") {
