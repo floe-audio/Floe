@@ -253,7 +253,7 @@ static ErrorCodeOr<void> WriteGithubReleaseData(json::WriteContext& ctx) {
                         if (event.type == json::EventType::ObjectStart) {
                             Append(releases, scratch, {});
                             json::PushHandler(handler_stack, ReleaseJsonParser(Last(releases), scratch));
-                            Last(handler_stack.handlers).HandleEvent(handler_stack, event);
+                            handler_stack.top->HandleEvent(handler_stack, event);
                             return true;
                         }
                         return false;

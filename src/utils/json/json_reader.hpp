@@ -52,7 +52,8 @@ struct JsonParseError {
 class EventHandler;
 struct EventHandlerStack {
     ArenaAllocator& arena;
-    ArrayList<EventHandler> handlers;
+    EventHandler* top {};
+    EventHandler* free_list {};
 };
 using EventCallbackRef = TrivialFunctionRef<bool(EventHandlerStack& handler_stack, Event const& event)>;
 
@@ -82,33 +83,31 @@ class EventHandler {
             --m_nesting;
             if (m_nesting == 0) {
                 m_handle_event_callback(handler_stack, {.key = "", .type = EventType::HandlingEnded});
-                auto const callback = m_handle_event_callback;
-                Pop(handler_stack.handlers);
-                if (callback.function_object_size)
-                    handler_stack.arena.Free({(u8*)callback.function_object, callback.function_object_size});
-                if (handler_stack.handlers.size)
-                    Last(handler_stack.handlers).HandleEvent(handler_stack, event);
+                ASSERT(handler_stack.top == this);
+                handler_stack.top = next;
+                next = handler_stack.free_list;
+                handler_stack.free_list = this;
+                if (m_handle_event_callback.function_object_size)
+                    handler_stack.arena.Free({(u8*)m_handle_event_callback.function_object,
+                                              m_handle_event_callback.function_object_size});
+                if (handler_stack.top) handler_stack.top->HandleEvent(handler_stack, event);
                 return;
             }
         }
 
-        // The callback can push handlers, which can reallocate the stack and move this object.
-        auto& handlers = handler_stack.handlers;
-        ASSERT(this >= handlers.data && this < handlers.data + handlers.size);
-        auto const self_index = (usize)(this - handlers.data);
         auto const unhandled =
             m_nesting < m_ignore_until_level && !m_handle_event_callback(handler_stack, event);
-        auto& self = handlers[self_index];
 
         if (unhandled) {
-            if (self.m_nesting != 1 &&
-                (event.type == EventType::ArrayStart || event.type == EventType::ObjectStart)) {
-                self.m_ignore_until_level = self.m_nesting - 1;
-            }
-        } else if (self.m_nesting == self.m_ignore_until_level) {
-            self.m_ignore_until_level = LargestRepresentableValue<int>();
+            if (m_nesting != 1 &&
+                (event.type == EventType::ArrayStart || event.type == EventType::ObjectStart))
+                m_ignore_until_level = m_nesting - 1;
+        } else if (m_nesting == m_ignore_until_level) {
+            m_ignore_until_level = LargestRepresentableValue<int>();
         }
     }
+
+    EventHandler* next {};
 
   private:
     int m_nesting = 0;
@@ -117,7 +116,17 @@ class EventHandler {
 };
 
 PUBLIC void PushHandler(EventHandlerStack& handler_stack, EventCallbackRef callback) {
-    Append(handler_stack.handlers, handler_stack.arena, EventHandler(callback, handler_stack.arena));
+    auto const handler = ({
+        auto h = handler_stack.free_list;
+        if (h)
+            handler_stack.free_list = h->next;
+        else
+            h = handler_stack.arena.NewUninitialised<EventHandler>();
+        h;
+    });
+    PLACEMENT_NEW(handler) EventHandler(callback, handler_stack.arena);
+    handler->next = handler_stack.top;
+    handler_stack.top = handler;
 }
 
 namespace detail {
@@ -452,8 +461,7 @@ constexpr usize k_initial_stack_size = 10;
 class EventHandlerContext {
   public:
     EventHandlerContext(ArenaAllocator& temp_allocator, EventCallbackRef root_callback)
-        : m_handler_stack {.arena = temp_allocator, .handlers = {}} {
-        Reserve(m_handler_stack.handlers, temp_allocator, k_initial_stack_size);
+        : m_handler_stack {.arena = temp_allocator} {
         PushHandler(m_handler_stack, root_callback);
     }
     ~EventHandlerContext() {}
@@ -463,7 +471,7 @@ class EventHandlerContext {
         return true;
     }
 
-    EventHandler& CurrentHandler() { return Last(m_handler_stack.handlers); }
+    EventHandler& CurrentHandler() { return *m_handler_stack.top; }
 
   private:
     EventHandlerStack m_handler_stack;
@@ -718,7 +726,7 @@ PUBLIC bool SetIfMatchingContainer(EventType type,
     ASSERT(type == EventType::ArrayStart || type == EventType::ObjectStart);
     if (event.type == type && event.key == expected_key) {
         PushHandler(handler_stack, callback);
-        Last(handler_stack.handlers).HandleEvent(handler_stack, event);
+        handler_stack.top->HandleEvent(handler_stack, event);
         return true;
     }
     return false;
