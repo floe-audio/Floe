@@ -1414,6 +1414,8 @@ fn buildFlac(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
             .ENABLE_64_BIT_WORDS = cfg.target.ptrBitWidth() == 64,
             .FLAC__ALIGN_MALLOC_DATA = cfg.target.cpu.arch.isX86(),
             .FLAC__CPU_ARM64 = cfg.target.cpu.arch.isAARCH64(),
+            .FLAC__HAS_X86INTRIN = cfg.target.cpu.arch.isX86(),
+            .WITH_AVX = cfg.target.cpu.arch.isX86(),
             .FLAC__SYS_DARWIN = cfg.target.os.tag == .macos,
             .FLAC__SYS_LINUX = cfg.target.os.tag == .linux,
             .HAVE_BYTESWAP_H = cfg.target.os.tag == .linux,

@@ -74,6 +74,9 @@ void* AllocatePages(usize bytes) {
 
     auto p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
     if (p == MAP_FAILED) return nullptr;
+#ifdef MADV_HUGEPAGE
+    if (bytes >= Mb(2)) madvise(p, bytes, MADV_HUGEPAGE);
+#endif
     TracyAlloc(p, bytes);
     return p;
 }

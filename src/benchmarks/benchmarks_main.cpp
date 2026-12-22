@@ -12,6 +12,7 @@
 // X-macro list of benchmark registration functions.
 #define BENCHMARK_REGISTER_FUNCTIONS                                                                         \
     X(RegisterAllocatorBenchmarks)                                                                           \
+    X(RegisterAudioFileBenchmarks)                                                                           \
     X(RegisterSampleProcessingBenchmarks)                                                                    \
     X(RegisterLayoutBenchmarks) X(RegisterDistortionBenchmarks) X(RegisterPluginProcessingBenchmarks)
 

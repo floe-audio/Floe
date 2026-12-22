@@ -11,6 +11,8 @@
 #include "foundation/foundation.hpp"
 #include "tests/framework.hpp"
 
+#include "benchmarks/framework.hpp"
+
 ErrorCodeCategory const audio_file_error_category {
     .category_id = "AUD",
     .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
@@ -186,13 +188,31 @@ static ErrorCodeOr<AudioData> DecodeFlac(Reader& reader, Allocator& allocator) {
             if (!bits_per_sample) bits_per_sample = context.bits_per_sample;
             if (!bits_per_sample) return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
 
-            auto const num_channels = frame->header.channels;
-            auto const out = context.interleaved_samples.data;
+            // Everything the loops need is copied into locals: the byte writes could otherwise alias the
+            // context, forcing it to be reloaded for every sample.
+            auto const num_frames = frame->header.blocksize;
+            auto const format = context.format;
+            u8* __restrict const out =
+                context.interleaved_samples.data + (start_pos * BytesPerSample(format));
+            auto const first_channel = buffer[0];
+            auto const second_channel = frame->header.channels == 2 ? buffer[1] : nullptr;
 
-            switch (context.format) {
+            auto const write_interleaved = [=](auto write_sample) ALWAYS_INLINE {
+                if (second_channel) {
+                    for (auto const frame_index : Range((usize)num_frames)) {
+                        write_sample(out, frame_index * 2, first_channel[frame_index]);
+                        write_sample(out, (frame_index * 2) + 1, second_channel[frame_index]);
+                    }
+                } else {
+                    for (auto const frame_index : Range((usize)num_frames))
+                        write_sample(out, frame_index, first_channel[frame_index]);
+                }
+            };
+
+            switch (format) {
                 case AudioSampleFormat::Int16:
                 case AudioSampleFormat::Int24: {
-                    if (bits_per_sample > IntegerBits(context.format)) {
+                    if (bits_per_sample > IntegerBits(format)) {
                         context.error_code =
                             ErrorCode(AudioFileError::FileHasInvalidData,
                                       "FLAC frame bit depth is larger than STREAMINFO states");
@@ -201,33 +221,33 @@ static ErrorCodeOr<AudioData> DecodeFlac(Reader& reader, Allocator& allocator) {
 
                     // Shifting up to the storage's bit depth gives exactly the same float value when it's
                     // later scaled by the storage's range.
-                    auto const shift = IntegerBits(context.format) - bits_per_sample;
+                    auto const shift = IntegerBits(format) - bits_per_sample;
 
-                    for (unsigned int chan = 0; chan < num_channels; ++chan) {
-                        for (unsigned int sample = 0; sample < frame->header.blocksize; ++sample) {
-                            auto const val = (s32)((u32)buffer[chan][sample] << shift);
-                            auto const sample_index = start_pos + chan + ((usize)sample * num_channels);
-                            if (context.format == AudioSampleFormat::Int16) {
-                                auto const val16 = (s16)val;
-                                __builtin_memcpy_inline(out + (sample_index * sizeof(s16)),
+                    if (format == AudioSampleFormat::Int16) {
+                        write_interleaved(
+                            [shift](u8* destination, usize sample_index, s32 value) ALWAYS_INLINE {
+                                auto const val16 = (s16)((u32)value << shift);
+                                __builtin_memcpy_inline(destination + (sample_index * sizeof(s16)),
                                                         &val16,
                                                         sizeof(val16));
-                            } else {
-                                WriteInt24(out + (sample_index * 3), val);
-                            }
-                        }
+                            });
+                    } else {
+                        write_interleaved(
+                            [shift](u8* destination, usize sample_index, s32 value) ALWAYS_INLINE {
+                                WriteInt24(destination + (sample_index * 3), (s32)((u32)value << shift));
+                            });
                     }
                     break;
                 }
                 case AudioSampleFormat::Float32: {
                     auto const divisor = (f32)(1ull << (bits_per_sample - 1));
-                    for (unsigned int chan = 0; chan < num_channels; ++chan) {
-                        for (unsigned int sample = 0; sample < frame->header.blocksize; ++sample) {
-                            auto const val = (f32)buffer[chan][sample] / divisor;
-                            auto const sample_index = start_pos + chan + ((usize)sample * num_channels);
-                            __builtin_memcpy_inline(out + (sample_index * sizeof(f32)), &val, sizeof(val));
-                        }
-                    }
+                    write_interleaved(
+                        [divisor](u8* destination, usize sample_index, s32 value) ALWAYS_INLINE {
+                            auto const val = (f32)value / divisor;
+                            __builtin_memcpy_inline(destination + (sample_index * sizeof(f32)),
+                                                    &val,
+                                                    sizeof(val));
+                        });
                     break;
                 }
                 case AudioSampleFormat::Count: PanicIfReached();
@@ -568,3 +588,26 @@ TEST_CASE(TestAudioFormats) {
 }
 
 TEST_REGISTRATION(RegisterAudioFileTests) { REGISTER_TEST(TestAudioFormats); }
+
+// Args are paths of audio files, each is decoded once in the way that the sample library server does.
+BENCHMARK_FN void BenchmarkDecodeAudioFiles(benchmarks::BenchmarkContext const& context) {
+    for (auto const path : context.args) {
+        auto reader_outcome = Reader::FromFile(path);
+        if (reader_outcome.HasError()) {
+            StdPrintF(StdStream::Err, "Failed to open {}\n", path);
+            return;
+        }
+        auto audio_outcome = DecodeAudioFile(reader_outcome.Value(), path, PageAllocator::Instance());
+        if (audio_outcome.HasError()) {
+            StdPrintF(StdStream::Err, "Failed to decode {}\n", path);
+            return;
+        }
+        auto& audio = audio_outcome.Value();
+        benchmarks::DoNotOptimise(audio);
+        PageAllocator::Instance().Free(audio.interleaved_samples);
+    }
+}
+
+BENCHMARK_REGISTRATION(RegisterAudioFileBenchmarks) {
+    REGISTER_BENCHMARK_NAMED(BenchmarkDecodeAudioFiles, "DecodeAudioFiles");
+}
