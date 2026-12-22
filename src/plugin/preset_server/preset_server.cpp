@@ -5,6 +5,7 @@
 
 #include <xxhash.h>
 
+#include "foundation/container/arena_stack.hpp"
 #include "tests/framework.hpp"
 #include "utils/logger/logger.hpp"
 
@@ -316,6 +317,8 @@ static void DeleteUnusedFolders(PresetServer& server) {
 }
 
 static void AddPresetToFolder(PresetFolder& folder,
+                              ArenaStack<PresetFolder::Preset>& presets,
+                              ArenaAllocator& scratch_arena,
                               dir_iterator::Entry const& entry,
                               StateSnapshot const& state,
                               u64 file_hash,
@@ -341,28 +344,28 @@ static void AddPresetToFolder(PresetFolder& folder,
 
     ASSERT(state.extras.preset_uuid);
 
-    Append(folder.presets,
-           folder.arena,
-           PresetFolder::Preset {
-               .name = folder.arena.Clone(path::FilenameWithoutExtension(entry.subpath)),
-               .metadata {
-                   .tags = ({
-                       folder.used_tags |= state.metadata.tags;
-                       state.metadata.tags;
-                   }),
-                   .author = folder.arena.Clone(state.metadata.author),
-                   .description = folder.arena.Clone(state.metadata.description),
-               },
-               .author_hash = Hash(state.metadata.author.Items()),
-               .used_libraries = used_libraries,
-               .file_hash = file_hash,
-               .preset_uuid = state.extras.preset_uuid,
-               .full_path_hash = full_path_hash,
-               .file_extension = file_format == PresetFormat::Mirage
-                                     ? (String)folder.arena.Clone(path::Extension(entry.subpath))
-                                     : ""_s,
-               .file_format = file_format,
-           });
+    presets.Append(
+        PresetFolder::Preset {
+            .name = folder.arena.Clone(path::FilenameWithoutExtension(entry.subpath)),
+            .metadata {
+                .tags = ({
+                    folder.used_tags |= state.metadata.tags;
+                    state.metadata.tags;
+                }),
+                .author = folder.arena.Clone(state.metadata.author),
+                .description = folder.arena.Clone(state.metadata.description),
+            },
+            .author_hash = Hash(state.metadata.author.Items()),
+            .used_libraries = used_libraries,
+            .file_hash = file_hash,
+            .preset_uuid = state.extras.preset_uuid,
+            .full_path_hash = full_path_hash,
+            .file_extension = file_format == PresetFormat::Mirage
+                                  ? (String)folder.arena.Clone(path::Extension(entry.subpath))
+                                  : ""_s,
+            .file_format = file_format,
+        },
+        scratch_arena);
 }
 
 constexpr usize k_max_nested_folders = 10;
@@ -1063,6 +1066,7 @@ static ErrorCodeOr<void> ScanFolder(PresetServer& server,
                                                  }));
 
     PresetFolder* preset_folder {};
+    ArenaStack<PresetFolder::Preset> presets {};
 
     for (auto const& entry : entries) {
         if (entry.type != FileType::File) continue;
@@ -1109,10 +1113,23 @@ static ErrorCodeOr<void> ScanFolder(PresetServer& server,
         if (!preset_folder)
             preset_folder = CreatePresetFolder(server, scan_folder.path, subfolder_of_scan_folder);
 
-        AddPresetToFolder(*preset_folder, entry, snapshot, file_hash, Hash(full_path), *preset_format);
+        AddPresetToFolder(*preset_folder,
+                          presets,
+                          scratch_arena,
+                          entry,
+                          snapshot,
+                          file_hash,
+                          Hash(full_path),
+                          *preset_format);
     }
 
     if (preset_folder) {
+        preset_folder->presets =
+            preset_folder->arena.AllocateExactSizeUninitialised<PresetFolder::Preset>(presets.size);
+        usize preset_index = 0;
+        for (auto const& preset : presets)
+            preset_folder->presets[preset_index++] = preset;
+
         Sort(preset_folder->presets,
              [](PresetFolder::Preset const& a, PresetFolder::Preset const& b) { return a.name < b.name; });
 

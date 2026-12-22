@@ -178,8 +178,8 @@ struct Instrument {
     Optional<String> description {};
     TagsBitset tags {};
     LibraryPath audio_file_path_for_waveform {};
-    ArrayList<Region> regions {};
-    ArrayList<NamedKeyRange> named_key_ranges {};
+    Span<Region> regions {};
+    Span<NamedKeyRange> named_key_ranges {};
 
     // IMPROVE: add options to always or never use Floe's volume envelope
 

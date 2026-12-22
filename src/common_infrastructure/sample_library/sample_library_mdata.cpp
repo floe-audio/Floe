@@ -324,7 +324,7 @@ ReadMdataFile(ArenaAllocator& arena, ArenaAllocator& scratch_arena, Reader& read
         u32 max_rr_pos = 0;
         bool discard_inst = false;
 
-        Resize(inst->regions, arena, CheckedCast<usize>(i.total_num_regions));
+        inst->regions = arena.NewMultiple<Region>(CheckedCast<usize>(i.total_num_regions));
         usize regions_span_index = 0;
         for (auto [group_index, group_info] : Enumerate(i.Groups())) {
             ASSERT_EQ(group_index, (usize)group_info.index);

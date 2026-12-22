@@ -34,7 +34,7 @@ struct PresetFolder {
 
     String scan_folder {};
     String folder {}; // subpath of scan_folder, if any
-    ArrayList<Preset> presets {};
+    Span<Preset> presets {};
     Set<sample_lib::LibraryId, NoHash> used_libraries {};
     TagsBitset used_tags {};
 

@@ -7,6 +7,7 @@
 #include <lualib.h>
 #include <xxhash.h>
 
+#include "foundation/container/arena_stack.hpp"
 #include "foundation/container/hash_table.hpp"
 #include "foundation/foundation.hpp"
 #include "foundation/utils/format.hpp"
@@ -151,6 +152,14 @@ struct LuaAllocator {
     Array<FreeBucket*, k_bucket_sizes.size> free_lists {};
 };
 
+// Instruments get their items one at a time, with other allocations in between. The items are collected
+// here, and then copied to an exactly-sized span on each instrument when the script has finished.
+template <typename Type>
+struct PendingInstrumentItem {
+    Instrument* instrument;
+    Type item;
+};
+
 struct LuaState {
     lua_State* lua;
     ArenaAllocator& result_arena;
@@ -163,7 +172,24 @@ struct LuaState {
     DynamicHashTable<LibraryPath, FileAttribution, Hash> files_requiring_attribution {result_arena};
     Library* library; // Null before new_library is called.
     PathPool folders_path_pool;
+    ArenaAllocator pending_items_arena {PageAllocator::Instance()};
+    ArenaStack<PendingInstrumentItem<Region>> pending_regions {};
+    ArenaStack<PendingInstrumentItem<NamedKeyRange>> pending_named_key_ranges {};
 };
+
+template <typename Type>
+static void MovePendingItemsToInstruments(ArenaStack<PendingInstrumentItem<Type>> const& pending_items,
+                                          Span<Type> Instrument::* instrument_items,
+                                          ArenaAllocator& result_arena) {
+    for (auto const& pending : pending_items)
+        ++(pending.instrument->*instrument_items).size;
+
+    for (auto const& pending : pending_items) {
+        auto& items = pending.instrument->*instrument_items;
+        if (!items.data) items = {result_arena.AllocateExactSizeUninitialised<Type>(items.size).data, 0};
+        items.data[items.size++] = pending.item;
+    }
+}
 
 #define SET_FIELD_VALUE_ARGS                                                                                 \
     [[maybe_unused]] LuaState &ctx, [[maybe_unused]] void *obj, [[maybe_unused]] const struct FieldInfo &info
@@ -2060,8 +2086,8 @@ static int AddRegion(lua_State* lua) {
     auto instrument = LuaCheckUserdata<Instrument>(lua, 1, UserdataTypes::Instrument);
     luaL_checktype(lua, 2, LUA_TTABLE);
 
-    Resize(instrument->regions, ctx.result_arena, instrument->regions.size + 1);
-    auto& region = Last(instrument->regions);
+    ctx.pending_regions.Append({.instrument = instrument}, ctx.pending_items_arena);
+    auto& region = ctx.pending_regions.last->data.item;
 
     InterpretTable(ctx, 2, region);
 
@@ -2079,8 +2105,8 @@ static int AddNamedKeyRange(lua_State* lua) {
     auto instrument = LuaCheckUserdata<Instrument>(lua, 1, UserdataTypes::Instrument);
     luaL_checktype(lua, 2, LUA_TTABLE);
 
-    Resize(instrument->named_key_ranges, ctx.result_arena, instrument->named_key_ranges.size + 1);
-    auto& named_key_range = Last(instrument->named_key_ranges);
+    ctx.pending_named_key_ranges.Append({.instrument = instrument}, ctx.pending_items_arena);
+    auto& named_key_range = ctx.pending_named_key_ranges.last->data.item;
 
     InterpretTable(ctx, 2, named_key_range);
 
@@ -2449,6 +2475,11 @@ LibraryPtrOrError ReadLua(Reader& reader,
         Library* library {};
         if (lua_gettop(ctx.lua)) library = LuaUserdataOrNull<Library>(ctx.lua, -1, UserdataTypes::Library);
         if (!library) return ErrorAndNotify(ctx, LuaErrorCode::Runtime, "lua script didn't return a library");
+
+        MovePendingItemsToInstruments(ctx.pending_regions, &Instrument::regions, ctx.result_arena);
+        MovePendingItemsToInstruments(ctx.pending_named_key_ranges,
+                                      &Instrument::named_key_ranges,
+                                      ctx.result_arena);
 
         for (auto const [key, inst_ptr, _] : library->insts_by_id) {
             auto& inst = *inst_ptr;
