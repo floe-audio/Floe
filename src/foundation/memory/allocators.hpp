@@ -514,46 +514,6 @@ struct ArenaAllocator : public Allocator {
     Allocator& child_allocator;
 };
 
-// A bump allocator over a buffer that lives inside the object. Unlike an arena, it never asks another
-// allocator for memory unless you give it a fallback. If there is no fallback allocator then there is no
-// need to call Free(), and running out of space is a panic.
-template <usize static_size>
-struct FixedSizeAllocator : public Allocator {
-    NON_COPYABLE_AND_MOVEABLE(FixedSizeAllocator);
-
-    FixedSizeAllocator(Allocator* fallback_allocator) : fallback_allocator(fallback_allocator) {}
-
-    Span<u8> DoAlloc(usize size, usize alignment) override {
-        if (auto allocation = HandleBumpAllocation(StackView(), cursor, size, alignment)) return *allocation;
-        if (fallback_allocator) return fallback_allocator->AllocBytesOversized(size, alignment);
-        return {};
-    }
-
-    bool DoTryResizeInPlace(Span<u8> allocation, usize new_size) override {
-        auto const stack = StackView();
-        if (!ContainsPointer(stack, allocation.data))
-            return fallback_allocator && fallback_allocator->TryResizeInPlace(allocation, new_size);
-        if (new_size > allocation.size) return TryGrowingInPlace(stack, cursor, allocation, new_size);
-        HandleBumpShrink(allocation, new_size, stack.data, cursor);
-        return true;
-    }
-
-    void DoFree(Span<u8> allocation) override {
-        auto const stack = StackView();
-        if (ContainsPointer(stack, allocation.data))
-            HandleBumpFree(allocation, stack.data, cursor);
-        else if (fallback_allocator)
-            fallback_allocator->Free(allocation);
-    }
-
-    Span<u8> UsedStackData() { return {stack_data, cursor}; }
-    Span<u8> StackView() { return {stack_data, static_size}; }
-
-    Allocator* fallback_allocator;
-    usize cursor {};
-    alignas(k_max_alignment) u8 stack_data[static_size];
-};
-
 template <usize static_size>
 struct ArenaAllocatorWithInlineStorage : public ArenaAllocator {
     ArenaAllocatorWithInlineStorage(Allocator& fallback)

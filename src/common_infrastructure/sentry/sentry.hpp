@@ -177,11 +177,15 @@ static UuidArray Uuid(Atomic<u64>& seed) {
     return result;
 }
 
-static String UniqueErrorFilepath(String folder, Atomic<u64>& seed, Allocator& allocator) {
+static BoundedString<48> UniqueErrorFilename(Atomic<u64>& seed) {
     auto s = seed.FetchAdd(1, RmwMemoryOrder::Relaxed);
     auto const filename = UniqueFilename("", ConcatArrays("."_ca, k_report_file_extension), s);
     seed.Store(s, StoreMemoryOrder::Relaxed);
-    return path::Join(allocator, Array {folder, filename});
+    return filename;
+}
+
+static String UniqueErrorFilepath(String folder, Atomic<u64>& seed, Allocator& allocator) {
+    return path::Join(allocator, Array {folder, (String)UniqueErrorFilename(seed)});
 }
 
 enum class SubmitFileResult : u8 {
@@ -887,10 +891,15 @@ PUBLIC ErrorCodeOr<void> WriteCrashToFile(Sentry& sentry,
                                           Optional<ErrorEvent::Thread> thread,
                                           Optional<ErrorEvent::Exception> exception,
                                           String folder,
-                                          String message,
-                                          Allocator& scratch_allocator) {
-    auto file = TRY(OpenFile(detail::UniqueErrorFilepath(folder, sentry.seed, scratch_allocator),
-                             FileMode::WriteNoOverwrite()));
+                                          String message) {
+    BoundedString<4000> filepath;
+    if (!TryFormatAdvance(filepath,
+                          "{}{}{}",
+                          folder,
+                          path::k_dir_separator,
+                          detail::UniqueErrorFilename(sentry.seed)))
+        return ErrorCode {FilesystemError::NotSupported};
+    auto file = TRY(OpenFile(filepath, FileMode::WriteNoOverwrite()));
     Array<u8, Kb(4)> buffer;
     auto file_writer = file.Writer(buffer);
     DEFER { file_writer.DiscardBuffered(); };

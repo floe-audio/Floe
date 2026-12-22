@@ -1315,7 +1315,8 @@ static sample_lib::Library* BuiltinLibrary() {
 
     static bool init = false;
     if (!Exchange(init, true)) {
-        static FixedSizeAllocator<Kb(16)> alloc {nullptr};
+        [[clang::no_destroy]] static ArenaAllocatorWithInlineStorage<Kb(16)> alloc {
+            PageAllocator::Instance()};
 
         auto const embedded_irs = GetEmbeddedIrs();
 
@@ -1369,7 +1370,7 @@ static sample_lib::Library* BuiltinLibrary() {
 
         LogDebug(ModuleName::SampleLibraryServer,
                  "Built-in library loaded, used {} bytes",
-                 alloc.UsedStackData().size);
+                 alloc.TotalUsed());
     }
 
     return &builtin_library;

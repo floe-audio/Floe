@@ -166,8 +166,6 @@ void GlobalInit(GlobalInitOptions options) {
 
         if (!PRODUCTION_BUILD && IsRunningUnderDebugger()) __builtin_debugtrap();
 
-        FixedSizeAllocator<4000> allocator {nullptr};
-
         auto const thread_id = CurrentThreadId();
 
         // Step 1: dump info to stderr. This is useful for debugging: either us as developers, host
@@ -211,8 +209,7 @@ void GlobalInit(GlobalInitOptions options) {
                                                   .value = crash_message,
                                               },
                                               *log_folder,
-                                              "",
-                                              allocator);
+                                              "");
         }
     });
 

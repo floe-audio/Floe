@@ -847,19 +847,16 @@ Application* CreateApplication(GuiFramework& framework, u32 root_layout_id) {
                                  });
 
                 for (auto const& comp : app->components) {
-                    FixedSizeAllocator<32> allocator {&Malloc::Instance()};
-                    EditWidget(
-                        framework,
-                        app->plugin_checkboxes,
-                        {
-                            .add_checkbox_table_item =
-                                EditWidgetOptions::CheckboxTableItem {
-                                    .state = true,
-                                    .items =
-                                        Array {comp.info.name,
-                                               Format(allocator, "{.2} MB", (f64)comp.data.size / Mb(1))},
-                                },
-                        });
+                    auto const size_text = FormatInline<32>("{.2} MB", (f64)comp.data.size / Mb(1));
+                    EditWidget(framework,
+                               app->plugin_checkboxes,
+                               {
+                                   .add_checkbox_table_item =
+                                       EditWidgetOptions::CheckboxTableItem {
+                                           .state = true,
+                                           .items = Array {comp.info.name, (String)size_text},
+                                       },
+                               });
                 }
             }
             {

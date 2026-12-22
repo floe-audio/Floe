@@ -18,21 +18,6 @@ struct ArenaAllocatorWithInlineStorage100 : ArenaAllocatorWithInlineStorage<100>
     ArenaAllocatorWithInlineStorage100() : ArenaAllocatorWithInlineStorage<100>(Malloc::Instance()) {}
 };
 
-struct ArenaAllocatorBigBuf : ArenaAllocator {
-    ArenaAllocatorBigBuf() : ArenaAllocator(big_buf) {}
-    FixedSizeAllocator<1000> big_buf {&Malloc::Instance()};
-};
-
-struct FixedSizeAllocatorTiny : FixedSizeAllocator<1> {
-    FixedSizeAllocatorTiny() : FixedSizeAllocator(&Malloc::Instance()) {}
-};
-struct FixedSizeAllocatorSmall : FixedSizeAllocator<16> {
-    FixedSizeAllocatorSmall() : FixedSizeAllocator(&Malloc::Instance()) {}
-};
-struct FixedSizeAllocatorLarge : FixedSizeAllocator<1000> {
-    FixedSizeAllocatorLarge() : FixedSizeAllocator(&Malloc::Instance()) {}
-};
-
 template <typename AllocatorType>
 TEST_CASE(TestAllocatorTypes) {
     AllocatorType a;
@@ -306,12 +291,8 @@ TEST_CASE(TestArenaAllocatorInlineStorage) {
 }
 
 TEST_REGISTRATION(RegisterAllocatorTests) {
-    REGISTER_TEST(TestAllocatorTypes<ArenaAllocatorBigBuf>);
     REGISTER_TEST(TestAllocatorTypes<ArenaAllocatorMalloc>);
     REGISTER_TEST(TestAllocatorTypes<ArenaAllocatorPage>);
-    REGISTER_TEST(TestAllocatorTypes<FixedSizeAllocatorLarge>);
-    REGISTER_TEST(TestAllocatorTypes<FixedSizeAllocatorSmall>);
-    REGISTER_TEST(TestAllocatorTypes<FixedSizeAllocatorTiny>);
     REGISTER_TEST(TestAllocatorTypes<LeakDetectingAllocator>);
     REGISTER_TEST(TestAllocatorTypes<Malloc>);
     REGISTER_TEST(TestAllocatorTypes<PageAllocator>);
@@ -348,14 +329,6 @@ BENCHMARK_REGISTRATION(RegisterAllocatorBenchmarks) {
                              "AllocatorSpeed/ArenaAllocatorMalloc");
     REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<ArenaAllocatorPage>(); },
                              "AllocatorSpeed/ArenaAllocatorPage");
-    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<ArenaAllocatorBigBuf>(); },
-                             "AllocatorSpeed/ArenaAllocatorBigBuf");
     REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<ArenaAllocatorWithInlineStorage100>(); },
                              "AllocatorSpeed/ArenaAllocatorWithInlineStorage100");
-    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<FixedSizeAllocatorTiny>(); },
-                             "AllocatorSpeed/FixedSizeAllocatorTiny");
-    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<FixedSizeAllocatorSmall>(); },
-                             "AllocatorSpeed/FixedSizeAllocatorSmall");
-    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<FixedSizeAllocatorLarge>(); },
-                             "AllocatorSpeed/FixedSizeAllocatorLarge");
 }
