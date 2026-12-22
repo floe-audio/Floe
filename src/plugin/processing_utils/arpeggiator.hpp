@@ -210,9 +210,15 @@ struct ArpInstrumentChangeArgs {
     AudioProcessingContext const& context;
 };
 
+// Doesn't resolve Auto Rate: the shared shift doesn't yet account for the new instrument. Call
+// ArpRefreshAutoRate on every layer once the shift has been recomputed.
 void ArpHandleInstrumentChange(ArpeggiatorState& arp,
                                ArpInstrumentChangeArgs const& args,
                                ArpNoteCommands& out_commands);
+
+void ArpRefreshAutoRate(ArpeggiatorState& arp,
+                        sample_lib::Region const* sliced_region,
+                        AudioProcessingContext const& context);
 
 enum class ArpNoteHandling : u8 {
     LayerHandlesNotes,

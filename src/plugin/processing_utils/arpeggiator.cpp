@@ -814,6 +814,16 @@ static void ArpUpdateRate(ArpeggiatorState& arp,
     arp.resolved_rate_for_gui.Store(arp.audio.rate, StoreMemoryOrder::Relaxed);
 }
 
+void ArpRefreshAutoRate(ArpeggiatorState& arp,
+                        sample_lib::Region const* sliced_region,
+                        AudioProcessingContext const& context) {
+    if (!ArpAutoRateEnabled(arp.audio.auto_rate)) return;
+    auto const old_rate = arp.audio.rate;
+    ArpUpdateRate(arp, sliced_region, context);
+    if (arp.audio.rate != old_rate)
+        arp.audio.playhead.frames_per_step = ArpFramesPerStep(arp.audio.rate, context);
+}
+
 void ArpHandleInstrumentChange(ArpeggiatorState& arp,
                                ArpInstrumentChangeArgs const& args,
                                ArpNoteCommands& out_commands) {
@@ -821,8 +831,6 @@ void ArpHandleInstrumentChange(ArpeggiatorState& arp,
     auto const now_on = ArpIsOn(arp.audio.on, args.new_sliced_region);
 
     arp.on_for_gui.Store(now_on, StoreMemoryOrder::Relaxed);
-
-    if (ArpAutoRateEnabled(arp.audio.auto_rate)) ArpUpdateRate(arp, args.new_sliced_region, args.context);
 
     if (!now_on && was_on) {
         EmitReleaseNotes(arp.audio.playhead.last_triggered_notes, out_commands);
@@ -1206,6 +1214,46 @@ TEST_CASE(TestAutoRateSharedShiftPreservesCrossLayerRatios) {
     return k_success;
 }
 
+TEST_CASE(TestArpInstrumentChangeIgnoresStaleAutoRateShift) {
+    Array<sample_lib::Region::Slice, 4> slices {{{0, 1}, {0, 1}, {0, 1}, {0, 1}}};
+    sample_lib::Region sliced_region {};
+    sliced_region.slices = slices;
+    sliced_region.loop_beats = 1;
+    sliced_region.native_bpm = 120;
+
+    ArpeggiatorState arp {.audio {
+        .on = true,
+        .auto_rate = param_values::ArpAutoRate::_1x,
+    }};
+
+    AudioProcessingContext context {
+        .sample_rate = 44100,
+        .process_block_size_max = 512,
+        .tempo = 30,
+        .host = k_test_host,
+    };
+    // A shift computed before the swap, far out of range for the new instrument's anchor.
+    context.shared_arp_auto_rate_shift = -20;
+
+    ArpNoteCommands commands;
+    ArpHandleInstrumentChange(arp,
+                              {
+                                  .old_sliced_region = nullptr,
+                                  .new_sliced_region = &sliced_region,
+                                  .context = context,
+                              },
+                              commands);
+    REQUIRE_EQ(arp.audio.rate, SyncedTimes::_1_8);
+
+    Optional<SyncedTimes> const anchors[] {ArpAutoRateAnchor(&sliced_region, arp.audio.auto_rate)};
+    context.shared_arp_auto_rate_shift = ComputeSharedArpAutoRateShift(anchors, context.tempo);
+    ArpRefreshAutoRate(arp, &sliced_region, context);
+    REQUIRE_EQ(arp.audio.rate, ApplyArpAutoRateSharedShift(*anchors[0], context.shared_arp_auto_rate_shift));
+    REQUIRE_EQ(arp.audio.playhead.frames_per_step, ArpFramesPerStep(arp.audio.rate, context));
+
+    return k_success;
+}
+
 // Pins the exact random draws so a refactor can't silently change them. If this fails, the change breaks
 // backwards compatibility for existing DAW projects: they rely on a seed reproducing the same performance
 // across Floe versions.
@@ -1251,5 +1299,6 @@ TEST_REGISTRATION(RegisterArpeggiatorTests) {
     REGISTER_TEST(TestArpOneShotPolyrateWaitsForSlowest);
     REGISTER_TEST(TestArpReleaseCarriesNoteOnVelocity);
     REGISTER_TEST(TestAutoRateSharedShiftPreservesCrossLayerRatios);
+    REGISTER_TEST(TestArpInstrumentChangeIgnoresStaleAutoRateShift);
     REGISTER_TEST(TestArpRandomDrawsAreStable);
 }

@@ -64,6 +64,12 @@ void RecomputeSharedArpAutoRateShift(Span<LayerProcessor> layers,
     context.shared_arp_auto_rate_shift = ComputeSharedArpAutoRateShift(anchors, context.tempo);
 }
 
+void RefreshArpAutoRateAfterInstrumentSwap(Span<LayerProcessor> layers, AudioProcessingContext& context) {
+    RecomputeSharedArpAutoRateShift(layers, nullptr, context);
+    for (auto& layer : layers)
+        ArpRefreshAutoRate(layer.arp_state, SlicesForInstrument(layer.audio_thread_inst), context);
+}
+
 bool LayerHasAudioActivity(LayerProcessor const& layer) {
     return !layer.peak_meter.Silent() || (ArpIsOnForLayer(layer) && layer.arp_state.audio.any_notes_held);
 }

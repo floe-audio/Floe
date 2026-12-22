@@ -328,3 +328,6 @@ void LayerApplyState(LayerProcessor& layer, StateSnapshot const& state, StateSou
 void RecomputeSharedArpAutoRateShift(Span<LayerProcessor> layers,
                                      ChangedParams const* changed_params,
                                      AudioProcessingContext& context);
+
+// Must run after any instrument swap: the swapped layer's anchor changes the shared shift for every layer.
+void RefreshArpAutoRateAfterInstrumentSwap(Span<LayerProcessor> layers, AudioProcessingContext& context);

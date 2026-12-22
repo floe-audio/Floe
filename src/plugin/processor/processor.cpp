@@ -629,9 +629,7 @@ inline void ResetProcessor(AudioProcessor& processor, ProcessBlockChanges& chang
         if (ChangeInstrumentIfNeededAndReset(l, processor.voice_pool, processor.audio_processing_context))
             processor.restart_voices_for_layer_bitset.Set(layer_index);
 
-    // Instrument swaps may have changed every layer's anchor — recompute so the next block's
-    // ArpUpdateRate calls observe a coherent shift across the new layer set.
-    RecomputeSharedArpAutoRateShift(processor.layer_processors, nullptr, processor.audio_processing_context);
+    RefreshArpAutoRateAfterInstrumentSwap(processor.layer_processors, processor.audio_processing_context);
 
     Reset(processor.voice_pool);
 }
@@ -1650,6 +1648,7 @@ static clap_process_status ProcessSubBlock(AudioProcessor& processor,
     auto const layer_scratch = Span<f32x2>(layer_scratch_buffer.data, sub_block_size);
 
     bool audio_was_generated_by_layers = false;
+    bool any_instrument_swapped = false;
     for (auto const layer_index : Range(k_num_layers)) {
         auto const process_result = ProcessLayer(processor.layer_processors[layer_index],
                                                  processor.audio_processing_context,
@@ -1666,6 +1665,7 @@ static clap_process_status ProcessSubBlock(AudioProcessor& processor,
         }
 
         if (process_result.instrument_swapped) {
+            any_instrument_swapped = true;
             change_flags |= ProcessorListener::InstrumentChanged;
 
             // Start new voices. We don't want to do that here because we want all parameter changes
@@ -1673,6 +1673,9 @@ static clap_process_status ProcessSubBlock(AudioProcessor& processor,
             processor.restart_voices_for_layer_bitset.Set(layer_index);
         }
     }
+
+    if (any_instrument_swapped)
+        RefreshArpAutoRateAfterInstrumentSwap(processor.layer_processors, processor.audio_processing_context);
 
     if constexpr (RUNTIME_SAFETY_CHECKS_ON && !PRODUCTION_BUILD) {
         for (auto const frame : Range(sub_block_size)) {
