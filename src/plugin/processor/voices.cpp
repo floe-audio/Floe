@@ -413,6 +413,12 @@ inline f32x4 EqualPanGains2(f32x2 pan_pos) {
     return __builtin_shufflevector(left, right, 0, 2, 1, 3);
 }
 
+// Unity at centre so that unpanned regions are unchanged.
+static f32x2 RegionBalanceGains(f32 pan) {
+    ASSERT(pan >= -1 && pan <= 1);
+    return {Min(1.0f, 1.0f - pan), Min(1.0f, 1.0f + pan)};
+}
+
 enum class FixedSeedDomain : u8 { Granular, Lfo };
 
 struct FixedSeedArgs {
@@ -586,7 +592,8 @@ void StartVoice(VoicePool& pool,
                 auto const& s_params = sampler.voice_sample_params[i];
 
                 s.is_active = true;
-                s.amp = s_params.amp * (f32)DbToAmpApprox((f64)s_params.region->audio_props.gain_db);
+                s.amp = s_params.amp * (f32)DbToAmpApprox((f64)s_params.region->audio_props.gain_db) *
+                        RegionBalanceGains(s_params.region->audio_props.pan);
 
                 s.source_data = VoiceSoundSource::SampleSource {};
                 auto& s_sampler = s.source_data.Get<VoiceSoundSource::SampleSource>();
@@ -1401,10 +1408,8 @@ struct VoiceProcessor {
                 {
                     ZoneNamedN(mix_zone, "Grain: Mix", true);
 
-                    auto const amp = s.amp * grain.amp;
-                    auto const grain_pan_gains = EqualPanGains2(f32x2(grain.pan_pos)).xy;
-                    auto const amp4 =
-                        __builtin_shufflevector(grain_pan_gains, grain_pan_gains, 0, 1, 0, 1) * amp;
+                    auto const grain_gains = EqualPanGains2(f32x2(grain.pan_pos)).xy * (s.amp * grain.amp);
+                    auto const amp4 = __builtin_shufflevector(grain_gains, grain_gains, 0, 1, 0, 1);
 
                     auto const phase_inc = grain.env_phase_inc;
                     auto const steal_dec = grain.steal_fade_dec;

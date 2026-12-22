@@ -112,6 +112,7 @@ struct Region {
 
     struct AudioProperties {
         f32 gain_db {0};
+        f32 pan {0}; // -1 is hard left, 1 is hard right
         f32 tune_cents {0};
         u32 start_offset_frames {};
         u32 fade_in_frames {};

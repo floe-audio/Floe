@@ -34,7 +34,7 @@ struct VoiceSoundSource {
     f64 pitch_ratio = 1;
     OnePoleLowPassFilter<f64> pitch_ratio_smoother = {};
     f64 pitch_ratio_mod = 0;
-    f32 amp = 1;
+    f32x2 amp = 1; // left/right
 
     struct SliceFrames {
         u32 start;

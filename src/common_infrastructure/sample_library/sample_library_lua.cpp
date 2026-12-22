@@ -478,6 +478,7 @@ struct TableFields<Region::AudioProperties> {
 
     enum class Field : u8 {
         GainDb,
+        Pan,
         StartOffsetFrames,
         TuneCents,
         FadeInFrames,
@@ -496,6 +497,23 @@ struct TableFields<Region::AudioProperties> {
                     .required = false,
                     .set =
                         [](SET_FIELD_VALUE_ARGS) { FIELD_OBJ.gain_db = (f32)luaL_checknumber(ctx.lua, -1); },
+                };
+            case Field::Pan:
+                return {
+                    .name = "pan",
+                    .description_sentence =
+                        "Balance the audio data between left and right, from -1 (hard left) to 1 (hard right). The side being panned away from is turned down while the other side stays at full volume.",
+                    .example = "0",
+                    .default_value = "0",
+                    .lua_type = LUA_TNUMBER,
+                    .required = false,
+                    .set =
+                        [](SET_FIELD_VALUE_ARGS) {
+                            auto const val = luaL_checknumber(ctx.lua, -1);
+                            if (val < -1 || val > 1)
+                                luaL_error(ctx.lua, "'%s' should be between -1 and 1", info.name.data);
+                            FIELD_OBJ.pan = (f32)val;
+                        },
                 };
             case Field::StartOffsetFrames:
                 return {
@@ -3382,6 +3400,23 @@ TEST_CASE(TestIncorrectParameters) {
                                                  printed.WrittenString(),
                                                  ArrayT<StringReplacement>({
                                                      {"<PLACEHOLDER>", "{9000, -1000}"},
+                                                 }));
+            check_error(lua);
+        }
+
+        for (auto const value : ArrayT<String>({"1.5", "-1.5"})) {
+            AllocatingWriter printed {arena};
+            MUST(printer.PrintWholeLua(
+                printed.writer,
+                {
+                    .mode_flags = LuaCodePrinter::PrintModeFlagsPlaceholderFieldValue,
+                    .placeholder_field_index = {InterpretedTypes::RegionAudioProps,
+                                                ToInt(TableFields<Region::AudioProperties>::Field::Pan)},
+                }));
+            auto const lua = FormatStringReplace(arena,
+                                                 printed.WrittenString(),
+                                                 ArrayT<StringReplacement>({
+                                                     {"<PLACEHOLDER>", value},
                                                  }));
             check_error(lua);
         }
