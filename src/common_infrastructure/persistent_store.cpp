@@ -129,7 +129,7 @@ static bool InitIfNeeded(Store& store) {
     if (store.init) return store.store_valid;
     store.init = true;
     store.store_valid = false;
-    store.arena.ResetCursorAndConsolidateRegions();
+    store.arena.Reset();
 
     auto const outcome = ReadEntireStoreFile(store.filepath, store.arena);
 

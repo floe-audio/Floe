@@ -351,9 +351,8 @@ PUBLIC constexpr void JoinAppend(OwningArrayList<char, AllocatorSource>& output,
                                                                         Span<String const> parts,
                                                                         Format format = Format::Native) {
     if (!parts.size) return allocated_path;
-    auto buffer = a.ResizeType(allocated_path,
-                               allocated_path.size,
-                               allocated_path.size + TotalSize(parts) + parts.size);
+    auto buffer =
+        a.Realloc(allocated_path, allocated_path.size, allocated_path.size + TotalSize(parts) + parts.size);
     usize pos = allocated_path.size;
     for (auto const part : parts) {
         if (!part.size) continue;
@@ -361,12 +360,12 @@ PUBLIC constexpr void JoinAppend(OwningArrayList<char, AllocatorSource>& output,
             WriteAdvance(pos, buffer, format == Format::Windows ? '\\' : '/');
         WriteAdvance(pos, buffer, part);
     }
-    return a.ResizeType(buffer, pos, pos);
+    return a.ShrinkTo(buffer, pos);
 }
 
 PUBLIC constexpr MutableString Join(Allocator& a, Span<String const> parts, Format format = Format::Native) {
     if (!parts.size) return {};
-    auto buffer = a.AllocateExactSizeUninitialised<char>(TotalSize(parts) + parts.size - 1);
+    auto buffer = a.Alloc<char>(TotalSize(parts) + parts.size - 1);
     usize pos = 0;
     for (auto const part : parts) {
         if (!part.size) continue;
@@ -374,7 +373,7 @@ PUBLIC constexpr MutableString Join(Allocator& a, Span<String const> parts, Form
             WriteAdvance(pos, buffer, format == Format::Windows ? '\\' : '/');
         WriteAdvance(pos, buffer, part);
     }
-    return a.ResizeType(buffer, pos, pos);
+    return a.ShrinkTo(buffer, pos);
 }
 
 PUBLIC bool Contains(Span<String const> paths, String path, Format format = Format::Native) {
@@ -550,7 +549,7 @@ PUBLIC String MakeSafeForFilename(String name, Allocator& allocator) {
         return {};
     }
 
-    return allocator.ResizeType(new_name, pos, pos);
+    return allocator.ShrinkTo(new_name, pos);
 }
 
 struct DisplayPathOptions {

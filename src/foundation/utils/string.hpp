@@ -138,35 +138,35 @@ template <typename AllocatorSource>
 }
 
 PUBLIC constexpr Optional<Span<wchar_t>> Widen(Allocator& a, String utf8_str) {
-    Span<wchar_t> const result = a.AllocateExactSizeUninitialised<wchar_t>(MaxWidenedStringSize(utf8_str));
+    Span<wchar_t> const result = a.Alloc<wchar_t>(MaxWidenedStringSize(utf8_str));
     auto const size = TRY_OPT_OR(WidenToBuffer(result.data, utf8_str), return k_nullopt);
-    return a.ResizeType(result, size, size);
+    return a.ShrinkTo(result, size);
 }
 
 PUBLIC constexpr Optional<MutableString> Narrow(Allocator& a, WString wstr) {
     if (!wstr.size) return MutableString {};
-    auto const result = a.AllocateExactSizeUninitialised<char>(MaxNarrowedStringSize(wstr));
+    auto const result = a.Alloc<char>(MaxNarrowedStringSize(wstr));
     auto const size = TRY_OPT_OR(NarrowToBuffer(result.data, wstr), {
         a.Free(result.ToByteSpan());
         return k_nullopt;
     });
-    return a.ResizeType(result, size, size);
+    return a.ShrinkTo(result, size);
 }
 
 // do not Free() the result. Has a null terminator, but it is not included in the size.
 PUBLIC constexpr Optional<Span<wchar_t>> WidenAllocNullTerm(ArenaAllocator& allocator, String utf8_str) {
-    auto const buffer = allocator.AllocateExactSizeUninitialised<wchar_t>(MaxWidenedStringSize(utf8_str) + 1);
+    auto const buffer = allocator.Alloc<wchar_t>(MaxWidenedStringSize(utf8_str) + 1);
     auto const size = TRY_OPT_OR(WidenToBuffer(buffer.data, utf8_str), return k_nullopt);
     buffer[size] = L'\0';
-    return allocator.ResizeType(buffer, size + 1, size + 1).SubSpan(0, size);
+    return allocator.ShrinkTo(buffer, size + 1).SubSpan(0, size);
 }
 
 // do not Free() the result.
 PUBLIC constexpr Optional<MutableString> NarrowAllocNullTerm(ArenaAllocator& allocator, WString wstr) {
-    auto const buffer = allocator.AllocateExactSizeUninitialised<char>(MaxNarrowedStringSize(wstr) + 1);
+    auto const buffer = allocator.Alloc<char>(MaxNarrowedStringSize(wstr) + 1);
     auto const size = TRY_OPT_OR(NarrowToBuffer(buffer.data, wstr), return k_nullopt);
     buffer[size] = '\0';
-    return allocator.ResizeType(buffer, size + 1, size + 1).SubSpan(0, size);
+    return allocator.ShrinkTo(buffer, size + 1).SubSpan(0, size);
 }
 
 constexpr u32 k_invalid_unicode_codepoint = 0xFFFD;
@@ -570,14 +570,14 @@ PUBLIC constexpr usize NullTerminatedSize(char const* str) {
 }
 
 PUBLIC char* NullTerminated(String str, ArenaAllocator& a) {
-    auto result = a.AllocateExactSizeUninitialised<char>(str.size + 1);
+    auto result = a.Alloc<char>(str.size + 1);
     CopyMemory(result.data, str.data, str.size);
     result[str.size] = '\0';
     return result.data;
 }
 
 PUBLIC wchar_t* NullTerminated(WString str, ArenaAllocator& a) {
-    auto result = a.AllocateExactSizeUninitialised<wchar_t>(str.size + 1);
+    auto result = a.Alloc<wchar_t>(str.size + 1);
     CopyMemory(result.data, str.data, str.size * sizeof(wchar_t));
     result[str.size] = L'\0';
     return result.data;
@@ -888,7 +888,7 @@ constexpr auto EnumStrings() {
 constexpr String EnumToString(Enum auto e) { return EnumStrings<decltype(e)>()[ToInt(e)]; }
 
 PUBLIC Span<String> CombineStringArrays(Allocator& allocator, Span<String const> a, Span<String const> b) {
-    auto result = allocator.AllocateExactSizeUninitialised<String>(a.size + b.size);
+    auto result = allocator.Alloc<String>(a.size + b.size);
     usize pos = 0;
     for (auto const& part : a)
         result[pos++] = part;

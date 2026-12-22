@@ -37,7 +37,7 @@ struct FunctionQueue {
         auto result = first->function.CloneObject(result_arena);
 
         DoublyLinkedListRemoveFirst(*this);
-        if (!first) arena.ResetCursorAndConsolidateRegions();
+        if (!first) arena.Reset();
 
         return result;
     }

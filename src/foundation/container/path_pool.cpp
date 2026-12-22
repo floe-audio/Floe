@@ -26,7 +26,7 @@ TEST_CASE(TestPathPool) {
     }
 
     SUBCASE("very long string") {
-        auto const long_string = a.AllocateExactSizeUninitialised<char>(1000);
+        auto const long_string = a.Alloc<char>(1000);
         for (auto& c : long_string)
             c = 'a';
         auto const p = pool.Clone((String)long_string, a);

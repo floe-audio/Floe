@@ -876,7 +876,7 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
         if (record.trash_package_file)
             RequestTrash(file_trasher, TrashItemType::PackageFile, record.package_path);
         Remove(panel_state.successful_installs, 0);
-        if (!panel_state.successful_installs.size) panel_state.paths_arena.ResetCursorAndConsolidateRegions();
+        if (!panel_state.successful_installs.size) panel_state.paths_arena.Reset();
         builder.imgui.CloseModal(PreferencesPanelState::k_panel_id);
     }
 }

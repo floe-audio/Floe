@@ -113,7 +113,7 @@ ChecksumsForFolder(String folder, ArenaAllocator& arena, ArenaAllocator& scratch
 
     while (auto entry = TRY(dir_iterator::Next(it, arena))) {
         if (entry->type == FileType::File) {
-            inner_arena.ResetCursorAndConsolidateRegions();
+            inner_arena.Reset();
 
             if (path::IgnorableSystemFile(entry->subpath)) continue;
 

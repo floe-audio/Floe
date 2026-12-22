@@ -240,8 +240,7 @@ RunFilePicker(FilePickerDialogOptions const& args, ArenaAllocator& arena, HWND p
 
     if (args.filters.size) {
         PathArena temp_path_arena {Malloc::Instance()};
-        auto const win32_filters =
-            temp_path_arena.AllocateExactSizeUninitialised<COMDLG_FILTERSPEC>(args.filters.size);
+        auto const win32_filters = temp_path_arena.Alloc<COMDLG_FILTERSPEC>(args.filters.size);
 
         // Windows expects semicolon-separated patterns: "*.ext1;*.ext2"
         for (auto const [filter_index, filter] : Enumerate(args.filters)) {
@@ -307,7 +306,7 @@ RunFilePicker(FilePickerDialogOptions const& args, ArenaAllocator& arena, HWND p
         HRESULT_TRY(f->GetResult(&p_item));
         DEFER { p_item->Release(); };
 
-        auto span = arena.AllocateExactSizeUninitialised<MutableString>(1);
+        auto span = arena.Alloc<MutableString>(1);
         span[0] = arena.Clone(TRY(utf8_path_from_shell_item(p_item)));
         return span;
     } else {
@@ -317,7 +316,7 @@ RunFilePicker(FilePickerDialogOptions const& args, ArenaAllocator& arena, HWND p
 
         DWORD count;
         HRESULT_TRY(p_items->GetCount(&count));
-        auto result = arena.AllocateExactSizeUninitialised<MutableString>(CheckedCast<usize>(count));
+        auto result = arena.Alloc<MutableString>(CheckedCast<usize>(count));
         for (auto const item_index : Range(count)) {
             IShellItem* p_item = nullptr;
             HRESULT_TRY(p_items->GetItemAt(item_index, &p_item));
@@ -344,7 +343,7 @@ bool NativeFilePickerOnClientMessage(AppWindow& window, uintptr data1, uintptr d
     native.picker->thread = nullptr;
 
     window.frame_state.file_picker_results.Clear();
-    window.file_picker_result_arena.ResetCursorAndConsolidateRegions();
+    window.file_picker_result_arena.Reset();
     for (auto const path : native.picker->result)
         window.frame_state.file_picker_results.Append(window.file_picker_result_arena,
                                                       path.Clone(window.file_picker_result_arena));
@@ -402,7 +401,7 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
 
     ASSERT(!native_file_picker.thread);
     native_file_picker.running = true;
-    native_file_picker.thread_arena.ResetCursorAndConsolidateRegions();
+    native_file_picker.thread_arena.Reset();
     native_file_picker.args = args.Clone(native_file_picker.thread_arena, CloneType::Deep);
     native_file_picker.parent = (HWND)puglGetNativeView(window.view);
     native_file_picker.thread = CreateThread(

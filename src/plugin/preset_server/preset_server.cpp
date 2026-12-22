@@ -144,8 +144,8 @@ String PresetFolder::FullPathForPreset(PresetFolder::Preset const& preset, Alloc
 }
 
 static Span<FolderNode> CloneFolderNodes(Span<FolderNode> folders, ArenaAllocator& arena) {
-    auto result = arena.AllocateExactSizeUninitialised<FolderNode>(folders.size);
-    auto listings = arena.AllocateExactSizeUninitialised<PresetFolderListing>(folders.size);
+    auto result = arena.Alloc<FolderNode>(folders.size);
+    auto listings = arena.Alloc<PresetFolderListing>(folders.size);
 
     auto const old_pointer_to_new_pointer = [&](FolderNode const* old_node) -> FolderNode* {
         if (!old_node) return nullptr;
@@ -244,8 +244,7 @@ BeginReadFoldersResult BeginReadFolders(PresetServer& server, ArenaAllocator& ar
     ASSERT_EQ(server.folder_display_order.size, server.folders.size);
 
     auto folders_nodes = CloneFolderNodes(server.folder_nodes, arena);
-    auto preset_folders =
-        arena.AllocateExactSizeUninitialised<PresetFolderListing const*>(server.folders.size);
+    auto preset_folders = arena.Alloc<PresetFolderListing const*>(server.folders.size);
     for (auto const [display_index, folder_index] : Enumerate(server.folder_display_order)) {
         auto& node = folders_nodes[server.folder_node_order_indices[folder_index]];
         auto node_listing = node.user_data.As<PresetFolderListing>();
@@ -253,8 +252,7 @@ BeginReadFoldersResult BeginReadFolders(PresetServer& server, ArenaAllocator& ar
         preset_folders[display_index] = node_listing;
     }
 
-    auto preset_banks = arena.AllocateExactSizeUninitialised<PresetFolderListing const*>(
-        server.folder_node_preset_bank_indices.size);
+    auto preset_banks = arena.Alloc<PresetFolderListing const*>(server.folder_node_preset_bank_indices.size);
     for (auto const i : Range(server.folder_node_preset_bank_indices.size))
         preset_banks[i] =
             folders_nodes[server.folder_node_preset_bank_indices[i]].user_data.As<PresetFolderListing>();
@@ -373,66 +371,40 @@ constexpr usize k_max_nested_folders = 10;
 // the mutex all we need is to copy some contiguous data.
 struct FoldersAggregateInfo {
     struct FolderNodeAllocator : Allocator {
-        Span<u8> DoCommand(AllocatorCommandUnion const& command) override {
-            CheckAllocatorCommandIsValid(command);
-
-            switch (command.tag) {
-                case AllocatorCommand::Allocate: {
-                    auto const& cmd = command.Get<AllocateCommand>();
-                    ASSERT(cmd.size == sizeof(FolderNode));
-                    if (used == folders.size) return {};
-                    return Span<u8> {(u8*)&folders[used++], sizeof(FolderNode)};
-                }
-
-                case AllocatorCommand::Free: {
-                    PanicIfReached();
-                    break;
-                }
-
-                case AllocatorCommand::Resize: {
-                    PanicIfReached();
-                    break;
-                }
-            }
-            return {};
+        Span<u8> DoAlloc(usize size, usize) override {
+            ASSERT(size == sizeof(FolderNode));
+            ASSERT(used != folders.size);
+            return Span<u8> {(u8*)&folders[used++], sizeof(FolderNode)};
         }
+        bool DoTryResizeInPlace(Span<u8>, usize) override {
+            PanicIfReached();
+            return false;
+        }
+        void DoFree(Span<u8>) override { PanicIfReached(); }
         Span<FolderNode> UsedNodes() const { return {folders.data, used}; }
         Span<FolderNode> folders;
         usize used = 0;
     };
 
     struct ListingAllocator : Allocator {
-        Span<u8> DoCommand(AllocatorCommandUnion const& command) override {
-            CheckAllocatorCommandIsValid(command);
-
-            switch (command.tag) {
-                case AllocatorCommand::Allocate: {
-                    auto const& cmd = command.Get<AllocateCommand>();
-                    ASSERT(cmd.size == sizeof(PresetFolderListing));
-                    if (used == folders.size) return {};
-                    return Span<u8> {(u8*)&folders[used++], sizeof(PresetFolderListing)};
-                }
-
-                case AllocatorCommand::Free: {
-                    PanicIfReached();
-                    break;
-                }
-
-                case AllocatorCommand::Resize: {
-                    PanicIfReached();
-                    break;
-                }
-            }
-            return {};
+        Span<u8> DoAlloc(usize size, usize) override {
+            ASSERT(size == sizeof(PresetFolderListing));
+            ASSERT(used != folders.size);
+            return Span<u8> {(u8*)&folders[used++], sizeof(PresetFolderListing)};
         }
+        bool DoTryResizeInPlace(Span<u8>, usize) override {
+            PanicIfReached();
+            return false;
+        }
+        void DoFree(Span<u8>) override { PanicIfReached(); }
         Span<PresetFolderListing> folders;
         usize used = 0;
     };
 
     FoldersAggregateInfo(ArenaAllocator& arena, usize folders_used) : arena {arena} {
         // We must know the full size up front so no reallocation happens.
-        folder_node_allocator.folders = arena.AllocateExactSizeUninitialised<FolderNode>(folders_used);
-        listing_allocator.folders = arena.AllocateExactSizeUninitialised<PresetFolderListing>(folders_used);
+        folder_node_allocator.folders = arena.Alloc<FolderNode>(folders_used);
+        listing_allocator.folders = arena.Alloc<PresetFolderListing>(folders_used);
     }
 
     // IMPORTANT: you must call this in sorted folder order so that the nodes are created in the same order as
@@ -859,7 +831,7 @@ struct FoldersAggregateInfo {
 
         // Folders are presented grouped by their bank in the same order as the banks, then in path order.
         auto const bank_rank_of_folder = ({
-            auto ranks = scratch_arena.AllocateExactSizeUninitialised<usize>(folder_node_indices.size);
+            auto ranks = scratch_arena.Alloc<usize>(folder_node_indices.size);
             for (auto const [folder_index, node_index] : Enumerate(folder_node_indices)) {
                 Optional<usize> rank {};
                 for (auto node = &folder_node_allocator.folders[node_index]; node && !rank;
@@ -871,7 +843,7 @@ struct FoldersAggregateInfo {
             }
             ranks;
         });
-        folder_display_order = arena.AllocateExactSizeUninitialised<usize>(folder_node_indices.size);
+        folder_display_order = arena.Alloc<usize>(folder_node_indices.size);
         for (auto const folder_index : Range(folder_display_order.size))
             folder_display_order[folder_index] = folder_index;
         Sort(folder_display_order, [&](usize a, usize b) {
@@ -884,7 +856,7 @@ struct FoldersAggregateInfo {
     // Call under the mutex.
     void CopyToServer(PresetServer& server) const {
         auto& published_arena = server.published_arena;
-        published_arena.ResetCursorAndConsolidateRegions();
+        published_arena.Reset();
 
         server.used_tags = used_tags;
         server.used_libraries = {used_libraries.Clone(published_arena, CloneType::Deep)};
@@ -1123,8 +1095,7 @@ static ErrorCodeOr<void> ScanFolder(PresetServer& server,
     }
 
     if (preset_folder) {
-        preset_folder->presets =
-            preset_folder->arena.AllocateExactSizeUninitialised<PresetFolder::Preset>(presets.size);
+        preset_folder->presets = preset_folder->arena.Alloc<PresetFolder::Preset>(presets.size);
         usize preset_index = 0;
         for (auto const& preset : presets)
             preset_folder->presets[preset_index++] = preset;
@@ -1200,7 +1171,7 @@ static void ServerThread(PresetServer& server) {
     ArenaAllocator scratch_arena {PageAllocator::Instance()};
 
     while (!server.end_thread.Load(LoadMemoryOrder::Acquire)) {
-        scratch_arena.ResetCursorAndConsolidateRegions();
+        scratch_arena.Reset();
 
         server.work_signaller.WaitUntilSignalledOrSpurious(250u);
 
@@ -1278,8 +1249,7 @@ static void ServerThread(PresetServer& server) {
 
         if (watcher) {
             auto const dirs_to_watch = ({
-                auto dirs =
-                    scratch_arena.AllocateExactSizeUninitialised<DirectoryToWatch>(server.scan_folders.size);
+                auto dirs = scratch_arena.Alloc<DirectoryToWatch>(server.scan_folders.size);
                 for (auto const [folder_index, f] : Enumerate(server.scan_folders)) {
                     dirs[folder_index] = {
                         .path = f.path,

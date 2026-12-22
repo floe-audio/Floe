@@ -113,7 +113,7 @@ void WriterAddParentFolders(mz_zip_archive& zip, String path) {
 
 bool WriterAddFile(mz_zip_archive& zip, String path, Span<u8 const> data) {
     ArenaAllocatorWithInlineStorage<200> scratch_arena {Malloc::Instance()};
-    auto const archived_path = scratch_arena.CloneNullTerminated(path);
+    auto const archived_path = MutableString {NullTerminated(path, scratch_arena), path.size};
 
     // archive paths use posix separators
     if constexpr (IS_WINDOWS) {
@@ -165,7 +165,7 @@ static ErrorCodeOr<void> WriterAddAllFiles(mz_zip_archive& zip,
     auto const subdirs_path = path::Join(scratch_arena, subdirs_in_zip);
     ArenaAllocator inner_arena {PageAllocator::Instance()};
     while (auto entry = TRY(dir_iterator::Next(it, scratch_arena))) {
-        inner_arena.ResetCursorAndConsolidateRegions();
+        inner_arena.Reset();
 
         // we will manually add the checksums file later
         if (entry->subpath == k_checksums_file) continue;
@@ -304,7 +304,7 @@ String PathWithoutTrailingSlash(char const* path) { return TrimEndIfMatches(From
 
 static ErrorCodeOr<Span<u8 const>>
 ExtractFileToMem(PackageReader& package, mz_zip_archive_file_stat const& file_stat, ArenaAllocator& arena) {
-    auto const data = arena.AllocateExactSizeUninitialised<u8>(file_stat.m_uncomp_size);
+    auto const data = arena.Alloc<u8>(file_stat.m_uncomp_size);
     if (!mz_zip_reader_extract_to_mem(&package.zip, file_stat.m_file_index, data.data, data.size, 0))
         return ZipReadError(package);
     return data;
@@ -554,7 +554,7 @@ ErrorCodeOr<void> WriterAddPackage(mz_zip_archive& zip,
                                    FunctionRef<void(String path, Span<u8 const> file_data)> file_read_hook) {
     for (auto const file_index : Range(mz_zip_reader_get_num_files(&package.zip))) {
         auto const cursor = scratch_arena.TotalUsed();
-        DEFER { scratch_arena.TryShrinkTotalUsed(cursor); };
+        DEFER { scratch_arena.RewindTo(cursor); };
 
         auto const file_stat = TRY(FileStat(package, file_index));
         if (file_stat.m_is_directory) continue;

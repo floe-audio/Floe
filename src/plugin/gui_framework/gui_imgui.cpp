@@ -758,7 +758,7 @@ void Context::BeginFrame(ViewportConfig cfg, Fonts& fonts) {
     named_rects.DeleteAll();
     Clear(interactive_elements);
     interactive_element_indices.DeleteAll();
-    interactive_elements_arena.ResetCursorAndConsolidateRegions();
+    interactive_elements_arena.Reset();
     tab_just_used_to_focus = false;
     viewport_just_created = nullptr;
     curr_viewport = nullptr;
@@ -912,7 +912,7 @@ void Context::EndFrame() {
 
     // We group all viewports that are root viewports.
     auto const nesting_roots = ({
-        auto roots = scratch_arena.AllocateExactSizeUninitialised<Viewport*>(viewports.size);
+        auto roots = scratch_arena.Alloc<Viewport*>(viewports.size);
         usize num_roots = 0;
         for (auto& viewport : viewports)
             if (viewport->active && viewport->root_viewport == viewport) roots[num_roots++] = viewport;
@@ -923,7 +923,7 @@ void Context::EndFrame() {
     // has exactly one root so the bins are consecutive slices of a single buffer.
     auto const nested_sorting_bins = scratch_arena.NewMultiple<Span<Viewport*>>(nesting_roots.size);
     {
-        auto const nested_viewports = scratch_arena.AllocateExactSizeUninitialised<Viewport*>(viewports.size);
+        auto const nested_viewports = scratch_arena.Alloc<Viewport*>(viewports.size);
         usize num_nested = 0;
         for (auto const root : Range(nesting_roots.size)) {
             auto const bin_start = num_nested;
@@ -951,7 +951,7 @@ void Context::EndFrame() {
     }
 
     auto const floating = ({
-        auto buffer = scratch_arena.AllocateExactSizeUninitialised<Viewport*>(nesting_roots.size);
+        auto buffer = scratch_arena.Alloc<Viewport*>(nesting_roots.size);
         usize num_floating = 0;
         auto const add_if_not_already_there = [&](Viewport* root) {
             if (!Contains(buffer.SubSpan(0, num_floating), root)) buffer[num_floating++] = root;
@@ -1617,8 +1617,7 @@ TextInputResult Context::TextInputBehaviour(TextInputBehaviourArgs const& args) 
         }
 
         if (frame_input.clipboard_text.size) {
-            auto const w_text =
-                scratch_arena.AllocateExactSizeUninitialised<Char32>(frame_input.clipboard_text.size + 1);
+            auto const w_text = scratch_arena.Alloc<Char32>(frame_input.clipboard_text.size + 1);
             auto const w_text_size =
                 imstring::Widen(w_text.data,
                                 (int)w_text.size,

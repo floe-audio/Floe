@@ -728,7 +728,7 @@ PollDirectoryChanges(DirectoryWatcher& watcher, PollDirectoryChangesArgs args) {
         }
 
         mac_watcher.events.Clear();
-        mac_watcher.event_arena.ResetCursorAndConsolidateRegions();
+        mac_watcher.event_arena.Reset();
     }
 
     watcher.RemoveAllNotWatching();

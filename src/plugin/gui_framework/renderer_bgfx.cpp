@@ -516,12 +516,12 @@ struct BgfxRenderer : public Renderer {
                    (u16)w,
                    (u16)h);
 
-        auto const rgba = arena.AllocateExactSizeUninitialised<u8>((usize)w * (usize)h * 4);
+        auto const rgba = arena.Alloc<u8>((usize)w * (usize)h * 4);
         auto const ready_frame = bgfx::readTexture(read_back_texture, rgba.data);
         while (bgfx::frame() < ready_frame) {
         }
 
-        auto const rgb = arena.AllocateExactSizeUninitialised<u8>((usize)w * (usize)h * 3);
+        auto const rgb = arena.Alloc<u8>((usize)w * (usize)h * 3);
         for (auto const pixel_index : Range((usize)w * (usize)h)) {
             rgb[(pixel_index * 3) + 0] = rgba[(pixel_index * 4) + 0];
             rgb[(pixel_index * 3) + 1] = rgba[(pixel_index * 4) + 1];

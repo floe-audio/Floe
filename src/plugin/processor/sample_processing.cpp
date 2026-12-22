@@ -51,14 +51,14 @@ Span<u8> CreateWaveformImage(WaveformAudioSource source,
     }
 
     auto const px_size = (s32)(size.width * size.height * 4);
-    auto px = a.AllocateExactSizeUninitialised<u8>((usize)px_size);
+    auto px = a.Alloc<u8>((usize)px_size);
     ZeroMemory(px);
 
     constexpr s32 k_supersample_scale = 10;
     auto const scaled_width = size.width * k_supersample_scale;
     auto const scaled_height = size.height * k_supersample_scale;
 
-    auto const ranges = scratch_allocator.AllocateExactSizeUninitialised<IntRange>((usize)scaled_width);
+    auto const ranges = scratch_allocator.Alloc<IntRange>((usize)scaled_width);
 
     auto const mid_y = scaled_height / 2;
     s32 min_y = scaled_height - 1;
@@ -716,8 +716,8 @@ TEST_CASE(TestIntegerFormatsMatchFloat) {
     for (auto const format : Array {AudioSampleFormat::Int16, AudioSampleFormat::Int24}) {
         CAPTURE((u32)format);
 
-        auto const storage = tester.scratch_arena.AllocateExactSizeUninitialised<u8>(
-            (k_num_samples * BytesPerSample(format)) + k_audio_data_padding_bytes);
+        auto const storage = tester.scratch_arena.Alloc<u8>((k_num_samples * BytesPerSample(format)) +
+                                                            k_audio_data_padding_bytes);
         for (auto const sample_index : Range(k_num_samples)) {
             // Includes the extremes of the format's range.
             auto const value = sample_index == 0   ? -1.0f
@@ -801,8 +801,8 @@ TEST_REGISTRATION(RegisterSamplePlayheadTests) {
 [[maybe_unused]] static AudioData
 AllocateBenchmarkAudio(u32 num_frames, u8 channels, AudioSampleFormat format) {
     auto const num_samples = (usize)num_frames * channels;
-    auto const storage = PageAllocator::Instance().AllocateExactSizeUninitialised<u8>(
-        (num_samples * BytesPerSample(format)) + k_audio_data_padding_bytes);
+    auto const storage = PageAllocator::Instance().Alloc<u8>((num_samples * BytesPerSample(format)) +
+                                                             k_audio_data_padding_bytes);
     for (auto const sample_index : Range(num_samples)) {
         auto const frame_index = sample_index / channels;
         WriteSampleInFormat(storage.data + (sample_index * BytesPerSample(format)),

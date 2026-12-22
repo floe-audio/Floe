@@ -150,13 +150,7 @@ struct AllocatingWriter : MemoryWriter {
             return {};
         }
         auto result = writer.buffer;
-        if (result.size > size) {
-            result = allocator.Resize({
-                .allocation = writer.buffer,
-                .new_size = size,
-                .move_memory_handler = Allocator::MoveMemoryHandlerForType<u8>(&size),
-            });
-        }
+        result = allocator.ShrinkTo(result, size);
         writer.buffer = {};
         writer.buffer_used = 0;
         return {result.data, size};
@@ -199,7 +193,7 @@ struct AllocatingWriter : MemoryWriter {
     }
 
     void Grow(usize new_capacity) {
-        writer.buffer = allocator.Reallocate<u8>(new_capacity, writer.buffer, writer.buffer_used, true);
+        writer.buffer = allocator.ReallocBytesOversized(writer.buffer, 1, new_capacity, writer.buffer_used);
         ASSERT(writer.buffer.size >= new_capacity);
     }
 

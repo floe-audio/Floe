@@ -10,7 +10,7 @@
 
 // Bank-relative preset paths must be portable and stay inside the bank folder.
 static String ValidatedDefaultPreset(String value, ArenaAllocator& arena) {
-    auto const path = arena.AllocateExactSizeUninitialised<char>(value.size);
+    auto const path = arena.Alloc<char>(value.size);
     for (auto const index : Range(value.size))
         path[index] = value[index] == '\\' ? '/' : value[index];
 

@@ -151,7 +151,7 @@ UpdateLibraryJobs(Server& server, ArenaAllocator& scratch_arena, Optional<Direct
 
         auto const dirs_to_watch = ({
             auto const scan_folders = GetFolders(server.scan_folders, scratch_arena);
-            auto dirs = scratch_arena.AllocateExactSizeUninitialised<DirectoryToWatch>(scan_folders.size);
+            auto dirs = scratch_arena.Alloc<DirectoryToWatch>(scan_folders.size);
             for (auto const [i, path] : Enumerate(scan_folders)) {
                 dirs[i] = {
                     .path = path, // Already in the scratch arena.
@@ -552,10 +552,9 @@ static ListedInstrument* FetchOrCreateInstrument(LibrariesAtomicList::Node& lib_
         .ref_count = 0u,
     };
 
-    new_inst->inst.audio_datas =
-        new_inst->arena.AllocateExactSizeUninitialised<AudioData const*>(inst.regions.size);
+    new_inst->inst.audio_datas = new_inst->arena.Alloc<AudioData const*>(inst.regions.size);
 
-    auto audio_data_set = new_inst->arena.AllocateExactSizeUninitialised<ListedAudioData*>(inst.regions.size);
+    auto audio_data_set = new_inst->arena.Alloc<ListedAudioData*>(inst.regions.size);
     usize audio_data_set_size = 0;
 
     for (auto region_index : Range(inst.regions.size)) {
@@ -574,8 +573,7 @@ static ListedInstrument* FetchOrCreateInstrument(LibrariesAtomicList::Node& lib_
     }
 
     ASSERT(audio_data_set_size);
-    new_inst->audio_data_set =
-        new_inst->arena.ResizeType(audio_data_set, audio_data_set_size, audio_data_set_size);
+    new_inst->audio_data_set = new_inst->arena.ShrinkTo(audio_data_set, audio_data_set_size);
 
     for (auto d : new_inst->audio_data_set)
         d->ref_count.FetchAdd(1, RmwMemoryOrder::Relaxed);
@@ -1267,7 +1265,7 @@ static void ServerThreadProc(Server& server) {
         pending_resources.thread_pool_jobs.WaitUntilZero();
 
         RemoveUnreferencedObjects(server);
-        scratch_arena.ResetCursorAndConsolidateRegions();
+        scratch_arena.Reset();
     }
 
     // It's necessary to do this at the end of this function because it is not guaranteed to be called in the

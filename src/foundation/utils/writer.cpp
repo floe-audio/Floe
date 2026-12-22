@@ -117,7 +117,7 @@ TEST_CASE(TestWriter) {
 
     SUBCASE("allocating continues an existing allocation") {
         LeakDetectingAllocator a;
-        auto const allocation = a.Reallocate<u8>(8, {}, 0, true);
+        auto const allocation = a.AllocBytesOversized(8, 1);
         CopyMemory(allocation.data, "abc", 3);
 
         AllocatingWriter aw {a, allocation, 3};

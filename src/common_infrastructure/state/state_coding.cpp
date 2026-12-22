@@ -1518,7 +1518,7 @@ struct StateCoder {
             TRY(ReadOrWriteData(&size, sizeof(size)));
 
             if (size) {
-                if (IsReading()) string = allocator.AllocateExactSizeUninitialised<char>(size);
+                if (IsReading()) string = allocator.Alloc<char>(size);
                 TRY(ReadOrWriteData((void*)string.data, size));
             }
         }
@@ -2747,7 +2747,7 @@ TEST_CASE(TestFuzzingJsonState) {
 
     for (auto const i : Range((u32)k_num_parameters)) {
         auto& scratch_arena = tester.scratch_arena;
-        scratch_arena.ResetCursorAndConsolidateRegions();
+        scratch_arena.Reset();
 
         auto const param = ParamIndex(i);
         auto const& info = k_param_descriptors[i];

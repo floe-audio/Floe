@@ -113,7 +113,7 @@ ErrorCodeOr<DecryptingReader> CreateDecryptingReader(Reader& source,
                                                      Span<u8 const> package_key,
                                                      Allocator& allocator) {
     ASSERT(package_key.size == k_key_size);
-    auto buf = allocator.Allocate({.size = header.chunk_size, .alignment = 1});
+    auto buf = allocator.AllocBytes(header.chunk_size, 1);
 
     return DecryptingReader {
         .source = &source,
@@ -200,7 +200,7 @@ ErrorCodeOr<Span<u8>> Encrypt(Span<u8 const> plaintext, Span<u8 const> package_k
 
     // Calculate total output size
     auto const output_size = sizeof(Header) + plaintext.size + (num_chunks * k_tag_size);
-    auto output = arena.AllocateExactSizeUninitialised<u8>(output_size);
+    auto output = arena.Alloc<u8>(output_size);
 
     Header header {};
     header.magic = k_magic;

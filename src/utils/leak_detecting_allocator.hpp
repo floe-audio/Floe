@@ -17,7 +17,9 @@ class LeakDetectingAllocator : public Allocator {
   public:
     ~LeakDetectingAllocator();
 
-    Span<u8> DoCommand(AllocatorCommandUnion const& options) override;
+    Span<u8> DoAlloc(usize size, usize alignment) override;
+    bool DoTryResizeInPlace(Span<u8> allocation, usize new_size) override;
+    void DoFree(Span<u8> allocation) override;
 
   private:
     Mutex m_lock {};

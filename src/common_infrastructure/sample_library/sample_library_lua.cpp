@@ -88,15 +88,7 @@ struct LuaAllocator {
         max_allocation_size = Max(max_allocation_size, size);
         auto const bucket_index = BucketSizeIndex(size);
 
-        if (bucket_index == k_invalid_bucket) {
-            return arena
-                .Allocate({
-                    .size = size,
-                    .alignment = k_max_alignment,
-                    .allow_oversized_result = false,
-                })
-                .data;
-        }
+        if (bucket_index == k_invalid_bucket) return arena.AllocBytes(size, k_max_alignment).data;
 
         auto& free_list = free_lists[bucket_index];
         if (free_list != nullptr) {
@@ -105,13 +97,7 @@ struct LuaAllocator {
             return result;
         }
 
-        return arena
-            .Allocate({
-                .size = k_bucket_sizes[bucket_index],
-                .alignment = k_max_alignment,
-                .allow_oversized_result = false,
-            })
-            .data;
+        return arena.AllocBytes(k_bucket_sizes[bucket_index], k_max_alignment).data;
     }
 
     void Free(ArenaAllocator& arena, void* ptr, usize size) {
@@ -134,7 +120,12 @@ struct LuaAllocator {
         auto const new_bucket = BucketSizeIndex(new_size);
 
         if (old_bucket == k_invalid_bucket)
-            return arena.Reallocate<u8>(new_size, {(u8*)ptr, old_size}, old_size, false).data;
+            return arena
+                .ReallocBytesOversized({(u8*)ptr, old_size},
+                                       k_max_alignment,
+                                       new_size,
+                                       Min(old_size, new_size))
+                .data;
 
         if (old_bucket == new_bucket) return ptr;
 
@@ -186,7 +177,7 @@ static void MovePendingItemsToInstruments(ArenaAppendList<PendingInstrumentItem<
 
     for (auto const& pending : pending_items) {
         auto& items = pending.instrument->*instrument_items;
-        if (!items.data) items = {result_arena.AllocateExactSizeUninitialised<Type>(items.size).data, 0};
+        if (!items.data) items = {result_arena.Alloc<Type>(items.size).data, 0};
         items.data[items.size++] = pending.item;
     }
 }
@@ -1260,8 +1251,7 @@ struct TableFields<Region> {
                             auto const len = lua_tointeger(ctx.lua, -1);
                             lua_pop(ctx.lua, 1);
                             auto const slices =
-                                ctx.result_arena.AllocateExactSizeUninitialised<Region::Slice>(
-                                    CheckedCast<usize>(len));
+                                ctx.result_arena.Alloc<Region::Slice>(CheckedCast<usize>(len));
 
                             for (lua_Integer i = 1; i <= len; i++) {
                                 lua_rawgeti(ctx.lua, -1, i);
@@ -3283,7 +3273,7 @@ TEST_CASE(TestIncorrectParameters) {
         for (auto const type : ::Range(ToInt(InterpretedTypes::Count))) {
             for (auto const field_index : ::Range(printer.struct_fields[type].size)) {
                 auto arena_pos = arena.TotalUsed();
-                DEFER { arena.TryShrinkTotalUsed(arena_pos); };
+                DEFER { arena.RewindTo(arena_pos); };
 
                 AllocatingWriter printed {arena};
                 MUST(printer.PrintWholeLua(

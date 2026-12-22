@@ -40,7 +40,7 @@ struct CircularBuffer {
         auto const next_size = NextPowerOf2(Max(size, 8u));
         auto const initial_read = Mask(read);
 
-        auto data = a.Reallocate<Type>(next_size, buffer.ToByteSpan(), initial_size, false);
+        auto data = a.template ReallocOversized<Type>(buffer.ToByteSpan(), initial_size, next_size);
         buffer = {(Type*)(void*)data.data, next_size};
 
         if (initial_read) __builtin_memcpy(&buffer[initial_size], &buffer[0], initial_size * sizeof(Type));

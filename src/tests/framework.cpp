@@ -439,7 +439,7 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
             tester.fixture_pointer = nullptr;
             tester.delete_fixture = nullptr;
             tester.current_test_num_assertions = 0;
-            tester.fixture_arena.ResetCursorAndConsolidateRegions();
+            tester.fixture_arena.Reset();
 
             Stopwatch const stopwatch;
             AllocatingWriter output_writer {tester.arena};
@@ -459,8 +459,8 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
             bool run_test = true;
             do {
                 ASSERT(tester.last_capture == nullptr);
-                tester.capture_arena.ResetCursorAndConsolidateRegions();
-                tester.scratch_arena.ResetCursorAndConsolidateRegions();
+                tester.capture_arena.Reset();
+                tester.scratch_arena.Reset();
                 tester.should_reenter = false;
                 tester.subcases_current_max_level = 0;
                 Clear(tester.subcases_stack);

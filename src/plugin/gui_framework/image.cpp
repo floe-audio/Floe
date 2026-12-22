@@ -57,7 +57,7 @@ static ErrorCodeOr<ImageBytes> DecodeJpgOrPng(Span<u8 const> image_data, Allocat
     // It's a bit silly, but stb_image doesn't let us allocate the image data in an arena allocator, so we
     // just copy it here.
     auto const num_bytes = CheckedCast<usize>(width) * CheckedCast<usize>(height) * k_rgba_channels;
-    auto rgba_arena = allocator.AllocateExactSizeUninitialised<u8>(num_bytes);
+    auto rgba_arena = allocator.Alloc<u8>(num_bytes);
     CopyMemory(rgba_arena.data, rgba, num_bytes);
     stbi_image_free(rgba);
 
@@ -99,9 +99,7 @@ Optional<ImageBytes> ResizeImage(ImageBytes image, u16 new_width, Allocator& all
     };
 
     ImageBytes result {
-        .rgba =
-            allocator.AllocateExactSizeUninitialised<u8>(new_size.width * new_size.height * k_rgba_channels)
-                .data,
+        .rgba = allocator.Alloc<u8>(new_size.width * new_size.height * k_rgba_channels).data,
         .size = new_size,
     };
 
@@ -241,13 +239,13 @@ static bool BoxBlur(ImageF32 in, f32x4* out, u16 radius) {
 }
 
 static f32x4* CreateBlurredImage(Allocator& arena, ImageF32 original, u16 blur_radius) {
-    auto const result = arena.AllocateExactSizeUninitialised<f32x4>(original.NumPixels()).data;
+    auto const result = arena.Alloc<f32x4>(original.NumPixels()).data;
     if (!BoxBlur(original, result, blur_radius)) CopyMemory(result, original.rgba.data, original.NumBytes());
     return result;
 }
 
 static ImageF32 ImageBytesToImageF32(ImageBytes image, Allocator& arena) {
-    auto const result = arena.AllocateExactSizeUninitialised<f32x4>(image.NumPixels());
+    auto const result = arena.Alloc<f32x4>(image.NumPixels());
     for (auto [pixel_index, pixel] : Enumerate(result)) {
         auto const bytes = LoadUnalignedToType<u8x4>(image.rgba + (pixel_index * k_rgba_channels));
         pixel = ConvertVector(bytes, f32x4) / 255.0f;
@@ -408,7 +406,7 @@ TEST_CASE(TestBlurZeroHeight) {
     constexpr u16 k_width = 100;
     constexpr u16 k_height = 1;
     auto const num_pixels = k_width * k_height;
-    auto rgba_data = tester.scratch_arena.AllocateExactSizeUninitialised<u8>(num_pixels * k_rgba_channels);
+    auto rgba_data = tester.scratch_arena.Alloc<u8>(num_pixels * k_rgba_channels);
 
     for (auto const [i, byte] : Enumerate(rgba_data))
         byte = (u8)(i % 256);
@@ -442,7 +440,7 @@ TEST_CASE(TestBlurTallNarrowImage) {
     constexpr u16 k_width = 2;
     constexpr u16 k_height = 100;
     auto const num_pixels = k_width * k_height;
-    auto rgba_data = tester.scratch_arena.AllocateExactSizeUninitialised<u8>(num_pixels * k_rgba_channels);
+    auto rgba_data = tester.scratch_arena.Alloc<u8>(num_pixels * k_rgba_channels);
 
     for (auto const [i, byte] : Enumerate(rgba_data))
         byte = (u8)(i % 256);
@@ -465,7 +463,7 @@ TEST_CASE(TestBlurExtremeAspectRatio) {
     constexpr u16 k_width = 20;
     constexpr u16 k_height = 1;
     auto const num_pixels = k_width * k_height;
-    auto rgba_data = tester.scratch_arena.AllocateExactSizeUninitialised<u8>(num_pixels * k_rgba_channels);
+    auto rgba_data = tester.scratch_arena.Alloc<u8>(num_pixels * k_rgba_channels);
 
     for (auto const [i, byte] : Enumerate(rgba_data))
         byte = (u8)(((i * 17) + 42) % 256);
@@ -496,7 +494,7 @@ TEST_CASE(TestBlurMaxRadius) {
     constexpr u16 k_width = 64;
     constexpr u16 k_height = 64;
     auto const num_pixels = k_width * k_height;
-    auto rgba_data = tester.scratch_arena.AllocateExactSizeUninitialised<u8>(num_pixels * k_rgba_channels);
+    auto rgba_data = tester.scratch_arena.Alloc<u8>(num_pixels * k_rgba_channels);
 
     for (auto const [i, byte] : Enumerate(rgba_data))
         byte = (u8)((i * 7) % 256);
@@ -526,8 +524,7 @@ TEST_CASE(TestBlurPowerOfTwo) {
 
     for (auto const size : Array<u16, 5> {2, 4, 8, 16, 32}) {
         auto const num_pixels = (usize)size * size;
-        auto rgba_data =
-            tester.scratch_arena.AllocateExactSizeUninitialised<u8>(num_pixels * k_rgba_channels);
+        auto rgba_data = tester.scratch_arena.Alloc<u8>(num_pixels * k_rgba_channels);
 
         for (auto const [i, byte] : Enumerate(rgba_data))
             byte = (u8)(i % 256);
@@ -568,8 +565,7 @@ TEST_CASE(TestBlurRealisticSizes) {
         ArenaAllocator result_arena {PageAllocator::Instance()};
 
         auto const num_pixels = (usize)size.w * size.h;
-        auto rgba_data =
-            tester.scratch_arena.AllocateExactSizeUninitialised<u8>(num_pixels * k_rgba_channels);
+        auto rgba_data = tester.scratch_arena.Alloc<u8>(num_pixels * k_rgba_channels);
 
         for (auto const [i, byte] : Enumerate(rgba_data))
             byte = (u8)(((i * 13) + 7) % 256);

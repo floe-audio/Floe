@@ -350,7 +350,7 @@ void GuiUpdate(GuiState& g) {
 
     g.voice_blip_markers = g.engine.processor.voice_pool.voice_blip_markers_for_gui.Consume().data;
 
-    g.scratch_arena.ResetCursorAndConsolidateRegions();
+    g.scratch_arena.Reset();
 
     layout::ReserveItemsCapacity(g.layout, g.scratch_arena, 2048);
     DEFER {

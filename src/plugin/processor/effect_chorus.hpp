@@ -30,8 +30,7 @@ struct ChorusProcessor {
 
         if (delay_line.buffer.size) PageAllocator::Instance().Free(delay_line.buffer.ToByteSpan());
         delay_line.size_float = (new_delay_time_ms / 1000) * sample_rate;
-        delay_line.buffer = PageAllocator::Instance().AllocateExactSizeUninitialised<f32x2>(
-            Max((u32)delay_line.size_float, 1u));
+        delay_line.buffer = PageAllocator::Instance().Alloc<f32x2>(Max((u32)delay_line.size_float, 1u));
         Reset();
     }
 

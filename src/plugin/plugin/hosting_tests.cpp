@@ -146,7 +146,7 @@ struct EventQueue {
     template <typename EventType>
     EventType* AppendUninit(ArenaAllocator& arena) {
         auto node = arena.New<Node>();
-        auto header = arena.Allocate({.size = sizeof(EventType), .alignment = k_max_alignment});
+        auto header = arena.AllocBytes(sizeof(EventType), k_max_alignment);
         node->header = CheckedPointerCast<clap_event_header*>(header.data);
         DoublyLinkedListAppend(*this, node);
         ++size;
@@ -238,9 +238,9 @@ Process(tests::Tester& tester, clap_plugin const* plugin, ArenaAllocator& arena,
 
     Span<Span<f32>> result {};
     if (options.capture_output) {
-        result = arena.AllocateExactSizeUninitialised<Span<f32>>(options.num_channels);
+        result = arena.Alloc<Span<f32>>(options.num_channels);
         for (auto c : Range(options.num_channels))
-            result[c] = arena.AllocateExactSizeUninitialised<f32>(options.num_frames);
+            result[c] = arena.Alloc<f32>(options.num_frames);
     }
 
     u32 block_size = options.constant_block_size;
@@ -361,8 +361,7 @@ ErrorCodeOr<void> WriteWaveFile(String filename, ArenaAllocator& scratch_arena, 
 
     auto file = TRY(OpenFile(filename, FileMode::Write()));
 
-    auto data_pcm_16_interleaved =
-        scratch_arena.AllocateExactSizeUninitialised<s16>(args.num_frames * args.num_channels);
+    auto data_pcm_16_interleaved = scratch_arena.Alloc<s16>(args.num_frames * args.num_channels);
     for (auto const frame : Range(args.num_frames)) {
         for (auto const chan : Range(args.num_channels)) {
             auto const value = args.data[chan][frame];

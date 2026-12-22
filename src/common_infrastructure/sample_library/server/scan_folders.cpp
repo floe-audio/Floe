@@ -162,7 +162,7 @@ void SetFolders(ScanFolders& sf, Span<String const> new_folders) {
 Span<String> GetFolders(ScanFolders const& sf, ArenaAllocator& a) {
     sf.mutex.Lock();
     DEFER { sf.mutex.Unlock(); };
-    auto const result = a.AllocateExactSizeUninitialised<String>(sf.folders.size);
+    auto const result = a.Alloc<String>(sf.folders.size);
     for (auto const i : Range(sf.folders.size))
         result[i] = a.Clone(sf.folders[i].path);
     return result;

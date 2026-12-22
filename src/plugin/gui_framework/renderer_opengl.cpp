@@ -325,7 +325,7 @@ struct OpenGLRenderer : public Renderer {
         }
         if (w <= 0 || h <= 0) return k_nullopt;
 
-        auto data = arena.AllocateExactSizeUninitialised<u8>((usize)w * (usize)h * 3).data;
+        auto data = arena.Alloc<u8>((usize)w * (usize)h * 3).data;
 
         GLint last_pack_alignment;
         glGetIntegerv(GL_PACK_ALIGNMENT, &last_pack_alignment);
@@ -339,7 +339,7 @@ struct OpenGLRenderer : public Renderer {
 
         // Flip vertically in place.
         auto const stride = (usize)w * 3;
-        auto const row = arena.AllocateExactSizeUninitialised<u8>(stride).data;
+        auto const row = arena.Alloc<u8>(stride).data;
         for (auto const i : Range(h / 2)) {
             auto const top = data + ((usize)i * stride);
             auto const bot = data + ((usize)(h - 1 - i) * stride);

@@ -139,7 +139,7 @@ struct ThreadPool {
             if (f) (*f)();
 
             if (thread_pool->m_thread_stop_requested.Load(LoadMemoryOrder::Acquire)) return;
-            scratch_arena.ResetCursorAndConsolidateRegions();
+            scratch_arena.Reset();
         }
     }
 

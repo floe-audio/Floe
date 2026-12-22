@@ -91,8 +91,7 @@ static usize IdStringFromAuthorAndName(String author, String name, MutableString
 }
 
 String IdStringFromAuthorAndNameAlloc(String author, String name, Allocator& allocator) {
-    auto const result = allocator.AllocateExactSizeUninitialised<char>(author.size + name.size +
-                                                                       k_default_library_id_separator.size);
+    auto const result = allocator.Alloc<char>(author.size + name.size + k_default_library_id_separator.size);
     IdStringFromAuthorAndName(author, name, result);
     return result;
 }
@@ -113,8 +112,7 @@ static usize IdStringForMdataLibrary(String name, MutableString out) {
 }
 
 String IdStringForMdataLibraryAlloc(String name, Allocator& arena) {
-    auto const result =
-        arena.AllocateExactSizeUninitialised<char>(name.size + k_mirage_library_id_suffix.size);
+    auto const result = arena.Alloc<char>(name.size + k_mirage_library_id_suffix.size);
     IdStringForMdataLibrary(name, result);
     return result;
 }
@@ -240,7 +238,7 @@ static void AddItemFromFolder(FolderNode const* node, auto output_items, usize& 
 
 static auto BuildSorted(Allocator& arena, auto hash_table, FolderNode const* root_folder) {
     using ValueType = typename decltype(hash_table)::ValueType;
-    auto result = arena.AllocateExactSizeUninitialised<ValueType>(hash_table.size);
+    auto result = arena.Alloc<ValueType>(hash_table.size);
     if (result.size) ASSERT(result.data);
     usize index = 0;
 

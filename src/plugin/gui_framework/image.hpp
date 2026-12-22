@@ -20,7 +20,7 @@ struct ImageBytes {
     }
     ImageBytes Clone(Allocator& a) const {
         auto const num_bytes = NumBytes();
-        auto new_rgba = a.AllocateExactSizeUninitialised<u8>(num_bytes).data;
+        auto new_rgba = a.Alloc<u8>(num_bytes).data;
         CopyMemory(new_rgba, rgba, num_bytes);
         return {.rgba = new_rgba, .size = size};
     }

@@ -145,7 +145,7 @@ static WCHAR* NullTermWideString(GuiFramework& framework, String str) {
 static WString WindowText(ArenaAllocator& arena, HWND window) {
     auto const len = GetWindowTextLengthW(window);
     if (len <= 0) return {};
-    auto const buffer = arena.AllocateExactSizeUninitialised<wchar_t>((usize)len + 1);
+    auto const buffer = arena.Alloc<wchar_t>((usize)len + 1);
     auto const num_copied = GetWindowTextW(window, buffer.data, len + 1);
     return buffer.SubSpan(0, (usize)Clamp(num_copied, 0, len));
 }
@@ -425,7 +425,7 @@ void ExitProgram(GuiFramework& framework) {
 bool AutorunMode(GuiFramework& framework) { return framework.autorun_mode; }
 
 void EditWidget(GuiFramework& framework, u32 id, EditWidgetOptions const& options) {
-    framework.scratch_arena.ResetCursorAndConsolidateRegions();
+    framework.scratch_arena.Reset();
     auto& widget = framework.widgets[id];
 
     if (options.visible) {
@@ -533,7 +533,7 @@ u32 CreateStackLayoutWidget(GuiFramework& framework, Optional<u32> parent_id, Wi
 }
 
 u32 CreateWidget(GuiFramework& framework, u32 page, WidgetOptions options) {
-    framework.scratch_arena.ResetCursorAndConsolidateRegions();
+    framework.scratch_arena.Reset();
     // IMPROVE: review usage of WS_TABSTOP
     // https://devblogs.microsoft.com/oldnewthing/20031021-00/?p=42083
 
@@ -707,8 +707,8 @@ u32 CreateWidget(GuiFramework& framework, u32 page, WidgetOptions options) {
                 bitmap_info.bmiHeader.biPlanes = 1;
                 bitmap_info.bmiHeader.biCompression = BI_RGB;
 
-                auto const bgra_data = PageAllocator::Instance().AllocateExactSizeUninitialised<u8>(
-                    image_opts.size.width * image_opts.size.height * 4);
+                auto const bgra_data =
+                    PageAllocator::Instance().Alloc<u8>(image_opts.size.width * image_opts.size.height * 4);
                 for (auto const i : Range<u32>(image_opts.size.width * image_opts.size.height)) {
                     bgra_data[(i * 4u) + 0] = image_opts.rgba_data[(i * 4u) + 2];
                     bgra_data[(i * 4u) + 1] = image_opts.rgba_data[(i * 4u) + 1];

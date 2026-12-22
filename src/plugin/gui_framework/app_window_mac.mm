@@ -86,7 +86,7 @@ bool PollNativeFilePicker(AppWindow& window) {
     // When presented as a sheet, the panel may still be on-screen when the completion handler runs.
     [native_file_picker.panel orderOut:nil];
     window.frame_state.file_picker_results = {};
-    window.file_picker_result_arena.ResetCursorAndConsolidateRegions();
+    window.file_picker_result_arena.Reset();
 
     bool update_gui = false;
 

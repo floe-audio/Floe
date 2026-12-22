@@ -23,50 +23,33 @@ LeakDetectingAllocator::~LeakDetectingAllocator() {
     ASSERT_EQ(m_allocations.size, 0u);
 }
 
-Span<u8> LeakDetectingAllocator::DoCommand(AllocatorCommandUnion const& command_union) {
-    switch (command_union.tag) {
-        case AllocatorCommand::Allocate: {
-            auto const& cmd = command_union.Get<AllocateCommand>();
-            auto result = Malloc::Instance().DoCommand(cmd);
-            {
-                ScopedMutexLock const lock(m_lock);
-                Append(m_allocations, {result, CurrentStacktrace().ReleaseValueOr({})});
-            }
-            FillMemory(result.ToByteSpan(), 0xcd); // fill it with unusual data
-            return result;
-        }
-
-        case AllocatorCommand::Free: {
-            auto const& cmd = command_union.Get<FreeCommand>();
-            Malloc::Instance().DoCommand(cmd);
-            ScopedMutexLock const lock(m_lock);
-            auto const removed = RemoveValueIf(m_allocations, [memory = cmd.allocation](Allocation const& v) {
-                return memory.data == v.data.data;
-            });
-            ASSERT(removed != 0);
-            return {};
-        }
-
-        case AllocatorCommand::Resize: {
-            auto const& cmd = command_union.Get<ResizeCommand>();
-            {
-                ScopedMutexLock const lock(m_lock);
-                auto const removed =
-                    RemoveValueIf(m_allocations, [memory = cmd.allocation](Allocation const& v) {
-                        return memory.data == v.data.data;
-                    });
-                ASSERT(removed != 0);
-            }
-
-            auto result = Malloc::Instance().DoCommand(cmd);
-
-            {
-                ScopedMutexLock const lock(m_lock);
-                Append(m_allocations, {result, CurrentStacktrace()});
-            }
-
-            return result;
-        }
+Span<u8> LeakDetectingAllocator::DoAlloc(usize size, usize alignment) {
+    auto const result = Malloc::Instance().AllocBytesOversized(size, alignment);
+    {
+        ScopedMutexLock const lock(m_lock);
+        Append(m_allocations, {result, CurrentStacktrace().ReleaseValueOr({})});
     }
-    return {};
+    FillMemory(result, 0xcd); // fill it with unusual data
+    return result;
+}
+
+bool LeakDetectingAllocator::DoTryResizeInPlace(Span<u8> allocation, usize new_size) {
+    if (!Malloc::Instance().TryResizeInPlace(allocation, new_size)) return false;
+    ScopedMutexLock const lock(m_lock);
+    for (auto& tracked : m_allocations)
+        if (tracked.data.data == allocation.data) {
+            tracked.data.size = new_size;
+            return true;
+        }
+    PanicIfReached();
+    return true;
+}
+
+void LeakDetectingAllocator::DoFree(Span<u8> allocation) {
+    Malloc::Instance().Free(allocation);
+    ScopedMutexLock const lock(m_lock);
+    auto const removed = RemoveValueIf(m_allocations, [allocation](Allocation const& v) {
+        return allocation.data == v.data.data;
+    });
+    ASSERT(removed != 0);
 }

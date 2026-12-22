@@ -87,7 +87,7 @@ struct Reader {
         if (memory) {
             return Span<u8 const> {memory, size};
         } else {
-            auto result = arena.AllocateExactSizeUninitialised<u8>(size);
+            auto result = arena.Alloc<u8>(size);
             TRY(Read(result));
             return result;
         }

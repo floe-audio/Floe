@@ -272,10 +272,10 @@ struct HashTable {
         auto const capacity = NextPowerOf2(Max(4uz, count, size) * 2);
 
         if constexpr (k_ordering == HashTableOrdering::Ordered) {
-            auto mem = allocator.Reallocate<usize>(capacity,
-                                                   Span {order_indices, current_capacity}.ToByteSpan(),
-                                                   0,
-                                                   true);
+            auto mem = allocator.template ReallocOversized<usize>(
+                Span {order_indices, current_capacity}.ToByteSpan(),
+                0,
+                capacity);
             ASSERT(mem.data != nullptr);
             order_indices = CheckedPointerCast<usize*>(mem.data);
         }

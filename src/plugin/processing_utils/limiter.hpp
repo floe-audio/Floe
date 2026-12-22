@@ -33,7 +33,7 @@ class SlidingWindowMin {
         // Just before a push, the deque can already hold up to (window_size + 1) live entries (the
         // invariant maintained after the previous push's front-eviction). The push itself needs a free
         // slot to write into before front-eviction runs again, so capacity must be (window_size + 2).
-        m_buffer = PageAllocator::Instance().AllocateExactSizeUninitialised<Entry>(window_size + 2);
+        m_buffer = PageAllocator::Instance().Alloc<Entry>(window_size + 2);
         Reset();
     }
 
@@ -130,9 +130,8 @@ class LimiterDsp {
         auto const lookahead_samples = Max(1u, (u32)Round(k_limiter_lookahead_ms * 0.001f * sample_rate));
         auto const delay_samples = lookahead_samples + TruePeakDetector::k_group_delay_samples;
 
-        m_delay_buffer = PageAllocator::Instance().AllocateExactSizeUninitialised<f32x2>(delay_samples);
-        m_attack_average_buffer =
-            PageAllocator::Instance().AllocateExactSizeUninitialised<f32>(lookahead_samples);
+        m_delay_buffer = PageAllocator::Instance().Alloc<f32x2>(delay_samples);
+        m_attack_average_buffer = PageAllocator::Instance().Alloc<f32>(lookahead_samples);
         m_gain_window.PrepareToPlay(lookahead_samples);
 
         input_peak_meter.PrepareToPlay(sample_rate);

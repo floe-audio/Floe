@@ -74,7 +74,7 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
     DEFER { native.picker = false; };
 
     window.frame_state.file_picker_results.Clear();
-    window.file_picker_result_arena.ResetCursorAndConsolidateRegions();
+    window.file_picker_result_arena.Reset();
 
     // IMPROVE: use Gtk Dialog directly instead of zenity so that we can associate the dialog with the window
     // so that there is better UX for the dialog appearing on top of the window.

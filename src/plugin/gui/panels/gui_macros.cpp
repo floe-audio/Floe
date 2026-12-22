@@ -44,10 +44,9 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
     auto const macro_name = (String)g.engine.macro_names[macro_index];
 
     auto const value_string = [&](f32 linear_value) -> String {
-        return descriptor.LinearValueToString(
-            builder.arena.AllocateExactSizeUninitialised<char>(k_max_param_value_string_size),
-            linear_value,
-            {.show_cutoff_in_semitones = show_cutoff_in_semitones});
+        return descriptor.LinearValueToString(builder.arena.Alloc<char>(k_max_param_value_string_size),
+                                              linear_value,
+                                              {.show_cutoff_in_semitones = show_cutoff_in_semitones});
     };
 
     auto const apply_edit = [&](MacroRangeEditResult const& result) {
@@ -715,8 +714,7 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
                             };
                             auto const to_string = [&](f32 linear_value) {
                                 return descriptor.LinearValueToString(
-                                    builder.arena.AllocateExactSizeUninitialised<char>(
-                                        k_max_param_value_string_size),
+                                    builder.arena.Alloc<char>(k_max_param_value_string_size),
                                     linear_value,
                                     {.show_cutoff_in_semitones = show_cutoff_in_semitones});
                             };

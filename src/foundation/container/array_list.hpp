@@ -229,7 +229,7 @@ constexpr void Reserve(ListType& list, Allocator& allocator, usize new_capacity)
     if (new_capacity <= current_capacity) return;
     new_capacity = Max<usize>(4, current_capacity + (current_capacity / 2), new_capacity);
 
-    auto const mem = allocator.Reallocate<Type>(new_capacity, list.AllocatedSpan(), list.size, true);
+    auto const mem = allocator.template ReallocOversized<Type>(list.AllocatedSpan(), list.size, new_capacity);
     ASSERT(mem.data != nullptr);
 
     list.items = {CheckedPointerCast<Type*>(mem.data), list.items.size};
@@ -253,11 +253,7 @@ constexpr void ShrinkToFit(ListType& list, Allocator& allocator) {
         detail::ClearAndFree(list, allocator);
         return;
     }
-    auto const shrunk = allocator.Resize({
-        .allocation = list.AllocatedSpan(),
-        .new_size = initial_size * sizeof(Type),
-        .move_memory_handler = Allocator::MoveMemoryHandlerForType<Type>(&initial_size),
-    });
+    auto const shrunk = allocator.ShrinkTo(list.AllocatedSpan(), initial_size * sizeof(Type));
     list.items = {CheckedPointerCast<Type*>(shrunk.data), initial_size};
     list.capacity_bytes = shrunk.size;
 }

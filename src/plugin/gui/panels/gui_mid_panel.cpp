@@ -285,7 +285,7 @@ static void HandleStandaloneScreenshotHotkey(GuiState& g, GuiFrameContext const&
     ArenaAllocator scratch {PageAllocator::Instance()};
 
     String const slug = ({
-        auto buffer = scratch.AllocateExactSizeUninitialised<char>(lib_name.size);
+        auto buffer = scratch.Alloc<char>(lib_name.size);
         usize size = 0;
         for (auto const c : lib_name)
             if (IsAlphanum(c))

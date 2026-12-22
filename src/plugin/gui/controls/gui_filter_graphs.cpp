@@ -317,8 +317,7 @@ static void DoResetParamsRightClickMenu(GuiState& g,
             .interaction_r = window_r,
             .do_menu_items =
                 [&g, param_indices = ({
-                         auto const copy =
-                             g.scratch_arena.AllocateExactSizeUninitialised<ParamIndex>(param_indices.size);
+                         auto const copy = g.scratch_arena.Alloc<ParamIndex>(param_indices.size);
                          for (auto const i : Range(param_indices.size))
                              copy[i] = param_indices[i];
                          (Span<ParamIndex const>)copy;

@@ -581,7 +581,7 @@ static void ClearImpermanentState(GuiFrameInput& frame_state) {
     frame_state.input_utf32_chars = {};
     frame_state.mouse_scroll_delta_in_lines = 0;
     Clear(frame_state.clipboard_text);
-    frame_state.event_arena.ResetCursorAndConsolidateRegions();
+    frame_state.event_arena.Reset();
     ++frame_state.update_count;
 }
 
@@ -590,7 +590,7 @@ static void ClearImpermanentState(GuiFrameOutput& frame_output) {
     Clear(frame_output.mouse_tracked_rects);
     Clear(frame_output.set_clipboard_text);
     frame_output.file_picker_dialog = k_nullopt;
-    frame_output.file_picker_options_arena.ResetCursorAndConsolidateRegions();
+    frame_output.file_picker_options_arena.Reset();
     Clear(frame_output.draw_lists);
 }
 

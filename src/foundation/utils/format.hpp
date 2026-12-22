@@ -716,7 +716,7 @@ PUBLIC MutableString FormatJoin(Allocator& a, Span<String const> strings, String
     if (strings.size == 0) return {};
 
     auto const total_size = TotalSize(strings) + (separator.size * (strings.size - 1));
-    auto result = a.AllocateExactSizeUninitialised<char>(total_size);
+    auto result = a.Alloc<char>(total_size);
     usize pos = 0;
     for (auto const [i, part] : Enumerate(strings)) {
         WriteAdvance(pos, result, part);
@@ -731,10 +731,9 @@ PUBLIC MutableString FormatJoin(Allocator& a, Span<String const> strings, String
                                                                     Span<String const> strings,
                                                                     String separator = {}) {
     if (!strings.size) return allocated_path;
-    auto result =
-        a.ResizeType(allocated_path,
-                     allocated_path.size,
-                     allocated_path.size + TotalSize(strings) + (separator.size * (strings.size - 1)));
+    auto result = a.Realloc(allocated_path,
+                            allocated_path.size,
+                            allocated_path.size + TotalSize(strings) + (separator.size * (strings.size - 1)));
     usize pos = allocated_path.size;
     for (auto const [i, part] : Enumerate(strings)) {
         WriteAdvance(pos, result, part);
@@ -798,7 +797,7 @@ PUBLIC void Uuid(u64& seed, char* out) {
 }
 
 PUBLIC String Uuid(u64& seed, Allocator& a) {
-    auto result = a.AllocateExactSizeUninitialised<char>(k_uuid_size);
+    auto result = a.Alloc<char>(k_uuid_size);
     Uuid(seed, result.data);
     return result;
 }

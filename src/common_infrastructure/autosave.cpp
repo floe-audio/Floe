@@ -37,7 +37,7 @@ CleanupExcessInstanceAutosaves(AutosaveState& state, FloePaths const& paths, Are
         dir_iterator::Entry const* entry;
         s128 last_modified_time;
     };
-    auto entries_with_times = scratch_arena.AllocateExactSizeUninitialised<EntryWithTime>(entries.size);
+    auto entries_with_times = scratch_arena.Alloc<EntryWithTime>(entries.size);
     for (auto [i, entry] : Enumerate(entries)) {
         auto const path = path::Join(scratch_arena, Array {paths.autosave_path, entry.subpath});
         DEFER { scratch_arena.Free(path.ToByteSpan()); };

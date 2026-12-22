@@ -6,7 +6,7 @@
 #include "tests/framework.hpp"
 
 UndoStepRing::UndoStepRing(Allocator& a, u32 cap) : allocator(a), capacity(cap) {
-    auto const span = allocator.AllocateExactSizeUninitialised<UndoableStep>(capacity);
+    auto const span = allocator.Alloc<UndoableStep>(capacity);
     items = span.data;
 }
 

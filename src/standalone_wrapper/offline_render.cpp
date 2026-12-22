@@ -170,7 +170,7 @@ WriteFlacFile(String path, WriteFlacFileArgs args, ArenaAllocator& scratch_arena
 
     static_assert(sizeof(FLAC__int32) == sizeof(s32));
     constexpr usize k_chunk_frames = 4096;
-    auto const chunk = scratch_arena.AllocateExactSizeUninitialised<s32>(k_chunk_frames * args.num_channels);
+    auto const chunk = scratch_arena.Alloc<s32>(k_chunk_frames * args.num_channels);
     Int24ConversionStats stats {};
     bool success = true;
     for (usize frame_pos = 0; frame_pos < num_frames && success; frame_pos += k_chunk_frames) {

@@ -115,51 +115,18 @@ bool IsRunningUnderDebugger();
 
 class Malloc final : public Allocator {
   public:
-    Span<u8> DoCommand(AllocatorCommandUnion const& command) override {
-        CheckAllocatorCommandIsValid(command);
+    Span<u8> DoAlloc(usize size, usize alignment) override {
+        auto const mem = GlobalAllocOversizeAllowed({.size = size, .align = alignment});
+        return {(u8*)mem.data, mem.size};
+    }
 
-        switch (command.tag) {
-            case AllocatorCommand::Allocate: {
-                auto const& cmd = command.Get<AllocateCommand>();
-                auto mem = GlobalAllocOversizeAllowed({.size = cmd.size, .align = cmd.alignment});
-                if (mem.data == nullptr) Panic("out of memory");
-                return {(u8*)mem.data, cmd.allow_oversized_result ? mem.size : cmd.size};
-            }
-            case AllocatorCommand::Free: {
-                auto const& cmd = command.Get<FreeCommand>();
-                if constexpr (RUNTIME_SAFETY_CHECKS_ON)
-                    FillMemory(cmd.allocation.data, 0xCD, cmd.allocation.size);
-                GlobalFree(cmd.allocation);
-                break;
-            }
-            case AllocatorCommand::Resize: {
-                auto const& cmd = command.Get<ResizeCommand>();
+    bool DoTryResizeInPlace(Span<u8> allocation, usize new_size) override {
+        return new_size < allocation.size;
+    }
 
-                if (cmd.new_size > cmd.allocation.size) {
-                    // IMPROVE: use realloc if no move_mem
-
-                    // fallback: new allocation and move memory
-                    auto new_allocation = GlobalAllocOversizeAllowed(
-                        {.size = cmd.new_size, .align = AlignmentToPreserveOnResize(cmd.allocation.data)});
-                    if (cmd.move_memory_handler.function)
-                        cmd.move_memory_handler.function({.context = cmd.move_memory_handler.context,
-                                                          .destination = new_allocation.data,
-                                                          .source = cmd.allocation.data,
-                                                          .num_bytes = cmd.allocation.size});
-                    GlobalFree(cmd.allocation);
-
-                    return {(u8*)new_allocation.data,
-                            cmd.allow_oversize_result ? new_allocation.size : cmd.new_size};
-                } else if (cmd.new_size < cmd.allocation.size) {
-                    // IMPROVE: use realloc
-
-                    return {cmd.allocation.data, cmd.new_size};
-                } else {
-                    return cmd.allocation;
-                }
-            }
-        }
-        return {};
+    void DoFree(Span<u8> allocation) override {
+        if constexpr (RUNTIME_SAFETY_CHECKS_ON) FillMemory(allocation.data, 0xCD, allocation.size);
+        GlobalFree(allocation);
     }
 
     static Allocator& Instance() {
@@ -177,48 +144,24 @@ class PageAllocator final : public Allocator {
     }
 
   public:
-    Span<u8> DoCommand(AllocatorCommandUnion const& command_union) {
-        CheckAllocatorCommandIsValid(command_union);
+    Span<u8> DoAlloc(usize size, usize alignment) override {
+        auto const request_page_size = AlignUpToPageSize(size);
+        auto const mem = AllocatePages(request_page_size);
+        if (mem == nullptr) return {};
+        ASSERT_EQ(__builtin_align_up((u8*)mem, alignment), (u8*)mem);
+        return {(u8*)mem, request_page_size};
+    }
 
-        switch (command_union.tag) {
-            case AllocatorCommand::Allocate: {
-                auto const& cmd = command_union.Get<AllocateCommand>();
+    bool DoTryResizeInPlace(Span<u8> allocation, usize new_size) override {
+        auto const allocated_size = AlignUpToPageSize(allocation.size);
+        if (new_size > allocation.size) return new_size <= allocated_size;
+        TryShrinkPages(allocation.data, allocated_size, new_size);
+        return true;
+    }
 
-                Span<u8> result;
-                auto const request_page_size = AlignUpToPageSize(cmd.size);
-                auto mem = AllocatePages(request_page_size);
-                if (mem == nullptr) Panic("out of memory");
-                result = {(u8*)mem, request_page_size};
-
-                ASSERT_EQ(__builtin_align_up(result.data, cmd.alignment), result.data);
-
-                return {result.data, cmd.allow_oversized_result ? result.size : cmd.size};
-            }
-
-            case AllocatorCommand::Free: {
-                auto const& cmd = command_union.Get<FreeCommand>();
-                if (cmd.allocation.size == 0) return {};
-
-                FreePages(cmd.allocation.data, AlignUpToPageSize(cmd.allocation.size));
-                return {};
-            }
-
-            case AllocatorCommand::Resize: {
-                auto const& cmd = command_union.Get<ResizeCommand>();
-
-                if (cmd.new_size < cmd.allocation.size) {
-                    TryShrinkPages(cmd.allocation.data, AlignUpToPageSize(cmd.allocation.size), cmd.new_size);
-                    return {cmd.allocation.data, cmd.new_size};
-                } else if (cmd.new_size > cmd.allocation.size) {
-                    // IMPROVE: can the OS grow the page?
-
-                    return ResizeUsingNewAllocation(cmd);
-                } else {
-                    return cmd.allocation;
-                }
-            }
-        }
-        return {};
+    void DoFree(Span<u8> allocation) override {
+        if (allocation.size == 0) return;
+        FreePages(allocation.data, AlignUpToPageSize(allocation.size));
     }
 
     static Allocator& Instance() {

@@ -397,7 +397,7 @@ ErrorCodeOr<MutableString> CurrentBinaryPath(Allocator& a) {
 }
 
 static ErrorCodeOr<WString> VolumeName(const WCHAR* path, ArenaAllocator& arena) {
-    auto buffer = arena.AllocateExactSizeUninitialised<WCHAR>(100);
+    auto buffer = arena.Alloc<WCHAR>(100);
     if (!GetVolumePathNameW(path, buffer.data, (DWORD)buffer.size))
         return FilesystemWin32ErrorCode(GetLastError(), "GetVolumePathNameW");
     return WString {buffer.data, wcslen(buffer.data)};
@@ -437,8 +437,7 @@ ErrorCodeOr<MutableString> TemporaryDirectoryOnSameFilesystemAs(String path, All
         auto const filename =
             Widen(temp_path_arena, UniqueFilename(k_temporary_directory_prefix, "", random_seed)).Value();
 
-        auto wide_result_buffer =
-            temp_path_arena.AllocateExactSizeUninitialised<WCHAR>(base_path.size + filename.size + 1);
+        auto wide_result_buffer = temp_path_arena.Alloc<WCHAR>(base_path.size + filename.size + 1);
         usize pos = 0;
         ASSERT_EQ(base_path[base_path.size - 1], L'\\');
         WriteAdvance(pos, wide_result_buffer, base_path);
@@ -745,14 +744,14 @@ ErrorCodeOr<MutableString> AbsolutePath(Allocator& a, String path) {
     // Relative paths cannot start with the long-path prefix: //?/
     auto const wide_path = TRY(path::MakePathForWin32(path, temp_path_arena, false));
 
-    auto wide_buffer = temp_path_arena.AllocateExactSizeUninitialised<wchar_t>(MAX_PATH + 1);
+    auto wide_buffer = temp_path_arena.Alloc<wchar_t>(MAX_PATH + 1);
 
     auto path_len = GetFullPathNameW(wide_path.path.data, (DWORD)wide_buffer.size, wide_buffer.data, nullptr);
     if (path_len == 0) return FilesystemWin32ErrorCode(GetLastError(), "GetFullPathNameW");
 
     if (path_len >= (DWORD)wide_buffer.size) {
         // The buffer was too small; path_len is the size needed including the null terminator.
-        wide_buffer = temp_path_arena.ResizeType(wide_buffer, 0, path_len);
+        wide_buffer = temp_path_arena.Realloc(wide_buffer, 0, path_len);
         path_len = GetFullPathNameW(wide_path.path.data, (DWORD)wide_buffer.size, wide_buffer.data, nullptr);
         if (path_len == 0) return FilesystemWin32ErrorCode(GetLastError(), "GetFullPathNameW");
     }

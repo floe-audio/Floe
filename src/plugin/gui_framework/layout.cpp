@@ -118,30 +118,13 @@ static Span<u8> Allocation(Context& ctx) { return {(u8*)ctx.items, ctx.capacity 
 void ReserveItemsCapacity(Context& ctx, Allocator& a, u32 new_capacity) {
     if (new_capacity <= ctx.capacity) return;
 
-    if (auto existing_allocation = Allocation(ctx); !existing_allocation.size) {
-        ctx.items = (Item*)(void*)a
-                        .Allocate({
-                            .size = new_capacity * k_total_item_size,
-                            .alignment = k_max_alignment,
-                            .allow_oversized_result = false,
-                        })
-                        .data;
-    } else {
-        ctx.items = (Item*)(void*)a
-                        .Resize({
-                            .allocation = existing_allocation,
-                            .new_size = new_capacity * k_total_item_size,
-                            .allow_oversize_result = false,
-                            .move_memory_handler =
-                                {
-                                    .function =
-                                        [](ResizeCommand::MoveMemoryHandler::Args args) {
-                                            CopyMemory(args.destination, args.source, args.num_bytes);
-                                        },
-                                },
-                        })
-                        .data;
-    }
+    auto const existing_allocation = Allocation(ctx);
+    ctx.items = (Item*)(void*)a
+                    .ReallocBytesOversized(existing_allocation,
+                                           k_max_alignment,
+                                           new_capacity * k_total_item_size,
+                                           existing_allocation.size)
+                    .data;
 
     ctx.capacity = new_capacity;
 

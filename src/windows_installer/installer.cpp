@@ -183,7 +183,7 @@ static Span<u8> RenderStatusIconRgba(ArenaAllocator& arena, StatusIcon icon, u16
     constexpr int k_subsamples = 4;
     constexpr f32 k_stroke_half_width = 0.055f;
 
-    auto const rgba = arena.AllocateExactSizeUninitialised<u8>((usize)size * size * 4);
+    auto const rgba = arena.Alloc<u8>((usize)size * size * 4);
     for (auto const pixel_y : Range((int)size)) {
         for (auto const pixel_x : Range((int)size)) {
             int disc_samples = 0;
@@ -351,7 +351,7 @@ static ErrorCodeOr<AppNames> AppsUsingFile(String file, ArenaAllocator& arena) {
     if (get_list_result == ERROR_SUCCESS) return AppNames {};
     if (get_list_result != ERROR_MORE_DATA) return Win32ErrorCode(get_list_result, "RmGetList");
 
-    auto const infos = arena.AllocateExactSizeUninitialised<RM_PROCESS_INFO>(num_infos_needed);
+    auto const infos = arena.Alloc<RM_PROCESS_INFO>(num_infos_needed);
     num_infos = (UINT)infos.size;
     get_list_result = RmGetList(session, &num_infos_needed, &num_infos, infos.data, &reboot_reasons);
     if (get_list_result != ERROR_SUCCESS) return Win32ErrorCode(get_list_result, "RmGetList");

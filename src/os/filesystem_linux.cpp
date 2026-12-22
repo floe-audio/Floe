@@ -67,7 +67,7 @@ ErrorCodeOr<void> CopyFile(String from, String to, ExistingDestinationHandling e
 }
 
 static Span<char> PasswdBuffer(ArenaAllocator& arena) {
-    return arena.AllocateExactSizeUninitialised<char>(({
+    return arena.Alloc<char>(({
         auto const size = sysconf(_SC_GETPW_R_SIZE_MAX);
         size > 0 ? (usize)size : (usize)1024;
     }));
@@ -378,7 +378,7 @@ static ErrorCodeOr<String> TrashInto(String path, TrashLocation location, Alloca
 
                     ArenaAllocator inner_arena {PageAllocator::Instance()};
                     while (auto const entry = TRY(dir_iterator::Next(it, temp_path_arena))) {
-                        inner_arena.ResetCursorAndConsolidateRegions();
+                        inner_arena.Reset();
 
                         auto const full_destination_nt =
                             Format(inner_arena, "{}/{}\0", temp_dir, entry->subpath);
@@ -552,7 +552,7 @@ static ErrorCodeOr<String> FindMountPoint(char const* path, ArenaAllocator& aren
     if (!mtab) return FilesystemErrnoErrorCode(errno, "setmntent");
     DEFER { endmntent(mtab); };
 
-    auto mnt_buffer = arena.AllocateExactSizeUninitialised<char>(1024);
+    auto mnt_buffer = arena.Alloc<char>(1024);
     struct mntent entry;
 
     while (getmntent_r(mtab, &entry, mnt_buffer.data, (int)mnt_buffer.size) != nullptr) {

@@ -69,7 +69,7 @@ static void BackgroundThread(BackgroundQueue& queue) {
 
     while (true) {
         queue.signaller.WaitUntilSignalledOrSpurious(1000u);
-        scratch_arena.ResetCursorAndConsolidateRegions();
+        scratch_arena.Reset();
 
         bool repeat = false;
         if (auto error = queue.queue.TryPop()) {

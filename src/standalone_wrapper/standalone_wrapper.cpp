@@ -1194,8 +1194,7 @@ static ErrorCodeOr<void> Run(RunOptions options, ArenaAllocator& arena) {
         .activate_after_device_swap = ActivateAfterDeviceSwap,
     };
     {
-        auto alloc =
-            PageAllocator::Instance().AllocateExactSizeUninitialised<f32>(k_max_audio_buffer_frames * 2);
+        auto alloc = PageAllocator::Instance().Alloc<f32>(k_max_audio_buffer_frames * 2);
         standalone.render_scratch[0] = alloc.SubSpan(0, k_max_audio_buffer_frames);
         standalone.render_scratch[1] = alloc.SubSpan(k_max_audio_buffer_frames, k_max_audio_buffer_frames);
     }
@@ -1440,7 +1439,7 @@ static ErrorCodeOr<void> Run(RunOptions options, ArenaAllocator& arena) {
             if (st != PUGL_SUCCESS && st != PUGL_FAILURE) return ErrorCode {st};
         }
 
-        scratch_arena.ResetCursorAndConsolidateRegions();
+        scratch_arena.Reset();
     }
 
     return k_success;

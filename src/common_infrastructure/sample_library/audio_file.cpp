@@ -46,11 +46,7 @@ static u32 IntegerBits(AudioSampleFormat format) {
 
 static Span<u8> AllocateSampleStorage(Allocator& allocator, usize num_samples, AudioSampleFormat format) {
     auto const sample_bytes = num_samples * BytesPerSample(format);
-    auto const storage = allocator.Allocate({
-        .size = sample_bytes + k_audio_data_padding_bytes,
-        .alignment = alignof(f32),
-        .allow_oversized_result = false,
-    });
+    auto const storage = allocator.AllocBytes(sample_bytes + k_audio_data_padding_bytes, alignof(f32));
     ZeroMemory(storage.SubSpan(sample_bytes));
     return storage;
 }
@@ -527,7 +523,7 @@ TEST_CASE(TestAudioFormats) {
             drwav wav;
             REQUIRE(drwav_init_memory(&wav, file_data.data, file_data.size, nullptr));
             DEFER { drwav_uninit(&wav); };
-            auto const reference = a.AllocateExactSizeUninitialised<f32>(audio.NumSamples());
+            auto const reference = a.Alloc<f32>(audio.NumSamples());
             REQUIRE_EQ(drwav_read_pcm_frames_f32(&wav, wav.totalPCMFrameCount, reference.data),
                        (u64)audio.num_frames);
             for (auto const sample_index : Range(audio.NumSamples())) {

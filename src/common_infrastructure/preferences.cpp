@@ -1104,7 +1104,7 @@ void PollForExternalChanges(Preferences& prefs, PollForExternalChangesOptions op
                                                 "failed to poll for preferences changes: {}",
                                                 error);
                                 });
-    DEFER { prefs.watcher_scratch.ResetCursorAndConsolidateRegions(); };
+    DEFER { prefs.watcher_scratch.Reset(); };
 
     for (auto const& change : changes) {
         for (auto const& subpath : change.subpath_changesets) {
@@ -1886,7 +1886,7 @@ TEST_CASE(TestPreferences) {
 
     SUBCASE("store a long string") {
         Preferences prefs;
-        auto long_string = tester.scratch_arena.AllocateExactSizeUninitialised<char>(1000);
+        auto long_string = tester.scratch_arena.Alloc<char>(1000);
         for (auto& c : long_string)
             c = 'a';
         AddValue(prefs, "key"_s, (String)long_string);

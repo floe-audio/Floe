@@ -153,7 +153,7 @@ PUBLIC Span<String> ArgsToStringsSpan(ArenaAllocator& arena, ArgsCstr args, bool
     auto const argv_start_index = (usize)(include_program_name ? 0 : 1);
     auto const result_size = (usize)args.size - argv_start_index;
     if (!result_size) return {};
-    auto result = arena.AllocateExactSizeUninitialised<String>(result_size);
+    auto result = arena.Alloc<String>(result_size);
     for (auto const result_index : Range(result_size))
         result[result_index] = FromNullTerminated(args.args[result_index + argv_start_index]);
     return result;
@@ -281,7 +281,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
         return ErrorCode {e};
     };
 
-    auto result = arena.AllocateExactSizeUninitialised<CommandLineArg>(arg_defs.size);
+    auto result = arena.Alloc<CommandLineArg>(arg_defs.size);
     for (auto const arg_index : Range(arg_defs.size)) {
         PLACEMENT_NEW(&result[arg_index])
         CommandLineArg {

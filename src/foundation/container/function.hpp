@@ -88,9 +88,7 @@ struct TrivialFunctionRef<ReturnType(Args...)> {
         TrivialFunctionRef result;
         result.invoke_function = invoke_function;
         if (function_object_size != 0) {
-            auto allocation = a.Allocate({.size = function_object_size,
-                                          .alignment = k_max_alignment,
-                                          .allow_oversized_result = false});
+            auto allocation = a.AllocBytes(function_object_size, k_max_alignment);
             __builtin_memcpy(allocation.data, function_object, function_object_size);
             result.function_object = (void*)allocation.data;
             result.function_object_size = function_object_size;
@@ -182,9 +180,7 @@ struct TrivialAllocatedFunction<ReturnType(Args...)> {
     constexpr TrivialAllocatedFunction(TrivialFunctionRef<ReturnType(Args...)> const& ref, Allocator& a)
         : allocator(a) {
         if (ref.function_object_size) {
-            auto mem = allocator.Allocate({.size = ref.function_object_size,
-                                           .alignment = k_max_alignment,
-                                           .allow_oversized_result = true});
+            auto mem = allocator.AllocBytesOversized(ref.function_object_size, k_max_alignment);
             __builtin_memcpy(mem.data, ref.function_object, ref.function_object_size);
             function_object = (void*)mem.data;
             function_object_size = mem.size;
@@ -255,7 +251,7 @@ struct TrivialAllocatedFunction<ReturnType(Args...)> {
         if (!function_object_size) function_object = nullptr;
 
         auto const mem =
-            allocator.Reallocate<u8>(ref.function_object_size, AllocatedSpan(), function_object_size, true);
+            allocator.ReallocBytesOversized(AllocatedSpan(), k_max_alignment, ref.function_object_size, 0);
         function_object = (void*)mem.data;
         function_object_size = mem.size;
         __builtin_memcpy(function_object, ref.function_object, ref.function_object_size);

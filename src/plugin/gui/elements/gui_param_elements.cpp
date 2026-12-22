@@ -385,37 +385,36 @@ void AddParamContextMenuBehaviour(GuiState& g,
     if (is_menu_screenshot && All(window_r.size > 0.0f) && !g.imgui.IsPopupMenuOpen(popup_id))
         g.imgui.OpenPopupMenu(popup_id, id);
 
-    DoRightClickMenu(
-        g,
-        {
-            .button_id = id,
-            .popup_id = popup_id,
-            .interaction_r = window_r,
-            .do_menu_items =
-                [&g, is_menu_screenshot, indices = ({
-                                             auto const indices =
-                                                 g.scratch_arena.AllocateExactSizeUninitialised<ParamIndex>(
-                                                     params.size);
-                                             for (auto const i : Range(params.size))
-                                                 indices[i] = params[i].info.index;
-                                             indices;
-                                         })](Box root) {
-                    // A named wrapper so the screenshot can find the menu.
-                    auto const menu = is_menu_screenshot
-                                          ? DoBox(g.builder,
-                                                  {
-                                                      .parent = root,
-                                                      .layout {
-                                                          .size = layout::k_hug_contents,
-                                                          .contents_direction = layout::Direction::Column,
-                                                          .contents_align = layout::Alignment::Start,
-                                                      },
-                                                      .name = "knob-menu"_s,
-                                                  })
-                                          : root;
-                    DoParamContextMenu(g, menu, indices);
-                },
-        });
+    DoRightClickMenu(g,
+                     {
+                         .button_id = id,
+                         .popup_id = popup_id,
+                         .interaction_r = window_r,
+                         .do_menu_items =
+                             [&g, is_menu_screenshot, indices = ({
+                                                          auto const indices =
+                                                              g.scratch_arena.Alloc<ParamIndex>(params.size);
+                                                          for (auto const i : Range(params.size))
+                                                              indices[i] = params[i].info.index;
+                                                          indices;
+                                                      })](Box root) {
+                                 // A named wrapper so the screenshot can find the menu.
+                                 auto const menu =
+                                     is_menu_screenshot
+                                         ? DoBox(g.builder,
+                                                 {
+                                                     .parent = root,
+                                                     .layout {
+                                                         .size = layout::k_hug_contents,
+                                                         .contents_direction = layout::Direction::Column,
+                                                         .contents_align = layout::Alignment::Start,
+                                                     },
+                                                     .name = "knob-menu"_s,
+                                                 })
+                                         : root;
+                                 DoParamContextMenu(g, menu, indices);
+                             },
+                     });
 }
 
 void AddParamContextMenuBehaviour(GuiState& g,
@@ -810,7 +809,7 @@ Span<f32 const> VoiceBlips01(GuiState& g,
     auto& params = g.engine.processor.main_params;
     auto const& markers = g.voice_blip_markers;
 
-    auto const blips = g.builder.arena.AllocateExactSizeUninitialised<f32>(markers.size);
+    auto const blips = g.builder.arena.Alloc<f32>(markers.size);
     usize num_blips = 0;
     for (auto const& marker : markers) {
         if (!marker.on) continue;

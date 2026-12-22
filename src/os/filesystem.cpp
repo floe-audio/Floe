@@ -82,10 +82,10 @@ MutableString KnownDirectoryWithSubdirectories(Allocator& a,
     auto path = KnownDirectory(a, type, options);
     if (!subdirectories.size && !filename) return path;
 
-    auto const full_path = a.ResizeType(path,
-                                        path.size,
-                                        path.size + TotalSize(subdirectories) + subdirectories.size +
-                                            (filename ? filename->size + 1 : 0));
+    auto const full_path = a.Realloc(path,
+                                     path.size,
+                                     path.size + TotalSize(subdirectories) + subdirectories.size +
+                                         (filename ? filename->size + 1 : 0));
     usize pos = path.size;
     for (auto const& sub : subdirectories) {
         ASSERT(sub.size);
@@ -401,8 +401,8 @@ ErrorCodeOr<Optional<Entry>> Next(RecursiveIterator& it, ArenaAllocator& result_
                         subiterator_path_delta.size) {
                         subiterator_path_delta.RemovePrefix(1); // remove the '/'
 
-                        auto subpath = result_arena.AllocateExactSizeUninitialised<char>(
-                            subiterator_path_delta.size + 1 + entry.subpath.size);
+                        auto subpath =
+                            result_arena.Alloc<char>(subiterator_path_delta.size + 1 + entry.subpath.size);
                         usize write_pos = 0;
                         WriteAdvance(write_pos, subpath, subiterator_path_delta);
                         WriteAdvance(write_pos, subpath, path::k_dir_separator);
@@ -484,10 +484,9 @@ ErrorCodeOr<void> SetLastModifiedTimeNsSinceEpoch(String filename, s128 time) {
 ErrorCodeOr<MutableString>
 File::ReadSectionOfFile(usize const bytes_offset_from_file_start, usize const size_in_bytes, Allocator& a) {
     TRY(Seek((s64)bytes_offset_from_file_start, SeekOrigin::Start));
-    auto result = a.AllocateExactSizeUninitialised<u8>(size_in_bytes);
+    auto result = a.Alloc<u8>(size_in_bytes);
     auto const num_read = TRY(Read(result.data, size_in_bytes));
-    if (num_read != size_in_bytes)
-        result = a.Resize({.allocation = result.ToByteSpan(), .new_size = num_read});
+    result = a.ShrinkTo(result, num_read);
     return MutableString {(char*)result.data, result.size};
 }
 
@@ -507,7 +506,7 @@ ErrorCodeOr<void> ReadSectionOfFileAndWriteToOtherFile(File& file_to_read_from,
 
     constexpr usize k_four_mb = Mb(4);
     usize const buffer_size = Min(section_size, k_four_mb);
-    auto const buffer = PageAllocator::Instance().AllocateBytesForTypeOversizeAllowed<u8>(buffer_size);
+    auto const buffer = PageAllocator::Instance().Alloc<u8>(buffer_size);
     DEFER { PageAllocator::Instance().Free(buffer); };
     usize size_remaining = section_size;
     while (size_remaining != 0) {
@@ -1018,7 +1017,7 @@ TEST_CASE(TestFileApi) {
     }
 
     SUBCASE("Read from one large file and write to another") {
-        auto buffer = tester.scratch_arena.AllocateExactSizeUninitialised<u8>(Mb(8));
+        auto buffer = tester.scratch_arena.Alloc<u8>(Mb(8));
         {
             auto f = TRY(OpenFile(filename1, FileMode::Write()));
             FillMemory(buffer, 'a');

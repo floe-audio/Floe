@@ -196,29 +196,16 @@ FolderNode* FirstCommonAncestor(Span<FolderNode*> nodes) {
 TEST_CASE(TestFolderFromString) {
     struct FolderNodeAllocator : Allocator {
         FolderNodeAllocator(ArenaAllocator& arena) : arena(arena) {}
-        Span<u8> DoCommand(AllocatorCommandUnion const& command) override {
-            CheckAllocatorCommandIsValid(command);
-
-            switch (command.tag) {
-                case AllocatorCommand::Allocate: {
-                    auto const& cmd = command.Get<AllocateCommand>();
-                    ASSERT(cmd.size == sizeof(FolderNode));
-                    ++used;
-                    return arena.DoCommand(command);
-                }
-
-                case AllocatorCommand::Free: {
-                    PanicIfReached();
-                    break;
-                }
-
-                case AllocatorCommand::Resize: {
-                    PanicIfReached();
-                    break;
-                }
-            }
-            return {};
+        Span<u8> DoAlloc(usize size, usize alignment) override {
+            ASSERT(size == sizeof(FolderNode));
+            ++used;
+            return arena.AllocBytes(size, alignment);
         }
+        bool DoTryResizeInPlace(Span<u8>, usize) override {
+            PanicIfReached();
+            return false;
+        }
+        void DoFree(Span<u8>) override { PanicIfReached(); }
         ArenaAllocator& arena;
         usize used = 0;
     };

@@ -53,7 +53,7 @@ static Optional<PresetCursor> ResolveCurrentLoadedCursor(PresetBrowserContext co
         for (auto const [folder_index, folder_listing] : Enumerate(context.presets_snapshot.folders)) {
             auto const& folder = *folder_listing->folder;
             for (auto const [preset_index, preset] : Enumerate(folder.presets)) {
-                scratch.ResetCursorAndConsolidateRegions();
+                scratch.Reset();
                 if (path::Equal(folder.FullPathForPreset(preset, scratch), *pending_path))
                     return PresetCursor {folder_index, preset_index};
             }
@@ -93,7 +93,7 @@ static Optional<PresetCursor> ResolveCurrentLoadedCursor(PresetBrowserContext co
         if (loaded_path.size) {
             PathArena scratch {Malloc::Instance()};
             for (auto const cursor : matches) {
-                scratch.ResetCursorAndConsolidateRegions();
+                scratch.Reset();
                 auto const& folder = *context.presets_snapshot.folders[cursor.folder_index]->folder;
                 auto const& preset = folder.presets[cursor.preset_index];
                 if (path::Equal(folder.FullPathForPreset(preset, scratch), loaded_path)) {

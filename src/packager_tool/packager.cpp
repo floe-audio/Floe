@@ -545,7 +545,7 @@ static ErrorCodeOr<void> WriteTagGroups(json::WriteContext& json,
     TRY(json::WriteKeyArrayBegin(json, key));
     for (auto const group : EnumIterator<TagCategoryGroup>()) {
         auto const group_tags = ({
-            auto buffer = scratch.AllocateExactSizeUninitialised<Entry>(tags.size);
+            auto buffer = scratch.Alloc<Entry>(tags.size);
             usize num_in_group = 0;
             for (auto const& [name, tc, _] : tags)
                 if (tc.group == group) buffer[num_in_group++] = Entry {name, tc.count};

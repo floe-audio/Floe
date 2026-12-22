@@ -173,7 +173,7 @@ ParseAndVerifyAll(String text, ArenaAllocator& arena, Span<TrustedSigningKey con
     });
     if (!max_blocks) return {};
 
-    auto result = arena.AllocateExactSizeUninitialised<LicensePayload>(max_blocks);
+    auto result = arena.Alloc<LicensePayload>(max_blocks);
     usize num_verified = 0;
     for (auto it = LicenseBlockIterator {.text = text}; auto const block = it.Next();) {
         auto payload = ParseAndVerify(*block, trusted_keys_override);
@@ -193,7 +193,7 @@ ErrorCodeOr<MutableString> CreateSignedLicense(u8 key_id,
     if (email.size > k_max_email_size) return ErrorCode {LicenseError::InvalidPayload};
 
     auto const payload_size = sizeof(PackedPayloadHeader) + email.size;
-    auto payload_buf = arena.AllocateExactSizeUninitialised<u8>(payload_size);
+    auto payload_buf = arena.Alloc<u8>(payload_size);
 
     PackedPayloadHeader header {};
     header.magic = k_license_magic;
@@ -210,13 +210,13 @@ ErrorCodeOr<MutableString> CreateSignedLicense(u8 key_id,
 
     // Concatenate payload + signature
     auto const blob_size = payload_size + k_ed25519_signature_size;
-    auto blob = arena.AllocateExactSizeUninitialised<u8>(blob_size);
+    auto blob = arena.Alloc<u8>(blob_size);
     CopyMemory(blob.data, payload_buf.data, payload_size);
     CopyMemory(blob.data + payload_size, signature.data, k_ed25519_signature_size);
 
     // Base64 encode
     auto const max_b64_size = ((blob_size + 2) / 3 * 4) + 1;
-    auto b64_buf = arena.AllocateExactSizeUninitialised<u8>(max_b64_size);
+    auto b64_buf = arena.Alloc<u8>(max_b64_size);
     auto const b64_len = Base64Encode(b64_buf.data, max_b64_size, blob.data, blob_size);
     ASSERT(b64_len > 0);
 
@@ -225,7 +225,7 @@ ErrorCodeOr<MutableString> CreateSignedLicense(u8 key_id,
     auto const num_lines = (b64_len + k_line_len - 1) / k_line_len;
     auto const result_size =
         k_license_begin_delimiter.size + 1 + b64_len + num_lines + k_license_end_delimiter.size + 1;
-    auto result = arena.AllocateExactSizeUninitialised<char>(result_size);
+    auto result = arena.Alloc<char>(result_size);
 
     usize pos = 0;
     CopyMemory(result.data + pos, k_license_begin_delimiter.data, k_license_begin_delimiter.size);

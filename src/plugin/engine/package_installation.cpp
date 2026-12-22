@@ -224,8 +224,7 @@ FindNextNonExistentFilename(String folder, String filename, ArenaAllocator& aren
     constexpr usize k_max_suffix_number = 999;
     constexpr usize k_max_suffix_str_size = " (999)"_s.size;
 
-    auto buffer =
-        arena.AllocateExactSizeUninitialised<char>(folder.size + 1 + filename.size + k_max_suffix_str_size);
+    auto buffer = arena.Alloc<char>(folder.size + 1 + filename.size + k_max_suffix_str_size);
     usize pos = 0;
     WriteAdvance(pos, buffer, folder);
     WriteAdvance(pos, buffer, path::k_dir_separator);
@@ -388,8 +387,7 @@ static ErrorCodeOr<String> ReaderInstallComponent(PackageReader& package,
                 // For moving aside the existing folder, we generate a unique, recognizable filename that will
                 // be easy to spot in the Trash.
                 String const existing_folder_path = ({
-                    auto n = scratch_arena.AllocateExactSizeUninitialised<char>(full_dest.size +
-                                                                                " (old-)"_s.size + 13);
+                    auto n = scratch_arena.Alloc<char>(full_dest.size + " (old-)"_s.size + 13);
                     usize pos = 0;
                     WriteAdvance(pos, n, full_dest);
                     WriteAdvance(pos, n, " (old-"_s);

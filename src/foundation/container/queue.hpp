@@ -38,7 +38,7 @@ struct Queue {
         first->data.~Type();
 
         DoublyLinkedListRemoveFirst(*this);
-        if (!first) arena.ResetCursorAndConsolidateRegions();
+        if (!first) arena.Reset();
 
         return Move(result);
     }

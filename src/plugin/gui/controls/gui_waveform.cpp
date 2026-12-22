@@ -579,9 +579,8 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
             h;
         });
         auto const fixed_value_popup = [&](DescribedParamValue const& param, f32 value) -> String {
-            return param.info.LinearValueToString(
-                g.scratch_arena.AllocateExactSizeUninitialised<char>(k_max_param_value_string_size),
-                value);
+            return param.info.LinearValueToString(g.scratch_arena.Alloc<char>(k_max_param_value_string_size),
+                                                  value);
         };
 
         // Reads the loop points fresh from the params rather than the values captured at the start of the

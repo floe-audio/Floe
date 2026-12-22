@@ -17,7 +17,7 @@ ArenaAllocator& BeginConfirmationDialog(ConfirmationDialogState& state) {
     state.title = {};
     state.body_text = {};
     state.callback = nullptr;
-    state.arena.ResetCursorAndConsolidateRegions();
+    state.arena.Reset();
     return state.arena;
 }
 

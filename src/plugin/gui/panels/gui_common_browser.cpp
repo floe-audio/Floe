@@ -1035,7 +1035,7 @@ NumUsedForFilterString(GuiBuilder& builder, u32 total_available, FontType font_t
 }
 
 static String UppercaseAscii(ArenaAllocator& arena, String text) {
-    auto const result = arena.AllocateExactSizeUninitialised<char>(text.size);
+    auto const result = arena.Alloc<char>(text.size);
     for (auto const [index, c] : Enumerate(text))
         result[index] = ToUppercaseAscii(c);
     return result;

@@ -10,121 +10,155 @@
 #include "foundation/utils/linked_list.hpp"
 #include "foundation/utils/memory.hpp"
 
-enum class AllocatorCommand : u8 {
-    Allocate,
-    Free,
-    Resize,
-};
-
-struct AllocateCommand {
-    usize size {};
-    usize alignment {};
-    bool allow_oversized_result {};
-};
-
-struct FreeCommand {
-    Span<u8> allocation {};
-};
-
-struct ResizeCommand {
-    struct MoveMemoryHandler {
-        struct Args {
-            void* context;
-            void* destination;
-            void* source;
-            usize num_bytes;
-        };
-        void* context {};
-        void (*function)(Args args) = nullptr;
-    };
-
-    Span<u8> allocation {};
-    usize new_size {};
-    bool allow_oversize_result {};
-    MoveMemoryHandler move_memory_handler {};
-};
-
-using AllocatorCommandUnion = TaggedUnion<AllocatorCommand,
-                                          TypeAndTag<AllocateCommand, AllocatorCommand::Allocate>,
-                                          TypeAndTag<FreeCommand, AllocatorCommand::Free>,
-                                          TypeAndTag<ResizeCommand, AllocatorCommand::Resize>>;
-
+// Implementers override the 3 Do* functions. Everything else is built on top of those.
+//
+// Running out of memory is a panic: no function here returns null.
 struct Allocator {
     virtual ~Allocator() = default;
-    virtual Span<u8> DoCommand(AllocatorCommandUnion const& command) = 0;
 
-    Span<u8> Allocate(AllocateCommand const& command) { return DoCommand(command); }
-    void Free(Span<u8> data) { DoCommand(FreeCommand {.allocation = data}); }
-    [[nodiscard]] Span<u8> Resize(ResizeCommand const& command) { return DoCommand(command); }
+    // Returns at least `size` bytes; it can be more if the allocator has slack to give. Return an empty span
+    // on failure.
+    virtual Span<u8> DoAlloc(usize size, usize alignment) = 0;
 
-    template <typename Type>
-    [[nodiscard]] Span<Type> ResizeType(Span<Type> data, usize num_used, usize new_size) {
-        auto result = Resize({
-            .allocation = data.ToByteSpan(),
-            .new_size = new_size * sizeof(Type),
-            .allow_oversize_result = false,
-            .move_memory_handler = MoveMemoryHandlerForType<Type>(&num_used),
-        });
-        return {CheckedPointerCast<Type*>(result.data), result.size / sizeof(Type)};
+    // Changes the size of an allocation without moving it. Shrinking must always succeed.
+    virtual bool DoTryResizeInPlace(Span<u8> allocation, usize new_size) = 0;
+
+    virtual void DoFree(Span<u8> allocation) = 0;
+
+    // Bytes
+    // ======================================================================================================
+
+    // The result may be larger than requested.
+    Span<u8> AllocBytesOversized(usize size, usize alignment) {
+        if constexpr (RUNTIME_SAFETY_CHECKS_ON) {
+            ASSERT(size != 0);
+            ASSERT(size < Gb(10));
+            ASSERT(alignment != 0);
+            ASSERT(IsPowerOfTwo(alignment));
+        }
+        auto const result = DoAlloc(size, alignment);
+        if (result.data == nullptr) Panic("out of memory");
+        ASSERT_HOT(result.size >= size);
+        return result;
     }
 
-    // Allocate uninitialised memory for the given type. It may return more than num_to_allocate. It might
-    // return a block that is large and not divisible by sizeof(Type).
-    template <typename Type>
-    Span<u8> AllocateBytesForTypeOversizeAllowed(usize num_to_allocate = 1) {
-        if (!num_to_allocate) return {};
-        return Allocate({
-            .size = num_to_allocate * sizeof(Type),
-            .alignment = alignof(Type),
-            .allow_oversized_result = true,
-        });
+    Span<u8> AllocBytes(usize size, usize alignment) {
+        return {AllocBytesOversized(size, alignment).data, size};
     }
 
-    // Allocate uninitialised memory for the given type. It will return exactly the number that you request.
-    // If it's a type that has a constructor, you need to call placement-new on each item of the result.
+    // On success, the allocation is new_size bytes at the same address.
+    [[nodiscard]] bool TryResizeInPlace(Span<u8> allocation, usize new_size) {
+        if constexpr (RUNTIME_SAFETY_CHECKS_ON) {
+            ASSERT(allocation.size != 0);
+            ASSERT(new_size != 0);
+        }
+        if (new_size == allocation.size) return true;
+        auto const resized = DoTryResizeInPlace(allocation, new_size);
+        ASSERT_HOT(resized || new_size > allocation.size);
+        return resized;
+    }
+
+    void Free(Span<u8> allocation) {
+        if constexpr (RUNTIME_SAFETY_CHECKS_ON) ASSERT(allocation.size != 0);
+        DoFree(allocation);
+    }
+
+    // Grows or shrinks an allocation, moving it if it can't be done in place. `existing` can be empty. The
+    // first bytes_to_preserve bytes are kept. The result may be larger than requested.
+    Span<u8>
+    ReallocBytesOversized(Span<u8> existing, usize alignment, usize new_size, usize bytes_to_preserve) {
+        if (!existing.size) return AllocBytesOversized(new_size, alignment);
+        if (TryResizeInPlace(existing, new_size)) return {existing.data, new_size};
+        auto const result = AllocBytesOversized(new_size, alignment);
+        CopyMemory(result.data, existing.data, bytes_to_preserve);
+        Free(existing);
+        return result;
+    }
+
+    // Typed
+    // ======================================================================================================
+
+    // Uninitialised. If it's a type that has a constructor, you need to call placement-new on each item.
     template <typename Type>
-    Span<Type> AllocateExactSizeUninitialised(usize num_to_allocate = 1) {
-        if (!num_to_allocate) return {};
-        auto result = Allocate({
-            .size = num_to_allocate * sizeof(Type),
-            .alignment = alignof(Type),
-            .allow_oversized_result = false,
-        });
-        return {CheckedPointerCast<Type*>(result.data), num_to_allocate};
+    Span<Type> Alloc(usize count) {
+        if (!count) return {};
+        return {CheckedPointerCast<Type*>(AllocBytes(count * sizeof(Type), alignof(Type)).data), count};
+    }
+
+    template <typename Type>
+    void Free(Span<Type> data) {
+        Free(Span<u8> {(u8*)data.data, data.size * sizeof(Type)});
+    }
+
+    // Grows or shrinks an allocation of objects, moving them if it can't be done in place. `existing` can be
+    // empty. The first num_used objects are kept. The result may be larger than requested and not divisible
+    // by sizeof(Type).
+    template <typename Type>
+    Span<u8> ReallocOversized(Span<u8> existing, usize num_used, usize new_count) {
+        if constexpr (TriviallyCopyable<Type>) {
+            return ReallocBytesOversized(existing,
+                                         alignof(Type),
+                                         new_count * sizeof(Type),
+                                         num_used * sizeof(Type));
+        } else {
+            static_assert(
+                MoveConstructible<Type>,
+                "When reallocating, the objects might be moved to a new block of memory. Therefore your type needs to be move-constructible.");
+
+            auto const new_size = new_count * sizeof(Type);
+            if (!existing.size) return AllocBytesOversized(new_size, alignof(Type));
+            if (TryResizeInPlace(existing, new_size)) return {existing.data, new_size};
+            auto const result = AllocBytesOversized(new_size, alignof(Type));
+            auto const destination = (Type*)(void*)result.data;
+            auto const source = (Type*)(void*)existing.data;
+            for (auto const i : Range(num_used)) {
+                PLACEMENT_NEW(destination + i) Type(Move(source[i]));
+                source[i].~Type();
+            }
+            Free(existing);
+            return result;
+        }
+    }
+
+    // As above, but the result is exactly new_count objects.
+    template <typename Type>
+    [[nodiscard]] Span<Type> Realloc(Span<Type> data, usize num_used, usize new_count) {
+        auto const result = ReallocOversized<Type>(data.ToByteSpan(), num_used, new_count);
+        return {CheckedPointerCast<Type*>(result.data), new_count};
+    }
+
+    // Gives back the unused tail of an allocation. The objects stay where they are.
+    template <typename Type>
+    [[nodiscard]] Span<Type> ShrinkTo(Span<Type> data, usize new_count) {
+        ASSERT(new_count <= data.size);
+        if (new_count == data.size) return data;
+        if (!new_count) {
+            Free(data);
+            return {};
+        }
+        auto const shrunk = TryResizeInPlace(data.ToByteSpan(), new_count * sizeof(Type));
+        ASSERT(shrunk);
+        return {data.data, new_count};
     }
 
     template <typename Type>
     Type* NewUninitialised() {
-        auto result = (Type*)(void*)Allocate({
-                                                 .size = sizeof(Type),
-                                                 .alignment = alignof(Type),
-                                                 .allow_oversized_result = false,
-                                             })
-                          .data;
-        return result;
+        return (Type*)(void*)AllocBytes(sizeof(Type), alignof(Type)).data;
     }
 
     template <typename Type, typename... Args>
     Type* New(Args&&... args) {
-        auto result = (Type*)(void*)Allocate({
-                                                 .size = sizeof(Type),
-                                                 .alignment = alignof(Type),
-                                                 .allow_oversized_result = false,
-                                             })
-                          .data;
+        auto result = NewUninitialised<Type>();
         PLACEMENT_NEW(result) Type(Forward<Args>(args)...);
         return result;
     }
 
-    // Allocates default-initialised objects of exactly num_to_allocate.
+    // Allocates default-initialised objects of exactly count.
     template <typename Type>
-    Span<Type> NewMultiple(usize num_to_allocate) {
-        if (!num_to_allocate) return {};
-
-        auto result = AllocateExactSizeUninitialised<Type>(num_to_allocate);
+    Span<Type> NewMultiple(usize count) {
+        auto result = Alloc<Type>(count);
         for (auto& i : result)
             PLACEMENT_NEW(&i) Type();
-
         return result;
     }
 
@@ -134,7 +168,7 @@ struct Allocator {
         static_assert(TriviallyCopyable<ValueType> || Cloneable<ValueType>);
 
         if (!container.size) return Span<ValueType> {};
-        auto result = AllocateExactSizeUninitialised<ValueType>(container.size);
+        auto result = Alloc<ValueType>(container.size);
 
         switch (clone_type) {
             case CloneType::Shallow: {
@@ -157,56 +191,6 @@ struct Allocator {
         return result;
     }
 
-    template <typename Type>
-    static ResizeCommand::MoveMemoryHandler
-    MoveMemoryHandlerForType(usize const* num_used_in_existing_allocation) {
-        return {
-            .context = (void*)num_used_in_existing_allocation,
-            .function =
-                [](ResizeCommand::MoveMemoryHandler::Args args) {
-                    auto const num_objects_used = (decltype(num_used_in_existing_allocation))args.context;
-                    if constexpr (TriviallyCopyable<Type>) {
-                        CopyMemory(args.destination, args.source, *num_objects_used * sizeof(Type));
-                    } else {
-                        static_assert(
-                            MoveConstructible<Type>,
-                            "When reallocating memory, the Allocator is allowed to create a new block of memory and move the old data into the new block. Therefore your type needs to be move-constructible.");
-
-                        auto dst = (Type*)args.destination;
-                        auto src = (Type*)args.source;
-                        for (auto const i : Range(*num_objects_used)) {
-                            PLACEMENT_NEW(dst + i) Type(Move(src[i]));
-                            src[i].~Type();
-                        }
-                    }
-                },
-        };
-    }
-
-    // Reallocates an existing allocation. The existing allocation can be empty, in which case it will just do
-    // a new allocation. You can specify how many objects of the existing memory that you have initialised, if
-    // the allocator cannot reallocate in-place, it will MOVE the objects from the old allocation to the new,
-    // and free the old allocation.
-    template <typename Type>
-    Span<u8> Reallocate(usize num_to_allocate,
-                        Span<u8> existing_allocation,
-                        usize num_used_in_existing_allocation,
-                        bool allow_oversize_result) {
-        if (existing_allocation.size) {
-            return Resize({
-                .allocation = existing_allocation,
-                .new_size = num_to_allocate * sizeof(Type),
-                .allow_oversize_result = allow_oversize_result,
-                .move_memory_handler = MoveMemoryHandlerForType<Type>(&num_used_in_existing_allocation),
-            });
-        }
-        return Allocate({
-            .size = num_to_allocate * sizeof(Type),
-            .alignment = alignof(Type),
-            .allow_oversized_result = false,
-        });
-    }
-
     // Only use on a pointer allocated with New
     template <typename Type>
     void Delete(Type* ptr) {
@@ -219,31 +203,7 @@ struct Allocator {
     void Delete(Span<Type> data) {
         for (auto& d : data)
             d.~Type();
-        Free(data.ToByteSpan());
-    }
-
-    // A ResizeCommand doesn't carry the original alignment, so we keep whatever alignment the existing
-    // pointer has. Capped so that an address that happens to land on a large boundary doesn't cause a huge
-    // alignment.
-    static usize AlignmentToPreserveOnResize(void const* existing_data) {
-        auto const address = (uintptr)existing_data;
-        return Clamp<usize>(address & (~address + 1), k_max_alignment, 64);
-    }
-
-    Span<u8> ResizeUsingNewAllocation(ResizeCommand const& cmd) {
-        auto new_allocation = Allocate({
-            .size = cmd.new_size,
-            .alignment = AlignmentToPreserveOnResize(cmd.allocation.data),
-            .allow_oversized_result = cmd.allow_oversize_result,
-        });
-        if (!new_allocation.size) return {};
-        if (cmd.move_memory_handler.function)
-            cmd.move_memory_handler.function({.context = cmd.move_memory_handler.context,
-                                              .destination = new_allocation.data,
-                                              .source = cmd.allocation.data,
-                                              .num_bytes = cmd.allocation.size});
-        Free(cmd.allocation);
-        return new_allocation;
+        Free(data);
     }
 };
 
@@ -265,42 +225,15 @@ constexpr Optional<Type> Optional<Type>::Clone(Allocator& a, CloneType clone_typ
     return k_nullopt;
 }
 
-static void CheckAllocatorCommandIsValid(AllocatorCommandUnion const& command_union) {
-    if constexpr (!RUNTIME_SAFETY_CHECKS_ON) return;
-    switch (command_union.tag) {
-        case AllocatorCommand::Allocate: {
-            auto const& cmd = command_union.Get<AllocateCommand>();
-            ASSERT(cmd.size != 0);
-            ASSERT(cmd.size < Gb(10));
-            ASSERT(cmd.alignment != 0);
-            ASSERT(IsPowerOfTwo(cmd.alignment));
-            break;
-        }
-
-        case AllocatorCommand::Free: {
-            auto const& cmd = command_union.Get<FreeCommand>();
-            ASSERT(cmd.allocation.size != 0);
-            break;
-        }
-
-        case AllocatorCommand::Resize: {
-            auto const& cmd = command_union.Get<ResizeCommand>();
-            ASSERT(cmd.allocation.size);
-            ASSERT(cmd.new_size != 0);
-            break;
-        }
-    }
-}
-
 static constexpr Optional<Span<u8>>
-HandleBumpAllocation(Span<u8> stack, usize& cursor, AllocateCommand const& cmd) {
+HandleBumpAllocation(Span<u8> stack, usize& cursor, usize size, usize alignment) {
     if (!stack.size) return k_nullopt;
 
-    auto const align_to_add = BytesToAddForAlignment((uintptr)(stack.data + cursor), cmd.alignment);
+    auto const align_to_add = BytesToAddForAlignment((uintptr)(stack.data + cursor), alignment);
     auto const aligned_cursor = cursor + align_to_add;
-    auto const cursor_after_allocation = aligned_cursor + cmd.size;
+    auto const cursor_after_allocation = aligned_cursor + size;
     if (cursor_after_allocation <= stack.size) {
-        Span<u8> result {stack.data + aligned_cursor, cmd.size};
+        Span<u8> result {stack.data + aligned_cursor, size};
         cursor = cursor_after_allocation;
         return result;
     }
@@ -308,21 +241,13 @@ HandleBumpAllocation(Span<u8> stack, usize& cursor, AllocateCommand const& cmd) 
     return k_nullopt;
 }
 
-static constexpr Optional<Span<u8>>
-TryGrowingInPlace(Span<u8> stack, usize& cursor, ResizeCommand const& cmd) {
-    auto const current_unused_stack = stack.data + cursor;
-
-    if (End(cmd.allocation) == current_unused_stack) {
-        auto const aligned_existing_stack_data = cmd.allocation.data;
-        auto const resized_existing_stack_data_end = aligned_existing_stack_data + cmd.new_size;
-        if (resized_existing_stack_data_end <= End(stack)) {
-            ASSERT(resized_existing_stack_data_end >= stack.data);
-            cursor = (usize)(resized_existing_stack_data_end - stack.data);
-            auto result = Span<u8> {aligned_existing_stack_data, cmd.new_size};
-            return result;
-        }
-    }
-    return k_nullopt;
+static constexpr bool TryGrowingInPlace(Span<u8> stack, usize& cursor, Span<u8> allocation, usize new_size) {
+    if (End(allocation) != stack.data + cursor) return false;
+    auto const resized_end = allocation.data + new_size;
+    if (resized_end > End(stack)) return false;
+    ASSERT(resized_end >= stack.data);
+    cursor = (usize)(resized_end - stack.data);
+    return true;
 }
 
 static constexpr void HandleBumpFree(Span<u8> data_to_free, u8 const* stack_data, usize& cursor) {
@@ -335,16 +260,13 @@ static constexpr void HandleBumpFree(Span<u8> data_to_free, u8 const* stack_data
     }
 }
 
-static constexpr Span<u8>
-HandleBumpShrink(Span<u8> allocation, usize required_bytes, u8* stack_data, usize& cursor) {
+static constexpr void
+HandleBumpShrink(Span<u8> allocation, usize required_bytes, u8 const* stack_data, usize& cursor) {
     ASSERT(allocation.size >= required_bytes);
 
     // lets just pretend that the bit that would be leftover from shrinking is an allocation that we
     // should free
-    auto allocation_ending = allocation.Suffix(allocation.size - required_bytes);
-    HandleBumpFree(allocation_ending, stack_data, cursor);
-
-    return {allocation.data, required_bytes};
+    HandleBumpFree(allocation.Suffix(allocation.size - required_bytes), stack_data, cursor);
 }
 
 // A basic arena allocator that allows for a convenient way to free all of the data at once in the destructor.
@@ -417,69 +339,37 @@ struct ArenaAllocator : public Allocator {
 
     NON_COPYABLE(ArenaAllocator);
 
-    // Don't free the result
-    Span<char> CloneNullTerminated(String s) {
-        auto result = AllocateExactSizeUninitialised<char>(s.size + 1);
-        CopyMemory(result.data, s.data, s.size);
-        result[result.size - 1] = '\0';
-        result.size -= 1;
-        return result;
+    Span<u8> DoAlloc(usize size, usize alignment) override {
+        // Regions are only aligned to k_max_alignment so larger alignments might need padding.
+        auto const size_with_padding = size + (alignment > k_max_alignment ? alignment - k_max_alignment : 0);
+
+        auto current_region_header = first ? first : CreateAndPrependRegionToList(size_with_padding, 0);
+        while (true) {
+            if (auto allocation = HandleBumpAllocation(current_region_header->BufferView(),
+                                                       current_region_cursor,
+                                                       size,
+                                                       alignment)) {
+                return *allocation;
+            }
+
+            current_region_header =
+                CreateAndPrependRegionToList(size_with_padding, current_region_header->BufferSize());
+        }
+        PanicIfReached();
+        return {};
     }
 
-    Span<u8> DoCommand(AllocatorCommandUnion const& command_union) {
-        CheckAllocatorCommandIsValid(command_union);
+    bool DoTryResizeInPlace(Span<u8> allocation, usize new_size) override {
+        ASSERT(first);
+        if (new_size > allocation.size)
+            return TryGrowingInPlace(first->BufferView(), current_region_cursor, allocation, new_size);
+        HandleBumpShrink(allocation, new_size, first->BufferData(), current_region_cursor);
+        return true;
+    }
 
-        switch (command_union.tag) {
-            case AllocatorCommand::Allocate: {
-                auto const& cmd = command_union.Get<AllocateCommand>();
-
-                // Regions are only aligned to k_max_alignment so larger alignments might need padding.
-                auto const size_with_padding =
-                    cmd.size + (cmd.alignment > k_max_alignment ? cmd.alignment - k_max_alignment : 0);
-
-                auto current_region_header =
-                    first ? first : CreateAndPrependRegionToList(size_with_padding, 0);
-                while (true) {
-                    if (auto allocation = HandleBumpAllocation(current_region_header->BufferView(),
-                                                               current_region_cursor,
-                                                               cmd)) {
-                        return *allocation;
-                    }
-
-                    current_region_header =
-                        CreateAndPrependRegionToList(size_with_padding, current_region_header->BufferSize());
-                }
-                PanicIfReached();
-                return {};
-            }
-
-            case AllocatorCommand::Free: {
-                auto const& cmd = command_union.Get<FreeCommand>();
-                ASSERT(first);
-                HandleBumpFree(cmd.allocation, first->BufferData(), current_region_cursor);
-                return {};
-            }
-
-            case AllocatorCommand::Resize: {
-                auto const& cmd = command_union.Get<ResizeCommand>();
-                ASSERT(first);
-
-                if (cmd.new_size > cmd.allocation.size) {
-                    if (auto allocation = TryGrowingInPlace(first->BufferView(), current_region_cursor, cmd))
-                        return *allocation;
-
-                    return ResizeUsingNewAllocation(cmd);
-                } else if (cmd.new_size < cmd.allocation.size) {
-                    return HandleBumpShrink(cmd.allocation,
-                                            cmd.new_size,
-                                            first->BufferData(),
-                                            current_region_cursor);
-                } else {
-                    return cmd.allocation;
-                }
-            }
-        }
-        return {};
+    void DoFree(Span<u8> allocation) override {
+        ASSERT(first);
+        HandleBumpFree(allocation, first->BufferData(), current_region_cursor);
     }
 
     void FreeAll() {
@@ -494,9 +384,9 @@ struct ArenaAllocator : public Allocator {
         current_region_cursor = 0;
     }
 
-    void ResetCurrentRegionCursor() { current_region_cursor = 0; }
-
-    void ResetCursorAndConsolidateRegions() {
+    // Empties the arena but keeps hold of a single region that's big enough for everything that was in it,
+    // so that doing the same work again needs no new regions.
+    void Reset() {
         if (first == nullptr) return;
         if (first == last) {
             current_region_cursor = 0;
@@ -514,19 +404,23 @@ struct ArenaAllocator : public Allocator {
             if (region_to_free->from_child_allocator) child_allocator.Free(region_to_free->AllocedMemory());
         }
 
-        // The first region is the newest and largest region so we use that for resizing.
+        // The first region is the newest and largest region so that's the one we keep.
         // If there's inline storage, it should be the oldest region (it's created in the constructor). If we
         // got this far, we must have multiple regions and therefore the newest region must have been
         // allocated.
         ASSERT(first->from_child_allocator);
-        auto const data = child_allocator.Resize({
-            .allocation = first->AllocedMemory(),
-            .new_size = size_used + Region::HeaderAllocSize(),
-            .allow_oversize_result = true,
-        });
+        auto memory = first->AllocedMemory();
+        if (auto const required_size = size_used + Region::HeaderAllocSize(); required_size > memory.size) {
+            if (child_allocator.TryResizeInPlace(memory, required_size)) {
+                memory.size = required_size;
+            } else {
+                child_allocator.Free(memory);
+                memory = child_allocator.AllocBytesOversized(required_size, k_max_alignment);
+            }
+        }
 
-        auto new_region = CheckedPointerCast<Region*>(data.data);
-        new_region->size = data.size;
+        auto new_region = CheckedPointerCast<Region*>(memory.data);
+        new_region->size = memory.size;
         new_region->next = nullptr;
         new_region->prev = nullptr;
         new_region->from_child_allocator = true;
@@ -536,7 +430,9 @@ struct ArenaAllocator : public Allocator {
         current_region_cursor = 0;
     }
 
-    usize TryShrinkTotalUsed(usize size) {
+    // Frees everything allocated since TotalUsed() returned total_used. Returns the new TotalUsed(), which
+    // is larger than requested if getting all the way back would mean giving up the current region.
+    usize RewindTo(usize size) {
         if (!first) return 0;
 
         // We need to work out what region the size is in by starting from the last (oldest) region and
@@ -591,11 +487,9 @@ struct ArenaAllocator : public Allocator {
     // Private.
     Region* CreateAndPrependRegionToList(usize size, usize previous_size) {
         auto const memory_region_size = Max(minimum_bytes_per_region, size, previous_size * 2);
-        auto region_bytes = child_allocator.Allocate({
-            .size = memory_region_size + Region::HeaderAllocSize(),
-            .alignment = k_max_alignment,
-            .allow_oversized_result = true,
-        });
+        auto region_bytes =
+            child_allocator.AllocBytesOversized(memory_region_size + Region::HeaderAllocSize(),
+                                                k_max_alignment);
 
         auto new_region = CheckedPointerCast<Region*>(region_bytes.data);
         new_region->size = region_bytes.size;
@@ -620,67 +514,44 @@ struct ArenaAllocator : public Allocator {
     Allocator& child_allocator;
 };
 
-// If there is no fallback allocator then there is no need to call Free().
+// A bump allocator over a buffer that lives inside the object. Unlike an arena, it never asks another
+// allocator for memory unless you give it a fallback. If there is no fallback allocator then there is no
+// need to call Free(), and running out of space is a panic.
 template <usize static_size>
-class FixedSizeAllocator : public Allocator {
-  public:
+struct FixedSizeAllocator : public Allocator {
     NON_COPYABLE_AND_MOVEABLE(FixedSizeAllocator);
 
-    FixedSizeAllocator(Allocator* fallback_allocator) : m_fallback_allocator(fallback_allocator) {}
+    FixedSizeAllocator(Allocator* fallback_allocator) : fallback_allocator(fallback_allocator) {}
 
-    Span<u8> DoCommand(AllocatorCommandUnion const& command) override {
-        auto stack = StackView();
-
-        CheckAllocatorCommandIsValid(command);
-
-        switch (command.tag) {
-            case AllocatorCommand::Allocate: {
-                auto const& cmd = command.Get<AllocateCommand>();
-                if (auto allocation = HandleBumpAllocation(stack, m_cursor, cmd)) return *allocation;
-                if (m_fallback_allocator) return m_fallback_allocator->Allocate(cmd);
-                return {};
-            }
-
-            case AllocatorCommand::Free: {
-                auto const& cmd = command.Get<FreeCommand>();
-                if (ContainsPointer(stack, cmd.allocation.data))
-                    HandleBumpFree(cmd.allocation, stack.data, m_cursor);
-                else if (m_fallback_allocator)
-                    return m_fallback_allocator->DoCommand(command);
-                break;
-            }
-
-            case AllocatorCommand::Resize: {
-                auto const& cmd = command.Get<ResizeCommand>();
-                if (cmd.new_size == cmd.allocation.size) return cmd.allocation;
-
-                if (ContainsPointer(stack, cmd.allocation.data)) {
-                    if (cmd.new_size > cmd.allocation.size) {
-                        if (auto allocation = TryGrowingInPlace(stack, m_cursor, cmd)) return *allocation;
-                        return ResizeUsingNewAllocation(cmd);
-                    } else {
-                        return HandleBumpShrink(cmd.allocation, cmd.new_size, stack.data, m_cursor);
-                    }
-                } else if (m_fallback_allocator) {
-                    return m_fallback_allocator->Resize(cmd);
-                }
-
-                break;
-            }
-        }
+    Span<u8> DoAlloc(usize size, usize alignment) override {
+        if (auto allocation = HandleBumpAllocation(StackView(), cursor, size, alignment)) return *allocation;
+        if (fallback_allocator) return fallback_allocator->AllocBytesOversized(size, alignment);
         return {};
     }
 
-    Span<u8> UsedStackData() { return {m_stack_data, m_cursor}; }
+    bool DoTryResizeInPlace(Span<u8> allocation, usize new_size) override {
+        auto const stack = StackView();
+        if (!ContainsPointer(stack, allocation.data))
+            return fallback_allocator && fallback_allocator->TryResizeInPlace(allocation, new_size);
+        if (new_size > allocation.size) return TryGrowingInPlace(stack, cursor, allocation, new_size);
+        HandleBumpShrink(allocation, new_size, stack.data, cursor);
+        return true;
+    }
 
-    usize MaxSize() const { return static_size; }
+    void DoFree(Span<u8> allocation) override {
+        auto const stack = StackView();
+        if (ContainsPointer(stack, allocation.data))
+            HandleBumpFree(allocation, stack.data, cursor);
+        else if (fallback_allocator)
+            fallback_allocator->Free(allocation);
+    }
 
-  private:
-    Span<u8> StackView() { return {m_stack_data, static_size}; }
+    Span<u8> UsedStackData() { return {stack_data, cursor}; }
+    Span<u8> StackView() { return {stack_data, static_size}; }
 
-    Allocator* m_fallback_allocator;
-    usize m_cursor {};
-    alignas(k_max_alignment) u8 m_stack_data[static_size];
+    Allocator* fallback_allocator;
+    usize cursor {};
+    alignas(k_max_alignment) u8 stack_data[static_size];
 };
 
 template <usize static_size>

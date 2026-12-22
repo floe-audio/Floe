@@ -30,7 +30,7 @@ struct PathPool {
             }
             if (!reusable) {
                 reusable = arena.NewUninitialised<Path>();
-                reusable->buffer = arena.AllocateExactSizeUninitialised<char>(Max(string.size, min_size));
+                reusable->buffer = arena.Alloc<char>(Max(string.size, min_size));
             }
             reusable;
         });

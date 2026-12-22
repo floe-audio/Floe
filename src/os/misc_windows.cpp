@@ -90,7 +90,7 @@ Optional<MutableString> GetEnvironmentVariable(String name, Allocator& a) {
     auto const w_name = WidenAllocNullTerm(scratch, name).Value();
     auto const size = GetEnvironmentVariableW(w_name.data, nullptr, 0);
     if (size == 0) return k_nullopt;
-    auto const buffer = scratch.AllocateExactSizeUninitialised<WCHAR>(size);
+    auto const buffer = scratch.Alloc<WCHAR>(size);
     auto const len = GetEnvironmentVariableW(w_name.data, buffer.data, size);
     if (len >= size) return k_nullopt;
     return Narrow(a, buffer.SubSpan(0, len));

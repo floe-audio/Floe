@@ -66,8 +66,7 @@ ReadMdataFile(ArenaAllocator& arena, ArenaAllocator& scratch_arena, Reader& read
         if (info_header.size_bytes_of_following_data == 0) return ErrorCode(CommonError::InvalidFileFormat);
         if (info_header.id != mdata::HeaderIdInfoJson) return ErrorCode(CommonError::InvalidFileFormat);
 
-        auto const json_string = scratch_arena.AllocateExactSizeUninitialised<char>(
-            (usize)info_header.size_bytes_of_following_data);
+        auto const json_string = scratch_arena.Alloc<char>((usize)info_header.size_bytes_of_following_data);
         TRY(reader.Read(json_string.data, json_string.size));
 
         using namespace json;
@@ -138,8 +137,7 @@ ReadMdataFile(ArenaAllocator& arena, ArenaAllocator& scratch_arena, Reader& read
             }
 
             case mdata::HeaderIdStringPool: {
-                mdata_info.string_pool =
-                    arena.AllocateExactSizeUninitialised<char>(size_bytes_of_following_data);
+                mdata_info.string_pool = arena.Alloc<char>(size_bytes_of_following_data);
                 TRY(reader.Read((char*)mdata_info.string_pool.data, size_bytes_of_following_data));
                 break;
             }
@@ -152,15 +150,14 @@ ReadMdataFile(ArenaAllocator& arena, ArenaAllocator& scratch_arena, Reader& read
             case mdata::HeaderIdInstrumentInfoArray: {
                 ASSERT(mdata_info.string_pool.size != 0); // string pool must be first
                 auto num_insts = size_bytes_of_following_data / sizeof(mdata::InstrumentInfo);
-                inst_infos = scratch_arena.AllocateExactSizeUninitialised<mdata::InstrumentInfo>(num_insts);
+                inst_infos = scratch_arena.Alloc<mdata::InstrumentInfo>(num_insts);
                 TRY(reader.Read(inst_infos.data, size_bytes_of_following_data));
                 break;
             }
 
             case mdata::HeaderIdExtendedInstrumentInfoArray: {
                 auto num_insts = size_bytes_of_following_data / sizeof(mdata::ExtendedInstrumentInfo);
-                ex_inst_infos =
-                    scratch_arena.AllocateExactSizeUninitialised<mdata::ExtendedInstrumentInfo>(num_insts);
+                ex_inst_infos = scratch_arena.Alloc<mdata::ExtendedInstrumentInfo>(num_insts);
                 TRY(reader.Read(ex_inst_infos.data, size_bytes_of_following_data));
                 break;
             }
@@ -169,8 +166,7 @@ ReadMdataFile(ArenaAllocator& arena, ArenaAllocator& scratch_arena, Reader& read
                 ASSERT(mdata_info.string_pool.size != 0); // string pool must be first
                 auto num_samples = size_bytes_of_following_data / sizeof(mdata::SamplerRegionInfo);
 
-                sampler_region_infos =
-                    scratch_arena.AllocateExactSizeUninitialised<mdata::SamplerRegionInfo>(num_samples);
+                sampler_region_infos = scratch_arena.Alloc<mdata::SamplerRegionInfo>(num_samples);
                 TRY(reader.Read(sampler_region_infos.data, size_bytes_of_following_data));
                 break;
             }
@@ -178,7 +174,7 @@ ReadMdataFile(ArenaAllocator& arena, ArenaAllocator& scratch_arena, Reader& read
             case mdata::HeaderIdFileInfoArray: {
                 auto num_files = size_bytes_of_following_data / sizeof(mdata::FileInfo);
 
-                mdata_info.file_infos = arena.AllocateExactSizeUninitialised<mdata::FileInfo>(num_files);
+                mdata_info.file_infos = arena.Alloc<mdata::FileInfo>(num_files);
                 TRY(reader.Read(mdata_info.file_infos.data, size_bytes_of_following_data));
 
                 for (auto& f : mdata_info.file_infos) {
@@ -520,8 +516,7 @@ ReadMdata(Reader& reader, String filepath, ArenaAllocator& result_arena, ArenaAl
             for (auto const rr_group : inst.round_robin_sequence_groups[trigger_event_index]) {
                 for (auto const rr_index : ::Range(rr_group.max_rr_pos + 1)) {
                     auto const group = ({
-                        auto buffer =
-                            scratch_arena.AllocateExactSizeUninitialised<Region*>(inst.regions.size);
+                        auto buffer = scratch_arena.Alloc<Region*>(inst.regions.size);
                         usize num_in_group = 0;
                         for (auto& region : inst.regions)
                             if (!region.trigger.round_robin_index ||
@@ -557,8 +552,7 @@ ReadMdata(Reader& reader, String filepath, ArenaAllocator& result_arena, ArenaAl
                         // the Lua format anyways.
                         if (regions[0]->trigger.key_range == Range<u8> {1, 2}) continue;
 
-                        auto const new_ranges =
-                            scratch_arena.AllocateExactSizeUninitialised<Range<u16>>(regions.size);
+                        auto const new_ranges = scratch_arena.Alloc<Range<u16>>(regions.size);
 
                         for (auto const i : ::Range(regions.size)) {
                             auto& region = regions[i];

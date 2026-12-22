@@ -516,8 +516,8 @@ ErrorCodeOr<Optional<Entry>> Next(RecursiveIterator& it, ArenaAllocator& result_
 
 inline MutableString
 FullPath(auto& iterator, Entry const& entry, ArenaAllocator& arena, bool null_terminate = false) {
-    auto result = arena.AllocateExactSizeUninitialised<char>(iterator.base_path.size + 1 +
-                                                             entry.subpath.size + (null_terminate ? 1 : 0));
+    auto result =
+        arena.Alloc<char>(iterator.base_path.size + 1 + entry.subpath.size + (null_terminate ? 1 : 0));
     usize write_pos = 0;
     WriteAdvance(write_pos, result, iterator.base_path);
     WriteAdvance(write_pos, result, path::k_dir_separator);

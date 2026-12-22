@@ -162,8 +162,8 @@ static void EnumerateAudioBackends(DeviceManager& dm) {
     for (auto const i : Range(count))
         if (enabled[i] != ma_backend_null && enabled[i] != ma_backend_custom) ++num_visible;
 
-    auto infos = dm.enum_arena.AllocateExactSizeUninitialised<HostDeviceInfo>(num_visible);
-    auto ids = dm.enum_arena.AllocateExactSizeUninitialised<ma_backend>(num_visible);
+    auto infos = dm.enum_arena.Alloc<HostDeviceInfo>(num_visible);
+    auto ids = dm.enum_arena.Alloc<ma_backend>(num_visible);
     u32 n = 0;
     for (auto const i : Range(count)) {
         if (enabled[i] == ma_backend_null || enabled[i] == ma_backend_custom) continue;
@@ -264,8 +264,8 @@ static void EnumerateAudioDevices(DeviceManager& dm) {
         return;
     }
 
-    auto infos = dm.enum_arena.AllocateExactSizeUninitialised<HostDeviceInfo>(playback_count);
-    auto ids = dm.enum_arena.AllocateExactSizeUninitialised<ma_device_id>(playback_count);
+    auto infos = dm.enum_arena.Alloc<HostDeviceInfo>(playback_count);
+    auto ids = dm.enum_arena.Alloc<ma_device_id>(playback_count);
     for (auto const i : Range(playback_count)) {
         auto const name = dm.enum_arena.Clone(FromNullTerminated(playback_infos[i].name));
         // miniaudio zero-inits ma_device_info when enumerating, so the id union's unused bytes hash
@@ -286,7 +286,7 @@ static void EnumerateMidiInputs(DeviceManager& dm) {
     for (auto const& stream : dm.midi.streams)
         ASSERT(stream.handle == nullptr);
 
-    dm.midi.enum_arena.ResetCursorAndConsolidateRegions();
+    dm.midi.enum_arena.Reset();
     dm.midi.inputs = {};
 
     if (dm.midi.portmidi_initialised) {
@@ -297,8 +297,7 @@ static void EnumerateMidiInputs(DeviceManager& dm) {
         for (auto const i : Range(count))
             if (auto const info = Pm_GetDeviceInfo(i); info && info->input) ++num_inputs;
 
-        auto inputs =
-            dm.midi.enum_arena.AllocateExactSizeUninitialised<DeviceManager::Midi::Input>(num_inputs);
+        auto inputs = dm.midi.enum_arena.Alloc<DeviceManager::Midi::Input>(num_inputs);
         u32 n = 0;
         for (auto const i : Range(count)) {
             auto const info = Pm_GetDeviceInfo(i);
@@ -315,7 +314,7 @@ static void EnumerateMidiInputs(DeviceManager& dm) {
 
     if (!dm.midi.enabled_names_chosen_by_user) {
         Clear(dm.midi.enabled_names);
-        dm.midi.enabled_names_arena.ResetCursorAndConsolidateRegions();
+        dm.midi.enabled_names_arena.Reset();
         if (dm.midi.inputs.size) {
             auto fallback_name = dm.midi.inputs[0].name;
             for (auto const& input : dm.midi.inputs)
@@ -332,7 +331,7 @@ static void EnumerateMidiInputs(DeviceManager& dm) {
 
 static void EnumerateAudioBackendsAndDevices(DeviceManager& dm) {
     ASSERT(g_is_logical_main_thread);
-    dm.enum_arena.ResetCursorAndConsolidateRegions();
+    dm.enum_arena.Reset();
     EnumerateAudioBackends(dm);
     EnumerateAudioDevices(dm);
 }

@@ -200,7 +200,7 @@ ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(ArenaAllocator& scratch_arena) {
         dir_iterator::Entry const* entry;
         s128 last_modified;
     };
-    auto entries_with_last_modified = scratch_arena.AllocateExactSizeUninitialised<Entry>(entries.size);
+    auto entries_with_last_modified = scratch_arena.Alloc<Entry>(entries.size);
     usize num_entries_with_last_modified = 0;
 
     for (auto const& entry : entries) {
@@ -503,8 +503,7 @@ TEST_CASE(TestLogRingBuffer) {
     }
 
     SUBCASE("add too long string") {
-        auto const str =
-            tester.arena.AllocateExactSizeUninitialised<char>(LogRingBuffer::k_max_message_size + 1);
+        auto const str = tester.arena.Alloc<char>(LogRingBuffer::k_max_message_size + 1);
         FillMemory(str.data, 'a', str.size);
         ring.Write({str.data, str.size});
         snapshot = ring.TakeSnapshot();

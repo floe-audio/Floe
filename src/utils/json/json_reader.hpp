@@ -373,7 +373,7 @@ static ValueOrError<Token, JsonParseError> GetToken(Tokeniser* tokeniser) {
             }
         }
         if (contains_escape_chars) {
-            auto data = tokeniser->scratch_arena.AllocateExactSizeUninitialised<char>(token.text.size);
+            auto data = tokeniser->scratch_arena.Alloc<char>(token.text.size);
             auto out = (char*)data.data;
 
             auto str_end = End(token.text);

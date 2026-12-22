@@ -216,7 +216,7 @@ static String FolderPathString(FolderNode const* folder, ArenaAllocator& arena) 
     }
     if (num_parts == 0) return ""_s;
 
-    auto const result = arena.AllocateExactSizeUninitialised<char>(names_size + num_parts - 1);
+    auto const result = arena.Alloc<char>(names_size + num_parts - 1);
     auto write_pos = result.size;
     for (auto f = folder; f && f->parent; f = f->parent) {
         if (f != folder) result[--write_pos] = '/';

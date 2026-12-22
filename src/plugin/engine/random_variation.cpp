@@ -198,7 +198,7 @@ static Optional<sample_lib::InstrumentId> PickRandomInstrument(u64& seed,
         for (auto const& lib : libraries)
             num_instruments += lib->sorted_instruments.size;
 
-        auto buffer = arena.AllocateExactSizeUninitialised<Candidate>(num_instruments);
+        auto buffer = arena.Alloc<Candidate>(num_instruments);
         usize num_candidates = 0;
         for (auto const& lib : libraries)
             for (auto const* inst : lib->sorted_instruments) {
