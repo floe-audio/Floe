@@ -58,8 +58,8 @@
             .hash = "N-V-__8AANOnVADPVDjIiG7D_MKWmVQypIKAQFJ04Uc97KTA",
         },
         .miniz = .{
-            .url = "https://github.com/richgel999/miniz/archive/refs/tags/3.1.2.tar.gz",
-            .hash = "N-V-__8AAJmKFgANnVgLMCG4IKGFiSk_OceSUlZrQfI_Lo-r",
+            .url = "git+https://github.com/richgel999/miniz#347653fb1b4dec254f71cebe3b6ca40fdaeab458",
+            .hash = "N-V-__8AAH1oFwAvyXnQ8ZE3r_PwmFDaPcCPYzmf_XA-OuD_",
         },
         .pdfgen = .{
             .url = "git+https://github.com/AndreRenaud/PDFGen#b3413daead722a0fba9515f36dc44c51afcba6f9",

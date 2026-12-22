@@ -130,10 +130,11 @@ let
       url = "https://github.com/mackron/miniaudio/archive/refs/tags/0.11.25.tar.gz";
       hash = "sha256-2k346Z/ueINPbaY20P2cbBvRfFXXH0ugdv4d7WaYt2w=";
     };
-    "N-V-__8AAJmKFgANnVgLMCG4IKGFiSk_OceSUlZrQfI_Lo-r" = fetchzip {
+    "N-V-__8AAH1oFwAvyXnQ8ZE3r_PwmFDaPcCPYzmf_XA-OuD_" = fetchZigGit {
       name = "miniz";
-      url = "https://github.com/richgel999/miniz/archive/refs/tags/3.1.2.tar.gz";
-      hash = "sha256-/MAJWZXZ+pbelFduGE75rK/x9qEzxSFEj8RJWe3JUv0=";
+      url = "https://github.com/richgel999/miniz";
+      rev = "347653fb1b4dec254f71cebe3b6ca40fdaeab458";
+      hash = "sha256-sFJ1MdCU6cpE1nefh/iBCWfiWaAoV9xhJCMlMiLF5dQ=";
     };
     "N-V-__8AAOp1IQAWS232E252MiUiqLlHjRdsB9bGhonTc1H0" = fetchZigGit {
       name = "pdfgen";
