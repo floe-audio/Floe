@@ -3,11 +3,11 @@
 
 #pragma once
 
-#include "foundation/foundation.hpp"
-#include "utils/error_notifications.hpp"
-#include "utils/thread_extra/async_operation.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/threading/async_operation.hpp"
+#include "base/threading/error_notifications.hpp"
 
-#include "common_infrastructure/sample_library/sample_library.hpp"
+#include "shared/sample_library/sample_library.hpp"
 
 #include "gui/overlays/gui_confirmation_dialog.hpp"
 #include "gui/overlays/gui_notifications.hpp"

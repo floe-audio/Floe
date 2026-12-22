@@ -3,9 +3,10 @@
 
 #include "gui/elements/gui_param_elements.hpp"
 
-#include "common_infrastructure/audio_utils.hpp"
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
+#include "shared/audio/audio_utils.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
 
+#include "dsp/filters.hpp"
 #include "engine/engine.hpp"
 #include "gui/core/gui_prefs.hpp"
 #include "gui/core/gui_screenshot.hpp"
@@ -14,11 +15,10 @@
 #include "gui/elements/gui_element_drawing.hpp"
 #include "gui/elements/gui_modal.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
+#include "gui/framework/gui_frame.hpp"
 #include "gui/overlays/gui_confirmation_dialog.hpp"
 #include "gui/panels/gui_legacy_params_panel.hpp"
 #include "gui/panels/gui_macros.hpp"
-#include "gui_framework/gui_frame.hpp"
-#include "processing_utils/filters.hpp"
 #include "processor/param.hpp"
 #include "processor/processor.hpp"
 

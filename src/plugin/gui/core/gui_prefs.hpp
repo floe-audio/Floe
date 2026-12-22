@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common_infrastructure/preferences.hpp"
+#include "shared/app/preferences.hpp"
 
 enum class GuiPreference : u8 {
     WindowWidth,

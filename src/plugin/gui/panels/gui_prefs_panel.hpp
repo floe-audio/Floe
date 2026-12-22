@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
-#include "common_infrastructure/paths.hpp"
-#include "common_infrastructure/persistent_store.hpp"
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
+#include "shared/app/paths.hpp"
+#include "shared/app/persistent_store.hpp"
 
 #include "engine/package_installation.hpp"
 #include "gui/core/gui_file_picker.hpp"
 #include "gui/core/gui_fwd.hpp"
 #include "gui/core/gui_subsystem.hpp"
+#include "servers/sample_library_server.hpp"
 
 struct FloeClapExtensionHost;
 

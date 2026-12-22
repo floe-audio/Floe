@@ -4,18 +4,22 @@
 #pragma once
 #include <clap/process.h>
 
-#include "foundation/foundation.hpp"
-#include "os/misc.hpp"
-#include "os/threading.hpp"
-#include "utils/thread_extra/atomic_queue.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/os/misc.hpp"
+#include "base/os/threading.hpp"
+#include "base/threading/atomic_queue.hpp"
 
-#include "common_infrastructure/constants.hpp"
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/performance_profile.hpp"
-#include "common_infrastructure/state/macros.hpp"
-#include "common_infrastructure/state/state_snapshot.hpp"
+#include "shared/app/performance_profile.hpp"
+#include "shared/descriptors/constants.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
+#include "shared/state/macros.hpp"
+#include "shared/state/state_snapshot.hpp"
 
 #include "atomic_bitset.hpp"
+#include "clap_interface/plugin.hpp"
+#include "dsp/audio_processing_context.hpp"
+#include "dsp/loudness_meter.hpp"
+#include "dsp/volume_fade.hpp"
 #include "effect_bitcrush.hpp"
 #include "effect_chorus.hpp"
 #include "effect_compressor.hpp"
@@ -30,10 +34,6 @@
 #include "effect_stereo_widen.hpp"
 #include "layer_processor.hpp"
 #include "param.hpp"
-#include "plugin/plugin.hpp"
-#include "processing_utils/audio_processing_context.hpp"
-#include "processing_utils/loudness_meter.hpp"
-#include "processing_utils/volume_fade.hpp"
 #include "voices.hpp"
 
 // NOTE: in the audio processor, we use the term 'inbox' to mean a message that the audio thread should

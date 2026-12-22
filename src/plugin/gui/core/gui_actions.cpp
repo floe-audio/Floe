@@ -3,8 +3,8 @@
 
 #include "gui_actions.hpp"
 
-#include "gui_framework/gui_imgui.hpp"
-#include "preset_server/preset_server.hpp"
+#include "gui/framework/gui_imgui.hpp"
+#include "servers/preset_server.hpp"
 
 ErrorCodeOr<void> TrashFile(TrashRequest const& request) {
     ArenaStartingFixed<Kb(1)> scratch_arena {Malloc::Instance()};

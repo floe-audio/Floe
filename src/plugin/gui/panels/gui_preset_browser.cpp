@@ -3,7 +3,7 @@
 
 #include "gui/panels/gui_preset_browser.hpp"
 
-#include "os/filesystem.hpp"
+#include "base/os/filesystem.hpp"
 
 #include "engine/default_preset.hpp"
 #include "engine/engine.hpp"
@@ -11,10 +11,10 @@
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_param_elements.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
+#include "gui/framework/gui_builder.hpp"
 #include "gui/overlays/gui_notifications.hpp"
 #include "gui/panels/gui_common_browser.hpp"
-#include "gui_framework/gui_builder.hpp"
-#include "preset_server/preset_server.hpp"
+#include "servers/preset_server.hpp"
 
 constexpr String k_no_preset_author = "<no author>"_s;
 constexpr u64 k_no_preset_author_hash = HashFnv1a(k_no_preset_author);

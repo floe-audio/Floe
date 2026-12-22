@@ -2,17 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
-#include "utils/error_notifications.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/threading/error_notifications.hpp"
 
-#include "common_infrastructure/sample_library/sample_library.hpp"
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
+#include "shared/sample_library/sample_library.hpp"
 
 #include "engine/check_for_update.hpp"
 #include "gui/core/gui_fwd.hpp"
 #include "gui/core/gui_subsystem.hpp"
 #include "gui/overlays/gui_confirmation_dialog.hpp"
 #include "gui/overlays/gui_notifications.hpp"
+#include "servers/sample_library_server.hpp"
 
 struct VoicePool;
 struct FileTrasher;

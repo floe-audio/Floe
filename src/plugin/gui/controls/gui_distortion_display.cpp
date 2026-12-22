@@ -3,15 +3,15 @@
 
 #include "gui/controls/gui_distortion_display.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/state/macros.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
+#include "shared/state/macros.hpp"
 
+#include "dsp/distortion.hpp"
 #include "engine/engine.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_element_drawing.hpp"
-#include "processing_utils/distortion.hpp"
 #include "processor/processor.hpp"
 
 constexpr f32 k_preview_sample_rate = 48000;

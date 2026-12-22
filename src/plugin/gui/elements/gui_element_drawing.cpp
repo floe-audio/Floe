@@ -5,13 +5,13 @@
 
 #include <IconsFontAwesome6.h>
 
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
 #include "gui/elements/gui_constants.hpp"
-#include "gui_framework/colours.hpp"
-#include "gui_framework/fonts.hpp"
-#include "gui_framework/gui_builder.hpp"
-#include "gui_framework/gui_imgui.hpp"
+#include "gui/framework/colours.hpp"
+#include "gui/framework/fonts.hpp"
+#include "gui/framework/gui_builder.hpp"
+#include "gui/framework/gui_imgui.hpp"
 
 void DrawDropShadow(imgui::Context const& imgui, Rect r, DropShadowOptions const& options) {
     imgui.draw_list->AddDropShadow(r.Min(),

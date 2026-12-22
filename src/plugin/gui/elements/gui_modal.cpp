@@ -3,11 +3,11 @@
 
 #include "gui/elements/gui_modal.hpp"
 
-#include "common_infrastructure/audio_utils.hpp"
+#include "shared/audio/audio_utils.hpp"
 
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_element_drawing.hpp"
-#include "gui_framework/font_type.hpp"
+#include "gui/framework/font_type.hpp"
 
 Box DoModalRootBox(GuiBuilder& builder, String name) {
     return DoBox(builder,

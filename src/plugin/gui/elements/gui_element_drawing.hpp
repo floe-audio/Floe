@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
+#include "dsp/peak_meter.hpp"
 #include "gui/elements/gui_constants.hpp"
-#include "gui_framework/colours.hpp"
-#include "gui_framework/gui_builder.hpp"
-#include "gui_framework/gui_imgui.hpp"
-#include "processing_utils/peak_meter.hpp"
+#include "gui/framework/colours.hpp"
+#include "gui/framework/gui_builder.hpp"
+#include "gui/framework/gui_imgui.hpp"
 
 // Drawing functions always need window coordinates, not viewport coordinates.
 

@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
-#include "foundation/utils/string.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/foundation/utils/string.hpp"
 
-#include "common_infrastructure/preset_description.hpp"
+#include "shared/state/preset_description.hpp"
 
-#include "gui_framework/fonts.hpp"
+#include "gui/framework/fonts.hpp"
 
 struct PresetDescriptionDisplay {
     String top_text {};

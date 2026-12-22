@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
 #include "gui/core/gui_subsystem.hpp"
 

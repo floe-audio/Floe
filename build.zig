@@ -619,7 +619,7 @@ pub fn build(b: *std.Build) void {
         .format_step = b.step("script:format", "Format code with clang-format"),
         .create_gh_release = b.step("script:create-gh-release", "Create a GitHub release"),
         .upload_errors = b.step("script:upload-errors", "Upload error reports to Sentry"),
-        .shaderc = b.step("script:shaderc", "Compile shaders in src/shaders into .bin.h"),
+        .shaderc = b.step("script:shaderc", "Compile shaders in src/plugin/gui/shaders into .bin.h"),
         .website_gen = b.step("script:website-generate", "Generate the static JSON for the website"),
         .website_build = b.step("script:website-build", "Build the website"),
         .website_dev = b.step("script:website-dev", "Start website dev build locally"),
@@ -775,12 +775,12 @@ pub fn build(b: *std.Build) void {
 
             const native_target_cfg = TargetConfig.create(&ctx, b.graph.host, &options);
             break :blk buildDocsGenerator(&ctx, &native_target_cfg, .{
-                .common_infrastructure = buildCommonInfrastructure(&ctx, &native_target_cfg, .{
+                .shared = buildShared(&ctx, &native_target_cfg, .{
                     .dr_wav = buildDrWav(&ctx, &native_target_cfg),
                     .ebur128 = buildEbur128(&ctx, &native_target_cfg),
                     .flac = buildFlac(&ctx, &native_target_cfg),
                     .xxhash = buildXxhash(&ctx, &native_target_cfg),
-                    .library = buildFloeLibrary(&ctx, &native_target_cfg, .{
+                    .base = buildBase(&ctx, &native_target_cfg, .{
                         .stb_sprintf = buildStbSprintf(&ctx, &native_target_cfg),
                         .debug_info_lib = buildDebugInfo(&ctx, &native_target_cfg),
                         .zig_std = buildZigStd(&ctx, &native_target_cfg),
@@ -805,12 +805,12 @@ pub fn build(b: *std.Build) void {
         {
             const native_target_cfg = TargetConfig.create(&ctx, b.graph.host, &options);
             const distortion_table_generator = buildDistortionTableGenerator(&ctx, &native_target_cfg, .{
-                .common_infrastructure = buildCommonInfrastructure(&ctx, &native_target_cfg, .{
+                .shared = buildShared(&ctx, &native_target_cfg, .{
                     .dr_wav = buildDrWav(&ctx, &native_target_cfg),
                     .ebur128 = buildEbur128(&ctx, &native_target_cfg),
                     .flac = buildFlac(&ctx, &native_target_cfg),
                     .xxhash = buildXxhash(&ctx, &native_target_cfg),
-                    .library = buildFloeLibrary(&ctx, &native_target_cfg, .{
+                    .base = buildBase(&ctx, &native_target_cfg, .{
                         .stb_sprintf = buildStbSprintf(&ctx, &native_target_cfg),
                         .debug_info_lib = buildDebugInfo(&ctx, &native_target_cfg),
                         .zig_std = buildZigStd(&ctx, &native_target_cfg),
@@ -825,7 +825,7 @@ pub fn build(b: *std.Build) void {
             run.addFileArg2(distortion_table_generator.getEmittedBin(), .{});
 
             const copy = b.addUpdateSourceFiles();
-            copy.addCopyFileToSource(run.captureStdOut(.{}), "src/plugin/processing_utils/distortion_norm_table.hpp");
+            copy.addCopyFileToSource(run.captureStdOut(.{}), "src/plugin/dsp/distortion_norm_table.hpp");
             top_level_steps.gen_distortion_table.dependOn(&copy.step);
         }
 
@@ -1125,13 +1125,13 @@ fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
 
 fn buildDebugInfo(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
     var opts = cfg.module_options;
-    opts.root_source_file = ctx.b.path("src/utils/debug_info/debug_info.zig");
+    opts.root_source_file = ctx.b.path("src/base/diagnostics/debug_info.zig");
     const lib = ctx.b.addObject(.{
         .name = "debug_info_lib",
         .root_module = ctx.b.createModule(opts),
     });
     lib.root_module.link_libc = true; // Means better debug info on Linux
-    lib.root_module.addImport("c", translateC(ctx, cfg, ctx.b.path("src/utils/debug_info/debug_info.h")));
+    lib.root_module.addImport("c", translateC(ctx, cfg, ctx.b.path("src/base/diagnostics/debug_info.h")));
     return lib;
 }
 
@@ -1146,7 +1146,7 @@ fn translateC(ctx: *const BuildContext, cfg: *const TargetConfig, header: std.Bu
 
 fn buildZigStd(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
     var opts = cfg.module_options;
-    opts.root_source_file = ctx.b.path("src/foundation/zig_std/zig_std.zig");
+    opts.root_source_file = ctx.b.path("src/base/foundation/zig_std/zig_std.zig");
     const lib = ctx.b.addObject(.{
         .name = "zig_std",
         .root_module = ctx.b.createModule(opts),
@@ -1156,7 +1156,7 @@ fn buildZigStd(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.St
 }
 
 // IMPROVE: does this need to be a library? is foundation/os/plugin all linked together?
-fn buildFloeLibrary(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
+fn buildBase(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     stb_sprintf: *std.Build.Step.Compile,
     debug_info_lib: *std.Build.Step.Compile,
     zig_std: *std.Build.Step.Compile,
@@ -1164,50 +1164,50 @@ fn buildFloeLibrary(ctx: *const BuildContext, cfg: *const TargetConfig, deps: st
 }) *std.Build.Step.Compile {
     const lib = ctx.b.addLibrary(.{
         .linkage = .static,
-        .name = "library",
+        .name = "base",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
 
     const common_source_files = .{
-        "src/utils/debug/debug.cpp",
-        "src/utils/cli_arg_parse.cpp",
-        "src/utils/leak_detecting_allocator.cpp",
-        "src/utils/no_hash.cpp",
-        "src/tests/framework.cpp",
-        "src/benchmarks/framework.cpp",
-        "src/utils/logger/logger.cpp",
-        "src/foundation/utils/string.cpp",
-        "src/os/filesystem.cpp",
-        "src/os/misc.cpp",
-        "src/os/web.cpp",
-        "src/os/threading.cpp",
+        "src/base/diagnostics/debug.cpp",
+        "src/base/cli/cli_arg_parse.cpp",
+        "src/base/diagnostics/leak_detecting_allocator.cpp",
+        "src/base/foundation/container/no_hash.cpp",
+        "src/base/testing/test_framework.cpp",
+        "src/base/testing/benchmark_framework.cpp",
+        "src/base/diagnostics/logger.cpp",
+        "src/base/foundation/utils/string.cpp",
+        "src/base/os/filesystem.cpp",
+        "src/base/os/misc.cpp",
+        "src/base/os/web.cpp",
+        "src/base/os/threading.cpp",
     };
 
     const unix_source_files = .{
-        "src/os/filesystem_unix.cpp",
-        "src/os/misc_unix.cpp",
-        "src/os/threading_pthread.cpp",
+        "src/base/os/filesystem_unix.cpp",
+        "src/base/os/misc_unix.cpp",
+        "src/base/os/threading_pthread.cpp",
     };
 
     const windows_source_files = .{
-        "src/os/filesystem_windows.cpp",
-        "src/os/misc_windows.cpp",
-        "src/os/threading_windows.cpp",
-        "src/os/web_windows.cpp",
+        "src/base/os/filesystem_windows.cpp",
+        "src/base/os/misc_windows.cpp",
+        "src/base/os/threading_windows.cpp",
+        "src/base/os/web_windows.cpp",
     };
 
     const macos_source_files = .{
-        "src/os/filesystem_mac.mm",
-        "src/os/misc_mac.mm",
-        "src/os/threading_mac.cpp",
-        "src/os/web_mac.mm",
+        "src/base/os/filesystem_mac.mm",
+        "src/base/os/misc_mac.mm",
+        "src/base/os/threading_mac.cpp",
+        "src/base/os/web_mac.mm",
     };
 
     const linux_source_files = .{
-        "src/os/filesystem_linux.cpp",
-        "src/os/misc_linux.cpp",
-        "src/os/threading_linux.cpp",
-        "src/os/web_linux.cpp",
+        "src/base/os/filesystem_linux.cpp",
+        "src/base/os/misc_linux.cpp",
+        "src/base/os/threading_linux.cpp",
+        "src/base/os/web_linux.cpp",
     };
 
     const library_flags = FlagsBuilder.init(ctx, cfg, .{
@@ -1658,12 +1658,12 @@ fn buildFftConvolver(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Bu
     return lib;
 }
 
-fn buildCommonInfrastructure(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
+fn buildShared(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     dr_wav: *std.Build.Step.Compile,
     ebur128: *std.Build.Step.Compile,
     flac: *std.Build.Step.Compile,
     xxhash: *std.Build.Step.Compile,
-    library: *std.Build.Step.Compile,
+    base: *std.Build.Step.Compile,
     miniz: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
     const lua = blk2: {
@@ -1696,44 +1696,43 @@ fn buildCommonInfrastructure(ctx: *const BuildContext, cfg: *const TargetConfig,
         break :blk2 lib;
     };
 
-    const src_root = ctx.b.path("src/common_infrastructure");
+    const src_root = ctx.b.path("src/shared");
 
     const lib = ctx.b.addLibrary(.{
         .linkage = .static,
-        .name = "common_infrastructure",
+        .name = "shared",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
     lib.root_module.addCSourceFiles(.{
         .root = src_root,
         .files = &.{
-            "audio_utils.cpp",
-            "autosave.cpp",
-            "checksum_crc32_file.cpp",
-            "common_errors.cpp",
-            "encrypted_package.cpp",
+            "audio/audio_utils.cpp",
+            "app/autosave.cpp",
+            "packages/checksum_crc32_file.cpp",
+            "app/common_errors.cpp",
+            "packages/encrypted_package.cpp",
             "descriptors/param_descriptors.cpp",
-            "error_reporting.cpp",
-            "folder_node.cpp",
-            "global.cpp",
-            "license.cpp",
-            "package_format.cpp",
-            "paths.cpp",
-            "performance_profile.cpp",
-            "persistent_store.cpp",
-            "preferences.cpp",
-            "preset_bank_info.cpp",
-            "preset_description.cpp",
+            "app/error_reporting.cpp",
+            "sample_library/folder_node.cpp",
+            "app/global.cpp",
+            "packages/license.cpp",
+            "packages/package_format.cpp",
+            "app/paths.cpp",
+            "app/performance_profile.cpp",
+            "app/persistent_store.cpp",
+            "app/preferences.cpp",
+            "packages/preset_bank_info.cpp",
+            "state/preset_description.cpp",
             "sample_library/audio_file.cpp",
             "sample_library/library_dump.cpp",
             "sample_library/library_id_cache.cpp",
             "sample_library/sample_library.cpp",
             "sample_library/sample_library_lua.cpp",
             "sample_library/sample_library_mdata.cpp",
-            "sample_library/server/sample_library_server.cpp",
-            "sample_library/server/scan_folders.cpp",
-            "sentry/sentry.cpp",
+            "app/sentry.cpp",
             "state/legacy_param_logic.cpp",
             "state/macros.cpp",
+            "state/preset_tool_lua_codec.cpp",
             "state/state_coding.cpp",
             "state/state_snapshot.cpp",
         },
@@ -1751,8 +1750,7 @@ fn buildCommonInfrastructure(ctx: *const BuildContext, cfg: *const TargetConfig,
     lib.root_module.linkLibrary(deps.flac);
     lib.root_module.addObject(deps.xxhash);
     lib.root_module.addConfigHeader(cfg.floe_config_h);
-    lib.root_module.addIncludePath(src_root);
-    lib.root_module.linkLibrary(deps.library);
+    lib.root_module.linkLibrary(deps.base);
     lib.root_module.linkLibrary(deps.miniz);
     applyUniversalSettings(ctx, lib);
 
@@ -1796,8 +1794,8 @@ fn buildEmbeddedFiles(ctx: *const BuildContext, cfg: *const TargetConfig) *std.B
 }
 
 fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
-    common_infrastructure: *std.Build.Step.Compile,
-    library: *std.Build.Step.Compile,
+    shared: *std.Build.Step.Compile,
+    base: *std.Build.Step.Compile,
     fft_convolver: *std.Build.Step.Compile,
     embedded_files: *std.Build.Step.Compile,
     tracy: *std.Build.Step.Compile,
@@ -1877,33 +1875,36 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "gui/panels/gui_preset_browser.cpp",
             "gui/panels/gui_save_preset_panel.cpp",
             "gui/panels/gui_top_panel.cpp",
-            "gui_framework/app_window.cpp",
-            "gui_framework/app_window_sizes.cpp",
-            "gui_framework/draw_list.cpp",
-            "gui_framework/fonts.cpp",
-            "gui_framework/gui_builder.cpp",
-            "gui_framework/gui_frame.cpp",
-            "gui_framework/gui_imgui.cpp",
-            "gui_framework/image.cpp",
-            "gui_framework/layout.cpp",
-            "gui_framework/renderer.cpp",
-            "gui_framework/renderer_bgfx.cpp",
-            "plugin/hosting_tests.cpp",
-            "plugin/plugin.cpp",
-            "plugin/plugin_benchmarks.cpp",
-            "preset_server/preset_server.cpp",
-            "processing_utils/arpeggiator.cpp",
-            "processing_utils/audio_processing_context.cpp",
-            "processing_utils/distortion.cpp",
-            "processing_utils/lfo.cpp",
-            "processing_utils/limiter.cpp",
-            "processing_utils/loudness_meter.cpp",
-            "processing_utils/midi.cpp",
-            "processing_utils/mpe.cpp",
-            "processing_utils/peak_meter.cpp",
-            "processing_utils/scoped_fp_environment.cpp",
-            "processing_utils/true_peak_detector.cpp",
-            "processing_utils/volume_fade.cpp",
+            "gui/framework/app_window.cpp",
+            "gui/framework/app_window_sizes.cpp",
+            "gui/framework/draw_list.cpp",
+            "gui/framework/fonts.cpp",
+            "gui/framework/gui_builder.cpp",
+            "gui/framework/gui_frame.cpp",
+            "gui/framework/gui_imgui.cpp",
+            "gui/framework/image.cpp",
+            "gui/framework/layout.cpp",
+            "gui/framework/renderer.cpp",
+            "gui/framework/renderer_bgfx.cpp",
+            "clap_interface/hosting_tests.cpp",
+            "clap_interface/plugin.cpp",
+            "clap_interface/plugin_benchmarks.cpp",
+            "clap_interface/offline_render.cpp",
+            "servers/preset_server.cpp",
+            "servers/sample_library_server.cpp",
+            "servers/scan_folders.cpp",
+            "dsp/arpeggiator.cpp",
+            "dsp/audio_processing_context.cpp",
+            "dsp/distortion.cpp",
+            "dsp/lfo.cpp",
+            "dsp/limiter.cpp",
+            "dsp/loudness_meter.cpp",
+            "dsp/midi.cpp",
+            "dsp/mpe.cpp",
+            "dsp/peak_meter.cpp",
+            "dsp/scoped_fp_environment.cpp",
+            "dsp/true_peak_detector.cpp",
+            "dsp/volume_fade.cpp",
             "processor/effect_bitcrush.cpp",
             "processor/effect_compressor.cpp",
             "processor/layer_processor.cpp",
@@ -1920,9 +1921,9 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             lib.root_module.addCSourceFiles(.{
                 .root = src_root,
                 .files = &[_][]const u8{
-                    "gui_framework/app_window_windows.cpp",
-                    "gui_framework/renderer_direct3d9.cpp",
-                    "gui_framework/renderer_bgfx_init_window_windows.cpp",
+                    "gui/framework/app_window_windows.cpp",
+                    "gui/framework/renderer_direct3d9.cpp",
+                    "gui/framework/renderer_bgfx_init_window_windows.cpp",
                 },
                 .flags = flags,
             });
@@ -1932,9 +1933,9 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             lib.root_module.addCSourceFiles(.{
                 .root = src_root,
                 .files = &[_][]const u8{
-                    "gui_framework/app_window_linux.cpp",
-                    "gui_framework/renderer_opengl.cpp",
-                    "gui_framework/renderer_bgfx_init_window_linux.cpp",
+                    "gui/framework/app_window_linux.cpp",
+                    "gui/framework/renderer_opengl.cpp",
+                    "gui/framework/renderer_bgfx_init_window_linux.cpp",
                 },
                 .flags = flags,
             });
@@ -1943,9 +1944,9 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             lib.root_module.addCSourceFiles(.{
                 .root = src_root,
                 .files = &[_][]const u8{
-                    "gui_framework/app_window_mac.mm",
-                    "gui_framework/renderer_opengl.cpp",
-                    "gui_framework/renderer_bgfx_init_window_macos.mm",
+                    "gui/framework/app_window_mac.mm",
+                    "gui/framework/renderer_opengl.cpp",
+                    "gui/framework/renderer_bgfx_init_window_macos.mm",
                 },
                 .flags = FlagsBuilder.init(ctx, cfg, .{
                     .all_warnings = true,
@@ -2009,8 +2010,8 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
     lib.root_module.addIncludePath(ctx.b.path("src/plugin"));
     lib.root_module.addIncludePath(ctx.b.path("src"));
     lib.root_module.addConfigHeader(cfg.floe_config_h);
-    lib.root_module.linkLibrary(deps.library);
-    lib.root_module.linkLibrary(deps.common_infrastructure);
+    lib.root_module.linkLibrary(deps.base);
+    lib.root_module.linkLibrary(deps.shared);
     lib.root_module.linkLibrary(deps.fft_convolver);
     lib.root_module.addObject(deps.embedded_files);
     lib.root_module.linkLibrary(deps.tracy);
@@ -2027,7 +2028,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
 }
 
 fn buildDocsGenerator(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
-    common_infrastructure: *std.Build.Step.Compile,
+    shared: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
     const exe = ctx.b.addExecutable(.{
         .name = "docs_generator",
@@ -2035,8 +2036,8 @@ fn buildDocsGenerator(ctx: *const BuildContext, cfg: *const TargetConfig, deps: 
     });
     exe.root_module.addCSourceFiles(.{
         .files = &.{
-            "src/docs_generator/docs_generator.cpp",
-            "src/common_infrastructure/final_binary_type.cpp",
+            "src/tools/docs_generator/docs_generator.cpp",
+            "src/shared/app/final_binary_type.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .all_warnings = true,
@@ -2046,7 +2047,7 @@ fn buildDocsGenerator(ctx: *const BuildContext, cfg: *const TargetConfig, deps: 
         }).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "DocsGenerator");
-    exe.root_module.linkLibrary(deps.common_infrastructure);
+    exe.root_module.linkLibrary(deps.shared);
     exe.root_module.addIncludePath(ctx.b.path("src"));
     exe.root_module.addConfigHeader(cfg.floe_config_h);
     applyUniversalSettings(ctx, exe);
@@ -2055,7 +2056,7 @@ fn buildDocsGenerator(ctx: *const BuildContext, cfg: *const TargetConfig, deps: 
 }
 
 fn buildDistortionTableGenerator(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
-    common_infrastructure: *std.Build.Step.Compile,
+    shared: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
     // This tool is a batch of offline DSP measurements, not shipped code, so it always compiles optimised
     // regardless of the top-level build mode: unoptimised it takes minutes to run.
@@ -2068,8 +2069,8 @@ fn buildDistortionTableGenerator(ctx: *const BuildContext, cfg: *const TargetCon
     });
     exe.root_module.addCSourceFiles(.{
         .files = &.{
-            "src/plugin/processing_utils/distortion_table_generator.cpp",
-            "src/common_infrastructure/final_binary_type.cpp",
+            "src/tools/distortion_table_generator/distortion_table_generator.cpp",
+            "src/shared/app/final_binary_type.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .all_warnings = true,
@@ -2079,7 +2080,7 @@ fn buildDistortionTableGenerator(ctx: *const BuildContext, cfg: *const TargetCon
         }).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "DistortionTableGenerator");
-    exe.root_module.linkLibrary(deps.common_infrastructure);
+    exe.root_module.linkLibrary(deps.shared);
     exe.root_module.addIncludePath(ctx.b.path("src"));
     exe.root_module.addIncludePath(ctx.b.path("src/plugin"));
     exe.root_module.addConfigHeader(cfg.floe_config_h);
@@ -2089,7 +2090,7 @@ fn buildDistortionTableGenerator(ctx: *const BuildContext, cfg: *const TargetCon
 }
 
 fn buildPackager(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
-    common_infrastructure: *std.Build.Step.Compile,
+    shared: *std.Build.Step.Compile,
     embedded_files: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
     var exe = ctx.b.addExecutable(.{
@@ -2099,8 +2100,8 @@ fn buildPackager(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struc
     });
     exe.root_module.addCSourceFiles(.{
         .files = &.{
-            "src/packager_tool/packager.cpp",
-            "src/common_infrastructure/final_binary_type.cpp",
+            "src/tools/packager/packager.cpp",
+            "src/shared/app/final_binary_type.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .all_warnings = true,
@@ -2114,7 +2115,7 @@ fn buildPackager(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struc
         .flags = FlagsBuilder.init(ctx, cfg, .{}).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "Packager");
-    exe.root_module.linkLibrary(deps.common_infrastructure);
+    exe.root_module.linkLibrary(deps.shared);
     exe.root_module.addIncludePath(ctx.b.path("src"));
     exe.root_module.addIncludePath(ctx.dep_pdfgen.path(""));
     exe.root_module.addConfigHeader(cfg.floe_config_h);
@@ -2126,7 +2127,7 @@ fn buildPackager(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struc
 }
 
 fn buildLicenseTool(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
-    common_infrastructure: *std.Build.Step.Compile,
+    shared: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
     var exe = ctx.b.addExecutable(.{
         .name = "floe-license-tool",
@@ -2135,8 +2136,8 @@ fn buildLicenseTool(ctx: *const BuildContext, cfg: *const TargetConfig, deps: st
     });
     exe.root_module.addCSourceFiles(.{
         .files = &.{
-            "src/license_tool/license_tool.cpp",
-            "src/common_infrastructure/final_binary_type.cpp",
+            "src/tools/license_tool/license_tool.cpp",
+            "src/shared/app/final_binary_type.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .all_warnings = true,
@@ -2146,7 +2147,7 @@ fn buildLicenseTool(ctx: *const BuildContext, cfg: *const TargetConfig, deps: st
         }).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "LicenseTool");
-    exe.root_module.linkLibrary(deps.common_infrastructure);
+    exe.root_module.linkLibrary(deps.shared);
     exe.root_module.addIncludePath(ctx.b.path("src"));
     exe.root_module.addConfigHeader(cfg.floe_config_h);
 
@@ -2156,7 +2157,7 @@ fn buildLicenseTool(ctx: *const BuildContext, cfg: *const TargetConfig, deps: st
 }
 
 fn buildPresetTool(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
-    common_infrastructure: *std.Build.Step.Compile,
+    shared: *std.Build.Step.Compile,
     embedded_files: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
     var exe = ctx.b.addExecutable(.{
@@ -2166,9 +2167,8 @@ fn buildPresetTool(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
     });
     exe.root_module.addCSourceFiles(.{
         .files = &.{
-            "src/preset_tool/preset_tool.cpp",
-            "src/preset_tool/preset_tool_lua_codec.cpp",
-            "src/common_infrastructure/final_binary_type.cpp",
+            "src/tools/preset_tool/preset_tool.cpp",
+            "src/shared/app/final_binary_type.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .all_warnings = true,
@@ -2178,7 +2178,7 @@ fn buildPresetTool(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
         }).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "PresetTool");
-    exe.root_module.linkLibrary(deps.common_infrastructure);
+    exe.root_module.linkLibrary(deps.shared);
     exe.root_module.addIncludePath(ctx.b.path("src"));
     exe.root_module.addConfigHeader(cfg.floe_config_h);
     exe.root_module.addObject(deps.embedded_files);
@@ -2187,7 +2187,7 @@ fn buildPresetTool(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
 }
 
 fn buildLibraryInspector(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
-    common_infrastructure: *std.Build.Step.Compile,
+    shared: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
     var exe = ctx.b.addExecutable(.{
         .name = "floe-library-inspector",
@@ -2196,8 +2196,8 @@ fn buildLibraryInspector(ctx: *const BuildContext, cfg: *const TargetConfig, dep
     });
     exe.root_module.addCSourceFiles(.{
         .files = &.{
-            "src/library_inspector/library_inspector.cpp",
-            "src/common_infrastructure/final_binary_type.cpp",
+            "src/tools/library_inspector/library_inspector.cpp",
+            "src/shared/app/final_binary_type.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .all_warnings = true,
@@ -2207,7 +2207,7 @@ fn buildLibraryInspector(ctx: *const BuildContext, cfg: *const TargetConfig, dep
         }).flags.items,
     });
     exe.root_module.addCMacro("FINAL_BINARY_TYPE", "LibraryInspector");
-    exe.root_module.linkLibrary(deps.common_infrastructure);
+    exe.root_module.linkLibrary(deps.shared);
     exe.root_module.addIncludePath(ctx.b.path("src"));
     exe.root_module.addConfigHeader(cfg.floe_config_h);
     applyUniversalSettings(ctx, exe);
@@ -2225,8 +2225,8 @@ fn buildClap(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     });
     dso.root_module.addCSourceFiles(.{
         .files = &.{
-            "src/plugin/plugin/plugin_entry.cpp",
-            "src/common_infrastructure/final_binary_type.cpp",
+            "src/plugin/clap_interface/plugin_entry.cpp",
+            "src/shared/app/final_binary_type.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .all_warnings = true,
@@ -2381,11 +2381,10 @@ fn buildStandalone(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
 
     exe.root_module.addCSourceFiles(.{
         .files = &.{
-            "src/standalone_wrapper/standalone_wrapper.cpp",
-            "src/standalone_wrapper/standalone_device_manager.cpp",
-            "src/standalone_wrapper/offline_render.cpp",
-            "src/plugin/plugin/plugin_entry.cpp",
-            "src/common_infrastructure/final_binary_type.cpp",
+            "src/standalone/standalone_wrapper.cpp",
+            "src/standalone/standalone_device_manager.cpp",
+            "src/plugin/clap_interface/plugin_entry.cpp",
+            "src/shared/app/final_binary_type.cpp",
         },
         .flags = flags.flags.items,
     });
@@ -2492,7 +2491,7 @@ fn buildVst3Sdk(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.S
 }
 
 fn buildVst3Validator(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
-    library: *std.Build.Step.Compile,
+    base: *std.Build.Step.Compile,
     vst3_sdk: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
     const exe = ctx.b.addExecutable(.{
@@ -2600,7 +2599,7 @@ fn buildVst3Validator(ctx: *const BuildContext, cfg: *const TargetConfig, deps: 
     exe.root_module.addIncludePath(ctx.dep_vst3_sdk.path(""));
     exe.root_module.link_libcpp = true;
     exe.root_module.linkLibrary(deps.vst3_sdk);
-    exe.root_module.linkLibrary(deps.library); // for ubsan runtime
+    exe.root_module.linkLibrary(deps.base); // for ubsan runtime
     applyUniversalSettings(ctx, exe);
 
     return exe;
@@ -2646,8 +2645,8 @@ fn buildVst3(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
 
     dso.root_module.addCSourceFiles(.{
         .files = &.{
-            "src/plugin/plugin/plugin_entry.cpp",
-            "src/common_infrastructure/final_binary_type.cpp",
+            "src/plugin/clap_interface/plugin_entry.cpp",
+            "src/shared/app/final_binary_type.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .all_warnings = true,
@@ -2817,8 +2816,8 @@ fn buildAu(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     });
     dso.root_module.addCSourceFiles(.{
         .files = &.{
-            "src/plugin/plugin/plugin_entry.cpp",
-            "src/common_infrastructure/final_binary_type.cpp",
+            "src/plugin/clap_interface/plugin_entry.cpp",
+            "src/shared/app/final_binary_type.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .all_warnings = true,
@@ -2923,9 +2922,9 @@ fn buildAu(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
 }
 
 fn buildWindowsUninstaller(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
-    library: *std.Build.Step.Compile,
+    base: *std.Build.Step.Compile,
     stb_image: *std.Build.Step.Compile,
-    common_infrastructure: *std.Build.Step.Compile,
+    shared: *std.Build.Step.Compile,
 }) *std.Build.Step.Compile {
     const exe = ctx.b.addExecutable(.{
         .name = "Floe-Uninstaller",
@@ -2948,7 +2947,7 @@ fn buildWindowsUninstaller(ctx: *const BuildContext, cfg: *const TargetConfig, d
         .files = &.{
             "src/windows_installer/uninstaller.cpp",
             "src/windows_installer/gui.cpp",
-            "src/common_infrastructure/final_binary_type.cpp",
+            "src/shared/app/final_binary_type.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .all_warnings = true,
@@ -2964,17 +2963,17 @@ fn buildWindowsUninstaller(ctx: *const BuildContext, cfg: *const TargetConfig, d
     exe.root_module.addConfigHeader(cfg.floe_config_h);
     exe.root_module.addIncludePath(ctx.b.path("src"));
     exe.root_module.addObject(deps.stb_image);
-    exe.root_module.linkLibrary(deps.library);
-    exe.root_module.linkLibrary(deps.common_infrastructure);
+    exe.root_module.linkLibrary(deps.base);
+    exe.root_module.linkLibrary(deps.shared);
     applyUniversalSettings(ctx, exe);
 
     return exe;
 }
 
 fn buildWindowsInstaller(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
-    library: *std.Build.Step.Compile,
+    base: *std.Build.Step.Compile,
     stb_image: *std.Build.Step.Compile,
-    common_infrastructure: *std.Build.Step.Compile,
+    shared: *std.Build.Step.Compile,
     configured_vst3: ?configure_binaries.ConfiguredPlugin,
     configured_clap: ?configure_binaries.ConfiguredPlugin,
     uninstaller: *std.Build.Step.Compile,
@@ -3038,7 +3037,7 @@ fn buildWindowsInstaller(ctx: *const BuildContext, cfg: *const TargetConfig, dep
         .files = &.{
             "src/windows_installer/installer.cpp",
             "src/windows_installer/gui.cpp",
-            "src/common_infrastructure/final_binary_type.cpp",
+            "src/shared/app/final_binary_type.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .all_warnings = true,
@@ -3062,8 +3061,8 @@ fn buildWindowsInstaller(ctx: *const BuildContext, cfg: *const TargetConfig, dep
     exe.root_module.addConfigHeader(cfg.floe_config_h);
     exe.root_module.addIncludePath(ctx.b.path("src"));
     exe.root_module.addObject(deps.stb_image);
-    exe.root_module.linkLibrary(deps.library);
-    exe.root_module.linkLibrary(deps.common_infrastructure);
+    exe.root_module.linkLibrary(deps.base);
+    exe.root_module.linkLibrary(deps.shared);
     applyUniversalSettings(ctx, exe);
 
     return exe;
@@ -3078,44 +3077,42 @@ fn buildTests(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     });
     exe.root_module.addCSourceFiles(.{
         .files = &.{
-            "src/common_infrastructure/final_binary_type.cpp",
-            "src/foundation/container/array_list.cpp",
-            "src/foundation/container/bitset.cpp",
-            "src/foundation/container/bounded_list.cpp",
-            "src/foundation/container/bounded_string.cpp",
-            "src/foundation/container/circular_buffer.cpp",
-            "src/foundation/container/function.cpp",
-            "src/foundation/container/function_queue.cpp",
-            "src/foundation/container/hash_table.cpp",
-            "src/foundation/container/optional.cpp",
-            "src/foundation/container/owned_span.cpp",
-            "src/foundation/container/path_pool.cpp",
-            "src/foundation/container/tagged_union.cpp",
-            "src/foundation/error/assert_f.cpp",
-            "src/foundation/error/error_code.cpp",
-            "src/foundation/memory/allocators.cpp",
-            "src/foundation/utils/algorithm.cpp",
-            "src/foundation/utils/format.cpp",
-            "src/foundation/utils/geometry.cpp",
-            "src/foundation/utils/linked_list.cpp",
-            "src/foundation/utils/maths.cpp",
-            "src/foundation/utils/memory.cpp",
-            "src/foundation/utils/path.cpp",
-            "src/foundation/utils/random.cpp",
-            "src/foundation/utils/version.cpp",
-            "src/foundation/utils/writer.cpp",
-            "src/plugin/plugin/plugin_entry.cpp",
-            "src/preset_tool/preset_tool_lua_codec.cpp",
-            "src/standalone_wrapper/offline_render.cpp",
+            "src/shared/app/final_binary_type.cpp",
+            "src/base/foundation/container/array_list.cpp",
+            "src/base/foundation/container/bitset.cpp",
+            "src/base/foundation/container/bounded_list.cpp",
+            "src/base/foundation/container/bounded_string.cpp",
+            "src/base/foundation/container/circular_buffer.cpp",
+            "src/base/foundation/container/function.cpp",
+            "src/base/foundation/container/function_queue.cpp",
+            "src/base/foundation/container/hash_table.cpp",
+            "src/base/foundation/container/optional.cpp",
+            "src/base/foundation/container/owned_span.cpp",
+            "src/base/foundation/container/path_pool.cpp",
+            "src/base/foundation/container/tagged_union.cpp",
+            "src/base/foundation/error/assert_f.cpp",
+            "src/base/foundation/error/error_code.cpp",
+            "src/base/foundation/memory/allocators.cpp",
+            "src/base/foundation/utils/algorithm.cpp",
+            "src/base/foundation/utils/format.cpp",
+            "src/base/foundation/utils/geometry.cpp",
+            "src/base/foundation/utils/linked_list.cpp",
+            "src/base/foundation/utils/maths.cpp",
+            "src/base/foundation/utils/memory.cpp",
+            "src/base/foundation/utils/path.cpp",
+            "src/base/foundation/utils/random.cpp",
+            "src/base/foundation/utils/version.cpp",
+            "src/base/foundation/utils/writer.cpp",
+            "src/plugin/clap_interface/plugin_entry.cpp",
             "src/tests/tests_main.cpp",
-            "src/utils/error_notifications.cpp",
-            "src/utils/json/json_reader.cpp",
-            "src/utils/json/json_writer.cpp",
-            "src/utils/thread_extra/async_operation.cpp",
-            "src/utils/thread_extra/atomic_queue.cpp",
-            "src/utils/thread_extra/atomic_ref_list.cpp",
-            "src/utils/thread_extra/atomic_swap_buffer.cpp",
-            "src/utils/thread_extra/thread_pool.cpp",
+            "src/base/threading/error_notifications.cpp",
+            "src/base/json/json_reader.cpp",
+            "src/base/json/json_writer.cpp",
+            "src/base/threading/async_operation.cpp",
+            "src/base/threading/atomic_queue.cpp",
+            "src/base/threading/atomic_ref_list.cpp",
+            "src/base/threading/atomic_swap_buffer.cpp",
+            "src/base/threading/thread_pool.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .all_warnings = true,
@@ -3141,10 +3138,10 @@ fn buildBenchmarks(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
     });
     exe.root_module.addCSourceFiles(.{
         .files = &.{
-            "src/common_infrastructure/final_binary_type.cpp",
-            "src/benchmarks/benchmarks_main.cpp",
-            "src/foundation/memory/allocators.cpp",
-            "src/plugin/plugin/plugin_entry.cpp",
+            "src/shared/app/final_binary_type.cpp",
+            "src/tests/benchmarks_main.cpp",
+            "src/base/foundation/memory/allocators.cpp",
+            "src/plugin/clap_interface/plugin_entry.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .all_warnings = true,
@@ -3193,7 +3190,7 @@ fn doTarget(
 
     const zig_std = buildZigStd(ctx, cfg);
 
-    const library = buildFloeLibrary(ctx, cfg, .{
+    const base = buildBase(ctx, cfg, .{
         .stb_sprintf = stb_sprintf,
         .tracy = tracy,
         .debug_info_lib = debug_info_lib,
@@ -3208,18 +3205,18 @@ fn doTarget(
     const bimg = buildBimg(ctx, cfg, .{ .bx = bx });
     const bgfx = buildBgfx(ctx, cfg, .{ .bx = bx, .bimg = bimg });
 
-    const common_infrastructure = buildCommonInfrastructure(ctx, cfg, .{
+    const shared = buildShared(ctx, cfg, .{
         .dr_wav = dr_wav,
         .ebur128 = ebur128,
         .flac = flac,
-        .library = library,
+        .base = base,
         .miniz = miniz,
         .xxhash = xxhash,
     });
 
     const plugin = buildPluginLib(ctx, cfg, .{
-        .common_infrastructure = common_infrastructure,
-        .library = library,
+        .shared = shared,
+        .base = base,
         .fft_convolver = fft_convolver,
         .embedded_files = embedded_files,
         .tracy = tracy,
@@ -3231,13 +3228,13 @@ fn doTarget(
 
     if (targetCanRunNatively(cfg.target)) {
         ctx.native_docs_generator = buildDocsGenerator(ctx, cfg, .{
-            .common_infrastructure = common_infrastructure,
+            .shared = shared,
         });
     }
 
     const configured_packager = blk: {
         const exe = buildPackager(ctx, cfg, .{
-            .common_infrastructure = common_infrastructure,
+            .shared = shared,
             .embedded_files = embedded_files,
         });
 
@@ -3258,7 +3255,7 @@ fn doTarget(
 
     {
         const exe = buildLicenseTool(ctx, cfg, .{
-            .common_infrastructure = common_infrastructure,
+            .shared = shared,
         });
 
         const installed = configure_binaries.installProcessedExecutable(exe, null, false, cfg.install_subdir);
@@ -3267,7 +3264,7 @@ fn doTarget(
 
     {
         const exe = buildPresetTool(ctx, cfg, .{
-            .common_infrastructure = common_infrastructure,
+            .shared = shared,
             .embedded_files = embedded_files,
         });
 
@@ -3279,7 +3276,7 @@ fn doTarget(
 
     const configured_library_inspector = blk: {
         const exe = buildLibraryInspector(ctx, cfg, .{
-            .common_infrastructure = common_infrastructure,
+            .shared = shared,
         });
 
         const installed = configure_binaries.installProcessedExecutable(
@@ -3498,7 +3495,7 @@ fn doTarget(
 
     const vst3_sdk = buildVst3Sdk(ctx, cfg);
     const vst3_validator = buildVst3Validator(ctx, cfg, .{
-        .library = library,
+        .base = base,
         .vst3_sdk = vst3_sdk,
     });
 
@@ -3638,8 +3635,8 @@ fn doTarget(
         if (cfg.target.os.tag == .windows) {
             const uninstaller = blk2: {
                 const exe = buildWindowsUninstaller(ctx, cfg, .{
-                    .library = library,
-                    .common_infrastructure = common_infrastructure,
+                    .base = base,
+                    .shared = shared,
                     .stb_image = stb_image,
                 });
 
@@ -3664,8 +3661,8 @@ fn doTarget(
 
             const installer = buildWindowsInstaller(ctx, cfg, .{
                 .stb_image = stb_image,
-                .common_infrastructure = common_infrastructure,
-                .library = library,
+                .shared = shared,
+                .base = base,
                 .uninstaller = uninstaller.step,
                 .codesigned_uninstaller = uninstaller.codesigned_path,
                 .configured_clap = configured_clap,

@@ -5,20 +5,20 @@
 
 #include <IconsFontAwesome6.h>
 
-#include "utils/logger/logger.hpp"
+#include "base/diagnostics/logger.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/performance_profile.hpp"
+#include "shared/app/performance_profile.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
 
+#include "dsp/midi.hpp"
 #include "engine/engine.hpp"
 #include "gui/core/custom_icons.hpp"
 #include "gui/core/gui_screenshot.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_modal.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
-#include "gui_framework/gui_builder.hpp"
-#include "gui_framework/layout.hpp"
-#include "processing_utils/midi.hpp"
+#include "gui/framework/gui_builder.hpp"
+#include "gui/framework/layout.hpp"
 
 constexpr f32 k_cc_col_width = 60.0f;
 constexpr f32 k_icon_col_width = 25.0f;

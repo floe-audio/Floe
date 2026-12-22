@@ -3,10 +3,9 @@
 
 #pragma once
 
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
-
-#include "gui_framework/gui_imgui.hpp"
-#include "gui_framework/image.hpp"
+#include "gui/framework/gui_imgui.hpp"
+#include "gui/framework/image.hpp"
+#include "servers/sample_library_server.hpp"
 
 // Images for a particular sample library.
 struct LibraryImages {

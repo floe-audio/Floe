@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
-#include "utils/debug/tracy_wrapped.hpp"
+#include "base/diagnostics/tracy_wrapped.hpp"
+#include "base/foundation/foundation.hpp"
 
-#include "common_infrastructure/descriptors/effect_descriptors.hpp"
+#include "shared/descriptors/effect_descriptors.hpp"
 
+#include "dsp/audio_processing_context.hpp"
+#include "dsp/filters.hpp"
 #include "param.hpp"
-#include "processing_utils/audio_processing_context.hpp"
-#include "processing_utils/filters.hpp"
 
 inline void UpdateSilentSeconds(f32& silent_seconds, Span<f32x2 const> frames, f32 sample_rate) {
     bool all_silent = true;

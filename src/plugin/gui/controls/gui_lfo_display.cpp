@@ -3,16 +3,16 @@
 
 #include "gui/controls/gui_lfo_display.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
 
+#include "dsp/synced_timings.hpp"
 #include "engine/engine.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_element_drawing.hpp"
 #include "gui/elements/gui_param_elements.hpp"
-#include "gui_framework/colours.hpp"
-#include "processing_utils/synced_timings.hpp"
+#include "gui/framework/colours.hpp"
 #include "processor/processor.hpp"
 
 constexpr usize k_lfo_curve_points = 480;

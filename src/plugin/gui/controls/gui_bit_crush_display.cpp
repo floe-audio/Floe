@@ -3,8 +3,8 @@
 
 #include "gui/controls/gui_bit_crush_display.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/state/macros.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
+#include "shared/state/macros.hpp"
 
 #include "engine/engine.hpp"
 #include "gui/core/gui_state.hpp"

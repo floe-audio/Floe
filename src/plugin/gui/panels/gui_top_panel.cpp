@@ -3,7 +3,7 @@
 
 #include <IconsFontAwesome6.h>
 
-#include "common_infrastructure/state/state_snapshot.hpp"
+#include "shared/state/state_snapshot.hpp"
 
 #include "build_resources/embedded_files.h"
 #include "engine/engine.hpp"
@@ -18,13 +18,13 @@
 #include "gui/elements/gui_element_drawing.hpp"
 #include "gui/elements/gui_param_elements.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
+#include "gui/framework/gui_builder.hpp"
+#include "gui/framework/layout.hpp"
 #include "gui/panels/gui_attribution_panel.hpp"
 #include "gui/panels/gui_common_browser.hpp"
 #include "gui/panels/gui_inst_browser.hpp"
 #include "gui/panels/gui_ir_browser.hpp"
 #include "gui/panels/gui_legacy_params_panel.hpp"
-#include "gui_framework/gui_builder.hpp"
-#include "gui_framework/layout.hpp"
 
 static Optional<ImageID> LogoImage(GuiState& g) {
     if (!g.imgui.draw_list->renderer.ImageIdIsValid(g.floe_logo_image)) {

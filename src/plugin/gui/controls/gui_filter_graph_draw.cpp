@@ -7,7 +7,7 @@
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_element_drawing.hpp"
-#include "gui_framework/colours.hpp"
+#include "gui/framework/colours.hpp"
 
 namespace filter_graph_draw {
 

@@ -6,7 +6,7 @@
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_modal.hpp"
-#include "gui_framework/font_type.hpp"
+#include "gui/framework/font_type.hpp"
 
 Box MenuOpenButton(GuiBuilder& builder, Box parent, MenuOpenButtonOptions const& options, u64 id_extra) {
     auto const background_colours = [&]() -> Colours {

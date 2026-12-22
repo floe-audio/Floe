@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
-#include "common_infrastructure/preferences.hpp"
-#include "common_infrastructure/state/state_snapshot.hpp"
+#include "shared/app/preferences.hpp"
+#include "shared/state/state_snapshot.hpp"
 
 #include "engine/engine.hpp"
 #include "gui/controls/gui_distortion_display.hpp"
@@ -18,6 +18,11 @@
 #include "gui/core/gui_screenshot.hpp"
 #include "gui/core/gui_waveform_images.hpp"
 #include "gui/debug/gui_developer_panel.hpp"
+#include "gui/framework/fonts.hpp"
+#include "gui/framework/gui_builder.hpp"
+#include "gui/framework/gui_imgui.hpp"
+#include "gui/framework/layout.hpp"
+#include "gui/framework/renderer.hpp"
 #include "gui/overlays/gui_confirmation_dialog.hpp"
 #include "gui/overlays/gui_notifications.hpp"
 #include "gui/panels/gui_bot_panel.hpp"
@@ -34,11 +39,6 @@
 #include "gui/panels/gui_prefs_panel.hpp"
 #include "gui/panels/gui_preset_browser.hpp"
 #include "gui/panels/gui_save_preset_panel.hpp"
-#include "gui_framework/fonts.hpp"
-#include "gui_framework/gui_builder.hpp"
-#include "gui_framework/gui_imgui.hpp"
-#include "gui_framework/layout.hpp"
-#include "gui_framework/renderer.hpp"
 
 struct GuiFrameInput;
 

@@ -5,10 +5,10 @@
 
 #include <IconsFontAwesome6.h>
 
-#include "common_infrastructure/constants.hpp"
-#include "common_infrastructure/persistent_store.hpp"
-#include "common_infrastructure/preset_description.hpp"
-#include "common_infrastructure/state/macros.hpp"
+#include "shared/app/persistent_store.hpp"
+#include "shared/descriptors/constants.hpp"
+#include "shared/state/macros.hpp"
+#include "shared/state/preset_description.hpp"
 
 #include "engine/engine.hpp"
 #include "engine/random_variation.hpp"
@@ -19,16 +19,16 @@
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_element_drawing.hpp"
 #include "gui/elements/gui_param_elements.hpp"
+#include "gui/framework/gui_builder.hpp"
+#include "gui/framework/gui_frame.hpp"
+#include "gui/framework/layout.hpp"
 #include "gui/panels/gui_inst_browser.hpp"
 #include "gui/panels/gui_layer_common.hpp"
 #include "gui/panels/gui_mid_panel.hpp"
 #include "gui/panels/gui_preset_browser.hpp"
-#include "gui_framework/gui_builder.hpp"
-#include "gui_framework/gui_frame.hpp"
-#include "gui_framework/layout.hpp"
-#include "preset_server/preset_server.hpp"
 #include "processor/layer_processor.hpp"
 #include "processor/processor.hpp"
+#include "servers/preset_server.hpp"
 
 static void
 DoSectionLabel(GuiBuilder& builder, Box parent, String text, u64 loc_hash = SourceLocationHash()) {

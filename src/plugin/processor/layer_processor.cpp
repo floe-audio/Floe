@@ -3,20 +3,20 @@
 
 #include "layer_processor.hpp"
 
-#include "foundation/foundation.hpp"
-#include "tests/framework.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/testing/test_framework.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/sample_library/sample_library.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
+#include "shared/sample_library/sample_library.hpp"
 
+#include "dsp/audio_processing_context.hpp"
+#include "dsp/filters.hpp"
+#include "dsp/key_range.hpp"
+#include "dsp/midi.hpp"
+#include "dsp/peak_meter.hpp"
+#include "dsp/synced_timings.hpp"
+#include "dsp/volume_fade.hpp"
 #include "param.hpp"
-#include "processing_utils/audio_processing_context.hpp"
-#include "processing_utils/filters.hpp"
-#include "processing_utils/key_range.hpp"
-#include "processing_utils/midi.hpp"
-#include "processing_utils/peak_meter.hpp"
-#include "processing_utils/synced_timings.hpp"
-#include "processing_utils/volume_fade.hpp"
 #include "voices.hpp"
 
 static void UpdateLoopPointsForVoices(LayerProcessor& layer, VoicePool& voice_pool) {

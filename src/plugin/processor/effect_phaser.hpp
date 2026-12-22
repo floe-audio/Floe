@@ -4,7 +4,7 @@
 #pragma once
 #include <vitfx/wrapper.hpp>
 
-#include "utils/debug/tracy_wrapped.hpp"
+#include "base/diagnostics/tracy_wrapped.hpp"
 
 #include "effect.hpp"
 

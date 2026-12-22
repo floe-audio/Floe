@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
 // A native GUI framework with a GTK-like layout system. It very heavily uses tagged unions rather than an
 // object-oriented approach.

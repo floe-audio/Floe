@@ -3,7 +3,7 @@
 
 #include "gui_layer_common.hpp"
 
-#include "common_infrastructure/state/state_snapshot.hpp"
+#include "shared/state/state_snapshot.hpp"
 
 #include "engine/engine.hpp"
 #include "gui/core/gui_state.hpp"
@@ -11,7 +11,7 @@
 #include "gui/elements/gui_modal.hpp"
 #include "gui/elements/gui_param_elements.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
-#include "gui_framework/gui_builder.hpp"
+#include "gui/framework/gui_builder.hpp"
 
 void DoInstSelectorRightClickMenu(GuiState& g, Box selector_button, u8 layer_index) {
     auto const& layer_obj = g.engine.Layer(layer_index);

@@ -3,25 +3,25 @@
 
 #include "gui_prefs_panel.hpp"
 
-#include "os/misc.hpp"
+#include "base/os/misc.hpp"
 
-#include "common_infrastructure/autosave.hpp"
-#include "common_infrastructure/error_reporting.hpp"
+#include "shared/app/autosave.hpp"
+#include "shared/app/engine_prefs.hpp"
+#include "shared/app/error_reporting.hpp"
 
+#include "clap_interface/plugin.hpp"
 #include "engine/check_for_update.hpp"
 #include "engine/default_preset.hpp"
-#include "engine/engine_prefs.hpp"
 #include "gui/core/gui_prefs.hpp"
 #include "gui/core/gui_screenshot.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_modal.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
-#include "gui_framework/app_window_sizes.hpp"
-#include "gui_framework/font_type.hpp"
-#include "gui_framework/gui_builder.hpp"
-#include "gui_framework/gui_frame.hpp"
-#include "gui_framework/layout.hpp"
-#include "plugin/plugin.hpp"
+#include "gui/framework/app_window_sizes.hpp"
+#include "gui/framework/font_type.hpp"
+#include "gui/framework/gui_builder.hpp"
+#include "gui/framework/gui_frame.hpp"
+#include "gui/framework/layout.hpp"
 
 static void
 PreferencesLhsTextWidget(GuiBuilder& builder, Box parent, String text, u64 id_extra = SourceLocationHash()) {

@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
 
+#include "dsp/audio_processing_context.hpp"
+#include "dsp/filters.hpp"
 #include "effect.hpp"
 #include "param.hpp"
-#include "processing_utils/audio_processing_context.hpp"
-#include "processing_utils/filters.hpp"
 
 constexpr u32 EffectFilterStageCount(param_values::EffectFilterType t) {
     switch (t) {

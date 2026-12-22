@@ -1,0 +1,451 @@
+// Copyright 2018-2025 Sam Windell
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+#include "base/foundation/foundation.hpp"
+#include "base/os/reader.hpp"
+
+#include "shared/audio/audio_data.hpp"
+#include "shared/sample_library/folder_node.hpp"
+#include "shared/sample_library/tags.hpp"
+
+#include "mdata.hpp"
+
+constexpr usize k_max_library_author_size = 64;
+constexpr usize k_max_library_name_size = 64;
+constexpr usize k_max_instrument_name_size = 64;
+constexpr usize k_max_ir_name_size = 64;
+
+constexpr String k_default_library_id_separator = " - "_s;
+constexpr usize k_max_library_id_size =
+    k_max_library_author_size + k_max_library_name_size + k_default_library_id_separator.size;
+constexpr usize k_max_instrument_id_size = k_max_instrument_name_size;
+constexpr usize k_max_ir_id_size = k_max_ir_name_size;
+
+namespace sample_lib {
+
+constexpr usize k_max_folders = 4;
+constexpr usize k_max_folder_string_length = 200;
+
+// A type-safe wrapper to hold a relative path inside a library. This is used to refer to audio files, images,
+// etc. It might not represent an actual file on disk. Give these to the library to get Reader.
+struct LibraryPath {
+    String str;
+    constexpr bool operator==(LibraryPath const& other) const { return str == other.str; }
+    constexpr bool operator==(String const& other) const { return str == other; }
+    explicit operator String() const { return str; }
+};
+
+u64 Hash(LibraryPath const& path);
+
+template <Integral T>
+struct Range {
+    constexpr bool operator==(Range const& other) const = default;
+    constexpr T Size() const {
+        ASSERT(end >= start);
+        return end - start;
+    }
+    constexpr bool Contains(T v) const { return v >= start && v < end; }
+    constexpr bool Overlaps(Range const& other) const { return start < other.end && other.start < end; }
+    T start;
+    T end; // non-inclusive, A.K.A. one-past the last
+};
+
+enum class TriggerEvent : u8 { NoteOn, NoteOff, NoteEnd, Count };
+
+// One-shot regions have no volume envelope, never loop, and play out entirely.
+constexpr bool IsOneShotTriggerEvent(TriggerEvent e) {
+    switch (e) {
+        case TriggerEvent::NoteOn: return false;
+        case TriggerEvent::NoteOff:
+        case TriggerEvent::NoteEnd: return true;
+        case TriggerEvent::Count: break;
+    }
+    return false;
+}
+
+enum class LoopMode : u8 { Standard, PingPong, Count };
+
+enum class LoopRequirement : u8 { Default, AlwaysLoop, NeverLoop, Count };
+enum class KeytrackRequirement : u8 { Default, Always, Never, Count };
+
+// start and end can be negative meaning they're indexed from the end of the sample.
+struct BuiltinLoop {
+    s64 start_frame {};
+    s64 end_frame {};
+    u32 crossfade_frames {};
+    LoopMode mode {};
+
+    bool8 lock_loop_points : 1 {}; // Don't allow start, end or crossfade to be overridden.
+    bool8 lock_mode : 1 {}; // Don't allow mode to be changed.
+};
+
+struct Region {
+    LibraryPath path {};
+    u8 root_key {};
+
+    struct Loop {
+        Optional<BuiltinLoop> builtin_loop {};
+        LoopRequirement loop_requirement {LoopRequirement::Default};
+    } loop;
+
+    struct TriggerCriteria {
+        TriggerEvent trigger_event {TriggerEvent::NoteOn};
+        Range<u8> key_range {0, 128};
+        Range<u16> velocity_range {0, 1000};
+
+        Optional<u8> round_robin_index {};
+        u8 round_robin_sequencing_group {}; // Index into Instrument::round_robin_sequence_groups.
+
+        bool feather_overlapping_velocity_layers {};
+        // IMPROVE: add feather_overlapping_velocity_layers_curve: enum: equal-power, quarter-sine, linear
+        // IMPROVE: add group_names for feather_overlapping_velocity_layers to allow for multiple overlaps
+        // (e.g. overlap all close-mic regions with each other, and all room-mic regions with each other)
+
+        // IMPROVE: add feather_overlapping_key_ranges
+        // IMPROVE: add feather_overlapping_key_ranges_curve: enum: equal-power, quarter-sine, linear
+
+        // private
+        String round_robin_sequencing_group_name {"default-rr-group"};
+        Optional<String> auto_map_key_range_group {};
+    } trigger;
+
+    struct AudioProperties {
+        f32 gain_db {0};
+        f32 pan {0}; // -1 is hard left, 1 is hard right
+        f32 tune_cents {0};
+        u32 start_offset_frames {};
+        u32 fade_in_frames {};
+        u32 fade_out_frames {};
+        Optional<u32> end_frame {}; // Exclusive. Where non-looping playback stops.
+
+        // IMPROVE: add tune
+        // struct Fade {
+        //    Duration duration {}; // either samples, ms or %
+        //    Curve curve {}; // enum: linear, exponential, quarter-sine, etc.
+        // };
+    } audio_props;
+
+    struct Playback {
+        KeytrackRequirement keytrack_requirement {KeytrackRequirement::Default};
+        // IMPROVE: add monophonic_requirement: enum: default, always, never
+        // IMPROVE: add volume_envelope_requirement?
+    } playback;
+
+    struct TimbreLayering {
+        Optional<Range<u8>> layer_range {};
+        // IMPROVE: add layer_range_curve: enum: equal-power, quarter-sine, linear
+    } timbre_layering;
+
+    struct Slice {
+        u32 start_frame {};
+        u32 length_proportion {};
+    };
+
+    Span<Slice> slices {};
+    u8 loop_beats {};
+    f32 native_bpm {};
+
+    // The region only uses this part of the audio file. Every other frame value in the region is relative
+    // to the trimmed audio.
+    struct Trim {
+        u32 start_frame {};
+        Optional<u32> end_frame {}; // Exclusive. nullopt = end of the file.
+    };
+    Optional<Trim> trim {};
+};
+
+// A view into the given audio; no samples are copied.
+AudioData TrimmedAudioData(AudioData const& whole, Region::Trim trim);
+
+struct Library;
+
+struct LoopOverview {
+    Array<bool, ToInt(LoopMode::Count)> all_loops_convertible_to_mode {}; // Convertible or already in mode.
+    Optional<LoopMode> all_loops_mode {}; // If all loop modes are the same mode, this will be set.
+    bool8 has_loops : 1 {};
+    bool8 has_non_loops : 1 {};
+    bool8 user_defined_loops_allowed : 1 {};
+    bool8 all_regions_require_looping : 1 {}; // Legacy option. If true, looping shouldn't be turned off.
+};
+
+struct RoundRobinGroup {
+    u8 max_rr_pos {};
+};
+
+constexpr auto k_max_round_robin_sequence_groups = 64;
+
+struct NamedKeyRange {
+    String name {};
+    Range<u8> key_range {};
+};
+
+enum class SamplerCategory : u8 { Empty, Sliced, SingleSample, Multisample };
+
+struct Instrument {
+    Library const& library;
+
+    String name {};
+    String id {};
+    FolderNode* folder {};
+    Optional<String> description {};
+    TagsBitset tags {};
+    LibraryPath audio_file_path_for_waveform {};
+    Span<Region> regions {};
+    Span<NamedKeyRange> named_key_ranges {};
+
+    // IMPROVE: add options to always or never use Floe's volume envelope
+
+    SamplerCategory category {};
+    LoopOverview loop_overview {}; // Cached info about the loops in the regions.
+    bool uses_timbre_layering {};
+    Array<Span<RoundRobinGroup>, ToInt(TriggerEvent::Count)> round_robin_sequence_groups {};
+};
+
+// An instrument that has all its audio data loaded into memory.
+struct LoadedInstrument {
+    Instrument const& instrument;
+    Span<AudioData const*> audio_datas {}; // parallel to instrument.regions
+    AudioData const* file_for_gui_waveform {};
+};
+
+struct ImpulseResponse {
+    Library const& library;
+
+    String name {};
+    String id {};
+    LibraryPath path {};
+    FolderNode* folder {};
+    TagsBitset tags {};
+    Optional<String> description {};
+
+    struct AudioProperties {
+        f32 gain_db {0};
+    } audio_props;
+};
+
+// An impulse response that has its audio data loaded into memory.
+struct LoadedIr {
+    ImpulseResponse const& ir;
+    AudioData const* audio_data;
+};
+
+enum class FileFormat : u8 { Mdata, Lua };
+
+struct MdataSpecifics {
+    HashTable<String, mdata::FileInfo const*> files_by_path;
+    Span<mdata::FileInfo> file_infos {};
+    String string_pool {};
+    u64 file_data_pool_offset {}; // byte offset within the whole file
+    Span<u8 const> file_data {}; // if the file from in-memory
+};
+
+struct LuaSpecifics {};
+
+using FileFormatSpecifics = TaggedUnion<FileFormat,
+                                        TypeAndTag<MdataSpecifics, FileFormat::Mdata>,
+                                        TypeAndTag<LuaSpecifics, FileFormat::Lua>>;
+
+struct FileAttribution {
+    String title {}; // title of the work
+    String license_name {};
+    String license_url {};
+    String attributed_to {};
+    Optional<String> attribution_url {};
+};
+
+enum class ResourceType : u8 { Instrument, Ir, Count };
+
+// Library IDs are typically a hash of an ID string.
+using LibraryId = u64;
+
+constexpr LibraryId HashLibraryIdStringWithoutRegistration(String s) { return HashFnv1a(s); }
+
+// Hashes the string and also registers the String in the registry so it can be later accessed via
+// LookupLibraryIdString.
+LibraryId HashLibraryIdString(String id_string);
+
+// Threadsafe. Get the string ID associated with the hash, if previous registered.
+Optional<String> LookupLibraryIdString(LibraryId id);
+
+// Compares by looking up their string IDs alphabetically, not hashes.
+bool LibraryIdLessThan(LibraryId a, LibraryId b);
+bool LibraryIdLessThanSet(LibraryId const& a,
+                          DummyValueType const&,
+                          LibraryId const& b,
+                          DummyValueType const&);
+
+struct Library {
+    String name {};
+    LibraryId id {};
+    String id_string {}; // the original string form of the ID, for display
+    String tagline {};
+    Optional<String> library_url {};
+    Optional<String> description {};
+    String author {};
+    u64 author_hash {}; // cached Hash(author)
+    Optional<String> author_url {};
+    u32 revision {1};
+    Optional<LibraryPath> background_image_path {};
+    Optional<LibraryPath> icon_image_path {};
+    Optional<LibraryPath> manual_path {};
+    struct BackgroundOverlay {
+        struct Vignette {
+            u32 colour {}; // ABGR, alpha encodes strength; 0 disables
+            f32 inner_radius {0.20f};
+        } vignette;
+        struct PanelTint {
+            u32 colour {}; // ABGR, applied flat over the blurred mid-panel surface
+        } panel_tint;
+    } background_overlay;
+    HashTable<String, Instrument*> insts_by_id {};
+    Span<Instrument*> sorted_instruments {};
+    Array<FolderNode, ToInt(ResourceType::Count)> root_folders {};
+    HashTable<String, ImpulseResponse*> irs_by_id {};
+    Span<ImpulseResponse*> sorted_irs {};
+    HashTable<LibraryPath, FileAttribution, sample_lib::Hash> files_requiring_attribution {};
+    u32 num_instrument_samples {};
+    u32 num_regions {};
+    String path {}; // real filesystem path to mdata or lua file
+    Optional<String> license_path {}; // real filesystem path, Lua libraries only
+    u64 file_hash {};
+    ErrorCodeOr<Reader> (*create_file_reader)(Library const&, LibraryPath path) {};
+    FileFormatSpecifics file_format_specifics;
+};
+
+String IdStringFromAuthorAndNameAlloc(String author, String name, Allocator& allocator);
+LibraryId IdFromAuthorAndName(String author, String name);
+
+String IdStringForMdataLibraryAlloc(String name, Allocator& arena);
+LibraryId IdForMdataLibrary(String name);
+
+constexpr String k_builtin_library_id_string = "Built-in - " FLOE_VENDOR;
+constexpr String k_mirage_compat_library_id_string = "Mirage Compatibility - FrozenPlain";
+constexpr LibraryId k_builtin_library_id =
+    HashLibraryIdStringWithoutRegistration(k_builtin_library_id_string);
+constexpr LibraryId k_mirage_compat_library_id =
+    HashLibraryIdStringWithoutRegistration(k_mirage_compat_library_id_string);
+
+// Floe's built-in waveforms are presented in the GUI as a pseudo library. It's never registered with the
+// library server.
+constexpr String k_waveform_library_id_string = "Waveforms - " FLOE_VENDOR;
+constexpr LibraryId k_waveform_library_id =
+    HashLibraryIdStringWithoutRegistration(k_waveform_library_id_string);
+
+// Prior to Floe 1.1.1, all Mirage libraries had this author. We changed this when we added separate library
+// IDs.
+constexpr String k_old_mirage_author = "FrozenPlain (Mirage)"_s;
+
+struct InstrumentId {
+    bool operator==(InstrumentId const& other) const = default;
+    bool operator==(LoadedInstrument const& inst) const {
+        return inst_id == inst.instrument.id && library == inst.instrument.library.id;
+    }
+    u64 Hash() const { return RapidHash64(library, inst_id.data.data, inst_id.size); }
+    LibraryId library;
+    BoundedString<k_max_instrument_id_size> inst_id;
+};
+
+struct IrId {
+    bool operator==(IrId const& other) const = default;
+    bool operator==(LoadedIr const& ir) const { return library == ir.ir.library.id && ir_id == ir.ir.id; }
+    u64 Hash() const { return RapidHash64(library, ir_id.data.data, ir_id.size); }
+    LibraryId library;
+    BoundedString<k_max_ir_id_size> ir_id;
+};
+
+enum class LuaErrorCode : u8 {
+    Memory,
+    Syntax,
+    Runtime,
+    Timeout,
+    Unexpected,
+};
+extern ErrorCodeCategory const lua_error_category;
+inline ErrorCodeCategory const& ErrorCategoryForEnum(LuaErrorCode) { return lua_error_category; }
+
+ErrorCodeOr<u64> MdataHash(String path, Reader& reader);
+ErrorCodeOr<u64> LuaHash(String path, Reader& reader);
+ErrorCodeOr<u64> Hash(String path, Reader& reader, FileFormat format);
+
+u64 PersistentInstHash(Instrument const& inst);
+u64 PersistentIrHash(ImpulseResponse const& ir);
+
+// Legacy and only for backwards compatibility.
+u64 LegacyPersistentInstHash(Instrument const& inst);
+u64 LegacyPersistentIrHash(ImpulseResponse const& ir);
+
+struct Error {
+    ErrorCode code;
+    String message;
+};
+
+struct TryHelpersOutcomeToError {
+    TRY_HELPER_INHERIT(IsError, TryHelpers)
+    TRY_HELPER_INHERIT(ExtractValue, TryHelpers)
+    template <typename T>
+    static sample_lib::Error ExtractError(ErrorCodeOr<T> const& o) {
+        return {o.Error(), ""_s};
+    }
+};
+
+using LibraryPtrOrError = ValueOrError<Library*, Error>;
+
+bool FilenameIsFloeLuaFile(String filename);
+bool FilenameIsMdataFile(String filename);
+bool FilenameIsLibraryLicenseFile(String filename);
+Optional<FileFormat> DetermineFileFormat(String path);
+
+// Real filesystem path to the library's manual, Lua libraries only.
+Optional<String> ManualFilesystemPath(Library const& lib, Allocator& allocator);
+
+// only honoured by the lua system
+struct Options {
+    usize max_memory_allowed = Mb(128);
+    f64 max_seconds_allowed = 20;
+    Writer* print_capture {}; // If set, print() output is written here instead of stdout.
+};
+
+namespace detail {
+VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& scratch_arena);
+MutableString LibraryNodePath(Library const& lib, Allocator& arena);
+void InitialiseRootFolders(Library& lib, Allocator& arena);
+
+// Converts from inclusive MIDI-1 style velocity range, for example 0-127, to the new 100 or 1000 exclusive
+// range (the second number is one past the last).
+template <typename T>
+PUBLIC Range<T> MapMidiVelocityRangeToNewRange(s8 low_velo, s8 high_velo) {
+    auto const lo = Max((s8)1, low_velo) - 1;
+    auto const hi = high_velo - 1;
+
+    constexpr auto k_existing_steps = 126.0;
+    constexpr auto k_new_steps = Same<T, u8> ? 99.0 : 999.0;
+
+    auto const start = RoundPositiveFloat((lo / k_existing_steps) * k_new_steps);
+    auto const end = RoundPositiveFloat(Min(((hi + 1) / k_existing_steps) * k_new_steps, k_new_steps + 1));
+
+    return {(T)start, (T)end};
+}
+} // namespace detail
+
+LibraryPtrOrError
+ReadLua(Reader& reader, String lua_filepath, Arena& result_arena, Arena& scatch_arena, Options options = {});
+
+LibraryPtrOrError ReadMdata(Reader& reader, String filepath, Arena& result_arena, Arena& scratch_arena);
+
+LibraryPtrOrError Read(Reader& reader,
+                       FileFormat format,
+                       String filepath,
+                       Arena& result_arena,
+                       Arena& scatch_arena,
+                       Options options = {});
+
+// Lua only
+ErrorCodeOr<void> WriteDocumentedLuaExample(Writer& writer, bool include_comments = true);
+ErrorCodeOr<void> WriteLuaLspDefintionsFile(Writer& writer);
+String LuaDefinitionsFilepath(Arena& arena);
+ErrorCodeOr<void> WriteLuaLspDefintionsFile(Arena& scratch); // writes to standard location
+void ForEachReferencedFile(Library const& lib, FunctionRef<void(LibraryPath)> callback);
+bool CheckAllReferencedFilesExist(Library const& lib, Writer& error_writer);
+
+} // namespace sample_lib

@@ -3,13 +3,13 @@
 
 #include "gui_info_panel.hpp"
 
-#include "os/filesystem.hpp"
+#include "base/os/filesystem.hpp"
 
 #include "gui/core/gui_actions.hpp"
 #include "gui/core/gui_screenshot.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_modal.hpp"
-#include "gui_framework/gui_builder.hpp"
+#include "gui/framework/gui_builder.hpp"
 #include "license_texts.h"
 #include "processor/voices.hpp"
 

@@ -125,7 +125,7 @@ pub fn shaderCRunSteps(
             run.addArgs(&.{ "--bin2c", c_array_name });
 
             run.addArg("-f");
-            run.addFileArg2(ctx.b.path(ctx.b.fmt("src/shaders/{s}", .{file})), .{});
+            run.addFileArg2(ctx.b.path(ctx.b.fmt("src/plugin/gui/shaders/{s}", .{file})), .{});
 
             run.addArg("-o");
             files.append(ctx.b.allocator, run.addOutputFileArg2(ctx.b.fmt("{s}.bin.h", .{stem}), .{})) catch @panic("OOM");
@@ -139,7 +139,7 @@ pub fn shaderCRunSteps(
         const combined = std_extras.combineFiles(ctx.b, stem, files.items);
 
         const update = ctx.b.addUpdateSourceFiles();
-        update.addCopyFileToSource(combined, ctx.b.fmt("src/shaders/{s}.bin.h", .{stem}));
+        update.addCopyFileToSource(combined, ctx.b.fmt("src/plugin/gui/shaders/{s}.bin.h", .{stem}));
 
         all_step.dependOn(&update.step);
     }

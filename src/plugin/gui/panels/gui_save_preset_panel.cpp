@@ -3,7 +3,7 @@
 
 #include "gui/panels/gui_save_preset_panel.hpp"
 
-#include "common_infrastructure/tags.hpp"
+#include "shared/sample_library/tags.hpp"
 
 #include "engine/engine.hpp"
 #include "gui/core/gui_file_picker.hpp"

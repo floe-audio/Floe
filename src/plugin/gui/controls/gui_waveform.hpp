@@ -3,9 +3,9 @@
 
 #pragma once
 
-#include "os/misc.hpp"
+#include "base/os/misc.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
 
 #include "gui/core/gui_fwd.hpp"
 

@@ -4,9 +4,9 @@
 #include "gui/core/gui_prefs.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
+#include "gui/framework/gui_builder.hpp"
 #include "gui/panels/gui_inst_browser.hpp"
 #include "gui/panels/gui_layer_subtabbed.hpp"
-#include "gui_framework/gui_builder.hpp"
 #include "gui_mid_panel.hpp"
 
 static void

@@ -3,7 +3,7 @@
 
 #include "effect_compressor.hpp"
 
-#include "tests/framework.hpp"
+#include "base/testing/test_framework.hpp"
 
 // Both compressor engines report their compression envelope so the effect can drive a gain reduction
 // meter. The exact readings differ between them (different detectors and envelopes), so these check the

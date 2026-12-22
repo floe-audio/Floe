@@ -1,13 +1,13 @@
 // Copyright 2018-2026 Sam Windell
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "foundation/foundation.hpp"
-#include "os/threading.hpp"
-#include "tests/framework.hpp"
-#include "utils/cli_arg_parse.hpp"
-#include "utils/debug/tracy_wrapped.hpp"
+#include "base/cli/cli_arg_parse.hpp"
+#include "base/diagnostics/tracy_wrapped.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/os/threading.hpp"
+#include "base/testing/test_framework.hpp"
 
-#include "common_infrastructure/global.hpp"
+#include "shared/app/global.hpp"
 
 #if defined(__linux__) && __has_feature(thread_sanitizer)
 // Without this, TSan initialises lazily on its first intercepted call, which is too late when a shared

@@ -5,9 +5,9 @@
 
 #include <IconsFontAwesome6.h>
 
-#include "foundation/utils/maths_constexpr.hpp"
+#include "base/foundation/utils/maths_constexpr.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
 
 #include "engine/loop_modes.hpp"
 #include "gui/core/gui_state.hpp"

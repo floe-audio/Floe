@@ -3,12 +3,12 @@
 
 #include "favourite_items.hpp"
 
-#include "tests/framework.hpp"
+#include "base/testing/test_framework.hpp"
 
-#include "common_infrastructure/sample_library/sample_library.hpp"
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
+#include "shared/sample_library/sample_library.hpp"
 
-#include "plugin/preset_server/preset_server.hpp"
+#include "servers/preset_server.hpp"
+#include "servers/sample_library_server.hpp"
 
 constexpr auto k_favourite_inst_key_legacy = "favourite-instrument"_s;
 constexpr auto k_favourite_ir_key_legacy = "favourite-ir"_s;

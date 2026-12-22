@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
-#include "os/filesystem.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/os/filesystem.hpp"
 
 #include "resources.h"
 

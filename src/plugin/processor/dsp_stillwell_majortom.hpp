@@ -5,7 +5,7 @@
 // Modified by Sam Windell
 
 #pragma once
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
 constexpr auto k_attack_times = []() {
     Array<f32, 121> result;

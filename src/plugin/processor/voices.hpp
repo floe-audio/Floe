@@ -2,21 +2,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
-#include "os/threading.hpp"
-#include "utils/thread_extra/atomic_queue.hpp"
-#include "utils/thread_extra/atomic_swap_buffer.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/os/threading.hpp"
+#include "base/threading/atomic_queue.hpp"
+#include "base/threading/atomic_swap_buffer.hpp"
 
-#include "common_infrastructure/constants.hpp"
-#include "common_infrastructure/state/instrument.hpp"
+#include "shared/descriptors/constants.hpp"
+#include "shared/state/instrument.hpp"
 
+#include "dsp/adsr.hpp"
+#include "dsp/audio_processing_context.hpp"
+#include "dsp/filters.hpp"
+#include "dsp/lfo.hpp"
+#include "dsp/midi.hpp"
+#include "dsp/volume_fade.hpp"
 #include "granular.hpp"
-#include "processing_utils/adsr.hpp"
-#include "processing_utils/audio_processing_context.hpp"
-#include "processing_utils/filters.hpp"
-#include "processing_utils/lfo.hpp"
-#include "processing_utils/midi.hpp"
-#include "processing_utils/volume_fade.hpp"
 #include "sample_processing.hpp"
 
 constexpr u32 k_max_num_active_voices = 256;

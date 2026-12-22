@@ -2,26 +2,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
-#include "common_infrastructure/state/instrument.hpp"
-#include "common_infrastructure/state/state_snapshot.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
+#include "shared/state/curve_map.hpp"
+#include "shared/state/instrument.hpp"
+#include "shared/state/state_snapshot.hpp"
 
 #include "atomic_bitset.hpp"
 #include "clap/host.h"
+#include "dsp/adsr.hpp"
+#include "dsp/arpeggiator.hpp"
+#include "dsp/audio_processing_context.hpp"
+#include "dsp/eq_bands.hpp"
+#include "dsp/filters.hpp"
+#include "dsp/midi.hpp"
+#include "dsp/peak_meter.hpp"
+#include "dsp/synced_timings.hpp"
+#include "dsp/volume_fade.hpp"
 #include "param.hpp"
-#include "processing_utils/adsr.hpp"
-#include "processing_utils/arpeggiator.hpp"
-#include "processing_utils/audio_processing_context.hpp"
-#include "processing_utils/curve_map.hpp"
-#include "processing_utils/eq_bands.hpp"
-#include "processing_utils/filters.hpp"
-#include "processing_utils/midi.hpp"
-#include "processing_utils/peak_meter.hpp"
-#include "processing_utils/synced_timings.hpp"
-#include "processing_utils/volume_fade.hpp"
+#include "servers/sample_library_server.hpp"
 
 // These are controlled at the master level, but they are used by the layer processor. We let the master
 // processor manage them but each layer gets a reference.

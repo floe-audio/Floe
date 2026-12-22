@@ -6,7 +6,7 @@
 #include <windows.h>
 
 //
-#include "os/undef_windows_macros.h"
+#include "base/os/undef_windows_macros.h"
 //
 
 #include <commctrl.h>
@@ -16,16 +16,16 @@
 #include <stb_image.h>
 #include <wingdi.h>
 
-#include "foundation/foundation.hpp"
-#include "os/misc.hpp"
-#include "os/misc_windows.hpp"
-#include "os/threading.hpp"
-#include "utils/cli_arg_parse.hpp"
-#include "utils/debug/debug.hpp"
-#include "utils/logger/logger.hpp"
+#include "base/cli/cli_arg_parse.hpp"
+#include "base/diagnostics/debug.hpp"
+#include "base/diagnostics/logger.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/os/misc.hpp"
+#include "base/os/misc_windows.hpp"
+#include "base/os/threading.hpp"
 
-#include "common_infrastructure/error_reporting.hpp"
-#include "common_infrastructure/global.hpp"
+#include "shared/app/error_reporting.hpp"
+#include "shared/app/global.hpp"
 
 #include "gui.hpp"
 

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
-#include "os/threading.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/os/threading.hpp"
 
 template <usize k_bits>
 requires(k_bits != 0)

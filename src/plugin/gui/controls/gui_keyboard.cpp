@@ -3,11 +3,11 @@
 
 #include "gui/controls/gui_keyboard.hpp"
 
+#include "dsp/key_range.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
-#include "gui_framework/colours.hpp"
-#include "processing_utils/key_range.hpp"
+#include "gui/framework/colours.hpp"
 
 enum class NoteEdge : u8 { Left, Right };
 

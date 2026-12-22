@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "gui_framework/gui_builder.hpp"
+#include "gui/framework/gui_builder.hpp"
 
 struct GuiState;
 

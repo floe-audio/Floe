@@ -10,18 +10,18 @@
 #include <stb_image.h>
 
 //
-#include "foundation/memory/allocators.hpp"
-#include "os/undef_windows_macros.h"
+#include "base/foundation/memory/allocators.hpp"
+#include "base/os/undef_windows_macros.h"
 //
 
-#include "foundation/foundation.hpp"
-#include "os/filesystem.hpp"
-#include "os/misc.hpp"
-#include "os/misc_windows.hpp"
-#include "os/threading.hpp"
-#include "utils/debug/debug.hpp"
+#include "base/diagnostics/debug.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/os/filesystem.hpp"
+#include "base/os/misc.hpp"
+#include "base/os/misc_windows.hpp"
+#include "base/os/threading.hpp"
 
-#include "common_infrastructure/error_reporting.hpp"
+#include "shared/app/error_reporting.hpp"
 
 #include "gui.hpp"
 #include "registry.hpp"

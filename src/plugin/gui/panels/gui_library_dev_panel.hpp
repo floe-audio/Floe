@@ -1,7 +1,7 @@
 // Copyright 2025-2026 Sam Windell
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
 struct Engine;
 struct GuiBuilder;

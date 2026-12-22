@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
-#include "gui_framework/colours.hpp"
+#include "gui/framework/colours.hpp"
 
 enum class GuiStyleSystem : u8 {
     MidPanel, // On top of an image background, uses transparent black/white shades often.

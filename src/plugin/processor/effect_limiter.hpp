@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
+#include "dsp/limiter.hpp"
 #include "effect.hpp"
-#include "processing_utils/limiter.hpp"
 
 // The limiter's output lags its input by a short lookahead delay, so this doesn't use the base class's
 // ProcessBlockByFrame helper:

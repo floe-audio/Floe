@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common_infrastructure/preferences.hpp"
+#include "shared/app/preferences.hpp"
 
 // The preset that a fresh instance of Floe opens with. Either chosen explicitly by the user, or suggested by
 // the most recently installed preset bank. An explicit choice always wins.

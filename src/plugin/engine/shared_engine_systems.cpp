@@ -3,13 +3,13 @@
 
 #include "shared_engine_systems.hpp"
 
-#include "foundation/foundation.hpp"
-#include "os/misc.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/os/misc.hpp"
 
-#include "common_infrastructure/error_reporting.hpp"
-#include "common_infrastructure/performance_profile.hpp"
+#include "shared/app/error_reporting.hpp"
+#include "shared/app/performance_profile.hpp"
 
-#include "plugin/plugin.hpp"
+#include "clap_interface/plugin.hpp"
 
 void SharedEngineSystems::StartPollingThreadIfNeeded() {
     if (polling_running.Load(LoadMemoryOrder::Acquire)) return;

@@ -27,9 +27,9 @@ IncludeBlocks: Regroup
 IncludeCategories:
   - Regex:    '(<.*>)'
     Priority: 1
-  - Regex:    '^(<|")(foundation|utils|os|tests)/'
+  - Regex:    '^(<|")base/'
     Priority: 2
-  - Regex:    '^(<|")(common_infrastructure)/'
+  - Regex:    '^(<|")shared/'
     Priority: 3
   - Regex:    '.*'
     Priority: 4

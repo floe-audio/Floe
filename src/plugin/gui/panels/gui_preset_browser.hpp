@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "common_infrastructure/preferences.hpp"
+#include "shared/app/preferences.hpp"
 
 #include "gui/core/gui_frame_context.hpp"
 #include "gui/core/gui_fwd.hpp"
 #include "gui/overlays/gui_confirmation_dialog.hpp"
 #include "gui/panels/gui_common_browser.hpp"
-#include "preset_server/preset_server.hpp"
+#include "servers/preset_server.hpp"
 
 struct GuiBuilder;
 struct PresetServer;

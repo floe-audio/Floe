@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "common_infrastructure/encrypted_package.hpp"
-#include "common_infrastructure/license.hpp"
-#include "common_infrastructure/package_format.hpp"
-#include "common_infrastructure/paths.hpp"
-#include "common_infrastructure/preferences.hpp"
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
+#include "shared/app/paths.hpp"
+#include "shared/app/preferences.hpp"
+#include "shared/packages/encrypted_package.hpp"
+#include "shared/packages/license.hpp"
+#include "shared/packages/package_format.hpp"
 
-#include "preset_server/preset_server.hpp"
+#include "servers/preset_server.hpp"
+#include "servers/sample_library_server.hpp"
 
 // This is a higher-level API on top of package_format.hpp.
 //

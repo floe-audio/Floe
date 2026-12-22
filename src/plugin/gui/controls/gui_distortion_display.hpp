@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
+#include "dsp/distortion.hpp"
 #include "gui/core/gui_fwd.hpp"
-#include "processing_utils/distortion.hpp"
 
 struct DistortionDisplayState {
     static constexpr u32 k_samples_per_cycle = 240; // 200 Hz at the preview's 48 kHz

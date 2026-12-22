@@ -1,0 +1,366 @@
+// Copyright 2025 Sam Windell
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "folder_node.hpp"
+
+#include "base/testing/test_framework.hpp"
+
+u64 FolderNode::Hash() const {
+    if (cached_hash) return cached_hash;
+    cached_hash = HashInitFnv1a();
+    for (auto f = this; f; f = f->parent)
+        HashUpdateFnv1a(cached_hash, f->name);
+    return cached_hash;
+}
+
+void ForEachNode(FolderNode* tree, FunctionRef<void(FolderNode*)> func) {
+    if (!tree) return;
+
+    func(tree);
+
+    for (auto* child = tree->first_child; child; child = child->next)
+        ForEachNode(child, func);
+}
+
+static FolderNode* MatchNode(FolderNode* root, FolderNode* n, Span<String const> parts) {
+    auto* part_cursor = parts.data + parts.size - 1;
+    auto* folder_cursor = n;
+
+    while (true) {
+        // Compare name strings.
+        if (*part_cursor != folder_cursor->name) return nullptr;
+
+        // Increment cursors.
+        --part_cursor;
+        folder_cursor = folder_cursor->parent;
+
+        // Check if either cursor is at its end.
+        if (!folder_cursor) return nullptr; //
+        if (part_cursor < parts.data) {
+            // We have matched all parts, now check if the folder_cursor is the root node
+            if (folder_cursor == root)
+                return n;
+            else
+                return nullptr; // The parts matched, but there's a different parent.
+        }
+    }
+
+    return nullptr;
+}
+
+static FolderNode* FindNodeWithParts(FolderNode* root, FolderNode* n, Span<String const> parts) {
+    ASSERT_HOT(parts.size);
+    if (!n) return nullptr;
+
+    if (MatchNode(root, n, parts)) return n;
+
+    for (auto child = n->first_child; child; child = child->next) {
+        auto found = FindNodeWithParts(root, child, parts);
+        if (found) return found;
+    }
+
+    return nullptr;
+}
+
+FolderNode*
+FindOrInsertFolderNode(FolderNode* root, Span<String const> parts, FolderNodeAllocators const& allocators) {
+    if (parts.size == 0) return root;
+
+    FolderNode* folder = root;
+    for (usize part_count = 1; part_count <= parts.size; ++part_count) {
+        auto f = FindNodeWithParts(root, root, parts.SubSpan(0, part_count));
+        if (!f) {
+            auto const name = parts[part_count - 1];
+            ASSERT((allocators.node_arena != nullptr) != (allocators.node_pool != nullptr));
+            FolderNode const new_node {
+                .name = allocators.name_allocator ? allocators.name_allocator->path_pool.Clone(
+                                                        name,
+                                                        allocators.name_allocator->path_pool_arena)
+                                                  : name,
+            };
+            f = allocators.node_pool ? allocators.node_pool->New(new_node)
+                                     : allocators.node_arena->New<FolderNode>(new_node);
+            SetParent(f, folder);
+        }
+        folder = f;
+    }
+
+    return folder;
+}
+
+FolderNode* FindOrInsertFolderNode(FolderNode* root,
+                                   String subpath,
+                                   usize max_sub_parts,
+                                   FolderNodeAllocators const& allocators) {
+    using PartsArray = Array<String, 12>;
+    ASSERT(max_sub_parts <= PartsArray::size);
+    usize num_parts = 0;
+    auto& parts = *(PartsArray*)__builtin_alloca(sizeof(PartsArray));
+
+    usize cursor = 0;
+    while (auto part = SplitWithIterator(subpath, cursor, '/')) {
+        if (num_parts == PartsArray::size) return nullptr;
+        if (num_parts == max_sub_parts) return nullptr;
+        parts[num_parts++] = *part;
+    }
+
+    return FindOrInsertFolderNode(root, Span {parts.data, num_parts}, allocators);
+}
+
+void SetParent(FolderNode* folder, FolderNode* parent) {
+    ASSERT(!folder->parent);
+    for (auto* ancestor = parent; ancestor; ancestor = ancestor->parent)
+        ASSERT(ancestor != folder);
+
+    folder->parent = parent;
+
+    if (parent) {
+        if (!parent->first_child) {
+            parent->first_child = folder;
+        } else {
+            for (auto* child = parent->first_child; child; child = child->next) {
+                if (!child->next) {
+                    child->next = folder;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+void SortFolderTree(FolderNode* root) {
+    if (!root) return;
+
+    bool swapped;
+    do {
+        swapped = false;
+        FolderNode** current = &root->first_child;
+
+        while (*current && (*current)->next) {
+            if (!((*current)->name < (*current)->next->name)) {
+                // Swap nodes
+                FolderNode* first = *current;
+                FolderNode* second = first->next;
+
+                first->next = second->next;
+                second->next = first;
+                *current = second;
+
+                swapped = true;
+            }
+            current = &(*current)->next;
+        }
+    } while (swapped);
+
+    // Recursively sort children
+    for (auto* child = root->first_child; child; child = child->next)
+        SortFolderTree(child);
+}
+
+static usize Depth(FolderNode const* node) {
+    usize depth = 0;
+    for (auto* ancestor = node->parent; ancestor; ancestor = ancestor->parent)
+        ++depth;
+    return depth;
+}
+
+static FolderNode* CommonAncestorOfPair(FolderNode* a, FolderNode* b) {
+    auto depth_a = Depth(a);
+    auto depth_b = Depth(b);
+    for (; depth_a > depth_b; --depth_a)
+        a = a->parent;
+    for (; depth_b > depth_a; --depth_b)
+        b = b->parent;
+    while (a != b) {
+        a = a->parent;
+        b = b->parent;
+    }
+    return a;
+}
+
+FolderNode* FirstCommonAncestor(Span<FolderNode*> nodes) {
+    ASSERT(nodes.size);
+    auto ancestor = nodes[0];
+    for (auto node : nodes.SubSpan(1)) {
+        ancestor = CommonAncestorOfPair(ancestor, node);
+        ASSERT(ancestor);
+    }
+    return ancestor;
+}
+
+TEST_CASE(TestFolderFromString) {
+    auto& a = tester.scratch_arena;
+    FolderNode root {
+        .name = "root",
+    };
+    FolderNodePool folder_node_pool {.nodes = a.Alloc<FolderNode>(8)};
+    FolderNodeAllocators const allocators {
+        .node_pool = &folder_node_pool,
+    };
+
+    SUBCASE("empty string") {
+        auto folder = FindOrInsertFolderNode(&root, {}, allocators);
+        CHECK(folder == &root);
+    }
+
+    SUBCASE("single folder") {
+        auto folder = FindOrInsertFolderNode(&root, Array {"Folder1"_s}, allocators);
+        REQUIRE(folder != nullptr);
+        CHECK(folder->name == "Folder1"_s);
+        CHECK(folder->parent == &root);
+        CHECK(folder->first_child == nullptr);
+        CHECK(folder->next == nullptr);
+        CHECK_EQ(folder_node_pool.used, 1uz);
+    }
+
+    SUBCASE("nested folders") {
+        auto folder3 =
+            FindOrInsertFolderNode(&root, Array {"Folder1"_s, "Folder2"_s, "Folder3"_s}, allocators);
+
+        REQUIRE(folder3 != nullptr);
+
+        CHECK(folder3->name == "Folder3"_s);
+        CHECK(folder3->parent != nullptr);
+        CHECK(folder3->parent->name == "Folder2"_s);
+        CHECK(folder3->parent->parent != nullptr);
+        CHECK(folder3->parent->parent->name == "Folder1"_s);
+        CHECK(folder3->first_child == nullptr);
+        CHECK(folder3->next == nullptr);
+
+        auto folder2 = folder3->parent;
+        REQUIRE(folder2 != nullptr);
+        CHECK(folder2->name == "Folder2"_s);
+        CHECK(folder2->parent != nullptr);
+        CHECK(folder2->first_child != nullptr);
+        CHECK(folder2->first_child == folder3);
+        CHECK(folder2->next == nullptr);
+
+        auto folder1 = folder2->parent;
+        REQUIRE(folder1 != nullptr);
+        CHECK(folder1->name == "Folder1"_s);
+        CHECK(folder1->parent == &root);
+        CHECK(folder1->first_child != nullptr);
+        CHECK(folder1->first_child == folder2);
+
+        CHECK(root.parent == nullptr);
+        CHECK(root.next == nullptr);
+
+        CHECK_EQ(folder_node_pool.used, 3uz);
+    }
+
+    SUBCASE("siblings") {
+        auto folder1 = FindOrInsertFolderNode(&root, Array {"Folder1"_s}, allocators);
+        auto folder2 = FindOrInsertFolderNode(&root, Array {"Folder1"_s, "Folder2"_s}, allocators);
+        auto folder3 = FindOrInsertFolderNode(&root, Array {"Folder1"_s, "Folder3"_s}, allocators);
+
+        REQUIRE(folder1 != nullptr);
+        CHECK(folder1->name == "Folder1"_s);
+        CHECK(folder1->parent == &root);
+        CHECK(folder1->first_child != nullptr);
+        CHECK(folder1->first_child == folder2);
+        CHECK(folder1->next == nullptr);
+
+        REQUIRE(folder2 != nullptr);
+        CHECK(folder2->name == "Folder2"_s);
+        CHECK(folder2->parent != nullptr);
+        CHECK(folder2->parent == folder1);
+        CHECK(folder2->first_child == nullptr);
+        CHECK(folder2->next != nullptr);
+        CHECK(folder2->next == folder3);
+
+        REQUIRE(folder3 != nullptr);
+        CHECK(folder3->name == "Folder3"_s);
+        CHECK(folder3->parent != nullptr);
+        CHECK(folder3->parent == folder1);
+        CHECK(folder3->first_child == nullptr);
+        CHECK(folder3->next == nullptr);
+
+        CHECK_EQ(folder_node_pool.used, 3uz);
+    }
+
+    return k_success;
+}
+
+TEST_CASE(TestFirstCommonAncestor) {
+    auto& a = tester.scratch_arena;
+    FolderNode root {
+        .name = "root",
+    };
+    FolderNodeAllocators const allocators {
+        .node_arena = &a,
+    };
+
+    SUBCASE("single node") {
+        auto folder1 = FindOrInsertFolderNode(&root, Array {"Folder1"_s}, allocators);
+        REQUIRE(folder1 != nullptr);
+
+        Array<FolderNode*, 1> nodes {folder1};
+        auto result = FirstCommonAncestor(nodes.Items());
+        CHECK(result == folder1);
+    }
+
+    SUBCASE("two sibling nodes") {
+        auto folder1 = FindOrInsertFolderNode(&root, Array {"Parent"_s, "Child1"_s}, allocators);
+        auto folder2 = FindOrInsertFolderNode(&root, Array {"Parent"_s, "Child2"_s}, allocators);
+        REQUIRE(folder1 != nullptr);
+        REQUIRE(folder2 != nullptr);
+
+        Array<FolderNode*, 2> nodes {folder1, folder2};
+        auto result = FirstCommonAncestor(nodes.Items());
+        CHECK(result->name == "Parent"_s);
+        CHECK(result == folder1->parent);
+        CHECK(result == folder2->parent);
+    }
+
+    SUBCASE("nodes at different depths") {
+        auto folder1 = FindOrInsertFolderNode(&root, Array {"A"_s, "B"_s, "C"_s}, allocators);
+        auto folder2 = FindOrInsertFolderNode(&root, Array {"A"_s, "D"_s}, allocators);
+        REQUIRE(folder1 != nullptr);
+        REQUIRE(folder2 != nullptr);
+
+        Array<FolderNode*, 2> nodes {folder1, folder2};
+        auto result = FirstCommonAncestor(nodes.Items());
+        CHECK(result->name == "A"_s);
+    }
+
+    SUBCASE("three nodes with common ancestor") {
+        auto folder1 = FindOrInsertFolderNode(&root, Array {"Common"_s, "Branch1"_s, "Leaf1"_s}, allocators);
+        auto folder2 = FindOrInsertFolderNode(&root, Array {"Common"_s, "Branch1"_s, "Leaf2"_s}, allocators);
+        auto folder3 = FindOrInsertFolderNode(&root, Array {"Common"_s, "Branch2"_s, "Leaf3"_s}, allocators);
+        REQUIRE(folder1 != nullptr);
+        REQUIRE(folder2 != nullptr);
+        REQUIRE(folder3 != nullptr);
+
+        Array<FolderNode*, 3> nodes {folder1, folder2, folder3};
+        auto result = FirstCommonAncestor(nodes.Items());
+        CHECK(result->name == "Common"_s);
+    }
+
+    SUBCASE("nodes where one is ancestor of another") {
+        auto parent = FindOrInsertFolderNode(&root, Array {"Parent"_s}, allocators);
+        auto child = FindOrInsertFolderNode(&root, Array {"Parent"_s, "Child"_s}, allocators);
+        auto grandchild =
+            FindOrInsertFolderNode(&root, Array {"Parent"_s, "Child"_s, "Grandchild"_s}, allocators);
+        REQUIRE(parent != nullptr);
+        REQUIRE(child != nullptr);
+        REQUIRE(grandchild != nullptr);
+
+        Array<FolderNode*, 3> nodes {parent, child, grandchild};
+        auto result = FirstCommonAncestor(nodes.Items());
+        CHECK(result == parent);
+        CHECK(result->name == "Parent"_s);
+    }
+
+    SUBCASE("all nodes are root") {
+        Array<FolderNode*, 2> nodes {&root, &root};
+        auto result = FirstCommonAncestor(nodes.Items());
+        CHECK(result == &root);
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterFolderNodeTests) {
+    REGISTER_TEST(TestFolderFromString);
+    REGISTER_TEST(TestFirstCommonAncestor);
+}

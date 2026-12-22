@@ -2,22 +2,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
-#include "utils/thread_extra/async_operation.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/threading/async_operation.hpp"
 
-#include "common_infrastructure/autosave.hpp"
-#include "common_infrastructure/constants.hpp"
-#include "common_infrastructure/performance_profile.hpp"
-#include "common_infrastructure/preset_description.hpp"
-#include "common_infrastructure/sample_library/attribution_requirements.hpp"
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
-#include "common_infrastructure/state/instrument.hpp"
-#include "common_infrastructure/state/macros.hpp"
-#include "common_infrastructure/state/state_snapshot.hpp"
+#include "shared/app/autosave.hpp"
+#include "shared/app/performance_profile.hpp"
+#include "shared/descriptors/constants.hpp"
+#include "shared/sample_library/attribution_requirements.hpp"
+#include "shared/state/instrument.hpp"
+#include "shared/state/macros.hpp"
+#include "shared/state/preset_description.hpp"
+#include "shared/state/state_snapshot.hpp"
 
 #include "engine/package_installation.hpp"
 #include "engine/undo.hpp"
 #include "processor/processor.hpp"
+#include "servers/sample_library_server.hpp"
 #include "shared_engine_systems.hpp"
 
 struct EngineListener {

@@ -3,10 +3,10 @@
 
 #include "gui/panels/gui_common_browser.hpp"
 
-#include "os/filesystem.hpp"
-#include "tests/framework.hpp"
+#include "base/os/filesystem.hpp"
+#include "base/testing/test_framework.hpp"
 
-#include "common_infrastructure/tags.hpp"
+#include "shared/sample_library/tags.hpp"
 
 #include "gui/core/gui_actions.hpp"
 #include "gui/core/gui_screenshot.hpp"
@@ -15,10 +15,10 @@
 #include "gui/elements/gui_element_drawing.hpp"
 #include "gui/elements/gui_modal.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
-#include "gui_framework/fonts.hpp"
-#include "gui_framework/gui_frame.hpp"
-#include "gui_framework/gui_imgui.hpp"
-#include "preset_server/preset_server.hpp"
+#include "gui/framework/fonts.hpp"
+#include "gui/framework/gui_frame.hpp"
+#include "gui/framework/gui_imgui.hpp"
+#include "servers/preset_server.hpp"
 
 bool LibraryIdLessThanFilterInfo(sample_lib::LibraryId const& a,
                                  FilterItemInfo const&,

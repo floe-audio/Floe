@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/loop_behaviour.hpp"
-#include "common_infrastructure/sample_library/sample_library.hpp"
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
-#include "common_infrastructure/state/instrument.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
+#include "shared/sample_library/sample_library.hpp"
+#include "shared/state/instrument.hpp"
+#include "shared/state/loop_behaviour.hpp"
+
+#include "servers/sample_library_server.hpp"
 
 namespace detail {
 static LoopBehaviour::Value Behaviour(LoopBehaviourId id) {

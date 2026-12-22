@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
-#include "foundation/universal_defs.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/foundation/universal_defs.hpp"
 
-#include "common_infrastructure/audio_data.hpp"
-#include "common_infrastructure/sample_library/sample_library.hpp"
+#include "shared/audio/audio_data.hpp"
+#include "shared/sample_library/sample_library.hpp"
 
 template <typename T>
 union InterpolationPoints {

@@ -4,6 +4,6 @@
 #pragma once
 
 #include "gui/core/gui_fwd.hpp"
-#include "gui_framework/gui_builder.hpp"
+#include "gui/framework/gui_builder.hpp"
 
 void DoPinnedViewToggle(GuiState& g, Box parent);

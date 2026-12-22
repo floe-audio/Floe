@@ -7,13 +7,13 @@
 #include <stb_image.h>
 #include <stb_image_resize2.h>
 
-#include "foundation/foundation.hpp"
-#include "utils/logger/logger.hpp"
+#include "base/diagnostics/logger.hpp"
+#include "base/foundation/foundation.hpp"
 
-#include "common_infrastructure/persistent_store.hpp"
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
+#include "shared/app/persistent_store.hpp"
 
 #include "build_resources/embedded_files.h"
+#include "clap_interface/plugin.hpp"
 #include "engine/engine.hpp"
 #include "gui/core/custom_icons.hpp"
 #include "gui/core/gui_file_picker.hpp"
@@ -22,6 +22,10 @@
 #include "gui/core/gui_prefs.hpp"
 #include "gui/debug/gui_developer_panel.hpp"
 #include "gui/elements/gui_element_drawing.hpp"
+#include "gui/framework/app_window.hpp"
+#include "gui/framework/gui_frame.hpp"
+#include "gui/framework/gui_imgui.hpp"
+#include "gui/framework/renderer.hpp"
 #include "gui/overlays/gui_confirmation_dialog.hpp"
 #include "gui/overlays/gui_loading_overlay.hpp"
 #include "gui/overlays/gui_notifications.hpp"
@@ -37,11 +41,7 @@
 #include "gui/panels/gui_package_install.hpp"
 #include "gui/panels/gui_prefs_panel.hpp"
 #include "gui/panels/gui_top_panel.hpp"
-#include "gui_framework/app_window.hpp"
-#include "gui_framework/gui_frame.hpp"
-#include "gui_framework/gui_imgui.hpp"
-#include "gui_framework/renderer.hpp"
-#include "plugin/plugin.hpp"
+#include "servers/sample_library_server.hpp"
 
 static void SampleLibraryChanged(GuiState& g, sample_lib::LibraryId library_id) {
     InvalidateLibraryImages(g.library_images, library_id, *GuiIo().in.renderer);

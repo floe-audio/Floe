@@ -3,20 +3,19 @@
 
 #include "gui/core/gui_screenshot.hpp"
 
-#include "foundation/foundation.hpp"
-#include "os/filesystem.hpp"
-#include "utils/json/json_writer.hpp"
-
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/json/json_writer.hpp"
+#include "base/os/filesystem.hpp"
 
 #include "engine/engine.hpp"
 #include "gui/core/gui_library_images.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/core/gui_waveform_images.hpp"
+#include "gui/framework/gui_frame.hpp"
+#include "gui/framework/gui_imgui.hpp"
 #include "gui/panels/gui_effects.hpp"
 #include "gui/panels/gui_perform.hpp"
-#include "gui_framework/gui_frame.hpp"
-#include "gui_framework/gui_imgui.hpp"
+#include "servers/sample_library_server.hpp"
 
 bool IsScreenshotRequest(String id_name) {
     return IsEqualToCaseInsensitiveAscii(GuiIo().in.requested_screenshot_id_name, id_name);

@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "utils/error_notifications.hpp"
+#include "base/threading/error_notifications.hpp"
 
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_modal.hpp"
-#include "gui_framework/gui_builder.hpp"
+#include "gui/framework/gui_builder.hpp"
 
 PUBLIC void DoErrorsPanel(GuiBuilder& builder,
                           Span<ThreadsafeErrorNotifications* const> error_notifications) {

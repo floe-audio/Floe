@@ -1,0 +1,678 @@
+// Copyright 2025 Sam Windell
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "cli_arg_parse.hpp"
+
+#include "base/testing/test_framework.hpp"
+
+ErrorCodeCategory const g_cli_error_code_category = {
+    .category_id = "CL",
+    .message =
+        [](Writer& writer, ErrorCode e) {
+            return writer.WriteChars(({
+                String s {};
+                switch ((CliError)e.code) {
+                    case CliError::InvalidArguments: s = "invalid arguments"; break;
+                    case CliError::HelpRequested: s = "help requested"; break;
+                    case CliError::VersionRequested: s = "version requested"; break;
+                }
+                s;
+            }));
+        },
+};
+
+TEST_CASE(TestParseCommandLineArgs) {
+    auto& a = tester.scratch_arena;
+
+    SUBCASE("args to strings span") {
+        char const* argv[] = {"program-name", "arg1", "arg2"};
+        auto const argc = (int)ArraySize(argv);
+        {
+            auto args = ArgsToStringsSpan(a, {argc, argv}, false);
+            CHECK(args.size == 2);
+            CHECK_EQ(args[0], "arg1"_s);
+            CHECK_EQ(args[1], "arg2"_s);
+        }
+        {
+            auto args = ArgsToStringsSpan(a, {argc, argv}, true);
+            CHECK(args.size == 3);
+            CHECK_EQ(args[0], "program-name"_s);
+            CHECK_EQ(args[1], "arg1"_s);
+            CHECK_EQ(args[2], "arg2"_s);
+        }
+    }
+
+    auto const check_arg = [&](HashTable<String, Span<String>> table, String arg, Span<String const> values) {
+        CAPTURE(arg);
+        CAPTURE(values);
+        tester.log.Debug("Checking arg: {}, values: {}", arg, values);
+        auto f = table.Find(arg);
+        CHECK(f != nullptr);
+        if (f) CHECK_EQ(*f, values);
+    };
+
+    SUBCASE("mutliple short and long args") {
+        auto args = ArgsToKeyValueTable(a, Array {"-a"_s, "b", "--c", "d", "e", "-f", "--key=value"});
+        CHECK_EQ(args.size, 4uz);
+        check_arg(args, "a"_s, Array {"b"_s});
+        check_arg(args, "c"_s, Array {"d"_s, "e"});
+        check_arg(args, "f"_s, {});
+        check_arg(args, "key"_s, Array {"value"_s});
+    }
+
+    SUBCASE("no args") {
+        auto args = ArgsToKeyValueTable(a, Span<String> {});
+        CHECK_EQ(args.size, 0uz);
+    }
+
+    SUBCASE("arg without value") {
+        auto args = ArgsToKeyValueTable(a, Array {"--filter"_s});
+        CHECK_EQ(args.size, 1uz);
+        CHECK(args.Find("filter"_s));
+    }
+
+    SUBCASE("positional args are ignored when no out param") {
+        auto args = ArgsToKeyValueTable(a, Array {"filter"_s});
+        CHECK_EQ(args.size, 0uz);
+    }
+
+    SUBCASE("positional args are collected when out param given") {
+        ArrayList<String> positionals {};
+        auto args =
+            ArgsToKeyValueTable(a, Array {"file1"_s, "dir/", "--flag", "value", "more"}, &positionals);
+        CHECK_EQ(args.size, 1uz);
+        check_arg(args, "flag"_s, Array {"value"_s, "more"_s});
+        CHECK_EQ(positionals.size, 2uz);
+        CHECK_EQ((String)positionals[0], "file1"_s);
+        CHECK_EQ((String)positionals[1], "dir/"_s);
+    }
+
+    SUBCASE("only-positional args") {
+        ArrayList<String> positionals {};
+        auto args = ArgsToKeyValueTable(a, Array {"a"_s, "b", "c"}, &positionals);
+        CHECK_EQ(args.size, 0uz);
+        CHECK_EQ(positionals.size, 3uz);
+    }
+
+    SUBCASE("short arg with value") {
+        auto args = ArgsToKeyValueTable(a, Array {"-a=b"_s});
+        check_arg(args, "a"_s, Array {"b"_s});
+        (void)args;
+    }
+
+    SUBCASE("long arg with value") {
+        auto args = ArgsToKeyValueTable(a, Array {"--a=b"_s});
+        check_arg(args, "a"_s, Array {"b"_s});
+    }
+
+    SUBCASE("parsing") {
+        enum class ArgId : u8 {
+            A,
+            B,
+            C,
+            D,
+            E,
+            Count,
+        };
+        constexpr auto k_arg_defs = MakeCommandLineArgDefs<ArgId>({
+            {
+                .id = (u32)ArgId::A,
+                .key = "a-arg",
+                .description = "desc",
+                .value_type = "type",
+                .required = true,
+                .num_values = 1,
+            },
+            {
+                .id = (u32)ArgId::B,
+                .key = "b-arg",
+                .description = "desc",
+                .value_type = "type",
+                .required = false,
+                .num_values = 0,
+            },
+            {
+                .id = (u32)ArgId::C,
+                .key = "c-arg",
+                .description = "desc",
+                .value_type = "type",
+                .required = false,
+                .num_values = 0,
+            },
+            {
+                .id = (u32)ArgId::D,
+                .key = "d-arg",
+                .description = "desc",
+                .value_type = "type",
+                .required = false,
+                .num_values = 2,
+            },
+            {
+                .id = (u32)ArgId::E,
+                .key = "e-arg",
+                .description = "desc",
+                .value_type = "type",
+                .required = false,
+                .num_values = -1,
+            },
+
+        });
+
+        AllocatingWriter output {a};
+        auto& writer = output.writer;
+
+        SUBCASE("valid args") {
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"--a-arg"_s, "value", "--c-arg"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                });
+            auto const args = REQUIRE_UNWRAP(o);
+            CHECK(args.size == k_arg_defs.size);
+
+            auto a_arg = args[ToInt(ArgId::A)];
+            CHECK(a_arg.values == Array {"value"_s});
+            CHECK(a_arg.was_provided);
+            CHECK(a_arg.info.id == (u32)ArgId::A);
+
+            auto b_arg = args[ToInt(ArgId::B)];
+            CHECK(!b_arg.was_provided);
+
+            auto c_arg = args[ToInt(ArgId::C)];
+            CHECK(c_arg.was_provided);
+            CHECK(c_arg.values.size == 0);
+        }
+
+        SUBCASE("missing required args") {
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"--b-arg"_s, "value"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                });
+            REQUIRE(o.HasError());
+            CHECK(output.Written().size > 0);
+        }
+
+        SUBCASE("help is handled when requested") {
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"--help"_s},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = true,
+                                                    .print_usage_on_error = false,
+                                                });
+            REQUIRE(o.HasError());
+            CHECK(o.Error() == CliError::HelpRequested);
+            CHECK(output.Written().size > 0);
+        }
+
+        SUBCASE("version is handled when requested") {
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"--version"_s},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = true,
+                                                    .print_usage_on_error = false,
+                                                    .version = "1.0.0"_s,
+                                                });
+            REQUIRE(o.HasError());
+            CHECK(o.Error() == CliError::VersionRequested);
+            CHECK(output.Written().size > 0);
+        }
+
+        SUBCASE("short alias resolves to same def as long key") {
+            enum class ShortArgId : u8 { Output, Verbose, Count };
+            constexpr auto k_defs = MakeCommandLineArgDefs<ShortArgId>({
+                {
+                    .id = (u32)ShortArgId::Output,
+                    .key = "output",
+                    .description = "desc",
+                    .value_type = "path",
+                    .required = false,
+                    .num_values = 1,
+                    .short_key = 'o',
+                },
+                {
+                    .id = (u32)ShortArgId::Verbose,
+                    .key = "verbose",
+                    .description = "desc",
+                    .value_type = "",
+                    .required = false,
+                    .num_values = 0,
+                    .short_key = 'v',
+                },
+            });
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"-o"_s, "out.txt", "-v"},
+                                                k_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                });
+            auto const args = REQUIRE_UNWRAP(o);
+            CHECK(args[ToInt(ShortArgId::Output)].was_provided);
+            CHECK(args[ToInt(ShortArgId::Output)].values == Array {"out.txt"_s});
+            CHECK(args[ToInt(ShortArgId::Verbose)].was_provided);
+        }
+
+        SUBCASE("arg that requires exactly 2 values") {
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"--a-arg=1"_s, "--d-arg", "1", "2"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                });
+            auto const args = REQUIRE_UNWRAP(o);
+            auto d_arg = args[ToInt(ArgId::D)];
+            CHECK(d_arg.was_provided);
+            CHECK(d_arg.values == Array {"1"_s, "2"_s});
+        }
+
+        SUBCASE("empty value is rejected") {
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"--a-arg"_s, ""},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                });
+            REQUIRE(o.HasError());
+            CHECK(o.Error() == CliError::InvalidArguments);
+        }
+
+        SUBCASE("empty value among multiple values is rejected") {
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"--a-arg=v"_s, "--e-arg", "1", "", "2"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                });
+            REQUIRE(o.HasError());
+            CHECK(o.Error() == CliError::InvalidArguments);
+        }
+
+        SUBCASE("empty positional is rejected") {
+            Span<String> positionals {};
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"file1"_s, "", "--a-arg", "v"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                    .positionals = {.out = &positionals},
+                                                });
+            REQUIRE(o.HasError());
+            CHECK(o.Error() == CliError::InvalidArguments);
+        }
+
+        SUBCASE("positionals via parse opts") {
+            Span<String> positionals {};
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"file1"_s, "dir/", "--a-arg", "v"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                    .positionals = {.out = &positionals},
+                                                });
+            auto const args = REQUIRE_UNWRAP(o);
+            CHECK(args[ToInt(ArgId::A)].was_provided);
+            CHECK(args[ToInt(ArgId::A)].values == Array {"v"_s});
+            REQUIRE(positionals.size == 2);
+            CHECK_EQ(positionals[0], "file1"_s);
+            CHECK_EQ(positionals[1], "dir/"_s);
+        }
+
+        SUBCASE("unexpected positional is an error when opt-out") {
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"stray"_s, "--a-arg", "v"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                });
+            REQUIRE(o.HasError());
+            CHECK(o.Error() == CliError::InvalidArguments);
+        }
+
+        SUBCASE("GNU: positionals after flags") {
+            Span<String> positionals {};
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"--a-arg"_s, "v", "--c-arg", "file1", "file2"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                    .positionals = {.out = &positionals},
+                                                });
+            auto const args = REQUIRE_UNWRAP(o);
+            CHECK(args[ToInt(ArgId::A)].values == Array {"v"_s});
+            CHECK(args[ToInt(ArgId::C)].was_provided);
+            REQUIRE(positionals.size == 2);
+            CHECK_EQ(positionals[0], "file1"_s);
+            CHECK_EQ(positionals[1], "file2"_s);
+        }
+
+        SUBCASE("GNU: positionals interleaved with flags") {
+            Span<String> positionals {};
+            auto const o =
+                ParseCommandLineArgs(writer,
+                                     a,
+                                     "my-program",
+                                     Array {"file1"_s, "--a-arg", "v", "file2", "--c-arg", "file3"},
+                                     k_arg_defs,
+                                     {
+                                         .handle_help_option = false,
+                                         .print_usage_on_error = false,
+                                         .positionals = {.out = &positionals},
+                                     });
+            auto const args = REQUIRE_UNWRAP(o);
+            CHECK(args[ToInt(ArgId::A)].values == Array {"v"_s});
+            CHECK(args[ToInt(ArgId::C)].was_provided);
+            REQUIRE(positionals.size == 3);
+            CHECK_EQ(positionals[0], "file1"_s);
+            CHECK_EQ(positionals[1], "file2"_s);
+            CHECK_EQ(positionals[2], "file3"_s);
+        }
+
+        SUBCASE("GNU: -- terminates flag parsing") {
+            Span<String> positionals {};
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"--a-arg"_s, "v", "--", "--c-arg", "-x", "file"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                    .positionals = {.out = &positionals},
+                                                });
+            auto const args = REQUIRE_UNWRAP(o);
+            CHECK(args[ToInt(ArgId::A)].values == Array {"v"_s});
+            CHECK(!args[ToInt(ArgId::C)].was_provided);
+            REQUIRE(positionals.size == 3);
+            CHECK_EQ(positionals[0], "--c-arg"_s);
+            CHECK_EQ(positionals[1], "-x"_s);
+            CHECK_EQ(positionals[2], "file"_s);
+        }
+
+        SUBCASE("GNU: fixed-arity flag consumes exactly N values, rest are positionals") {
+            Span<String> positionals {};
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"--a-arg"_s, "v", "--d-arg", "1", "2", "extra"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                    .positionals = {.out = &positionals},
+                                                });
+            auto const args = REQUIRE_UNWRAP(o);
+            CHECK(args[ToInt(ArgId::D)].values == Array {"1"_s, "2"_s});
+            REQUIRE(positionals.size == 1);
+            CHECK_EQ(positionals[0], "extra"_s);
+        }
+
+        SUBCASE("GNU: fixed-arity flag stops at next flag") {
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"--a-arg"_s, "v", "--d-arg", "1", "--c-arg"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                });
+            REQUIRE(o.HasError());
+            CHECK(o.Error() == CliError::InvalidArguments);
+        }
+
+        SUBCASE("GNU: unlimited-arity flag still stops at next flag") {
+            Span<String> positionals {};
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"pre"_s, "--e-arg", "1", "2", "--c-arg", "post"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                    .positionals = {.out = &positionals},
+                                                });
+            // E is required to have a-arg too; this test only has e and c. Provide a-arg.
+            (void)o;
+            auto const o2 =
+                ParseCommandLineArgs(writer,
+                                     a,
+                                     "my-program",
+                                     Array {"--a-arg"_s, "v", "pre", "--e-arg", "1", "2", "--c-arg", "post"},
+                                     k_arg_defs,
+                                     {
+                                         .handle_help_option = false,
+                                         .print_usage_on_error = false,
+                                         .positionals = {.out = &positionals},
+                                     });
+            auto const args = REQUIRE_UNWRAP(o2);
+            CHECK(args[ToInt(ArgId::E)].values == Array {"1"_s, "2"_s});
+            CHECK(args[ToInt(ArgId::C)].was_provided);
+            REQUIRE(positionals.size == 2);
+            CHECK_EQ(positionals[0], "pre"_s);
+            CHECK_EQ(positionals[1], "post"_s);
+        }
+
+        SUBCASE("arg that can receive any number of arguments") {
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"--a-arg=1"_s, "--e-arg", "1", "2", "3", "4"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                });
+            auto const args = REQUIRE_UNWRAP(o);
+            auto e_arg = args[ToInt(ArgId::E)];
+            CHECK(e_arg.was_provided);
+            CHECK(e_arg.values == Array {"1"_s, "2"_s, "3"_s, "4"_s});
+        }
+    }
+
+    return k_success;
+}
+
+TEST_CASE(TestParseCommandLineSubcommands) {
+    auto& a = tester.scratch_arena;
+
+    enum class Verb : u8 { Inspect, Run, Count };
+
+    enum class InspectId : u8 { Format, Raw, Count };
+    constexpr auto k_inspect_defs = MakeCommandLineArgDefs<InspectId>({
+        {
+            .id = (u32)InspectId::Format,
+            .key = "format",
+            .description = "lua|json",
+            .value_type = "format",
+            .required = false,
+            .num_values = 1,
+        },
+        {
+            .id = (u32)InspectId::Raw,
+            .key = "raw",
+            .description = "Skip adaptation.",
+            .value_type = "",
+            .required = false,
+            .num_values = 0,
+        },
+    });
+
+    enum class RunId : u8 { ReadOnly, Count };
+    constexpr auto k_run_defs = MakeCommandLineArgDefs<RunId>({
+        {
+            .id = (u32)RunId::ReadOnly,
+            .key = "read-only",
+            .description = "No writes.",
+            .value_type = "",
+            .required = false,
+            .num_values = 0,
+        },
+    });
+
+    Span<String> inspect_positionals {};
+    Span<String> run_positionals {};
+
+    auto const subs = Array {
+        CommandLineSubcommand {
+            .id = (u32)Verb::Inspect,
+            .name = "inspect"_s,
+            .description = "Print preset(s)."_s,
+            .args = k_inspect_defs,
+            .positionals = {.name = "path"_s, .out = &inspect_positionals},
+        },
+        CommandLineSubcommand {
+            .id = (u32)Verb::Run,
+            .name = "run"_s,
+            .description = "Run a Lua script."_s,
+            .args = k_run_defs,
+            .positionals = {.name = "path"_s, .out = &run_positionals},
+        },
+    };
+
+    AllocatingWriter output {a};
+    auto& writer = output.writer;
+
+    SUBCASE("valid verb with flag and positionals") {
+        char const* argv[] = {"tool", "inspect", "--format=json", "a.preset", "b.preset"};
+        auto const o = ParseCommandLineSubcommands(writer,
+                                                   a,
+                                                   {(int)ArraySize(argv), argv},
+                                                   subs,
+                                                   {.print_usage_on_error = false});
+        auto const parsed = REQUIRE_UNWRAP(o);
+        CHECK_EQ(parsed.id, (u32)Verb::Inspect);
+        CHECK(parsed.args[ToInt(InspectId::Format)].was_provided);
+        CHECK(parsed.args[ToInt(InspectId::Format)].values == Array {"json"_s});
+        CHECK(!parsed.args[ToInt(InspectId::Raw)].was_provided);
+        REQUIRE(inspect_positionals.size == 2);
+        CHECK_EQ(inspect_positionals[0], "a.preset"_s);
+        CHECK_EQ(inspect_positionals[1], "b.preset"_s);
+    }
+
+    SUBCASE("different verb routes to its own defs") {
+        char const* argv[] = {"tool", "run", "--read-only", "x.preset"};
+        auto const o = ParseCommandLineSubcommands(writer,
+                                                   a,
+                                                   {(int)ArraySize(argv), argv},
+                                                   subs,
+                                                   {.print_usage_on_error = false});
+        auto const parsed = REQUIRE_UNWRAP(o);
+        CHECK_EQ(parsed.id, (u32)Verb::Run);
+        CHECK(parsed.args[ToInt(RunId::ReadOnly)].was_provided);
+        REQUIRE(run_positionals.size == 1);
+        CHECK_EQ(run_positionals[0], "x.preset"_s);
+    }
+
+    SUBCASE("missing verb is an error") {
+        char const* argv[] = {"tool"};
+        auto const o = ParseCommandLineSubcommands(writer,
+                                                   a,
+                                                   {(int)ArraySize(argv), argv},
+                                                   subs,
+                                                   {.print_usage_on_error = false});
+        REQUIRE(o.HasError());
+        CHECK(o.Error() == CliError::InvalidArguments);
+    }
+
+    SUBCASE("unknown verb is an error") {
+        char const* argv[] = {"tool", "bogus"};
+        auto const o = ParseCommandLineSubcommands(writer,
+                                                   a,
+                                                   {(int)ArraySize(argv), argv},
+                                                   subs,
+                                                   {.print_usage_on_error = false});
+        REQUIRE(o.HasError());
+        CHECK(o.Error() == CliError::InvalidArguments);
+    }
+
+    SUBCASE("top-level --help") {
+        char const* argv[] = {"tool", "--help"};
+        auto const o = ParseCommandLineSubcommands(writer,
+                                                   a,
+                                                   {(int)ArraySize(argv), argv},
+                                                   subs,
+                                                   {.print_usage_on_error = false});
+        REQUIRE(o.HasError());
+        CHECK(o.Error() == CliError::HelpRequested);
+        CHECK(output.Written().size > 0);
+    }
+
+    SUBCASE("per-verb --help is handled by inner parser") {
+        char const* argv[] = {"tool", "inspect", "--help"};
+        auto const o = ParseCommandLineSubcommands(writer,
+                                                   a,
+                                                   {(int)ArraySize(argv), argv},
+                                                   subs,
+                                                   {.print_usage_on_error = false});
+        REQUIRE(o.HasError());
+        CHECK(o.Error() == CliError::HelpRequested);
+    }
+
+    SUBCASE("--version at top level") {
+        char const* argv[] = {"tool", "--version"};
+        auto const o = ParseCommandLineSubcommands(writer,
+                                                   a,
+                                                   {(int)ArraySize(argv), argv},
+                                                   subs,
+                                                   {.version = "9.9.9"_s, .print_usage_on_error = false});
+        REQUIRE(o.HasError());
+        CHECK(o.Error() == CliError::VersionRequested);
+    }
+
+    SUBCASE("verb name in usage line uses 'exe verb'") {
+        char const* argv[] = {"tool", "inspect", "--help"};
+        auto const o = ParseCommandLineSubcommands(writer,
+                                                   a,
+                                                   {(int)ArraySize(argv), argv},
+                                                   subs,
+                                                   {.print_usage_on_error = false});
+        REQUIRE(o.HasError());
+        CHECK(ContainsSpan(output.WrittenString(), "tool inspect"_s));
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterCliArgParseTests) {
+    REGISTER_TEST(TestParseCommandLineArgs);
+    REGISTER_TEST(TestParseCommandLineSubcommands);
+}

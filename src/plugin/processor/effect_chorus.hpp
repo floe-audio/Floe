@@ -5,14 +5,14 @@
 // presets still sound the same. It deserves to be buried away in some 'legacy' folder.
 
 #pragma once
-#include "foundation/foundation.hpp"
-#include "os/misc.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/os/misc.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
 
+#include "dsp/filters.hpp"
+#include "dsp/lfo.hpp"
 #include "effect.hpp"
-#include "processing_utils/filters.hpp"
-#include "processing_utils/lfo.hpp"
 
 struct ChorusProcessor {
     ChorusProcessor() { chorus_lfo.SetWaveform(LFO::Waveform::Sine); }

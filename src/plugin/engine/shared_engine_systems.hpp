@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
-#include "utils/thread_extra/async_operation.hpp"
-#include "utils/thread_extra/thread_pool.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/threading/async_operation.hpp"
+#include "base/threading/thread_pool.hpp"
 
-#include "common_infrastructure/paths.hpp"
-#include "common_infrastructure/persistent_store.hpp"
-#include "common_infrastructure/preferences.hpp"
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
-#include "common_infrastructure/sentry/sentry.hpp"
+#include "shared/app/paths.hpp"
+#include "shared/app/persistent_store.hpp"
+#include "shared/app/preferences.hpp"
+#include "shared/app/sentry.hpp"
 
 #include "check_for_update.hpp"
 #include "clap/plugin.h"
-#include "preset_server/preset_server.hpp"
+#include "servers/preset_server.hpp"
+#include "servers/sample_library_server.hpp"
 
 // Shared across plugin instances of the engine. This usually happens when the plugin is loaded multiple times
 // in the host. Sometimes though, the host will load plugin instances in separate processes for

@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/state/legacy_param_logic.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
+#include "shared/state/legacy_param_logic.hpp"
 
 // It's sometimes very useful to pass around a parameter value with its descriptor.
 struct DescribedParamValue {

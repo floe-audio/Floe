@@ -3,7 +3,7 @@
 
 #include "gui_feedback_panel.hpp"
 
-#include "common_infrastructure/error_reporting.hpp"
+#include "shared/app/error_reporting.hpp"
 
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_modal.hpp"

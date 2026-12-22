@@ -5,9 +5,9 @@
 #include "engine/engine.hpp"
 #include "gui/core/gui_frame_context.hpp"
 #include "gui/core/gui_library_images.hpp"
+#include "gui/framework/gui_builder.hpp"
 #include "gui/overlays/gui_confirmation_dialog.hpp"
 #include "gui/panels/gui_common_browser.hpp"
-#include "gui_framework/gui_builder.hpp"
 #include "processor/layer_processor.hpp"
 
 struct InstBrowserState {

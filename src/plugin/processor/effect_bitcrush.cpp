@@ -3,9 +3,9 @@
 
 #include "effect_bitcrush.hpp"
 
-#include "tests/framework.hpp"
+#include "base/testing/test_framework.hpp"
 
-#include "common_infrastructure/state/legacy_param_logic.hpp"
+#include "shared/state/legacy_param_logic.hpp"
 
 // Feeds a ramp (each sample equals its index) through the crusher and counts how many distinct held values
 // appear, which is the number of times the crusher resampled.

@@ -5,8 +5,10 @@
 
 #include <IconsFontAwesome6.h>
 
+#include "shared/app/engine_prefs.hpp"
+
+#include "dsp/arpeggiator.hpp"
 #include "engine/engine.hpp"
-#include "engine/engine_prefs.hpp"
 #include "engine/loop_modes.hpp"
 #include "gui/controls/gui_arp_step_sequencer.hpp"
 #include "gui/controls/gui_curve_map.hpp"
@@ -23,7 +25,6 @@
 #include "gui/panels/gui_common_browser.hpp"
 #include "gui/panels/gui_layer_common.hpp"
 #include "gui/panels/gui_macros.hpp"
-#include "processing_utils/arpeggiator.hpp"
 #include "processor/granular.hpp"
 #include "processor/layer_processor.hpp"
 #include "processor/processor.hpp"

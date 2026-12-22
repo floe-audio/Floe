@@ -5,13 +5,13 @@
 #include <shlobj.h>
 #include <windows.h>
 //
-#include "os/misc_windows.hpp"
-#include "os/undef_windows_macros.h"
+#include "base/os/misc_windows.hpp"
+#include "base/os/undef_windows_macros.h"
 //
 
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
-#include "common_infrastructure/error_reporting.hpp"
+#include "shared/app/error_reporting.hpp"
 
 // Never change this.
 constexpr auto k_uninstall_key =

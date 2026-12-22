@@ -3,12 +3,12 @@
 
 #pragma once
 
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/state/macros.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
+#include "shared/state/macros.hpp"
 
-#include "gui_framework/gui_builder.hpp"
+#include "gui/framework/gui_builder.hpp"
 
 struct GuiState;
 

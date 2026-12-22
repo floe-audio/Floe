@@ -5,10 +5,10 @@
 
 #include <IconsFontAwesome6.h>
 
-#include "foundation/utils/algorithm.hpp"
+#include "base/foundation/utils/algorithm.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/state/legacy_param_logic.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
+#include "shared/state/legacy_param_logic.hpp"
 
 #include "engine/engine.hpp"
 #include "gui/core/gui_state.hpp"

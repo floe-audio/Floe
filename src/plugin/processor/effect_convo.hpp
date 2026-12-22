@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
-#include "utils/debug//tracy_wrapped.hpp"
-#include "utils/thread_extra/atomic_queue.hpp"
+#include "base/diagnostics/tracy_wrapped.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/threading/atomic_queue.hpp"
 
-#include "common_infrastructure/audio_data.hpp"
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/sample_library/sample_library.hpp"
+#include "shared/audio/audio_data.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
+#include "shared/sample_library/sample_library.hpp"
 
 #include "FFTConvolver/wrapper.hpp"
+#include "dsp/audio_processing_context.hpp"
+#include "dsp/filters.hpp"
 #include "effect.hpp"
-#include "processing_utils/audio_processing_context.hpp"
-#include "processing_utils/filters.hpp"
 
 class ConvolutionReverb final : public Effect {
   public:

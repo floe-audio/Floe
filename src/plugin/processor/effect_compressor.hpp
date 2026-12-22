@@ -4,12 +4,12 @@
 #pragma once
 #include <vitfx/wrapper.hpp>
 
-#include "common_infrastructure/audio_utils.hpp"
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
+#include "shared/audio/audio_utils.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
 
+#include "dsp/peak_meter.hpp"
 #include "dsp_stillwell_majortom.hpp"
 #include "effect.hpp"
-#include "processing_utils/peak_meter.hpp"
 
 constexpr f32 k_compressor_gain_reduction_meter_falldown_db_per_second = 40.0f;
 

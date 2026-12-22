@@ -7,7 +7,7 @@
 
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_modal.hpp"
-#include "gui_framework/gui_builder.hpp"
+#include "gui/framework/gui_builder.hpp"
 
 void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
     constexpr f64 k_dismiss_seconds = 10;

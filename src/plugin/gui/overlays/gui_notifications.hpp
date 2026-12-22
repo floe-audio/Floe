@@ -3,11 +3,11 @@
 
 #pragma once
 
-#include "foundation/foundation.hpp"
-#include "os/misc.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/os/misc.hpp"
 
 #include "gui/core/gui_fwd.hpp"
-#include "gui_framework/gui_frame.hpp"
+#include "gui/framework/gui_frame.hpp"
 
 struct Notification {
     enum class IconType : u8 { None, Info, Success, Error, Busy };

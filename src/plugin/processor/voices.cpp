@@ -5,16 +5,16 @@
 
 #include <clap/ext/thread-pool.h>
 
-#include "foundation/foundation.hpp"
-#include "tests/framework.hpp"
-#include "utils/debug/tracy_wrapped.hpp"
+#include "base/diagnostics/tracy_wrapped.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/testing/test_framework.hpp"
 
-#include "common_infrastructure/constants.hpp"
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/final_binary_type.hpp"
+#include "shared/app/final_binary_type.hpp"
+#include "shared/descriptors/constants.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
 
+#include "dsp/audio_processing_context.hpp"
 #include "layer_processor.hpp"
-#include "processing_utils/audio_processing_context.hpp"
 #include "processor/effect_stereo_widen.hpp"
 
 static void FadeOutVoicesToEnsureMaxActive(VoicePool& pool, AudioProcessingContext const& context) {

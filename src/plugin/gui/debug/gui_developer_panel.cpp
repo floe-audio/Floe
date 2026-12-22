@@ -3,15 +3,15 @@
 
 #include "gui/debug/gui_developer_panel.hpp"
 
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
-#include "common_infrastructure/final_binary_type.hpp"
+#include "shared/app/final_binary_type.hpp"
 
 #include "engine/engine.hpp"
 #include "gui/debug/gui_developer_panel.hpp"
-#include "gui_framework/colours.hpp"
-#include "gui_framework/fonts.hpp"
-#include "gui_framework/gui_imgui.hpp"
+#include "gui/framework/colours.hpp"
+#include "gui/framework/fonts.hpp"
+#include "gui/framework/gui_imgui.hpp"
 
 // This code works, but should not be the model for new code. It has some messy design:
 // - Inflexible incrementing y-position layout rather than something more comprehensive such as the

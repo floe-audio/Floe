@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
-#include "utils/thread_extra/async_operation.hpp"
+#include "base/foundation/foundation.hpp"
+#include "base/threading/async_operation.hpp"
 
-#include "common_infrastructure/paths.hpp"
-#include "common_infrastructure/persistent_store.hpp"
-#include "common_infrastructure/state/state_coding.hpp"
+#include "shared/app/paths.hpp"
+#include "shared/app/persistent_store.hpp"
+#include "shared/state/state_coding.hpp"
 
 #include "engine/engine.hpp"
 #include "engine/package_installation.hpp"
-#include "gui_framework/gui_frame.hpp"
+#include "gui/framework/gui_frame.hpp"
 
 struct AddScanFolderFilePickerState {
     ScanFolderType type {};

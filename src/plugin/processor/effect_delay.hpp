@@ -4,10 +4,10 @@
 #pragma once
 #include <vitfx/wrapper.hpp>
 
-#include "utils/debug/tracy_wrapped.hpp"
+#include "base/diagnostics/tracy_wrapped.hpp"
 
+#include "dsp/synced_timings.hpp"
 #include "effect.hpp"
-#include "processing_utils/synced_timings.hpp"
 
 class Delay final : public Effect {
   public:

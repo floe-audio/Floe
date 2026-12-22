@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
-#include "utils/debug/tracy_wrapped.hpp"
+#include "base/diagnostics/tracy_wrapped.hpp"
+#include "base/foundation/foundation.hpp"
 
+#include "dsp/eq_bands.hpp"
 #include "effect.hpp"
-#include "processing_utils/eq_bands.hpp"
 
 class Eq final : public Effect {
   public:

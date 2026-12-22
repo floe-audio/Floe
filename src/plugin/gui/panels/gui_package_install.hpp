@@ -5,9 +5,9 @@
 
 #include <IconsFontAwesome6.h>
 
-#include "os/filesystem.hpp"
+#include "base/os/filesystem.hpp"
 
-#include "common_infrastructure/persistent_store.hpp"
+#include "shared/app/persistent_store.hpp"
 
 #include "engine/default_preset.hpp"
 #include "engine/engine.hpp"
@@ -16,9 +16,9 @@
 #include "gui/core/gui_file_picker.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_modal.hpp"
+#include "gui/framework/gui_builder.hpp"
 #include "gui/overlays/gui_notifications.hpp"
 #include "gui/panels/gui_prefs_panel.hpp"
-#include "gui_framework/gui_builder.hpp"
 
 using ComponentDisplayNameString = BoundedString<100>;
 

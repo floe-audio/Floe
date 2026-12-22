@@ -3,16 +3,16 @@
 
 #include "processor.hpp"
 
-#include "os/threading.hpp"
+#include "base/os/threading.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/error_reporting.hpp"
-#include "common_infrastructure/performance_profile.hpp"
-#include "common_infrastructure/preferences.hpp"
+#include "shared/app/error_reporting.hpp"
+#include "shared/app/performance_profile.hpp"
+#include "shared/app/preferences.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
 
 #include "clap/ext/params.h"
+#include "clap_interface/plugin.hpp"
 #include "param.hpp"
-#include "plugin/plugin.hpp"
 #include "voices.hpp"
 
 static auto HostsParamsExtension(AudioProcessor& processor) {

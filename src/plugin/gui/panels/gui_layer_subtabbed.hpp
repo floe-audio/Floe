@@ -5,7 +5,7 @@
 
 #include "gui/core/gui_fwd.hpp"
 #include "gui/core/gui_subsystem.hpp"
-#include "gui_framework/gui_builder.hpp"
+#include "gui/framework/gui_builder.hpp"
 
 enum class LayerPageType : u8 {
     Playback,

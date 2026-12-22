@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "common_infrastructure/preferences.hpp"
-#include "common_infrastructure/state/state_snapshot.hpp"
+#include "shared/app/preferences.hpp"
+#include "shared/state/state_snapshot.hpp"
 
 #include "gui/core/gui_fwd.hpp"
 

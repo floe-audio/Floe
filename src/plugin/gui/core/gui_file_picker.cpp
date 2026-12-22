@@ -3,9 +3,9 @@
 
 #include "gui_file_picker.hpp"
 
-#include "os/filesystem.hpp"
+#include "base/os/filesystem.hpp"
 
-#include "common_infrastructure/common_errors.hpp"
+#include "shared/app/common_errors.hpp"
 
 constexpr u64 k_save_preset_last_path_store_id = HashFnv1a("file_picker.save_preset_last_path");
 constexpr u64 k_load_license_last_path_store_id = HashFnv1a("file_picker.load_license_last_path");

@@ -5,7 +5,7 @@
 
 #include "gui/core/gui_fwd.hpp"
 #include "gui/elements/gui_element_drawing.hpp"
-#include "gui_framework/gui_builder.hpp"
+#include "gui/framework/gui_builder.hpp"
 
 #define BROWSER_FILTERS_TOOLTIP_NOTE(browser_name)                                                           \
     "This follows the filters you've set in the " browser_name                                               \

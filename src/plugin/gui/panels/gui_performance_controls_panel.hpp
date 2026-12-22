@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/performance_profile.hpp"
-#include "common_infrastructure/preferences.hpp"
+#include "shared/app/performance_profile.hpp"
+#include "shared/app/preferences.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
 
 #include "gui/core/gui_fwd.hpp"
 #include "gui/overlays/gui_confirmation_dialog.hpp"

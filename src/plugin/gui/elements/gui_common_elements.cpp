@@ -5,7 +5,8 @@
 
 #include <IconsFontAwesome6.h>
 
-#include "engine/engine_prefs.hpp"
+#include "shared/app/engine_prefs.hpp"
+
 #include "gui/core/custom_icons.hpp"
 #include "gui/core/gui_prefs.hpp"
 #include "gui/core/gui_state.hpp"

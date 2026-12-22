@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common_infrastructure/preferences.hpp"
+#include "shared/app/preferences.hpp"
 
 namespace sample_lib_server {
 struct Server;

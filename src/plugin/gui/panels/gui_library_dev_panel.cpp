@@ -6,16 +6,16 @@
 #include <lauxlib.h>
 #include <lua.h>
 
-#include "common_infrastructure/common_errors.hpp"
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/state/instrument.hpp"
+#include "shared/app/common_errors.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
+#include "shared/state/instrument.hpp"
 
 #include "engine/engine.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_modal.hpp"
+#include "gui/framework/gui_builder.hpp"
 #include "gui/overlays/gui_notifications.hpp"
 #include "gui/panels/gui_save_preset_panel.hpp"
-#include "gui_framework/gui_builder.hpp"
 
 #define GENERATED_TAGS_FILENAME   "Lua/instrument_tags.lua"
 #define GENERATED_TUNING_FILENAME "Lua/instrument_tuning_corrections.lua"

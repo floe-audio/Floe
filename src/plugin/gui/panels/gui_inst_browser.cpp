@@ -3,7 +3,7 @@
 
 #include "gui/panels/gui_inst_browser.hpp"
 
-#include "foundation/container/array_list.hpp"
+#include "base/foundation/container/array_list.hpp"
 
 #include "engine/favourite_items.hpp"
 #include "gui/core/gui_state.hpp"

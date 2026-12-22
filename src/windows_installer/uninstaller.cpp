@@ -1,11 +1,11 @@
 // Copyright 2025 Sam Windell
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "os/filesystem.hpp"
+#include "base/os/filesystem.hpp"
 
-#include "common_infrastructure/autosave.hpp"
-#include "common_infrastructure/paths.hpp"
-#include "common_infrastructure/sentry/sentry.hpp"
+#include "shared/app/autosave.hpp"
+#include "shared/app/paths.hpp"
+#include "shared/app/sentry.hpp"
 
 #include "gui.hpp"
 #include "windows_installer/registry.hpp"

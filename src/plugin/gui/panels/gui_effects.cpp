@@ -5,10 +5,10 @@
 
 #include <IconsFontAwesome6.h>
 
-#include "foundation/container/array_list.hpp"
-#include "os/threading.hpp"
+#include "base/foundation/container/array_list.hpp"
+#include "base/os/threading.hpp"
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
 
 #include "engine/engine.hpp"
 #include "gui/controls/gui_bit_crush_display.hpp"
@@ -21,12 +21,12 @@
 #include "gui/elements/gui_element_drawing.hpp"
 #include "gui/elements/gui_param_elements.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
+#include "gui/framework/colours.hpp"
+#include "gui/framework/gui_builder.hpp"
+#include "gui/framework/gui_imgui.hpp"
 #include "gui/panels/gui_ir_browser.hpp"
 #include "gui/panels/gui_macros.hpp"
 #include "gui/panels/gui_mid_panel.hpp"
-#include "gui_framework/colours.hpp"
-#include "gui_framework/gui_builder.hpp"
-#include "gui_framework/gui_imgui.hpp"
 #include "processor/effect.hpp"
 #include "processor/effect_limiter.hpp"
 

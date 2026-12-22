@@ -3,10 +3,10 @@
 
 #include "sample_processing.hpp"
 
-#include "tests/framework.hpp"
+#include "base/testing/benchmark_framework.hpp"
+#include "base/testing/test_framework.hpp"
 
-#include "benchmarks/framework.hpp"
-#include "processing_utils/filters.hpp"
+#include "dsp/filters.hpp"
 
 struct IntRange {
     int lo;

@@ -5,8 +5,8 @@
 
 #include <IconsFontAwesome6.h>
 
-#include "common_infrastructure/audio_utils.hpp"
-#include "common_infrastructure/constants.hpp"
+#include "shared/audio/audio_utils.hpp"
+#include "shared/descriptors/constants.hpp"
 
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"

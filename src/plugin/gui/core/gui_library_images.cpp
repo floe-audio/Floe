@@ -4,11 +4,11 @@
 #include "gui/core/gui_library_images.hpp"
 
 #include "build_resources/embedded_files.h"
+#include "clap_interface/plugin.hpp"
 #include "engine/engine.hpp"
 #include "gui/elements/gui_constants.hpp"
-#include "gui_framework/gui_frame.hpp"
-#include "gui_framework/image.hpp"
-#include "plugin/plugin.hpp"
+#include "gui/framework/gui_frame.hpp"
+#include "gui/framework/image.hpp"
 
 enum class LibraryImageType : u8 { Icon, Background };
 

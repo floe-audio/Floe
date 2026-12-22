@@ -3,10 +3,10 @@
 
 #pragma once
 
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
 #include "gui/core/gui_fwd.hpp"
-#include "gui_framework/gui_imgui.hpp"
+#include "gui/framework/gui_imgui.hpp"
 
 struct DeveloperPanel {
     imgui::Context& imgui;

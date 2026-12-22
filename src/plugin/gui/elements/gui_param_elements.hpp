@@ -3,13 +3,14 @@
 
 #pragma once
 
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/state/state_snapshot.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
+#include "shared/state/state_snapshot.hpp"
 
 #include "gui/core/gui_fwd.hpp"
 #include "gui/elements/gui_constants.hpp"
+#include "gui/framework/gui_builder.hpp"
 #include "gui_common_elements.hpp"
-#include "gui_framework/gui_builder.hpp"
+#include "processor/param.hpp"
 
 struct AudioProcessor;
 struct StereoPeakMeter;

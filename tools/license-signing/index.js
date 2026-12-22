@@ -4,7 +4,7 @@
 // Node.js code for Floe license key signing for encrypted packages (.floe-pkg-enc).
 //
 // A license key is a signed blob containing the symmetric content key needed to decrypt a package. 
-// See src/common_infrastructure/license.hpp for the full format description.
+// See src/shared/packages/license.hpp for the full format description.
 
 import crypto from 'node:crypto';
 

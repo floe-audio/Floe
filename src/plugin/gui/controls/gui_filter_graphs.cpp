@@ -3,9 +3,10 @@
 
 #include "gui/controls/gui_filter_graphs.hpp"
 
-#include "common_infrastructure/audio_utils.hpp"
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
+#include "shared/audio/audio_utils.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
 
+#include "dsp/filters.hpp"
 #include "engine/engine.hpp"
 #include "gui/controls/gui_filter_graph_draw.hpp"
 #include "gui/core/gui_prefs.hpp"
@@ -13,7 +14,6 @@
 #include "gui/elements/gui_param_elements.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
 #include "gui/panels/gui_macros.hpp"
-#include "processing_utils/filters.hpp"
 #include "processor/effect_filter_iir.hpp"
 #include "processor/processor.hpp"
 

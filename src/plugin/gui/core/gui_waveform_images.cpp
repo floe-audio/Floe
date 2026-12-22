@@ -3,15 +3,15 @@
 
 #include "gui/core/gui_waveform_images.hpp"
 
-#include "tests/framework.hpp"
+#include "base/testing/test_framework.hpp"
 
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
-#include "common_infrastructure/state/instrument.hpp"
+#include "shared/state/instrument.hpp"
 
-#include "gui_framework/gui_frame.hpp"
-#include "gui_framework/image.hpp"
-#include "plugin/plugin.hpp"
+#include "clap_interface/plugin.hpp"
+#include "gui/framework/gui_frame.hpp"
+#include "gui/framework/image.hpp"
 #include "processor/sample_processing.hpp"
+#include "servers/sample_library_server.hpp"
 
 inline Allocator& PixelsAllocator() { return PageAllocator::Instance(); }
 

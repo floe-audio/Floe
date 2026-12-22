@@ -3,8 +3,9 @@
 
 #pragma once
 
+#include "shared/state/curve_map.hpp"
+
 #include "gui/core/gui_fwd.hpp"
-#include "processing_utils/curve_map.hpp"
 
 // description: what the curve as a whole does. Shown on every part of the graph, followed by a line about
 // whichever part is hovered.

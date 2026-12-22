@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
-#include "common_infrastructure/persistent_store.hpp"
+#include "shared/app/persistent_store.hpp"
 
-#include "gui_framework/gui_imgui.hpp"
+#include "gui/framework/gui_imgui.hpp"
 
 namespace prefs {
 struct Preferences;

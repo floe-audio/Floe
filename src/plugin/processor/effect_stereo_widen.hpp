@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include "dsp/filters.hpp"
+#include "dsp/stereo_widen.hpp"
 #include "effect.hpp"
-#include "processing_utils/filters.hpp"
-#include "processing_utils/stereo_widen.hpp"
 
 struct StereoWiden final : public Effect {
     StereoWiden() : Effect(EffectType::StereoWiden) {}

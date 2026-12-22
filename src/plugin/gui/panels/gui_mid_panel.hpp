@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
-#include "common_infrastructure/sample_library/sample_library.hpp"
+#include "shared/sample_library/sample_library.hpp"
 
 #include "gui/core/gui_fwd.hpp"
 #include "gui/core/gui_subsystem.hpp"

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include "dsp/audio_processing_context.hpp"
+#include "dsp/distortion.hpp"
 #include "effect.hpp"
-#include "processing_utils/audio_processing_context.hpp"
-#include "processing_utils/distortion.hpp"
 
 struct Distortion final : public Effect {
     Distortion() : Effect(EffectType::Distortion) {}

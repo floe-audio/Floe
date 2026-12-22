@@ -3,9 +3,9 @@
 
 #include "gui_mid_panel.hpp"
 
-#include "os/filesystem.hpp"
+#include "base/os/filesystem.hpp"
 
-#include "common_infrastructure/final_binary_type.hpp"
+#include "shared/app/final_binary_type.hpp"
 
 #include "gui/core/gui_frame_context.hpp"
 #include "gui/core/gui_library_images.hpp"
@@ -13,11 +13,11 @@
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
+#include "gui/framework/colours.hpp"
+#include "gui/framework/gui_builder.hpp"
+#include "gui/framework/image.hpp"
 #include "gui/panels/gui_effects.hpp"
 #include "gui/panels/gui_perform.hpp"
-#include "gui_framework/colours.hpp"
-#include "gui_framework/gui_builder.hpp"
-#include "gui_framework/image.hpp"
 
 static Optional<sample_lib::Library::BackgroundOverlay>
 BackgroundOverlayForLibrary(GuiFrameContext const& frame_context, Optional<sample_lib::LibraryId> lib_id) {

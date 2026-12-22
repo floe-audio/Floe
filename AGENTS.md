@@ -29,11 +29,11 @@ C++ style:
 - Consider using the 'options/args/context struct' pattern along with designated initialiser syntax instead of lots of function arguments.
 
 Repo overview:
-- `src/`: complete Floe code with subfolders for the plugin, tools, standalone, libs
+- `src/`: complete Floe code. Libraries stack `base` (nothing Floe-specific) → `shared` (used by the plugin and tools) → `plugin`; includes only point down. Binaries: `standalone`, `tools`, `windows_installer`, `tests`. A folder holds either files or subfolders, not both
 - `website/`: Docusaurus website. 2 channels: stable (`versioned_docs` subdir) and beta (regular docs subdir). We run `zig build script:website-promote-beta-to-stable` to transfer everything from beta to stable.
 
 Tests:
-Write tests. We use our own test framework (similar to Catch2): src/tests/framework.hpp. Tests live in the same cpp file as the implementation. Write a test case with TEST_CASE(TestName). Then use TEST_REGISTRATION(RegisterMyTests), inside that use REGISTER_TEST(TestName), finally add this registration function to src/tests/tests_main.cpp.
+Write tests. We use our own test framework (similar to Catch2): src/base/testing/test_framework.hpp. Tests live in the same cpp file as the implementation. Write a test case with TEST_CASE(TestName). Then use TEST_REGISTRATION(RegisterMyTests), inside that use REGISTER_TEST(TestName), finally add this registration function to src/tests/tests_main.cpp.
 
 Benchmarks:
-`zb install:all -Dbuild-mode=performance_profiling`, then use `hyperfine './zig-out/bin/floe-benchmarks --filter=Name'`. Use `./zig-out/bin/floe-benchmarks --list` to see available benchmarks. Define benchmarks with `BENCHMARK_REGISTRATION`/`REGISTER_BENCHMARK` in the same cpp file as the code, then add the registration function to `src/benchmarks/benchmarks_main.cpp`. API: `src/benchmarks/framework.hpp`.
+`zb install:all -Dbuild-mode=performance_profiling`, then use `hyperfine './zig-out/bin/floe-benchmarks --filter=Name'`. Use `./zig-out/bin/floe-benchmarks --list` to see available benchmarks. Define benchmarks with `BENCHMARK_REGISTRATION`/`REGISTER_BENCHMARK` in the same cpp file as the code, then add the registration function to `src/tests/benchmarks_main.cpp`. API: `src/base/testing/benchmark_framework.hpp`.

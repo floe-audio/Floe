@@ -3,7 +3,7 @@
 
 #include "param.hpp"
 
-#include "tests/framework.hpp"
+#include "base/testing/test_framework.hpp"
 
 TEST_CASE(TestIntValueLegacyAware) {
     auto const legacy_v1 = ParamIndexFromLayerParamIndex(0, LayerParamIndex::LegacyLfoShape);

@@ -3,13 +3,13 @@
 
 #include "package_installation.hpp"
 
-#include "tests/framework.hpp"
+#include "base/testing/test_framework.hpp"
 
-#include "common_infrastructure/common_errors.hpp"
-#include "common_infrastructure/encrypted_package.hpp"
-#include "common_infrastructure/error_reporting.hpp"
-#include "common_infrastructure/license.hpp"
-#include "common_infrastructure/state/state_coding.hpp"
+#include "shared/app/common_errors.hpp"
+#include "shared/app/error_reporting.hpp"
+#include "shared/packages/encrypted_package.hpp"
+#include "shared/packages/license.hpp"
+#include "shared/state/state_coding.hpp"
 
 static ErrorCodeOr<void>
 CustomValueToString(Writer& writer, package::ExistingInstalledComponent value, FormatOptions) {

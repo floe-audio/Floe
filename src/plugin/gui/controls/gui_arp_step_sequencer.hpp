@@ -3,8 +3,8 @@
 
 #pragma once
 
+#include "dsp/arpeggiator.hpp"
 #include "gui/core/gui_fwd.hpp"
-#include "processing_utils/arpeggiator.hpp"
 
 struct ArpeggiatorState;
 

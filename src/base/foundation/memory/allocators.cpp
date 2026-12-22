@@ -1,0 +1,333 @@
+// Copyright 2025-2026 Sam Windell
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "base/diagnostics/leak_detecting_allocator.hpp"
+#include "base/testing/benchmark_framework.hpp"
+#include "base/testing/test_framework.hpp"
+
+struct ArenaMalloc : Arena {
+    ArenaMalloc() : Arena(Malloc::Instance()) {}
+};
+
+struct ArenaPage : Arena {
+    ArenaPage() : Arena(PageAllocator::Instance()) {}
+};
+
+struct ArenaStartingFixed100 : ArenaStartingFixed<100> {
+    ArenaStartingFixed100() : ArenaStartingFixed<100>(Malloc::Instance()) {}
+};
+
+template <typename AllocatorType>
+TEST_CASE(TestAllocatorTypes) {
+    AllocatorType a;
+
+    SUBCASE("Pointers are unique when no existing data is passed in") {
+        constexpr auto k_iterations = 1000;
+        BoundedArray<Span<u8>, k_iterations> allocs;
+        BoundedArray<void*, k_iterations> set;
+        for (auto _ : Range(k_iterations)) {
+            Append(allocs, a.AllocBytesOversized(1, 1));
+            REQUIRE(Last(allocs).data != nullptr);
+            AppendIfNotAlreadyThere(set, (void*)Last(allocs).data);
+        }
+        REQUIRE(set.size == k_iterations);
+        for (auto alloc : allocs)
+            a.Free(alloc);
+    }
+
+    SUBCASE("all sizes and alignments are handled") {
+        usize const sizes[] = {1, 2, 3, 99, 7000};
+        usize const alignments[] = {1, 2, 4, 8, 16, 32, 64};
+        auto const total_size = ArraySize(sizes) * ArraySize(alignments);
+        BoundedArray<Span<u8>, total_size> allocs;
+        BoundedArray<void*, total_size> set;
+        for (auto s : sizes) {
+            for (auto align : alignments) {
+                Append(allocs, a.AllocBytesOversized(s, align));
+                REQUIRE(Last(allocs).data != nullptr);
+                CHECK(IsAligned(Last(allocs).data, align));
+                AppendIfNotAlreadyThere(set, (void*)Last(allocs).data);
+            }
+        }
+        REQUIRE(set.size == total_size);
+        for (auto alloc : allocs)
+            a.Free(alloc);
+    }
+
+    SUBCASE("growing an over-aligned allocation keeps its alignment") {
+        constexpr usize k_alignment = 64;
+        auto data = a.AllocBytes(1, k_alignment);
+        // Prevent growing in place.
+        auto const blocker = a.AllocBytes(1, 1);
+        DEFER { a.Free(blocker); };
+        for (auto const new_size : Array {100uz, 5000uz, 20000uz}) {
+            data = a.ReallocBytesOversized(data, k_alignment, new_size, data.size);
+            REQUIRE(data.data != nullptr);
+            CHECK(IsAligned(data.data, k_alignment));
+        }
+        a.Free(data);
+    }
+
+    SUBCASE("reallocating an existing block still contains the same data") {
+        auto data = a.AllocBytesOversized(sizeof(int), alignof(int));
+        DEFER { a.Free(data); };
+        int const test_value = 1234567;
+        *(CheckedPointerCast<int*>(data.data)) = test_value;
+
+        data = a.template ReallocOversized<int>(data, 1, 100);
+        REQUIRE(*(CheckedPointerCast<int*>(data.data)) == test_value);
+    }
+
+    SUBCASE("shrink") {
+        constexpr usize k_alignment = 8;
+        constexpr usize k_original_size = 20;
+        auto data = a.AllocBytesOversized(k_original_size, k_alignment);
+        DEFER { a.Free(data); };
+        REQUIRE(data.size >= k_original_size);
+
+        constexpr usize k_new_size = 10;
+        data = a.ShrinkTo(data, k_new_size);
+        REQUIRE(data.size == k_new_size);
+
+        // do another allocation for good measure
+        auto data2 = a.AllocBytesOversized(k_original_size, k_alignment);
+        DEFER { a.Free(data2); };
+        REQUIRE(data2.size >= k_original_size);
+        data2 = a.ShrinkTo(data2, k_new_size);
+        REQUIRE(data2.size == k_new_size);
+    }
+
+    SUBCASE("clone") {
+        constexpr usize k_alignment = 8;
+        constexpr usize k_original_size = 20;
+        auto data = a.AllocBytesOversized(k_original_size, k_alignment);
+        DEFER { a.Free(data); };
+        FillMemory(data, 'a');
+
+        auto cloned_data = a.Clone(data);
+        DEFER { a.Free(cloned_data); };
+        REQUIRE(cloned_data.data != data.data);
+        REQUIRE(cloned_data.size == data.size);
+        for (auto const i : Range(k_original_size))
+            REQUIRE(cloned_data[i] == 'a');
+    }
+
+    SUBCASE("a complex mix of allocations, reallocations and frees work") {
+        usize const sizes[] = {1,  1, 1, 1, 1,   1,   1,   1,  1,    3,   40034,
+                               64, 2, 2, 2, 500, 500, 500, 99, 1000, 100, 20};
+        usize const alignments[] = {1, 2, 4, 8, 16, 32};
+        struct Allocation {
+            usize size;
+            usize align;
+            Span<u8> data {};
+        };
+        Allocation allocs[ArraySize(sizes)];
+        usize align_index = 0;
+        for (auto const i : Range(ArraySize(sizes))) {
+            auto& alloc = allocs[i];
+            alloc.size = sizes[i];
+            alloc.align = alignments[align_index];
+            align_index++;
+            if (align_index == ArraySize(alignments)) align_index = 0;
+        }
+
+        auto seed = RandomSeed();
+        RandomIntGenerator<usize> rand_gen;
+        usize index = 0;
+        for (auto _ : Range(ArraySize(sizes) * 5)) {
+            switch (rand_gen.GetRandomInRange(seed, 0, 5)) {
+                case 0:
+                case 1:
+                case 2: {
+                    auto const new_size = allocs[index].size;
+                    auto const new_align = allocs[index].align;
+                    auto const existing_data = allocs[index].data;
+                    if (existing_data.size && new_size > existing_data.size) {
+                        allocs[index].data =
+                            a.ReallocBytesOversized(existing_data, new_align, new_size, existing_data.size);
+                    } else if (new_size < existing_data.size) {
+                        allocs[index].data = a.ShrinkTo(existing_data, new_size);
+                    } else if (!existing_data.size) {
+                        allocs[index].data = a.AllocBytesOversized(new_size, new_align);
+                    }
+                    break;
+                }
+                case 3:
+                case 4: {
+                    if (allocs[index].data.data) {
+                        a.Free(allocs[index].data);
+                        allocs[index].data = {};
+                    }
+                    break;
+                }
+                case 5: {
+                    if (allocs[index].data.data) {
+                        auto const new_size = allocs[index].data.size / 2;
+                        if (new_size) allocs[index].data = a.ShrinkTo(allocs[index].data, new_size);
+                    }
+                }
+            }
+            index++;
+            if (index == ArraySize(allocs)) index = 0;
+        }
+
+        for (auto& alloc : allocs)
+            if (alloc.data.data) a.Free(alloc.data);
+    }
+
+    return k_success;
+}
+
+TEST_CASE(TestArenaCursor) {
+    LeakDetectingAllocator leak_detecting_allocator;
+    constexpr usize k_first_region_size = 64;
+    Arena arena {leak_detecting_allocator, k_first_region_size};
+    CHECK(arena.first == arena.last);
+    CHECK_OP(arena.first->BufferSize(), ==, k_first_region_size);
+
+    auto const cursor1 = arena.TotalUsed();
+    REQUIRE(cursor1 == 0);
+
+    arena.NewMultiple<u8>(10);
+    auto const cursor2 = arena.TotalUsed();
+    CHECK_EQ(cursor2, (usize)10);
+    CHECK(arena.first == arena.last);
+
+    CHECK_EQ(arena.RewindTo(cursor1), (usize)0);
+
+    arena.NewMultiple<u8>(10);
+    CHECK_EQ(arena.TotalUsed(), (usize)10);
+    CHECK(arena.first == arena.last);
+
+    arena.Reset();
+    CHECK_EQ(arena.TotalUsed(), (usize)0);
+    CHECK(arena.first == arena.last);
+
+    arena.Alloc<u8>(4000);
+    CHECK(arena.first != arena.last);
+    CHECK(arena.first->next == arena.last);
+    CHECK(arena.last->prev == arena.first);
+    CHECK_EQ(arena.RewindTo(100), (usize)100);
+    CHECK_EQ(arena.TotalUsed(), (usize)100);
+
+    CHECK_EQ(arena.RewindTo(4), k_first_region_size);
+    CHECK_LTE(arena.TotalUsed(), k_first_region_size);
+
+    arena.Reset();
+    CHECK_EQ(arena.TotalUsed(), (usize)0);
+    return k_success;
+}
+
+TEST_CASE(TestArenaStartingFixed) {
+    LeakDetectingAllocator leak_detecting_allocator;
+
+    SUBCASE("inline storage used for first region") {
+        constexpr usize k_size = 1024;
+        alignas(k_max_alignment) u8 inline_storage[k_size];
+        Arena arena(leak_detecting_allocator, {inline_storage, k_size});
+
+        // First allocation should come from inline storage
+        auto ptr1 = arena.Alloc<u64>(10);
+        CHECK((u8*)ptr1.data >= inline_storage && (u8*)ptr1.data < inline_storage + k_size);
+        CHECK(arena.TotalUsed() == ptr1.size * sizeof(u64));
+
+        // Fill most of inline storage
+        auto remaining_space = k_size - Arena::Region::HeaderAllocSize() - arena.TotalUsed();
+        auto ptr2 = arena.Alloc<u8>(remaining_space - 64);
+        CHECK(ptr2.data >= inline_storage && ptr2.data < inline_storage + k_size);
+    }
+
+    SUBCASE("fallback to child allocator when inline storage full") {
+        constexpr usize k_size = 256;
+        alignas(k_max_alignment) u8 inline_storage[k_size];
+        Arena arena(leak_detecting_allocator, {inline_storage, k_size});
+
+        // Fill inline storage
+        auto inline_capacity = k_size - Arena::Region::HeaderAllocSize() - 32;
+        auto ptr1 = arena.Alloc<u8>(inline_capacity);
+        CHECK(ptr1.data >= inline_storage && ptr1.data < inline_storage + k_size);
+
+        // Next allocation should trigger child allocator
+        auto ptr2 = arena.Alloc<u64>(64);
+        CHECK((u8*)ptr2.data < inline_storage || (u8*)ptr2.data >= inline_storage + k_size);
+    }
+
+    SUBCASE("inline storage not freed in destructor") {
+        constexpr usize k_size = 512;
+        alignas(k_max_alignment) u8 inline_storage[k_size];
+
+        {
+            Arena arena(leak_detecting_allocator, {inline_storage, k_size});
+            auto ptr = arena.Alloc<u32>(32);
+            CHECK((u8*)ptr.data >= inline_storage && (u8*)ptr.data < inline_storage + k_size);
+
+            // Force allocation from child allocator too
+            auto large_ptr = arena.Alloc<u8>(1024);
+            CHECK(large_ptr.data < inline_storage || large_ptr.data >= inline_storage + k_size);
+        }
+        // Arena destructor should only free child allocator regions, not inline storage
+        // leak_detecting_allocator will catch any issues
+    }
+
+    SUBCASE("empty inline storage handled gracefully") {
+        Arena arena(leak_detecting_allocator, Span<u8> {});
+
+        auto ptr = arena.Alloc<u64>(8);
+        CHECK(ptr.size == 8);
+    }
+
+    SUBCASE("tiny inline storage too small for region header") {
+        constexpr usize k_size = 16;
+        alignas(k_max_alignment) u8 tiny_storage[k_size];
+        Arena arena(leak_detecting_allocator, {tiny_storage, ArraySize(tiny_storage)});
+
+        // Should fallback to child allocator since storage too small for header
+        auto ptr = arena.Alloc<u32>(4);
+        CHECK((u8*)ptr.data < tiny_storage || (u8*)ptr.data >= tiny_storage + ArraySize(tiny_storage));
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterAllocatorTests) {
+    REGISTER_TEST(TestAllocatorTypes<ArenaMalloc>);
+    REGISTER_TEST(TestAllocatorTypes<ArenaPage>);
+    REGISTER_TEST(TestAllocatorTypes<LeakDetectingAllocator>);
+    REGISTER_TEST(TestAllocatorTypes<Malloc>);
+    REGISTER_TEST(TestAllocatorTypes<PageAllocator>);
+    REGISTER_TEST(TestAllocatorTypes<ArenaStartingFixed100>);
+    REGISTER_TEST(TestArenaCursor);
+    REGISTER_TEST(TestArenaStartingFixed);
+}
+
+template <typename AllocatorType>
+BENCHMARK_FN void BenchmarkAllocatorSpeed() {
+    AllocatorType a;
+    constexpr usize k_alignment = 8;
+    usize const sizes[] = {1,   16,  16,  16, 16,   32,  32, 32, 32, 32, 40034, 64, 128, 50, 239,
+                           500, 500, 500, 99, 1000, 100, 20, 16, 16, 16, 64,    64, 64,  64, 64,
+                           64,  64,  64,  64, 64,   64,  64, 64, 64, 64, 64,    64, 64};
+
+    constexpr usize k_num_cycles = 10000;
+    Span<u8> allocations[ArraySize(sizes) * k_num_cycles];
+
+    for (auto const cycle : Range(k_num_cycles))
+        for (auto const i : Range(ArraySize(sizes)))
+            allocations[(cycle * ArraySize(sizes)) + i] = a.AllocBytesOversized(sizes[i], k_alignment);
+
+    if constexpr (!Same<Arena, AllocatorType>)
+        for (auto& alloc : allocations)
+            a.Free(alloc);
+}
+
+BENCHMARK_REGISTRATION(RegisterAllocatorBenchmarks) {
+    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<Malloc>(); }, "AllocatorSpeed/Malloc");
+    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<PageAllocator>(); },
+                             "AllocatorSpeed/PageAllocator");
+    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<ArenaMalloc>(); },
+                             "AllocatorSpeed/ArenaAllocatorMalloc");
+    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<ArenaPage>(); },
+                             "AllocatorSpeed/ArenaAllocatorPage");
+    REGISTER_BENCHMARK_NAMED([]() { BenchmarkAllocatorSpeed<ArenaStartingFixed100>(); },
+                             "AllocatorSpeed/ArenaAllocatorWithInlineStorage100");
+}

@@ -5,28 +5,28 @@
 
 #include <clap/ext/params.h>
 
-#include "foundation/foundation.hpp"
+#include "base/foundation/foundation.hpp"
 
-#include "common_infrastructure/common_errors.hpp"
-#include "common_infrastructure/constants.hpp"
-#include "common_infrastructure/descriptors/param_descriptors.hpp"
-#include "common_infrastructure/preferences.hpp"
-#include "common_infrastructure/sample_library/attribution_requirements.hpp"
-#include "common_infrastructure/sample_library/sample_library.hpp"
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
-#include "common_infrastructure/state/instrument.hpp"
-#include "common_infrastructure/state/state_coding.hpp"
-#include "common_infrastructure/state/state_snapshot.hpp"
+#include "shared/app/common_errors.hpp"
+#include "shared/app/engine_prefs.hpp"
+#include "shared/app/preferences.hpp"
+#include "shared/descriptors/constants.hpp"
+#include "shared/descriptors/param_descriptors.hpp"
+#include "shared/sample_library/attribution_requirements.hpp"
+#include "shared/sample_library/sample_library.hpp"
+#include "shared/state/instrument.hpp"
+#include "shared/state/state_coding.hpp"
+#include "shared/state/state_snapshot.hpp"
 
 #include "clap/ext/timer-support.h"
+#include "clap_interface/plugin.hpp"
+#include "dsp/arpeggiator.hpp"
+#include "dsp/eq_bands.hpp"
 #include "engine/default_preset.hpp"
-#include "engine/engine_prefs.hpp"
 #include "engine/favourite_items.hpp"
 #include "engine/loop_modes.hpp"
-#include "plugin/plugin.hpp"
-#include "processing_utils/arpeggiator.hpp"
-#include "processing_utils/eq_bands.hpp"
 #include "processor/layer_processor.hpp"
+#include "servers/sample_library_server.hpp"
 #include "shared_engine_systems.hpp"
 
 static void NotifyListener(Engine& engine) {

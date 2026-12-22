@@ -1,0 +1,46 @@
+// Copyright 2018-2025 Sam Windell
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+#include <miniz.h>
+
+#include "base/foundation/foundation.hpp"
+
+struct ChecksumValues {
+    u32 crc32;
+    usize file_size;
+};
+
+struct ChecksumLine {
+    String path; // Relative to the root of the folder. POSIX-style.
+    u32 crc32;
+    usize file_size;
+};
+
+using ChecksumTable = HashTable<String, ChecksumValues>;
+
+ErrorCodeOr<void> WriteChecksumLine(Writer& out, ChecksumLine line);
+
+ErrorCodeOr<void> WriteCommentLine(Writer& out, String comment);
+
+ErrorCodeOr<void> WriteChecksumsValuesToFile(String path, ChecksumTable checksum_values, String comment);
+
+// similar format to Unix cksum - except cksum uses a different crc algorithm
+ErrorCodeOr<ChecksumTable> ParseChecksumFile(String checksum_file_data, Arena& arena);
+
+ErrorCodeOr<u32> ChecksumForFile(String path, Arena& scratch_arena);
+
+ErrorCodeOr<ChecksumTable> ChecksumsForFolder(String folder, Arena& arena, Arena& scratch_arena);
+
+enum class CompareChecksumsResult : u8 { Same, Differ, SameButHasExtraFiles };
+
+struct CompareChecksumsOptions {
+    bool ignore_path_nesting = false; // Consider foo/file.txt == bar/file.txt if the checksums match.
+    bool test_table_allowed_extra_files = false;
+};
+
+CompareChecksumsResult CompareChecksums(ChecksumTable const& authority,
+                                        ChecksumTable const& test_table,
+                                        CompareChecksumsOptions const& options);
+
+ErrorCodeOr<bool> FileMatchesChecksum(String filepath, ChecksumValues const& checksum, Arena& scratch_arena);

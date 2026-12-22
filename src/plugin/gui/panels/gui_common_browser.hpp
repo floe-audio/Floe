@@ -3,16 +3,16 @@
 
 #pragma once
 
-#include "utils/error_notifications.hpp"
+#include "base/threading/error_notifications.hpp"
 
-#include "common_infrastructure/persistent_store.hpp"
-#include "common_infrastructure/preferences.hpp"
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
-#include "common_infrastructure/tags.hpp"
+#include "shared/app/persistent_store.hpp"
+#include "shared/app/preferences.hpp"
+#include "shared/sample_library/tags.hpp"
 
 #include "gui/core/gui_library_images.hpp"
+#include "gui/framework/gui_builder.hpp"
 #include "gui/overlays/gui_confirmation_dialog.hpp"
-#include "gui_framework/gui_builder.hpp"
+#include "servers/sample_library_server.hpp"
 
 struct Notifications;
 struct FileTrasher;

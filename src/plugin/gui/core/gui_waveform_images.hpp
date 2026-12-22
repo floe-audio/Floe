@@ -3,13 +3,12 @@
 
 #pragma once
 
-#include "os/misc.hpp"
-#include "os/threading.hpp"
+#include "base/os/misc.hpp"
+#include "base/os/threading.hpp"
 
-#include "common_infrastructure/sample_library/server/sample_library_server.hpp"
-
-#include "gui_framework/image.hpp"
-#include "gui_framework/renderer.hpp"
+#include "gui/framework/image.hpp"
+#include "gui/framework/renderer.hpp"
+#include "servers/sample_library_server.hpp"
 
 struct WaveformImage {
     using FuturePixels = Future<ImageBytes>;

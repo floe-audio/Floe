@@ -10,7 +10,7 @@
 #include "gui/elements/gui_modal.hpp"
 #include "gui/elements/gui_param_elements.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
-#include "gui_framework/colours.hpp"
+#include "gui/framework/colours.hpp"
 
 constexpr usize k_attack_index = 0;
 constexpr usize k_decay_index = 1;
