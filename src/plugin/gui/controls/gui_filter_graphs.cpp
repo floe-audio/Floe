@@ -1406,6 +1406,34 @@ DoEqBandRightClickMenu(GuiState& g, Rect window_r, imgui::Id interaction_id, EqB
         });
 }
 
+static void DrawEqBandNumber(GuiState& g,
+                             f32x2 node_pos_viewport,
+                             Rect graph_viewport_r,
+                             f32 handle_radius,
+                             u32 band_number,
+                             bool greyed_out) {
+    g.fonts.Push(ToInt(FontType::Heading3));
+    DEFER { g.fonts.Pop(); };
+
+    auto const size = WwToPixels(k_font_heading3_size);
+    // Clears the halo that's drawn around a hovered handle.
+    auto const distance_from_node = handle_radius * 1.8f;
+
+    auto const above_y = node_pos_viewport.y - distance_from_node - size;
+    auto const fits_above = above_y >= graph_viewport_r.y;
+
+    g.imgui.draw_list->AddTextInRect(
+        g.imgui.ViewportRectToWindowRect({
+            .x = Clamp(node_pos_viewport.x - (size / 2), graph_viewport_r.x, graph_viewport_r.Right() - size),
+            .y = fits_above ? above_y : node_pos_viewport.y + distance_from_node,
+            .w = size,
+            .h = size,
+        }),
+        ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_glass_text_col),
+        Format(g.scratch_arena, "{}", band_number),
+        {.justification = TextJustification::Centred});
+}
+
 static void DoEqGraphImpl(GuiState& g,
                           Span<EqBandParams const> band_params,
                           EqSpectrumDisplayState& spectrum,
@@ -1572,6 +1600,10 @@ static void DoEqGraphImpl(GuiState& g,
             });
         OverlayMacroDestinationRegion(g, b.window_r, b.params.freq);
     }
+
+    // Drawn after all of the handles so that a nearby handle doesn't cover a number.
+    for (auto const [band_idx, b] : Enumerate<u32>(bands))
+        DrawEqBandNumber(g, node_pos_for(b), viewport_r, handle_radius, band_idx + 1, greyed_out);
 
     Array<ParamIndex, k_num_eq_bands * 4> editor_indices;
     {
