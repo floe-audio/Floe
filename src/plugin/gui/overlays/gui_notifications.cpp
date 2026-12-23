@@ -172,7 +172,7 @@ void DoNotifications(GuiBuilder& builder, Notifications& notifications) {
                               cfg.close_on_click_outside = false;
                               cfg.close_on_escape = false;
                               cfg.draw_background = {};
-                              cfg.z_order = 120;
+                              cfg.z_order = ToInt(ViewportLayer::Notifications);
                               cfg;
                           }),
                           .debug_name = "notifications",

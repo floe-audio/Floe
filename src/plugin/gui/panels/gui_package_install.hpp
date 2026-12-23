@@ -1008,7 +1008,7 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                                   cfg.positioning = imgui::ViewportPositioning::WindowCentred;
                                   cfg.auto_size = true;
                                   cfg.exclusive_focus = true;
-                                  cfg.z_order = 200;
+                                  cfg.z_order = ToInt(ViewportLayer::PackageInstallDialogs);
                                   cfg;
                               }),
                               .debug_name = "pkg-license-input-dialog",
@@ -1030,7 +1030,7 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                                   cfg.positioning = imgui::ViewportPositioning::WindowCentred;
                                   cfg.auto_size = true;
                                   cfg.exclusive_focus = true;
-                                  cfg.z_order = 200;
+                                  cfg.z_order = ToInt(ViewportLayer::PackageInstallDialogs);
                                   cfg;
                               }),
                               .debug_name = "pkg-user-input-dialog",
@@ -1059,7 +1059,7 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                               cfg.positioning = imgui::ViewportPositioning::WindowCentred;
                               cfg.auto_size = true;
                               cfg.exclusive_focus = true;
-                              cfg.z_order = 200;
+                              cfg.z_order = ToInt(ViewportLayer::PackageInstallDialogs);
                               cfg;
                           }),
                           .debug_name = "pkg-install-success-dialog",

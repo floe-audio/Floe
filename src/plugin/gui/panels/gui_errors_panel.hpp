@@ -24,7 +24,7 @@ PUBLIC void DoErrorsPanel(GuiBuilder& builder,
     auto viewport_config = k_default_modal_viewport;
     viewport_config.mode = imgui::ViewportMode::Floating;
     viewport_config.positioning = imgui::ViewportPositioning::WindowCentred;
-    viewport_config.z_order = 100;
+    viewport_config.z_order = ToInt(ViewportLayer::Errors);
     viewport_config.auto_size = true;
 
     DoBoxViewport(builder,

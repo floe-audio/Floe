@@ -23,6 +23,16 @@ constexpr bool NeedsDarkModeColours(GuiSurface surface) {
     return false;
 }
 
+// Values for ViewportConfig::z_order, from bottom to top.
+enum class ViewportLayer : u8 {
+    Panels, // The default. Modals stack on this layer in the order that they're opened.
+    BrowserOpener,
+    Errors,
+    Notifications,
+    PackageInstallDialogs,
+    DeveloperPanel,
+};
+
 constexpr f32 k_corner_rounding = 3.94f;
 constexpr f32 k_default_spacing = 16.0f;
 constexpr f32 k_button_padding_x = 5.0f;

@@ -275,7 +275,9 @@ struct ViewportConfig {
     // because it reduces gaps. IMPROVE: make this the default mode?
     bool32 scrollbar_inside_padding : 1 = false;
 
-    u8 z_order {}; // [Floating or Modal]. Viewports with larger values sit on top of lower values.
+    // [Floating or Modal]. Viewports with larger values sit on top of lower values. Modals with equal values
+    // stack in the order they're opened, above any equal Floating viewports.
+    u8 z_order {};
     bool32 exclusive_focus : 1 = false; // [Floating or Modal]. Make all other viewports uninteractable.
     bool32 ignore_exclusive_focus : 1 = false; // [Floating]. Allow interaction even when another viewport
                                                // has exclusive focus. Clicks on this viewport won't

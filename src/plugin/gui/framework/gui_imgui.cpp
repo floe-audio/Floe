@@ -956,8 +956,13 @@ void Context::EndFrame() {
     auto const floating = ({
         auto buffer = scratch_arena.Alloc<Viewport*>(nesting_roots.size);
         usize num_floating = 0;
+        // Inserts in z-order, after any equals. Sort() isn't stable so it can't be used for this.
         auto const add_if_not_already_there = [&](Viewport* root) {
-            if (!Contains(buffer.SubSpan(0, num_floating), root)) buffer[num_floating++] = root;
+            if (Contains(buffer.SubSpan(0, num_floating), root)) return;
+            auto pos = num_floating++;
+            for (; pos && buffer[pos - 1]->cfg.z_order > root->cfg.z_order; --pos)
+                buffer[pos] = buffer[pos - 1];
+            buffer[pos] = root;
         };
 
         for (auto const root : nesting_roots) {
@@ -974,8 +979,6 @@ void Context::EndFrame() {
 
         buffer.SubSpan(0, num_floating);
     });
-
-    Sort(floating, [](Viewport* a, Viewport* b) { return a->cfg.z_order < b->cfg.z_order; });
 
     for (auto vp : floating) {
         for (auto const j : Range(nesting_roots.size)) {
@@ -2765,6 +2768,60 @@ TEST_CASE(TestTextedit) {
     return k_success;
 }
 
+TEST_CASE(TestViewportOrder) {
+    Font font {};
+    font.font_size = 10;
+    Fonts fonts {};
+    fonts.Push(&font);
+    DEFER { fonts.Pop(); };
+    TexteditTestRenderer renderer;
+
+    auto frame_input = tester.scratch_arena.New<GuiFrameInput>();
+    auto frame_output = tester.scratch_arena.New<GuiFrameOutput>();
+    frame_input->renderer = &renderer;
+    frame_input->window_size = {200, 200};
+    frame_input->cursor_pos = {-1, -1};
+    SetGuiIo(frame_input, frame_output);
+    DEFER { SetGuiIo(nullptr, nullptr); };
+
+    Context imgui {tester.scratch_arena};
+
+    auto const run_frame = [&](Span<ViewportConfig const> configs) {
+        Clear(frame_output->draw_lists);
+        imgui.BeginFrame({.scrollbar_visibility = ViewportScrollbarVisibility::Never}, fonts);
+        for (auto const [index, config] : Enumerate(configs)) {
+            auto cfg = config;
+            cfg.positioning = ViewportPositioning::WindowAbsolute;
+            cfg.scrollbar_visibility = ViewportScrollbarVisibility::Never;
+            imgui.BeginViewport(cfg, (Id)(100 + index), Rect {.pos = 0, .size = {50, 50}});
+            imgui.EndViewport();
+        }
+        imgui.EndFrame();
+    };
+    auto const draw_position = [&](Id id) {
+        auto const viewport = imgui.FindViewport(id);
+        REQUIRE(viewport);
+        auto const position = Find(frame_output->draw_lists, viewport->draw_list);
+        REQUIRE(position);
+        return *position;
+    };
+
+    SUBCASE("equal z-orders keep the order they were created in, above lower ones") {
+        run_frame(Array {
+            ViewportConfig {.mode = ViewportMode::Floating, .z_order = 1},
+            ViewportConfig {.mode = ViewportMode::Floating, .z_order = 1},
+            ViewportConfig {.mode = ViewportMode::Floating, .z_order = 0},
+        });
+        CHECK_LT(draw_position(102), draw_position(100));
+        CHECK_LT(draw_position(100), draw_position(101));
+    }
+
+    return k_success;
+}
+
 } // namespace imgui
 
-TEST_REGISTRATION(RegisterImguiTests) { REGISTER_TEST(imgui::TestTextedit); }
+TEST_REGISTRATION(RegisterImguiTests) {
+    REGISTER_TEST(imgui::TestTextedit);
+    REGISTER_TEST(imgui::TestViewportOrder);
+}

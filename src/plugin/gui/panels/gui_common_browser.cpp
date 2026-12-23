@@ -5102,7 +5102,7 @@ void DoBrowserOpenerViewport(GuiBuilder& builder, BrowserOpenerViewportOptions c
     if (browser_on_top) {
         cfg.mode = imgui::ViewportMode::Floating;
         cfg.draw_background = draw_background;
-        cfg.z_order = 100;
+        cfg.z_order = ToInt(ViewportLayer::BrowserOpener);
         cfg.ignore_exclusive_focus = true;
     }
 

@@ -9,6 +9,7 @@
 
 #include "engine/engine.hpp"
 #include "gui/debug/gui_developer_panel.hpp"
+#include "gui/elements/gui_constants.hpp"
 #include "gui/framework/colours.hpp"
 #include "gui/framework/fonts.hpp"
 #include "gui/framework/gui_imgui.hpp"
@@ -315,7 +316,7 @@ void DoDeveloperPanel(DeveloperPanel& g) {
                 .mode = imgui::ViewportMode::Floating,
                 .positioning = imgui::ViewportPositioning::WindowAbsolute,
                 .scrollbar_visibility = imgui::ViewportScrollbarVisibility::Never,
-                .z_order = 200,
+                .z_order = ToInt(ViewportLayer::DeveloperPanel),
             },
             g_show_dev_gui_on_left ? Rect {.xywh {half_w + 1, 0, half_w - 1, g.imgui.CurrentVpHeight()}}
                                    : Rect {.xywh {0, 0, half_w - 1, g.imgui.CurrentVpHeight()}},
