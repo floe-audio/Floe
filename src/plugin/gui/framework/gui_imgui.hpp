@@ -23,8 +23,8 @@
 //
 // Viewport Z-ORDER: In general, viewports have the z-order rules as elements, however, we additionally offer
 // some order-independent features for viewports. By setting the mode of a viewport config to Floating, Modal
-// or PopupMenu, you break outside of the ordering requirement. Instead, you can use the z_order field (popup
-// menus automatically handle this).
+// or PopupMenu, you break outside of the ordering requirement. Instead, you can use the z_order field, or
+// attached_to for a viewport that should stay with another one (popup menus automatically handle this).
 //
 // IDs: Every element and viewport must have a constant, unique ID. This is how the system tracks the minimal
 // persistent state (hot, active, text input focus). Use MakeId() with a string or number, or PushId()/PopId()

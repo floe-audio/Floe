@@ -750,7 +750,6 @@ void DoInstBrowserPopup(GuiBuilder& builder, InstBrowserContext& context, InstBr
             .results_width = 300,
             .filters_col_width = 250,
             .store_id = state.k_store_id,
-            .flush_with_opener = true,
             .item_type_name = "instrument",
             .plural_item_type_name = "instruments",
             .do_items = [&](GuiBuilder& builder) { InstBrowserItems(builder, context, state); },

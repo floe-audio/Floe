@@ -696,12 +696,6 @@ struct BrowserPopupOptions {
     // every place that opens the same browser shares it.
     u64 store_id {};
 
-    // The browser sits flush against the element that opened it (absolute_button_rect), below or above,
-    // the two drawn as one shape. The opener is run with DoBrowserOpenerViewport so it floats above the
-    // modal's dim and stays interactable, and so it carries the title and navigation controls rather than
-    // the browser.
-    bool flush_with_opener {};
-
     String item_type_name {}; // "instrument", "preset", etc.
     String plural_item_type_name {}; // "instruments", "presets", etc.
 
@@ -733,15 +727,17 @@ struct BrowserPopupOptions {
     void* right_click_menu_user_data {};
 };
 
-// Corners to round on an element that a browser opens flush from (BrowserPopupOptions::flush_with_opener):
-// those touching the open browser are square so the two join as one shape. All of them when it's closed. Call
-// from inside the opener's viewport.
+// A browser sits flush against the element that opened it, below or above, the two drawn as one shape. The
+// opener carries the title and navigation controls rather than the browser.
+
+// Corners to round on an opener: those touching the open browser are square so the two join as one shape. All
+// of them when it's closed. Call from inside the opener's viewport.
 Corners BrowserOpenerCornersToRound(imgui::Context const& imgui, imgui::Id browser_id);
 
 // Runs the element that opens a browser in its own viewport so that, while the browser is open, it floats
-// above the modal's dim, stays interactable, and gets an opaque surface to join the browser. See
-// BrowserPopupOptions::flush_with_opener. The bounds must have a fixed size: contents in another viewport
-// can't be hugged. The run function is deferred, so capture only what outlives the current viewport's run.
+// above the modal's dim, stays interactable, and gets an opaque surface to join the browser. The bounds must
+// have a fixed size: contents in another viewport can't be hugged. The run function is deferred, so capture
+// only what outlives the current viewport's run.
 struct BrowserOpenerViewportOptions {
     imgui::Id browser_id;
     CommonBrowserState& browser_state;

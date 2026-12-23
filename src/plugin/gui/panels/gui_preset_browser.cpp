@@ -1163,7 +1163,6 @@ void DoPresetBrowser(GuiBuilder& builder, PresetBrowserContext& context, PresetB
                        .results_width = 320,
                        .filters_col_width = 320,
                        .store_id = state.k_store_id,
-                       .flush_with_opener = true,
                        .item_type_name = "preset",
                        .plural_item_type_name = "presets",
                        .do_items = [&](GuiBuilder& builder) { PresetBrowserItems(builder, context, state); },

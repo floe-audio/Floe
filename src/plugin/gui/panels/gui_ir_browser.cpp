@@ -464,7 +464,6 @@ void DoIrBrowserPopup(GuiBuilder& builder, IrBrowserContext& context, IrBrowserS
             .results_width = 230,
             .filters_col_width = 230,
             .store_id = state.k_store_id,
-            .flush_with_opener = true,
             .item_type_name = "impulse response",
             .plural_item_type_name = "impulse responses",
             .do_items = [&](GuiBuilder& builder) { IrBrowserItems(builder, context, state); },
