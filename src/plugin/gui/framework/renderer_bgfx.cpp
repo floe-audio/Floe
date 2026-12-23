@@ -22,12 +22,14 @@
 
 #include "draw_list.hpp"
 #include "gui/shaders/fs_draw_list.bin.h"
+#include "gui/shaders/fs_draw_list_atlas.bin.h"
 #include "gui/shaders/vs_draw_list.bin.h"
 #include "renderer.hpp"
 #include "renderer_bgfx_init_window.hpp"
 
 static bgfx::EmbeddedShader const g_embedded_shaders[] = {
     BGFX_EMBEDDED_SHADER(fs_draw_list),
+    BGFX_EMBEDDED_SHADER(fs_draw_list_atlas),
     BGFX_EMBEDDED_SHADER(vs_draw_list),
     BGFX_EMBEDDED_SHADER_END(),
 };
@@ -203,8 +205,29 @@ struct SharedRendererState {
             if (!success) bgfx::destroy(fs);
         };
 
-        shader_program = bgfx::createProgram(vs, fs, true);
+        auto const fs_atlas = bgfx::createEmbeddedShader(g_embedded_shaders, type, "fs_draw_list_atlas");
+        if (!bgfx::isValid(fs_atlas)) return Error("failed to create atlas fragment shader");
+        DEFER {
+            if (!success) bgfx::destroy(fs_atlas);
+        };
+
+        // The vertex shader is shared, so the programs don't take ownership of their shaders.
+        shader_program = bgfx::createProgram(vs, fs, false);
         if (!bgfx::isValid(shader_program)) return Error("failed to create shader program");
+        DEFER {
+            if (!success) {
+                bgfx::destroy(shader_program);
+                shader_program = BGFX_INVALID_HANDLE;
+            }
+        };
+
+        atlas_shader_program = bgfx::createProgram(vs, fs_atlas, false);
+        if (!bgfx::isValid(atlas_shader_program)) return Error("failed to create atlas shader program");
+
+        // Programs keep their own references to the shaders.
+        bgfx::destroy(vs);
+        bgfx::destroy(fs);
+        bgfx::destroy(fs_atlas);
 
         ASSERT(bgfx::getCaps()->supported & BGFX_CAPS_SWAP_CHAIN);
 
@@ -227,6 +250,11 @@ struct SharedRendererState {
             shader_program = BGFX_INVALID_HANDLE;
         }
 
+        if (bgfx::isValid(atlas_shader_program)) {
+            bgfx::destroy(atlas_shader_program);
+            atlas_shader_program = BGFX_INVALID_HANDLE;
+        }
+
         bgfx::shutdown();
         DestroyBgfxPlatformHandles(platform_handles);
     }
@@ -237,7 +265,8 @@ struct SharedRendererState {
 
     bgfx::VertexLayout vertex_layout {};
     bgfx::UniformHandle texture_uniform = BGFX_INVALID_HANDLE;
-    bgfx::ProgramHandle shader_program = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle shader_program = BGFX_INVALID_HANDLE; // RGBA images.
+    bgfx::ProgramHandle atlas_shader_program = BGFX_INVALID_HANDLE; // Single-channel font atlas.
 };
 
 [[clang::no_destroy]] SharedRendererState g_shared_renderer {};
@@ -336,24 +365,26 @@ struct BgfxRenderer : public Renderer {
         ASSERT(font_texture == invalid_texture);
         ASSERT(atlas.fonts.size > 0);
 
-        // Build texture atlas
+        // Single-channel: the atlas shader treats it as coverage.
         unsigned char* pixels = nullptr;
         int width = 0;
         int height = 0;
-        int bytes_per_pixel = 0;
-        atlas.GetTexDataAsRGBA32(&pixels, &width, &height, &bytes_per_pixel);
+        atlas.GetTexDataAsAlpha8(&pixels, &width, &height);
         ASSERT(pixels != nullptr);
-        ASSERT(bytes_per_pixel == 4);
 
         LogDebug(ModuleName::Bgfx, "Creating font texture: {}x{}", width, height);
+
+        if (auto const max_size = (int)bgfx::getCaps()->limits.maxTextureSize;
+            width > max_size || height > max_size)
+            return Error("font texture is larger than the GPU supports");
 
         auto const tex = bgfx::createTexture2D((u16)width,
                                                (u16)height,
                                                false,
                                                1,
-                                               bgfx::TextureFormat::RGBA8,
+                                               bgfx::TextureFormat::R8,
                                                BGFX_SAMPLER_UVW_CLAMP,
-                                               bgfx::copy(pixels, (u32)(width * height * 4)));
+                                               bgfx::copy(pixels, (u32)(width * height)));
 
         if (!bgfx::isValid(tex)) return Error("failed to create font texture");
 
@@ -611,10 +642,10 @@ struct BgfxRenderer : public Renderer {
             for (auto const& cmd : draw_list->cmd_buffer) {
                 if (cmd.elem_count == 0) continue;
 
-                bgfx::TextureHandle th = {CheckedCast<u16>(font_texture)};
-                if (auto const cmd_tex = bgfx::TextureHandle {CheckedCast<u16>(cmd.texture_id)};
-                    bgfx::isValid(cmd_tex))
-                    th = {cmd_tex};
+                // Commands use the font atlas unless they name another texture.
+                auto const cmd_tex = bgfx::TextureHandle {CheckedCast<u16>(cmd.texture_id)};
+                auto const is_image = bgfx::isValid(cmd_tex) && cmd.texture_id != font_texture;
+                auto const th = is_image ? cmd_tex : bgfx::TextureHandle {CheckedCast<u16>(font_texture)};
 
                 auto const scissor = ScissorForClipRect(cmd.clip_rect, window_size);
                 if (scissor.IsEmpty()) {
@@ -633,7 +664,9 @@ struct BgfxRenderer : public Renderer {
                 bgfx::setTexture(0, g_shared_renderer.texture_uniform, th);
                 bgfx::setVertexBuffer(0, &tvb, 0, num_vertices);
                 bgfx::setIndexBuffer(&tib, offset, cmd.elem_count);
-                bgfx::submit(view_id, g_shared_renderer.shader_program);
+                bgfx::submit(view_id,
+                             is_image ? g_shared_renderer.shader_program
+                                      : g_shared_renderer.atlas_shader_program);
 
                 offset += cmd.elem_count;
             }

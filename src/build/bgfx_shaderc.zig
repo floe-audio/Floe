@@ -35,6 +35,7 @@ pub fn shaderCRunSteps(
     for ([_][]const u8{
         "vs_draw_list.sc",
         "fs_draw_list.sc",
+        "fs_draw_list_atlas.sc",
     }) |file| {
         std.debug.assert(std.mem.endsWith(u8, file, ".sc"));
 
