@@ -278,6 +278,12 @@ struct ViewportConfig {
     // [Floating or Modal]. Viewports with larger values sit on top of lower values. Modals with equal values
     // stack in the order they're opened, above any equal Floating viewports.
     u8 z_order {};
+
+    // [Floating]. The ID of a Floating or Modal viewport that this one acts as part of: it sits directly
+    // above that viewport wherever that is in the stack, and is interactable whenever that viewport is.
+    // z_order is only used when that viewport isn't showing.
+    Id attached_to = k_null_id;
+
     bool32 exclusive_focus : 1 = false; // [Floating or Modal]. Make all other viewports uninteractable.
     bool32 ignore_exclusive_focus : 1 = false; // [Floating]. Allow interaction even when another viewport
                                                // has exclusive focus. Clicks on this viewport won't
@@ -752,7 +758,6 @@ struct Context {
 
     void OpenModalViewport(Id id);
     bool IsModalOpen(Id id) const;
-    bool IsTopModal(Id id) const;
     bool IsAnyModalOpen();
     void CloseModal(Id id);
     void CloseTopModal();

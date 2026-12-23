@@ -33,6 +33,8 @@ bool Context::IsBlockedByExclusiveFocus(Viewport const* v) const {
     if (!exclusive_focus_viewport) return false;
     auto const root = v->root_viewport;
     if (root == exclusive_focus_viewport || root->cfg.ignore_exclusive_focus) return false;
+    if (root->cfg.attached_to != k_null_id && root->cfg.attached_to == exclusive_focus_viewport->id)
+        return false;
 
     // A submenu and the menus it was opened from form one menu: the parents stay interactable so the cursor
     // can move back and pick a different item.
@@ -980,29 +982,35 @@ void Context::EndFrame() {
         buffer.SubSpan(0, num_floating);
     });
 
-    for (auto vp : floating) {
+    auto const confirm_root = [&](Viewport* root) {
         for (auto const j : Range(nesting_roots.size)) {
-            if (vp == nesting_roots[j]) {
+            if (root == nesting_roots[j]) {
                 confirm_viewport(nesting_roots[j]);
                 for (auto& viewport : nested_sorting_bins[j])
                     confirm_viewport(viewport);
                 break;
             }
         }
+    };
+
+    auto const is_attached = [&](Viewport const* vp) {
+        if (vp->cfg.attached_to == k_null_id) return false;
+        for (auto const other : floating)
+            if (other->id == vp->cfg.attached_to) return true;
+        return false;
+    };
+
+    for (auto vp : floating) {
+        if (is_attached(vp)) continue;
+        confirm_root(vp);
+        for (auto attached : floating)
+            if (attached->cfg.attached_to == vp->id) confirm_root(attached);
     }
 
     // Finally, do the popup viewports in open_popups order.
     for (auto& popup : open_popups) {
         if (DidPopupMenuJustOpen(popup->id)) continue;
-
-        for (auto const j : Range(nesting_roots.size)) {
-            if (popup == nesting_roots[j]) {
-                confirm_viewport(nesting_roots[j]);
-                for (auto& viewport : nested_sorting_bins[j])
-                    confirm_viewport(viewport);
-                break;
-            }
-        }
+        confirm_root(popup);
     }
 
     Append(GuiIo().out.draw_lists, overlay_draw_list);
@@ -2522,8 +2530,6 @@ bool Context::IsModalOpen(Id id) const {
     return false;
 }
 
-bool Context::IsTopModal(Id id) const { return open_modals.size && Last(open_modals)->id == id; }
-
 bool Context::IsAnyModalOpen() { return open_modals.size; }
 
 void Context::CloseModal(Id id) {
@@ -2814,6 +2820,26 @@ TEST_CASE(TestViewportOrder) {
         });
         CHECK_LT(draw_position(102), draw_position(100));
         CHECK_LT(draw_position(100), draw_position(101));
+    }
+
+    SUBCASE("an attached viewport sits between the one it's attached to and the modal above") {
+        Array const configs {
+            ViewportConfig {.mode = ViewportMode::Floating, .attached_to = 101},
+            ViewportConfig {.mode = ViewportMode::Modal, .exclusive_focus = true},
+            ViewportConfig {.mode = ViewportMode::Modal, .exclusive_focus = true},
+        };
+        imgui.OpenModalViewport(101);
+        run_frame(configs.Items().SubSpan(0, 2));
+        run_frame(configs.Items().SubSpan(0, 2));
+        CHECK_LT(draw_position(101), draw_position(100));
+        CHECK(!imgui.IsBlockedByExclusiveFocus(imgui.FindViewport(100)));
+
+        imgui.OpenModalViewport(102);
+        run_frame(configs);
+        run_frame(configs);
+        CHECK_LT(draw_position(101), draw_position(100));
+        CHECK_LT(draw_position(100), draw_position(102));
+        CHECK(imgui.IsBlockedByExclusiveFocus(imgui.FindViewport(100)));
     }
 
     return k_success;

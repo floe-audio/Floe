@@ -26,7 +26,6 @@ constexpr bool NeedsDarkModeColours(GuiSurface surface) {
 // Values for ViewportConfig::z_order, from bottom to top.
 enum class ViewportLayer : u8 {
     Panels, // The default. Modals stack on this layer in the order that they're opened.
-    BrowserOpener,
     Errors,
     Notifications,
     PackageInstallDialogs,
