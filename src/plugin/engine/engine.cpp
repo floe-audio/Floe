@@ -119,6 +119,17 @@ static void AfterStateChanged(Engine& engine) {
     engine.loading_default_preset = false;
 }
 
+// Use an empty pointer to clear the IR.
+static void SetConvolutionIr(Engine& engine, sample_lib_server::ResourcePointer<sample_lib::LoadedIr> ir) {
+    ASSERT(g_is_logical_main_thread);
+    ir.Retain();
+    engine.loaded_ir.Release();
+    engine.loaded_ir = ir;
+    SetConvolutionIrAudioData(engine.processor,
+                              ir ? ir->audio_data : nullptr,
+                              ir ? ir->ir.audio_props : sample_lib::ImpulseResponse::AudioProperties {});
+}
+
 void LoadState(Engine& engine, StateSnapshot const& state, LoadStateOptions const& opts) {
     auto const preset_path = opts.preset_path;
     auto const source = opts.source;
@@ -167,7 +178,7 @@ void LoadState(Engine& engine, StateSnapshot const& state, LoadStateOptions cons
 
         ASSERT(!state.ir_id.HasValue());
         engine.processor.convo.ir_id = k_nullopt;
-        SetConvolutionIrAudioData(engine.processor, nullptr, {});
+        SetConvolutionIr(engine, {});
 
         engine.state_metadata = state.metadata;
         engine.macro_names = state.macro_names;
@@ -259,12 +270,7 @@ static void CompletePendingStateLoad(Engine& engine) {
             layer_index,
             InstrumentFromPendingState(pending_state_change, layer_index),
             {.wipe_arp_slice_config = pending_state_change.source == StateSource::GeneratedVariation});
-    {
-        auto const ir = IrFromPendingState(pending_state_change);
-        SetConvolutionIrAudioData(engine.processor,
-                                  ir ? ir->audio_data : nullptr,
-                                  ir ? ir->ir.audio_props : sample_lib::ImpulseResponse::AudioProperties {});
-    }
+    SetConvolutionIr(engine, IrFromPendingState(pending_state_change));
     engine.state_metadata = pending_state_change.snapshot.metadata;
     engine.macro_names = pending_state_change.snapshot.macro_names;
     engine.fx_visible = pending_state_change.snapshot.fx_visible;
@@ -349,10 +355,7 @@ static void SampleLibraryResourceLoaded(Engine& engine, sample_lib_server::LoadR
 
                     auto const current_ir_id = engine.processor.convo.ir_id;
                     if (current_ir_id.HasValue()) {
-                        if (*current_ir_id == *loaded_ir)
-                            SetConvolutionIrAudioData(engine.processor,
-                                                      loaded_ir->audio_data,
-                                                      loaded_ir->ir.audio_props);
+                        if (*current_ir_id == *loaded_ir) SetConvolutionIr(engine, loaded_ir);
                     }
                     break;
                 }
@@ -727,7 +730,7 @@ void LoadConvolutionIr(Engine& engine, Optional<sample_lib::IrId> ir_id) {
     else {
         MarkNeedsAttributionTextUpdate(engine.attribution_requirements);
         engine.host.request_callback(&engine.host);
-        SetConvolutionIrAudioData(engine.processor, nullptr, {});
+        SetConvolutionIr(engine, {});
     }
 
     if (!engine.undoable_step_depth) RecordUndoableStep(engine, ir_id ? "Load IR"_s : "Clear IR"_s);
@@ -1124,6 +1127,7 @@ Engine::~Engine() {
     DeinitAttributionRequirements(attribution_requirements, scratch_arena);
     package::ShutdownJobs(package_install_jobs);
 
+    loaded_ir.Release();
     sample_lib_server::CloseAsyncCommsChannel(shared_engine_systems.sample_library_server,
                                               sample_lib_server_async_channel);
 
@@ -1211,6 +1215,7 @@ usize MegabytesUsedBySamples(Engine const& engine) {
             for (auto& d : (*i)->audio_datas)
                 result += d->RamUsageBytes();
     }
+    if (engine.loaded_ir) result += engine.loaded_ir->audio_data->RamUsageBytes();
 
     return result / (1024 * 1024);
 }

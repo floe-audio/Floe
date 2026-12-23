@@ -36,6 +36,13 @@ Optional<ImageID> GetWaveformImage(WaveformImagesTable& table,
                                    FloeInstanceIndex instance_index,
                                    u64 audio_data_hash_override = 0);
 
+Optional<ImageID> GetWaveformImage(WaveformImagesTable& table,
+                                   sample_lib_server::ResourcePointer<sample_lib::LoadedIr> const& ir,
+                                   Renderer& renderer,
+                                   ThreadPool& thread_pool,
+                                   f32x2 size,
+                                   FloeInstanceIndex instance_index);
+
 void StartFrame(WaveformImagesTable& table, Renderer& renderer);
 void EndFrame(WaveformImagesTable& table, Renderer& renderer, Span<Instrument const*> possible_instruments);
 void InvalidateAllWaveformImages(WaveformImagesTable& table, Renderer& renderer);

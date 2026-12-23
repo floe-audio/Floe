@@ -28,3 +28,5 @@ void DoWaveformElement(GuiState& g,
                        LayerProcessor& layer,
                        Rect viewport_r,
                        WaveformGuiOptions const& options = {});
+
+void DoImpulseResponseWaveform(GuiState& g, Rect viewport_r, bool greyed_out);

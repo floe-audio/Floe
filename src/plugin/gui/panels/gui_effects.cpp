@@ -14,6 +14,7 @@
 #include "gui/controls/gui_bit_crush_display.hpp"
 #include "gui/controls/gui_distortion_display.hpp"
 #include "gui/controls/gui_filter_graphs.hpp"
+#include "gui/controls/gui_waveform.hpp"
 #include "gui/core/custom_icons.hpp"
 #include "gui/core/gui_screenshot.hpp"
 #include "gui/core/gui_state.hpp"
@@ -526,17 +527,29 @@ static void DoImpulseResponseSelector(GuiState& g,
                                       GuiFrameContext const& frame_context,
                                       Box param_container,
                                       bool greyed_out) {
-    // Selector row
-    auto const selector_row = DoBox(g.builder,
-                                    param_container,
-                                    {
-                                        .size = {193, k_hug},
-                                        .padding {.r = 3},
-                                        .direction = Direction::Column,
-                                    });
+    auto const selector_column = DoBox(g.builder,
+                                       param_container,
+                                       {
+                                           .size = {193, k_hug},
+                                           .padding {.r = 3},
+                                           .direction = Direction::Column,
+                                       });
+
+    auto const waveform_box = DoBox(
+        g.builder,
+        selector_column,
+        {
+            .size = {k_fill, 46},
+            .margins = {.b = 4},
+            .tooltip =
+                g.engine.processor.convo.ir_id
+                    ? "The waveform of the current impulse response, from start to end. Its shape hints at how the reverb unfolds: a sudden burst, a slow swell or a steady wash."_s
+                    : "The waveform of the impulse response appears here once one is loaded."_s,
+        });
+    if (auto const r = BoxRect(g.builder, waveform_box)) DoImpulseResponseWaveform(g, *r, greyed_out);
 
     auto const btn_row_bounds = DoBox(g.builder,
-                                      selector_row,
+                                      selector_column,
                                       {
                                           .size = {k_fill, k_mid_button_height},
                                       });
@@ -553,7 +566,7 @@ static void DoImpulseResponseSelector(GuiState& g,
 
     // Label below
     DoBox(g.builder,
-          selector_row,
+          selector_column,
           {
               .text = "Impulse"_s,
               .text_colour = greyed_out ? Colours {k_glass_text_dimmed_col} : Colours {k_glass_text_col},

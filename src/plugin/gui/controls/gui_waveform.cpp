@@ -975,6 +975,35 @@ static constexpr Col k_waveform_col {.c = Col::Highlight200};
 static constexpr Col k_waveform_outside_loop_col {.c = Col::Highlight200, .alpha = 153};
 static constexpr Col k_waveform_before_offset_col {.c = Col::Highlight200, .alpha = 20};
 
+void DoImpulseResponseWaveform(GuiState& g, Rect viewport_r, bool greyed_out) {
+    // Whole pixels, so that the texture doesn't tile at its edges.
+    auto window_r = g.imgui.ViewportRectToWindowRect(viewport_r);
+    window_r.xywh = Round(window_r.xywh);
+
+    g.imgui.draw_list->AddRectFilled(window_r,
+                                     ToU32({.c = Col::Black, .alpha = 47}),
+                                     WwToPixels(k_corner_rounding));
+
+    auto const& ir_id = g.engine.processor.convo.ir_id;
+    auto const& loaded_ir = g.engine.loaded_ir;
+    if (!ir_id || !loaded_ir || !(*ir_id == *loaded_ir)) return;
+
+    if (auto const tex =
+            GuiIo().in.renderer->GetTextureFromImage(GetWaveformImage(g.waveform_images,
+                                                                      loaded_ir,
+                                                                      *GuiIo().in.renderer,
+                                                                      g.shared_engine_systems.thread_pool,
+                                                                      window_r.size,
+                                                                      g.engine.instance_index)))
+        g.imgui.draw_list->AddImage(
+            *tex,
+            window_r.Min(),
+            window_r.Max(),
+            {0, 0},
+            {1, 1},
+            ToU32(greyed_out ? Col {.c = Col::Highlight200, .alpha = 80} : k_waveform_col));
+}
+
 void DoWaveformElement(GuiState& g,
                        LayerProcessor& layer,
                        Rect viewport_r,

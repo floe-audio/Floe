@@ -13,17 +13,15 @@
 #include "processor/sample_processing.hpp"
 #include "servers/sample_library_server.hpp"
 
+// The resource owns the source's audio data, if it has any; it's kept alive until the job is done.
+template <typename ResourceType>
 static void CreateWaveformImageAsync(WaveformImage::FuturePixels& future,
                                      WaveformAudioSource source,
-                                     Instrument const& inst,
+                                     sample_lib_server::ResourcePointer<ResourceType> resource,
                                      UiSize size,
                                      ThreadPool& thread_pool,
                                      FloeInstanceIndex instance_index) {
-    // We use ValueOr, because we need to have a RefCounted handle, not a _pointer_ to a RefCounted handle
-    // since we need to pass the whole handle to the cleanup function.
-    auto inst_ref =
-        inst.TryGetOpt<sample_lib_server::ResourcePointer<sample_lib::LoadedInstrument>>().ValueOr({});
-    if (inst_ref) inst_ref.Retain();
+    if (resource) resource.Retain();
 
     thread_pool.Async(
         future,
@@ -35,8 +33,8 @@ static void CreateWaveformImageAsync(WaveformImage::FuturePixels& future,
                 return {.rgba = bytes.data, .size = size};
             },
             .cleanup =
-                [inst_ref]() mutable { // Capture the RefCounted handle.
-                    if (inst_ref) inst_ref.Release();
+                [resource]() mutable { // Capture the RefCounted handle.
+                    if (resource) resource.Release();
                 },
             .on_result_set = [instance_index]() { RequestGuiUpdate(instance_index); },
             .priority = JobPriority::High,
@@ -88,6 +86,48 @@ static AudioData const* FindAudioDataByHash(Instrument const& inst, u64 hash) {
     return nullptr;
 }
 
+struct RequestWaveformImageArgs {
+    WaveformImagesTable& table;
+    Renderer& renderer;
+    ThreadPool& thread_pool;
+    UiSize size;
+    FloeInstanceIndex instance_index;
+    u64 source_hash;
+    WaveformAudioSource source;
+};
+
+template <typename ResourceType>
+static Optional<ImageID>
+RequestWaveformImage(RequestWaveformImageArgs const& args,
+                     sample_lib_server::ResourcePointer<ResourceType> const& resource) {
+    auto& table = args.table;
+    auto const key = TableKey(args.source_hash, args.size);
+    auto e = table.table.FindOrInsertGrowIfNeeded(table.arena, key, {});
+    auto& waveform = e.element.data;
+    waveform.source_hash = args.source_hash;
+    waveform.last_requested = TimePoint::Now();
+
+    if (!args.renderer.ImageIdIsValid(waveform.image_id)) {
+        bool need_start_loading = false;
+        if (!waveform.loading_pixels) {
+            waveform.loading_pixels = table.loading_pixels.Prepend(table.arena);
+            need_start_loading = true;
+        } else if (waveform.loading_pixels->IsInactive()) {
+            need_start_loading = true;
+        }
+
+        if (need_start_loading)
+            CreateWaveformImageAsync(*waveform.loading_pixels,
+                                     args.source,
+                                     resource,
+                                     args.size,
+                                     args.thread_pool,
+                                     args.instance_index);
+    }
+
+    return waveform.image_id;
+}
+
 Optional<ImageID> GetWaveformImage(WaveformImagesTable& table,
                                    Instrument const& inst,
                                    Renderer& renderer,
@@ -95,8 +135,6 @@ Optional<ImageID> GetWaveformImage(WaveformImagesTable& table,
                                    f32x2 f32_size,
                                    FloeInstanceIndex instance_index,
                                    u64 audio_data_hash_override) {
-    auto const size = UiSize::FromFloat2(f32_size);
-
     auto const opt_source_hash = SourceHashForInstrument(inst, audio_data_hash_override);
     if (!opt_source_hash) return k_nullopt;
     auto const source_hash = *opt_source_hash;
@@ -127,31 +165,36 @@ Optional<ImageID> GetWaveformImage(WaveformImagesTable& table,
         }
     }
 
-    auto const key = TableKey(source_hash, size);
-    auto e = table.table.FindOrInsertGrowIfNeeded(table.arena, key, {});
-    auto& waveform = e.element.data;
-    waveform.source_hash = source_hash;
-    waveform.last_requested = TimePoint::Now();
+    return RequestWaveformImage(
+        {
+            .table = table,
+            .renderer = renderer,
+            .thread_pool = thread_pool,
+            .size = UiSize::FromFloat2(f32_size),
+            .instance_index = instance_index,
+            .source_hash = source_hash,
+            .source = source,
+        },
+        inst.TryGetOpt<sample_lib_server::ResourcePointer<sample_lib::LoadedInstrument>>().ValueOr({}));
+}
 
-    if (!renderer.ImageIdIsValid(waveform.image_id)) {
-        bool need_start_loading = false;
-        if (!waveform.loading_pixels) {
-            waveform.loading_pixels = table.loading_pixels.Prepend(table.arena);
-            need_start_loading = true;
-        } else if (waveform.loading_pixels->IsInactive()) {
-            need_start_loading = true;
-        }
-
-        if (need_start_loading)
-            CreateWaveformImageAsync(*waveform.loading_pixels,
-                                     source,
-                                     inst,
-                                     size,
-                                     thread_pool,
-                                     instance_index);
-    }
-
-    return waveform.image_id;
+Optional<ImageID> GetWaveformImage(WaveformImagesTable& table,
+                                   sample_lib_server::ResourcePointer<sample_lib::LoadedIr> const& ir,
+                                   Renderer& renderer,
+                                   ThreadPool& thread_pool,
+                                   f32x2 size,
+                                   FloeInstanceIndex instance_index) {
+    return RequestWaveformImage(
+        {
+            .table = table,
+            .renderer = renderer,
+            .thread_pool = thread_pool,
+            .size = UiSize::FromFloat2(size),
+            .instance_index = instance_index,
+            .source_hash = ir->audio_data->hash,
+            .source = ir->audio_data,
+        },
+        ir);
 }
 
 void StartFrame(WaveformImagesTable& table, Renderer& renderer) {
@@ -243,8 +286,8 @@ void Shutdown(WaveformImagesTable& table) {
 //
 //=================================================
 
-struct NullRenderer : Renderer {
-    NullRenderer() : Renderer((TextureHandle)0) {}
+struct WaveformTestRenderer : Renderer {
+    WaveformTestRenderer() : Renderer((TextureHandle)0) {}
     ErrorCodeOr<void> Init(UiSize, void*, void*) override { return k_success; }
     void Deinit() override {}
     void OnResize(UiSize, void*) override {}
@@ -277,7 +320,7 @@ static bool EntriesOnlyReferenceLiveFutures(WaveformImagesTable& table) {
 }
 
 TEST_CASE(TestWaveformImages) {
-    NullRenderer renderer;
+    WaveformTestRenderer renderer;
     WaveformImagesTable table;
     DEFER { Shutdown(table); };
 
@@ -307,6 +350,44 @@ TEST_CASE(TestWaveformImages) {
         EndFrame(table, renderer, {});
         CHECK_EQ(table.table.size, 0u);
         CHECK_EQ(NumLoadingPixels(table), 0u);
+    }
+
+    SUBCASE("impulse response image keeps the IR alive only while it's being created") {
+        ThreadPool thread_pool;
+        thread_pool.Init("waveforms", 1u);
+
+        Array<f32, 256> samples;
+        for (auto const [frame_index, sample] : Enumerate(samples))
+            sample = 1.0f - ((f32)frame_index / (f32)samples.size);
+        AudioData const audio_data {
+            .hash = 123,
+            .channels = 1,
+            .sample_rate = 44100,
+            .num_frames = (u32)samples.size,
+            .format = AudioSampleFormat::Float32,
+            .interleaved_samples = samples.Items().ToByteSpan(),
+        };
+        sample_lib::Library const library {.file_format_specifics = sample_lib::LuaSpecifics {}};
+        sample_lib::ImpulseResponse const ir {.library = library};
+        sample_lib::LoadedIr loaded_ir {.ir = ir, .audio_data = &audio_data};
+        Atomic<u32> ref_count {1u};
+        sample_lib_server::ResourcePointer<sample_lib::LoadedIr> const resource {loaded_ir, ref_count};
+
+        auto const get_image = [&]() {
+            return GetWaveformImage(table, resource, renderer, thread_pool, f32x2 {32, 16}, 0);
+        };
+
+        CHECK(!get_image());
+        REQUIRE_EQ(NumLoadingPixels(table), 1u);
+        for (auto& future : table.loading_pixels)
+            REQUIRE(future.WaitUntilProducerDone(10000u));
+        CHECK_EQ(ref_count.Load(LoadMemoryOrder::Relaxed), 1u);
+
+        StartFrame(table, renderer);
+        CHECK(renderer.ImageIdIsValid(get_image()));
+        CHECK_EQ(table.table.size, 1u);
+
+        InvalidateAllWaveformImages(table, renderer);
     }
 
     return k_success;

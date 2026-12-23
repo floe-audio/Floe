@@ -109,6 +109,10 @@ struct Engine : ProcessorListener {
     Optional<PendingStateChange> pending_state_change {};
     PinnedSnapshot pinned_snapshot {};
 
+    // Main-thread only. Retained so that the GUI can show the IR's waveform. May temporarily differ from
+    // processor.convo.ir_id while a load is in progress, or if it failed.
+    sample_lib_server::ResourcePointer<sample_lib::LoadedIr> loaded_ir {};
+
     // Incremented whenever the whole state is replaced or a preset load is requested. A save that was
     // requested under an older generation doesn't pin its state.
     u32 state_generation {};
