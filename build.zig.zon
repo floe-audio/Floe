@@ -46,8 +46,8 @@
             .hash = "N-V-__8AAB-JOwBFtOGup87WSc2jjAlPh8eIMTZnpkjysvO1",
         },
         .clap_wrapper = .{
-            .url = "https://github.com/free-audio/clap-wrapper/archive/refs/tags/v0.18.0.tar.gz",
-            .hash = "N-V-__8AAGmhJwCgYJPq2gsgLHgz0NyUXE5fXq0lnOkCEVp3",
+            .url = "git+https://github.com/SamWindell/clap-wrapper#54d4219ec6484d88695d5393ebc1afb3c702671e",
+            .hash = "N-V-__8AANSoJwBtwhAdfYsPFdKqN1pdw1XsAQ4q3JmrGok2",
         },
         .dr_libs = .{
             .url = "git+https://github.com/mackron/dr_libs#dfbebc36e7a17a0f9511798c1bd77d96f0e74413",

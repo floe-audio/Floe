@@ -81,10 +81,11 @@ let
       url = "https://github.com/free-audio/clap-validator/releases/download/0.3.2/clap-validator-0.3.2-windows.zip";
       hash = "sha256-aM2+UcBUiVQrVCCocLcVm0yzUrXOXEhvm9iptJt1vdo=";
     };
-    "N-V-__8AAGmhJwCgYJPq2gsgLHgz0NyUXE5fXq0lnOkCEVp3" = fetchzip {
+    "N-V-__8AANSoJwBtwhAdfYsPFdKqN1pdw1XsAQ4q3JmrGok2" = fetchZigGit {
       name = "clap_wrapper";
-      url = "https://github.com/free-audio/clap-wrapper/archive/refs/tags/v0.18.0.tar.gz";
-      hash = "sha256-wwAuVtW9bEU4/XGXKFaXIweAqFso0GXg2g4LeVu/11E=";
+      url = "https://github.com/SamWindell/clap-wrapper";
+      rev = "54d4219ec6484d88695d5393ebc1afb3c702671e";
+      hash = "sha256-uxanSdZ1/Jp7Q1czaqp/VSgxucG2Fy8ovmZH0MbjLLg=";
     };
     "N-V-__8AAOM1GwBuN-Hmn39XgJrgp7gWL2F7pQKt-UnM-7OJ" = fetchZigGit {
       name = "dr_libs";
