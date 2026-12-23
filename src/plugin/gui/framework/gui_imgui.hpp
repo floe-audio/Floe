@@ -843,7 +843,6 @@ struct Context {
     // The width that the focused multi-line input wraps at; read by the stb_textedit row-layout callback.
     // 0 disables wrapping (single-line inputs).
     f32 textedit_wrap_width = 0;
-    MallocArrayList<String> textedit_visual_rows {};
     // When the cursor sits at a buffer position that is both the end of a soft-wrapped row and the start of
     // the next visual row, this flag biases rendering to place it at the end of the previous row. Set by
     // mouse clicks past the end of a soft-wrap; cleared by keyboard navigation.
@@ -892,11 +891,11 @@ struct Context {
     MallocArrayList<Optional<Rect>> clip_stack {};
 
     // Name → window-space rect registry. Populated by callers wanting a way to look up the rect of a box,
-    // viewport, or any other element from elsewhere in the frame. Cleared at the start of every frame; keys
-    // may reference frame-scoped arena memory so this is cleared before that arena resets.
-    DynamicHashTable<String, Rect> named_rects {Malloc::Instance()};
+    // viewport, or any other element from elsewhere in the frame. Allocated in the scratch arena and only
+    // valid until the end of the frame.
+    HashTable<String, Rect> named_rects {};
 
-    void RegisterNamedRect(String name, Rect r) { named_rects.Insert(name, r); }
+    void RegisterNamedRect(String name, Rect r) { named_rects.InsertGrowIfNeeded(scratch_arena, name, r); }
     Optional<Rect> NamedRect(String name) const {
         auto const e = named_rects.Find(name);
         if (!e) return k_nullopt;
@@ -904,8 +903,9 @@ struct Context {
     }
 
     // Introspection for automation tools. While enabled, every element that calls SetHot is recorded with
-    // its visible window-space rect; higher-level code annotates the records with labels. Cleared at the
-    // start of every frame. Elements are in registration order, so later ones are drawn on top.
+    // its visible window-space rect; higher-level code annotates the records with labels. Allocated in
+    // the scratch arena and only valid until the end of the frame. Elements are in registration order, so
+    // later ones are drawn on top.
     struct InteractiveElement {
         Id id;
         Rect rect;
@@ -915,9 +915,8 @@ struct Context {
         String name;
     };
     bool record_interactive_elements = false;
-    Arena interactive_elements_arena {Malloc::Instance()};
     ArenaAppendList<InteractiveElement> interactive_elements {};
-    DynamicHashTable<Id, InteractiveElement*, NoHash> interactive_elements_by_id {Malloc::Instance()};
+    HashTable<Id, InteractiveElement*, NoHash> interactive_elements_by_id {};
 
     // Returns null if recording is disabled or the element wasn't recorded this frame.
     InteractiveElement* FindInteractiveElement(Id id) {

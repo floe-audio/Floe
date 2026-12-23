@@ -183,7 +183,7 @@ static String ResolveTooltipString(TooltipString const& tooltip_str) {
 bool Tooltip(GuiBuilder& builder, imgui::Id id, Rect rect_in_window_coords, TooltipArgs const& args) {
     ZoneScoped;
     if (auto const element = builder.imgui.FindInteractiveElement(id)) {
-        auto& arena = builder.imgui.interactive_elements_arena;
+        auto& arena = builder.imgui.scratch_arena;
         if (args.tooltip.tag != TooltipStringType::None && !element->tooltip.size)
             element->tooltip = arena.Clone(ResolveTooltipString(args.tooltip));
         if (args.value_popup.tag != TooltipStringType::None && !element->value.size)
@@ -416,7 +416,7 @@ DoBoxWithOptionalParent(GuiBuilder& builder, Box const* parent, BoxConfig const&
             }
 
             if (builder.imgui.record_interactive_elements) {
-                auto& arena = builder.imgui.interactive_elements_arena;
+                auto& arena = builder.imgui.scratch_arena;
                 auto const own_element = builder.imgui.FindInteractiveElement(box.imgui_id);
                 if (own_element && config.name.size) own_element->name = arena.Clone(config.name);
 

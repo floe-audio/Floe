@@ -758,10 +758,6 @@ void Context::BeginFrame(ViewportConfig cfg, Fonts& fonts) {
         if (animation_items.size) GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
     }
 
-    named_rects.DeleteAll();
-    interactive_elements.Clear();
-    interactive_elements_by_id.DeleteAll();
-    interactive_elements_arena.Reset();
     tab_just_used_to_focus = false;
     viewport_just_created = nullptr;
     curr_viewport = nullptr;
@@ -877,6 +873,10 @@ void Context::ConsumeScrollAtRect(Rect rect_in_window_coords) {
 
 void Context::EndFrame() {
     EndViewport(); // k_root_viewport_id
+
+    named_rects = {};
+    interactive_elements.Clear();
+    interactive_elements_by_id = {};
 
     scroll_consumer_rects_last_frame = scroll_consumer_rects;
     Clear(scroll_consumer_rects);
@@ -1273,9 +1273,10 @@ void Context::SetHot(Rect r, Id id, bool32 is_not_viewport_content) {
         !IsBlockedByExclusiveFocus(curr_viewport)) {
         auto visible_r = r;
         if (Rect::Intersection(visible_r, curr_viewport->clipping_rect) && All(visible_r.size > 0.0f)) {
-            interactive_elements_by_id.Insert(
+            interactive_elements_by_id.InsertGrowIfNeeded(
+                scratch_arena,
                 id,
-                interactive_elements.Append(interactive_elements_arena, {.id = id, .rect = visible_r}));
+                interactive_elements.Append(scratch_arena, {.id = id, .rect = visible_r}));
         }
     }
 
@@ -1669,7 +1670,7 @@ TextInputResult Context::TextInputBehaviour(TextInputBehaviourArgs const& args) 
     // Build the visual rows (the result of word-wrapping) so the caller can render each row, and so cursor
     // and selection geometry agrees with what's rendered.
     if (cfg.multiline) {
-        Clear(textedit_visual_rows);
+        ArrayList<String> visual_rows {};
         auto const* utf8 = result.text.data;
         int pos = 0;
         while (pos < textedit_len) {
@@ -1678,12 +1679,12 @@ TextInputResult Context::TextInputBehaviour(TextInputBehaviourArgs const& args) 
             auto const* const utf8_next = IncrementUTF8Characters(utf8, row.num_chars);
             auto const ends_with_newline = textedit_text[(usize)(pos + row.num_chars - 1)] == '\n';
             auto const render_len = (usize)(utf8_next - utf8) - (ends_with_newline ? 1 : 0);
-            Append(textedit_visual_rows, String {utf8, render_len});
+            Append(visual_rows, scratch_arena, String {utf8, render_len});
             utf8 = utf8_next;
             pos += row.num_chars;
         }
-        if (textedit_visual_rows.size == 0) Append(textedit_visual_rows, String {result.text.data, 0});
-        result.visual_rows = textedit_visual_rows.Items();
+        if (visual_rows.size == 0) Append(visual_rows, scratch_arena, String {result.text.data, 0});
+        result.visual_rows = visual_rows.Items();
     }
 
     u32 cursor_line_index = 0;
@@ -1713,7 +1714,7 @@ TextInputResult Context::TextInputBehaviour(TextInputBehaviourArgs const& args) 
         bool const has_trailing_newline =
             textedit_len > 0 && textedit_text[(usize)(textedit_len - 1)] == '\n';
         f32 const total_height =
-            ((f32)textedit_visual_rows.size + (has_trailing_newline ? 1.0f : 0.0f)) * font_size;
+            ((f32)result.visual_rows.size + (has_trailing_newline ? 1.0f : 0.0f)) * font_size;
         f32 const max_scroll = Max(0.0f, total_height - r.h);
         f32 scroll_y = Clamp(cached_scroll_y, 0.0f, max_scroll);
 
@@ -2723,6 +2724,42 @@ TEST_CASE(TestTextedit) {
     SUBCASE("up from the first row moves to the start of the text") {
         type("aaaa");
         CHECK_EQ(cursor_after_key(3, STB_TEXTEDIT_K_UP), 0);
+    }
+
+    SUBCASE("multiline input returns a row for each wrapped line") {
+        auto frame_input = tester.scratch_arena.New<GuiFrameInput>();
+        auto frame_output = tester.scratch_arena.New<GuiFrameOutput>();
+        frame_input->renderer = &renderer;
+        frame_input->window_size = {200, 200};
+        frame_input->cursor_pos = {-1, -1};
+        SetGuiIo(frame_input, frame_output);
+        DEFER { SetGuiIo(nullptr, nullptr); };
+
+        imgui.BeginFrame({.scrollbar_visibility = ViewportScrollbarVisibility::Never}, fonts);
+        DEFER { imgui.EndFrame(); };
+
+        auto const rows_for = [&](Id id, String text) {
+            imgui.SetTextInputFocus(id, text, true);
+            return imgui
+                .TextInputBehaviour({
+                    .rect_in_window_coords = {.pos = 0, .size = {k_char_width * 6, 100}},
+                    .id = id,
+                    .text = text,
+                    .input_cfg = {.x_padding = 0, .multiline = true},
+                })
+                .visual_rows;
+        };
+
+        auto const rows = rows_for(1, "aaaa bbbb\ncc");
+
+        REQUIRE_EQ(rows.size, 3u);
+        CHECK_EQ(rows[0], "aaaa "_s);
+        CHECK_EQ(rows[1], "bbbb"_s);
+        CHECK_EQ(rows[2], "cc"_s);
+
+        auto const empty_text_rows = rows_for(2, "");
+        REQUIRE_EQ(empty_text_rows.size, 1u);
+        CHECK_EQ(empty_text_rows[0], ""_s);
     }
 
     return k_success;
