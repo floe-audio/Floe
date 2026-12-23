@@ -189,10 +189,9 @@ static Corners CornersAtDisplayEdges(Rect r, Rect display_r) {
 
 // A marker line with a dark edge either side, so it stays visible where it crosses the waveform's body.
 static void DrawWaveformMarkerLine(imgui::Context const& imgui, Rect line, u32 colour) {
-    if constexpr (FLOE_GUI_EFFECTS)
-        imgui.draw_list->AddRectFilled(line.Min() - f32x2 {HairlineThickness(), 0},
-                                       line.Max() + f32x2 {HairlineThickness(), 0},
-                                       WebHex(0x000000, 55));
+    imgui.draw_list->AddRectFilled(line.Min() - f32x2 {HairlineThickness(), 0},
+                                   line.Max() + f32x2 {HairlineThickness(), 0},
+                                   WebHex(0x000000, 55));
     imgui.draw_list->AddRectFilled(line, colour);
 }
 
@@ -258,11 +257,9 @@ static void DrawSpreadRegionRect(DrawList& draw_list,
                             col,
                             WwToPixels(k_corner_rounding),
                             CornersAtDisplayEdges(region_r, window_r));
-    if constexpr (FLOE_GUI_EFFECTS) {
-        for (auto const x : Array {left, right}) {
-            if (x <= window_r.x || x >= window_r.Right()) continue;
-            draw_list.AddVerticalLine(x, window_r.y, window_r.Bottom(), edge_col, HairlineThickness());
-        }
+    for (auto const x : Array {left, right}) {
+        if (x <= window_r.x || x >= window_r.Right()) continue;
+        draw_list.AddVerticalLine(x, window_r.y, window_r.Bottom(), edge_col, HairlineThickness());
     }
 }
 
@@ -426,21 +423,19 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
             rc;
         });
         // A dark edge separates the handle from the waveform behind it.
-        if constexpr (FLOE_GUI_EFFECTS)
-            g.imgui.draw_list->AddRectFilled(r.Expanded(HairlineThickness()),
-                                             WebHex(0x000000, 55),
-                                             rounding + HairlineThickness(),
-                                             corners);
+        g.imgui.draw_list->AddRectFilled(r.Expanded(HairlineThickness()),
+                                         WebHex(0x000000, 55),
+                                         rounding + HairlineThickness(),
+                                         corners);
         g.imgui.draw_list->AddRectFilled(r,
                                          g.imgui.IsHotOrActive(id, MouseButton::Left) ? back_hover_col
                                                                                       : back_col,
                                          rounding,
                                          corners);
-        if constexpr (FLOE_GUI_EFFECTS)
-            g.imgui.draw_list->AddRectFilled(r,
-                                             Brush::Vertical(r, {WebHex(0x000000, 0), WebHex(0x000000, 34)}),
-                                             rounding,
-                                             corners);
+        g.imgui.draw_list->AddRectFilled(r,
+                                         Brush::Vertical(r, {WebHex(0x000000, 0), WebHex(0x000000, 34)}),
+                                         rounding,
+                                         corners);
         g.fonts.Push(g.fonts.atlas[ToInt(FontType::Icons)]);
         DEFER { g.fonts.Pop(); };
         g.imgui.draw_list->AddTextInRect(r,
@@ -1208,8 +1203,7 @@ void DoWaveformElement(GuiState& g,
                 } else if (features.has_play_mode) {
                     // Play mode without loop controls (e.g. GranularFixed): draw
                     // the waveform plainly, with the sample offset overlay if applicable.
-                    auto const dim_outside_grain_region =
-                        FLOE_GUI_EFFECTS && features.show_grain_position_indicator;
+                    auto const dim_outside_grain_region = features.show_grain_position_indicator;
                     g.imgui.draw_list->AddImage(
                         tex.Value(),
                         window_r.Min() + f32x2 {offset * viewport_r.w, 0},

@@ -26,12 +26,12 @@ static bool IsLightSurfaceColour(u32 colour) {
     return (colour >> k_alpha_shift) == 0xff && RelativeLuminance(colour) > 0.4f;
 }
 
-[[maybe_unused]] static void DrawInsetShade(imgui::Context const& imgui,
-                                            Rect r,
-                                            f32 rounding,
-                                            Corners rounded_corners,
-                                            u8 alpha,
-                                            f32 height_ww = 6.0f) {
+static void DrawInsetShade(imgui::Context const& imgui,
+                           Rect r,
+                           f32 rounding,
+                           Corners rounded_corners,
+                           u8 alpha,
+                           f32 height_ww = 6.0f) {
     Rect const shade_r {.xywh = {r.x, r.y, r.w, Min(WwToPixels(height_ww), r.h / 2)}};
     imgui.draw_list->AddRectFilled(shade_r,
                                    Brush::Vertical(shade_r, {WebHex(0x000000, alpha), WebHex(0x000000, 0)}),
@@ -47,47 +47,34 @@ DrawLightControlSurface(imgui::Context const& imgui, Rect r, ControlSurfaceOptio
     auto const sunk = options.inset || options.pressed;
     auto const hairline = HairlineThickness();
 
-    if constexpr (FLOE_GUI_EFFECTS) {
-        if (options.pressed)
-            imgui.draw_list->AddRectFilled(r,
-                                           WebHex(0x000000, 15),
-                                           options.rounding,
-                                           options.rounded_corners);
+    if (options.pressed)
+        imgui.draw_list->AddRectFilled(r, WebHex(0x000000, 15), options.rounding, options.rounded_corners);
 
-        if (sunk)
-            DrawInsetShade(imgui, r, options.rounding, options.rounded_corners, 10, 3.0f);
-        else
-            imgui.draw_list->AddRectFilled(r,
-                                           Brush::Vertical(r, {WebHex(0x000000, 0), WebHex(0x000000, 5)}),
-                                           options.rounding,
-                                           options.rounded_corners);
+    if (sunk)
+        DrawInsetShade(imgui, r, options.rounding, options.rounded_corners, 10, 3.0f);
+    else
+        imgui.draw_list->AddRectFilled(r,
+                                       Brush::Vertical(r, {WebHex(0x000000, 0), WebHex(0x000000, 5)}),
+                                       options.rounding,
+                                       options.rounded_corners);
 
-        // Under the bottom edge: light catching the lip of a sunk control, or the shadow of a raised one.
-        imgui.draw_list->AddHorizontalLine(r.x + options.rounding,
-                                           r.Right() - options.rounding,
-                                           r.Bottom() + (hairline / 2),
-                                           sunk ? WebHex(0xffffff, 153)
-                                                : WebHex(0x000000, options.emphasised ? 18 : 10),
-                                           hairline);
-    }
+    // Under the bottom edge: light catching the lip of a sunk control, or the shadow of a raised one.
+    imgui.draw_list->AddHorizontalLine(r.x + options.rounding,
+                                       r.Right() - options.rounding,
+                                       r.Bottom() + (hairline / 2),
+                                       sunk ? WebHex(0xffffff, 153)
+                                            : WebHex(0x000000, options.emphasised ? 18 : 10),
+                                       hairline);
 
     auto const edge_top_alpha = (u8)(sunk ? (options.emphasised ? 64 : 38) : (options.emphasised ? 64 : 48));
     auto const edge_bottom_alpha =
         (u8)(sunk ? (options.emphasised ? 48 : 31) : (options.emphasised ? 80 : 64));
-    if constexpr (FLOE_GUI_EFFECTS) {
-        imgui.draw_list->AddRect(
-            r,
-            Brush::Vertical(r, {WebHex(0x000000, edge_top_alpha), WebHex(0x000000, edge_bottom_alpha)}),
-            options.rounding,
-            options.rounded_corners,
-            hairline);
-    } else {
-        imgui.draw_list->AddRect(r,
-                                 WebHex(0x000000, (u8)((edge_top_alpha + edge_bottom_alpha) / 2)),
-                                 options.rounding,
-                                 options.rounded_corners,
-                                 hairline);
-    }
+    imgui.draw_list->AddRect(
+        r,
+        Brush::Vertical(r, {WebHex(0x000000, edge_top_alpha), WebHex(0x000000, edge_bottom_alpha)}),
+        options.rounding,
+        options.rounded_corners,
+        hairline);
 }
 
 void DrawControlSurface(imgui::Context const& imgui,
@@ -101,39 +88,37 @@ void DrawControlSurface(imgui::Context const& imgui,
         return;
     }
 
-    if constexpr (FLOE_GUI_EFFECTS) {
-        if (options.inset) {
-            DrawInsetShade(imgui, r, options.rounding, options.rounded_corners, 40);
-            return;
-        }
-
-        // Lit from above: the surface shades a little towards its bottom, and its top edge catches the light,
-        // fading to the hint of a border around the rest. At rest it is nearly flat: little more than a faint
-        // outline.
-        GradientStop const shade_stops[] {
-            {0.0f, WebHex(0xffffff, options.emphasised ? 9 : 3)},
-            {0.5f, WebHex(0x808080, 0)},
-            {1.0f, WebHex(0x000000, options.emphasised ? 16 : 5)},
-        };
-        imgui.draw_list->AddRectFilled(r,
-                                       Brush::Vertical(r, Gradient {shade_stops}),
-                                       options.rounding,
-                                       options.rounded_corners);
-        GradientStop const edge_stops[] {
-            {0.0f, WebHex(0xffffff, options.emphasised ? 34 : 9)},
-            {0.6f, WebHex(0xffffff, options.emphasised ? 9 : 7)},
-            {1.0f, WebHex(0xffffff, options.emphasised ? 9 : 7)},
-        };
-        imgui.draw_list->AddRect(r,
-                                 Brush::Vertical(r, Gradient {edge_stops}),
-                                 options.rounding,
-                                 options.rounded_corners,
-                                 HairlineThickness());
+    if (options.inset) {
+        DrawInsetShade(imgui, r, options.rounding, options.rounded_corners, 40);
+        return;
     }
+
+    // Lit from above: the surface shades a little towards its bottom, and its top edge catches the light,
+    // fading to the hint of a border around the rest. At rest it is nearly flat: little more than a faint
+    // outline.
+    GradientStop const shade_stops[] {
+        {0.0f, WebHex(0xffffff, options.emphasised ? 9 : 3)},
+        {0.5f, WebHex(0x808080, 0)},
+        {1.0f, WebHex(0x000000, options.emphasised ? 16 : 5)},
+    };
+    imgui.draw_list->AddRectFilled(r,
+                                   Brush::Vertical(r, Gradient {shade_stops}),
+                                   options.rounding,
+                                   options.rounded_corners);
+    GradientStop const edge_stops[] {
+        {0.0f, WebHex(0xffffff, options.emphasised ? 34 : 9)},
+        {0.6f, WebHex(0xffffff, options.emphasised ? 9 : 7)},
+        {1.0f, WebHex(0xffffff, options.emphasised ? 9 : 7)},
+    };
+    imgui.draw_list->AddRect(r,
+                             Brush::Vertical(r, Gradient {edge_stops}),
+                             options.rounding,
+                             options.rounded_corners,
+                             HairlineThickness());
 }
 
 void DrawTabTrack(imgui::Context const& imgui, Rect r) {
-    if constexpr (FLOE_GUI_EFFECTS) DrawInsetShade(imgui, r, 0, 0, 10, 4.0f);
+    DrawInsetShade(imgui, r, 0, 0, 10, 4.0f);
     auto const hairline = HairlineThickness();
     imgui.draw_list->AddHorizontalLine(r.x,
                                        r.Right(),
@@ -155,58 +140,45 @@ void DrawSelectedTabEdge(imgui::Context const& imgui, Rect r) {
                              hairline);
     imgui.draw_list->PopClipRect();
 
-    if constexpr (FLOE_GUI_EFFECTS)
-        imgui.draw_list->AddHorizontalLine(r.x + rounding,
-                                           r.Right() - rounding,
-                                           r.y + (hairline * 1.5f),
-                                           WebHex(0xffffff, 255),
-                                           hairline);
+    imgui.draw_list->AddHorizontalLine(r.x + rounding,
+                                       r.Right() - rounding,
+                                       r.y + (hairline * 1.5f),
+                                       WebHex(0xffffff, 255),
+                                       hairline);
 }
 
 void DrawGraphBackground(imgui::Context const& imgui, Rect window_r, u32 colour) {
     auto const rounding = WwToPixels(k_corner_rounding);
     imgui.draw_list->AddRectFilled(window_r, colour, rounding);
 
-    if constexpr (FLOE_GUI_EFFECTS) {
-        // A subtle inset: shade falling from the top edge, and a faint light line along the bottom.
-        DrawInsetShade(imgui, window_r, rounding, 0b1111, 40);
-        auto const edge_thickness = HairlineThickness();
-        imgui.draw_list->AddHorizontalLine(window_r.x + rounding,
-                                           window_r.Right() - rounding,
-                                           window_r.Bottom() - (edge_thickness / 2),
-                                           WebHex(0xffffff, 12),
-                                           edge_thickness);
-    }
+    // A subtle inset: shade falling from the top edge, and a faint light line along the bottom.
+    DrawInsetShade(imgui, window_r, rounding, 0b1111, 40);
+    auto const edge_thickness = HairlineThickness();
+    imgui.draw_list->AddHorizontalLine(window_r.x + rounding,
+                                       window_r.Right() - rounding,
+                                       window_r.Bottom() - (edge_thickness / 2),
+                                       WebHex(0xffffff, 12),
+                                       edge_thickness);
 }
 
 void DrawGraphArea(imgui::Context const& imgui, Span<f32x2 const> points, f32 baseline_y, u32 colour) {
-    if constexpr (FLOE_GUI_EFFECTS) {
-        // Strongest against the curve, fading to the baseline.
-        imgui.draw_list->AddAreaFilled(points,
-                                       baseline_y,
-                                       ChangeAlpha(colour, 1.35f),
-                                       ChangeAlpha(colour, 0.4f));
-    } else {
-        imgui.draw_list->AddAreaFilled(points, baseline_y, colour);
-    }
+    // Strongest against the curve, fading to the baseline.
+    imgui.draw_list->AddAreaFilled(points, baseline_y, ChangeAlpha(colour, 1.35f), ChangeAlpha(colour, 0.4f));
 }
 
 void DrawGraphLineGlow(imgui::Context const& imgui,
                        Span<f32x2 const> points,
                        u32 line_colour,
                        f32 line_thickness) {
-    if constexpr (FLOE_GUI_EFFECTS) {
-        imgui.draw_list->AddPolylineGlow(points,
-                                         ChangeAlpha(line_colour, 0.07f),
-                                         false,
-                                         line_thickness,
-                                         WwToPixels(5.0f));
-    }
+    imgui.draw_list->AddPolylineGlow(points,
+                                     ChangeAlpha(line_colour, 0.07f),
+                                     false,
+                                     line_thickness,
+                                     WwToPixels(5.0f));
 }
 
 void DrawGraphHandle(imgui::Context const& imgui, f32x2 pos, f32 radius, u32 colour) {
-    if constexpr (FLOE_GUI_EFFECTS)
-        imgui.draw_list->AddCircleFilled(pos, radius + Max(1.0f, radius * 0.25f), WebHex(0x000000, 50));
+    imgui.draw_list->AddCircleFilled(pos, radius + Max(1.0f, radius * 0.25f), WebHex(0x000000, 50));
     imgui.draw_list->AddCircleFilled(pos, radius, colour);
 }
 
@@ -398,107 +370,74 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
             imgui.draw_list->PathArcTo(c, arc_radius, Min(mid_radians, angle2), Max(mid_radians, angle2));
         }
 
-        if constexpr (FLOE_GUI_EFFECTS) {
-            if (!options.greyed_out) {
-                // The glow is brightest at the value, fading back along the arc.
-                auto const tip = c + (f32x2 {Cos(angle2), Sin(angle2)} * arc_radius);
-                auto const glow_col = ChangeAlpha(bright_arc_col, is_hot_or_active ? 0.25f : 0.05f);
-                imgui.draw_list->AddPolylineGlow(
-                    imgui.draw_list->path,
-                    Brush::Radial(tip, r.w * 0.8f, {glow_col, glow_col & k_alpha_mask_inv}),
-                    false,
-                    outer_arc_thickness,
-                    WwToPixels(8.0f));
-            }
-            imgui.draw_list->AddPolyline(imgui.draw_list->path, bright_arc_col, false, outer_arc_thickness);
-
-            // A thin, lighter line down the middle of the arc.
-            imgui.draw_list->PathStroke(WithAlphaU8(LerpColours(bright_arc_col, WebHex(0xffffff), 0.4f),
-                                                    (u8)(bright_arc_col >> k_alpha_shift)),
-                                        false,
-                                        outer_arc_thickness * 0.4f);
-        } else {
-            imgui.draw_list->PathStroke(bright_arc_col, false, outer_arc_thickness);
+        if (!options.greyed_out) {
+            // The glow is brightest at the value, fading back along the arc.
+            auto const tip = c + (f32x2 {Cos(angle2), Sin(angle2)} * arc_radius);
+            auto const glow_col = ChangeAlpha(bright_arc_col, is_hot_or_active ? 0.25f : 0.05f);
+            imgui.draw_list->AddPolylineGlow(
+                imgui.draw_list->path,
+                Brush::Radial(tip, r.w * 0.8f, {glow_col, glow_col & k_alpha_mask_inv}),
+                false,
+                outer_arc_thickness,
+                WwToPixels(8.0f));
         }
+        imgui.draw_list->AddPolyline(imgui.draw_list->path, bright_arc_col, false, outer_arc_thickness);
+
+        // A thin, lighter line down the middle of the arc.
+        imgui.draw_list->PathStroke(WithAlphaU8(LerpColours(bright_arc_col, WebHex(0xffffff), 0.4f),
+                                                (u8)(bright_arc_col >> k_alpha_shift)),
+                                    false,
+                                    outer_arc_thickness * 0.4f);
     }
 
     // inner arc
-    struct InnerRing {
-        f32 inner_radius;
-        f32 outer_radius;
-    };
-    auto const inner_ring = ({
-        InnerRing ring;
-        if constexpr (FLOE_GUI_EFFECTS) {
-            // Proportional to the knob so that it keeps the same shape at every size.
-            auto const space_inside_outer_arc = outer_arc_radius_mid - outer_arc_thickness;
-            ring.outer_radius = space_inside_outer_arc * 0.8f;
-            ring.inner_radius = ring.outer_radius * 0.42f;
-        } else {
-            auto const mid = outer_arc_radius_mid - WwToPixels(9.2f);
-            auto const half_thickness = WwToPixels(5.6f) / 2;
-            ring.outer_radius = mid + half_thickness;
-            ring.inner_radius = mid - half_thickness;
-        }
-        ring;
-    });
-    auto const inner_arc_radius_mid = (inner_ring.inner_radius + inner_ring.outer_radius) / 2;
-    auto const inner_arc_thickness = inner_ring.outer_radius - inner_ring.inner_radius;
+    // Proportional to the knob so that it keeps the same shape at every size.
+    auto const inner_ring_outer_radius = (outer_arc_radius_mid - outer_arc_thickness) * 0.8f;
+    auto const inner_ring_inner_radius = inner_ring_outer_radius * 0.42f;
+    auto const inner_arc_radius_mid = (inner_ring_inner_radius + inner_ring_outer_radius) / 2;
+    auto const inner_arc_thickness = inner_ring_outer_radius - inner_ring_inner_radius;
     imgui.draw_list->PathArcTo(c, inner_arc_radius_mid, start_radians, end_radians);
-    if constexpr (FLOE_GUI_EFFECTS) {
-        auto const inner_arc_bounds =
-            Rect {.xywh = {r.x, c.y - inner_ring.outer_radius, r.w, inner_ring.outer_radius * 2}};
-        imgui.draw_list->PathStroke(
-            Brush::Vertical(inner_arc_bounds,
-                            {ChangeAlpha(inner_arc_col, 0.78f), ChangeAlpha(inner_arc_col, 0.62f)}),
-            false,
-            inner_arc_thickness);
+    auto const inner_arc_bounds =
+        Rect {.xywh = {r.x, c.y - inner_ring_outer_radius, r.w, inner_ring_outer_radius * 2}};
+    imgui.draw_list->PathStroke(
+        Brush::Vertical(inner_arc_bounds,
+                        {ChangeAlpha(inner_arc_col, 0.78f), ChangeAlpha(inner_arc_col, 0.62f)}),
+        false,
+        inner_arc_thickness);
 
-        // Subtle edges: light catching the top of the ring, and a faint dark line along its inside.
-        auto const edge_thickness = Max(1.0f, inner_arc_thickness * 0.1f);
-        GradientStop const top_light_stops[] {
-            {0.0f, WebHex(0xffffff, 95)},
-            {0.45f, WebHex(0xffffff, 0)},
-            {1.0f, WebHex(0xffffff, 0)},
-        };
-        if (!options.greyed_out) {
-            imgui.draw_list->PathArcTo(c,
-                                       inner_ring.outer_radius - (edge_thickness / 2),
-                                       start_radians,
-                                       end_radians);
-            imgui.draw_list->PathStroke(Brush::Vertical(inner_arc_bounds, Gradient {top_light_stops}),
-                                        false,
-                                        edge_thickness);
-        }
+    // Subtle edges: light catching the top of the ring, and a faint dark line along its inside.
+    auto const edge_thickness = Max(1.0f, inner_arc_thickness * 0.1f);
+    GradientStop const top_light_stops[] {
+        {0.0f, WebHex(0xffffff, 95)},
+        {0.45f, WebHex(0xffffff, 0)},
+        {1.0f, WebHex(0xffffff, 0)},
+    };
+    if (!options.greyed_out) {
         imgui.draw_list->PathArcTo(c,
-                                   inner_ring.inner_radius + (edge_thickness / 2),
+                                   inner_ring_outer_radius - (edge_thickness / 2),
                                    start_radians,
                                    end_radians);
-        imgui.draw_list->PathStroke(WebHex(0x000000, 40), false, edge_thickness);
-    } else {
-        imgui.draw_list->PathStroke(inner_arc_col, false, inner_arc_thickness);
+        imgui.draw_list->PathStroke(Brush::Vertical(inner_arc_bounds, Gradient {top_light_stops}),
+                                    false,
+                                    edge_thickness);
     }
+    imgui.draw_list->PathArcTo(c, inner_ring_inner_radius + (edge_thickness / 2), start_radians, end_radians);
+    imgui.draw_list->PathStroke(WebHex(0x000000, 40), false, edge_thickness);
 
     // cursor
     if (!options.is_fake) {
         f32x2 const direction {Sin(angle - (k_pi<> / 2)), Cos(angle - (k_pi<> / 2))};
-        if constexpr (FLOE_GUI_EFFECTS) {
-            // Sized to the ring, with its rounded ends kept inside the ring.
-            auto const line_weight = Max(1.5f, inner_arc_thickness * 0.32f);
-            auto const end_inset = line_weight * 0.3f;
-            auto const outer_point = c + (direction * (inner_ring.outer_radius - end_inset));
-            auto const inner_point = c + (direction * (inner_ring.inner_radius + end_inset));
-            imgui.draw_list->AddLine(inner_point,
-                                     outer_point,
-                                     WebHex(0x000000, 50),
-                                     line_weight + Max(1.0f, line_weight * 0.3f),
-                                     LineCap::Round);
-            imgui.draw_list->AddLine(inner_point, outer_point, line_col, line_weight, LineCap::Round);
-        } else {
-            auto const outer_point = c + (direction * inner_ring.outer_radius);
-            auto const inner_point = c + (direction * inner_ring.inner_radius);
-            imgui.draw_list->AddLine(inner_point, outer_point, line_col, WwToPixels(2.3f));
-        }
+        // Sized to the ring, with its rounded ends kept inside the ring.
+        auto const line_weight = Max(1.5f, inner_arc_thickness * 0.32f);
+        auto const end_inset = line_weight * 0.3f;
+        auto const outer_point = c + (direction * (inner_ring_outer_radius - end_inset));
+        auto const inner_point = c + (direction * (inner_ring_inner_radius + end_inset));
+        imgui.draw_list->AddLine(inner_point,
+                                 outer_point,
+                                 WebHex(0x000000, 50),
+                                 line_weight + Max(1.0f, line_weight * 0.3f),
+                                 LineCap::Round);
+        imgui.draw_list->AddLine(inner_point, outer_point, line_col, line_weight, LineCap::Round);
     }
 
     // voice blips: thin radial ticks across the outer arc, same colour as waveform voice markers
@@ -530,39 +469,18 @@ void DrawVerticalSlider(imgui::Context& imgui,
     auto const is_interacting =
         !options.is_fake && (imgui.IsHot(id) || imgui.IsActive(id, MouseButton::Left));
 
-    struct SliderGeometry {
-        f32 channel_width;
-        f32 handle_height;
-        f32 handle_pad;
-        f32 handle_rounding;
-    };
-    auto const geometry = ({
-        SliderGeometry g;
-        if constexpr (FLOE_GUI_EFFECTS) {
-            // Proportional to the slider so that it keeps the same shape at every size.
-            g.channel_width = r.w * 0.25f;
-            g.handle_height = r.w * 0.5f;
-            g.handle_pad = r.w * 0.0625f;
-            g.handle_rounding = r.w * 0.0625f;
-        } else {
-            g.channel_width = WwToPixels(4.0f);
-            g.handle_height = WwToPixels(8.0f);
-            g.handle_pad = WwToPixels(1.0f);
-            g.handle_rounding = WwToPixels(1.0f);
-        }
-        g;
-    });
+    // Proportional to the slider so that it keeps the same shape at every size.
+    auto const channel_width = r.w * 0.25f;
+    auto const handle_height = r.w * 0.5f;
+    auto const handle_pad = r.w * 0.0625f;
+    auto const handle_rounding = r.w * 0.0625f;
 
     // Thin channel background (centred within the full rect)
     auto const channel_col = ToU32({.c = Col::Black, .alpha = 80});
-    auto const channel_width = geometry.channel_width;
     auto const channel_x = r.x + ((r.w - channel_width) / 2);
     Rect const channel_r {.x = channel_x, .y = r.y, .w = channel_width, .h = r.h};
     imgui.draw_list->AddRectFilled(channel_r, channel_col, rounding);
 
-    // Handle dimensions
-    auto const handle_height = geometry.handle_height;
-    auto const handle_pad = geometry.handle_pad;
     auto const usable_height = r.h - handle_height;
     auto const handle_y = r.y + ((1 - percent) * usable_height);
 
@@ -586,20 +504,18 @@ void DrawVerticalSlider(imgui::Context& imgui,
         });
         auto const fill_bottom = channel_r.Bottom();
         if (fill_bottom > fill_top) {
-            if constexpr (FLOE_GUI_EFFECTS) {
-                auto const centre_x = channel_r.CentreX();
-                if (!options.greyed_out) {
-                    // The glow is brightest at the value, fading down the fill.
-                    f32x2 const tip {centre_x, fill_top};
-                    auto const glow_col = ChangeAlpha(highlight_col, is_interacting ? 0.25f : 0.05f);
-                    f32x2 const glow_line[] {tip, {centre_x, fill_bottom}};
-                    imgui.draw_list->AddPolylineGlow(
-                        glow_line,
-                        Brush::Radial(tip, r.w * 2.5f, {glow_col, glow_col & k_alpha_mask_inv}),
-                        false,
-                        channel_width,
-                        r.w * 0.4f);
-                }
+            auto const centre_x = channel_r.CentreX();
+            if (!options.greyed_out) {
+                // The glow is brightest at the value, fading down the fill.
+                f32x2 const tip {centre_x, fill_top};
+                auto const glow_col = ChangeAlpha(highlight_col, is_interacting ? 0.25f : 0.05f);
+                f32x2 const glow_line[] {tip, {centre_x, fill_bottom}};
+                imgui.draw_list->AddPolylineGlow(
+                    glow_line,
+                    Brush::Radial(tip, r.w * 2.5f, {glow_col, glow_col & k_alpha_mask_inv}),
+                    false,
+                    channel_width,
+                    r.w * 0.4f);
             }
 
             Corners const corners = (options.modulation_percent && fill_top <= channel_r.y) ? 0b1111 : 0b0011;
@@ -609,18 +525,16 @@ void DrawVerticalSlider(imgui::Context& imgui,
                                            rounding,
                                            corners);
 
-            if constexpr (FLOE_GUI_EFFECTS) {
-                // A thin, lighter line down the middle of the fill.
-                auto const line_width = channel_width * 0.4f;
-                auto const inset = line_width / 2;
-                if (fill_bottom - fill_top > line_width) {
-                    imgui.draw_list->AddLine(f32x2 {channel_r.CentreX(), fill_top + inset},
-                                             f32x2 {channel_r.CentreX(), fill_bottom - inset},
-                                             WithAlphaU8(LerpColours(highlight_col, WebHex(0xffffff), 0.4f),
-                                                         (u8)(highlight_col >> k_alpha_shift)),
-                                             line_width,
-                                             LineCap::Round);
-                }
+            // A thin, lighter line down the middle of the fill.
+            auto const line_width = channel_width * 0.4f;
+            auto const inset = line_width / 2;
+            if (fill_bottom - fill_top > line_width) {
+                imgui.draw_list->AddLine(f32x2 {channel_r.CentreX(), fill_top + inset},
+                                         f32x2 {channel_r.CentreX(), fill_bottom - inset},
+                                         WithAlphaU8(LerpColours(highlight_col, WebHex(0xffffff), 0.4f),
+                                                     (u8)(highlight_col >> k_alpha_shift)),
+                                         line_width,
+                                         LineCap::Round);
             }
         }
     }
@@ -655,7 +569,6 @@ void DrawVerticalSlider(imgui::Context& imgui,
         if (is_interacting) handle_col = ToU32({.c = Col::White});
 
         // Handle drop shadow
-        auto const handle_rounding = geometry.handle_rounding;
         auto const shadow_offset = WwToPixels(1.0f);
         auto const shadow_col = ToU32({.c = Col::Black, .alpha = 60});
         Rect const shadow_r {
@@ -666,48 +579,33 @@ void DrawVerticalSlider(imgui::Context& imgui,
         };
         imgui.draw_list->AddRectFilled(shadow_r, shadow_col, handle_rounding);
 
-        if constexpr (FLOE_GUI_EFFECTS) {
-            imgui.draw_list->AddRectFilled(
-                handle_r,
-                Brush::Vertical(handle_r, {handle_col, LerpColours(handle_col, WebHex(0x000000), 0.07f)}),
-                handle_rounding);
+        imgui.draw_list->AddRectFilled(
+            handle_r,
+            Brush::Vertical(handle_r, {handle_col, LerpColours(handle_col, WebHex(0x000000), 0.07f)}),
+            handle_rounding);
 
-            // Subtle edges: light catching the top of the handle, and a faint dark line along its bottom.
-            auto const edge_thickness = Max(1.0f, handle_r.h * 0.1f);
-            auto const edge_inset = handle_rounding;
-            imgui.draw_list->AddLine(f32x2 {handle_r.x + edge_inset, handle_r.y + (edge_thickness / 2)},
-                                     f32x2 {handle_r.Right() - edge_inset, handle_r.y + (edge_thickness / 2)},
-                                     WebHex(0xffffff, 95),
-                                     edge_thickness);
-            imgui.draw_list->AddLine(
-                f32x2 {handle_r.x + edge_inset, handle_r.Bottom() - (edge_thickness / 2)},
-                f32x2 {handle_r.Right() - edge_inset, handle_r.Bottom() - (edge_thickness / 2)},
-                WebHex(0x000000, 40),
-                edge_thickness);
+        // Subtle edges: light catching the top of the handle, and a faint dark line along its bottom.
+        auto const edge_thickness = Max(1.0f, handle_r.h * 0.1f);
+        auto const edge_inset = handle_rounding;
+        imgui.draw_list->AddLine(f32x2 {handle_r.x + edge_inset, handle_r.y + (edge_thickness / 2)},
+                                 f32x2 {handle_r.Right() - edge_inset, handle_r.y + (edge_thickness / 2)},
+                                 WebHex(0xffffff, 95),
+                                 edge_thickness);
+        imgui.draw_list->AddLine(
+            f32x2 {handle_r.x + edge_inset, handle_r.Bottom() - (edge_thickness / 2)},
+            f32x2 {handle_r.Right() - edge_inset, handle_r.Bottom() - (edge_thickness / 2)},
+            WebHex(0x000000, 40),
+            edge_thickness);
 
-            // Centre groove, sized to the handle with its rounded ends kept inside it.
-            auto const groove_weight = Max(1.0f, handle_r.h * 0.14f);
-            auto const groove_inset = (handle_r.w * 0.16f) + (groove_weight / 2);
-            auto const groove_y = handle_r.y + (handle_r.h / 2);
-            imgui.draw_list->AddLine(f32x2 {handle_r.x + groove_inset, groove_y},
-                                     f32x2 {handle_r.Right() - groove_inset, groove_y},
-                                     WithAlphaU8(channel_col, 120),
-                                     groove_weight,
-                                     LineCap::Round);
-        } else {
-            // Handle body
-            imgui.draw_list->AddRectFilled(handle_r, handle_col, handle_rounding);
-
-            // Centre groove line on the handle
-            auto const groove_y = handle_r.y + (handle_r.h / 2);
-            auto const groove_inset = WwToPixels(1.5f);
-            auto const groove_col = WithAlphaU8(channel_col, 120);
-            imgui.draw_list->AddHorizontalLine(handle_r.x + groove_inset,
-                                               handle_r.Right() - groove_inset,
-                                               groove_y,
-                                               groove_col,
-                                               WwToPixels(1.0f));
-        }
+        // Centre groove, sized to the handle with its rounded ends kept inside it.
+        auto const groove_weight = Max(1.0f, handle_r.h * 0.14f);
+        auto const groove_inset = (handle_r.w * 0.16f) + (groove_weight / 2);
+        auto const groove_y = handle_r.y + (handle_r.h / 2);
+        imgui.draw_list->AddLine(f32x2 {handle_r.x + groove_inset, groove_y},
+                                 f32x2 {handle_r.Right() - groove_inset, groove_y},
+                                 WithAlphaU8(channel_col, 120),
+                                 groove_weight,
+                                 LineCap::Round);
     }
 }
 
@@ -719,9 +617,7 @@ static constexpr Col k_meter_clipping_col {.c = Col::Error};
 
 // Meter channels are narrow, so their rounding is scaled down to suit.
 static f32 MeterChannelRounding(s32 channel_width) {
-    auto const rounding_full = WwToPixels(k_corner_rounding);
-    if constexpr (FLOE_GUI_EFFECTS) return Min(rounding_full, (f32)channel_width * 0.3f);
-    return channel_width < (s32)(rounding_full * 2) ? 0.0f : rounding_full;
+    return Min(WwToPixels(k_corner_rounding), (f32)channel_width * 0.3f);
 }
 
 void DrawPeakMeter(imgui::Context& imgui,
@@ -903,21 +799,19 @@ void DrawPeakMeter(imgui::Context& imgui,
         }
     }
 
-    if constexpr (FLOE_GUI_EFFECTS) {
-        // The bars deepen towards the bottom. The gradient spans the whole meter, so the shade at any height
-        // stays put as the level moves, and the warning colours at the top are left untouched.
-        Rect const meter_r {.xywh = {origin_x, origin_y, (f32)total_w, (f32)total_h}};
-        for (auto const chan_index : Range(k_num_channels)) {
-            auto const level_y = level_ys[chan_index];
-            if (level_y >= total_h) continue;
-            auto const chan_x = chan_xs[chan_index];
-            imgui.draw_list->AddRectFilled(
-                Rect::FromMinMax({origin_x + (f32)chan_x, origin_y + (f32)level_y},
-                                 {origin_x + (f32)(chan_x + chan_w), origin_y + (f32)total_h}),
-                Brush::Vertical(meter_r, {WebHex(0x000000, 0), WebHex(0x000000, 60)}),
-                rounding,
-                0b0011);
-        }
+    // The bars deepen towards the bottom. The gradient spans the whole meter, so the shade at any height
+    // stays put as the level moves, and the warning colours at the top are left untouched.
+    Rect const meter_r {.xywh = {origin_x, origin_y, (f32)total_w, (f32)total_h}};
+    for (auto const chan_index : Range(k_num_channels)) {
+        auto const level_y = level_ys[chan_index];
+        if (level_y >= total_h) continue;
+        auto const chan_x = chan_xs[chan_index];
+        imgui.draw_list->AddRectFilled(
+            Rect::FromMinMax({origin_x + (f32)chan_x, origin_y + (f32)level_y},
+                             {origin_x + (f32)(chan_x + chan_w), origin_y + (f32)total_h}),
+            Brush::Vertical(meter_r, {WebHex(0x000000, 0), WebHex(0x000000, 60)}),
+            rounding,
+            0b0011);
     }
 
     // Peak-hold lines. Positioned with the same rounding as the level bars so a line sits exactly at the
@@ -1208,18 +1102,16 @@ static void DrawLightPanelBackground(imgui::Context const& imgui, Col fill = {.c
     imgui.draw_list->AddRectFilled(r, ToU32(fill), rounding);
     imgui.draw_list->AddRect(r, WebHex(0x000000, 36), rounding, 0b1111, HairlineThickness());
 
-    if constexpr (FLOE_GUI_EFFECTS) {
-        // The panel's top edge catches the light.
-        GradientStop const edge_stops[] {
-            {0.0f, WebHex(0xffffff, 255)},
-            {0.2f, WebHex(0xffffff, 0)},
-        };
-        imgui.draw_list->AddRect(r,
-                                 Brush::Vertical(r, Gradient {edge_stops}),
-                                 rounding,
-                                 0b1111,
-                                 HairlineThickness());
-    }
+    // The panel's top edge catches the light.
+    GradientStop const edge_stops[] {
+        {0.0f, WebHex(0xffffff, 255)},
+        {0.2f, WebHex(0xffffff, 0)},
+    };
+    imgui.draw_list->AddRect(r,
+                             Brush::Vertical(r, Gradient {edge_stops}),
+                             rounding,
+                             0b1111,
+                             HairlineThickness());
 }
 
 void DrawModalViewportBackgroundWithFullscreenDim(imgui::Context const& imgui) {

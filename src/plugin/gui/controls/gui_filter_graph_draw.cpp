@@ -107,23 +107,16 @@ void DrawHandle(imgui::Context& imgui,
                 bool greyed_out) {
     auto col = ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_graph_highlight_col);
     if (imgui.IsHot(interaction_id) || imgui.IsActive(interaction_id, MouseButton::Left)) {
-        if constexpr (FLOE_GUI_EFFECTS) {
-            // A soft halo, fading out by the same distance as the plain one.
-            auto const halo_col = ChangeAlpha(col, 0.75f);
-            GradientStop const halo_stops[] {
-                {0.0f, halo_col},
-                {0.6f, halo_col},
-                {1.0f, halo_col & k_alpha_mask_inv},
-            };
-            imgui.draw_list->AddCircleFilled(
-                pos_in_window,
-                radius * 1.8f,
-                Brush::Radial(pos_in_window, radius * 1.8f, Gradient {halo_stops}));
-        } else {
-            auto halo = FromU32(col);
-            halo.a /= 2;
-            imgui.draw_list->AddCircleFilled(pos_in_window, radius * 1.8f, ToU32(halo));
-        }
+        // A soft halo.
+        auto const halo_col = ChangeAlpha(col, 0.75f);
+        GradientStop const halo_stops[] {
+            {0.0f, halo_col},
+            {0.6f, halo_col},
+            {1.0f, halo_col & k_alpha_mask_inv},
+        };
+        imgui.draw_list->AddCircleFilled(pos_in_window,
+                                         radius * 1.8f,
+                                         Brush::Radial(pos_in_window, radius * 1.8f, Gradient {halo_stops}));
         col = ToU32(k_graph_handle_hover_col);
     }
     DrawGraphHandle(imgui, pos_in_window, radius, col);

@@ -597,16 +597,10 @@ static void DrawSwitchboardCard(GuiState& g, Rect card_r, SwitchboardCardOptions
                                      .alpha = options.body_hot  ? (u8)20
                                               : options.in_rack ? (u8)5
                                                                 : (u8)0});
-    if (FLOE_GUI_EFFECTS && options.in_rack) {
+    if (options.in_rack)
         DrawControlSurface(g.imgui, card_r, body_col, {.rounding = rounding, .emphasised = options.body_hot});
-    } else {
+    else
         draw_list.AddRectFilled(card_r, body_col, rounding);
-        draw_list.AddRect(card_r,
-                          ToU32(Col {.c = Col::White, .alpha = options.in_rack ? (u8)10 : (u8)0}),
-                          rounding,
-                          0b1111,
-                          WwToPixels(1.0f));
-    }
 
     auto const inactive_col = ToU32(Col {.c = Col::White, .alpha = options.body_hot ? (u8)80 : (u8)35});
 

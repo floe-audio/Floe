@@ -72,7 +72,7 @@ void DoCurveMap(GuiState& g,
     {
         draw_list.PathClear();
         DEFER {
-            auto const line_thickness = CurveLineThickness(FLOE_GUI_EFFECTS ? 1.5f : 1.0f);
+            auto const line_thickness = CurveLineThickness(1.5f);
             DrawGraphLineGlow(imgui, draw_list.path, ToU32(k_graph_highlight_col), line_thickness);
             draw_list.PathStroke(ToU32(k_graph_highlight_col), false, line_thickness);
         };

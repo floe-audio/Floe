@@ -566,8 +566,7 @@ void DoEnvelopeGui(GuiState& g,
         auto const bottom_left = imgui.ViewportPosToWindowPos({padded_x, padded_bottom});
 
         // The tinted area is toned down because an envelope's is large.
-        auto const area_col =
-            FLOE_GUI_EFFECTS ? ChangeAlpha(ToU32(k_graph_area_col), 0.75f) : ToU32(k_graph_shade_col);
+        auto const area_col = ChangeAlpha(ToU32(k_graph_area_col), 0.75f);
         auto const greyed_out_line_col = ToU32(k_graph_highlight_greyed_out_col);
         auto const line_col = ToU32(k_graph_highlight_col);
 
@@ -591,7 +590,7 @@ void DoEnvelopeGui(GuiState& g,
 
         // Lines.
         auto const active_line_col = greyed_out ? greyed_out_line_col : line_col;
-        auto const line_thickness = CurveLineThickness(FLOE_GUI_EFFECTS ? 1.5f : 1.0f);
+        auto const line_thickness = CurveLineThickness(1.5f);
         if (!greyed_out)
             DrawGraphLineGlow(imgui, line_points_for(adsr_window_points), active_line_col, line_thickness);
         if (base_differs) {
