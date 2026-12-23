@@ -112,7 +112,6 @@ struct FontAtlas {
     // Private
     ArrayList<FontConfig> config_data = {};
     bool Build(); // Build pixels data. This is automatically called by the GetTexData*** functions.
-    void RenderCustomTexData(int pass, struct stbrp_rect& rect);
 };
 
 // A straight edge blurred with a Gaussian. Position 0 is 3 standard deviations inside the edge (opaque), 0.5
