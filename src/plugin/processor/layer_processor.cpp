@@ -256,6 +256,13 @@ static SamplerRegions TriggeredRegions(sample_lib::LoadedInstrument const& inst,
     return result;
 }
 
+static SamplerRegions RegionsWithOneShot(SamplerRegions const& regions, bool one_shot) {
+    SamplerRegions result {};
+    for (auto const& region : regions)
+        if (sample_lib::IsOneShot(*region.region) == one_shot) AppendOrDrop(result, region);
+    return result;
+}
+
 // If more than 2 regions feather, only 2 of them are cross-faded; any others play at normal volume.
 static void ApplyVelocityFeathering(Span<SamplerRegion> regions, u16 velocity_999) {
     SamplerRegion* feather_region_1 = nullptr;
@@ -431,22 +438,38 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
         !HandleMonophonicNoteOn(layer, voice_pool, context))
         return;
 
-    auto const one_shot = sample_lib::IsOneShotTriggerEvent(args.trigger_event);
-    StartVoice(voice_pool,
-               layer.voice_controller,
-               {
-                   .initial_pitch = layer.voice_controller.tune_semitones,
-                   .midi_key_trigger = args.note,
-                   .note_num = note_for_samples,
-                   .note_vel = args.velocity,
-                   .note_volume_amp = amp,
-                   .lfo_start_state = lfo_start_state,
-                   .num_frames_before_starting = args.offset,
-                   .params = sound_params,
-                   .disable_vol_env = one_shot,
-                   .track_expression = !one_shot,
-               },
-               context);
+    auto const start_voice = [&](VoiceStartParams::Params const& params, bool one_shot) {
+        StartVoice(voice_pool,
+                   layer.voice_controller,
+                   {
+                       .initial_pitch = layer.voice_controller.tune_semitones,
+                       .midi_key_trigger = args.note,
+                       .note_num = note_for_samples,
+                       .note_vel = args.velocity,
+                       .note_volume_amp = amp,
+                       .lfo_start_state = lfo_start_state,
+                       .num_frames_before_starting = args.offset,
+                       .params = params,
+                       .disable_vol_env = one_shot,
+                       .track_expression = args.trigger_event == sample_lib::TriggerEvent::NoteOn,
+                   },
+                   context);
+    };
+
+    switch (sound_params.tag) {
+        case InstrumentType::Sampler: {
+            // A voice has a single volume envelope, so one-shot regions get a voice of their own.
+            auto sampler = sound_params.Get<VoiceStartParams::SamplerParams>();
+            auto const regions = sampler.voice_sample_params;
+            for (auto const one_shot : Array<bool, 2> {false, true}) {
+                sampler.voice_sample_params = RegionsWithOneShot(regions, one_shot);
+                if (sampler.voice_sample_params.size) start_voice(sampler, one_shot);
+            }
+            break;
+        }
+        case InstrumentType::WaveformSynth: start_voice(sound_params, false); break;
+        case InstrumentType::None: PanicIfReached(); break;
+    }
 }
 
 static bool NoNotesHeld(AudioProcessingContext const& context) {
@@ -1137,6 +1160,27 @@ void ResetLayerAudioProcessing(LayerProcessor& layer) {
     layer.gain_smoother.Reset();
 }
 
+TEST_CASE(TestRegionsWithOneShot) {
+    sample_lib::Region const sustained {};
+    sample_lib::Region const one_shot {.playback = {.one_shot = true}};
+    sample_lib::Region const release {.trigger = {.trigger_event = sample_lib::TriggerEvent::NoteOff}};
+
+    SamplerRegions regions {};
+    for (auto const region : Array {&sustained, &one_shot, &release})
+        Append(regions, SamplerRegion {.region = region});
+
+    auto const sustained_regions = RegionsWithOneShot(regions, false);
+    REQUIRE_EQ(sustained_regions.size, 1u);
+    CHECK(sustained_regions[0].region == &sustained);
+
+    auto const one_shot_regions = RegionsWithOneShot(regions, true);
+    REQUIRE_EQ(one_shot_regions.size, 2u);
+    CHECK(one_shot_regions[0].region == &one_shot);
+    CHECK(one_shot_regions[1].region == &release);
+
+    return k_success;
+}
+
 TEST_CASE(TestKeyRangeFade) {
     SUBCASE("fade in") {
         CHECK_EQ(KeyRangeFadeInAmp(0, 0, 0), 1.0f);
@@ -1168,4 +1212,7 @@ TEST_CASE(TestKeyRangeFade) {
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterLayerProcessorTests) { REGISTER_TEST(TestKeyRangeFade); }
+TEST_REGISTRATION(RegisterLayerProcessorTests) {
+    REGISTER_TEST(TestKeyRangeFade);
+    REGISTER_TEST(TestRegionsWithOneShot);
+}

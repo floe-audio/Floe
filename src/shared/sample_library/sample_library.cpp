@@ -533,6 +533,14 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& s
                     region.trigger.key_range.Overlaps(other_region.trigger.key_range) &&
                     region.trigger.velocity_range.Overlaps(other_region.trigger.velocity_range) &&
                     region.timbre_layering.layer_range->Overlaps(*other_region.timbre_layering.layer_range)) {
+                    if (IsOneShot(region) != IsOneShot(other_region)) {
+                        return (String)Format(
+                            arena,
+                            "Overlapping timbre layers must either all be one-shots or none be.\n"
+                            "{} overlaps {}",
+                            path::Filename(region.path.str),
+                            path::Filename(other_region.path.str));
+                    }
                     if (num_overlaps == 0)
                         first_overlap = &other_region;
                     else if (num_overlaps == 1)
