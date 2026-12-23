@@ -31,6 +31,7 @@ static bool AsyncLoadsInProgress(GuiState& g) {
         return true;
     for (auto& pct : g.engine.sample_lib_server_async_channel.instrument_loading_percents)
         if (pct.Load(LoadMemoryOrder::Relaxed) != -1) return true;
+    if (g.loading_floe_logo.IsInProgress()) return true;
     for (auto const& [_, imgs, _] : g.library_images.table)
         if (!IsSettled(imgs)) return true;
     for (auto const& [_, w, _] : g.waveform_images.table)

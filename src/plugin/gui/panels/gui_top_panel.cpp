@@ -6,6 +6,7 @@
 #include "shared/state/state_snapshot.hpp"
 
 #include "build_resources/embedded_files.h"
+#include "clap_interface/plugin.hpp"
 #include "engine/engine.hpp"
 #include "engine/loop_modes.hpp"
 #include "gui/controls/gui_pinned_view_toggle.hpp"
@@ -26,15 +27,37 @@
 #include "gui/panels/gui_ir_browser.hpp"
 #include "gui/panels/gui_legacy_params_panel.hpp"
 
-static Optional<ImageID> LogoImage(GuiState& g) {
-    if (!g.imgui.draw_list->renderer.ImageIdIsValid(g.floe_logo_image)) {
-        auto const data = EmbeddedLogoImage();
-        if (data.size) {
-            auto const pixels = MUST(DecodeImage({data.data, data.size}));
-            g.floe_logo_image = CreateImageIdChecked(g.imgui.draw_list->renderer, pixels);
-        }
-    }
-    return g.floe_logo_image;
+struct LogoImageResult {
+    Optional<ImageID> id; // Null while loading.
+    UiSize size;
+};
+
+static Optional<LogoImageResult> LogoImage(GuiState& g) {
+    auto& renderer = g.imgui.draw_list->renderer;
+
+    if (auto const pixels = g.loading_floe_logo.TryReleaseResult())
+        g.floe_logo_image = CreateImageIdChecked(renderer, *pixels);
+
+    if (renderer.ImageIdIsValid(g.floe_logo_image))
+        return LogoImageResult {.id = g.floe_logo_image, .size = g.floe_logo_image->size};
+
+    auto const data = EmbeddedLogoImage();
+    if (!data.size) return k_nullopt;
+
+    if (g.loading_floe_logo.IsInactive())
+        g.shared_engine_systems.thread_pool.Async(
+            g.loading_floe_logo,
+            ThreadPool::AsyncJob {
+                .work = []() -> ImageBytes {
+                    auto const data = EmbeddedLogoImage();
+                    return MUST(DecodeImage({data.data, data.size}));
+                },
+                .on_result_set = [instance_index =
+                                      g.engine.instance_index]() { RequestGuiUpdate(instance_index); },
+                .priority = JobPriority::High,
+            });
+
+    return LogoImageResult {.id = k_nullopt, .size = MUST(ReadImageSize({data.data, data.size}))};
 }
 
 static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
@@ -541,12 +564,12 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
     };
 
     auto const logo_image = LogoImage(g);
-    if (logo_image && All(logo_image->size.ToFloat2() > f32x2(0)))
+    if (logo_image)
         DoBox(builder,
               root,
               {
                   .size = scale_size_to_fit_height(logo_image->size.ToFloat2(), root_size.y * 0.5f),
-                  .image = {.id = logo_image.NullableValue()},
+                  .image = {.id = logo_image->id.NullableValue()},
                   .name = "top-panel.logo"_s,
               });
 

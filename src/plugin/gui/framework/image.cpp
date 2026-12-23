@@ -29,26 +29,26 @@ bool ImagePixelsAllocator::DoTryResizeInPlace(Span<u8> allocation, usize new_siz
 
 void ImagePixelsAllocator::DoFree(Span<u8> allocation) { stbi_image_free(allocation.data); }
 
-static ErrorCodeOr<ImageBytes> DecodeJpgOrPng(Span<u8 const> image_data) {
+ErrorCodeOr<UiSize> ReadImageSize(Span<u8 const> image_data) {
     if (!image_data.size) return ErrorCode(CommonError::InvalidFileFormat);
     if (image_data.size > (usize)LargestRepresentableValue<int>())
         return ErrorCode(CommonError::InvalidFileFormat);
 
+    int width;
+    int height;
+    int num_channels;
+    if (!stbi_info_from_memory(image_data.data, (int)image_data.size, &width, &height, &num_channels))
+        return ErrorCode(CommonError::InvalidFileFormat);
+    if (width <= 0 || height <= 0 || width > LargestRepresentableValue<u16>() ||
+        height > LargestRepresentableValue<u16>())
+        return ErrorCode(CommonError::InvalidFileFormat);
+
+    return UiSize {(u16)width, (u16)height};
+}
+
+static ErrorCodeOr<ImageBytes> DecodeJpgOrPng(Span<u8 const> image_data) {
     // Reject dimensions that don't fit ImageBytes before stb allocates the decoded buffer.
-    {
-        int header_width;
-        int header_height;
-        int header_channels;
-        if (!stbi_info_from_memory(image_data.data,
-                                   (int)image_data.size,
-                                   &header_width,
-                                   &header_height,
-                                   &header_channels))
-            return ErrorCode(CommonError::InvalidFileFormat);
-        if (header_width > LargestRepresentableValue<u16>() ||
-            header_height > LargestRepresentableValue<u16>())
-            return ErrorCode(CommonError::InvalidFileFormat);
-    }
+    TRY(ReadImageSize(image_data));
 
     // Always returns rgba because we specify k_rgba_channels as the output channels.
     int actual_number_channels;
@@ -610,11 +610,14 @@ TEST_CASE(TestDecodeImage) {
         REQUIRE(image.rgba);
         CHECK(image.size.width > 0);
         CHECK(image.size.height > 0);
+        CHECK(TRY(ReadImageSize({file.data, file.size})) == image.size);
         CHECK_EQ(image.rgba[3], 255); // JPEGs are always opaque.
         CHECK_EQ(image.rgba[image.NumBytes() - 1], 255);
     }
 
     SUBCASE("invalid data") {
+        CHECK(ReadImageSize({}).HasError());
+        CHECK(ReadImageSize("not an image"_s.ToByteSpan()).HasError());
         CHECK(DecodeImage({}).HasError());
         CHECK(DecodeImage("not an image"_s.ToByteSpan()).HasError());
     }

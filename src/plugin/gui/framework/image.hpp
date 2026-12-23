@@ -48,6 +48,9 @@ struct ImageF32 {
     UiSize size;
 };
 
+// Only reads the header, so it's much cheaper than decoding.
+ErrorCodeOr<UiSize> ReadImageSize(Span<u8 const> image_data);
+
 // The result is allocated with ImagePixelsAllocator.
 ErrorCodeOr<ImageBytes> DecodeImage(Span<u8 const> image_data);
 

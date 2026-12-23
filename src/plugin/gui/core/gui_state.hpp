@@ -124,6 +124,7 @@ struct GuiState : EngineListener {
     WaveformImagesTable waveform_images {};
     Array<WaveformHashDebounce, k_num_layers> waveform_hash_debounce {};
     Optional<ImageID> floe_logo_image {};
+    Future<ImageBytes> loading_floe_logo {};
 
     LibraryImagesTable library_images {};
 

@@ -245,6 +245,8 @@ GuiState::~GuiState() {
     ShutdownFileTrasher(file_trasher);
     Shutdown(license_file_read, shared_engine_systems.thread_pool);
     WriteFilesInBackgroundIfNeeded(shared_engine_systems);
+    if (auto const pixels = loading_floe_logo.ShutdownAndRelease(60000u))
+        pixels->Free(ImagePixelsAllocator::Instance());
     Shutdown(library_images);
     Shutdown(waveform_images);
 
