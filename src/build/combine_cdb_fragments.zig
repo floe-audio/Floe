@@ -328,8 +328,8 @@ const TestFixture = struct {
     fn fragmentJson(fixture: *TestFixture, source_file: []const u8, flag: []const u8) ![]u8 {
         return std.fmt.allocPrint(
             fixture.arena_state.allocator(),
-            "{{ \"directory\": \"{s}\", \"file\": \"{s}\", \"output\": \"out.o\", \"arguments\": [\"zig\", \"{s}\"]}},\n",
-            .{ fixture.root_path, source_file, flag },
+            "{{ \"directory\": {f}, \"file\": \"{s}\", \"output\": \"out.o\", \"arguments\": [\"zig\", \"{s}\"]}},\n",
+            .{ std.json.fmt(fixture.root_path, .{}), source_file, flag },
         );
     }
 

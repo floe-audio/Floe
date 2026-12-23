@@ -2749,12 +2749,13 @@ TEST_CASE(TestTextedit) {
     }
 
     SUBCASE("multiline input returns a row for each wrapped line") {
-        auto frame_input = tester.scratch_arena.New<GuiFrameInput>();
-        auto frame_output = tester.scratch_arena.New<GuiFrameOutput>();
-        frame_input->renderer = &renderer;
-        frame_input->window_size = {200, 200};
-        frame_input->cursor_pos = {-1, -1};
-        SetGuiIo(frame_input, frame_output);
+        GuiFrameInput frame_input {};
+        GuiFrameOutput frame_output {};
+        DEFER { frame_output.draw_list_allocator.Clear(); };
+        frame_input.renderer = &renderer;
+        frame_input.window_size = {200, 200};
+        frame_input.cursor_pos = {-1, -1};
+        SetGuiIo(&frame_input, &frame_output);
         DEFER { SetGuiIo(nullptr, nullptr); };
 
         imgui.BeginFrame({.scrollbar_visibility = ViewportScrollbarVisibility::Never}, fonts);
@@ -2795,18 +2796,19 @@ TEST_CASE(TestViewportOrder) {
     DEFER { fonts.Pop(); };
     TexteditTestRenderer renderer;
 
-    auto frame_input = tester.scratch_arena.New<GuiFrameInput>();
-    auto frame_output = tester.scratch_arena.New<GuiFrameOutput>();
-    frame_input->renderer = &renderer;
-    frame_input->window_size = {200, 200};
-    frame_input->cursor_pos = {-1, -1};
-    SetGuiIo(frame_input, frame_output);
+    GuiFrameInput frame_input {};
+    GuiFrameOutput frame_output {};
+    DEFER { frame_output.draw_list_allocator.Clear(); };
+    frame_input.renderer = &renderer;
+    frame_input.window_size = {200, 200};
+    frame_input.cursor_pos = {-1, -1};
+    SetGuiIo(&frame_input, &frame_output);
     DEFER { SetGuiIo(nullptr, nullptr); };
 
     Context imgui {tester.scratch_arena};
 
     auto const run_frame = [&](Span<ViewportConfig const> configs) {
-        Clear(frame_output->draw_lists);
+        Clear(frame_output.draw_lists);
         imgui.BeginFrame({.scrollbar_visibility = ViewportScrollbarVisibility::Never}, fonts);
         for (auto const [index, config] : Enumerate(configs)) {
             auto cfg = config;
@@ -2820,7 +2822,7 @@ TEST_CASE(TestViewportOrder) {
     auto const draw_position = [&](Id id) {
         auto const viewport = imgui.FindViewport(id);
         REQUIRE(viewport);
-        auto const position = Find(frame_output->draw_lists, viewport->draw_list);
+        auto const position = Find(frame_output.draw_lists, viewport->draw_list);
         REQUIRE(position);
         return *position;
     };

@@ -2216,7 +2216,7 @@ BENCHMARK_FN void BenchmarkDrawListSolidShapes() {
 
     DrawFramesForBenchmark(5000, [&](DrawList& d) {
         for (auto const index : Range(100u)) {
-            auto const pos = f32x2 {(f32)(index % 10), (f32)(index / 10)} * 40;
+            auto const pos = f32x2 {(f32)(index % 10), (f32)(u32)(index / 10)} * 40;
             d.AddRectFilled(pos, pos + 30, k_test_col, 5);
             d.AddRect(pos, pos + 30, k_test_col, 5);
             d.AddLine(pos, pos + f32x2 {30, 17}, k_test_col, 1.5f);
@@ -2231,7 +2231,7 @@ BENCHMARK_FN void BenchmarkDrawListBrushes() {
     auto const gradient = Gradient::Even(Array {k_test_col, faded_col, k_test_col});
     DrawFramesForBenchmark(4000, [&](DrawList& d) {
         for (auto const index : Range(20u)) {
-            auto const pos = f32x2 {(f32)(index % 5), (f32)(index / 5)} * 40;
+            auto const pos = f32x2 {(f32)(index % 5), (f32)(u32)(index / 5)} * 40;
             Rect const r {.pos = pos, .size = 30};
             d.AddRectFilled(r, Brush::Linear(pos, pos + 30, gradient), 5);
             d.AddCircleFilled(r.Centre(), 15, Brush::Radial(r.Centre(), 15, {k_test_col, faded_col}));
