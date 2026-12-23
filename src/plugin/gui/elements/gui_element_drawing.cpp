@@ -612,6 +612,13 @@ static constexpr Col k_meter_warning_col {.c = Col::Yellow};
 static constexpr Col k_meter_overload_col {.c = Col::Red};
 static constexpr Col k_meter_clipping_col {.c = Col::Error};
 
+// Meter channels are narrow, so their rounding is scaled down to suit.
+static f32 MeterChannelRounding(s32 channel_width) {
+    auto const rounding_full = WwToPixels(k_corner_rounding);
+    if constexpr (FLOE_GUI_EFFECTS) return Min(rounding_full, (f32)channel_width * 0.3f);
+    return channel_width < (s32)(rounding_full * 2) ? 0.0f : rounding_full;
+}
+
 void DrawPeakMeter(imgui::Context& imgui,
                    Rect r,
                    StereoPeakMeter const* level,
@@ -639,8 +646,7 @@ void DrawPeakMeter(imgui::Context& imgui,
     auto const chan_w = (meter_w - gap) / 2;
     s32 const chan_xs[2] = {pad_left, pad_left + chan_w + gap};
 
-    auto const rounding_full = WwToPixels(k_corner_rounding);
-    auto const rounding = chan_w < (s32)(rounding_full * 2) ? 0.0f : rounding_full;
+    auto const rounding = MeterChannelRounding(chan_w);
 
     // Segment boundaries as integer y-offsets from origin.
     auto const top_seg_y = (s32)((1 - MapTo01(0.0f, k_min_db, k_max_db)) * (f32)total_h);
@@ -792,6 +798,23 @@ void DrawPeakMeter(imgui::Context& imgui,
         }
     }
 
+    if constexpr (FLOE_GUI_EFFECTS) {
+        // The bars deepen towards the bottom. The gradient spans the whole meter, so the shade at any height
+        // stays put as the level moves, and the warning colours at the top are left untouched.
+        Rect const meter_r {.xywh = {origin_x, origin_y, (f32)total_w, (f32)total_h}};
+        for (auto const chan_index : Range(k_num_channels)) {
+            auto const level_y = level_ys[chan_index];
+            if (level_y >= total_h) continue;
+            auto const chan_x = chan_xs[chan_index];
+            imgui.draw_list->AddRectFilled(
+                Rect::FromMinMax({origin_x + (f32)chan_x, origin_y + (f32)level_y},
+                                 {origin_x + (f32)(chan_x + chan_w), origin_y + (f32)total_h}),
+                Brush::Vertical(meter_r, {WebHex(0x000000, 0), WebHex(0x000000, 60)}),
+                rounding,
+                0b0011);
+        }
+    }
+
     // Peak-hold lines. Positioned with the same rounding as the level bars so a line sits exactly at the
     // top edge of where the level actually reached, never above it, and coloured to match the segment it
     // falls in.
@@ -846,8 +869,7 @@ void DrawGainReductionMeter(imgui::Context& imgui, Rect r, DrawGainReductionMete
     auto const bar_x0 = origin_x + (f32)bar_inset;
     auto const bar_x1 = bar_x0 + (f32)chan_w;
 
-    auto const rounding_full = WwToPixels(k_corner_rounding);
-    auto const rounding = chan_w < (s32)(rounding_full * 2) ? 0.0f : rounding_full;
+    auto const rounding = MeterChannelRounding(chan_w);
 
     imgui.draw_list->AddRectFilled(f32x2 {bar_x0, origin_y},
                                    f32x2 {bar_x1, origin_y + (f32)total_h},
@@ -876,8 +898,7 @@ void DrawLoudnessMeter(imgui::Context& imgui, Rect r, DrawLoudnessMeterOptions c
     auto const bar_x0 = origin_x + (f32)bar_inset;
     auto const bar_x1 = bar_x0 + (f32)bar_w;
 
-    auto const rounding_full = WwToPixels(k_corner_rounding);
-    auto const rounding = bar_w < (s32)(rounding_full * 2) ? 0.0f : rounding_full;
+    auto const rounding = MeterChannelRounding(bar_w);
 
     auto const clamp_lufs = [&](f32 lufs) { return Clamp(lufs, options.min_lufs, options.max_lufs); };
     auto const y_for_lufs = [&](f32 lufs) {
