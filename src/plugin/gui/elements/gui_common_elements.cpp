@@ -92,6 +92,9 @@ Box DoMidPanelIconButton(GuiBuilder& builder, Box row, MidPanelIconButtonOptions
             case MidPanelIcon::Unload: v = {ICON_FA_XMARK, k_font_icons_size * 0.9f, true}; break;
             case MidPanelIcon::Power: v = {ICON_FA_POWER_OFF, k_font_icons_size * 0.85f, true}; break;
             case MidPanelIcon::Seed: v = {ICON_FA_SEEDLING, k_font_icons_size * 0.85f, true}; break;
+            case MidPanelIcon::SectionMenu:
+                v = {ICON_FA_ELLIPSIS_VERTICAL, k_font_icons_size * 0.85f, false};
+                break;
             // The glyph itself shows the state: shared grains stay sparse, per-voice grains pile up.
             case MidPanelIcon::ShareGrains:
                 v = {options.is_on ? ICON_CUSTOM_GRAINS_SPARSE : ICON_CUSTOM_GRAINS_DENSE,

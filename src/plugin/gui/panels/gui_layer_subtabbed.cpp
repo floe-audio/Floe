@@ -25,6 +25,7 @@
 #include "gui/panels/gui_common_browser.hpp"
 #include "gui/panels/gui_layer_common.hpp"
 #include "gui/panels/gui_macros.hpp"
+#include "gui/panels/gui_section_menu.hpp"
 #include "processor/granular.hpp"
 #include "processor/layer_processor.hpp"
 #include "processor/processor.hpp"
@@ -59,6 +60,32 @@ static bool IsArpSectionScreenshotRequest() {
     return false;
 }
 
+static ParameterModule ModuleForPage(LayerPageType page) {
+    switch (page) {
+        case LayerPageType::Main: return ParameterModule::Main;
+        case LayerPageType::Playback: return ParameterModule::Playback;
+        case LayerPageType::Lfo: return ParameterModule::Lfo;
+        case LayerPageType::Eq: return ParameterModule::Eq;
+        case LayerPageType::Config: return ParameterModule::Config;
+        case LayerPageType::Arp: return ParameterModule::Arp;
+        case LayerPageType::Count: break;
+    }
+    PanicIfReached();
+}
+
+static String PageName(LayerPageType page) {
+    switch (page) {
+        case LayerPageType::Main: return "MAIN"_s;
+        case LayerPageType::Playback: return "PLAYBACK"_s;
+        case LayerPageType::Eq: return "EQ"_s;
+        case LayerPageType::Config: return "CONFIG"_s;
+        case LayerPageType::Lfo: return "LFO"_s;
+        case LayerPageType::Arp: return "ARP"_s;
+        case LayerPageType::Count: break;
+    }
+    PanicIfReached();
+}
+
 static void DoTabRightClickMenu(GuiState& g,
                                 Box tab_button,
                                 u8 layer_index,
@@ -81,38 +108,12 @@ static void DoTabRightClickMenu(GuiState& g,
                       .name = layer_index == 0 && tab_module == ParameterModule::Main ? "layer-tab-menu"_s
                                                                                       : String {},
                   });
-        StateSnapshotSection const target {ModuleTabSection {LayerModuleFromIndex(layer_index), tab_module}};
-
-        if (MenuItem(g.builder,
-                     root,
-                     {
-                         .text = Format(g.scratch_arena, "Copy {}"_s, tab_name),
-                         .no_icon_gap = true,
-                     })
-                .button_fired) {
-            CopySectionToClipboard(g, target);
-        }
-
-        auto const can_paste = g.snapshot_clipboard.HasValue() &&
-                               g.snapshot_clipboard->section.tag == StateSnapshotSectionKind::ModuleTab &&
-                               g.snapshot_clipboard->section.Get<ModuleTabSection>().subtab == tab_module;
-
-        if (MenuItem(g.builder,
-                     root,
-                     {
-                         .text = Format(g.scratch_arena, "Paste {}"_s, tab_name),
-                         .mode = can_paste ? MenuItemOptions::Mode::Active : MenuItemOptions::Mode::Disabled,
-                         .no_icon_gap = true,
-                     })
-                .button_fired &&
-            can_paste) {
-            ApplySectionOfState(g.engine,
-                                g.snapshot_clipboard->snapshot,
-                                g.snapshot_clipboard->section,
-                                target);
-        }
-
-        DoResetSectionMenuItems(g, root, target, tab_name);
+        DoSectionMenuItems(g,
+                           root,
+                           {
+                               .section = ModuleTabSection {LayerModuleFromIndex(layer_index), tab_module},
+                               .name = tab_name,
+                           });
     });
 }
 
@@ -473,10 +474,50 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
 }
 
 static void DoInstSelector(GuiState& g, GuiFrameContext const& frame_context, u8 layer_index, Box root) {
+    auto const row = DoBox(g.builder,
+                           root,
+                           {
+                               .size = {k_fill, k_mid_button_height},
+                               .gap = 4,
+                               .direction = Direction::Row,
+                           });
+
+    // The layer's number stands for the layer as a whole. It's here rather than with the mixer controls so
+    // that it's also available when the layer is empty.
+    auto const layer_number = DoBox(g.builder,
+                                    row,
+                                    {
+                                        .id_extra = layer_index,
+                                        .size = {18, k_fill},
+                                        .direction = Direction::Row,
+                                        .align = Align::Middle,
+                                        .cross_align = CrossAlign::Middle,
+                                        .fill = k_glass_control_back_col,
+                                        .radius = k_corner_rounding,
+                                        .button = true,
+                                        .tooltip = LayerMenuTooltip(g, layer_index),
+                                        .tooltip_footer = k_section_menu_tooltip_footer,
+                                        .name = layer_index == 0 ? "layer-top.number"_s : String {},
+                                    });
+    DoBox(g.builder,
+          layer_number,
+          {
+              .text = Format(g.scratch_arena, "{}", layer_index + 1),
+              .font = FontType::Heading3,
+              .text_colour =
+                  ColSet {
+                      .base = Col {.c = Col::White, .alpha = 170},
+                      .hot = Col {.c = Col::White, .alpha = 230},
+                      .active = Col {.c = Col::White, .alpha = 255},
+                  },
+              .text_justify = TextJustification::Centred,
+          });
+    DoLayerMenu(g, layer_number, layer_index, layer_number.button_fired);
+
     auto const bounds = DoBox(g.builder,
-                              root,
+                              row,
                               {
-                                  .size = {k_fill, k_mid_button_height},
+                                  .size = k_fill,
                               });
 
     g.imgui.PushId(layer_index);
@@ -778,18 +819,7 @@ static void DoPageTabs(GuiState& g, u8 layer_index, Box parent) {
             result;
         });
 
-        auto const name = [&]() -> String {
-            switch (page_type) {
-                case LayerPageType::Main: return "MAIN"_s;
-                case LayerPageType::Playback: return "PLAYBACK"_s;
-                case LayerPageType::Eq: return "EQ"_s;
-                case LayerPageType::Config: return "CONFIG"_s;
-                case LayerPageType::Lfo: return "LFO"_s;
-                case LayerPageType::Arp: return "ARP"_s;
-                case LayerPageType::Count: PanicIfReached();
-            }
-            return {};
-        }();
+        auto const name = PageName(page_type);
 
         auto const tooltip = [&]() -> String {
             switch (page_type) {
@@ -822,19 +852,7 @@ static void DoPageTabs(GuiState& g, u8 layer_index, Box parent) {
 
         if (tab_btn.button_fired) layer_state.selected_page = page_type;
 
-        auto const tab_module = ({
-            ParameterModule m {};
-            switch (page_type) {
-                case LayerPageType::Main: m = ParameterModule::Main; break;
-                case LayerPageType::Playback: m = ParameterModule::Playback; break;
-                case LayerPageType::Lfo: m = ParameterModule::Lfo; break;
-                case LayerPageType::Eq: m = ParameterModule::Eq; break;
-                case LayerPageType::Config: m = ParameterModule::Config; break;
-                case LayerPageType::Arp: m = ParameterModule::Arp; break;
-                case LayerPageType::Count: PanicIfReached();
-            }
-            m;
-        });
+        auto const tab_module = ModuleForPage(page_type);
         DoTabRightClickMenu(g, tab_btn, layer_index, tab_module, name, (u64)(i + (layer_index * 16)));
     }
 

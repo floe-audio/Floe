@@ -53,7 +53,7 @@ struct MidPanelPrevNextButtonsOptions {
 MidPanelPrevNextButtonsResult
 DoMidPanelPrevNextButtons(GuiBuilder& builder, Box row, MidPanelPrevNextButtonsOptions const& options = {});
 
-enum class MidPanelIcon : u8 { Shuffle, Unload, Power, Seed, ShareGrains };
+enum class MidPanelIcon : u8 { Shuffle, Unload, Power, Seed, ShareGrains, SectionMenu };
 
 struct MidPanelIconButtonOptions {
     MidPanelIcon icon;

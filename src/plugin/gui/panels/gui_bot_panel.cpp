@@ -11,6 +11,7 @@
 #include "gui/elements/gui_element_drawing.hpp"
 #include "gui/elements/gui_modal.hpp"
 #include "gui/elements/gui_param_elements.hpp"
+#include "gui/panels/gui_section_menu.hpp"
 #include "processor/processor.hpp"
 
 static bool IconButton(GuiBuilder& builder,
@@ -173,34 +174,45 @@ static void DoBotPanel(GuiState& g) {
                                     .name = "bot-panel.tabs"_s,
                                 });
 
-        auto const tab_button =
-            [&](BottomPanelType type, TooltipString tooltip, u64 id_extra = SourceLocationHash()) {
-                auto const name = [type]() -> String {
-                    switch (type) {
-                        case BottomPanelType::Play: return "PLAY"_s;
-                        case BottomPanelType::EditMacros: return "MACROS"_s;
-                        case BottomPanelType::Count: PanicIfReached();
-                    }
-                }();
-                return DoTabButton(builder,
-                                   tabs,
-                                   name,
-                                   {
-                                       .is_selected = type == g.bottom_panel_state.type,
-                                       .width = k_fill,
-                                       .tooltip = tooltip,
-                                   },
-                                   id_extra);
-            };
+        auto const tab_button = [&](BottomPanelType type,
+                                    TooltipString tooltip,
+                                    String tooltip_footer = {},
+                                    u64 id_extra = SourceLocationHash()) {
+            auto const name = [type]() -> String {
+                switch (type) {
+                    case BottomPanelType::Play: return "PLAY"_s;
+                    case BottomPanelType::EditMacros: return "MACROS"_s;
+                    case BottomPanelType::Count: PanicIfReached();
+                }
+            }();
+            return DoTabButton(builder,
+                               tabs,
+                               name,
+                               {
+                                   .is_selected = type == g.bottom_panel_state.type,
+                                   .width = k_fill,
+                                   .tooltip = tooltip,
+                                   .tooltip_footer = tooltip_footer,
+                               },
+                               id_extra);
+        };
 
         Optional<BottomPanelType> new_panel {};
 
         if (tab_button(BottomPanelType::Play, "Play tab: core UI for playing sounds"_s).button_fired)
             new_panel = BottomPanelType::Play;
 
-        if (tab_button(BottomPanelType::EditMacros, "Edit macros tab: change macro destinations and names"_s)
-                .button_fired)
-            new_panel = BottomPanelType::EditMacros;
+        auto const macros_tab = tab_button(BottomPanelType::EditMacros,
+                                           "Edit macros tab: change macro destinations and names"_s,
+                                           k_right_click_tooltip_footer);
+        if (macros_tab.button_fired) new_panel = BottomPanelType::EditMacros;
+        DoSectionMenuFor(g,
+                         macros_tab,
+                         {
+                             .section = AllMacrosSection {},
+                             .name = "Macros"_s,
+                         },
+                         false);
 
         if (new_panel) g.bottom_panel_state.type = *new_panel;
     }

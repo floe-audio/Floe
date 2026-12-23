@@ -40,6 +40,7 @@
 #include "gui/panels/gui_prefs_panel.hpp"
 #include "gui/panels/gui_preset_browser.hpp"
 #include "gui/panels/gui_save_preset_panel.hpp"
+#include "gui/panels/gui_section_menu.hpp"
 
 struct GuiFrameInput;
 
@@ -170,6 +171,7 @@ struct GuiState : EngineListener {
     sample_lib_server::AsyncCommsChannel& sample_lib_server_async_channel;
     FileTrasher file_trasher;
     LicenseFileReadOperation license_file_read;
+    SectionMenuState section_menu_state;
 };
 
 void GuiUpdate(GuiState& g);

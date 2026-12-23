@@ -340,3 +340,18 @@ export fn GetEmbeddedIrs() c.EmbeddedIrs {
         .count = embedded_irs.len,
     };
 }
+
+// Factory section presets, in the order they're shown. To add one, save it in Floe, copy the .floe-section file
+// into build_resources/section_presets and list it here:
+//     .{
+//         .data = embeddedFile("section_presets/slow-drift.floe-section"),
+//         .name = embeddedString("Slow Drift"),
+//     },
+const embedded_section_presets = [_]c.EmbeddedSectionPreset{};
+
+export fn GetEmbeddedSectionPresets() c.EmbeddedSectionPresets {
+    return .{
+        .presets = &embedded_section_presets,
+        .count = embedded_section_presets.len,
+    };
+}

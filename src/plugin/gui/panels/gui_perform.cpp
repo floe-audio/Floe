@@ -26,6 +26,7 @@
 #include "gui/panels/gui_layer_common.hpp"
 #include "gui/panels/gui_mid_panel.hpp"
 #include "gui/panels/gui_preset_browser.hpp"
+#include "gui/panels/gui_section_menu.hpp"
 #include "processor/layer_processor.hpp"
 #include "processor/processor.hpp"
 #include "servers/preset_server.hpp"
@@ -293,15 +294,25 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                                                .cross_align = CrossAlign::Start,
                                            });
 
-            DoBox(builder,
-                  heading_row,
-                  {
-                      .text = Format(g.scratch_arena, "LAYER {}", layer_index + 1),
-                      .font = FontType::Heading3,
-                      .text_colour = Col {.c = Col::White, .alpha = (u8)(active ? 100 : 60)},
-                      .text_justify = TextJustification::CentredLeft,
-                      .margins = {.l = 2, .t = 10},
-                  });
+            auto const layer_label =
+                DoBox(builder,
+                      heading_row,
+                      {
+                          .text = Format(g.scratch_arena, "LAYER {}", layer_index + 1),
+                          .font = FontType::Heading3,
+                          .text_colour =
+                              ColSet {
+                                  .base = Col {.c = Col::White, .alpha = (u8)(active ? 100 : 60)},
+                                  .hot = Col {.c = Col::White, .alpha = 200},
+                                  .active = Col {.c = Col::White, .alpha = 200},
+                              },
+                          .text_justify = TextJustification::CentredLeft,
+                          .margins = {.l = 2, .t = 10},
+                          .button = true,
+                          .tooltip = LayerMenuTooltip(g, (u8)layer_index),
+                          .tooltip_footer = k_section_menu_tooltip_footer,
+                      });
+            DoLayerMenu(g, layer_label, (u8)layer_index, layer_label.button_fired);
 
             DoBox(builder,
                   heading_row,
@@ -680,7 +691,43 @@ static void DoMacrosColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                                   .name = "perform.macros"_s,
                               });
 
-    DoSectionLabel(builder, column, "MACROS"_s);
+    auto const heading = DoBox(builder,
+                               column,
+                               {
+                                   .gap = 4,
+                                   .direction = Direction::Row,
+                                   .cross_align = CrossAlign::Middle,
+                                   .button = true,
+                                   .tooltip = "All four macros: their names, values and what they control."_s,
+                                   .tooltip_footer = k_section_menu_tooltip_footer,
+                               });
+    auto const heading_colours = Colours {ColSet {
+        .base = Col {.c = Col::White, .alpha = 120},
+        .hot = Col {.c = Col::White, .alpha = 200},
+        .active = Col {.c = Col::White, .alpha = 200},
+    }};
+    DoBox(builder,
+          heading,
+          {
+              .text = "MACROS"_s,
+              .font = FontType::Heading3,
+              .text_colour = heading_colours,
+          });
+    DoBox(builder,
+          heading,
+          {
+              .text = ICON_FA_CARET_DOWN,
+              .font = FontType::Icons,
+              .font_size = k_font_icons_size * 0.6f,
+              .text_colour = heading_colours,
+          });
+    DoSectionMenuFor(g,
+                     heading,
+                     {
+                         .section = AllMacrosSection {},
+                         .name = "Macros"_s,
+                     },
+                     heading.button_fired);
 
     // 2x2 grid
     auto const grid = DoBox(builder,

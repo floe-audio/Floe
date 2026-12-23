@@ -189,6 +189,14 @@ struct FxRackSection {
     bool operator==(FxRackSection const&) const = default;
 };
 
+struct AllLayersSection {
+    bool operator==(AllLayersSection const&) const = default;
+};
+
+struct AllMacrosSection {
+    bool operator==(AllMacrosSection const&) const = default;
+};
+
 enum class StateSnapshotSectionKind : u8 {
     Param,
     Macro,
@@ -201,6 +209,8 @@ enum class StateSnapshotSectionKind : u8 {
     EqBand,
     Effect,
     FxRack,
+    AllLayers,
+    AllMacros,
 };
 
 using StateSnapshotSection =
@@ -215,11 +225,27 @@ using StateSnapshotSection =
                 TypeAndTag<ModuleTabSection, StateSnapshotSectionKind::ModuleTab>,
                 TypeAndTag<EqBandSection, StateSnapshotSectionKind::EqBand>,
                 TypeAndTag<EffectSection, StateSnapshotSectionKind::Effect>,
-                TypeAndTag<FxRackSection, StateSnapshotSectionKind::FxRack>>;
+                TypeAndTag<FxRackSection, StateSnapshotSectionKind::FxRack>,
+                TypeAndTag<AllLayersSection, StateSnapshotSectionKind::AllLayers>,
+                TypeAndTag<AllMacrosSection, StateSnapshotSectionKind::AllMacros>>;
 
 struct ApplySectionOptions {
     // Leave the target's enablement alone: an effect's On parameter and whether it's in the rack.
     bool preserve_enablement;
+    String undo_name = "Apply section"_s;
 };
+
+// Calls the function with every parameter in the source section, paired with its equivalent in the target
+// section. Does nothing if the sections aren't compatible.
+void ForEachSectionParam(StateSnapshotSection const& source_section,
+                         StateSnapshotSection const& target_section,
+                         FunctionRef<void(ParamIndex source, ParamIndex target)> function);
+
+// Copies everything belonging to the section, leaving the rest of the target alone. Does nothing if the
+// sections aren't compatible.
+void CopySection(StateSnapshot& target,
+                 StateSnapshot const& source,
+                 StateSnapshotSection const& source_section,
+                 StateSnapshotSection const& target_section);
 
 StateSnapshot const& DefaultStateSnapshot();

@@ -441,41 +441,18 @@ static void SendMacroDestination(AudioProcessor& processor, u8 macro_index, u8 d
                         });
 }
 
-struct EqBandResolved {
-    ParamIndex type, freq, reso, gain;
-};
+static void ApplyMacro(Engine& engine, StateSnapshot const& source, u8 src, u8 dst) {
+    engine.macro_names[dst] = source.macro_names[src];
+    engine.processor.main_macro_destinations[dst] = source.macro_destinations[src];
+    for (auto const d : Range<u8>(k_max_macro_destinations))
+        SendMacroDestination(engine.processor, dst, d);
+}
 
-static EqBandResolved ResolveEqBand(ParameterModule scope, u8 band) {
-    ASSERT(band < k_num_eq_bands);
-    if (auto const layer = LayerIndexFromModule(scope)) {
-        constexpr LayerParamIndex k_lp[k_num_eq_bands][4] = {
-            {LayerParamIndex::EqType1,
-             LayerParamIndex::EqFreq1,
-             LayerParamIndex::EqResonance1,
-             LayerParamIndex::EqGain1},
-            {LayerParamIndex::EqType2,
-             LayerParamIndex::EqFreq2,
-             LayerParamIndex::EqResonance2,
-             LayerParamIndex::EqGain2},
-            {LayerParamIndex::EqType3,
-             LayerParamIndex::EqFreq3,
-             LayerParamIndex::EqResonance3,
-             LayerParamIndex::EqGain3},
-        };
-        return {
-            ParamIndexFromLayerParamIndex(*layer, k_lp[band][0]),
-            ParamIndexFromLayerParamIndex(*layer, k_lp[band][1]),
-            ParamIndexFromLayerParamIndex(*layer, k_lp[band][2]),
-            ParamIndexFromLayerParamIndex(*layer, k_lp[band][3]),
-        };
-    }
-    ASSERT(scope == ParameterModule::Effect);
-    constexpr ParamIndex k_pi[k_num_eq_bands][4] = {
-        {ParamIndex::EqType1, ParamIndex::EqFreq1, ParamIndex::EqResonance1, ParamIndex::EqGain1},
-        {ParamIndex::EqType2, ParamIndex::EqFreq2, ParamIndex::EqResonance2, ParamIndex::EqGain2},
-        {ParamIndex::EqType3, ParamIndex::EqFreq3, ParamIndex::EqResonance3, ParamIndex::EqGain3},
-    };
-    return {k_pi[band][0], k_pi[band][1], k_pi[band][2], k_pi[band][3]};
+static void ApplyLayer(Engine& engine, StateSnapshot const& source, u8 src, u8 dst) {
+    CopyLayerArpState(engine, source, src, dst);
+    CopyLayerVelocity(engine, source, src, dst);
+    CopyLayerHarmony(engine, source, src, dst);
+    LoadInstrument(engine, dst, source.inst_ids[src]);
 }
 
 void ApplySectionOfState(Engine& engine,
@@ -486,33 +463,33 @@ void ApplySectionOfState(Engine& engine,
     ASSERT(g_is_logical_main_thread);
     if (source_section.tag != target_section.tag) return;
 
-    BeginUndoableStep(engine, "Apply section"_s);
+    BeginUndoableStep(engine, options.undo_name);
     DEFER { EndUndoableStep(engine); };
 
-    auto const set_param = [&](ParamIndex src, ParamIndex dst) {
+    ForEachSectionParam(source_section, target_section, [&](ParamIndex src, ParamIndex dst) {
         if (options.preserve_enablement && IsEffectOnParam(dst)) return;
         auto const& dst_range = k_param_descriptors[ToInt(dst)].linear_range;
         SetParameterValue(engine.processor,
                           dst,
                           Clamp(source.param_values[ToInt(src)], dst_range.min, dst_range.max),
                           {});
-    };
+    });
 
+    // Everything that isn't a parameter. CopySection() is the equivalent for snapshots.
     switch (source_section.tag) {
-        case StateSnapshotSectionKind::Param: {
-            set_param(source_section.Get<ParamSection>().param, target_section.Get<ParamSection>().param);
+        case StateSnapshotSectionKind::Param:
+        case StateSnapshotSectionKind::Envelope:
+        case StateSnapshotSectionKind::EqBand: break;
+        case StateSnapshotSectionKind::Macro: {
+            ApplyMacro(engine,
+                       source,
+                       source_section.Get<MacroSection>().macro_index,
+                       target_section.Get<MacroSection>().macro_index);
             break;
         }
-        case StateSnapshotSectionKind::Macro: {
-            auto const src = source_section.Get<MacroSection>().macro_index;
-            auto const dst = target_section.Get<MacroSection>().macro_index;
-            ASSERT(src < k_num_macros && dst < k_num_macros);
-
-            set_param(ParamIndexFromMacroIndex(src), ParamIndexFromMacroIndex(dst));
-            engine.macro_names[dst] = source.macro_names[src];
-            engine.processor.main_macro_destinations[dst] = source.macro_destinations[src];
-            for (auto const d : Range<u8>(k_max_macro_destinations))
-                SendMacroDestination(engine.processor, dst, d);
+        case StateSnapshotSectionKind::AllMacros: {
+            for (auto const macro_index : Range<u8>(k_num_macros))
+                ApplyMacro(engine, source, macro_index, macro_index);
             break;
         }
         case StateSnapshotSectionKind::MacroDestination: {
@@ -541,117 +518,49 @@ void ApplySectionOfState(Engine& engine,
             CopyLayerVelocity(engine, source, src, dst);
             break;
         }
-        case StateSnapshotSectionKind::Envelope: {
-            auto const src_sel = source_section.Get<EnvelopeSection>();
-            auto const dst_sel = target_section.Get<EnvelopeSection>();
-            ASSERT(src_sel.layer_index < k_num_layers && dst_sel.layer_index < k_num_layers);
-            if (src_sel.kind != dst_sel.kind) break;
-
-            auto const params = [&]() {
-                switch (src_sel.kind) {
-                    case EnvelopeSection::Kind::Volume:
-                        return Array {LayerParamIndex::VolumeAttack,
-                                      LayerParamIndex::VolumeDecay,
-                                      LayerParamIndex::VolumeSustain,
-                                      LayerParamIndex::VolumeRelease};
-                    case EnvelopeSection::Kind::Filter:
-                        return Array {LayerParamIndex::FilterAttack,
-                                      LayerParamIndex::FilterDecay,
-                                      LayerParamIndex::FilterSustain,
-                                      LayerParamIndex::FilterRelease};
-                }
-            }();
-
-            for (auto const lp : params)
-                set_param(ParamIndexFromLayerParamIndex(src_sel.layer_index, lp),
-                          ParamIndexFromLayerParamIndex(dst_sel.layer_index, lp));
+        case StateSnapshotSectionKind::Layer: {
+            ApplyLayer(engine,
+                       source,
+                       source_section.Get<LayerSection>().layer_index,
+                       target_section.Get<LayerSection>().layer_index);
             break;
         }
-        case StateSnapshotSectionKind::Layer: {
-            auto const src = source_section.Get<LayerSection>().layer_index;
-            auto const dst = target_section.Get<LayerSection>().layer_index;
-            ASSERT(src < k_num_layers && dst < k_num_layers);
-            for (auto const i : Range(k_num_layer_parameters)) {
-                auto const lp = (LayerParamIndex)i;
-                set_param(ParamIndexFromLayerParamIndex(src, lp), ParamIndexFromLayerParamIndex(dst, lp));
-            }
-            CopyLayerArpState(engine, source, src, dst);
-            CopyLayerVelocity(engine, source, src, dst);
-            CopyLayerHarmony(engine, source, src, dst);
-            LoadInstrument(engine, dst, source.inst_ids[src]);
+        case StateSnapshotSectionKind::AllLayers: {
+            for (auto const layer_index : Range<u8>(k_num_layers))
+                ApplyLayer(engine, source, layer_index, layer_index);
             break;
         }
         case StateSnapshotSectionKind::ModuleTab: {
-            auto const src_sel = source_section.Get<ModuleTabSection>();
-            auto const dst_sel = target_section.Get<ModuleTabSection>();
-            if (src_sel.subtab != dst_sel.subtab) break;
+            auto const src = source_section.Get<ModuleTabSection>();
+            auto const dst = target_section.Get<ModuleTabSection>();
+            if (src.subtab != dst.subtab) break;
 
-            auto const src_layer = LayerIndexFromModule(src_sel.scope);
-            auto const dst_layer = LayerIndexFromModule(dst_sel.scope);
-            if (src_sel.scope != dst_sel.scope && !(src_layer && dst_layer)) break;
+            auto const src_layer = LayerIndexFromModule(src.scope);
+            auto const dst_layer = LayerIndexFromModule(dst.scope);
+            if (!src_layer || !dst_layer) break;
 
-            for (auto const i : Range(k_num_parameters)) {
-                auto const& parts = k_param_descriptors[i].module_parts;
-                if (parts[0] != src_sel.scope || parts[1] != src_sel.subtab) continue;
-                auto dst_param = (ParamIndex)i;
-                if (src_layer && dst_layer && *src_layer != *dst_layer) {
-                    auto const info = LayerParamIndexAndLayerFor((ParamIndex)i);
-                    if (!info) continue;
-                    dst_param = ParamIndexFromLayerParamIndex(*dst_layer, info->param);
-                }
-                set_param((ParamIndex)i, dst_param);
+            switch (src.subtab) {
+                case ParameterModule::Arp: CopyLayerArpState(engine, source, *src_layer, *dst_layer); break;
+                case ParameterModule::Config:
+                    CopyLayerVelocity(engine, source, *src_layer, *dst_layer);
+                    break;
+                case ParameterModule::Playback:
+                    CopyLayerHarmony(engine, source, *src_layer, *dst_layer);
+                    break;
+                default: break;
             }
-
-            if (src_layer && dst_layer) {
-                switch (src_sel.subtab) {
-                    case ParameterModule::Arp:
-                        CopyLayerArpState(engine, source, *src_layer, *dst_layer);
-                        break;
-                    case ParameterModule::Config:
-                        CopyLayerVelocity(engine, source, *src_layer, *dst_layer);
-                        break;
-                    case ParameterModule::Playback:
-                        CopyLayerHarmony(engine, source, *src_layer, *dst_layer);
-                        break;
-                    default: break;
-                }
-            }
-            break;
-        }
-        case StateSnapshotSectionKind::EqBand: {
-            auto const src_sel = source_section.Get<EqBandSection>();
-            auto const dst_sel = target_section.Get<EqBandSection>();
-            auto const srcs = ResolveEqBand(src_sel.scope, src_sel.band);
-            auto const dsts = ResolveEqBand(dst_sel.scope, dst_sel.band);
-            set_param(srcs.type, dsts.type);
-            set_param(srcs.freq, dsts.freq);
-            set_param(srcs.reso, dsts.reso);
-            set_param(srcs.gain, dsts.gain);
             break;
         }
         case StateSnapshotSectionKind::Effect: {
-            auto const src_type = source_section.Get<EffectSection>().type;
-            auto const dst_type = target_section.Get<EffectSection>().type;
-            if (src_type != dst_type) break;
-
-            auto const subtab = EffectTypeToParameterModule(src_type);
-            for (auto const i : Range(k_num_parameters)) {
-                auto const& parts = k_param_descriptors[i].module_parts;
-                if (parts[0] != ParameterModule::Effect || parts[1] != subtab) continue;
-                set_param((ParamIndex)i, (ParamIndex)i);
-            }
+            auto const type = source_section.Get<EffectSection>().type;
+            if (type != target_section.Get<EffectSection>().type) break;
 
             if (!options.preserve_enablement)
-                engine.fx_visible.SetToValue(ToInt(dst_type), source.fx_visible.Get(ToInt(src_type)));
-            if (dst_type == EffectType::ConvolutionReverb) LoadConvolutionIr(engine, source.ir_id);
+                engine.fx_visible.SetToValue(ToInt(type), source.fx_visible.Get(ToInt(type)));
+            if (type == EffectType::ConvolutionReverb) LoadConvolutionIr(engine, source.ir_id);
             break;
         }
         case StateSnapshotSectionKind::FxRack: {
-            for (auto const i : Range(k_num_parameters)) {
-                if (k_param_descriptors[i].module_parts[0] != ParameterModule::Effect) continue;
-                set_param((ParamIndex)i, (ParamIndex)i);
-            }
-
             if (!options.preserve_enablement) engine.fx_visible = source.fx_visible;
             engine.processor.desired_effects_order.Store(EncodeEffectsArray(source.fx_order),
                                                          StoreMemoryOrder::Release);

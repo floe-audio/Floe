@@ -34,6 +34,17 @@ typedef struct {
     uint32_t count;
 } EmbeddedIrs;
 
+// The section that each is for is in its data: see section_preset.hpp.
+typedef struct {
+    BinaryData data;
+    EmbeddedString name;
+} EmbeddedSectionPreset;
+
+typedef struct {
+    EmbeddedSectionPreset const* presets;
+    uint32_t count;
+} EmbeddedSectionPresets;
+
 BinaryData EmbeddedFontAwesome();
 BinaryData EmbeddedCustomIcons();
 BinaryData EmbeddedRoboto();
@@ -45,6 +56,7 @@ BinaryData EmbeddedIconImage();
 BinaryData EmbeddedJsonLua();
 
 EmbeddedIrs GetEmbeddedIrs();
+EmbeddedSectionPresets GetEmbeddedSectionPresets();
 
 #ifdef __cplusplus
 }

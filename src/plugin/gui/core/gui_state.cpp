@@ -226,6 +226,13 @@ GuiState::GuiState(Engine& engine)
           .policy = AsyncOperationPolicy::NewestWins,
           .work = ReadLicenseFile,
           .wake = [instance_index = engine.instance_index]() { RequestGuiUpdate(instance_index); },
+      }
+    , section_menu_state {
+          .jobs {
+              .policy = AsyncOperationPolicy::InOrder,
+              .work = DoSectionPresetJob,
+              .wake = [instance_index = engine.instance_index]() { RequestGuiUpdate(instance_index); },
+          },
       } {
     Trace(ModuleName::Gui);
 
@@ -244,6 +251,7 @@ GuiState::~GuiState() {
     CancelConfirmationDialog(confirmation_dialog_state);
     ShutdownFileTrasher(file_trasher);
     Shutdown(license_file_read, shared_engine_systems.thread_pool);
+    Shutdown(section_menu_state.jobs, shared_engine_systems.thread_pool);
     WriteFilesInBackgroundIfNeeded(shared_engine_systems);
     if (auto const pixels = loading_floe_logo.ShutdownAndRelease(60000u))
         pixels->Free(ImagePixelsAllocator::Instance());
@@ -371,6 +379,7 @@ void GuiUpdate(GuiState& g) {
                              .error_notifications = g.engine.error_notifications,
                              .preset_server = g.shared_engine_systems.preset_server,
                          });
+    CollectSectionPresetJobs(g);
     ApplyLicenseFileOnceRead(g.license_file_read,
                              g.engine.package_install_jobs,
                              g.shared_engine_systems.thread_pool);

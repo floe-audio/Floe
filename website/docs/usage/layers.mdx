@@ -51,7 +51,7 @@ graph LR
 
 <GeneratedScreenshot name="layer-top-controls" alt="A layer's header with its controls numbered" />
 
-1. **Instrument selector** — shows the layer's Instrument. Click it to open the [Instrument browser](./browsers) and choose a different one. Right-click for more options: unload the Instrument, copy and paste the Instrument or the whole layer, or swap this layer with the one to its left or right (macro assignments move with a swapped layer).
+1. **Instrument selector** — shows the layer's Instrument. Click it to open the [Instrument browser](./browsers) and choose a different one. Right-click for more options: unload, copy or paste the Instrument. The number to its left stands for the whole layer: click it to save or load a layer preset, copy, paste or reset the layer, or swap it with the one to its left or right (macro assignments move with a swapped layer).
 1. **Instrument navigation** — the arrows <FAIcon icon="fa-solid fa-caret-left" /> <FAIcon icon="fa-solid fa-caret-right" /> step to the previous or next Instrument, and <FAIcon icon="fa-solid fa-shuffle" /> jumps to a random one: a quick way to audition sounds without opening the browser. They follow the filters you've set in the Instrument browser, so they only move between the Instruments that match. <FAIcon icon="fa-solid fa-xmark" /> unloads the Instrument, leaving the layer empty and silent.
 1. **Mute and Solo** — _Mute_ silences this layer, and _Solo_ lets you hear it on its own. Silenced layers keep running in the background, so if you unmute or unsolo them they carry on seamlessly from wherever they've got to. To save CPU, unload the Instrument instead. It's simplest to just use either Solo or Mute across the layers, not both — if you do mix them, Solo is prioritised over Mute.
 1. **Volume** — the layer's level, with its level meter alongside. While notes are sounding, red marks on the slider show the level of each voice. A voice's level depends on its velocity, where it falls in a [key range](./config-tab#key-ranges) fade, and any MPE volume expression.
@@ -71,6 +71,6 @@ Below the header, each layer's controls are grouped into six tabs. Each has its 
 - [**ARP**](./arp-tab) — the arpeggiator, which turns held notes into rhythmic patterns.
 - [**CONFIG**](./config-tab) — how the layer responds to your playing: transpose, pitch bend, keytracking, monophonic, MPE, [key ranges](./config-tab#key-ranges) and the velocity curve.
 
-Right-click a tab to copy, paste or reset all of its settings at once. Copy a tab on one layer and paste it into another to give both layers the same settings, or reset a tab to start it afresh.
+Right-click a tab to load or save [presets](./controls#section-menus) for it, or to copy, paste or reset all of its settings at once. Copy a tab on one layer and paste it into another to give both layers the same settings, or reset a tab to start it afresh.
 
 <GeneratedScreenshot name="layer-tab-menu" alt="The menu that opens when you right-click a layer's MAIN tab" />

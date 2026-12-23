@@ -28,6 +28,7 @@
 #include "gui/panels/gui_ir_browser.hpp"
 #include "gui/panels/gui_macros.hpp"
 #include "gui/panels/gui_mid_panel.hpp"
+#include "gui/panels/gui_section_menu.hpp"
 #include "processor/effect.hpp"
 #include "processor/effect_limiter.hpp"
 
@@ -89,74 +90,20 @@ struct FXColours {
     Col button;
 };
 
-// Copy/paste a single effect. `type` is the effect the menu belongs to.
-static void DoEffectCopyPasteMenuItems(GuiState& g, Box root, EffectType type) {
-    auto const name = k_effect_info[ToInt(type)].name;
-    StateSnapshotSection const effect_target {EffectSection {type}};
-
-    if (MenuItem(g.builder,
-                 root,
-                 {
-                     .text = Format(g.scratch_arena, "Copy {}"_s, name),
-                     .tooltip = "Copy this effect's settings"_s,
-                     .no_icon_gap = true,
-                 })
-            .button_fired) {
-        CopySectionToClipboard(g, effect_target);
-    }
-
-    auto const can_paste = g.snapshot_clipboard.HasValue() &&
-                           g.snapshot_clipboard->section.tag == StateSnapshotSectionKind::Effect &&
-                           g.snapshot_clipboard->section.Get<EffectSection>().type == type;
-    if (MenuItem(g.builder,
-                 root,
-                 {
-                     .text = Format(g.scratch_arena, "Paste {}"_s, name),
-                     .tooltip = "Overwrite this effect with the previously copied one"_s,
-                     .mode = can_paste ? MenuItemOptions::Mode::Active : MenuItemOptions::Mode::Disabled,
-                     .no_icon_gap = true,
-                 })
-            .button_fired &&
-        can_paste) {
-        ApplySectionOfState(g.engine,
-                            g.snapshot_clipboard->snapshot,
-                            g.snapshot_clipboard->section,
-                            effect_target);
-    }
+static SectionMenuOptions EffectMenuOptions(EffectType type) {
+    return {
+        .section = EffectSection {type},
+        .name = k_effect_info[ToInt(type)].name,
+        .reset_section = ModuleTabSection {ParameterModule::Effect, EffectTypeToParameterModule(type)},
+        .reset_options = {.preserve_enablement = true},
+    };
 }
 
-// Copy/paste the entire FX rack: all effects, their order and settings.
-static void DoFxRackCopyPasteMenuItems(GuiState& g, Box root) {
-    StateSnapshotSection const rack_target {FxRackSection {}};
-
-    if (MenuItem(g.builder,
-                 root,
-                 {
-                     .text = "Copy Entire FX Rack"_s,
-                     .tooltip = "Copy all effects, their order and settings"_s,
-                     .no_icon_gap = true,
-                 })
-            .button_fired) {
-        CopySectionToClipboard(g, rack_target);
-    }
-
-    auto const can_paste_rack = g.snapshot_clipboard.HasValue() &&
-                                g.snapshot_clipboard->section.tag == StateSnapshotSectionKind::FxRack;
-    if (MenuItem(g.builder,
-                 root,
-                 {
-                     .text = "Paste Entire FX Rack"_s,
-                     .tooltip = "Overwrite all effects with the previously copied FX rack"_s,
-                     .mode = can_paste_rack ? MenuItemOptions::Mode::Active : MenuItemOptions::Mode::Disabled,
-                     .no_icon_gap = true,
-                 })
-            .button_fired &&
-        can_paste_rack) {
-        ApplySectionOfState(g.engine,
-                            g.snapshot_clipboard->snapshot,
-                            g.snapshot_clipboard->section,
-                            rack_target);
-    }
+static SectionMenuOptions FxRackMenuOptions() {
+    return {
+        .section = FxRackSection {},
+        .name = "Entire FX Rack"_s,
+    };
 }
 
 // Keeps the relative order within both groups, but moves every effect that is in the rack above every
@@ -203,58 +150,61 @@ static void DoEffectRightClickMenu(GuiState& g,
                                    imgui::Id button_id,
                                    Rect window_r,
                                    EffectType type,
-                                   bool in_switchboard) {
+                                   bool in_switchboard,
+                                   bool open) {
     auto const right_click_id = g.imgui.MakeId(SourceLocationHash() + ToInt(type));
-    auto const name = k_effect_info[ToInt(type)].name;
-
-    DoRightClickMenu(
-        g,
-        {
-            .button_id = button_id,
-            .popup_id = right_click_id,
-            .interaction_r = window_r,
-            .do_menu_items =
-                [&](Box root) {
-                    DoEffectCopyPasteMenuItems(g, root, type);
-                    MenuDivider(g.builder, root);
-                    DoFxRackCopyPasteMenuItems(g, root);
-                    if (in_switchboard) DoTidyFxOrderMenuItem(g, root);
-                    MenuDivider(g.builder, root);
-
-                    StateSnapshotSection const target {
-                        ModuleTabSection {ParameterModule::Effect, EffectTypeToParameterModule(type)}};
-                    DoResetSectionMenuItems(g, root, target, name, true, {.preserve_enablement = true});
-                },
-        });
+    if (open) g.imgui.OpenPopupMenu(right_click_id, button_id);
+    DoRightClickMenu(g,
+                     {
+                         .button_id = button_id,
+                         .popup_id = right_click_id,
+                         .interaction_r = window_r,
+                         .do_menu_items =
+                             [&](Box root) {
+                                 auto const do_extra_items = [&](Box menu_root) {
+                                     DoTidyFxOrderMenuItem(g, menu_root);
+                                 };
+                                 auto options = EffectMenuOptions(type);
+                                 if (in_switchboard) options.do_extra_items = do_extra_items;
+                                 DoSectionMenuItems(g, root, options);
+                             },
+                     });
 }
 
 constexpr auto k_fx_rack_context_menu_popup_id = (imgui::Id)SourceLocationHash();
 
-// Items for the context menu shown on the empty background of the switchboard or effects rack: copy/paste
-// the whole rack, plus pasting a previously copied single effect onto its matching effect.
+// Items for the context menu shown on the empty background of the switchboard or effects rack: the whole
+// rack's menu, plus pasting a previously copied single effect onto its matching effect.
 static void DoFxRackContextMenuItems(GuiState& g, Box root) {
-    DoFxRackCopyPasteMenuItems(g, root);
+    auto const copied_effect = ({
+        Optional<EffectType> type {};
+        if (g.snapshot_clipboard.HasValue() &&
+            g.snapshot_clipboard->section.tag == StateSnapshotSectionKind::Effect)
+            type = g.snapshot_clipboard->section.Get<EffectSection>().type;
+        type;
+    });
 
-    if (g.fx_rack_context_menu_in_switchboard) DoTidyFxOrderMenuItem(g, root);
-
-    if (g.snapshot_clipboard.HasValue() &&
-        g.snapshot_clipboard->section.tag == StateSnapshotSectionKind::Effect) {
-        auto const type = g.snapshot_clipboard->section.Get<EffectSection>().type;
-        StateSnapshotSection const effect_target {EffectSection {type}};
-        if (MenuItem(g.builder,
-                     root,
-                     {
-                         .text = Format(g.scratch_arena, "Paste {}"_s, k_effect_info[ToInt(type)].name),
-                         .tooltip = "Paste the previously copied effect"_s,
-                         .no_icon_gap = true,
-                     })
-                .button_fired) {
+    auto const do_extra_items = [&](Box menu_root) {
+        if (g.fx_rack_context_menu_in_switchboard) DoTidyFxOrderMenuItem(g, menu_root);
+        if (!copied_effect) return;
+        if (MenuItem(
+                g.builder,
+                menu_root,
+                {
+                    .text = Format(g.scratch_arena, "Paste {}"_s, k_effect_info[ToInt(*copied_effect)].name),
+                    .tooltip = "Paste the previously copied effect"_s,
+                    .no_icon_gap = true,
+                })
+                .button_fired)
             ApplySectionOfState(g.engine,
                                 g.snapshot_clipboard->snapshot,
                                 g.snapshot_clipboard->section,
-                                effect_target);
-        }
-    }
+                                EffectSection {*copied_effect});
+    };
+
+    auto options = FxRackMenuOptions();
+    if (g.fx_rack_context_menu_in_switchboard || copied_effect) options.do_extra_items = do_extra_items;
+    DoSectionMenuItems(g, root, options);
 }
 
 // Detects a right-click on the empty background of the switchboard/rack and opens the context menu at the
@@ -362,6 +312,9 @@ static Box DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool at_rack_top
               {
                   .id_extra = ToInt(fx.type),
                   .padding {.lr = k_fx_heading_text_pad_lr},
+                  .gap = 4,
+                  .direction = Direction::Row,
+                  .cross_align = CrossAlign::Middle,
                   .fill = back_col,
                   .radius = k_panel_rounding,
                   .rounded_corners = at_rack_top_left ? Corners {0b1010} : Corners {0b0010},
@@ -371,7 +324,7 @@ static Box DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool at_rack_top
                                     "Drag to move this effect up or down the chain.\n\n{}"_s,
                                     k_effect_info[ToInt(fx.type)].description);
                   }},
-                  .tooltip_footer = k_right_click_tooltip_footer,
+                  .tooltip_footer = k_section_menu_tooltip_footer,
               });
 
     DoBox(g.builder,
@@ -381,6 +334,15 @@ static Box DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool at_rack_top
               .text_colour = k_glass_text_col,
               .text_justify = TextJustification::CentredLeft,
               .size = {k_hug, k_fx_heading_h},
+          });
+
+    DoBox(g.builder,
+          heading_btn,
+          {
+              .text = ICON_FA_CARET_DOWN,
+              .font = FontType::Icons,
+              .font_size = k_font_icons_size * 0.6f,
+              .text_colour = k_glass_text_col,
           });
 
     return heading_btn;
@@ -795,7 +757,7 @@ static void DoSwitchboard(GuiState& g, Box root) {
                             .placement = TooltipPlacement::RightThenBelow,
                         });
 
-                DoEffectRightClickMenu(g, btn_id, window_slot_r, fx->type, true);
+                DoEffectRightClickMenu(g, btn_id, window_slot_r, fx->type, true, false);
 
                 if (fired) {
                     auto const press_pos = GuiIo().in.mouse_buttons[0].last_press.point;
@@ -1861,20 +1823,22 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
                                    heading_btn.imgui_id,
                                    g.imgui.ViewportRectToWindowRect(*r),
                                    fx->type,
-                                   false);
+                                   false,
+                                   heading_btn.button_fired && !is_being_dragged);
             if (effect_sections.size == 1)
                 g.imgui.RegisterNamedRect("effects.second-heading"_s, g.imgui.ViewportRectToWindowRect(*r));
         }
 
         if (!is_being_dragged) {
-            // Drag start on heading
-            if (g.imgui.WasJustActivated(heading_btn.imgui_id, MouseButton::Left)) {
+            // Dragging needs some movement to start, so that a click can open the menu.
+            auto const press_delta =
+                GuiIo().in.cursor_pos - GuiIo().in.Mouse(MouseButton::Left).last_press.point;
+            if (g.imgui.IsActive(heading_btn.imgui_id, MouseButton::Left) &&
+                Sqrt((press_delta.x * press_delta.x) + (press_delta.y * press_delta.y)) > WwToPixels(4.0f)) {
                 dragging_fx_unit =
                     DraggingFX {heading_btn.imgui_id, fx, FindSlotInEffects(ordered_effects, fx), {}};
                 GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
             }
-            if (g.imgui.IsHotOrActive(heading_btn.imgui_id, MouseButton::Left))
-                GuiIo().out.wants.cursor_type = CursorType::AllArrows;
         }
 
         auto const params_row = DoBox(g.builder,
@@ -2317,6 +2281,8 @@ void MidPanelEffectsContent(GuiBuilder& builder,
             }
         }
     }
+
+    DoSectionMenuButton(g, tab_extra_buttons_box, FxRackMenuOptions());
 
     auto const root = DoBox(builder,
                             parent,

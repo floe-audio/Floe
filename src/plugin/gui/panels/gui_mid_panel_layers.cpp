@@ -7,6 +7,7 @@
 #include "gui/framework/gui_builder.hpp"
 #include "gui/panels/gui_inst_browser.hpp"
 #include "gui/panels/gui_layer_subtabbed.hpp"
+#include "gui/panels/gui_section_menu.hpp"
 #include "gui_mid_panel.hpp"
 
 static void
@@ -121,6 +122,13 @@ void MidPanelLayersContent(GuiBuilder& builder,
                 LoadInstrument(g.engine, layer_index, InstrumentType::None);
         }
     }
+
+    DoSectionMenuButton(g,
+                        tab_extra_buttons_box,
+                        {
+                            .section = AllLayersSection {},
+                            .name = "All Layers"_s,
+                        });
 
     auto const root = DoBox(builder,
                             parent,
