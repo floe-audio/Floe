@@ -27,7 +27,6 @@
 #include "error/try.hpp" // IWYU pragma: export
 #include "error/value_or_error.hpp" // IWYU pragma: export
 #include "memory/allocators.hpp" // IWYU pragma: export
-#include "memory/cloneable.hpp" // IWYU pragma: export
 #include "universal_defs.hpp" // IWYU pragma: export
 #include "utils/algorithm.hpp" // IWYU pragma: export
 #include "utils/dummy_mutex.hpp" // IWYU pragma: export

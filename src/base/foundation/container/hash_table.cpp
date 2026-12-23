@@ -201,7 +201,7 @@ TEST_CASE(TestHashTable) {
 
             // Clone keeps the ordering
             {
-                auto const cloned = tab1.table.Clone(a, CloneType::Shallow);
+                auto const cloned = tab1.table.Clone(a);
                 CHECK(cloned.order_indices != tab1.table.order_indices);
                 auto it = cloned.begin();
                 CHECK_EQ((*it).key, "a"_s);

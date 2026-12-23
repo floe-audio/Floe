@@ -7,9 +7,9 @@
 #include "base/foundation/memory/allocators.hpp"
 
 struct ErrorWithPath {
-    ErrorWithPath Clone(Allocator& alloc, CloneType clone_type) const {
+    ErrorWithPath Clone(Allocator& alloc) const {
         return {
-            .path = path.Clone(alloc, clone_type),
+            .path = path.Clone(alloc),
             .error = error,
         };
     }

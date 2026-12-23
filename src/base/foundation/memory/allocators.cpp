@@ -289,7 +289,43 @@ TEST_CASE(TestArenaStartingFixed) {
     return k_success;
 }
 
+TEST_CASE(TestCloneAndCloneEach) {
+    auto& a = tester.scratch_arena;
+
+    Array<char, 3> first_chars {'o', 'n', 'e'};
+    Array<char, 3> second_chars {'t', 'w', 'o'};
+    Array<String, 2> const strings {String {first_chars}, String {second_chars}};
+
+    SUBCASE("Clone copies the elements but not what they point to") {
+        auto const cloned = a.Clone(strings);
+        REQUIRE_EQ(cloned.size, strings.size);
+        CHECK(cloned.data != strings.data);
+        for (auto const index : Range(strings.size))
+            CHECK(cloned[index].data == strings[index].data);
+    }
+
+    SUBCASE("CloneEach copies what the elements point to") {
+        auto const cloned = a.CloneEach(strings);
+        REQUIRE_EQ(cloned.size, strings.size);
+        for (auto const index : Range(strings.size))
+            CHECK(cloned[index].data != strings[index].data);
+
+        first_chars[0] = 'X';
+        second_chars[0] = 'X';
+        CHECK_EQ(cloned[0], "one"_s);
+        CHECK_EQ(cloned[1], "two"_s);
+    }
+
+    SUBCASE("empty") {
+        CHECK_EQ(a.Clone(Span<String const> {}).size, 0uz);
+        CHECK_EQ(a.CloneEach(Span<String const> {}).size, 0uz);
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterAllocatorTests) {
+    REGISTER_TEST(TestCloneAndCloneEach);
     REGISTER_TEST(TestAllocatorTypes<ArenaMalloc>);
     REGISTER_TEST(TestAllocatorTypes<ArenaPage>);
     REGISTER_TEST(TestAllocatorTypes<LeakDetectingAllocator>);

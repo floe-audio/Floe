@@ -201,23 +201,23 @@ struct FilePickerDialogOptions {
     enum class Type : u8 { SaveFile, OpenFile, SelectFolder };
 
     struct FileFilter {
-        FileFilter Clone(Allocator& a, CloneType t = CloneType::Deep) const {
+        FileFilter Clone(Allocator& a) const {
             return {
-                .description = description.Clone(a, t),
-                .wildcard_filters = wildcard_filters.Clone(a, t),
+                .description = description.Clone(a),
+                .wildcard_filters = a.CloneEach(wildcard_filters),
             };
         }
         String description;
         Span<String const> wildcard_filters;
     };
 
-    FilePickerDialogOptions Clone(Allocator& a, CloneType t = CloneType::Deep) const {
+    FilePickerDialogOptions Clone(Allocator& a) const {
         return {
             .type = type,
-            .title = title.Clone(a, t),
-            .default_folder = default_folder.Clone(a, t),
-            .default_filename = default_filename.Clone(a, t),
-            .filters = a.Clone(filters, t),
+            .title = title.Clone(a),
+            .default_folder = default_folder.Clone(a),
+            .default_filename = default_filename.Clone(a),
+            .filters = a.CloneEach(filters),
             .allow_multiple_selection = allow_multiple_selection,
             .force_default_folder = force_default_folder,
         };

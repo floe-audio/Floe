@@ -399,7 +399,7 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
     ASSERT(!native_file_picker.thread);
     native_file_picker.running = true;
     native_file_picker.thread_arena.Reset();
-    native_file_picker.args = args.Clone(native_file_picker.thread_arena, CloneType::Deep);
+    native_file_picker.args = args.Clone(native_file_picker.thread_arena);
     native_file_picker.parent = (HWND)puglGetNativeView(window.view);
     native_file_picker.thread = CreateThread(
         nullptr,

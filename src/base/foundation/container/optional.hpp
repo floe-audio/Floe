@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "base/foundation/memory/cloneable.hpp"
+struct Allocator;
 #include "base/foundation/universal_defs.hpp"
 
 struct NulloptType {
@@ -111,7 +111,7 @@ class [[nodiscard]] Optional<Type> {
         return Value();
     }
 
-    constexpr Optional Clone(Allocator& a, CloneType clone_type = CloneType::Shallow) const;
+    constexpr Optional Clone(Allocator& a) const;
 
     constexpr auto Transform(auto&& f) const {
         using U = RemoveCVReference<InvokeResult<decltype(f), Type>>;
@@ -202,7 +202,7 @@ class [[nodiscard]] Optional<Type> {
         has_value = true;
     }
 
-    constexpr Optional Clone(Allocator& a, CloneType clone_type = CloneType::Shallow) const;
+    constexpr Optional Clone(Allocator& a) const;
 
     template <typename Self>
     constexpr CopyConst<Self, Type>& Value(this Self&& self) {

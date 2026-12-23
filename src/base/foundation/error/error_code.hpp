@@ -20,7 +20,7 @@
 // the ErrorCode struct also includes some source-location information.
 
 #pragma once
-#include "base/foundation/memory/cloneable.hpp"
+struct Allocator;
 #include "base/foundation/universal_defs.hpp"
 
 #include "try.hpp"
@@ -181,9 +181,9 @@ class [[nodiscard]] ErrorCodeOr {
     }
 
     template <typename U = Type>
-    requires(Cloneable<Type>)
-    ErrorCodeOr<Type> Clone(Allocator& a, CloneType clone_type) const {
-        if (HasValue()) return Value().Clone(a, clone_type);
+    requires(requires(U const value, Allocator& a) { value.Clone(a); })
+    ErrorCodeOr<Type> Clone(Allocator& a) const {
+        if (HasValue()) return Value().Clone(a);
         if (HasError()) return Error();
         return {};
     }

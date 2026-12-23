@@ -426,8 +426,9 @@ struct HashTable {
             return Iterator {*this, size};
     }
 
-    HashTable Clone(Allocator& allocator, CloneType type) const {
-        auto cloned_elements = allocator.Clone(Elements(), type);
+    // Keys and values are copied as-is: whatever they point to is shared with the original.
+    HashTable Clone(Allocator& allocator) const {
+        auto cloned_elements = allocator.Clone(Elements());
         HashTable result {
             .elems = cloned_elements.data,
             .mask = mask,
@@ -443,7 +444,7 @@ struct HashTable {
         if (this == &other) return;
 
         Free(allocator);
-        elems = allocator.Clone(other.Elements(), CloneType::Deep).data;
+        elems = allocator.Clone(other.Elements()).data;
         mask = other.mask;
         size = other.size;
         num_dead = other.num_dead;

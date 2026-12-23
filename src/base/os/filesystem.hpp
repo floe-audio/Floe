@@ -468,7 +468,7 @@ ErrorCodeOr<void> WindowsSetFileAttributes(String path, Optional<WindowsFileAttr
 namespace dir_iterator {
 
 struct Options {
-    Options Clone(Allocator& a, CloneType) const {
+    Options Clone(Allocator& a) const {
         return {
             .wildcard = a.Clone(wildcard),
             .get_file_size = get_file_size,
@@ -494,7 +494,7 @@ struct Iterator {
         ASSERT(options.wildcard.size);
         ASSERT(IsValidUtf8(options.wildcard));
         Iterator result {
-            .options = options.Clone(arena, CloneType::Deep),
+            .options = options.Clone(arena),
             .base_path = arena.Clone(path),
         };
         return result;

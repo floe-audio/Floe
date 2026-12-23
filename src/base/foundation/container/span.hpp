@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "base/foundation/memory/cloneable.hpp"
+struct Allocator;
 #include "base/foundation/universal_defs.hpp"
 #include "base/foundation/utils/maths.hpp"
 
@@ -22,7 +22,7 @@ struct Span {
 
     constexpr Span(ContiguousContainerSimilarTo<Span> auto&& other) : data(other.data), size(other.size) {}
 
-    constexpr Span<RemoveConst<Type>> Clone(Allocator& a, CloneType clone_type = CloneType::Shallow) const;
+    constexpr Span<RemoveConst<Type>> Clone(Allocator& a) const;
 
     template <usize N>
     constexpr Span(Type (&array_literal)[N]) : data(array_literal) {

@@ -291,8 +291,8 @@ BeginReadFoldersResult BeginReadFolders(PresetServer& server, Arena& arena) {
                 .folders = preset_folders,
                 .banks = preset_banks,
                 .used_tags = server.used_tags,
-                .used_libraries = {server.used_libraries.Clone(arena, CloneType::Deep)},
-                .authors = {server.authors.Clone(arena, CloneType::Deep)},
+                .used_libraries = {server.used_libraries.Clone(arena)},
+                .authors = {server.authors.Clone(arena)},
                 .has_preset_type = server.has_preset_type,
             },
         .handle = (PresetServerReadHandle)current_version,
@@ -859,8 +859,8 @@ struct FoldersAggregateInfo {
         published_arena.Reset();
 
         server.used_tags = used_tags;
-        server.used_libraries = {used_libraries.Clone(published_arena, CloneType::Deep)};
-        server.authors = {authors.Clone(published_arena, CloneType::Deep)};
+        server.used_libraries = {used_libraries.Clone(published_arena)};
+        server.authors = {authors.Clone(published_arena)};
 
         server.has_preset_type = has_preset_type;
 
@@ -1401,7 +1401,7 @@ void SetExtraScanFolders(PresetServer& server, Span<String const> folders) {
         server.requests_mutex.Lock();
         DEFER { server.requests_mutex.Unlock(); };
 
-        server.scan_folders_request = server.requests_arena.Clone(folders, CloneType::Deep);
+        server.scan_folders_request = server.requests_arena.CloneEach(folders);
         server.is_scanning.Store(true, StoreMemoryOrder::Release);
     }
     server.work_signaller.Signal();

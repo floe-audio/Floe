@@ -4,7 +4,6 @@
 #pragma once
 #include "base/foundation/container/span.hpp"
 #include "base/foundation/container/tagged_union.hpp"
-#include "base/foundation/memory/cloneable.hpp"
 #include "base/foundation/universal_defs.hpp"
 #include "base/foundation/utils/algorithm.hpp"
 #include "base/foundation/utils/linked_list.hpp"
@@ -162,32 +161,30 @@ struct Allocator {
         return result;
     }
 
+    // Copies the elements into a new allocation. Whatever the elements point to is not copied: cloning a
+    // Span<String> gives strings that share the original characters. Use CloneEach for that.
     template <typename Type>
-    auto Clone(Type const& container, CloneType clone_type = CloneType::Shallow) {
+    auto Clone(Type const& container) {
         using ValueType = RemoveConst<typename Type::ValueType>;
-        static_assert(TriviallyCopyable<ValueType> || Cloneable<ValueType>);
+        static_assert(TriviallyCopyable<ValueType>);
 
         if (!container.size) return Span<ValueType> {};
         auto result = Alloc<ValueType>(container.size);
+        for (auto const i : Range(container.size))
+            PLACEMENT_NEW(&result[i]) ValueType(container[i]);
+        return result;
+    }
 
-        switch (clone_type) {
-            case CloneType::Shallow: {
-                for (auto const i : Range(container.size))
-                    PLACEMENT_NEW(&result[i]) ValueType(container[i]);
-                break;
-            }
-            case CloneType::Deep: {
-                for (auto const i : Range(container.size))
-                    if constexpr (Cloneable<ValueType>)
-                        PLACEMENT_NEW(&result[i]) ValueType(container[i].Clone(*this, CloneType::Deep));
-                    else if constexpr (TriviallyCopyable<ValueType>)
-                        PLACEMENT_NEW(&result[i]) ValueType(container[i]);
-                    else
-                        PanicIfReached();
+    // Clones the container, and makes each new element by calling Clone(allocator) on the original element.
+    // Every allocation comes from this allocator, so it suits allocators that free everything at once.
+    template <typename Type>
+    auto CloneEach(Type const& container) {
+        using ValueType = RemoveConst<typename Type::ValueType>;
 
-                break;
-            }
-        }
+        if (!container.size) return Span<ValueType> {};
+        auto result = Alloc<ValueType>(container.size);
+        for (auto const i : Range(container.size))
+            PLACEMENT_NEW(&result[i]) ValueType(container[i].Clone(*this));
         return result;
     }
 
@@ -208,20 +205,20 @@ struct Allocator {
 };
 
 template <typename Type>
-constexpr Span<RemoveConst<Type>> Span<Type>::Clone(Allocator& a, CloneType clone_type) const {
-    return a.Clone(*this, clone_type);
+constexpr Span<RemoveConst<Type>> Span<Type>::Clone(Allocator& a) const {
+    return a.Clone(*this);
 }
 
 template <TriviallyCopyable Type>
-constexpr Optional<Type> Optional<Type>::Clone(Allocator& a, CloneType clone_type) const {
-    if (HasValue()) return Value().Clone(a, clone_type);
+constexpr Optional<Type> Optional<Type>::Clone(Allocator& a) const {
+    if (HasValue()) return Value().Clone(a);
     return k_nullopt;
 }
 
 template <typename Type>
 requires(!TriviallyCopyable<Type>)
-constexpr Optional<Type> Optional<Type>::Clone(Allocator& a, CloneType clone_type) const {
-    if (HasValue()) return Value().Clone(a, clone_type);
+constexpr Optional<Type> Optional<Type>::Clone(Allocator& a) const {
+    if (HasValue()) return Value().Clone(a);
     return k_nullopt;
 }
 
