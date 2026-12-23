@@ -210,12 +210,9 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
         }
 
         if constexpr (FLOE_GUI_EFFECTS) {
-            // Brightest at the value, fading back along the arc.
-            auto const tip = c + (f32x2 {Cos(angle2), Sin(angle2)} * arc_radius);
-            auto const arc_brush =
-                Brush::Radial(tip, r.w, {bright_arc_col, ChangeAlpha(bright_arc_col, 0.45f)});
-
             if (!options.greyed_out) {
+                // The glow is brightest at the value, fading back along the arc.
+                auto const tip = c + (f32x2 {Cos(angle2), Sin(angle2)} * arc_radius);
                 auto const glow_col = ChangeAlpha(bright_arc_col, is_hot_or_active ? 0.25f : 0.05f);
                 imgui.draw_list->AddPolylineGlow(
                     imgui.draw_list->path,
@@ -224,40 +221,93 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
                     outer_arc_thickness,
                     WwToPixels(8.0f));
             }
-            imgui.draw_list->PathStroke(arc_brush, false, outer_arc_thickness);
+            imgui.draw_list->AddPolyline(imgui.draw_list->path, bright_arc_col, false, outer_arc_thickness);
+
+            // A thin, lighter line down the middle of the arc.
+            imgui.draw_list->PathStroke(WithAlphaU8(LerpColours(bright_arc_col, WebHex(0xffffff), 0.4f),
+                                                    (u8)(bright_arc_col >> k_alpha_shift)),
+                                        false,
+                                        outer_arc_thickness * 0.4f);
         } else {
             imgui.draw_list->PathStroke(bright_arc_col, false, outer_arc_thickness);
         }
     }
 
     // inner arc
-    auto const inner_arc_radius_mid = outer_arc_radius_mid - WwToPixels(9.2f);
-    auto const inner_arc_thickness = WwToPixels(5.6f);
+    struct InnerRing {
+        f32 inner_radius;
+        f32 outer_radius;
+    };
+    auto const inner_ring = ({
+        InnerRing ring;
+        if constexpr (FLOE_GUI_EFFECTS) {
+            // Proportional to the knob so that it keeps the same shape at every size.
+            auto const space_inside_outer_arc = outer_arc_radius_mid - outer_arc_thickness;
+            ring.outer_radius = space_inside_outer_arc * 0.8f;
+            ring.inner_radius = ring.outer_radius * 0.42f;
+        } else {
+            auto const mid = outer_arc_radius_mid - WwToPixels(9.2f);
+            auto const half_thickness = WwToPixels(5.6f) / 2;
+            ring.outer_radius = mid + half_thickness;
+            ring.inner_radius = mid - half_thickness;
+        }
+        ring;
+    });
+    auto const inner_arc_radius_mid = (inner_ring.inner_radius + inner_ring.outer_radius) / 2;
+    auto const inner_arc_thickness = inner_ring.outer_radius - inner_ring.inner_radius;
     imgui.draw_list->PathArcTo(c, inner_arc_radius_mid, start_radians, end_radians);
     if constexpr (FLOE_GUI_EFFECTS) {
+        auto const inner_arc_bounds =
+            Rect {.xywh = {r.x, c.y - inner_ring.outer_radius, r.w, inner_ring.outer_radius * 2}};
         imgui.draw_list->PathStroke(
-            Brush::Vertical(Rect {.xywh = {r.x, c.y - inner_arc_radius_mid, r.w, inner_arc_radius_mid * 2}},
-                            {inner_arc_col, ChangeAlpha(inner_arc_col, 0.8f)}),
+            Brush::Vertical(inner_arc_bounds,
+                            {ChangeAlpha(inner_arc_col, 0.78f), ChangeAlpha(inner_arc_col, 0.62f)}),
             false,
             inner_arc_thickness);
+
+        // Subtle edges: light catching the top of the ring, and a faint dark line along its inside.
+        auto const edge_thickness = Max(1.0f, inner_arc_thickness * 0.1f);
+        GradientStop const top_light_stops[] {
+            {0.0f, WebHex(0xffffff, 95)},
+            {0.45f, WebHex(0xffffff, 0)},
+            {1.0f, WebHex(0xffffff, 0)},
+        };
+        imgui.draw_list->PathArcTo(c,
+                                   inner_ring.outer_radius - (edge_thickness / 2),
+                                   start_radians,
+                                   end_radians);
+        imgui.draw_list->PathStroke(Brush::Vertical(inner_arc_bounds, Gradient {top_light_stops}),
+                                    false,
+                                    edge_thickness);
+        imgui.draw_list->PathArcTo(c,
+                                   inner_ring.inner_radius + (edge_thickness / 2),
+                                   start_radians,
+                                   end_radians);
+        imgui.draw_list->PathStroke(WebHex(0x000000, 40), false, edge_thickness);
     } else {
         imgui.draw_list->PathStroke(inner_arc_col, false, inner_arc_thickness);
     }
 
     // cursor
     if (!options.is_fake) {
-        auto const line_weight = WwToPixels(2.3f);
-
-        auto const inner_arc_radius_outer = inner_arc_radius_mid + (inner_arc_thickness / 2);
-        auto const inner_arc_radius_inner = inner_arc_radius_mid - (inner_arc_thickness / 2);
-
-        f32x2 offset;
-        offset.x = Sin(angle - (k_pi<> / 2));
-        offset.y = Cos(angle - (k_pi<> / 2));
-        auto const outer_point = c + (offset * f32x2 {inner_arc_radius_outer, inner_arc_radius_outer});
-        auto const inner_point = c + (offset * f32x2 {inner_arc_radius_inner, inner_arc_radius_inner});
-
-        imgui.draw_list->AddLine(inner_point, outer_point, line_col, line_weight);
+        f32x2 const direction {Sin(angle - (k_pi<> / 2)), Cos(angle - (k_pi<> / 2))};
+        if constexpr (FLOE_GUI_EFFECTS) {
+            // Sized to the ring, with its rounded ends kept inside the ring.
+            auto const line_weight = Max(1.5f, inner_arc_thickness * 0.32f);
+            auto const end_inset = line_weight * 0.3f;
+            auto const outer_point = c + (direction * (inner_ring.outer_radius - end_inset));
+            auto const inner_point = c + (direction * (inner_ring.inner_radius + end_inset));
+            imgui.draw_list->AddLine(inner_point,
+                                     outer_point,
+                                     WebHex(0x000000, 50),
+                                     line_weight + Max(1.0f, line_weight * 0.3f),
+                                     LineCap::Round);
+            imgui.draw_list->AddLine(inner_point, outer_point, line_col, line_weight, LineCap::Round);
+        } else {
+            auto const outer_point = c + (direction * inner_ring.outer_radius);
+            auto const inner_point = c + (direction * inner_ring.inner_radius);
+            imgui.draw_list->AddLine(inner_point, outer_point, line_col, WwToPixels(2.3f));
+        }
     }
 
     // voice blips: thin radial ticks across the outer arc, same colour as waveform voice markers
