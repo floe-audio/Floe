@@ -129,6 +129,89 @@ Font* FontAtlas::AddFontFromMemoryTTF(void* ttf_data,
     return AddFont(font_cfg);
 }
 
+struct PackedSize {
+    int width;
+    int height;
+};
+
+// Based on mapbox/potpack (ISC). Places rects tallest-first into the free spaces of a roughly square area.
+// Empty rects are marked packed without taking space: stb_truetype gives them to repeated missing glyphs.
+static PackedSize PackRects(Span<stbrp_rect> rects, Arena& scratch_arena) {
+    int area = 0;
+    int max_rect_width = 0;
+    usize num_non_empty = 0;
+    for (auto& rect : rects) {
+        ASSERT(rect.w >= 0 && rect.h >= 0);
+        if (rect.w == 0 || rect.h == 0) {
+            rect.x = 0;
+            rect.y = 0;
+            rect.was_packed = 1;
+            continue;
+        }
+        area += rect.w * rect.h;
+        max_rect_width = Max(max_rect_width, rect.w);
+        ++num_non_empty;
+    }
+    ASSERT(num_non_empty > 0);
+
+    auto const tallest_first = scratch_arena.NewMultiple<stbrp_rect*>(num_non_empty);
+    usize num_sorted = 0;
+    for (auto& rect : rects)
+        if (rect.w != 0 && rect.h != 0) tallest_first[num_sorted++] = &rect;
+    Sort(tallest_first, [](stbrp_rect const* a, stbrp_rect const* b) { return a->h > b->h; });
+
+    struct Space {
+        int x, y, w, h;
+    };
+    // Each placement adds at most one space.
+    auto const spaces = scratch_arena.NewMultiple<Space>(num_non_empty + 1);
+    usize num_spaces = 1;
+    spaces[0] = {
+        .x = 0,
+        .y = 0,
+        .w = Max((int)Ceil(Sqrt((f32)area / 0.95f)), max_rect_width),
+        .h = LargestRepresentableValue<int>(),
+    };
+
+    PackedSize size {};
+    for (auto rect : tallest_first) {
+        rect->was_packed = 0;
+        for (auto space_index = (int)num_spaces - 1; space_index >= 0; --space_index) {
+            auto& space = spaces[(usize)space_index];
+            if (rect->w > space.w || rect->h > space.h) continue;
+
+            rect->x = space.x;
+            rect->y = space.y;
+            rect->was_packed = 1;
+            size.width = Max(size.width, rect->x + rect->w);
+            size.height = Max(size.height, rect->y + rect->h);
+
+            if (rect->w == space.w && rect->h == space.h) {
+                space = spaces[--num_spaces];
+            } else if (rect->h == space.h) {
+                space.x += rect->w;
+                space.w -= rect->w;
+            } else if (rect->w == space.w) {
+                space.y += rect->h;
+                space.h -= rect->h;
+            } else {
+                spaces[num_spaces++] = {
+                    .x = space.x + rect->w,
+                    .y = space.y,
+                    .w = space.w - rect->w,
+                    .h = rect->h,
+                };
+                space.y += rect->h;
+                space.h -= rect->h;
+            }
+            break;
+        }
+        // The first space is infinitely tall and at least as wide as any rect.
+        ASSERT(rect->was_packed);
+    }
+    return size;
+}
+
 bool FontAtlas::Build() {
     ASSERT(config_data.size > 0);
 
@@ -164,37 +247,23 @@ bool FontAtlas::Build() {
             total_glyph_count += (glyph_range.end - glyph_range.start) + 1;
     }
 
-    // Start packing. We need a known width for the skyline algorithm. Using a cheap heuristic here to decide
-    // of width. User can override TexDesiredWidth if they wish. After packing is done, width shouldn't matter
-    // much, but some API/GPU have texture size limitations and increasing width can decrease height.
-    tex_width = (tex_desired_width > 0)      ? tex_desired_width
-                : (total_glyph_count > 4000) ? 4096
-                : (total_glyph_count > 2000) ? 2048
-                : (total_glyph_count > 1000) ? 1024
-                                             : 512;
-    tex_height = 0;
-    int const max_tex_height = 1024 * 32;
+    // We don't use stbtt_PackBegin because we do our own packing, so there's no width to give it up front.
     stbtt_pack_context spc {};
-    stbtt_PackBegin(&spc, nullptr, tex_width, max_tex_height, 0, 1, nullptr);
+    spc.padding = 1;
+    spc.h_oversample = 1;
+    spc.v_oversample = 1;
 
-    // Pack our extra data rectangles first, so it will be on the upper-left corner of our texture (UV will
-    // have small values).
-    stbrp_rect custom_data_rect {};
-    RenderCustomTexData(0, custom_data_rect);
-    stbtt_PackSetOversampling(&spc, 1, 1);
-    stbrp_pack_rects((stbrp_context*)spc.pack_info, &custom_data_rect, 1);
-    if (custom_data_rect.was_packed) tex_height = Max(tex_height, custom_data_rect.y + custom_data_rect.h);
-
-    // Allocate packing character data and flag packed characters buffer as non-packed (x0=y0=x1=y1=0)
     u32 buf_packedchars_n = 0;
     u32 buf_rects_n = 0;
     u32 buf_codepoints_n = 0;
     auto const buf_packedchars = scratch_arena.NewMultiple<stbtt_packedchar>(total_glyph_count);
-    auto const buf_rects = scratch_arena.NewMultiple<stbrp_rect>(total_glyph_count);
+    auto const buf_rects = scratch_arena.NewMultiple<stbrp_rect>(total_glyph_count + 1);
     auto const buf_codepoints = scratch_arena.NewMultiple<int>(total_glyph_count);
 
-    // First font pass: pack all glyphs (no rendering at this point, we are working with rectangles in an
-    // infinitely tall texture at this point)
+    auto& custom_data_rect = Last(buf_rects);
+    RenderCustomTexData(0, custom_data_rect);
+
+    // First font pass: gather the glyph rectangles.
     for (u32 input_i = 0; input_i < config_data.size; input_i++) {
         FontConfig const& cfg = config_data[input_i];
         FontTempBuildData& tmp = tmp_array[input_i];
@@ -214,27 +283,27 @@ bool FontAtlas::Build() {
         tmp.range.chardata_for_range = buf_packedchars.data + buf_packedchars_n;
         buf_packedchars_n += glyph_count;
 
-        // Pack
         tmp.rects = buf_rects.data + buf_rects_n;
         buf_rects_n += glyph_count;
         stbtt_PackSetOversampling(&spc, (unsigned)cfg.oversample_h, (unsigned)cfg.oversample_v);
         int const n = stbtt_PackFontRangesGatherRects(&spc, &tmp.font_info, &tmp.range, 1, tmp.rects);
-        stbrp_pack_rects((stbrp_context*)spc.pack_info, tmp.rects, n);
-
-        // Extend texture height
-        for (int i = 0; i < n; i++)
-            if (tmp.rects[i].was_packed) tex_height = Max(tex_height, tmp.rects[i].y + tmp.rects[i].h);
+        ASSERT_EQ((u32)n, glyph_count);
     }
     ASSERT_EQ(buf_rects_n, total_glyph_count);
     ASSERT_EQ(buf_packedchars_n, total_glyph_count);
     ASSERT_EQ(buf_codepoints_n, total_glyph_count);
 
+    auto const packed_size = PackRects(buf_rects, scratch_arena);
+    tex_width = packed_size.width;
+    tex_height = packed_size.height;
+
     // Create texture
-    tex_height = (int)NextPowerOf2((u32)tex_height);
     tex_pixels_alpha8 = (unsigned char*)GlobalAllocOversizeAllowed({(usize)(tex_width * tex_height)}).data;
     ZeroMemory(tex_pixels_alpha8, (usize)(tex_width * tex_height));
     spc.pixels = tex_pixels_alpha8;
+    spc.width = tex_width;
     spc.height = tex_height;
+    spc.stride_in_bytes = tex_width;
 
     // Second pass: render characters
     for (u32 input_i = 0; input_i < config_data.size; input_i++) {
@@ -244,9 +313,6 @@ bool FontAtlas::Build() {
         stbtt_PackFontRangesRenderIntoRects(&spc, &tmp.font_info, &tmp.range, 1, tmp.rects);
         tmp.rects = nullptr;
     }
-
-    // End packing
-    stbtt_PackEnd(&spc);
 
     // Third pass: setup Font and glyphs for runtime
     for (u32 input_i = 0; input_i < config_data.size; input_i++) {
@@ -997,4 +1063,49 @@ TEST_CASE(TestFontAtlas) {
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterFontsTests) { REGISTER_TEST(TestFontAtlas); }
+TEST_CASE(TestPackRects) {
+    Arena arena {PageAllocator::Instance()};
+    u64 seed = 1234;
+
+    for (auto const num_rects : Array {1u, 2u, 50u, 1500u}) {
+        auto const rects = arena.NewMultiple<stbrp_rect>(num_rects);
+        for (auto& rect : rects) {
+            rect = {};
+            // Like glyphs: many sharing a height, with some outliers.
+            rect.w = RandomIntInRange(seed, 1, 60);
+            rect.h = RandomIntInRange(seed, 0, 3) == 0 ? RandomIntInRange(seed, 1, 80) : 20;
+        }
+        // Repeated missing glyphs.
+        if (num_rects > 2) rects[1] = rects[num_rects - 1] = {};
+        int area = 0;
+        for (auto const& rect : rects)
+            area += rect.w * rect.h;
+
+        auto const size = PackRects(rects, arena);
+        CHECK_GTE(size.width * size.height, area);
+
+        for (auto const index : Range(num_rects)) {
+            auto const& a = rects[index];
+            REQUIRE(a.was_packed);
+            if (a.w == 0) continue;
+            CHECK(a.x >= 0 && a.y >= 0);
+            CHECK_LTE(a.x + a.w, size.width);
+            CHECK_LTE(a.y + a.h, size.height);
+            for (auto const other_index : Range(index + 1, num_rects)) {
+                auto const& b = rects[other_index];
+                auto const overlaps =
+                    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+                REQUIRE(!overlaps);
+            }
+        }
+
+        if (num_rects >= 1000) CHECK_GT((f32)area / (f32)(size.width * size.height), 0.9f);
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterFontsTests) {
+    REGISTER_TEST(TestFontAtlas);
+    REGISTER_TEST(TestPackRects);
+}

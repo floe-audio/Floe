@@ -91,9 +91,6 @@ struct FontAtlas {
     int tex_width = 0;
     int tex_height = 0;
 
-    // Texture width desired by user before Build(). Must be a power-of-two. If have many glyphs your graphics
-    // API have texture size restrictions you may want to increase texture width to decrease height.
-    int tex_desired_width = 0;
     f32x2 tex_uv_white_pixel = {}; // Texture coordinates to a white pixel
 
     // Gaussian blur curves, sampled per pixel so that blurred edges are smooth rather than linear between
