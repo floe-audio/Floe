@@ -43,23 +43,6 @@ void Fonts::Pop() { ::Pop(font_stack); }
 #include <stb_truetype.h>
 #pragma clang diagnostic pop
 
-void FontAtlas::ClearInputData() {
-    for (u32 i = 0; i < config_data.size; i++)
-        if (!config_data[i].font_data_reference_only && config_data[i].font_data &&
-            config_data[i].font_data_owned_by_atlas) {
-            GlobalFreeNoSize(config_data[i].font_data);
-            config_data[i].font_data = nullptr;
-        }
-
-    // When clearing this we lose access to the font name and other information used to build the font.
-    for (u32 i = 0; i < fonts.size; i++)
-        if (fonts[i]->config_data >= config_data.data &&
-            fonts[i]->config_data < config_data.data + config_data.size) {
-            fonts[i]->config_data = nullptr;
-        }
-    ClearAndFree(config_data);
-}
-
 void FontAtlas::ClearTexData() {
     if (tex_pixels_alpha8) GlobalFreeNoSize(tex_pixels_alpha8);
     if (tex_pixels_rgb_a32) GlobalFreeNoSize(tex_pixels_rgb_a32);
@@ -67,18 +50,11 @@ void FontAtlas::ClearTexData() {
     tex_pixels_rgb_a32 = nullptr;
 }
 
-void FontAtlas::ClearFonts() {
-    for (u32 i = 0; i < fonts.size; i++) {
-        fonts[i]->~Font();
-        GlobalFreeNoSize(fonts[i]);
-    }
-    ClearAndFree(fonts);
-}
-
 void FontAtlas::Clear() {
-    ClearInputData();
     ClearTexData();
-    ClearFonts();
+    ClearAndFree(fonts, arena);
+    ClearAndFree(config_data, arena);
+    arena.Reset();
 }
 
 void FontAtlas::GetTexDataAsAlpha8(unsigned char** out_pixels,
@@ -125,20 +101,14 @@ Font* FontAtlas::AddFont(FontConfig const& font_cfg) {
     ASSERT(font_cfg.size_pixels > 0.0f);
 
     // Create new font
-    if (!font_cfg.merge_mode) {
-        auto* font = (Font*)GlobalAllocOversizeAllowed({sizeof(Font)}).data;
-        PLACEMENT_NEW(font) Font();
-        Append(fonts, font);
-    }
+    if (!font_cfg.merge_mode) Append(fonts, arena, arena.New<Font>());
 
-    Append(config_data, font_cfg);
+    Append(config_data, arena, font_cfg);
     FontConfig& new_font_cfg = Last(config_data);
     if (!new_font_cfg.dst_font) new_font_cfg.dst_font = Last(fonts);
-    if (!new_font_cfg.font_data_reference_only && !new_font_cfg.font_data_owned_by_atlas) {
-        new_font_cfg.font_data = GlobalAllocOversizeAllowed({new_font_cfg.font_data_size}).data;
-        new_font_cfg.font_data_owned_by_atlas = true;
-        CopyMemory(new_font_cfg.font_data, font_cfg.font_data, new_font_cfg.font_data_size);
-    }
+    if (!new_font_cfg.font_data_reference_only)
+        new_font_cfg.font_data =
+            arena.Clone(Span<u8 const> {(u8 const*)font_cfg.font_data, font_cfg.font_data_size}).data;
 
     // Invalidate texture
     ClearTexData();
@@ -174,8 +144,8 @@ bool FontAtlas::Build() {
         // within whichever range it found it, so with multiple ranges it reads out of bounds.
         stbtt_pack_range range;
     };
-    auto* tmp_array =
-        (FontTempBuildData*)GlobalAllocOversizeAllowed({config_data.size * sizeof(FontTempBuildData)}).data;
+    Arena scratch_arena {PageAllocator::Instance()};
+    auto const tmp_array = scratch_arena.NewMultiple<FontTempBuildData>(config_data.size);
 
     // Initialize font information early (so we can error without any cleanup) + count glyphs
     u32 total_glyph_count = 0;
@@ -219,14 +189,9 @@ bool FontAtlas::Build() {
     u32 buf_packedchars_n = 0;
     u32 buf_rects_n = 0;
     u32 buf_codepoints_n = 0;
-    auto* buf_packedchars =
-        (stbtt_packedchar*)GlobalAllocOversizeAllowed({total_glyph_count * sizeof(stbtt_packedchar)}).data;
-    auto* buf_rects = (stbrp_rect*)GlobalAllocOversizeAllowed({total_glyph_count * sizeof(stbrp_rect)}).data;
-    auto* buf_codepoints = (int*)GlobalAllocOversizeAllowed({total_glyph_count * sizeof(int)}).data;
-    ZeroMemory(buf_packedchars, total_glyph_count * sizeof(stbtt_packedchar));
-    ZeroMemory(buf_rects,
-               total_glyph_count *
-                   sizeof(stbrp_rect)); // Unnecessary but let's clear this for the sake of sanity.
+    auto const buf_packedchars = scratch_arena.NewMultiple<stbtt_packedchar>(total_glyph_count);
+    auto const buf_rects = scratch_arena.NewMultiple<stbrp_rect>(total_glyph_count);
+    auto const buf_codepoints = scratch_arena.NewMultiple<int>(total_glyph_count);
 
     // First font pass: pack all glyphs (no rendering at this point, we are working with rectangles in an
     // infinitely tall texture at this point)
@@ -235,7 +200,7 @@ bool FontAtlas::Build() {
         FontTempBuildData& tmp = tmp_array[input_i];
 
         // Setup range
-        auto* const codepoints = buf_codepoints + buf_codepoints_n;
+        auto* const codepoints = buf_codepoints.data + buf_codepoints_n;
         u32 glyph_count = 0;
         for (auto const& glyph_range : cfg.glyph_ranges)
             for (auto codepoint = (int)glyph_range.start; codepoint <= (int)glyph_range.end; ++codepoint)
@@ -246,11 +211,11 @@ bool FontAtlas::Build() {
         tmp.range.font_size = cfg.size_pixels;
         tmp.range.array_of_unicode_codepoints = codepoints;
         tmp.range.num_chars = (int)glyph_count;
-        tmp.range.chardata_for_range = buf_packedchars + buf_packedchars_n;
+        tmp.range.chardata_for_range = buf_packedchars.data + buf_packedchars_n;
         buf_packedchars_n += glyph_count;
 
         // Pack
-        tmp.rects = buf_rects + buf_rects_n;
+        tmp.rects = buf_rects.data + buf_rects_n;
         buf_rects_n += glyph_count;
         stbtt_PackSetOversampling(&spc, (unsigned)cfg.oversample_h, (unsigned)cfg.oversample_v);
         int const n = stbtt_PackFontRangesGatherRects(&spc, &tmp.font_info, &tmp.range, 1, tmp.rects);
@@ -282,8 +247,6 @@ bool FontAtlas::Build() {
 
     // End packing
     stbtt_PackEnd(&spc);
-    GlobalFreeNoSize(buf_rects);
-    buf_rects = nullptr;
 
     // Third pass: setup Font and glyphs for runtime
     for (u32 input_i = 0; input_i < config_data.size; input_i++) {
@@ -301,7 +264,6 @@ bool FontAtlas::Build() {
         f32 const descent = (f32)unscaled_descent * font_scale;
         if (!cfg.merge_mode) {
             dst_font->container_atlas = this;
-            dst_font->config_data = &cfg;
             dst_font->font_size = cfg.size_pixels;
             dst_font->ascent = ascent;
             dst_font->descent = descent;
@@ -313,6 +275,7 @@ bool FontAtlas::Build() {
         dst_font->fallback_glyph = nullptr; // Always clear fallback so FindGlyph can return null. It will
                                             // be set again in BuildLookupTable()
         stbtt_pack_range const& range = tmp.range;
+        Reserve(dst_font->glyphs, arena, dst_font->glyphs.size + (usize)range.num_chars + 1); // +1 for tab
         for (int char_idx = 0; char_idx < range.num_chars; char_idx += 1) {
             stbtt_packedchar const& pc = range.chardata_for_range[char_idx];
             if (!pc.x0 && !pc.x1 && !pc.y0 && !pc.y1) continue;
@@ -332,7 +295,7 @@ bool FontAtlas::Build() {
                                 &q,
                                 0);
 
-            Resize(dst_font->glyphs, dst_font->glyphs.size + 1);
+            Resize(dst_font->glyphs, arena, dst_font->glyphs.size + 1);
             Font::Glyph& glyph = Last(dst_font->glyphs);
             glyph.codepoint = (Char16)codepoint;
             glyph.x0 = q.x0;
@@ -348,13 +311,8 @@ bool FontAtlas::Build() {
             glyph.x_advance = (pc.xadvance + cfg.glyph_extra_spacing.x); // Bake spacing into XAdvance
             if (cfg.pixel_snap_h) glyph.x_advance = (f32)(int)(glyph.x_advance + 0.5f);
         }
-        cfg.dst_font->BuildLookupTable();
+        cfg.dst_font->BuildLookupTable(arena);
     }
-
-    // Cleanup temporaries
-    GlobalFreeNoSize(buf_packedchars);
-    GlobalFreeNoSize(buf_codepoints);
-    GlobalFreeNoSize(tmp_array);
 
     // Render into our custom data block
     RenderCustomTexData(1, custom_data_rect);
@@ -473,15 +431,14 @@ Span<GlyphRange const> FontAtlas::GetGlyphRangesDefault() {
 // Font
 //-----------------------------------------------------------------------------
 
-void Font::BuildLookupTable() {
+void Font::BuildLookupTable(Arena& arena) {
     Char16 max_codepoint = 0;
     for (u32 i = 0; i != glyphs.size; i++)
         max_codepoint = Max(max_codepoint, glyphs[i].codepoint);
 
     ASSERT(glyphs.size < 0xFFFF);
-    ClearAndFree(index_x_advance);
-    ClearAndFree(index_lookup);
-    GrowIndex(max_codepoint + 1);
+    AssignRepeated(index_x_advance, arena, max_codepoint + 1u, -1.0f);
+    AssignRepeated(index_lookup, arena, max_codepoint + 1u, k_invalid_codepoint);
     for (u32 i = 0; i < glyphs.size; i++) {
         auto const codepoint = glyphs[i].codepoint;
         index_x_advance[codepoint] = glyphs[i].x_advance;
@@ -493,7 +450,7 @@ void Font::BuildLookupTable() {
     // string starts at "column 0" ?)
     if (FindGlyph(L' ')) {
         if (Last(glyphs).codepoint != '\t') // So we can call this function multiple times
-            Resize(glyphs, glyphs.size + 1);
+            Resize(glyphs, arena, glyphs.size + 1);
         Font::Glyph& tab_glyph = Last(glyphs);
         tab_glyph = *FindGlyph(L' ');
         tab_glyph.codepoint = '\t';
@@ -507,34 +464,6 @@ void Font::BuildLookupTable() {
     fallback_x_advance = fallback_glyph ? fallback_glyph->x_advance : 0.0f;
     for (Char16 i = 0; i < max_codepoint + 1; i++)
         if (index_x_advance[i] < 0.0f) index_x_advance[i] = fallback_x_advance;
-}
-
-void Font::GrowIndex(u32 new_size) {
-    ASSERT_EQ(index_x_advance.size, index_lookup.size);
-    auto const old_size = index_lookup.size;
-    if (new_size <= old_size) return;
-    Resize(index_x_advance, new_size);
-    Resize(index_lookup, new_size);
-    for (auto i = old_size; i < new_size; i++) {
-        index_x_advance[i] = -1.0f;
-        index_lookup[i] = k_invalid_codepoint;
-    }
-}
-
-void Font::AddRemapChar(Char16 dst, Char16 src, bool overwrite_dst) {
-    ASSERT(index_lookup.size > 0); // Currently this can only be called AFTER the font has been built, aka
-                                   // after calling FontAtlas::GetTexDataAs*() function.
-    auto const index_size = index_lookup.size;
-
-    if (dst < index_size && index_lookup.data[dst] == k_invalid_codepoint &&
-        !overwrite_dst) // 'dst' already exists
-        return;
-    if (src >= index_size && dst >= index_size) // both 'dst' and 'src' don't exist -> no-op
-        return;
-
-    GrowIndex(dst + 1);
-    index_lookup[dst] = (src < index_size) ? index_lookup.data[src] : k_invalid_codepoint;
-    index_x_advance[dst] = (src < index_size) ? index_x_advance.data[src] : 1.0f;
 }
 
 Font::Glyph const* Font::FindGlyph(Char16 c) const {
@@ -1016,3 +945,56 @@ void Font::RenderText(DrawList* draw_list,
     draw_list->idx_write_ptr = idx_write;
     draw_list->vtx_current_idx = (unsigned int)draw_list->vtx_buffer.size;
 }
+
+// Tests
+// ============================================================
+
+#include "base/testing/test_framework.hpp"
+
+#include "build_resources/embedded_files.h"
+
+TEST_CASE(TestFontAtlas) {
+    FontAtlas atlas;
+
+    // The atlas is rebuilt at a new size whenever the window is resized.
+    for (auto const size : Array {16.0f, 40.0f, 12.0f}) {
+        atlas.Clear();
+        CHECK_EQ(atlas.fonts.size, 0u);
+
+        auto const add_font = [&](FontConfig const& config, Span<GlyphRange const> ranges) {
+            auto const ttf = EmbeddedRoboto();
+            return atlas.AddFontFromMemoryTTF((void*)ttf.data, ttf.size, size, config, ranges);
+        };
+
+        constexpr auto k_letters = Array {GlyphRange {' ', 'Z'}};
+        constexpr auto k_extra = Array {GlyphRange {'Y', 'z'}, GlyphRange {0x2026, 0x2026}};
+        auto const merged = add_font({.font_data_reference_only = true}, k_letters);
+        CHECK(add_font({.font_data_reference_only = true, .merge_mode = true}, k_extra) == merged);
+        auto const copied = add_font({}, k_letters);
+        REQUIRE_EQ(atlas.fonts.size, 2u);
+
+        unsigned char* pixels {};
+        int width {};
+        int height {};
+        atlas.GetTexDataAsRGBA32(&pixels, &width, &height);
+        CHECK(pixels != nullptr);
+        CHECK(width > 0 && height > 0);
+        atlas.ClearTexData();
+
+        for (auto const codepoint : Array {(Char16)'A', (Char16)'Z', (Char16)'z', (Char16)0x2026}) {
+            auto const glyph = merged->FindGlyph(codepoint);
+            REQUIRE(glyph);
+            CHECK_EQ(glyph->codepoint, codepoint);
+            CHECK_EQ(merged->GetCharAdvance(codepoint), glyph->x_advance);
+        }
+        CHECK_EQ(merged->GetCharAdvance('\t'), merged->GetCharAdvance(' ') * 4);
+
+        CHECK_EQ(copied->GetCharAdvance('A'), merged->GetCharAdvance('A'));
+        CHECK(copied->FindGlyph('z') == copied->fallback_glyph);
+        CHECK_EQ(copied->fallback_glyph->codepoint, Font::k_fallback_char);
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterFontsTests) { REGISTER_TEST(TestFontAtlas); }

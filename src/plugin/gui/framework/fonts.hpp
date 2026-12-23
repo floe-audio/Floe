@@ -23,10 +23,9 @@ struct GlyphRange {
 };
 
 struct FontConfig {
-    bool font_data_reference_only = false;
+    bool font_data_reference_only = false; // If true, font_data must remain valid until Build().
     void* font_data = nullptr;
     usize font_data_size = 0;
-    bool font_data_owned_by_atlas = false;
     int font_no = 0; // Index of font within TTF file
     f32 size_pixels = 0.0f; // Size in pixels for rasterizer
 
@@ -53,13 +52,11 @@ struct FontConfig {
 };
 
 struct FontAtlas {
-    ~FontAtlas() { Clear(); }
+    ~FontAtlas() { ClearTexData(); }
 
     Font* AddFont(FontConfig const& font_cfg);
 
-    // Transfer ownership of 'ttf_data' to FontAtlas, unless font_cfg_template->font_data_owned_by_atlas
-    // == false. Or, you can specific font_data_reference_only = true in which case you must keep the memory
-    // valid until Build(). Owned TTF buffer will be deleted after Build().
+    // Copies ttf_data unless font_data_reference_only is set.
     Font* AddFontFromMemoryTTF(void* ttf_data,
                                usize ttf_size,
                                f32 size_pixels,
@@ -69,13 +66,7 @@ struct FontAtlas {
     // Clear the CPU-side texture data. Saves RAM once the texture has been copied to graphics memory.
     void ClearTexData();
 
-    // Clear the input TTF data (inc sizes, glyph ranges)
-    void ClearInputData();
-
-    // Clear the Gui-side font data (glyphs storage, UV coordinates)
-    void ClearFonts();
-
-    // Clear all
+    // Clear everything, including the fonts.
     void Clear();
 
     void GetTexDataAsAlpha8(unsigned char** out_pixels,
@@ -115,10 +106,14 @@ struct FontAtlas {
         f32 last_line_v; // BlurredLineCurve, core_fraction k_max_blurred_line_core_fraction
     };
     BlurCurveUvs blur_curve_uvs = {};
-    MallocArrayList<Font*> fonts = {};
+
+    // Owns the fonts and everything they point to. The texture pixels are separate because they're freed
+    // earlier.
+    Arena arena {PageAllocator::Instance()};
+    ArrayList<Font*> fonts = {};
 
     // Private
-    MallocArrayList<FontConfig> config_data = {};
+    ArrayList<FontConfig> config_data = {};
     bool Build(); // Build pixels data. This is automatically called by the GetTexData*** functions.
     void RenderCustomTexData(int pass, struct stbrp_rect& rect);
 };
@@ -142,7 +137,7 @@ struct Font {
         f32 u0, v0, u1, v1; // Texture coordinates
     };
 
-    void BuildLookupTable();
+    void BuildLookupTable(Arena& arena);
     Glyph const* FindGlyph(Char16 c) const;
     f32 GetCharAdvance(Char16 c) const {
         return (c < index_x_advance.size) ? index_x_advance[c] : fallback_x_advance;
@@ -180,32 +175,24 @@ struct Font {
     f32 LargestStringWidth(f32 pad, void* items, int num, String (*GetStr)(void* items, int index)) const;
     f32 LargestStringWidth(f32 pad, Span<String const> strs) const;
 
-    // Private
-    void GrowIndex(u32 new_size);
-
-    // Makes 'dst' character/glyph points to 'src' character/glyph. Currently needs to be called AFTER fonts
-    // have been built.
-    void AddRemapChar(Char16 dst, Char16 src, bool overwrite_dst = true);
-
     static constexpr Char16 k_fallback_char = L'?';
     static constexpr Char16 k_invalid_codepoint = (Char16)-1;
 
     f32 font_size {};
 
     f32x2 display_offset {0, 1};
-    MallocArrayList<Glyph> glyphs {};
+    ArrayList<Glyph> glyphs {};
 
     // Sparse. Glyphs->XAdvance in a directly indexable way (more cache-friendly, for CalcTextSize functions
     // which are often bottleneck in large UI).
-    MallocArrayList<f32> index_x_advance {};
+    ArrayList<f32> index_x_advance {};
 
     // Sparse. Index glyphs by Unicode code-point.
-    MallocArrayList<Char16> index_lookup {};
+    ArrayList<Char16> index_lookup {};
 
     Glyph const* fallback_glyph {};
     f32 fallback_x_advance {};
 
-    FontConfig* config_data {}; // Pointer within container_atlas->config_data
     FontAtlas* container_atlas {};
     f32 ascent {}; // Ascent: distance from top to bottom of e.g. 'A' [0..font_size]
     f32 descent {};
