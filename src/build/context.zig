@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 const std = @import("std");
+const cdb = @import("combine_cdb_fragments.zig");
 const constants = @import("constants.zig");
 const std_extras = @import("std_extras.zig");
 
@@ -140,9 +141,9 @@ pub const TargetConfig = struct {
         };
 
         // Absolute since it's passed to clang.
-        const cdb_dir = blk: {
-            // To better avoid collisions when multiple 'zig build' processes are running simultaneously we use a
-            // unique hash based on the config.
+        const cdb_fragments_dir = blk: {
+            // The fragments of each config are kept apart because they're combined into a database per config.
+            // This path is one of the compile flags, so it must stay the same from build to build.
             const path = ctx.b.fmt("{s}{s}cdb-fragments{s}{x}", .{
                 constants.floe_cache_relative,
                 std.fs.path.sep_str,
@@ -213,7 +214,8 @@ pub const TargetConfig = struct {
             .resolved_target = resolved_target,
             .target = resolved_target.result,
             .bgfx_api = bgfx_api,
-            .cdb_fragments_dir = cdb_dir,
+            .cdb_fragments_dir = cdb_fragments_dir,
+            .cdb_dir = cdb.cdbDirPath(ctx.b, target, config_hash),
         };
 
         return result;
@@ -226,6 +228,8 @@ pub const TargetConfig = struct {
     bgfx_api: BgfxApi,
     // Absolute.
     cdb_fragments_dir: []const u8,
+    // Relative to the build root.
+    cdb_dir: []const u8,
     // Relative to the install prefix. Empty for the target that installs directly into the prefix.
     install_subdir: []const u8 = "",
 };

@@ -5,7 +5,6 @@ const std = @import("std");
 
 const constants = @import("constants.zig");
 const std_extras = @import("std_extras.zig");
-const cdb = @import("combine_cdb_fragments.zig");
 
 pub fn addGlobalCheckSteps(b: *std.Build) void {
     {
@@ -39,9 +38,9 @@ pub fn addGlobalCheckSteps(b: *std.Build) void {
     }
 }
 
-pub fn addClangTidyStep(b: *std.Build, target: std.Target) *std.Build.Step {
+pub fn addClangTidyStep(b: *std.Build, cdb_dir: []const u8) *std.Build.Step {
     const run = std_extras.addStepCmd(b, "clang-tidy");
-    run.addArgs(&.{ cdb.cdbDirPath(b, target), cdb.cdbFilePath(b, target) });
+    run.addArg(cdb_dir);
     run.has_side_effects = true;
     return &run.step;
 }

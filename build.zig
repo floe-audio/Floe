@@ -661,10 +661,6 @@ pub fn build(b: *std.Build) void {
         cdb.insertHiddenCombineCdbStep(b, &@field(&top_level_steps, field_name), &cdb_steps);
     }
 
-    // We'll try installing the desired compile_commands.json version here in case any previous build already
-    // created it.
-    cdb.trySetCdb(b, target_for_compile_commands.result);
-
     const artifacts_list = b.allocator.alloc(release_artifacts.Artifacts, targets.items.len) catch @panic("OOM");
 
     // Targets would write to the same paths if they all installed directly into the prefix, so only one does and
@@ -688,13 +684,13 @@ pub fn build(b: *std.Build) void {
         if (i != target_index_installed_at_prefix_root)
             cfg.install_subdir = std_extras.archAndOsPair(b, target.result);
 
-        for (cdb_steps.items) |cdb_step| {
-            cdb_step.addTarget(.{
-                .fragments_dir = cfg.cdb_fragments_dir,
-                .target = cfg.target,
-                .set_as_active = target.query.eql(target_for_compile_commands.query),
-            });
-        }
+        const cdb_target_info: cdb.CdbTargetInfo = .{
+            .fragments_dir = cfg.cdb_fragments_dir,
+            .cdb_dir = cfg.cdb_dir,
+            .set_as_active = target.query.eql(target_for_compile_commands.query),
+        };
+        cdb.combineAtConfigureTime(b, cdb_target_info);
+        for (cdb_steps.items) |cdb_step| cdb_step.addTarget(cdb_target_info);
 
         artifacts_list[i] = doTarget(&ctx, &cfg, &top_level_steps, &options);
     }
@@ -722,6 +718,17 @@ pub fn build(b: *std.Build) void {
         addRunScript(exe, top_level_steps.ci_basic, "ci-basic");
         addRunScript(exe, top_level_steps.website_promote, "website-promote-beta-to-stable");
         addRunScript(exe, top_level_steps.update_copyright_years, "update-copyright-years");
+    }
+
+    // Tests for the build system's own code.
+    {
+        const build_code_tests = b.addTest(.{
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("src/build/combine_cdb_fragments.zig"),
+                .target = b.graph.host,
+            }),
+        });
+        top_level_steps.test_step.dependOn(&b.addRunArtifact(build_code_tests).step);
     }
 
     // Shader compiler.
@@ -3930,7 +3937,7 @@ fn doTarget(
 
     // clang-tidy
     {
-        const clang_tidy_step = check_steps.addClangTidyStep(ctx.b, cfg.target);
+        const clang_tidy_step = check_steps.addClangTidyStep(ctx.b, cfg.cdb_dir);
         clang_tidy_step.dependOn(ctx.compile_all);
         top_level_steps.clang_tidy.dependOn(clang_tidy_step);
     }

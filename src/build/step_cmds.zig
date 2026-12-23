@@ -104,14 +104,14 @@ fn runCheckFormat(context: *const Context) !u8 {
     return termToExitCode(try child.wait(context.io));
 }
 
-// Usage: clang-tidy <cdb-dir> <cdb-file>
+// Usage: clang-tidy <cdb-dir>
 // Must be run from the repository root since compile_commands.json paths are relative to it.
 fn runClangTidy(context: *const Context) !u8 {
-    if (!expectArgs(context, "clang-tidy <cdb-dir> <cdb-file>", 2)) return 1;
+    if (!expectArgs(context, "clang-tidy <cdb-dir>", 1)) return 1;
     const allocator = context.allocator;
     const io = context.io;
     const cdb_dir = context.args[0];
-    const cdb_file = context.args[1];
+    const cdb_file = try std.fs.path.join(allocator, &.{ cdb_dir, cdb.cdb_filename });
 
     var argv: std.ArrayList([]const u8) = .empty;
 
@@ -126,7 +126,7 @@ fn runClangTidy(context: *const Context) !u8 {
     // We get all the source files that we compiled by reading the cdb ourselves and selecting our files.
     // This ensures we only check files that were actually compiled.
     const cdb_contents = try std.Io.Dir.cwd().readFileAlloc(io, cdb_file, allocator, .limited(1024 * 1024 * 1024));
-    const parsed = try std.json.parseFromSlice([]cdb.CompileFragment, allocator, cdb_contents, .{});
+    const parsed = try std.json.parseFromSlice([]cdb.CompileCommand, allocator, cdb_contents, .{});
 
     const root_dir = try std.Io.Dir.cwd().realPathFileAlloc(io, ".", allocator);
     const src_dir = try std.fs.path.join(allocator, &.{ root_dir, "src" });
@@ -134,18 +134,22 @@ fn runClangTidy(context: *const Context) !u8 {
     for (parsed.value) |compile_cmd| {
         const rel_path = std.fs.path.relative(allocator, root_dir, null, src_dir, compile_cmd.file) catch continue;
         // If relative path doesn't start with "..", the file is within src/
-        if (!std.mem.startsWith(u8, rel_path, ".."))
-            try argv.append(allocator, compile_cmd.file);
+        if (std.mem.startsWith(u8, rel_path, "..")) continue;
+
+        // The cdb only drops a deleted file's command when it's next combined.
+        std.Io.Dir.cwd().access(io, compile_cmd.file, .{}) catch continue;
+
+        try argv.append(allocator, compile_cmd.file);
     }
 
     var child = try std.process.spawn(io, .{ .argv = argv.items });
     return termToExitCode(try child.wait(io));
 }
 
-// Usage: combine-cdb <active-cdb-file> [<fragments-dir> <cdb-file> <active|inactive>]...
+// Usage: combine-cdb <active-cdb-file> [<fragments-dir> <cdb-dir> <active|inactive>]...
 // Must be run from the repository root.
 fn runCombineCdb(context: *const Context) !u8 {
-    const usage = "combine-cdb <active-cdb-file> [<fragments-dir> <cdb-file> <active|inactive>]...";
+    const usage = "combine-cdb <active-cdb-file> [<fragments-dir> <cdb-dir> <active|inactive>]...";
     if (!expectArgs(context, usage, 1) or (context.args.len - 1) % 3 != 0) {
         std.debug.print("Usage: step_cmds " ++ usage ++ "\n", .{});
         return 1;
@@ -155,12 +159,12 @@ fn runCombineCdb(context: *const Context) !u8 {
     var index: usize = 1;
     while (index < context.args.len) : (index += 3) {
         const fragments_dir = context.args[index];
-        const cdb_file = context.args[index + 1];
+        const cdb_dir = context.args[index + 1];
         const set_as_active = std.mem.eql(u8, context.args[index + 2], "active");
 
-        cdb.combineCdbFragments(context.io, .{
+        cdb.combineCdbFragments(context.io, std.Io.Dir.cwd(), .{
             .fragments_dir = fragments_dir,
-            .cdb_file = cdb_file,
+            .cdb_dir = cdb_dir,
             .active_cdb_file = if (set_as_active) active_cdb_file else null,
         }) catch |err| {
             // A failure here shouldn't fail the build; the compile_commands.json is only for tooling.
