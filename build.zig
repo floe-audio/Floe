@@ -453,7 +453,7 @@ pub fn build(b: *std.Build) void {
     // configuration cache can track, so we opt out of it and configure on every run.
     b.graph.poisonCache();
 
-    std_extras.loadEnvFile(b.graph.io, b.root.root_dir.handle, &b.graph.environ_map) catch {};
+    std_extras.loadDotEnv(b);
 
     // Another folder with the same layout can replace website/screenshot-presets, for example one whose presets
     // use a particular sample library. Screenshots that don't use a preset are skipped then, since they'd be the
@@ -3745,9 +3745,9 @@ fn doTarget(
         // and FLOE_RPATH, bake them into the tests exe at link time via Zig's own --dynamic-linker
         // and DT_RUNPATH support, replacing the patchelf pass we used previously.
         if (cfg.target.os.tag == .linux and options.sanitize_thread) {
-            if (ctx.b.graph.environ_map.get("FLOE_DYNAMIC_LINKER")) |dl|
+            if (std_extras.env(ctx.b, "FLOE_DYNAMIC_LINKER")) |dl|
                 exe.root_module.resolved_target.?.query.dynamic_linker = .init(dl);
-            if (ctx.b.graph.environ_map.get("FLOE_RPATH")) |rpath| {
+            if (std_extras.env(ctx.b, "FLOE_RPATH")) |rpath| {
                 var it = std.mem.splitScalar(u8, rpath, ':');
                 while (it.next()) |dir| {
                     if (dir.len == 0) continue;
@@ -3912,7 +3912,7 @@ fn doTarget(
         addPluginvalCommand(run, cfg.target, options.use_system_pluginval);
 
         // In headless environments such as CI, GUI tests always fail on Linux so we skip them.
-        if (builtin.target.os.tag == .linux and ctx.b.graph.environ_map.get("DISPLAY") == null) {
+        if (builtin.target.os.tag == .linux and std_extras.env(ctx.b, "DISPLAY") == null) {
             run.addArg("--skip-gui-tests");
         }
 
@@ -4195,11 +4195,11 @@ fn screenshotPrefs(b: *std.Build, presets_dir: []const u8) []const u8 {
 
 // The real Floe folder, as listed in website/docs/installation/file-locations.mdx. FLOE_HOME uses the same layout.
 fn realFloeHome(b: *std.Build) []const u8 {
-    if (b.graph.environ_map.get("FLOE_HOME")) |home| return home;
+    if (std_extras.env(b, "FLOE_HOME")) |home| return home;
     const root = switch (builtin.target.os.tag) {
-        .linux => b.graph.environ_map.get("HOME") orelse @panic("HOME is not set"),
+        .linux => std_extras.env(b, "HOME") orelse @panic("HOME is not set"),
         .macos => "/Users/Shared",
-        .windows => b.graph.environ_map.get("PUBLIC") orelse "C:\\Users\\Public",
+        .windows => std_extras.env(b, "PUBLIC") orelse "C:\\Users\\Public",
         else => @panic("Unsupported OS for doc screenshots"),
     };
     return b.pathJoin(&.{ root, "Floe" });

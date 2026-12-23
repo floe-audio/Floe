@@ -274,11 +274,27 @@ pub fn combineFiles(b: *std.Build, out_file_name: []const u8, input_files: []con
     return output_file;
 }
 
-// Loads environment variables from a .env file into the build graph's env_map.
+// Values from the .env file are kept out of the build graph's environment. Run steps would otherwise pass them
+// on to their child processes, and Zig prints a child's differing environment when a step fails.
+var dot_env_map: ?std.process.Environ.Map = null;
+
+pub fn loadDotEnv(b: *std.Build) void {
+    dot_env_map = .init(b.graph.arena);
+    loadEnvFile(b.graph.io, b.root.root_dir.handle, &dot_env_map.?) catch {};
+}
+
+// For configure-time lookups: .env takes priority over the process environment.
+pub fn env(b: *std.Build, key: []const u8) ?[]const u8 {
+    if (dot_env_map) |*map| {
+        if (map.get(key)) |val| return val;
+    }
+    return b.graph.environ_map.get(key);
+}
+
 // Based on https://github.com/zigster64/dotenv.zig
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2024 Scribe of the Ziggurat
-pub fn loadEnvFile(io: std.Io, dir: std.Io.Dir, env_map: *std.process.Environ.Map) !void {
+fn loadEnvFile(io: std.Io, dir: std.Io.Dir, env_map: *std.process.Environ.Map) !void {
     var file = dir.openFile(io, ".env", .{}) catch {
         return;
     };
@@ -311,7 +327,7 @@ pub fn loadEnvFile(io: std.Io, dir: std.Io.Dir, env_map: *std.process.Environ.Ma
 }
 
 pub fn envAsBool(b: *std.Build, key: []const u8) ?bool {
-    const val = b.graph.environ_map.get(key) orelse return null;
+    const val = env(b, key) orelse return null;
     if (std.mem.eql(u8, val, "true") or std.mem.eql(u8, val, "1")) return true;
     if (std.mem.eql(u8, val, "false") or std.mem.eql(u8, val, "0")) return false;
     return null;
@@ -336,7 +352,7 @@ pub fn validEnvVar(b: *std.Build, name: []const u8, options: struct {
     warn_desc: []const u8,
     step_to_put_warn: *std.Build.Step,
 }) ?[]const u8 {
-    const val = b.graph.environ_map.get(name) orelse {
+    const val = env(b, name) orelse {
         const warn = addWarn(b, b.fmt("{s} not set, {s}", .{ name, options.warn_desc }));
         options.step_to_put_warn.dependOn(&warn.step);
         return null;
