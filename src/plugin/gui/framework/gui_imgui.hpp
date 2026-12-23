@@ -158,8 +158,9 @@ struct TextInputConfig {
     bool32 multiline : 1 = false;
 };
 
-// Draw the background of the imgui.curr_viewport. Typically using the viewport's unpadded bounded.
-using DrawViewportBackgroundFunction = TrivialFunctionRef<void(Context const& imgui)>;
+// Draw the background or foreground of the imgui.curr_viewport. Typically using the viewport's unpadded
+// bounds.
+using DrawViewportFunction = TrivialFunctionRef<void(Context const& imgui)>;
 
 struct ViewportScrollbarButton {
     Rect rect;
@@ -222,6 +223,7 @@ struct ViewportConfig {
     ViewportConfig Clone(Arena& arena) {
         auto result = *this;
         result.draw_background = result.draw_background.CloneObject(arena);
+        result.draw_foreground = result.draw_foreground.CloneObject(arena);
         result.draw_scrollbars = result.draw_scrollbars.CloneObject(arena);
         return result;
     }
@@ -247,7 +249,8 @@ struct ViewportConfig {
     ViewportMode mode = ViewportMode::Contained;
     ViewportPositioning positioning = ViewportPositioning::ParentRelative;
 
-    DrawViewportBackgroundFunction draw_background {}; // Optional.
+    DrawViewportFunction draw_background {}; // Optional.
+    DrawViewportFunction draw_foreground {}; // Optional. Drawn over the contents and any contained viewports.
     DrawScrollbarsFunction draw_scrollbars {}; // Required unless set to use no automatic scrollbars.
 
     // Gap inside the viewport area for left, top, right, and bottom. This is like CSS padding. The space

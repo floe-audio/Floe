@@ -2314,6 +2314,11 @@ void Context::EndViewport() {
     }
 
     PopRectFromCurrentScissorStack();
+    if (viewport->cfg.draw_foreground) {
+        PushRectToCurrentScissorStack(viewport->visible_bounds.Expanded(k_clipping_expansion));
+        viewport->cfg.draw_foreground(*this);
+        PopRectFromCurrentScissorStack();
+    }
     PopId();
     if (!viewport->parent_viewport) PopScissorStack();
     if (viewport->cfg.mode == ViewportMode::PopupMenu) Pop(current_popup_stack);

@@ -5097,28 +5097,22 @@ void DoBrowserOpenerViewport(GuiBuilder& builder, BrowserOpenerViewportOptions c
                                        WwToPixels(k_corner_rounding),
                                        BrowserOpenerCornersToRound(imgui, browser_id, r));
     };
+    auto const draw_foreground = [browser_id](imgui::Context const& imgui) {
+        if (auto const browser = imgui.FindViewport(browser_id))
+            DrawBrowserAndOpenerOutline(imgui,
+                                        imgui.curr_viewport->unpadded_bounds,
+                                        browser->unpadded_bounds);
+    };
     if (browser_open) {
         cfg.mode = imgui::ViewportMode::Floating;
         cfg.draw_background = draw_background;
+        cfg.draw_foreground = draw_foreground;
         cfg.attached_to = browser_id;
     }
 
-    // The run function is deferred and cloned by DoBoxViewport, so the caller's is cloned first for the
-    // wrapper to hold onto.
-    auto const inner_run = browser_open ? options.run.CloneObject(builder.arena) : options.run;
-    auto const outlined_run = [inner_run, browser_id](GuiBuilder& builder) {
-        inner_run(builder);
-        if (!builder.IsInputAndRenderPass()) return;
-        auto const browser = builder.imgui.FindViewport(browser_id);
-        if (!browser) return;
-        DrawBrowserAndOpenerOutline(builder.imgui,
-                                    builder.imgui.curr_viewport->unpadded_bounds,
-                                    browser->unpadded_bounds);
-    };
-
     DoBoxViewport(builder,
                   {
-                      .run = browser_open ? BoxViewportConfig::RunFunction {outlined_run} : options.run,
+                      .run = options.run,
                       .bounds = options.bounds,
                       .imgui_id = options.viewport_id,
                       .viewport_config = cfg,
@@ -5157,43 +5151,42 @@ void DoBrowserModal(GuiBuilder& builder, BrowserPopupContext context, BrowserPop
     key_nav::BeginFrame(builder.imgui, context.state.keyboard_navigation);
 
     auto const opener_rect = context.state.absolute_button_rect;
-    DoBoxViewport(
-        builder,
-        {
-            .run = [&](GuiBuilder& builder) { DoBrowserPopupInternal(builder, context, options); },
-            .bounds = opener_rect,
-            .imgui_id = context.browser_id,
-            .viewport_config = ({
-                auto cfg = k_default_modal_viewport;
-                cfg.positioning = imgui::ViewportPositioning::AutoPosition;
-                cfg.auto_size = true;
-                if (options.flush_with_opener) {
-                    // The panels fill the browser's area themselves, so this only lays down the dim and
-                    // the shadow. The opener redraws itself above this, so only the shadow needs to cover
-                    // it for the two to cast as one shape: the opener's shadow is drawn everywhere but the
-                    // browser's vertical span.
-                    cfg.draw_background =
-                        imgui::DrawViewportBackgroundFunction([opener_rect](imgui::Context const& imgui) {
-                            DrawFloatingPanelDim(imgui);
-                            DropShadowOptions const shadow_opts {
-                                .rounding = WwToPixels(k_panel_rounding),
-                            };
-                            auto const r = imgui.curr_viewport->unpadded_bounds;
-                            DrawDropShadow(*imgui.draw_list, r, shadow_opts);
-                            auto const window_size = GuiIo().in.window_size.ToFloat2();
-                            imgui.draw_list->PushClipRect(opener_rect.y < r.y
-                                                              ? Rect {.pos = 0, .size = {window_size.x, r.y}}
+    DoBoxViewport(builder,
+                  {
+                      .run = [&](GuiBuilder& builder) { DoBrowserPopupInternal(builder, context, options); },
+                      .bounds = opener_rect,
+                      .imgui_id = context.browser_id,
+                      .viewport_config = ({
+                          auto cfg = k_default_modal_viewport;
+                          cfg.positioning = imgui::ViewportPositioning::AutoPosition;
+                          cfg.auto_size = true;
+                          if (options.flush_with_opener) {
+                              // The panels fill the browser's area themselves, so this only lays down the dim
+                              // and the shadow. The opener redraws itself above this, so only the shadow
+                              // needs to cover it for the two to cast as one shape: the opener's shadow is
+                              // drawn everywhere but the browser's vertical span.
+                              cfg.draw_background =
+                                  imgui::DrawViewportFunction([opener_rect](imgui::Context const& imgui) {
+                                      DrawFloatingPanelDim(imgui);
+                                      DropShadowOptions const shadow_opts {
+                                          .rounding = WwToPixels(k_panel_rounding),
+                                      };
+                                      auto const r = imgui.curr_viewport->unpadded_bounds;
+                                      DrawDropShadow(*imgui.draw_list, r, shadow_opts);
+                                      auto const window_size = GuiIo().in.window_size.ToFloat2();
+                                      imgui.draw_list->PushClipRect(
+                                          opener_rect.y < r.y ? Rect {.pos = 0, .size = {window_size.x, r.y}}
                                                               : Rect {.xywh = {0,
                                                                                r.Bottom(),
                                                                                window_size.x,
                                                                                window_size.y - r.Bottom()}});
-                            DrawDropShadow(*imgui.draw_list, opener_rect, shadow_opts);
-                            imgui.draw_list->PopClipRect();
-                        }).CloneObject(builder.arena);
-                }
-                cfg;
-            }),
-        });
+                                      DrawDropShadow(*imgui.draw_list, opener_rect, shadow_opts);
+                                      imgui.draw_list->PopClipRect();
+                                  }).CloneObject(builder.arena);
+                          }
+                          cfg;
+                      }),
+                  });
 
     key_nav::EndFrame(builder.imgui, context.state.keyboard_navigation);
 
