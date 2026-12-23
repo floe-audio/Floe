@@ -544,6 +544,48 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                     });
         };
 
+    // Where a macro has moved a handle to: an outline of the handle on a marker line of its own. Takes the
+    // handle's line and rect in window coordinates. The handle itself keeps the hover where they overlap.
+    auto do_macro_moved_marker = [&](imgui::Id handle_id,
+                                     ParamIndex param_index,
+                                     Rect handle_line,
+                                     Rect handle_r,
+                                     f32 moved_by_pixels,
+                                     Corners corners) {
+        if (Abs(moved_by_pixels) < 1) return;
+        auto const line = handle_line.WithPos(handle_line.pos + f32x2 {moved_by_pixels, 0});
+        auto const marker_r = handle_r.WithPos(handle_r.pos + f32x2 {moved_by_pixels, 0});
+        auto const id = (imgui::Id)(SourceLocationHash() + g.imgui.MakeId((usize)param_index));
+
+        if (!g.imgui.IsHotOrActive(handle_id, MouseButton::Left)) {
+            g.imgui.RegisterRectForMouseTracking(marker_r, false);
+            g.imgui.SetHot(marker_r, id);
+            auto const param_obj = g.engine.processor.main_params.DescribedValue(param_index);
+            Tooltip(
+                g,
+                id,
+                marker_r,
+                {
+                    .value_popup = FunctionRef<String()> {[&]() -> String {
+                        return ParamValuePopupText(g, param_obj, g.scratch_arena);
+                    }},
+                    .tooltip =
+                        "Where macros have moved this to. The solid handle stays at the value it's set to."_s,
+                    .avoid_r = g.imgui.ViewportRectToWindowRect(r),
+                });
+        }
+
+        auto const col = ToU32(k_macro_adjusted_col);
+        auto const rounding = WwToPixels(k_corner_rounding);
+        DrawWaveformMarkerLine(g.imgui, line, col);
+        if (g.imgui.IsHot(id)) {
+            g.imgui.draw_list->AddRectFilled(marker_r, col, rounding, corners);
+        } else {
+            g.imgui.draw_list->AddRectFilled(marker_r, WebHex(0x000000, 110), rounding, corners);
+            g.imgui.draw_list->AddRect(marker_r, col, rounding, corners, HairlineThickness());
+        }
+    };
+
     if (mode.value.editable || single_builtin_loop) {
         auto const loop_start = !single_builtin_loop
                                     ? params.LinearValue(layer.index, LayerParamIndex::LoopStart)
@@ -916,12 +958,20 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                                          ToU32({.c = Col::Black, .alpha = 46}),
                                          WwToPixels(k_corner_rounding),
                                          0b1001);
+        auto const offset_line =
+            Rect::FromMinMax({sample_offset_r.Right() - line_thickness, sample_offset_r.y},
+                             sample_offset_r.Max());
         DrawWaveformMarkerLine(g.imgui,
-                               Rect::FromMinMax({sample_offset_r.Right() - line_thickness, sample_offset_r.y},
-                                                sample_offset_r.Max()),
+                               offset_line,
                                ToU32(g.imgui.IsHotOrActive(offs_imgui_id, MouseButton::Left)
                                          ? k_sample_offset_colours.hover
                                          : k_sample_offset_colours.normal));
+        do_macro_moved_marker(offs_imgui_id,
+                              param_id,
+                              offset_line,
+                              offs_handle,
+                              (adj_sample_offset - sample_offset) * r.w,
+                              0b1001);
 
         OverlayMacroDestinationRegion(g, g.imgui.ViewportRectToWindowRect(grabber), param_id);
     }
@@ -1003,6 +1053,23 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                                    ToU32(g.imgui.IsHotOrActive(xfade_id, MouseButton::Left)
                                              ? k_crossfade_colours.hover
                                              : k_crossfade_colours.normal));
+        }
+
+        if (!single_builtin_loop) {
+            Corners const left_facing = 0b1001;
+            Corners const right_facing = 0b0110;
+            do_macro_moved_marker(start_id,
+                                  ParamIndexFromLayerParamIndex(layer.index, LayerParamIndex::LoopStart),
+                                  start_line,
+                                  start_handle,
+                                  adj_start_line.x - start_line.x,
+                                  reverse ? right_facing : left_facing);
+            do_macro_moved_marker(end_id,
+                                  ParamIndexFromLayerParamIndex(layer.index, LayerParamIndex::LoopEnd),
+                                  end_line,
+                                  end_handle,
+                                  adj_end_line.x - end_line.x,
+                                  reverse ? left_facing : right_facing);
         }
 
         draw_handle(start_handle, start_id, HandleType::LoopStart, false);

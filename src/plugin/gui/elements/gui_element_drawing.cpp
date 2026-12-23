@@ -182,6 +182,18 @@ void DrawGraphHandle(imgui::Context const& imgui, f32x2 pos, f32 radius, u32 col
     imgui.draw_list->AddCircleFilled(pos, radius, colour);
 }
 
+void DrawMacroAdjustedGraphHandle(imgui::Context const& imgui,
+                                  f32x2 set_pos,
+                                  f32x2 adjusted_pos,
+                                  f32 radius) {
+    auto const offset = adjusted_pos - set_pos;
+    if ((offset.x * offset.x) + (offset.y * offset.y) < 1) return;
+    auto const col = ToU32(k_macro_adjusted_col);
+    imgui.draw_list->AddLine(set_pos, adjusted_pos, ChangeAlpha(col, 0.5f), HairlineThickness());
+    imgui.draw_list->PathArcTo(adjusted_pos, radius, 0, k_tau<>);
+    imgui.draw_list->PathStroke(col, true, HairlineThickness());
+}
+
 void DrawResizeCornerGrip(imgui::Context const& imgui, Rect r, u32 colour) {
     auto const glyph_size = Min(r.w, r.h);
     auto const bottom_right = r.BottomRight();
@@ -363,16 +375,35 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
 
     if (!options.is_fake) {
         auto const arc_radius = outer_arc_radius_mid - (outer_arc_thickness / 2);
-        if (!options.bidirectional) {
-            imgui.draw_list->PathArcTo(c, arc_radius, start_radians, angle2);
-        } else {
-            auto const mid_radians = start_radians + (delta / 2);
-            imgui.draw_list->PathArcTo(c, arc_radius, Min(mid_radians, angle2), Max(mid_radians, angle2));
+        auto const arc_origin_radians = options.bidirectional ? start_radians + (delta / 2) : start_radians;
+        auto const set_radians = start_radians + (percent * delta);
+
+        // Where a macro has moved the value, the bright arc only covers what the set value and the moved
+        // value have in common. The rest of the way between them is the thinner macro arc.
+        auto const bright_end_radians = ({
+            auto const set_sweep = set_radians - arc_origin_radians;
+            auto const moved_sweep = angle2 - arc_origin_radians;
+            auto end = arc_origin_radians;
+            if (set_sweep * moved_sweep > 0)
+                end += Copysign(Min(Abs(set_sweep), Abs(moved_sweep)), moved_sweep);
+            end;
+        });
+        if (Abs(angle2 - set_radians) * arc_radius >= 1) {
+            imgui.draw_list->PathArcTo(c, arc_radius, Min(set_radians, angle2), Max(set_radians, angle2));
+            imgui.draw_list->PathStroke(
+                ToU32({.c = Col::Blue, .alpha = (u8)(options.greyed_out ? 110 : 235)}),
+                false,
+                outer_arc_thickness * 0.65f);
         }
+
+        imgui.draw_list->PathArcTo(c,
+                                   arc_radius,
+                                   Min(arc_origin_radians, bright_end_radians),
+                                   Max(arc_origin_radians, bright_end_radians));
 
         if (!options.greyed_out) {
             // The glow is brightest at the value, fading back along the arc.
-            auto const tip = c + (f32x2 {Cos(angle2), Sin(angle2)} * arc_radius);
+            auto const tip = c + (f32x2 {Cos(bright_end_radians), Sin(bright_end_radians)} * arc_radius);
             auto const glow_col = ChangeAlpha(bright_arc_col, is_hot_or_active ? 0.25f : 0.05f);
             imgui.draw_list->AddPolylineGlow(
                 imgui.draw_list->path,
@@ -490,18 +521,22 @@ void DrawVerticalSlider(imgui::Context& imgui,
         auto highlight_col = options.highlight_col;
         if (options.greyed_out) highlight_col = WithAlphaU8(highlight_col, 105);
 
-        auto const fill_top = ({
-            f32 y;
+        auto const modulated_y = ({
+            auto y = handle_centre_y;
             if (options.modulation_percent) {
-                // Modulation: fill from modulated position to bottom of channel
                 auto const mod_percent = Clamp(*options.modulation_percent, 0.0f, 1.0f);
                 y = Max(r.y + ((1 - mod_percent) * usable_height) + (handle_height / 2), channel_r.y);
-            } else {
-                // No modulation: fill from handle to bottom of channel
-                y = handle_centre_y;
             }
             y;
         });
+        // The fill covers what the handle and the modulated value have in common. The rest of the way
+        // between them is the thinner macro line.
+        auto const fill_top = Max(handle_centre_y, modulated_y);
+        if (Abs(modulated_y - handle_centre_y) >= 1)
+            imgui.draw_list->AddLine(f32x2 {channel_r.CentreX(), modulated_y},
+                                     f32x2 {channel_r.CentreX(), handle_centre_y},
+                                     ToU32({.c = Col::Blue, .alpha = (u8)(options.greyed_out ? 110 : 235)}),
+                                     channel_width * 0.65f);
         auto const fill_bottom = channel_r.Bottom();
         if (fill_bottom > fill_top) {
             auto const centre_x = channel_r.CentreX();

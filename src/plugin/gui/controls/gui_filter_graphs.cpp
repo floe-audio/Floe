@@ -209,8 +209,25 @@ static void DoFilterGraphAreaTooltip(GuiState& g, Rect viewport_r, String descri
     Tooltip(g, id, window_r, {.tooltip = tooltip_text});
 }
 
+// Graph nodes sit at the values their parameters are set to. The macro-adjusted position is only drawn.
+enum class NodeValues : u8 { Set, MacroAdjusted };
+
+static f32 NodeLinearValue(GuiState& g, DescribedParamValue const& param, NodeValues values) {
+    switch (values) {
+        case NodeValues::Set: return param.LinearValue();
+        case NodeValues::MacroAdjusted:
+            return AdjustedLinearValue(g.engine.processor.main_params.values,
+                                       g.engine.processor.main_macro_destinations,
+                                       param.LinearValue(),
+                                       param.info.index);
+    }
+    PanicIfReached();
+    return 0;
+}
+
 struct GrabberDrawOptions {
     f32x2 node_pos_viewport;
+    f32x2 macro_adjusted_node_pos_viewport; // Where macros have moved the node to.
     f32 handle_radius;
     imgui::Id interaction_id;
     Rect grabber_window_r;
@@ -257,6 +274,10 @@ static void DrawGrabberHandleAndPopup(GuiState& g, GrabberDrawOptions const& opt
                 .tooltip_footer = footer,
                 .avoid_r = avoid_r,
             });
+    DrawMacroAdjustedGraphHandle(g.imgui,
+                                 g.imgui.ViewportPosToWindowPos(opt.node_pos_viewport),
+                                 g.imgui.ViewportPosToWindowPos(opt.macro_adjusted_node_pos_viewport),
+                                 opt.handle_radius);
     filter_graph_draw::DrawHandle(g.imgui,
                                   g.imgui.ViewportPosToWindowPos(opt.node_pos_viewport),
                                   opt.handle_radius,
@@ -449,8 +470,8 @@ void DoFilterGraph(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out
     filter_graph_draw::DrawBackground(imgui, viewport_r, cutoff_param.info);
     DoFilterGraphAreaTooltip(g, viewport_r, "This layer's filter."_s);
 
-    auto const node_pos = [&] {
-        return f32x2 {viewport_r.x + (cutoff_param.LinearValue() * viewport_r.w),
+    auto const node_pos = [&](NodeValues values = NodeValues::Set) {
+        return f32x2 {viewport_r.x + (NodeLinearValue(g, cutoff_param, values) * viewport_r.w),
                       filter_graph_draw::DbToY(0.0f, viewport_r)};
     };
 
@@ -512,6 +533,7 @@ void DoFilterGraph(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out
         g,
         {
             .node_pos_viewport = node_pos(),
+            .macro_adjusted_node_pos_viewport = node_pos(NodeValues::MacroAdjusted),
             .handle_radius = handle_radius,
             .interaction_id = interaction_id,
             .grabber_window_r = grabber_window_r,
@@ -636,13 +658,14 @@ void DoEffectFilterGraph(GuiState& g, Rect viewport_r, bool greyed_out) {
         param_values::EffectFilterTypeUsesGain(type_param.IntValue<param_values::EffectFilterType>());
     auto const stages = EffectFilterStageCount(type_param.IntValue<param_values::EffectFilterType>());
 
-    auto const node_pos = [&] {
+    auto const node_pos = [&](NodeValues values = NodeValues::Set) {
         return f32x2 {
-            viewport_r.x + (cutoff_param.LinearValue() * viewport_r.w),
-            uses_gain ? filter_graph_draw::DbToY(Clamp(gain_param.ProjectedValue(),
-                                                       filter_graph_draw::k_min_db,
-                                                       filter_graph_draw::k_max_db),
-                                                 viewport_r)
+            viewport_r.x + (NodeLinearValue(g, cutoff_param, values) * viewport_r.w),
+            uses_gain ? filter_graph_draw::DbToY(
+                            Clamp(gain_param.info.ProjectValue(NodeLinearValue(g, gain_param, values)),
+                                  filter_graph_draw::k_min_db,
+                                  filter_graph_draw::k_max_db),
+                            viewport_r)
                       : filter_graph_draw::DbToY(0.0f, viewport_r),
         };
     };
@@ -734,6 +757,7 @@ void DoEffectFilterGraph(GuiState& g, Rect viewport_r, bool greyed_out) {
         g,
         {
             .node_pos_viewport = node_pos(),
+            .macro_adjusted_node_pos_viewport = node_pos(NodeValues::MacroAdjusted),
             .handle_radius = handle_radius,
             .interaction_id = interaction_id,
             .grabber_window_r = grabber_window_r,
@@ -825,8 +849,9 @@ void DoReverbPreFilterGraph(GuiState& g, Rect viewport_r, bool greyed_out) {
         imgui::Id interaction_id;
         Rect window_r;
     };
-    auto const node_pos_for = [&](Grabber const& gr) {
-        return f32x2 {SemitoneCutoffXViewport(viewport_r, freq_info, gr.param.LinearValue()), handle_y};
+    auto const node_pos_for = [&](Grabber const& gr, NodeValues values = NodeValues::Set) {
+        return f32x2 {SemitoneCutoffXViewport(viewport_r, freq_info, NodeLinearValue(g, gr.param, values)),
+                      handle_y};
     };
     Grabber grabbers[] = {
         {.index = ParamIndex::ReverbPreLowPassCutoff, .param = lp_param, .seed = 0},
@@ -876,18 +901,20 @@ void DoReverbPreFilterGraph(GuiState& g, Rect viewport_r, bool greyed_out) {
 
     for (auto const& gr : grabbers) {
         DescribedParamValue const* popup_params[] = {&gr.param};
-        DrawGrabberHandleAndPopup(g,
-                                  {
-                                      .node_pos_viewport = node_pos_for(gr),
-                                      .handle_radius = handle_radius,
-                                      .interaction_id = gr.interaction_id,
-                                      .grabber_window_r = gr.window_r,
-                                      .graph_viewport_r = viewport_r,
-                                      .popup_params = popup_params,
-                                      .interactions = {.horizontal_drag = gr.param},
-                                      .greyed_out = greyed_out,
-                                      .active_cursor = CursorType::HorizontalArrows,
-                                  });
+        DrawGrabberHandleAndPopup(
+            g,
+            {
+                .node_pos_viewport = node_pos_for(gr),
+                .macro_adjusted_node_pos_viewport = node_pos_for(gr, NodeValues::MacroAdjusted),
+                .handle_radius = handle_radius,
+                .interaction_id = gr.interaction_id,
+                .grabber_window_r = gr.window_r,
+                .graph_viewport_r = viewport_r,
+                .popup_params = popup_params,
+                .interactions = {.horizontal_drag = gr.param},
+                .greyed_out = greyed_out,
+                .active_cursor = CursorType::HorizontalArrows,
+            });
         DoResetParamsRightClickMenu(g, gr.window_r, gr.interaction_id, Array {gr.index});
     }
 
@@ -931,13 +958,14 @@ void DoReverbPostShelfGraph(GuiState& g, Rect viewport_r, bool greyed_out) {
         imgui::Id interaction_id;
         Rect window_r;
     };
-    auto const node_pos_for = [&](Shelf const& sh) {
+    auto const node_pos_for = [&](Shelf const& sh, NodeValues values = NodeValues::Set) {
         return f32x2 {
-            SemitoneCutoffXViewport(viewport_r, freq_info, sh.cutoff_param.LinearValue()),
-            filter_graph_draw::DbToY(Clamp(sh.gain_param.ProjectedValue(),
-                                           filter_graph_draw::k_min_db,
-                                           filter_graph_draw::k_max_db),
-                                     viewport_r),
+            SemitoneCutoffXViewport(viewport_r, freq_info, NodeLinearValue(g, sh.cutoff_param, values)),
+            filter_graph_draw::DbToY(
+                Clamp(sh.gain_param.info.ProjectValue(NodeLinearValue(g, sh.gain_param, values)),
+                      filter_graph_draw::k_min_db,
+                      filter_graph_draw::k_max_db),
+                viewport_r),
         };
     };
     Shelf shelves[] = {
@@ -1019,6 +1047,7 @@ void DoReverbPostShelfGraph(GuiState& g, Rect viewport_r, bool greyed_out) {
             g,
             {
                 .node_pos_viewport = node_pos_for(sh),
+                .macro_adjusted_node_pos_viewport = node_pos_for(sh, NodeValues::MacroAdjusted),
                 .handle_radius = handle_radius,
                 .interaction_id = sh.interaction_id,
                 .grabber_window_r = sh.window_r,
@@ -1068,8 +1097,8 @@ static void DoSingleHighpassGraph(GuiState& g,
     filter_graph_draw::DrawBackground(imgui, viewport_r, cutoff_param.info);
     DoFilterGraphAreaTooltip(g, viewport_r, area_tooltip);
 
-    auto const node_pos = [&] {
-        return f32x2 {viewport_r.x + (cutoff_param.LinearValue() * viewport_r.w),
+    auto const node_pos = [&](NodeValues values = NodeValues::Set) {
+        return f32x2 {viewport_r.x + (NodeLinearValue(g, cutoff_param, values) * viewport_r.w),
                       filter_graph_draw::DbToY(0.0f, viewport_r)};
     };
 
@@ -1119,6 +1148,7 @@ static void DoSingleHighpassGraph(GuiState& g,
     DrawGrabberHandleAndPopup(g,
                               {
                                   .node_pos_viewport = node_pos(),
+                                  .macro_adjusted_node_pos_viewport = node_pos(NodeValues::MacroAdjusted),
                                   .handle_radius = handle_radius,
                                   .interaction_id = interaction_id,
                                   .grabber_window_r = grabber_window_r,
@@ -1181,10 +1211,10 @@ void DoDelayFilterGraph(GuiState& g, Rect viewport_r, bool greyed_out) {
     auto const cutoff_param = params.DescribedValue(ParamIndex::DelayFilterCutoffSemitones);
     auto const spread_param = params.DescribedValue(ParamIndex::DelayFilterSpread);
 
-    auto const node_pos = [&] {
+    auto const node_pos = [&](NodeValues values = NodeValues::Set) {
         return f32x2 {
-            SemitoneCutoffXViewport(viewport_r, freq_info, cutoff_param.LinearValue()),
-            viewport_r.Bottom() - (spread_param.LinearValue() * viewport_r.h),
+            SemitoneCutoffXViewport(viewport_r, freq_info, NodeLinearValue(g, cutoff_param, values)),
+            viewport_r.Bottom() - (NodeLinearValue(g, spread_param, values) * viewport_r.h),
         };
     };
 
@@ -1239,6 +1269,7 @@ void DoDelayFilterGraph(GuiState& g, Rect viewport_r, bool greyed_out) {
         g,
         {
             .node_pos_viewport = node_pos(),
+            .macro_adjusted_node_pos_viewport = node_pos(NodeValues::MacroAdjusted),
             .handle_radius = handle_radius,
             .interaction_id = interaction_id,
             .grabber_window_r = grabber_window_r,
@@ -1481,12 +1512,14 @@ static void DoEqGraphImpl(GuiState& g,
     Array<Band, k_num_eq_bands> bands {};
 
     // Handle Y reflects the *base* (user-set) gain so it doesn't drift while macros modulate the curve.
-    auto const node_pos_for = [&](Band const& b) {
+    auto const node_pos_for = [&](Band const& b, NodeValues values = NodeValues::Set) {
         auto const freq_param = params.DescribedValue(b.params.freq);
         auto const gain_param = params.DescribedValue(b.params.gain);
         return f32x2 {
-            viewport_r.x + (freq_param.LinearValue() * viewport_r.w),
-            b.uses_gain ? filter_graph_draw::DbToY(gain_param.ProjectedValue(), viewport_r)
+            viewport_r.x + (NodeLinearValue(g, freq_param, values) * viewport_r.w),
+            b.uses_gain ? filter_graph_draw::DbToY(
+                              gain_param.info.ProjectValue(NodeLinearValue(g, gain_param, values)),
+                              viewport_r)
                         : filter_graph_draw::DbToY(0.0f, viewport_r),
         };
     };
@@ -1596,6 +1629,7 @@ static void DoEqGraphImpl(GuiState& g,
             g,
             {
                 .node_pos_viewport = node_pos_for(b),
+                .macro_adjusted_node_pos_viewport = node_pos_for(b, NodeValues::MacroAdjusted),
                 .handle_radius = handle_radius,
                 .interaction_id = b.interaction_id,
                 .grabber_window_r = b.window_r,

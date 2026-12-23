@@ -607,6 +607,11 @@ void DoEnvelopeGui(GuiState& g,
                                      line_thickness);
 
         // Handles.
+        for (auto const point_index : Array {k_attack_index, k_decay_index, k_release_index})
+            DrawMacroAdjustedGraphHandle(imgui,
+                                         base_window_points[point_index],
+                                         adsr_window_points[point_index],
+                                         WwToPixels(k_graph_handle_radius));
         DrawEnvelopeHandle(imgui,
                            base_window_points[k_attack_index],
                            attack_imgui_id,

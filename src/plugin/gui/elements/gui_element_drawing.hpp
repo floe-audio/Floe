@@ -50,6 +50,10 @@ void DrawGraphLineGlow(imgui::Context const& imgui,
 
 void DrawGraphHandle(imgui::Context const& imgui, f32x2 pos, f32 radius, u32 colour);
 
+// A ring where a macro has carried a graph handle to. Draws nothing if that's where the handle already is.
+// Draw before the handle itself.
+void DrawMacroAdjustedGraphHandle(imgui::Context const& imgui, f32x2 set_pos, f32x2 adjusted_pos, f32 radius);
+
 struct VoiceMarkerLineOptions {
     f32 opacity = 1;
     u32 col = ToU32(k_voice_marker_col);

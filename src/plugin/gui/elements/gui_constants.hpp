@@ -83,3 +83,6 @@ constexpr Col k_graph_handle_hover_col {.c = Col::Highlight50};
 constexpr Col k_graph_point_hover_col {.c = Col::White};
 
 constexpr Col k_voice_marker_col {.c = Col::Red};
+
+// Marks where a macro has moved something away from the value its control is set to.
+constexpr Col k_macro_adjusted_col {.c = Col::Blue, .alpha = 153};
