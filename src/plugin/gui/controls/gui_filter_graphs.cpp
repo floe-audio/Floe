@@ -727,7 +727,9 @@ void DoEffectFilterGraph(GuiState& g, Rect viewport_r, bool greyed_out) {
         cutoff_param.info,
         greyed_out);
 
-    DescribedParamValue const* popup_params[] = {&cutoff_param, &reso_param, &gain_param};
+    DescribedParamValue const* all_popup_params[] = {&cutoff_param, &reso_param, &gain_param};
+    auto const popup_params =
+        Span<DescribedParamValue const*> {all_popup_params}.SubSpan(0, uses_gain ? 3 : 2);
     DrawGrabberHandleAndPopup(
         g,
         {
@@ -1586,7 +1588,10 @@ static void DoEqGraphImpl(GuiState& g,
         auto const freq_param = params.DescribedValue(b.params.freq);
         auto const gain_param = params.DescribedValue(b.params.gain);
         auto const reso_param = params.DescribedValue(b.params.reso);
-        DescribedParamValue const* popup_params[] = {&freq_param, &gain_param, &reso_param};
+        DescribedParamValue const* popup_params_with_gain[] = {&freq_param, &gain_param, &reso_param};
+        DescribedParamValue const* popup_params_without_gain[] = {&freq_param, &reso_param};
+        auto const popup_params = b.uses_gain ? Span<DescribedParamValue const*> {popup_params_with_gain}
+                                              : Span<DescribedParamValue const*> {popup_params_without_gain};
         DrawGrabberHandleAndPopup(
             g,
             {
