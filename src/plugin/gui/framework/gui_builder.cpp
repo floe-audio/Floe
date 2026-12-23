@@ -464,7 +464,7 @@ DoBoxWithOptionalParent(GuiBuilder& builder, Box const* parent, BoxConfig const&
                 auto const col_u32 = config.highlight ? with_highlight(ToU32(fill)) : ToU32(fill);
 
                 if (config.drop_shadow)
-                    builder.config.draw_drop_shadow(builder.imgui, r, {.rounding = rounding});
+                    builder.config.draw_drop_shadow(*cache.draw_list, r, {.rounding = rounding});
 
                 if (config.radius == k_round)
                     cache.draw_list->AddCircleFilled(r.Centre(), Min(r.w, r.h) / 2, col_u32);

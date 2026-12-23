@@ -5182,7 +5182,7 @@ void DoBrowserModal(GuiBuilder& builder, BrowserPopupContext context, BrowserPop
                                 .rounding = WwToPixels(k_panel_rounding),
                             };
                             auto const r = imgui.curr_viewport->unpadded_bounds;
-                            DrawDropShadow(imgui, r, shadow_opts);
+                            DrawDropShadow(*imgui.draw_list, r, shadow_opts);
                             auto const window_size = GuiIo().in.window_size.ToFloat2();
                             imgui.draw_list->PushClipRect(opener_rect.y < r.y
                                                               ? Rect {.pos = 0, .size = {window_size.x, r.y}}
@@ -5190,7 +5190,7 @@ void DoBrowserModal(GuiBuilder& builder, BrowserPopupContext context, BrowserPop
                                                                                r.Bottom(),
                                                                                window_size.x,
                                                                                window_size.y - r.Bottom()}});
-                            DrawDropShadow(imgui, opener_rect, shadow_opts);
+                            DrawDropShadow(*imgui.draw_list, opener_rect, shadow_opts);
                             imgui.draw_list->PopClipRect();
                         }).CloneObject(builder.arena);
                 }

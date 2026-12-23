@@ -13,12 +13,12 @@
 #include "gui/framework/gui_builder.hpp"
 #include "gui/framework/gui_imgui.hpp"
 
-void DrawDropShadow(imgui::Context const& imgui, Rect r, DropShadowOptions const& options) {
-    imgui.draw_list->AddDropShadow(r.Min(),
-                                   r.Max(),
-                                   ChangeAlpha(ToU32({.c = Col::Black, .alpha = 99}), options.opacity),
-                                   WwToPixels(options.blur_radius_ww),
-                                   options.rounding.ValueOr(WwToPixels(k_corner_rounding)));
+void DrawDropShadow(DrawList& draw_list, Rect r, DropShadowOptions const& options) {
+    draw_list.AddDropShadow(r.Min(),
+                            r.Max(),
+                            ChangeAlpha(ToU32({.c = Col::Black, .alpha = 99}), options.opacity),
+                            WwToPixels(options.blur_radius_ww),
+                            options.rounding.ValueOr(WwToPixels(k_corner_rounding)));
 }
 
 void DrawResizeCornerGrip(imgui::Context const& imgui, Rect r, u32 colour) {
@@ -847,14 +847,14 @@ void DrawModalViewportBackgroundWithFullscreenDim(imgui::Context const& imgui) {
 
     auto const rounding = WwToPixels(k_panel_rounding);
     auto const r = imgui.curr_viewport->unpadded_bounds;
-    DrawDropShadow(imgui, r, {.rounding = rounding});
+    DrawDropShadow(*imgui.draw_list, r, {.rounding = rounding});
     imgui.draw_list->AddRectFilled(r, ToU32({.c = Col::Background0}), rounding);
 }
 
 void DrawOverlayViewportBackground(imgui::Context const& imgui) {
     auto const rounding = WwToPixels(k_panel_rounding);
     auto const r = imgui.curr_viewport->unpadded_bounds;
-    DrawDropShadow(imgui, r, {.rounding = rounding});
+    DrawDropShadow(*imgui.draw_list, r, {.rounding = rounding});
     imgui.draw_list->AddRectFilled(r, ToU32({.c = Col::Background0}), rounding);
 }
 
@@ -862,7 +862,7 @@ void DrawDarkPopupMenuBackground(imgui::Context const& imgui) {
     DrawFloatingPanelDim(imgui);
     auto const rounding = WwToPixels(k_panel_rounding);
     auto const r = imgui.curr_viewport->unpadded_bounds;
-    DrawDropShadow(imgui, r, {.rounding = rounding});
+    DrawDropShadow(*imgui.draw_list, r, {.rounding = rounding});
     imgui.draw_list->AddRectFilled(r, ToU32(k_dark_panel_back_col), rounding);
     DrawFloatingPanelOutline(imgui, r, rounding);
 }
@@ -902,7 +902,7 @@ static void DrawTooltipBox(imgui::Context const& imgui,
     fonts.Push(ToInt(font));
     DEFER { fonts.Pop(); };
 
-    DrawDropShadow(imgui, r, {.opacity = opacity});
+    DrawDropShadow(*imgui.overlay_draw_list, r, {.opacity = opacity});
     imgui.overlay_draw_list->AddRectFilled(r,
                                            ChangeAlpha(ToU32(Col {.c = Col::Background0}), opacity),
                                            WwToPixels(k_corner_rounding));

@@ -145,7 +145,7 @@ struct DropShadowOptions {
     f32 opacity = 1;
     f32 blur_radius_ww = 9;
 };
-using DrawDropShadowFunc = void(imgui::Context const& imgui, Rect r, DropShadowOptions const& options);
+using DrawDropShadowFunc = void(DrawList& draw_list, Rect r, DropShadowOptions const& options);
 
 struct GuiBuilder {
     struct WordWrappedText {
