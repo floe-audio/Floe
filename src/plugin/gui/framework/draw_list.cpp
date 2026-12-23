@@ -34,16 +34,6 @@ void DrawList::ClearFreeMemory() {
     ClearAndFree(clip_rect_stack);
     ClearAndFree(texture_id_stack);
     ClearAndFree(path);
-    ClearAndFree(distinct_points);
-    for (auto* buffer : Array {&brush_scratch.outline,
-                               &brush_scratch.outline_sectors,
-                               &brush_scratch.fill_inside,
-                               &brush_scratch.sector_half,
-                               &brush_scratch.sector,
-                               &brush_scratch.slice_remaining,
-                               &brush_scratch.slice_piece,
-                               &brush_scratch.slice_next_remaining})
-        ClearAndFree(*buffer);
 }
 
 ALWAYS_INLINE f32x4 GetCurrentClipRect(DrawList const& l) {
@@ -264,19 +254,18 @@ static u32 NumArcSegments(f32 radius, f32 radians) {
 }
 
 // Zero-length segments have no direction, which would corrupt the joins on either side of them.
-static Span<f32x2 const>
-DistinctPoints(MallocArrayList<f32x2>& buffer, Span<f32x2 const> points, bool closed) {
+static Span<f32x2 const> DistinctPoints(Arena& scratch_arena, Span<f32x2 const> points, bool closed) {
     constexpr f32 k_min_distance_squared = 0.01f * 0.01f;
     auto const coincident = [](f32x2 a, f32x2 b) { return Dot(b - a, b - a) < k_min_distance_squared; };
 
-    ::Clear(buffer);
-    Reserve(buffer, points.size);
+    ArrayList<f32x2> result {};
+    Reserve(result, scratch_arena, points.size);
     for (auto const point : points)
-        if (!buffer.size || !coincident(Last(buffer), point)) Append(buffer, point);
+        if (!result.size || !coincident(Last(result), point)) AppendAssumeCapacity(result, point);
     if (closed)
-        while (buffer.size > 1 && coincident(Last(buffer), buffer[0]))
-            Pop(buffer);
-    return buffer;
+        while (result.size > 1 && coincident(Last(result), result[0]))
+            Pop(result);
+    return result.items;
 }
 
 // Scaled so that offsetting a corner by it moves both adjacent edges by 1.
@@ -418,19 +407,19 @@ static bool BrushNeedsCuts(Brush const& brush) {
     return false;
 }
 
-static void InsertLineCrossings(MallocArrayList<f32x2>& out,
-                                Span<f32x2 const> points,
-                                bool closed,
-                                f32 min_distance_from_points,
-                                FunctionRef<CutLines(f32x2 edge_middle)> lines_for_edge) {
-    ::Clear(out);
-    if (!points.size) return;
-    Reserve(out, points.size * 2);
+static Span<f32x2 const> InsertLineCrossings(Arena& scratch_arena,
+                                             Span<f32x2 const> points,
+                                             bool closed,
+                                             f32 min_distance_from_points,
+                                             FunctionRef<CutLines(f32x2 edge_middle)> lines_for_edge) {
+    if (!points.size) return {};
+    ArrayList<f32x2> out {};
+    Reserve(out, scratch_arena, points.size * 2);
     auto const num_edges = closed ? points.size : points.size - 1;
     for (auto const edge_index : Range(num_edges)) {
         auto const from = points[edge_index];
         auto const to = points[(edge_index + 1) % points.size];
-        Append(out, from);
+        Append(out, scratch_arena, from);
 
         auto const lines = lines_for_edge((from + to) * 0.5f);
         auto const min_along = min_distance_from_points / Length(to - from);
@@ -446,9 +435,10 @@ static void InsertLineCrossings(MallocArrayList<f32x2>& out,
         }
         Sort(crossings.data, num_crossings, [](f32 a, f32 b) { return a < b; });
         for (auto const crossing_index : Range(num_crossings))
-            Append(out, from + ((to - from) * crossings[crossing_index]));
+            Append(out, scratch_arena, from + ((to - from) * crossings[crossing_index]));
     }
-    if (!closed) Append(out, Last(points));
+    if (!closed) Append(out, scratch_arena, Last(points));
+    return out.items;
 }
 
 // Adds a point wherever an edge crosses a cut, so that an outline's colour is right along its length.
@@ -456,45 +446,49 @@ static void InsertLineCrossings(MallocArrayList<f32x2>& out,
 // Points aren't added within ribbon_reach of an existing point. A ribbon's miter at a corner reaches back
 // along the edge, and a section added closer than that would fold the ribbon over itself, drawing those
 // pixels twice. The existing point's own colour is close enough there.
-static Span<f32x2 const> InsertCutPoints(DrawList& draw_list,
+// The result is either the given points or allocated in the scratch arena.
+static Span<f32x2 const> InsertCutPoints(Arena& scratch_arena,
                                          Span<f32x2 const> points,
                                          Brush const& brush,
                                          bool closed,
                                          f32 ribbon_half_width) {
     auto const ribbon_reach = ribbon_half_width * Max(k_miter_limit, 2.0f);
-    auto& out = draw_list.brush_scratch.outline;
     switch (brush.type) {
-        case Brush::Type::Solid: Assign(out, points); break;
+        case Brush::Type::Solid: return points;
         case Brush::Type::Linear: {
             auto const lines = LinearStopLines(brush);
-            InsertLineCrossings(out, points, closed, ribbon_reach, [&](f32x2) { return lines; });
-            break;
+            return InsertLineCrossings(scratch_arena, points, closed, ribbon_reach, [&](f32x2) {
+                return lines;
+            });
         }
         case Brush::Type::Radial: {
-            if (!BrushNeedsCuts(brush)) {
-                Assign(out, points);
-                break;
-            }
-            auto& split_into_sectors = draw_list.brush_scratch.outline_sectors;
+            if (!BrushNeedsCuts(brush)) return points;
             auto const sector_lines = RadialSectorLines(brush);
-            InsertLineCrossings(split_into_sectors, points, closed, ribbon_reach, [&](f32x2) {
-                return sector_lines;
-            });
-            InsertLineCrossings(out, split_into_sectors, closed, ribbon_reach, [&](f32x2 edge_middle) {
-                return RadialSectorChords(brush, RadialSectorOf(brush, edge_middle));
-            });
-            break;
+            auto const split_into_sectors =
+                InsertLineCrossings(scratch_arena, points, closed, ribbon_reach, [&](f32x2) {
+                    return sector_lines;
+                });
+            return InsertLineCrossings(scratch_arena,
+                                       split_into_sectors,
+                                       closed,
+                                       ribbon_reach,
+                                       [&](f32x2 edge_middle) {
+                                           return RadialSectorChords(brush,
+                                                                     RadialSectorOf(brush, edge_middle));
+                                       });
         }
     }
-    return out;
+    PanicIfReached();
+    return {};
 }
 
 // Points exactly on the line go into both halves.
-static void SplitConvexPolygon(Span<f32x2 const> polygon,
+static void SplitConvexPolygon(Arena& scratch_arena,
+                               Span<f32x2 const> polygon,
                                f32x2 normal,
                                f32 offset,
-                               MallocArrayList<f32x2>& below,
-                               MallocArrayList<f32x2>& above) {
+                               ArrayList<f32x2>& below,
+                               ArrayList<f32x2>& above) {
     ::Clear(below);
     ::Clear(above);
     for (auto const index : Range(polygon.size)) {
@@ -502,12 +496,12 @@ static void SplitConvexPolygon(Span<f32x2 const> polygon,
         auto const to = polygon[(index + 1) % polygon.size];
         auto const from_distance = Dot(from, normal) - offset;
         auto const to_distance = Dot(to, normal) - offset;
-        if (from_distance <= 0) Append(below, from);
-        if (from_distance >= 0) Append(above, from);
+        if (from_distance <= 0) Append(below, scratch_arena, from);
+        if (from_distance >= 0) Append(above, scratch_arena, from);
         if ((from_distance < 0 && to_distance > 0) || (from_distance > 0 && to_distance < 0)) {
             auto const crossing = from + ((to - from) * (from_distance / (from_distance - to_distance)));
-            Append(below, crossing);
-            Append(above, crossing);
+            Append(below, scratch_arena, crossing);
+            Append(above, scratch_arena, crossing);
         }
     }
 }
@@ -530,32 +524,48 @@ static void AddPolygonFan(DrawList& draw_list, Span<f32x2 const> polygon, u32 co
 }
 
 // Keeps the part where Dot(point, normal) <= offset.
-static void
-ClipConvexPolygon(Span<f32x2 const> polygon, f32x2 normal, f32 offset, MallocArrayList<f32x2>& out) {
+static void ClipConvexPolygon(Arena& scratch_arena,
+                              Span<f32x2 const> polygon,
+                              f32x2 normal,
+                              f32 offset,
+                              ArrayList<f32x2>& out) {
     ::Clear(out);
     for (auto const index : Range(polygon.size)) {
         auto const from = polygon[index];
         auto const to = polygon[(index + 1) % polygon.size];
         auto const from_distance = Dot(from, normal) - offset;
         auto const to_distance = Dot(to, normal) - offset;
-        if (from_distance <= 0) Append(out, from);
+        if (from_distance <= 0) Append(out, scratch_arena, from);
         if ((from_distance < 0 && to_distance > 0) || (from_distance > 0 && to_distance < 0))
-            Append(out, from + ((to - from) * (from_distance / (from_distance - to_distance))));
+            Append(out,
+                   scratch_arena,
+                   from + ((to - from) * (from_distance / (from_distance - to_distance))));
     }
 }
 
 // Fills a convex polygon as separate pieces, one between each of the parallel lines, which must be in
 // ascending order of offset.
 static void AddSlicedPolygon(DrawList& draw_list, Span<f32x2 const> polygon, CutLines const& lines, u32 col) {
-    auto& scratch = draw_list.brush_scratch;
-    auto* remaining = &scratch.slice_remaining;
-    auto* next_remaining = &scratch.slice_next_remaining;
-    Assign(*remaining, polygon);
+    auto& scratch_arena = draw_list.scratch_arena;
+    auto const scratch_cursor = scratch_arena.TotalUsed();
+    DEFER { scratch_arena.RewindTo(scratch_cursor); };
+
+    // Each cut of a convex polygon adds at most 1 point to a piece, or 2 if points are exactly on the line.
+    // Rounding errors could add more, so these can still grow.
+    auto const expected_max_points = polygon.size + (lines.size * 2);
+    ArrayList<f32x2> piece {};
+    Reserve(piece, scratch_arena, expected_max_points);
+    ArrayList<f32x2> buffers[2] {};
+    for (auto& buffer : buffers)
+        Reserve(buffer, scratch_arena, expected_max_points);
+    auto* remaining = &buffers[0];
+    auto* next_remaining = &buffers[1];
+    Assign(*remaining, scratch_arena, polygon);
     for (auto const line_index : Range(lines.size)) {
         if (remaining->size < 3) return;
         auto const& line = lines.items[line_index];
-        SplitConvexPolygon(*remaining, line.normal, line.offset, scratch.slice_piece, *next_remaining);
-        AddPolygonFan(draw_list, scratch.slice_piece, col);
+        SplitConvexPolygon(scratch_arena, *remaining, line.normal, line.offset, piece, *next_remaining);
+        AddPolygonFan(draw_list, piece, col);
         Swap(remaining, next_remaining);
     }
     AddPolygonFan(draw_list, *remaining, col);
@@ -570,21 +580,30 @@ static void AddBrushCutPolygon(DrawList& draw_list, Span<f32x2 const> polygon, B
                 AddPolygonFan(draw_list, polygon, col);
                 break;
             }
-            auto& scratch = draw_list.brush_scratch;
+            auto& scratch_arena = draw_list.scratch_arena;
+            auto const scratch_cursor = scratch_arena.TotalUsed();
+            DEFER { scratch_arena.RewindTo(scratch_cursor); };
+
+            ArrayList<f32x2> sector_half {};
+            Reserve(sector_half, scratch_arena, polygon.size + 2);
+            ArrayList<f32x2> sector_polygon {};
+            Reserve(sector_polygon, scratch_arena, polygon.size + 4);
             for (auto const sector : Range(k_radial_sectors)) {
                 // Inside the sector is left of its first edge and right of its second.
                 auto const first_edge_normal = LeftNormal(RadialSectorEdge(sector));
                 auto const second_edge_normal = -LeftNormal(RadialSectorEdge(sector + 1));
-                ClipConvexPolygon(polygon,
+                ClipConvexPolygon(scratch_arena,
+                                  polygon,
                                   first_edge_normal,
                                   Dot(brush.point_a, first_edge_normal),
-                                  scratch.sector_half);
-                ClipConvexPolygon(scratch.sector_half,
+                                  sector_half);
+                ClipConvexPolygon(scratch_arena,
+                                  sector_half,
                                   second_edge_normal,
                                   Dot(brush.point_a, second_edge_normal),
-                                  scratch.sector);
-                if (scratch.sector.size < 3) continue;
-                AddSlicedPolygon(draw_list, scratch.sector, RadialSectorChords(brush, sector), col);
+                                  sector_polygon);
+                if (sector_polygon.size < 3) continue;
+                AddSlicedPolygon(draw_list, sector_polygon, RadialSectorChords(brush, sector), col);
             }
             break;
         }
@@ -724,7 +743,9 @@ static void AddStroke(DrawList& draw_list,
                       StrokeProfile const& profile) {
     if ((col & k_alpha_mask) == 0) return;
 
-    auto const points = DistinctPoints(draw_list.distinct_points, all_points, closed);
+    auto const scratch_cursor = draw_list.scratch_arena.TotalUsed();
+    DEFER { draw_list.scratch_arena.RewindTo(scratch_cursor); };
+    auto const points = DistinctPoints(draw_list.scratch_arena, all_points, closed);
     if (points.size < 2) return;
     if (points.size == 2) closed = false;
 
@@ -810,7 +831,9 @@ void DrawList::AddPolyline(Span<f32x2 const> points, u32 col, bool closed, f32 t
 // Without a brush, the inside is a single fan. With one, it's cut into pieces so that the brush can colour
 // it.
 static void AddConvexFill(DrawList& draw_list, Span<f32x2 const> all_points, u32 col, Brush const* brush) {
-    auto const points = DistinctPoints(draw_list.distinct_points, all_points, true);
+    auto const scratch_cursor = draw_list.scratch_arena.TotalUsed();
+    DEFER { draw_list.scratch_arena.RewindTo(scratch_cursor); };
+    auto const points = DistinctPoints(draw_list.scratch_arena, all_points, true);
     if (points.size < 3) return;
     auto const num_points = (u32)points.size;
 
@@ -877,13 +900,9 @@ static void AddConvexFill(DrawList& draw_list, Span<f32x2 const> all_points, u32
     draw_list.vtx_current_idx += num_points * 2;
 
     if (brush) {
-        auto& solid_points = draw_list.brush_scratch.fill_inside;
-        ::Clear(solid_points);
-        Reserve(solid_points, num_points);
-        for (auto const index : Range(num_points)) {
-            auto const pos = draw_list.vtx_buffer[solid_idx(index)].pos; // Packed, so can't be referenced.
-            Append(solid_points, pos);
-        }
+        auto const solid_points = draw_list.scratch_arena.Alloc<f32x2>(num_points);
+        for (auto const index : Range(num_points))
+            solid_points[index] = draw_list.vtx_buffer[solid_idx(index)].pos;
         AddBrushCutPolygon(draw_list, solid_points, *brush, col);
     }
 }
@@ -897,9 +916,10 @@ void DrawList::AddAreaFilled(Span<f32x2 const> points, f32 baseline_y, u32 col) 
     if (points.size < 2) return;
 
     // Where the line crosses the baseline we need a point, otherwise the quad would be self-intersecting.
-    auto& top_edge = distinct_points;
-    ::Clear(top_edge);
-    Reserve(top_edge, points.size * 2);
+    auto const scratch_cursor = scratch_arena.TotalUsed();
+    DEFER { scratch_arena.RewindTo(scratch_cursor); };
+    ArrayList<f32x2> top_edge {};
+    Reserve(top_edge, scratch_arena, points.size * 2);
     for (auto const point : points) {
         if (top_edge.size) {
             auto const previous = Last(top_edge);
@@ -907,10 +927,10 @@ void DrawList::AddAreaFilled(Span<f32x2 const> points, f32 baseline_y, u32 col) 
             auto const height = point.y - baseline_y;
             if (previous_height * height < 0) {
                 auto const t = previous_height / (previous_height - height);
-                Append(top_edge, f32x2 {previous.x + ((point.x - previous.x) * t), baseline_y});
+                AppendAssumeCapacity(top_edge, f32x2 {previous.x + ((point.x - previous.x) * t), baseline_y});
             }
         }
-        Append(top_edge, point);
+        AppendAssumeCapacity(top_edge, point);
     }
 
     auto const num_points = (u32)top_edge.size;
@@ -1551,8 +1571,10 @@ void DrawList::AddConvexPolyFilled(Span<f32x2 const> points, Brush const& brush)
         return;
     }
     auto const first_vtx_index = (u32)vtx_buffer.size;
+    auto const scratch_cursor = scratch_arena.TotalUsed();
+    DEFER { scratch_arena.RewindTo(scratch_cursor); };
     AddConvexFill(*this,
-                  InsertCutPoints(*this, points, brush, true, k_half_fringe),
+                  InsertCutPoints(scratch_arena, points, brush, true, k_half_fringe),
                   k_brush_mask_col,
                   &brush);
     ApplyBrush(first_vtx_index, brush);
@@ -1564,10 +1586,13 @@ void DrawList::AddPolyline(Span<f32x2 const> points, Brush const& brush, bool cl
         return;
     }
     auto const first_vtx_index = (u32)vtx_buffer.size;
-    AddPolyline(InsertCutPoints(*this, points, brush, closed, (Max(thickness, 1.0f) * 0.5f) + k_half_fringe),
-                k_brush_mask_col,
-                closed,
-                thickness);
+    auto const scratch_cursor = scratch_arena.TotalUsed();
+    DEFER { scratch_arena.RewindTo(scratch_cursor); };
+    AddPolyline(
+        InsertCutPoints(scratch_arena, points, brush, closed, (Max(thickness, 1.0f) * 0.5f) + k_half_fringe),
+        k_brush_mask_col,
+        closed,
+        thickness);
     ApplyBrush(first_vtx_index, brush);
 }
 
@@ -1637,8 +1662,10 @@ void DrawList::AddPolylineGlow(Span<f32x2 const> points,
                                      uvs.last_line_v);
 
     auto const first_vtx_index = (u32)vtx_buffer.size;
+    auto const scratch_cursor = scratch_arena.TotalUsed();
+    DEFER { scratch_arena.RewindTo(scratch_cursor); };
     AddStroke(*this,
-              InsertCutPoints(*this, points, brush, closed, outer_half_width),
+              InsertCutPoints(scratch_arena, points, brush, closed, outer_half_width),
               k_brush_mask_col,
               closed,
               {
@@ -1680,7 +1707,7 @@ struct DrawnGeometry {
 static DrawnGeometry MeasureGeometry(tests::Tester& tester, FunctionRef<void(DrawList&)> draw) {
     NullRenderer renderer;
     Fonts fonts;
-    DrawList draw_list {renderer, fonts};
+    DrawList draw_list {renderer, fonts, tester.scratch_arena};
     draw_list.BeginDraw();
     draw(draw_list);
     draw_list.EndDraw();
@@ -1878,7 +1905,7 @@ static void CheckBrushColours(tests::Tester& tester,
                               FunctionRef<void(DrawList&)> draw) {
     NullRenderer renderer;
     Fonts fonts;
-    DrawList draw_list {renderer, fonts};
+    DrawList draw_list {renderer, fonts, tester.scratch_arena};
     draw_list.BeginDraw();
     draw(draw_list);
     draw_list.EndDraw();
@@ -1999,7 +2026,7 @@ TEST_CASE(TestDrawListGlows) {
             CAPTURE(end_angle);
             NullRenderer renderer;
             Fonts fonts;
-            DrawList d {renderer, fonts};
+            DrawList d {renderer, fonts, tester.scratch_arena};
             d.BeginDraw();
             f32x2 const centre {100, 100};
             d.PathArcTo(centre, 25, 2.35f, end_angle);
@@ -2044,4 +2071,59 @@ TEST_REGISTRATION(RegisterDrawListTests) {
     REGISTER_TEST(TestDrawListRects);
     REGISTER_TEST(TestDrawListBrushes);
     REGISTER_TEST(TestDrawListGlows);
+}
+
+// Benchmarks
+// ============================================================
+
+#include "base/testing/benchmark_framework.hpp"
+
+static void DrawFramesForBenchmark(u32 num_frames, FunctionRef<void(DrawList&)> draw_frame) {
+    NullRenderer renderer;
+    Fonts fonts;
+    DrawListAllocator allocator;
+    DEFER { allocator.Clear(); };
+    auto& draw_list = *allocator.Allocate(renderer, fonts);
+    for (auto const _ : Range(num_frames)) {
+        draw_list.BeginDraw();
+        draw_frame(draw_list);
+        draw_list.EndDraw();
+        benchmarks::DoNotOptimise(*draw_list.vtx_buffer.data);
+    }
+}
+
+BENCHMARK_FN void BenchmarkDrawListSolidShapes() {
+    Array<f32x2, 200> curve;
+    for (auto const index : Range(curve.size))
+        curve[index] = {(f32)index * 2, 100 + (Sin((f32)index * 0.1f) * 50)};
+
+    DrawFramesForBenchmark(5000, [&](DrawList& d) {
+        for (auto const index : Range(100u)) {
+            auto const pos = f32x2 {(f32)(index % 10), (f32)(index / 10)} * 40;
+            d.AddRectFilled(pos, pos + 30, k_test_col, 5);
+            d.AddRect(pos, pos + 30, k_test_col, 5);
+            d.AddLine(pos, pos + f32x2 {30, 17}, k_test_col, 1.5f);
+        }
+        d.AddAreaFilled(curve, 100, k_test_col);
+        d.AddPolyline(curve, k_test_col, false, 2);
+    });
+}
+
+BENCHMARK_FN void BenchmarkDrawListBrushes() {
+    auto const faded_col = k_test_col & k_alpha_mask_inv;
+    auto const gradient = Gradient::Even(Array {k_test_col, faded_col, k_test_col});
+    DrawFramesForBenchmark(4000, [&](DrawList& d) {
+        for (auto const index : Range(20u)) {
+            auto const pos = f32x2 {(f32)(index % 5), (f32)(index / 5)} * 40;
+            Rect const r {.pos = pos, .size = 30};
+            d.AddRectFilled(r, Brush::Linear(pos, pos + 30, gradient), 5);
+            d.AddCircleFilled(r.Centre(), 15, Brush::Radial(r.Centre(), 15, {k_test_col, faded_col}));
+            d.AddRect(r, Brush::Radial(pos, 30, {k_test_col, faded_col}), 5);
+        }
+    });
+}
+
+BENCHMARK_REGISTRATION(RegisterDrawListBenchmarks) {
+    REGISTER_BENCHMARK(BenchmarkDrawListSolidShapes);
+    REGISTER_BENCHMARK(BenchmarkDrawListBrushes);
 }

@@ -402,7 +402,12 @@ struct DrawList {
     // Setup and frames
     //
 
-    DrawList(Renderer& renderer, Fonts const& fonts) : renderer(renderer), fonts(fonts) { Clear(); }
+    DrawList(Renderer& renderer, Fonts const& fonts, Arena& scratch_arena)
+        : renderer(renderer)
+        , fonts(fonts)
+        , scratch_arena(scratch_arena) {
+        Clear();
+    }
     ~DrawList() { ClearFreeMemory(); }
     void BeginDraw() {
         Clear();
@@ -420,6 +425,9 @@ struct DrawList {
     Renderer& renderer;
     Fonts const& fonts;
 
+    // Only used within a call; each call rewinds it to where it was.
+    Arena& scratch_arena;
+
     MallocArrayList<DrawCmd> cmd_buffer;
     MallocArrayList<DrawIdx> idx_buffer;
     MallocArrayList<DrawVert> vtx_buffer;
@@ -433,19 +441,6 @@ struct DrawList {
     MallocArrayList<f32x4> clip_rect_stack;
     MallocArrayList<TextureHandle> texture_id_stack;
     MallocArrayList<f32x2> path;
-    MallocArrayList<f32x2> distinct_points; // Scratch buffer.
-
-    struct BrushScratch {
-        MallocArrayList<f32x2> outline;
-        MallocArrayList<f32x2> outline_sectors;
-        MallocArrayList<f32x2> fill_inside;
-        MallocArrayList<f32x2> sector_half;
-        MallocArrayList<f32x2> sector;
-        MallocArrayList<f32x2> slice_remaining;
-        MallocArrayList<f32x2> slice_piece;
-        MallocArrayList<f32x2> slice_next_remaining;
-    };
-    BrushScratch brush_scratch;
 };
 
 struct DrawListAllocator {
@@ -453,11 +448,13 @@ struct DrawListAllocator {
         lists.Clear();
         arena.FreeAll();
         lists = {}; // Arena is freed, we must not retain pointers into it.
+        scratch_arena.FreeAll();
     }
 
-    DrawList* Allocate(Renderer& r, Fonts const& f) { return lists.Prepend(arena, r, f); }
+    DrawList* Allocate(Renderer& r, Fonts const& f) { return lists.Prepend(arena, r, f, scratch_arena); }
 
     Arena arena {PageAllocator::Instance()};
+    Arena scratch_arena {PageAllocator::Instance()}; // Shared by all the lists.
     ArenaList<DrawList> lists {};
 };
 

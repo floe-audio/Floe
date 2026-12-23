@@ -2681,7 +2681,7 @@ TEST_CASE(TestTextedit) {
     fonts.Push(&font);
     DEFER { fonts.Pop(); };
     TexteditTestRenderer renderer;
-    DrawList draw_list {renderer, fonts};
+    DrawList draw_list {renderer, fonts, tester.scratch_arena};
 
     Context imgui {tester.scratch_arena};
     imgui.draw_list = &draw_list;

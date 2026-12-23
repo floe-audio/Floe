@@ -13,7 +13,8 @@
     X(RegisterAllocatorBenchmarks)                                                                           \
     X(RegisterAudioFileBenchmarks)                                                                           \
     X(RegisterSampleProcessingBenchmarks)                                                                    \
-    X(RegisterLayoutBenchmarks) X(RegisterDistortionBenchmarks) X(RegisterPluginProcessingBenchmarks)
+    X(RegisterLayoutBenchmarks)                                                                              \
+    X(RegisterDrawListBenchmarks) X(RegisterDistortionBenchmarks) X(RegisterPluginProcessingBenchmarks)
 
 // Declare the registration functions.
 #define X(fn) void fn(benchmarks::Benchmarker&);
