@@ -35,6 +35,15 @@ void DrawList::ClearFreeMemory() {
     ClearAndFree(texture_id_stack);
     ClearAndFree(path);
     ClearAndFree(distinct_points);
+    for (auto* buffer : Array {&brush_scratch.outline,
+                               &brush_scratch.outline_sectors,
+                               &brush_scratch.fill_inside,
+                               &brush_scratch.sector_half,
+                               &brush_scratch.sector,
+                               &brush_scratch.slice_remaining,
+                               &brush_scratch.slice_piece,
+                               &brush_scratch.slice_next_remaining})
+        ClearAndFree(*buffer);
 }
 
 ALWAYS_INLINE f32x4 GetCurrentClipRect(DrawList const& l) {
@@ -276,6 +285,322 @@ static f32x2 MiterOffset(f32x2 normal_a, f32x2 normal_b, f32 limit) {
     return average / Max(Dot(average, average), 1.0f / (limit * limit));
 }
 
+//
+// Brushes
+//
+// The GPU interpolates vertex colours linearly, so a brush is exact wherever its colour is linear across each
+// triangle. A linear gradient is linear between consecutive stops, so shapes are cut along the line of each
+// stop. A radial gradient isn't linear anywhere, so shapes are cut into narrow sectors around the centre, and
+// each sector is cut by a straight chord at each stop's radius. Across a sector, the distance from the centre
+// is then very nearly linear.
+//
+
+Gradient::Gradient(Span<GradientStop const> stops_in) : num_stops((u8)stops_in.size) {
+    ASSERT(stops_in.size > 0 && stops_in.size <= k_max_stops);
+    for (auto const index : Range(stops_in.size)) {
+        ASSERT(index == 0 || stops_in[index].position >= stops_in[index - 1].position);
+        stops[index] = stops_in[index];
+    }
+}
+
+Gradient Gradient::Even(Span<u32 const> colours) {
+    ASSERT(colours.size > 0 && colours.size <= k_max_stops);
+    Array<GradientStop, k_max_stops> stops {};
+    for (auto const index : Range(colours.size))
+        stops[index] = {
+            .position = colours.size == 1 ? 0.0f : (f32)index / (f32)(colours.size - 1),
+            .colour = colours[index],
+        };
+    return Gradient {Span<GradientStop const> {stops.data, colours.size}};
+}
+
+u32 Gradient::Sample(f32 position) const {
+    ASSERT_HOT(num_stops > 0);
+    if (position <= stops[0].position) return stops[0].colour;
+    for (auto const index : Range(1u, (u32)num_stops)) {
+        auto const& to = stops[index];
+        if (position < to.position) {
+            auto const& from = stops[index - 1];
+            return LerpColours(from.colour,
+                               to.colour,
+                               (position - from.position) / (to.position - from.position));
+        }
+    }
+    return stops[num_stops - 1].colour;
+}
+
+u32 Brush::ColourAt(f32x2 pos) const {
+    switch (type) {
+        case Type::Solid: return gradient.stops[0].colour;
+        case Type::Linear: {
+            auto const axis = point_b - point_a;
+            auto const length_squared = Dot(axis, axis);
+            return gradient.Sample(length_squared > 0 ? Dot(pos - point_a, axis) / length_squared : 0.0f);
+        }
+        case Type::Radial: return gradient.Sample(radius > 0 ? Length(pos - point_a) / radius : 1.0f);
+    }
+    PanicIfReached();
+    return 0;
+}
+
+constexpr u32 k_radial_sectors = 32;
+
+// The points where Dot(point, normal) equals offset.
+struct CutLine {
+    f32x2 normal;
+    f32 offset;
+};
+
+struct CutLines {
+    void Add(f32x2 normal, f32 offset) { items[size++] = {normal, offset}; }
+    Array<CutLine, Max<usize>(Gradient::k_max_stops, k_radial_sectors / 2)> items;
+    u32 size;
+};
+
+static f32x2 RadialSectorEdge(u32 edge_index) {
+    auto const angle = k_tau<> * (f32)edge_index / (f32)k_radial_sectors;
+    return {Cos(angle), Sin(angle)};
+}
+
+// Lines through the centre that divide it into sectors.
+static CutLines RadialSectorLines(Brush const& brush) {
+    CutLines result {};
+    for (auto const edge_index : Range(k_radial_sectors / 2)) {
+        auto const normal = LeftNormal(RadialSectorEdge(edge_index));
+        result.Add(normal, Dot(brush.point_a, normal));
+    }
+    return result;
+}
+
+static u32 RadialSectorOf(Brush const& brush, f32x2 point) {
+    auto const from_centre = point - brush.point_a;
+    for (auto const sector : Range(k_radial_sectors))
+        if (Cross(RadialSectorEdge(sector), from_centre) >= 0 &&
+            Cross(RadialSectorEdge(sector + 1), from_centre) < 0)
+            return sector;
+    return 0;
+}
+
+// Parallel chords across the sector, one for each stop. Their ends are exactly on the stop's circle, so they
+// meet the neighbouring sectors' chords.
+static CutLines RadialSectorChords(Brush const& brush, u32 sector) {
+    auto const half_angle = k_pi<> / (f32)k_radial_sectors;
+    auto const middle_angle = (k_tau<> * (f32)sector / (f32)k_radial_sectors) + half_angle;
+    f32x2 const normal {Cos(middle_angle), Sin(middle_angle)};
+    auto const centre_offset = Dot(brush.point_a, normal);
+    CutLines result {};
+    for (auto const index : Range((u32)brush.gradient.num_stops))
+        result.Add(normal,
+                   centre_offset + (brush.radius * brush.gradient.stops[index].position * Cos(half_angle)));
+    return result;
+}
+
+// Lines across which a linear gradient changes slope.
+static CutLines LinearStopLines(Brush const& brush) {
+    CutLines result {};
+    auto const axis = brush.point_b - brush.point_a;
+    auto const length_squared = Dot(axis, axis);
+    if (length_squared <= 0) return result;
+    auto const normal = axis / length_squared;
+    auto const offset_at_from = Dot(brush.point_a, normal);
+    for (auto const index : Range((u32)brush.gradient.num_stops))
+        result.Add(normal, offset_at_from + brush.gradient.stops[index].position);
+    return result;
+}
+
+static bool BrushNeedsCuts(Brush const& brush) {
+    switch (brush.type) {
+        case Brush::Type::Solid: return false;
+        case Brush::Type::Linear: return true;
+        case Brush::Type::Radial: return brush.radius > 0;
+    }
+    PanicIfReached();
+    return false;
+}
+
+static void InsertLineCrossings(MallocArrayList<f32x2>& out,
+                                Span<f32x2 const> points,
+                                bool closed,
+                                f32 min_distance_from_points,
+                                FunctionRef<CutLines(f32x2 edge_middle)> lines_for_edge) {
+    ::Clear(out);
+    if (!points.size) return;
+    Reserve(out, points.size * 2);
+    auto const num_edges = closed ? points.size : points.size - 1;
+    for (auto const edge_index : Range(num_edges)) {
+        auto const from = points[edge_index];
+        auto const to = points[(edge_index + 1) % points.size];
+        Append(out, from);
+
+        auto const lines = lines_for_edge((from + to) * 0.5f);
+        auto const min_along = min_distance_from_points / Length(to - from);
+        Array<f32, lines.items.size> crossings;
+        u32 num_crossings = 0;
+        for (auto const line_index : Range(lines.size)) {
+            auto const& line = lines.items[line_index];
+            auto const from_offset = Dot(from, line.normal);
+            auto const delta = Dot(to, line.normal) - from_offset;
+            if (delta == 0) continue;
+            auto const along = (line.offset - from_offset) / delta;
+            if (along > min_along && along < 1 - min_along) crossings[num_crossings++] = along;
+        }
+        Sort(crossings.data, num_crossings, [](f32 a, f32 b) { return a < b; });
+        for (auto const crossing_index : Range(num_crossings))
+            Append(out, from + ((to - from) * crossings[crossing_index]));
+    }
+    if (!closed) Append(out, Last(points));
+}
+
+// Adds a point wherever an edge crosses a cut, so that an outline's colour is right along its length.
+//
+// Points aren't added within ribbon_reach of an existing point. A ribbon's miter at a corner reaches back
+// along the edge, and a section added closer than that would fold the ribbon over itself, drawing those
+// pixels twice. The existing point's own colour is close enough there.
+static Span<f32x2 const> InsertCutPoints(DrawList& draw_list,
+                                         Span<f32x2 const> points,
+                                         Brush const& brush,
+                                         bool closed,
+                                         f32 ribbon_half_width) {
+    auto const ribbon_reach = ribbon_half_width * Max(k_miter_limit, 2.0f);
+    auto& out = draw_list.brush_scratch.outline;
+    switch (brush.type) {
+        case Brush::Type::Solid: Assign(out, points); break;
+        case Brush::Type::Linear: {
+            auto const lines = LinearStopLines(brush);
+            InsertLineCrossings(out, points, closed, ribbon_reach, [&](f32x2) { return lines; });
+            break;
+        }
+        case Brush::Type::Radial: {
+            if (!BrushNeedsCuts(brush)) {
+                Assign(out, points);
+                break;
+            }
+            auto& split_into_sectors = draw_list.brush_scratch.outline_sectors;
+            auto const sector_lines = RadialSectorLines(brush);
+            InsertLineCrossings(split_into_sectors, points, closed, ribbon_reach, [&](f32x2) {
+                return sector_lines;
+            });
+            InsertLineCrossings(out, split_into_sectors, closed, ribbon_reach, [&](f32x2 edge_middle) {
+                return RadialSectorChords(brush, RadialSectorOf(brush, edge_middle));
+            });
+            break;
+        }
+    }
+    return out;
+}
+
+// Points exactly on the line go into both halves.
+static void SplitConvexPolygon(Span<f32x2 const> polygon,
+                               f32x2 normal,
+                               f32 offset,
+                               MallocArrayList<f32x2>& below,
+                               MallocArrayList<f32x2>& above) {
+    ::Clear(below);
+    ::Clear(above);
+    for (auto const index : Range(polygon.size)) {
+        auto const from = polygon[index];
+        auto const to = polygon[(index + 1) % polygon.size];
+        auto const from_distance = Dot(from, normal) - offset;
+        auto const to_distance = Dot(to, normal) - offset;
+        if (from_distance <= 0) Append(below, from);
+        if (from_distance >= 0) Append(above, from);
+        if ((from_distance < 0 && to_distance > 0) || (from_distance > 0 && to_distance < 0)) {
+            auto const crossing = from + ((to - from) * (from_distance / (from_distance - to_distance)));
+            Append(below, crossing);
+            Append(above, crossing);
+        }
+    }
+}
+
+static void AddPolygonFan(DrawList& draw_list, Span<f32x2 const> polygon, u32 col) {
+    if (polygon.size < 3) return;
+    auto const num_points = (u32)polygon.size;
+    draw_list.PrimReserve((num_points - 2) * 3, num_points);
+    auto const uv = draw_list.fonts.atlas.tex_uv_white_pixel;
+    auto const first_idx = draw_list.vtx_current_idx;
+    for (auto const point : polygon)
+        *draw_list.vtx_write_ptr++ = {.pos = point, .uv = uv, .col = col};
+    for (auto const index : Range(2u, num_points)) {
+        draw_list.idx_write_ptr[0] = (DrawIdx)first_idx;
+        draw_list.idx_write_ptr[1] = (DrawIdx)(first_idx + index - 1);
+        draw_list.idx_write_ptr[2] = (DrawIdx)(first_idx + index);
+        draw_list.idx_write_ptr += 3;
+    }
+    draw_list.vtx_current_idx += num_points;
+}
+
+// Keeps the part where Dot(point, normal) <= offset.
+static void
+ClipConvexPolygon(Span<f32x2 const> polygon, f32x2 normal, f32 offset, MallocArrayList<f32x2>& out) {
+    ::Clear(out);
+    for (auto const index : Range(polygon.size)) {
+        auto const from = polygon[index];
+        auto const to = polygon[(index + 1) % polygon.size];
+        auto const from_distance = Dot(from, normal) - offset;
+        auto const to_distance = Dot(to, normal) - offset;
+        if (from_distance <= 0) Append(out, from);
+        if ((from_distance < 0 && to_distance > 0) || (from_distance > 0 && to_distance < 0))
+            Append(out, from + ((to - from) * (from_distance / (from_distance - to_distance))));
+    }
+}
+
+// Fills a convex polygon as separate pieces, one between each of the parallel lines, which must be in
+// ascending order of offset.
+static void AddSlicedPolygon(DrawList& draw_list, Span<f32x2 const> polygon, CutLines const& lines, u32 col) {
+    auto& scratch = draw_list.brush_scratch;
+    auto* remaining = &scratch.slice_remaining;
+    auto* next_remaining = &scratch.slice_next_remaining;
+    Assign(*remaining, polygon);
+    for (auto const line_index : Range(lines.size)) {
+        if (remaining->size < 3) return;
+        auto const& line = lines.items[line_index];
+        SplitConvexPolygon(*remaining, line.normal, line.offset, scratch.slice_piece, *next_remaining);
+        AddPolygonFan(draw_list, scratch.slice_piece, col);
+        Swap(remaining, next_remaining);
+    }
+    AddPolygonFan(draw_list, *remaining, col);
+}
+
+static void AddBrushCutPolygon(DrawList& draw_list, Span<f32x2 const> polygon, Brush const& brush, u32 col) {
+    switch (brush.type) {
+        case Brush::Type::Solid: AddPolygonFan(draw_list, polygon, col); break;
+        case Brush::Type::Linear: AddSlicedPolygon(draw_list, polygon, LinearStopLines(brush), col); break;
+        case Brush::Type::Radial: {
+            if (!BrushNeedsCuts(brush)) {
+                AddPolygonFan(draw_list, polygon, col);
+                break;
+            }
+            auto& scratch = draw_list.brush_scratch;
+            for (auto const sector : Range(k_radial_sectors)) {
+                // Inside the sector is left of its first edge and right of its second.
+                auto const first_edge_normal = LeftNormal(RadialSectorEdge(sector));
+                auto const second_edge_normal = -LeftNormal(RadialSectorEdge(sector + 1));
+                ClipConvexPolygon(polygon,
+                                  first_edge_normal,
+                                  Dot(brush.point_a, first_edge_normal),
+                                  scratch.sector_half);
+                ClipConvexPolygon(scratch.sector_half,
+                                  second_edge_normal,
+                                  Dot(brush.point_a, second_edge_normal),
+                                  scratch.sector);
+                if (scratch.sector.size < 3) continue;
+                AddSlicedPolygon(draw_list, scratch.sector, RadialSectorChords(brush, sector), col);
+            }
+            break;
+        }
+    }
+}
+
+// An anti-aliased stroke fades over a 1px ramp centred on its true edge, using vertex alpha. A blurred stroke
+// fades from its centre to its outer edge using a blur curve from the texture, and has round ends.
+struct StrokeProfile {
+    f32 solid_half_width;
+    f32 outer_half_width;
+    f32x2 solid_uv;
+    f32x2 outer_uv;
+    bool blurred;
+};
+
 // A stroke is a ribbon: a sequence of cross-sections, with consecutive sections joined by quads. Each section
 // has 4 vertices: transparent edge, solid edge, solid edge, transparent edge. Nothing overlaps, so
 // translucent strokes have an even colour.
@@ -297,15 +622,15 @@ struct StrokeWriter {
         }
     }
 
-    // left and right are the directions to the ribbon's edges, in multiples of the half-width.
+    // left and right are the directions to the ribbon's edges, scaled by the miter.
     void AddSection(f32x2 point, f32x2 left, f32x2 right, u32 section_col) {
-        auto const solid = half_width - k_half_fringe;
-        auto const outer = half_width + k_half_fringe;
-        auto const transparent = section_col & k_alpha_mask_inv;
-        vtx[0] = {.pos = point + (left * outer), .uv = uv, .col = transparent};
-        vtx[1] = {.pos = point + (left * solid), .uv = uv, .col = section_col};
-        vtx[2] = {.pos = point + (right * solid), .uv = uv, .col = section_col};
-        vtx[3] = {.pos = point + (right * outer), .uv = uv, .col = transparent};
+        auto const solid = profile.solid_half_width;
+        auto const outer = profile.outer_half_width;
+        auto const outer_col = profile.blurred ? section_col : section_col & k_alpha_mask_inv;
+        vtx[0] = {.pos = point + (left * outer), .uv = profile.outer_uv, .col = outer_col};
+        vtx[1] = {.pos = point + (left * solid), .uv = profile.solid_uv, .col = section_col};
+        vtx[2] = {.pos = point + (right * solid), .uv = profile.solid_uv, .col = section_col};
+        vtx[3] = {.pos = point + (right * outer), .uv = profile.outer_uv, .col = outer_col};
         vtx += k_vtx_per_section;
         if (num_sections) Connect(next_idx - k_vtx_per_section, next_idx);
         next_idx += k_vtx_per_section;
@@ -314,12 +639,31 @@ struct StrokeWriter {
 
     // towards_line points from the end into the line.
     void AddCap(f32x2 point, f32x2 towards_line, f32 segment_length, f32x2 left, bool is_start) {
+        if (profile.blurred) {
+            AddRoundCap(point, towards_line, left, is_start);
+            return;
+        }
         auto const inside = point + (towards_line * Min(k_half_fringe, segment_length * 0.5f));
         auto const outside = point - (towards_line * k_half_fringe);
         auto const transparent = col & k_alpha_mask_inv;
         if (is_start) AddSection(outside, left, -left, transparent);
         AddSection(inside, left, -left, col);
         if (!is_start) AddSection(outside, left, -left, transparent);
+    }
+
+    // A half-turn around the end: the sections swing round until both sides of the ribbon meet behind it.
+    void AddRoundCap(f32x2 point, f32x2 towards_line, f32x2 left, bool is_start) {
+        auto const num_segments = NumRoundCapSegments(profile);
+        for (auto const segment_index : Range(num_segments + 1)) {
+            auto const fraction = (f32)segment_index / (f32)num_segments;
+            auto const angle = (is_start ? 1 - fraction : fraction) * k_pi<> * 0.5f;
+            auto const behind = towards_line * -Sin(angle);
+            AddSection(point, (left * Cos(angle)) + behind, (-left * Cos(angle)) + behind, col);
+        }
+    }
+
+    static u32 NumRoundCapSegments(StrokeProfile const& profile) {
+        return Clamp(NumArcSegments(profile.outer_half_width, k_pi<> * 0.5f), 2u, k_max_round_join_segments);
     }
 
     void AddJoin(f32x2 point, f32x2 direction_in, f32x2 direction_out, f32 shortest_segment) {
@@ -337,7 +681,7 @@ struct StrokeWriter {
         // The edges on the inside of the turn meet at a single point. It can't be further back than the
         // segments themselves.
         auto const inside_direction = direction_out - direction_in;
-        auto const length_ratio = shortest_segment / (half_width + k_half_fringe);
+        auto const length_ratio = shortest_segment / profile.outer_half_width;
         auto const max_inside_length = Sqrt(1.0f + (length_ratio * length_ratio));
         auto const cos_half_turn = Sqrt((1.0f + cos_turn) * 0.5f);
         auto const inside = inside_direction / Length(inside_direction) *
@@ -345,7 +689,7 @@ struct StrokeWriter {
 
         auto const turn = Acos(cos_turn);
         auto const num_segments =
-            Min(NumArcSegments(half_width + k_half_fringe, turn), k_max_round_join_segments);
+            Min(NumArcSegments(profile.outer_half_width, turn), k_max_round_join_segments);
         for (auto const segment_index : Range(num_segments + 1)) {
             auto const angle = outside_sign * turn * ((f32)segment_index / (f32)num_segments);
             auto const cos = Cos(angle);
@@ -368,18 +712,19 @@ struct StrokeWriter {
     DrawVert* vtx;
     DrawIdx* idx;
     u32 next_idx;
-    f32x2 uv;
     u32 col;
-    f32 half_width;
+    StrokeProfile profile;
     u32 num_sections = 0;
 };
 
-void DrawList::AddPolyline(Span<f32x2 const> all_points, u32 col, bool closed, f32 thickness) {
-    // Strokes can't be drawn narrower than a pixel, so fade them out instead.
-    col = ScaleAlpha(col, Clamp01(thickness));
+static void AddStroke(DrawList& draw_list,
+                      Span<f32x2 const> all_points,
+                      u32 col,
+                      bool closed,
+                      StrokeProfile const& profile) {
     if ((col & k_alpha_mask) == 0) return;
 
-    auto const points = DistinctPoints(distinct_points, all_points, closed);
+    auto const points = DistinctPoints(draw_list.distinct_points, all_points, closed);
     if (points.size < 2) return;
     if (points.size == 2) closed = false;
 
@@ -396,8 +741,9 @@ void DrawList::AddPolyline(Span<f32x2 const> all_points, u32 col, bool closed, f
         return {.direction = delta / length, .length = length};
     };
 
-    // Each cap needs an extra section.
-    auto max_sections = num_points + (closed ? 0 : 2);
+    // Each cap replaces its point's section.
+    auto max_sections =
+        num_points + (closed ? 0 : 2 * (profile.blurred ? StrokeWriter::NumRoundCapSegments(profile) : 1));
     {
         auto previous = segment(closed ? num_segments - 1 : 0);
         for (auto const index : Range(closed ? 0u : 1u, num_segments)) {
@@ -410,15 +756,14 @@ void DrawList::AddPolyline(Span<f32x2 const> all_points, u32 col, bool closed, f
 
     auto const max_idx = max_sections * StrokeWriter::k_idx_per_quad_row;
     auto const max_vtx = max_sections * StrokeWriter::k_vtx_per_section;
-    PrimReserve(max_idx, max_vtx);
-    auto const first_idx = vtx_current_idx;
+    draw_list.PrimReserve(max_idx, max_vtx);
+    auto const first_idx = draw_list.vtx_current_idx;
     StrokeWriter writer {
-        .vtx = vtx_write_ptr,
-        .idx = idx_write_ptr,
+        .vtx = draw_list.vtx_write_ptr,
+        .idx = draw_list.idx_write_ptr,
         .next_idx = first_idx,
-        .uv = fonts.atlas.tex_uv_white_pixel,
         .col = col,
-        .half_width = Max(thickness, 1.0f) * 0.5f,
+        .profile = profile,
     };
 
     auto previous = segment(closed ? num_segments - 1 : 0);
@@ -438,15 +783,34 @@ void DrawList::AddPolyline(Span<f32x2 const> all_points, u32 col, bool closed, f
                       LeftNormal(previous.direction),
                       false);
 
-    PrimUnreserve((u32)((idx_write_ptr + max_idx) - writer.idx),
-                  (u32)((vtx_write_ptr + max_vtx) - writer.vtx));
-    vtx_write_ptr = writer.vtx;
-    idx_write_ptr = writer.idx;
-    vtx_current_idx = writer.next_idx;
+    draw_list.PrimUnreserve((u32)((draw_list.idx_write_ptr + max_idx) - writer.idx),
+                            (u32)((draw_list.vtx_write_ptr + max_vtx) - writer.vtx));
+    draw_list.vtx_write_ptr = writer.vtx;
+    draw_list.idx_write_ptr = writer.idx;
+    draw_list.vtx_current_idx = writer.next_idx;
 }
 
-void DrawList::AddConvexPolyFilled(Span<f32x2 const> all_points, u32 col) {
-    auto const points = DistinctPoints(distinct_points, all_points, true);
+void DrawList::AddPolyline(Span<f32x2 const> points, u32 col, bool closed, f32 thickness) {
+    // Strokes can't be drawn narrower than a pixel, so fade them out instead.
+    col = ScaleAlpha(col, Clamp01(thickness));
+    auto const half_width = Max(thickness, 1.0f) * 0.5f;
+    AddStroke(*this,
+              points,
+              col,
+              closed,
+              {
+                  .solid_half_width = half_width - k_half_fringe,
+                  .outer_half_width = half_width + k_half_fringe,
+                  .solid_uv = fonts.atlas.tex_uv_white_pixel,
+                  .outer_uv = fonts.atlas.tex_uv_white_pixel,
+                  .blurred = false,
+              });
+}
+
+// Without a brush, the inside is a single fan. With one, it's cut into pieces so that the brush can colour
+// it.
+static void AddConvexFill(DrawList& draw_list, Span<f32x2 const> all_points, u32 col, Brush const* brush) {
+    auto const points = DistinctPoints(draw_list.distinct_points, all_points, true);
     if (points.size < 3) return;
     auto const num_points = (u32)points.size;
 
@@ -466,45 +830,64 @@ void DrawList::AddConvexPolyFilled(Span<f32x2 const> all_points, u32 col) {
     col = ScaleAlpha(col, 4.0f * inset / (1.0f + (2.0f * inset)));
     if ((col & k_alpha_mask) == 0) return;
 
-    PrimReserve(((num_points - 2) * 3) + (num_points * 6), num_points * 2);
-    auto const uv = fonts.atlas.tex_uv_white_pixel;
-    auto const solid_idx = [&](u32 index) { return (DrawIdx)(vtx_current_idx + (index * 2)); };
-    auto const outer_idx = [&](u32 index) { return (DrawIdx)(vtx_current_idx + (index * 2) + 1); };
+    auto const num_fan_indices = brush ? 0 : (num_points - 2) * 3;
+    draw_list.PrimReserve(num_fan_indices + (num_points * 6), num_points * 2);
+    auto const uv = draw_list.fonts.atlas.tex_uv_white_pixel;
+    auto const first_idx = draw_list.vtx_current_idx;
+    auto const solid_idx = [&](u32 index) { return (DrawIdx)(first_idx + (index * 2)); };
+    auto const outer_idx = [&](u32 index) { return (DrawIdx)(first_idx + (index * 2) + 1); };
 
     auto const edge_normal = [&](u32 index) {
         auto const delta = points[(index + 1) % num_points] - points[index];
         return LeftNormal(delta) * (outward_sign / Length(delta));
     };
 
+    auto& vtx = draw_list.vtx_write_ptr;
+    auto& idx = draw_list.idx_write_ptr;
     auto previous_normal = edge_normal(num_points - 1);
     for (auto const index : Range(num_points)) {
         auto const normal = edge_normal(index);
         auto const offset = MiterOffset(previous_normal, normal, 2.0f);
         previous_normal = normal;
-        *vtx_write_ptr++ = {.pos = points[index] - (offset * inset), .uv = uv, .col = col};
-        *vtx_write_ptr++ = {
+        *vtx++ = {.pos = points[index] - (offset * inset), .uv = uv, .col = col};
+        *vtx++ = {
             .pos = points[index] + (offset * k_half_fringe),
             .uv = uv,
             .col = col & k_alpha_mask_inv,
         };
 
         auto const next = (index + 1) % num_points;
-        idx_write_ptr[0] = solid_idx(index);
-        idx_write_ptr[1] = outer_idx(index);
-        idx_write_ptr[2] = outer_idx(next);
-        idx_write_ptr[3] = solid_idx(index);
-        idx_write_ptr[4] = outer_idx(next);
-        idx_write_ptr[5] = solid_idx(next);
-        idx_write_ptr += 6;
+        idx[0] = solid_idx(index);
+        idx[1] = outer_idx(index);
+        idx[2] = outer_idx(next);
+        idx[3] = solid_idx(index);
+        idx[4] = outer_idx(next);
+        idx[5] = solid_idx(next);
+        idx += 6;
     }
 
-    for (auto const index : Range(2u, num_points)) {
-        idx_write_ptr[0] = solid_idx(0);
-        idx_write_ptr[1] = solid_idx(index - 1);
-        idx_write_ptr[2] = solid_idx(index);
-        idx_write_ptr += 3;
+    if (!brush) {
+        for (auto const index : Range(2u, num_points)) {
+            idx[0] = solid_idx(0);
+            idx[1] = solid_idx(index - 1);
+            idx[2] = solid_idx(index);
+            idx += 3;
+        }
     }
-    vtx_current_idx += num_points * 2;
+    draw_list.vtx_current_idx += num_points * 2;
+
+    if (brush) {
+        auto& solid_points = draw_list.brush_scratch.fill_inside;
+        ::Clear(solid_points);
+        Reserve(solid_points, num_points);
+        for (auto const index : Range(num_points))
+            Append(solid_points, draw_list.vtx_buffer[solid_idx(index)].pos);
+        AddBrushCutPolygon(draw_list, solid_points, *brush, col);
+    }
+}
+
+void DrawList::AddConvexPolyFilled(Span<f32x2 const> points, u32 col) {
+    AddConvexFill(*this, points, col, nullptr);
 }
 
 void DrawList::AddAreaFilled(Span<f32x2 const> points, f32 baseline_y, u32 col) {
@@ -709,9 +1092,110 @@ void DrawList::AddQuadFilledMultiColor(f32x2 top_left,
              });
 }
 
-// Each ring is the rect's outline pushed outwards by a distance, with every corner an arc around a fixed
-// centre. The centres are inset by at least half the blur so inner rings can shrink to a point but never
-// fold over themselves; a folded ring overdraws and shows up as dark spikes at the corners.
+static f32x2 BlurCurveUv(FontAtlas const& atlas, f32 position, f32 v) {
+    auto const& uvs = atlas.blur_curve_uvs;
+    return {LinearInterpolate(Clamp01(position), uvs.u_start, uvs.u_end), v};
+}
+
+// A rounded rect blurred with a Gaussian. blur_extent is how far the blur spreads either side of the edge (3
+// standard deviations).
+//
+// There are 2 rings: the outline pushed inwards by blur_extent and outwards by blur_extent, and the texture's
+// blur curve is stretched between them, so every pixel's opacity comes from its distance to the edge. Each
+// corner is an arc around a fixed centre, inset by at least blur_extent so the inner ring can shrink to a
+// point but never fold over itself. Small shapes can't fit the inner ring, so it stops short and the middle
+// is less than opaque, as a real blur would be.
+static void AddBlurredRect(DrawList& draw_list,
+                           f32x2 a,
+                           f32x2 b,
+                           u32 col,
+                           f32 blur_extent,
+                           f32 rounding,
+                           Corners corners_to_round) {
+    if ((col & k_alpha_mask) == 0) return;
+    ASSERT(blur_extent >= 0);
+    if (blur_extent < 0.01f) {
+        draw_list.AddRectFilled(a, b, col, rounding, corners_to_round);
+        return;
+    }
+
+    auto const max_inset = Max(Min(b.x - a.x, b.y - a.y) * 0.5f, 0.0f);
+
+    struct Corner {
+        f32x2 centre;
+        f32 inset; // Also the radius of the arc at the edge.
+        f32 start_angle;
+        u32 num_segments;
+    };
+    auto const corner = [&](f32x2 point, f32x2 inwards, Corners flag, f32 start_angle) {
+        auto const corner_rounding = (corners_to_round & flag) ? rounding : 0.0f;
+        auto const inset = Min(Max(corner_rounding, blur_extent), max_inset);
+        return Corner {
+            .centre = point + (inwards * inset),
+            .inset = inset,
+            .start_angle = start_angle,
+            .num_segments = Clamp(NumArcSegments(inset + blur_extent, k_pi<> * 0.5f), 2u, 16u),
+        };
+    };
+    Array const corners {
+        corner(a, f32x2 {1, 1}, 0b1000, k_pi<>),
+        corner(f32x2 {b.x, a.y}, f32x2 {-1, 1}, 0b0100, k_pi<> * 1.5f),
+        corner(b, f32x2 {-1, -1}, 0b0010, 0),
+        corner(f32x2 {a.x, b.y}, f32x2 {1, -1}, 0b0001, k_pi<> * 0.5f),
+    };
+
+    auto inner_distance = -blur_extent;
+    u32 points_per_ring = 0;
+    for (auto const& c : corners) {
+        inner_distance = Max(inner_distance, -c.inset);
+        points_per_ring += c.num_segments + 1;
+    }
+
+    auto const& atlas = draw_list.fonts.atlas;
+    auto const edge_v = atlas.blur_curve_uvs.edge_v;
+    auto const ring_uv = [&](f32 distance_from_edge) {
+        return BlurCurveUv(atlas, (distance_from_edge + blur_extent) / (2 * blur_extent), edge_v);
+    };
+
+    draw_list.PrimReserve(((points_per_ring - 2) * 3) + (points_per_ring * 6), points_per_ring * 2);
+    auto const first_vtx_idx = draw_list.vtx_current_idx;
+    auto& vtx = draw_list.vtx_write_ptr;
+    auto& idx = draw_list.idx_write_ptr;
+
+    for (auto const distance_from_edge : Array {inner_distance, blur_extent}) {
+        auto const uv = ring_uv(distance_from_edge);
+        for (auto const& c : corners) {
+            auto const radius = Max(c.inset + distance_from_edge, 0.0f);
+            for (auto const segment_index : Range(c.num_segments + 1)) {
+                auto const angle = c.start_angle + ((f32)segment_index / (f32)c.num_segments * k_pi<> * 0.5f);
+                *vtx++ = {.pos = c.centre + (f32x2 {Cos(angle), Sin(angle)} * radius), .uv = uv, .col = col};
+            }
+        }
+    }
+
+    for (auto const point_index : Range(2u, points_per_ring)) {
+        idx[0] = (DrawIdx)first_vtx_idx;
+        idx[1] = (DrawIdx)(first_vtx_idx + point_index - 1);
+        idx[2] = (DrawIdx)(first_vtx_idx + point_index);
+        idx += 3;
+    }
+
+    auto const inner_ring = first_vtx_idx;
+    auto const outer_ring = first_vtx_idx + points_per_ring;
+    for (auto const point_index : Range(points_per_ring)) {
+        auto const next_point_index = (point_index + 1) % points_per_ring;
+        idx[0] = (DrawIdx)(inner_ring + point_index);
+        idx[1] = (DrawIdx)(outer_ring + point_index);
+        idx[2] = (DrawIdx)(outer_ring + next_point_index);
+        idx[3] = (DrawIdx)(inner_ring + point_index);
+        idx[4] = (DrawIdx)(outer_ring + next_point_index);
+        idx[5] = (DrawIdx)(inner_ring + next_point_index);
+        idx += 6;
+    }
+
+    draw_list.vtx_current_idx += points_per_ring * 2;
+}
+
 void DrawList::AddDropShadow(f32x2 a,
                              f32x2 b,
                              u32 col,
@@ -719,91 +1203,9 @@ void DrawList::AddDropShadow(f32x2 a,
                              f32 rounding,
                              Corners corners_to_round) {
     if ((col & k_alpha_mask) == 0) return;
-    ASSERT(blur_size >= 0);
-
-    constexpr u32 k_num_rings = 8;
-    constexpr u32 k_segments_per_corner = 8;
-    constexpr u32 k_points_per_ring = 4 * (k_segments_per_corner + 1);
-
     auto const offset = f32x2 {blur_size} / f32x2 {7.0f, 5.0f};
-    a += offset;
-    b += offset;
-
-    auto const half_blur = blur_size * 0.5f;
-    auto const max_inset = Max(Min(b.x - a.x, b.y - a.y) * 0.5f, 0.0f);
-
-    struct Corner {
-        f32x2 centre;
-        f32 radius_at_edge;
-        f32 start_angle;
-    };
-    auto const corner = [&](f32x2 point, f32x2 inwards, Corners flag, f32 start_angle) {
-        auto const corner_rounding = (corners_to_round & flag) ? rounding : 0.0f;
-        auto const inset = Min(Max(corner_rounding, half_blur), max_inset);
-        return Corner {
-            .centre = point + (inwards * inset),
-            .radius_at_edge = inset,
-            .start_angle = start_angle,
-        };
-    };
-    Corner const corners[] = {
-        corner(a, f32x2 {1, 1}, 8, k_pi<>),
-        corner(f32x2 {b.x, a.y}, f32x2 {-1, 1}, 4, k_pi<> * 1.5f),
-        corner(b, f32x2 {-1, -1}, 2, 0),
-        corner(f32x2 {a.x, b.y}, f32x2 {1, -1}, 1, k_pi<> * 0.5f),
-    };
-
-    auto const uv = fonts.atlas.tex_uv_white_pixel;
-
-    constexpr u32 k_idx_count = ((k_points_per_ring - 2) * 3) + ((k_num_rings - 1) * k_points_per_ring * 6);
-    constexpr u32 k_vtx_count = k_num_rings * k_points_per_ring;
-
     PushClipRectFullScreen();
-    PrimReserve(k_idx_count, k_vtx_count);
-    auto const first_vtx_idx = vtx_current_idx;
-
-    for (auto const ring_index : Range(k_num_rings)) {
-        auto const t = (f32)ring_index / (f32)(k_num_rings - 1);
-        auto const distance_from_edge = ((t * 2.0f) - 1.0f) * half_blur;
-        auto const fade = 1.0f - (t * t * (3.0f - (2.0f * t)));
-        auto const ring_col = ScaleAlpha(col, fade);
-
-        for (auto const& c : corners) {
-            auto const radius = Max(c.radius_at_edge + distance_from_edge, 0.0f);
-            for (auto const segment_index : Range(k_segments_per_corner + 1)) {
-                auto const angle =
-                    c.start_angle + ((f32)segment_index / (f32)k_segments_per_corner * k_pi<> * 0.5f);
-                vtx_write_ptr->pos = c.centre + (f32x2 {Cos(angle), Sin(angle)} * radius);
-                vtx_write_ptr->uv = uv;
-                vtx_write_ptr->col = ring_col;
-                ++vtx_write_ptr;
-            }
-        }
-    }
-
-    for (u32 point_index = 2; point_index < k_points_per_ring; ++point_index) {
-        idx_write_ptr[0] = (DrawIdx)first_vtx_idx;
-        idx_write_ptr[1] = (DrawIdx)(first_vtx_idx + point_index - 1);
-        idx_write_ptr[2] = (DrawIdx)(first_vtx_idx + point_index);
-        idx_write_ptr += 3;
-    }
-
-    for (auto const ring_index : Range(k_num_rings - 1)) {
-        auto const inner_ring = first_vtx_idx + (ring_index * k_points_per_ring);
-        auto const outer_ring = inner_ring + k_points_per_ring;
-        for (auto const point_index : Range(k_points_per_ring)) {
-            auto const next_point_index = (point_index + 1) % k_points_per_ring;
-            idx_write_ptr[0] = (DrawIdx)(inner_ring + point_index);
-            idx_write_ptr[1] = (DrawIdx)(outer_ring + point_index);
-            idx_write_ptr[2] = (DrawIdx)(outer_ring + next_point_index);
-            idx_write_ptr[3] = (DrawIdx)(inner_ring + point_index);
-            idx_write_ptr[4] = (DrawIdx)(outer_ring + next_point_index);
-            idx_write_ptr[5] = (DrawIdx)(inner_ring + next_point_index);
-            idx_write_ptr += 6;
-        }
-    }
-
-    vtx_current_idx += k_vtx_count;
+    AddBlurredRect(*this, a + offset, b + offset, col, blur_size * 0.5f, rounding, corners_to_round);
     PopClipRect();
 }
 
@@ -1126,6 +1528,127 @@ void DrawList::AddImageRounded(TextureHandle user_texture_id,
     if (push_texture_id) PopTextureHandle();
 }
 
+//
+// Brushes and glows
+//
+
+constexpr u32 k_brush_mask_col = 0xffffffff;
+
+void DrawList::ApplyBrush(u32 first_vtx_index, Brush const& brush) {
+    ASSERT(first_vtx_index <= vtx_buffer.size);
+    for (auto* vertex = vtx_buffer.data + first_vtx_index; vertex != vtx_buffer.data + vtx_buffer.size;
+         ++vertex) {
+        auto const mask_alpha = (f32)(vertex->col >> k_alpha_shift) / 255.0f;
+        vertex->col = ScaleAlpha(brush.ColourAt(vertex->pos), mask_alpha);
+    }
+}
+
+void DrawList::AddConvexPolyFilled(Span<f32x2 const> points, Brush const& brush) {
+    if (brush.type == Brush::Type::Solid) {
+        AddConvexPolyFilled(points, brush.gradient.stops[0].colour);
+        return;
+    }
+    auto const first_vtx_index = (u32)vtx_buffer.size;
+    AddConvexFill(*this,
+                  InsertCutPoints(*this, points, brush, true, k_half_fringe),
+                  k_brush_mask_col,
+                  &brush);
+    ApplyBrush(first_vtx_index, brush);
+}
+
+void DrawList::AddPolyline(Span<f32x2 const> points, Brush const& brush, bool closed, f32 thickness) {
+    if (brush.type == Brush::Type::Solid) {
+        AddPolyline(points, brush.gradient.stops[0].colour, closed, thickness);
+        return;
+    }
+    auto const first_vtx_index = (u32)vtx_buffer.size;
+    AddPolyline(InsertCutPoints(*this, points, brush, closed, (Max(thickness, 1.0f) * 0.5f) + k_half_fringe),
+                k_brush_mask_col,
+                closed,
+                thickness);
+    ApplyBrush(first_vtx_index, brush);
+}
+
+void DrawList::AddRectFilled(Rect r, Brush const& brush, f32 rounding, Corners corners_to_round) {
+    if (brush.type == Brush::Type::Solid) {
+        AddRectFilled(r, brush.gradient.stops[0].colour, rounding, corners_to_round);
+        return;
+    }
+    PathRect(r.Min(), r.Max(), rounding, corners_to_round);
+    PathFill(brush);
+}
+
+void DrawList::AddRect(Rect r, Brush const& brush, f32 rounding, Corners corners_to_round, f32 thickness) {
+    if (brush.type == Brush::Type::Solid) {
+        AddRect(r, brush.gradient.stops[0].colour, rounding, corners_to_round, thickness);
+        return;
+    }
+    auto const stroke_width = WholePixelThickness(thickness);
+    auto const inset = stroke_width * 0.5f;
+    PathRect(r.Min() + inset, r.Max() - inset, rounding - inset, corners_to_round);
+    PathStroke(brush, true, stroke_width);
+}
+
+void DrawList::AddCircleFilled(f32x2 centre, f32 radius, Brush const& brush) {
+    if (radius <= 0) return;
+    PathArcTo(centre, radius, 0, k_tau<>);
+    PathFill(brush);
+}
+
+void DrawList::AddText(f32x2 pos, Brush const& brush, String str, AddTextOptions const& options) {
+    auto const first_vtx_index = (u32)vtx_buffer.size;
+    AddText(pos, k_brush_mask_col, str, options);
+    ApplyBrush(first_vtx_index, brush);
+}
+
+void DrawList::AddGlowRect(Rect r,
+                           Brush const& brush,
+                           f32 glow_radius,
+                           f32 rounding,
+                           Corners corners_to_round) {
+    ASSERT(glow_radius >= 0);
+    auto const first_vtx_index = (u32)vtx_buffer.size;
+    AddBlurredRect(*this, r.Min(), r.Max(), k_brush_mask_col, glow_radius, rounding, corners_to_round);
+    ApplyBrush(first_vtx_index, brush);
+}
+
+void DrawList::AddGlowCircle(f32x2 centre, f32 radius, Brush const& brush, f32 glow_radius) {
+    AddGlowRect(Rect::FromMinMax(centre - radius, centre + radius), brush, glow_radius, radius);
+}
+
+void DrawList::AddPolylineGlow(Span<f32x2 const> points,
+                               Brush const& brush,
+                               bool closed,
+                               f32 thickness,
+                               f32 glow_radius) {
+    ASSERT(glow_radius >= 0);
+    auto const half_width = Max(thickness, 0.0f) * 0.5f;
+    auto const outer_half_width = half_width + glow_radius;
+    if (outer_half_width <= 0) return;
+
+    // The ribbon goes from the centre line outwards, and the curve for this ratio of line to blur is picked
+    // from the texture's rows.
+    auto const core_fraction = half_width / outer_half_width;
+    auto const& uvs = fonts.atlas.blur_curve_uvs;
+    auto const v = LinearInterpolate(Clamp01(core_fraction / k_max_blurred_line_core_fraction),
+                                     uvs.first_line_v,
+                                     uvs.last_line_v);
+
+    auto const first_vtx_index = (u32)vtx_buffer.size;
+    AddStroke(*this,
+              InsertCutPoints(*this, points, brush, closed, outer_half_width),
+              k_brush_mask_col,
+              closed,
+              {
+                  .solid_half_width = 0,
+                  .outer_half_width = outer_half_width,
+                  .solid_uv = BlurCurveUv(fonts.atlas, 0, v),
+                  .outer_uv = BlurCurveUv(fonts.atlas, 1, v),
+                  .blurred = true,
+              });
+    ApplyBrush(first_vtx_index, brush);
+}
+
 // Tests
 // ============================================================
 
@@ -1318,8 +1841,195 @@ TEST_CASE(TestDrawListRects) {
     return k_success;
 }
 
+// The colour the GPU would interpolate at point, from the first triangle that contains it.
+static Optional<ColChannels> InterpolatedColourAt(DrawList const& draw_list, f32x2 point) {
+    for (u32 idx = 0; idx < draw_list.idx_buffer.size; idx += 3) {
+        auto const& v0 = draw_list.vtx_buffer[draw_list.idx_buffer[idx]];
+        auto const& v1 = draw_list.vtx_buffer[draw_list.idx_buffer[idx + 1]];
+        auto const& v2 = draw_list.vtx_buffer[draw_list.idx_buffer[idx + 2]];
+        auto const twice_area = Cross(v1.pos - v0.pos, v2.pos - v0.pos);
+        if (Abs(twice_area) < 0.0001f) continue;
+        auto const w0 = Cross(v1.pos - point, v2.pos - point) / twice_area;
+        auto const w1 = Cross(v2.pos - point, v0.pos - point) / twice_area;
+        auto const w2 = 1 - w0 - w1;
+        if (w0 < -0.0001f || w1 < -0.0001f || w2 < -0.0001f) continue;
+        auto const c0 = FromU32(v0.col);
+        auto const c1 = FromU32(v1.col);
+        auto const c2 = FromU32(v2.col);
+        auto const mix = [&](u8 a, u8 b, u8 c) {
+            return (u8)(((f32)a * w0) + ((f32)b * w1) + ((f32)c * w2) + 0.5f);
+        };
+        return ColChannels {
+            .a = mix(c0.a, c1.a, c2.a),
+            .b = mix(c0.b, c1.b, c2.b),
+            .g = mix(c0.g, c1.g, c2.g),
+            .r = mix(c0.r, c1.r, c2.r),
+        };
+    }
+    return k_nullopt;
+}
+
+static void CheckBrushColours(tests::Tester& tester,
+                              Rect area,
+                              Brush const& brush,
+                              u8 tolerance,
+                              FunctionRef<void(DrawList&)> draw) {
+    NullRenderer renderer;
+    Fonts fonts;
+    DrawList draw_list {renderer, fonts};
+    draw_list.BeginDraw();
+    draw(draw_list);
+    draw_list.EndDraw();
+
+    for (auto const y_index : Range(1, 20)) {
+        for (auto const x_index : Range(1, 20)) {
+            auto const point = area.Min() + (area.size * f32x2 {(f32)x_index, (f32)y_index} / 20.0f);
+            CAPTURE(point.x);
+            CAPTURE(point.y);
+            auto const drawn = InterpolatedColourAt(draw_list, point);
+            REQUIRE(drawn.HasValue());
+            auto const expected = FromU32(brush.ColourAt(point));
+            CHECK_LTE(Abs((int)drawn->r - (int)expected.r), (int)tolerance);
+            CHECK_LTE(Abs((int)drawn->g - (int)expected.g), (int)tolerance);
+            CHECK_LTE(Abs((int)drawn->b - (int)expected.b), (int)tolerance);
+            CHECK_LTE(Abs((int)drawn->a - (int)expected.a), (int)tolerance);
+        }
+    }
+}
+
+TEST_CASE(TestDrawListBrushes) {
+    auto const red = Rgb(255, 0, 0);
+    auto const green = Rgb(0, 255, 0);
+    auto const blue = Rgb(0, 0, 255);
+
+    SUBCASE("gradient sampling") {
+        auto const gradient = Gradient::Even(Array {red, green, blue});
+        CHECK_EQ(gradient.Sample(-1), red);
+        CHECK_EQ(gradient.Sample(0), red);
+        CHECK_EQ(gradient.Sample(0.5f), green);
+        CHECK_EQ(gradient.Sample(2), blue);
+        CHECK_EQ(FromU32(gradient.Sample(0.25f)).r, 127);
+        CHECK_EQ(FromU32(gradient.Sample(0.25f)).g, 127);
+    }
+
+    Rect const r {.xywh = {10, 20, 200, 120}};
+    Rect const inner {.xywh = {60, 50, 100, 60}};
+
+    SUBCASE("linear gradients are exact") {
+        auto const brush = Brush::Linear(f32x2 {40, 30},
+                                         f32x2 {150, 100},
+                                         Gradient {Array {
+                                             GradientStop {0, red},
+                                             GradientStop {0.3f, green},
+                                             GradientStop {0.4f, blue & k_alpha_mask_inv},
+                                             GradientStop {1, red},
+                                         }});
+        CheckBrushColours(tester, inner, brush, 1, [&](DrawList& d) { d.AddRectFilled(r, brush, 30); });
+    }
+
+    SUBCASE("radial gradients are close") {
+        auto const brush = Brush::Radial(r.Centre(), 80, Gradient::Even(Array {red, green, blue}));
+        CheckBrushColours(tester, inner, brush, 2, [&](DrawList& d) {
+            d.AddCircleFilled(r.Centre(), 70, brush);
+        });
+    }
+
+    SUBCASE("brushes don't change coverage") {
+        auto const brush = Brush::Radial(r.Centre(), 50, Gradient {red, green});
+        auto const plain = MeasureGeometry(tester, [&](DrawList& d) { d.AddRectFilled(r, k_test_col, 9); });
+        auto const brushed = MeasureGeometry(tester, [&](DrawList& d) { d.AddRectFilled(r, brush, 9); });
+        CHECK_APPROX_EQ(brushed.coverage, plain.coverage, 0.5f);
+
+        auto const points = Array {f32x2 {10, 10}, f32x2 {200, 10}, f32x2 {200, 100}};
+        auto const plain_line =
+            MeasureGeometry(tester, [&](DrawList& d) { d.AddPolyline(points, k_test_col, false, 3); });
+        auto const brushed_line =
+            MeasureGeometry(tester, [&](DrawList& d) { d.AddPolyline(points, brush, false, 3); });
+        CHECK_APPROX_EQ(brushed_line.coverage, plain_line.coverage, 0.5f);
+    }
+
+    return k_success;
+}
+
+TEST_CASE(TestDrawListGlows) {
+    SUBCASE("blur curves") {
+        CHECK_APPROX_EQ(BlurredEdgeCurve(0), 1.0f, 0.0001f);
+        CHECK_APPROX_EQ(BlurredEdgeCurve(0.5f), 0.5f, 0.0001f);
+        CHECK_APPROX_EQ(BlurredEdgeCurve(1), 0.0f, 0.0001f);
+        for (auto const core_fraction : Array {0.0f, 0.3f, k_max_blurred_line_core_fraction}) {
+            CAPTURE(core_fraction);
+            CHECK_APPROX_EQ(BlurredLineCurve(0, core_fraction), 1.0f, 0.0001f);
+            CHECK_APPROX_EQ(BlurredLineCurve(1, core_fraction), 0.0f, 0.0001f);
+            auto previous = 1.0f;
+            for (auto const step : Range(1, 65)) {
+                auto const value = BlurredLineCurve((f32)step / 64, core_fraction);
+                CHECK(value <= previous);
+                previous = value;
+            }
+        }
+        // A blurred line with no thickness is a Gaussian: at 1 standard deviation it's about 0.6.
+        CHECK_APPROX_EQ(BlurredLineCurve(1.0f / 3, 0), 0.6f, 0.01f);
+    }
+
+    SUBCASE("rect glow reaches the glow radius") {
+        Rect const r {.xywh = {50, 50, 40, 20}};
+        for (auto const rounding : Array {0.0f, 6.0f}) {
+            auto const glow =
+                MeasureGeometry(tester, [&](DrawList& d) { d.AddGlowRect(r, k_test_col, 10, rounding); });
+            CHECK_APPROX_EQ(glow.min.x, r.x - 10, 0.01f);
+            CHECK_APPROX_EQ(glow.max.y, r.Bottom() + 10, 0.01f);
+        }
+    }
+
+    SUBCASE("brushed glows don't fold over themselves") {
+        // A fold shows up as triangles wound the opposite way to the rest of the ribbon.
+        for (auto const end_angle : Array {4.0f, 4.37f, 5.1f, 6.9f}) {
+            CAPTURE(end_angle);
+            NullRenderer renderer;
+            Fonts fonts;
+            DrawList d {renderer, fonts};
+            d.BeginDraw();
+            f32x2 const centre {100, 100};
+            d.PathArcTo(centre, 25, 2.35f, end_angle);
+            auto const tip = centre + (f32x2 {Cos(end_angle), Sin(end_angle)} * 25);
+            d.AddPolylineGlow(d.path,
+                              Brush::Radial(tip, 40, {k_test_col, k_test_col & k_alpha_mask_inv}),
+                              false,
+                              3,
+                              12);
+            d.EndDraw();
+
+            u32 num_clockwise = 0;
+            u32 num_anticlockwise = 0;
+            for (u32 idx = 0; idx < d.idx_buffer.size; idx += 3) {
+                auto const p0 = d.vtx_buffer[d.idx_buffer[idx]].pos;
+                auto const p1 = d.vtx_buffer[d.idx_buffer[idx + 1]].pos;
+                auto const p2 = d.vtx_buffer[d.idx_buffer[idx + 2]].pos;
+                auto const twice_area = Cross(p1 - p0, p2 - p0);
+                if (twice_area > 0.001f) ++num_clockwise;
+                if (twice_area < -0.001f) ++num_anticlockwise;
+            }
+            CHECK(num_clockwise == 0 || num_anticlockwise == 0);
+        }
+    }
+
+    SUBCASE("line glow reaches the glow radius, with round ends") {
+        auto const glow = MeasureGeometry(tester, [&](DrawList& d) {
+            d.AddPolylineGlow(Array {f32x2 {10, 10}, f32x2 {110, 10}}, k_test_col, false, 2, 8);
+        });
+        CHECK_APPROX_EQ(glow.min.y, 1.0f, 0.01f);
+        CHECK_APPROX_EQ(glow.max.y, 19.0f, 0.01f);
+        CHECK_APPROX_EQ(glow.min.x, 1.0f, 0.01f);
+        CHECK_APPROX_EQ(glow.max.x, 119.0f, 0.01f);
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterDrawListTests) {
     REGISTER_TEST(TestDrawListStrokes);
     REGISTER_TEST(TestDrawListFills);
     REGISTER_TEST(TestDrawListRects);
+    REGISTER_TEST(TestDrawListBrushes);
+    REGISTER_TEST(TestDrawListGlows);
 }

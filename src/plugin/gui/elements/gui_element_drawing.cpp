@@ -158,8 +158,9 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
         inner_arc_col = ToU32({.c = Col::White, .alpha = 40});
     }
     auto line_col = options.line_col;
-    if (!options.is_fake && !options.greyed_out &&
-        (imgui.IsHot(id) || imgui.IsActive(id, MouseButton::Left))) {
+    auto const is_hot_or_active =
+        !options.is_fake && !options.greyed_out && (imgui.IsHot(id) || imgui.IsActive(id, MouseButton::Left));
+    if (is_hot_or_active) {
         inner_arc_col = ToU32({.c = Col::White, .alpha = 205});
         line_col = ToU32({.c = Col::White});
     }
@@ -200,26 +201,48 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
     }
 
     if (!options.is_fake) {
+        auto const arc_radius = outer_arc_radius_mid - (outer_arc_thickness / 2);
         if (!options.bidirectional) {
-            imgui.draw_list->PathArcTo(c,
-                                       outer_arc_radius_mid - (outer_arc_thickness / 2),
-                                       start_radians,
-                                       angle2);
+            imgui.draw_list->PathArcTo(c, arc_radius, start_radians, angle2);
         } else {
             auto const mid_radians = start_radians + (delta / 2);
-            imgui.draw_list->PathArcTo(c,
-                                       outer_arc_radius_mid - (outer_arc_thickness / 2),
-                                       Min(mid_radians, angle2),
-                                       Max(mid_radians, angle2));
+            imgui.draw_list->PathArcTo(c, arc_radius, Min(mid_radians, angle2), Max(mid_radians, angle2));
         }
-        imgui.draw_list->PathStroke(bright_arc_col, false, outer_arc_thickness);
+
+        if constexpr (FLOE_GUI_EFFECTS) {
+            // Brightest at the value, fading back along the arc.
+            auto const tip = c + (f32x2 {Cos(angle2), Sin(angle2)} * arc_radius);
+            auto const arc_brush =
+                Brush::Radial(tip, r.w, {bright_arc_col, ChangeAlpha(bright_arc_col, 0.45f)});
+
+            if (!options.greyed_out) {
+                auto const glow_col = ChangeAlpha(bright_arc_col, is_hot_or_active ? 0.25f : 0.05f);
+                imgui.draw_list->AddPolylineGlow(
+                    imgui.draw_list->path,
+                    Brush::Radial(tip, r.w * 0.8f, {glow_col, glow_col & k_alpha_mask_inv}),
+                    false,
+                    outer_arc_thickness,
+                    WwToPixels(8.0f));
+            }
+            imgui.draw_list->PathStroke(arc_brush, false, outer_arc_thickness);
+        } else {
+            imgui.draw_list->PathStroke(bright_arc_col, false, outer_arc_thickness);
+        }
     }
 
     // inner arc
     auto const inner_arc_radius_mid = outer_arc_radius_mid - WwToPixels(9.2f);
     auto const inner_arc_thickness = WwToPixels(5.6f);
     imgui.draw_list->PathArcTo(c, inner_arc_radius_mid, start_radians, end_radians);
-    imgui.draw_list->PathStroke(inner_arc_col, false, inner_arc_thickness);
+    if constexpr (FLOE_GUI_EFFECTS) {
+        imgui.draw_list->PathStroke(
+            Brush::Vertical(Rect {.xywh = {r.x, c.y - inner_arc_radius_mid, r.w, inner_arc_radius_mid * 2}},
+                            {inner_arc_col, ChangeAlpha(inner_arc_col, 0.8f)}),
+            false,
+            inner_arc_thickness);
+    } else {
+        imgui.draw_list->PathStroke(inner_arc_col, false, inner_arc_thickness);
+    }
 
     // cursor
     if (!options.is_fake) {

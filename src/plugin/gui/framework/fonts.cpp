@@ -164,6 +164,7 @@ bool FontAtlas::Build() {
 
     tex_width = tex_height = 0;
     tex_uv_white_pixel = f32x2 {0, 0};
+    blur_curve_uvs = {};
     ClearTexData();
 
     struct FontTempBuildData {
@@ -361,18 +362,55 @@ bool FontAtlas::Build() {
     return true;
 }
 
+// Abramowitz and Stegun 7.1.26, accurate to 1.5e-7.
+static f32 Erf(f32 x) {
+    auto const sign = x < 0 ? -1.0f : 1.0f;
+    x = Fabs(x);
+    auto const t = 1.0f / (1.0f + (0.3275911f * x));
+    auto const polynomial =
+        t * (0.254829592f +
+             (t * (-0.284496736f + (t * (1.421413741f + (t * (-1.453152027f + (t * 1.061405429f))))))));
+    return sign * (1.0f - (polynomial * Exp(-x * x)));
+}
+
+static f32 NormalCdf(f32 x) { return 0.5f * (1.0f + Erf(x * 0.70710678f)); }
+
+// The curves are rescaled so that they reach exactly 0 at position 1, rather than the Gaussian's tiny tail.
+f32 BlurredEdgeCurve(f32 position) {
+    auto const tail = NormalCdf(-3);
+    return Clamp01((NormalCdf(3 - (6 * position)) - tail) / (1 - (2 * tail)));
+}
+
+f32 BlurredLineCurve(f32 position, f32 core_fraction) {
+    core_fraction = Clamp(core_fraction, 0.0f, k_max_blurred_line_core_fraction);
+    auto const sigma = (1 - core_fraction) / 3;
+    auto const unscaled = [&](f32 p) {
+        if (core_fraction == 0) return Exp(-0.5f * (p / sigma) * (p / sigma));
+        return NormalCdf((p + core_fraction) / sigma) - NormalCdf((p - core_fraction) / sigma);
+    };
+    auto const peak = unscaled(0);
+    auto const tail = unscaled(1);
+    return Clamp01((unscaled(position) - tail) / (peak - tail));
+}
+
+constexpr int k_blur_curve_width = 64;
+constexpr int k_blurred_line_rows = 16;
+
 void FontAtlas::RenderCustomTexData(int pass, stbrp_rect& r) {
     // The white texels on the top left are the ones we'll use everywhere in Gui to render filled shapes.
+    // Below them are the blur curves. Empty texels separate the parts so that filtering doesn't mix them.
     int const tex_data_w = 2;
     int const tex_data_h = 2;
     char const texture_data[(tex_data_w * tex_data_h) + 1] = {".."
                                                               ".."};
+    int const edge_row = tex_data_h + 1;
+    int const first_line_row = edge_row + 2;
 
     if (pass == 0) {
         // Request rectangle
         r = {};
-        r.w = (tex_data_w * 2) + 1;
-        r.h = tex_data_h + 1;
+        r.w = Max((tex_data_w * 2) + 1, k_blur_curve_width + 1);
+        r.h = first_line_row + k_blurred_line_rows + 1;
     } else if (pass == 1) {
         // Render/copy pixels
         for (int y = 0, n = 0; y < tex_data_h; y++)
@@ -382,8 +420,32 @@ void FontAtlas::RenderCustomTexData(int pass, stbrp_rect& r) {
                 tex_pixels_alpha8[offset0] = texture_data[n] == '.' ? 0xFF : 0x00;
                 tex_pixels_alpha8[offset1] = texture_data[n] == 'X' ? 0xFF : 0x00;
             }
+
+        auto const write_curve_row = [&](int row, auto curve) {
+            for (auto const column : Range(k_blur_curve_width)) {
+                auto const value = curve((f32)column / (f32)(k_blur_curve_width - 1));
+                tex_pixels_alpha8[(int)r.x + column + (((int)r.y + row) * tex_width)] =
+                    (unsigned char)((value * 255.0f) + 0.5f);
+            }
+        };
+        write_curve_row(edge_row, BlurredEdgeCurve);
+        for (auto const line_index : Range(k_blurred_line_rows)) {
+            auto const core_fraction =
+                k_max_blurred_line_core_fraction * (f32)line_index / (f32)(k_blurred_line_rows - 1);
+            write_curve_row(first_line_row + line_index,
+                            [&](f32 position) { return BlurredLineCurve(position, core_fraction); });
+        }
+
         f32x2 const tex_uv_scale {1.0f / (f32)tex_width, 1.0f / (f32)tex_height};
         tex_uv_white_pixel = f32x2 {((f32)r.x + 0.5f) * tex_uv_scale.x, ((f32)r.y + 0.5f) * tex_uv_scale.y};
+        auto const row_v = [&](int row) { return ((f32)r.y + (f32)row + 0.5f) * tex_uv_scale.y; };
+        blur_curve_uvs = {
+            .u_start = ((f32)r.x + 0.5f) * tex_uv_scale.x,
+            .u_end = ((f32)r.x + (f32)k_blur_curve_width - 0.5f) * tex_uv_scale.x,
+            .edge_v = row_v(edge_row),
+            .first_line_v = row_v(first_line_row),
+            .last_line_v = row_v(first_line_row + k_blurred_line_rows - 1),
+        };
     }
 }
 

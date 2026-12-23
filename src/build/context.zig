@@ -23,6 +23,7 @@ pub const Options = struct {
     include_git_hash: ?bool,
     use_system_pluginval: bool,
     bgfx_renderer: bool,
+    gui_effects: bool,
     split_debug_symbols: ?bool,
     targets: ?[]const u8,
     screenshot_presets: ?[]const u8,
@@ -134,6 +135,7 @@ pub const TargetConfig = struct {
             hasher.update(std.mem.asBytes(&options.windows_installer_require_admin));
             hasher.update(std.mem.asBytes(&options.no_runtime_safety_checks));
             hasher.update(std.mem.asBytes(&options.bgfx_renderer));
+            hasher.update(std.mem.asBytes(&options.gui_effects));
             break :blk hasher.final();
         };
 
@@ -180,6 +182,7 @@ pub const TargetConfig = struct {
                 .FLOE_VENDOR = constants.floe_vendor,
                 .FLOE_CLAP_ID = constants.floe_clap_id,
                 .FLOE_USE_BGFX_RENDERER = options.bgfx_renderer,
+                .FLOE_GUI_EFFECTS = options.gui_effects,
                 .FLOE_BGFX_API_METAL = bgfx_api == .metal,
                 .FLOE_BGFX_API_VULKAN = bgfx_api == .vulkan,
                 .FLOE_BGFX_API_DIRECT3D11 = bgfx_api == .direct3d11,

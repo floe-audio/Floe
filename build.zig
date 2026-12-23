@@ -521,6 +521,11 @@ pub fn build(b: *std.Build) void {
             "bgfx-renderer",
             "Use the bgfx GUI renderer rather than OpenGL/Direct3D 9",
         ) orelse true,
+        .gui_effects = b.option(
+            bool,
+            "gui-effects",
+            "Draw the GUI with experimental gradients and glows",
+        ) orelse false,
         .split_debug_symbols = b.option(
             bool,
             "split-debug-symbols",

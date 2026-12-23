@@ -104,6 +104,17 @@ struct FontAtlas {
     // API have texture size restrictions you may want to increase texture width to decrease height.
     int tex_desired_width = 0;
     f32x2 tex_uv_white_pixel = {}; // Texture coordinates to a white pixel
+
+    // Gaussian blur curves, sampled per pixel so that blurred edges are smooth rather than linear between
+    // vertices. Each row runs from u_start (curve position 0) to u_end (position 1).
+    struct BlurCurveUvs {
+        f32 u_start;
+        f32 u_end;
+        f32 edge_v; // BlurredEdgeCurve
+        f32 first_line_v; // BlurredLineCurve, core_fraction 0
+        f32 last_line_v; // BlurredLineCurve, core_fraction k_max_blurred_line_core_fraction
+    };
+    BlurCurveUvs blur_curve_uvs = {};
     MallocArrayList<Font*> fonts = {};
 
     // Private
@@ -111,6 +122,16 @@ struct FontAtlas {
     bool Build(); // Build pixels data. This is automatically called by the GetTexData*** functions.
     void RenderCustomTexData(int pass, struct stbrp_rect& rect);
 };
+
+// A straight edge blurred with a Gaussian. Position 0 is 3 standard deviations inside the edge (opaque), 0.5
+// is on the edge, and 1 is 3 standard deviations outside (transparent).
+f32 BlurredEdgeCurve(f32 position);
+
+// A line blurred with a Gaussian, across one side, scaled so the middle is opaque. Position 0 is the centre
+// of the line, and 1 is 3 standard deviations beyond its edge. core_fraction is how much of that distance is
+// the line itself; at 0 the curve is a Gaussian.
+f32 BlurredLineCurve(f32 position, f32 core_fraction);
+constexpr f32 k_max_blurred_line_core_fraction = 0.9f;
 
 // Font runtime data and rendering
 struct Font {

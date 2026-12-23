@@ -74,6 +74,74 @@ struct AddTextInRectOptions {
     f32 font_size = 0;
 };
 
+struct GradientStop {
+    f32 position; // 0 to 1, ascending.
+    u32 colour;
+};
+
+// Colours are interpolated per channel, as the GPU does between vertices. To fade out, end with the same
+// colour at zero alpha rather than transparent black.
+struct Gradient {
+    static constexpr u8 k_max_stops = 8;
+
+    Gradient(u32 colour) : num_stops(1) { stops[0] = {0, colour}; }
+    Gradient(u32 from, u32 to) : num_stops(2) {
+        stops[0] = {0, from};
+        stops[1] = {1, to};
+    }
+    explicit Gradient(Span<GradientStop const> stops);
+
+    // Colours spread evenly from 0 to 1.
+    static Gradient Even(Span<u32 const> colours);
+
+    u32 Sample(f32 position) const;
+
+    Array<GradientStop, k_max_stops> stops {};
+    u8 num_stops;
+};
+
+// Brushes use absolute coordinates, the same as the shapes they colour.
+struct Brush {
+    enum class Type : u8 { Solid, Linear, Radial };
+
+    Brush(u32 colour) : type(Type::Solid), gradient(colour) {}
+
+    // The gradient goes from 'from' (position 0) to 'to' (position 1), and is constant beyond them.
+    static Brush Linear(f32x2 from, f32x2 to, Gradient const& gradient) {
+        Brush result {gradient};
+        result.type = Type::Linear;
+        result.point_a = from;
+        result.point_b = to;
+        return result;
+    }
+    static Brush Vertical(Rect r, Gradient const& gradient) {
+        return Linear(r.Min(), f32x2 {r.x, r.Bottom()}, gradient);
+    }
+    static Brush Horizontal(Rect r, Gradient const& gradient) {
+        return Linear(r.Min(), f32x2 {r.Right(), r.y}, gradient);
+    }
+
+    // Position 0 is the centre, 1 is the radius.
+    static Brush Radial(f32x2 centre, f32 radius, Gradient const& gradient) {
+        Brush result {gradient};
+        result.type = Type::Radial;
+        result.point_a = centre;
+        result.radius = radius;
+        return result;
+    }
+
+    u32 ColourAt(f32x2 pos) const;
+
+    Type type;
+    Gradient gradient;
+    f32x2 point_a {};
+    f32x2 point_b {};
+    f32 radius {};
+
+  private:
+    explicit Brush(Gradient const& g) : type(Type::Solid), gradient(g) {}
+};
+
 #pragma pack(push, 1)
 struct DrawVert {
     f32x2 pos;
@@ -172,6 +240,50 @@ struct DrawList {
     void AddAreaFilled(Span<f32x2 const> points, f32 baseline_y, u32 col);
 
     //
+    // Brushes
+    //
+
+    // These add vertices along the gradient so that its colours are right inside the shape: linear gradients
+    // exactly, radial very nearly.
+    void AddRectFilled(Rect r, Brush const& brush, f32 rounding = 0.0f, Corners corners_to_round = 0b1111);
+    void AddRect(Rect r,
+                 Brush const& brush,
+                 f32 rounding = 0.0f,
+                 Corners corners_to_round = 0b1111,
+                 f32 thickness = 1.0f);
+    void AddCircleFilled(f32x2 centre, f32 radius, Brush const& brush);
+    void AddConvexPolyFilled(Span<f32x2 const> points, Brush const& brush);
+    void AddPolyline(Span<f32x2 const> points, Brush const& brush, bool closed, f32 thickness);
+    void AddText(f32x2 pos, Brush const& brush, String str, AddTextOptions const& options = {});
+
+    // Recolours every vertex from first_vtx_index onwards with the brush, keeping each vertex's alpha as a
+    // multiplier. Draw something in white, then apply a brush to it. Unlike the brush overloads above, no
+    // vertices are added, so gradients are only as smooth as the existing geometry.
+    void ApplyBrush(u32 first_vtx_index, Brush const& brush);
+
+    //
+    // Glows
+    //
+
+    // Glows are the shape blurred with a Gaussian, spreading glow_radius beyond its edge (and fading as far
+    // inside it). The blur is drawn per pixel from a curve in the font texture, so it's smooth at any size.
+    // Draw them before the shape.
+    void AddGlowRect(Rect r,
+                     Brush const& brush,
+                     f32 glow_radius,
+                     f32 rounding = 0.0f,
+                     Corners corners_to_round = 0b1111);
+    void AddGlowCircle(f32x2 centre, f32 radius, Brush const& brush, f32 glow_radius);
+
+    // A line of thickness (which can be 0) blurred with a Gaussian, scaled so that its centre is the brush's
+    // full opacity. It has round ends.
+    void AddPolylineGlow(Span<f32x2 const> points,
+                         Brush const& brush,
+                         bool closed,
+                         f32 thickness,
+                         f32 glow_radius);
+
+    //
     // Text
     //
 
@@ -245,9 +357,17 @@ struct DrawList {
         AddConvexPolyFilled(path, col);
         PathClear();
     }
+    void PathFill(Brush const& brush) {
+        AddConvexPolyFilled(path, brush);
+        PathClear();
+    }
 
     void PathStroke(u32 col, bool closed, f32 thickness = 1.0f) {
         AddPolyline(path, col, closed, thickness);
+        PathClear();
+    }
+    void PathStroke(Brush const& brush, bool closed, f32 thickness = 1.0f) {
+        AddPolyline(path, brush, closed, thickness);
         PathClear();
     }
 
@@ -314,6 +434,18 @@ struct DrawList {
     MallocArrayList<TextureHandle> texture_id_stack;
     MallocArrayList<f32x2> path;
     MallocArrayList<f32x2> distinct_points; // Scratch buffer.
+
+    struct BrushScratch {
+        MallocArrayList<f32x2> outline;
+        MallocArrayList<f32x2> outline_sectors;
+        MallocArrayList<f32x2> fill_inside;
+        MallocArrayList<f32x2> sector_half;
+        MallocArrayList<f32x2> sector;
+        MallocArrayList<f32x2> slice_remaining;
+        MallocArrayList<f32x2> slice_piece;
+        MallocArrayList<f32x2> slice_next_remaining;
+    };
+    BrushScratch brush_scratch;
 };
 
 struct DrawListAllocator {
