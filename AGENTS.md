@@ -18,15 +18,18 @@ C++ style:
 - Minimal comments. Use them for section markers or notes not-evident from reading code. Prefer renaming variables/functions to be clearer/longer over comments.
 - Write in a Zig-like style: closer to modern C than C++.
 - Liberally use ASSERT macros (or ASSERT_HOT if the codepath is known to be hot).
+- Prefer plain structs; only use RAII when the win is big
 - Naming convention: `.clang-tidy` readability-identifier-naming.
 - Enums: use switch statements rather than ifs for compile-time exhaustiveness checking. Avoid 'default' case unless really needed. Specify enum size types (typically ` : u8`).
 - Where needed, use Clang/GCC 'statement expressions' to initialise a variable to a const to avoid function-wide mutability and unclear encapsulation.
-- Always use `auto` type if possible.
+- Always use `auto` type if possible - also for template function arguments instead of template <typename Type> above.
 - Prefer `Range` over C-style for loops: `for (auto index : Range(10))`.
 - Prefer names such as `step_index` over `i` or `j`. `mix_01` over `r`.
 - Don't use anonymous namespaces, prefer static functions
 - Utilise pure functions. Reduce the number of state-mutating functions.
 - Consider using the 'options/args/context struct' pattern along with designated initialiser syntax instead of lots of function arguments.
+- Avoid: copying around arrays/strings/data needlessly, new/delete & malloc/free - prefer designing systems around group lifetimes and arenas
+- Use the minimal data structure that's needed for a task: for instance use plain spans, Array, buffers, arena Alloc() before reaching for ArrayList, OwnedSpan, etc.
 
 Repo overview:
 - `src/`: complete Floe code. Libraries stack `base` (nothing Floe-specific) → `shared` (used by the plugin and tools) → `plugin`; includes only point down. Binaries: `standalone`, `tools`, `windows_installer`, `tests`. A folder holds either files or subfolders, not both
