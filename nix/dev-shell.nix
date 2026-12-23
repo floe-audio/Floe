@@ -47,12 +47,12 @@ pkgs.mkShell rec {
     # Wrapper around zig build that suppresses noise and only shows errors
     (pkgs.writeShellScriptBin "zb" ''
       echo "Building..."
-      output=$(zig build --prominent-compile-errors "$@" 2>&1)
+      output=$(zig build --error-style minimal --summary line "$@" 2>&1)
       exit_code=$?
       if [ $exit_code -eq 0 ]; then
         echo "Build succeeded"
       else
-        echo "$output" | sed -n '/Build Summary/,$p'
+        echo "$output"
       fi
       exit $exit_code
     '')
