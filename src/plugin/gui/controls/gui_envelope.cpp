@@ -174,7 +174,8 @@ void DoEnvelopeGui(GuiState& g,
                    Rect viewport_r,
                    bool greyed_out,
                    Array<LayerParamIndex, k_num_adsr_params> adsr_layer_params,
-                   GuiEnvelopeType type) {
+                   GuiEnvelopeType type,
+                   Optional<ParamIndex> on_param) {
     ASSERT_EQ(adsr_layer_params.size, k_num_adsr_params);
     auto& imgui = g.imgui;
     auto& engine = g.engine;
@@ -536,6 +537,10 @@ void DoEnvelopeGui(GuiState& g,
 
         OverlayMacroDestinationRegion(g, grabber, indices[k_release_index]);
     }
+
+    if (on_param)
+        for (auto const handle_id : Array {attack_imgui_id, dec_sus_imgui_id, release_imgui_id})
+            TurnOnWhenDragged(g, handle_id, *on_param);
 
     // Drawing.
     {

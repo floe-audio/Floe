@@ -48,6 +48,7 @@ struct GrabberDragOptions {
     f32 y_offset_base; // GrabberYDrag::Offset: linear value that up/down drag moves away from.
     TrivialFunctionRef<void(f32 x_t, f32 y_t)> on_drag;
     String drag_name;
+    Optional<ParamIndex> on_param; // Switched on, if it's off, when the grabber is dragged.
 };
 
 constexpr f32 k_grabber_shift_slowdown = 4;
@@ -136,6 +137,8 @@ static void RunGrabberDrag(GuiState& g, GrabberDragOptions const& opt) {
             }
         }
         opt.on_drag(x_t, y_t);
+
+        if (opt.on_param) TurnOnWhenDragged(g, opt.interaction_id, *opt.on_param);
     }
 
     if (imgui.WasJustDeactivated(opt.interaction_id, MouseButton::Left)) {
@@ -471,6 +474,7 @@ void DoFilterGraph(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out
                                SetParameterValue(engine.processor, reso_index, y_t, {});
                            },
                        .drag_name = "Layer filter node"_s,
+                       .on_param = ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::FilterOn),
                    });
 
     DoScrollResonance(g, interaction_id, grabber_window_r, reso_index, reso_param.LinearValue());
@@ -674,6 +678,7 @@ void DoEffectFilterGraph(GuiState& g, Rect viewport_r, bool greyed_out) {
                     }
                 },
             .drag_name = "Filter node"_s,
+            .on_param = ParamIndex::FilterOn,
         });
 
     DoScrollResonance(g,
@@ -1435,6 +1440,7 @@ static void DrawEqBandNumber(GuiState& g,
 }
 
 static void DoEqGraphImpl(GuiState& g,
+                          ParamIndex on_param,
                           Span<EqBandParams const> band_params,
                           EqSpectrumDisplayState& spectrum,
                           EqSpectrumTaps& spectrum_taps,
@@ -1551,6 +1557,7 @@ static void DoEqGraphImpl(GuiState& g,
                                    }
                                },
                            .drag_name = "EQ band node"_s,
+                           .on_param = on_param,
                        });
 
         DoScrollResonance(g, b.interaction_id, b.window_r, b.params.reso, reso_param.LinearValue());
@@ -1624,6 +1631,7 @@ void DoEqGraph(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out) {
         bands[i] = LayerEqBandParams(layer_index, i);
     DoEqGraphImpl(
         g,
+        ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::EqOn),
         bands,
         g.layer_eq_spectrums[layer_index],
         g.engine.processor.layer_processors[layer_index].eq_spectrum_taps,
@@ -1635,6 +1643,7 @@ void DoEqGraph(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out) {
 void DoEffectEqGraph(GuiState& g, Rect viewport_r, bool greyed_out) {
     DoEqGraphImpl(
         g,
+        ParamIndex::EqOn,
         k_effect_eq_band_params,
         g.effect_eq_spectrum,
         g.engine.processor.eq.spectrum_taps,

@@ -19,9 +19,11 @@ struct GuiEnvelopeCursor {
     u64 marker_id {(u64)-1};
 };
 
+// on_param: switched on, if it's off, when a handle is dragged.
 void DoEnvelopeGui(GuiState& g,
                    LayerProcessor& layer,
                    Rect viewport_r,
                    bool greyed_out,
                    Array<LayerParamIndex, k_num_adsr_params> adsr_layer_params,
-                   GuiEnvelopeType type);
+                   GuiEnvelopeType type,
+                   Optional<ParamIndex> on_param);

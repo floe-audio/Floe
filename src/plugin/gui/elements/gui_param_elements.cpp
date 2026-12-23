@@ -1685,6 +1685,16 @@ bool ConsumeParamTextEditorRequest(GuiState& g, ParamIndex param, imgui::Id widg
     return true;
 }
 
+void TurnOnWhenDragged(GuiState& g, imgui::Id id, ParamIndex on_param) {
+    auto& processor = g.engine.processor;
+    auto const& frame_input = GuiIo().in;
+    if (!g.imgui.IsActive(id, MouseButton::Left)) return;
+    if (!frame_input.Mouse(MouseButton::Left).is_dragging) return;
+    if (frame_input.modifiers.Get(ModifierKey::Modifier)) return; // It's a reset, not a drag.
+    if (processor.main_params.BoolValue(on_param)) return;
+    SetParameterValue(processor, on_param, 1, {});
+}
+
 void HandleShowingTextEditorForParams(GuiState& g, Rect r, Span<ParamIndex const> params) {
     if (g.param_text_editor_to_open) {
         auto const requested_widget_id = g.param_text_editor_to_open->widget_id;

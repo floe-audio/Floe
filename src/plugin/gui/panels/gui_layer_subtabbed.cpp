@@ -1014,7 +1014,8 @@ static void DoFilterPage(GuiState& g, u8 layer_index, Box parent) {
                            LayerParamIndex::FilterDecay,
                            LayerParamIndex::FilterSustain,
                            LayerParamIndex::FilterRelease},
-                          GuiEnvelopeType::Filter);
+                          GuiEnvelopeType::Filter,
+                          k_nullopt);
     }
 }
 
@@ -2641,7 +2642,10 @@ static void DoEnvelopeSection(GuiState& g, u8 layer_index, Box parent) {
                            LayerParamIndex::VolumeDecay,
                            LayerParamIndex::VolumeSustain,
                            LayerParamIndex::VolumeRelease},
-                          GuiEnvelopeType::Volume);
+                          GuiEnvelopeType::Volume,
+                          layer.instrument.tag == InstrumentType::WaveformSynth
+                              ? Optional<ParamIndex> {}
+                              : ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::VolEnvOn));
     }
 }
 

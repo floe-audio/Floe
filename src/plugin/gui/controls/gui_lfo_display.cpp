@@ -82,6 +82,7 @@ static void DoLfoDisplayDrag(GuiState& g,
                              imgui::Id id,
                              DescribedParamValue const& amount_param,
                              DescribedParamValue const& rate_param,
+                             ParamIndex on_param,
                              bool sync_on,
                              bool is_random,
                              bool greyed_out) {
@@ -138,6 +139,8 @@ static void DoLfoDisplayDrag(GuiState& g,
             if (new_rate != rate_param.LinearValue()) SetParameterValue(processor, rate_index, new_rate, {});
         }
     }
+
+    TurnOnWhenDragged(g, id, on_param);
 
     if (imgui.WasJustDeactivated(id, MouseButton::Left)) {
         ParameterJustStoppedMoving(processor, amount_index);
@@ -222,7 +225,15 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
 
     if (!IsAnyLegacyOverriding(amount_param.info.index, params.values) &&
         !IsAnyLegacyOverriding(rate_param.info.index, params.values))
-        DoLfoDisplayDrag(g, window_rect, drag_id, amount_param, rate_param, sync_on, is_random, greyed_out);
+        DoLfoDisplayDrag(g,
+                         window_rect,
+                         drag_id,
+                         amount_param,
+                         rate_param,
+                         ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::LfoOn),
+                         sync_on,
+                         is_random,
+                         greyed_out);
 
     // Background.
     DrawGraphBackground(imgui, window_rect);

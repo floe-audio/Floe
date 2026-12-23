@@ -186,6 +186,10 @@ void AddParamContextMenuBehaviour(GuiState& g,
 
 void AddParamContextMenuBehaviour(GuiState& g, Box const& box, DescribedParamValue const& param);
 
+// For graphs that sit behind an on/off switch: dragging one means the user wants to hear it, so switch it on.
+// Call while the drag's parameter gesture is open so that it's part of the same undo step.
+void TurnOnWhenDragged(GuiState& g, imgui::Id id, ParamIndex on_param);
+
 void HandleShowingTextEditorForParams(GuiState& g, Rect r, Span<ParamIndex const> params);
 
 // Id of the text input that HandleShowingTextEditorForParams opens. Elements that request one for

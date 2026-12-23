@@ -23,14 +23,14 @@ The _MAIN_ tab shapes how each note's volume and tone change over time, using th
 
 ## Volume envelope
 
-- **On/off** — the volume envelope is typically best left on. If you turn it off every note plays its sample straight through to the end, however briefly you press the key: handy for one-shot sounds that should always be heard in full. Looping is disabled while the envelope is off. And since notes can't be cut short, voices can pile up and use a lot of CPU if you play quickly.
+- **On/off** — the volume envelope is typically best left on. If you turn it off every note plays its sample straight through to the end, however briefly you press the key: handy for one-shot sounds that should always be heard in full. Looping is disabled while the envelope is off. And since notes can't be cut short, voices can pile up and use a lot of CPU if you play quickly. Dragging a point on the envelope graph switches it back on.
 - **Envelope graph** — drag its three points to shape each note's volume over time: the first sets the _Attack_, the second the _Decay_ and _Sustain_ together, and the third the _Release_.
 
 ## Filter
 
 Each note gets its own filter, so the filter envelope and the LFO can sweep every note independently. It's a clean, digital-sounding state-variable filter (12 dB per octave). For broader tone shaping, see the [EQ tab](./eq-tab).
 
-- **On/off** — switch the filter on or off.
+- **On/off** — switch the filter on or off. Dragging the point on the filter graph also switches it on.
 - **Filter graph** — shows the filter's response. Drag the point left and right to set the cutoff, and up and down for the resonance.
 - **Type** — choose the kind of filter, such as low-pass, high-pass or band-pass. Hover over the options in the menu for a description of each.
 - **Cut** — the cutoff frequency, where the filter takes effect. The filter envelope and LFO move the cutoff around this setting. If MPE press or slide is routed to the filter (see the [CONFIG tab](./config-tab)), red marks show each voice's current cutoff.
