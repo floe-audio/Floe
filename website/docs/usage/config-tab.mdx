@@ -62,11 +62,11 @@ Each layer has its own _velocity to volume curve_, which shapes how hard you pla
 
 ### How the curve works
 
-The horizontal axis is velocity — far left is the softest possible velocity (MIDI value 1), far right is the hardest (MIDI value 127). The vertical axis is the resulting note volume. When you play a note, a red indicator appears at its velocity position on the curve so you can see where you're playing.
+The horizontal axis is velocity — far left is the softest possible velocity (MIDI value 1), far right is the hardest (MIDI value 127). The vertical axis is the resulting note volume, marked in decibels down the left side. When you play a note, a red indicator appears at its velocity position on the curve so you can see where you're playing.
 
 While notes are sounding, each active voice also gets a red line on the layer's volume slider, showing the level that voice is playing at, once the curve, any [key range](#key-ranges) fade and any MPE volume expression are taken into account.
 
-A straight line from bottom-left to top-right gives a natural response: the harder you play, the louder the note.
+A straight line from bottom-left to top-right gives a natural response: the harder you play, the louder the note. A dotted line on the graph marks it.
 
 Move, add or remove points, or reshape the curve between them, to change this relationship: make soft playing louder than it would be naturally, cap the volume of hard hits, or create a non-linear response that emphasises a particular dynamic range.
 

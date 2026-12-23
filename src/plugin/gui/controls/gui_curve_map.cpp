@@ -13,16 +13,20 @@
 #include "gui/elements/gui_param_elements.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
 
-static void
-DrawCurvedSegment(DrawList& graphics, f32x2 p0, f32x2 p1, float curve_value, int num_samples = 14) {
+constexpr usize k_curved_segment_samples = 14;
+
+using CurveScreenPoints =
+    BoundedArray<f32x2, ((CurveMap::WorkingPoints::Capacity() - 1) * k_curved_segment_samples) + 1>;
+
+static void AppendCurvedSegment(CurveScreenPoints& points, f32x2 p0, f32x2 p1, float curve_value) {
     if (Abs(curve_value) < 0.01f) {
         // Linear segment
-        graphics.PathLineTo(p1);
+        Append(points, p1);
         return;
     }
 
-    for (int i = 1; i <= num_samples; ++i) {
-        float x_t = (float)i / (f32)num_samples; // Linear progression in X
+    for (usize i = 1; i <= k_curved_segment_samples; ++i) {
+        float x_t = (float)i / (f32)k_curved_segment_samples; // Linear progression in X
         float y_t = x_t; // Start with linear, then apply curve
 
         // Apply the same curve math as your lookup table
@@ -33,62 +37,186 @@ DrawCurvedSegment(DrawList& graphics, f32x2 p0, f32x2 p1, float curve_value, int
                              1.0f - (curve_value * CurveMap::k_curve_exponent_multiplier)); // Logarithmic
 
         f32x2 curved_point = {p0.x + ((p1.x - p0.x) * x_t), p0.y + ((p1.y - p0.y) * y_t)};
-        graphics.PathLineTo(curved_point);
+        Append(points, curved_point);
     }
 }
 
-// x is velocity 0-1, y is the curve's 0-1 output which gets squared before being used as an amplitude.
-static String CurvePointValueText(GuiState& g, f32x2 point) {
-    auto const uses_fractional_velocity =
-        g.engine.processor.uses_fractional_velocity_values.Load(LoadMemoryOrder::Relaxed);
-    auto const velocity_str = uses_fractional_velocity
-                                  ? Format(g.scratch_arena, "{.1}%", point.x * 100.0f)
-                                  : Format(g.scratch_arena, "{}", RoundPositiveFloat(point.x * 127.0f));
+static void AddDashedPolyline(DrawList& draw_list,
+                              Span<f32x2 const> points,
+                              u32 colour,
+                              f32 thickness,
+                              f32 dash_length,
+                              f32 gap_length) {
+    auto distance_into_pattern = 0.0f;
+    for (auto const point_index : Range(points.size - 1)) {
+        auto const line_start = points[point_index];
+        auto const delta = points[point_index + 1] - line_start;
+        auto const line_length = Sqrt((delta.x * delta.x) + (delta.y * delta.y));
+        if (line_length <= 0) continue;
 
-    auto const amp = point.y * point.y;
-    auto const volume_str = amp > k_silence_amp_80 ? Format(g.scratch_arena, "{.1} dB", AmpToDb(amp))
-                                                   : g.scratch_arena.Clone("-∞ dB"_s);
+        auto distance_along_line = 0.0f;
+        while (distance_along_line < line_length) {
+            auto const in_dash = distance_into_pattern < dash_length;
+            auto const run_length =
+                Min(Max((in_dash ? dash_length : dash_length + gap_length) - distance_into_pattern, 0.01f),
+                    line_length - distance_along_line);
+            if (in_dash)
+                draw_list.AddLine(line_start + (delta * (distance_along_line / line_length)),
+                                  line_start + (delta * ((distance_along_line + run_length) / line_length)),
+                                  colour,
+                                  thickness);
+            distance_along_line += run_length;
+            distance_into_pattern += run_length;
+            if (distance_into_pattern >= dash_length + gap_length) distance_into_pattern = 0;
+        }
+    }
+}
 
-    return Format(g.scratch_arena, "Velocity: {}\nVolume: {}", velocity_str, volume_str);
+static String CurveVelocityText(GuiState& g, f32 velocity_01) {
+    return g.engine.processor.uses_fractional_velocity_values.Load(LoadMemoryOrder::Relaxed)
+               ? Format(g.scratch_arena, "{.1}%", velocity_01 * 100.0f)
+               : Format(g.scratch_arena, "{}", RoundPositiveFloat(velocity_01 * 127.0f));
+}
+
+// The curve's 0-1 output gets squared before being used as an amplitude.
+static String CurveVolumeText(GuiState& g, f32 curve_output_01) {
+    auto const amp = curve_output_01 * curve_output_01;
+    return amp > k_silence_amp_80 ? Format(g.scratch_arena, "{.1} dB", AmpToDb(amp))
+                                  : g.scratch_arena.Clone("-∞ dB"_s);
 }
 
 void DoCurveMap(GuiState& g,
                 CurveMap& curve_map,
                 u8 layer_index,
-                Rect rect,
+                Rect box_rect,
                 Optional<f32> velocity_marker,
                 String description) {
     auto& imgui = g.imgui;
     auto const point_radius = WwToPixels(3.65f);
     constexpr f32 k_extra_grabber_scale = 3.0f;
     auto const grabber_radius = point_radius * k_extra_grabber_scale;
-    auto const popup_avoid_r = rect.Expanded(grabber_radius);
+    auto const popup_avoid_r = box_rect.Expanded(grabber_radius);
+
+    // The plot is inset so that handles stay inside the box, and to leave room for the axis labels.
+    auto const rect = Rect {
+        .x = box_rect.x + WwToPixels(22.0f),
+        .y = box_rect.y + WwToPixels(6.0f),
+        .w = box_rect.w - WwToPixels(28.0f),
+        .h = box_rect.h - WwToPixels(18.5f),
+    };
 
     auto& draw_list = *imgui.draw_list;
-    DrawGraphBackground(imgui, rect);
+    DrawGraphBackground(imgui, box_rect);
+
+    for (auto const quarter_index : Range(3)) {
+        auto const fraction = (f32)(quarter_index + 1) * 0.25f;
+        auto const grid_col = ToU32(Col {.c = Col::White, .alpha = (u8)(quarter_index == 1 ? 30 : 16)});
+        draw_list.AddVerticalLine(rect.x + (rect.w * fraction),
+                                  rect.y,
+                                  rect.Bottom(),
+                                  grid_col,
+                                  HairlineThickness());
+        draw_list.AddHorizontalLine(rect.x,
+                                    rect.Right(),
+                                    rect.y + (rect.h * fraction),
+                                    grid_col,
+                                    HairlineThickness());
+    }
+
+    // The straight response that modifier-clicking a point snaps it onto.
+    AddDashedPolyline(draw_list,
+                      Array {f32x2 {rect.x, rect.Bottom()}, f32x2 {rect.Right(), rect.y}},
+                      ToU32(Col {.c = Col::White, .alpha = 50}),
+                      HairlineThickness(),
+                      WwToPixels(1.0f),
+                      WwToPixels(3.0f));
+
+    {
+        g.fonts.Push(g.fonts.atlas[ToInt(FontType::Heading3)]);
+        DEFER { g.fonts.Pop(); };
+        auto const label_height = WwToPixels(9.0f);
+        auto const draw_label = [&](Rect label_rect, String text, TextJustification justification) {
+            draw_list.AddTextInRect(label_rect,
+                                    ToU32(k_glass_text_dimmed_col),
+                                    text,
+                                    {
+                                        .justification = justification,
+                                        .font_scaling = 0.8f,
+                                    });
+        };
+
+        // The curve's output is squared to get an amplitude, so half-height is -12 dB.
+        auto const draw_volume_label = [&](f32 curve_output_01, String text) {
+            draw_label(
+                {
+                    .x = box_rect.x,
+                    .y = rect.Bottom() - (curve_output_01 * rect.h) - (label_height / 2),
+                    .w = rect.x - box_rect.x - WwToPixels(3.5f),
+                    .h = label_height,
+                },
+                text,
+                TextJustification::CentredRight);
+        };
+        draw_volume_label(1.0f, "0 dB"_s);
+        draw_volume_label(0.5f, "-12"_s);
+        draw_volume_label(0.0f, "-∞"_s);
+
+        Rect const velocity_axis_rect = {
+            .x = rect.x,
+            .y = rect.Bottom() + WwToPixels(3.5f),
+            .w = rect.w,
+            .h = label_height,
+        };
+        draw_label(velocity_axis_rect, "SOFT"_s, TextJustification::CentredLeft);
+        draw_label(velocity_axis_rect, "VELOCITY"_s, TextJustification::Centred);
+        draw_label(velocity_axis_rect, "HARD"_s, TextJustification::CentredRight);
+    }
 
     auto const working = CurveMap::CreateWorkingPoints(curve_map.points);
 
     {
-        draw_list.PathClear();
-        DEFER {
-            auto const line_thickness = CurveLineThickness(1.5f);
-            DrawGraphLineGlow(imgui, draw_list.path, ToU32(k_graph_highlight_col), line_thickness);
-            draw_list.PathStroke(ToU32(k_graph_highlight_col), false, line_thickness);
-        };
+        CurveScreenPoints curve_points;
+        Array<usize, CurveMap::WorkingPoints::Capacity()> segment_starts;
         for (auto const i : Range(working.size - 1)) {
             auto const& p0 = working[i];
             auto const& p1 = working[i + 1];
             f32x2 screen_p0 = {rect.x + (p0.x * rect.w), rect.Bottom() - (p0.y * rect.h)};
             f32x2 screen_p1 = {rect.x + (p1.x * rect.w), rect.Bottom() - (p1.y * rect.h)};
 
-            if (i == 0) draw_list.PathLineTo(screen_p0);
-            DrawCurvedSegment(draw_list, screen_p0, screen_p1, p0.curve);
+            if (i == 0) Append(curve_points, screen_p0);
+            segment_starts[i] = curve_points.size - 1;
+            AppendCurvedSegment(curve_points, screen_p0, screen_p1, p0.curve);
+        }
+        segment_starts[working.size - 1] = curve_points.size - 1;
+
+        Span<f32x2 const> const all_points = curve_points;
+        auto const line_thickness = CurveLineThickness(1.5f);
+        DrawGraphArea(imgui, all_points, rect.Bottom());
+        DrawGraphLineGlow(imgui, all_points, ToU32(k_graph_highlight_col), line_thickness);
+
+        for (auto const i : Range(working.size - 1)) {
+            auto const segment_points =
+                all_points.SubSpan(segment_starts[i], segment_starts[i + 1] - segment_starts[i] + 1);
+
+            // A stretch running to a corner where there's no point is dashed.
+            if (working[i].real_index < 0 || working[i + 1].real_index < 0)
+                AddDashedPolyline(draw_list,
+                                  segment_points,
+                                  ToU32(k_graph_highlight_greyed_out_col),
+                                  line_thickness,
+                                  WwToPixels(2.5f),
+                                  WwToPixels(2.5f));
+            else
+                draw_list.AddPolyline(segment_points,
+                                      ToU32(k_graph_highlight_col),
+                                      false,
+                                      line_thickness,
+                                      LineCap::Round);
         }
     }
 
     auto const point_color = ToU32(k_graph_highlight_col);
-    auto const point_hover_color = ToU32(k_graph_point_hover_col);
+    auto const point_hover_color = ToU32(k_graph_handle_hover_col);
 
     imgui.PushId((uintptr)&curve_map);
     DEFER { imgui.PopId(); };
@@ -349,9 +477,29 @@ void DoCurveMap(GuiState& g,
                             });
                 }
 
-                if (imgui.IsHotOrActive(imgui_id, MouseButton::Left)) {
-                    draw_list.AddRectFilled(curve_shaper_rect, ToU32({.c = Col::Highlight200, .alpha = 21}));
-                    GuiIo().out.wants.cursor_type = CursorType::VerticalArrows;
+                auto const shaper_hot = imgui.IsHotOrActive(imgui_id, MouseButton::Left);
+                if (shaper_hot) GuiIo().out.wants.cursor_type = CursorType::VerticalArrows;
+
+                // A ring at the middle of the stretch hints that it can be dragged to bend it.
+                if ((shaper_hot || curve_shaper_rect.w > WwToPixels(14.0f)) &&
+                    next_working_point.y != working_point.y) {
+                    auto const middle_x = (working_point.x + next_working_point.x) / 2;
+                    f32x2 const ring_pos = {
+                        rect.x + (middle_x * rect.w),
+                        rect.Bottom() - (CurveMap::ValueAt(working, middle_x) * rect.h),
+                    };
+                    auto const ring_radius = WwToPixels(1.9f);
+                    if (shaper_hot)
+                        draw_list.AddGlowCircle(ring_pos,
+                                                ring_radius,
+                                                ToU32(Col {.c = Col::Highlight200, .alpha = 150}),
+                                                WwToPixels(5.0f));
+                    draw_list.PathClear();
+                    draw_list.PathArcTo(ring_pos, ring_radius, 0, k_tau<f32>);
+                    draw_list.PathStroke(
+                        ToU32(shaper_hot ? k_graph_handle_hover_col : k_graph_highlight_greyed_out_col),
+                        true,
+                        CurveLineThickness(shaper_hot ? 1.5f : 1.0f));
                 }
             }
         }
@@ -468,19 +616,27 @@ void DoCurveMap(GuiState& g,
                 }
             }
 
-            DrawGraphHandle(imgui,
-                            pos,
-                            point_radius,
-                            imgui.IsHotOrActive(imgui_id, drag_activation_cfg.mouse_button)
-                                ? point_hover_color
-                                : point_color);
+            auto const point_hot = imgui.IsHotOrActive(imgui_id, drag_activation_cfg.mouse_button);
+            if (point_hot) {
+                auto const guide_col = ToU32(Col {.c = Col::Highlight200, .alpha = 100});
+                draw_list.AddHorizontalLine(rect.x, pos.x, pos.y, guide_col, HairlineThickness());
+                draw_list.AddVerticalLine(pos.x, pos.y, rect.Bottom(), guide_col, HairlineThickness());
+                draw_list.AddGlowCircle(pos,
+                                        point_radius,
+                                        ToU32(Col {.c = Col::Highlight200, .alpha = 150}),
+                                        WwToPixels(5.0f));
+            }
+            DrawGraphHandle(imgui, pos, point_radius, point_hot ? point_hover_color : point_color);
 
             Tooltip(g,
                     imgui_id,
                     grabber_rect,
                     {
                         .value_popup = FunctionRef<String()> {[&]() -> String {
-                            return CurvePointValueText(g, f32x2 {point.x, point.y});
+                            return Format(g.scratch_arena,
+                                          "Velocity: {}\nVolume: {}",
+                                          CurveVelocityText(g, point.x),
+                                          CurveVolumeText(g, point.y));
                         }},
                         .tooltip = description,
                         .tooltip_footer =
@@ -519,11 +675,19 @@ void DoCurveMap(GuiState& g,
 
     if (velocity_marker) {
         auto const value = curve_map.ValueAt(working, *velocity_marker);
-        DrawVoiceMarkerLine(imgui,
-                            f32x2 {rect.x + (*velocity_marker * rect.w), rect.y + (rect.h * (1.0f - value))},
-                            rect.h * value,
-                            rect.x,
-                            k_nullopt,
-                            {});
+        f32x2 const marker_pos = {rect.x + (*velocity_marker * rect.w), rect.y + (rect.h * (1.0f - value))};
+        auto const marker_col = ToU32(k_voice_marker_col);
+
+        draw_list.AddHorizontalLine(rect.x,
+                                    marker_pos.x,
+                                    marker_pos.y,
+                                    ChangeAlpha(marker_col, 0.4f),
+                                    HairlineThickness());
+        DrawVoiceMarkerLine(imgui, marker_pos, rect.h * value, rect.x, k_nullopt, {});
+        draw_list.AddGlowCircle(marker_pos,
+                                WwToPixels(2.0f),
+                                ChangeAlpha(marker_col, 0.6f),
+                                WwToPixels(4.0f));
+        draw_list.AddCircleFilled(marker_pos, WwToPixels(2.0f), marker_col);
     }
 }
