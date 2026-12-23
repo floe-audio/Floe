@@ -2644,7 +2644,7 @@ fn buildVst3(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
         dso.root_module.addCMacro("RELEASE", "1");
     }
     dso.root_module.addCMacro("MACOS_USE_STD_FILESYSTEM", "1");
-    dso.root_module.addCMacro("CLAP_WRAPPER_VERSION", "\"0.17.0\"");
+    dso.root_module.addCMacro("CLAP_WRAPPER_VERSION", "\"0.18.0\"");
     dso.root_module.addCMacro("STATICALLY_LINKED_CLAP_ENTRY", "1");
     dso.root_module.addCMacro("CLAP_WRAPPER_BUILD_FOR_VST3", "1");
 
@@ -2814,7 +2814,7 @@ fn buildAu(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
         }
         flags.addFlag("-fno-char8_t");
         flags.addFlag("-DMACOS_USE_STD_FILESYSTEM=1");
-        flags.addFlag("-DCLAP_WRAPPER_VERSION=\"0.17.0\"");
+        flags.addFlag("-DCLAP_WRAPPER_VERSION=\"0.18.0\"");
         flags.addFlag("-DSTATICALLY_LINKED_CLAP_ENTRY=1");
         break :blk2 flags.flags.items;
     };
@@ -3576,6 +3576,23 @@ fn doTarget(
                 const check_prefix = std_extras.addStepCmd(ctx.b, "check-au-prefix");
                 check_prefix.addDirectoryArg2(install_prefix, .{ .make_absolute = true });
 
+                // We need to make sure that the audio component service is aware of the new AU.
+                // Unfortunately, it doesn't do this automatically sometimes and if we were to run a validator
+                // right now it might not find the component. We need to kill the service so
+                // that it will rescan for installed AUs. The command on the terminal to do this is:
+                // killall -9 AudioComponentRegistrar. That is, send SIGKILL to the process named
+                // AudioComponentRegistrar.
+                const kill_registrar = ctx.b.addSystemCommand(&.{ "killall", "-9", "AudioComponentRegistrar" });
+                // We explicitly set the 'check' to an empty array which means that we do not care
+                // about the exit code or output of this command. Sometimes it can fail with: "No
+                // matching processes belonging to you were found" - which is fine.
+                kill_registrar.stdio = .{
+                    .check = std.ArrayList(std.Build.Step.Run.StdIo.Check).empty,
+                };
+                kill_registrar.has_side_effects = true;
+                kill_registrar.step.dependOn(&check_prefix.step);
+                kill_registrar.step.dependOn(au.install_step);
+
                 // Pluginval AU
                 {
                     // Pluginval puts all of it's output in stdout, not stderr.
@@ -3587,8 +3604,7 @@ fn doTarget(
                     run.addDirectoryArg2(installed_au_path, .{ .make_absolute = true });
                     run.setEnvironmentVariable("FLOE_PANIC_ABORT", "1");
 
-                    run.step.dependOn(&check_prefix.step);
-                    run.step.dependOn(au.install_step);
+                    run.step.dependOn(&kill_registrar.step);
                     run.expectExitCode(0);
 
                     top_level_steps.pluginval_au.dependOn(&run.step);
@@ -3596,23 +3612,6 @@ fn doTarget(
 
                 // auval
                 {
-                    // We need to make sure that the audio component service is aware of the new AU.
-                    // Unfortunately, it doesn't do this automatically sometimes and if we were to run auval
-                    // right now it might say "didn't find the component". We need to kill the service so
-                    // that auval will rescan for installed AUs. The command on the terminal to do this is:
-                    // killall -9 AudioComponentRegistrar. That is, send SIGKILL to the process named
-                    // AudioComponentRegistrar.
-                    const kill_registrar = ctx.b.addSystemCommand(&.{ "killall", "-9", "AudioComponentRegistrar" });
-                    // We explicitly set the 'check' to an empty array which means that we do not care
-                    // about the exit code or output of this command. Sometimes it can fail with: "No
-                    // matching processes belonging to you were found" - which is fine.
-                    kill_registrar.stdio = .{
-                        .check = std.ArrayList(std.Build.Step.Run.StdIo.Check).empty,
-                    };
-                    kill_registrar.has_side_effects = true;
-                    kill_registrar.step.dependOn(&check_prefix.step);
-                    kill_registrar.step.dependOn(au.install_step);
-
                     const run_auval = std_extras.createCommandWithStdoutToStderr(ctx.b, cfg.target, "run auval");
                     run_auval.addArgs(&.{
                         "auval",
