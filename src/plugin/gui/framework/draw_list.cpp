@@ -969,8 +969,8 @@ void DrawList::AddConvexPolyFilled(Span<f32x2 const> points, u32 col) {
     AddConvexFill(*this, points, col, nullptr);
 }
 
-void DrawList::AddAreaFilled(Span<f32x2 const> points, f32 baseline_y, u32 col) {
-    if ((col & k_alpha_mask) == 0) return;
+void DrawList::AddAreaFilled(Span<f32x2 const> points, f32 baseline_y, u32 col, u32 baseline_col) {
+    if ((col & k_alpha_mask) == 0 && (baseline_col & k_alpha_mask) == 0) return;
     if (points.size < 2) return;
 
     // Where the line crosses the baseline we need a point, otherwise the quad would be self-intersecting.
@@ -995,8 +995,9 @@ void DrawList::AddAreaFilled(Span<f32x2 const> points, f32 baseline_y, u32 col) 
     auto const uv = fonts.atlas.tex_uv_white_pixel;
     PrimReserve((num_points - 1) * 6, num_points * 2);
     for (auto const index : Range(num_points)) {
-        *vtx_write_ptr++ = {.pos = top_edge[index], .uv = uv, .col = col};
-        *vtx_write_ptr++ = {.pos = {top_edge[index].x, baseline_y}, .uv = uv, .col = col};
+        auto const on_baseline = top_edge[index].y == baseline_y;
+        *vtx_write_ptr++ = {.pos = top_edge[index], .uv = uv, .col = on_baseline ? baseline_col : col};
+        *vtx_write_ptr++ = {.pos = {top_edge[index].x, baseline_y}, .uv = uv, .col = baseline_col};
         if (index == num_points - 1) break;
 
         auto const first_idx = vtx_current_idx + (index * 2);
@@ -1902,6 +1903,19 @@ TEST_CASE(TestDrawListFills) {
             d.AddAreaFilled(Array {f32x2 {0, -10}, f32x2 {20, 10}}, 0, k_test_col);
         });
         CHECK_APPROX_EQ(geometry.coverage, 100.0f, 0.01f);
+    }
+
+    SUBCASE("shaded areas fade to the baseline colour, including where they cross it") {
+        NullRenderer renderer;
+        Fonts fonts;
+        DrawList d {renderer, fonts, tester.scratch_arena};
+        d.BeginDraw();
+        auto const baseline_col = k_test_col & k_alpha_mask_inv;
+        d.AddAreaFilled(Array {f32x2 {0, -10}, f32x2 {20, 10}}, 0, k_test_col, baseline_col);
+        d.EndDraw();
+        REQUIRE(d.vtx_buffer.size == 6);
+        for (auto const& vertex : d.vtx_buffer)
+            CHECK(vertex.col == (vertex.pos.y == 0 ? baseline_col : k_test_col));
     }
 
     return k_success;

@@ -242,7 +242,11 @@ struct DrawList {
 
     // Fills between a graph's line and a horizontal baseline. points must be ordered by x. The edge is not
     // anti-aliased; it's expected to be covered by an AddPolyline of the same points.
-    void AddAreaFilled(Span<f32x2 const> points, f32 baseline_y, u32 col);
+    void AddAreaFilled(Span<f32x2 const> points, f32 baseline_y, u32 col) {
+        AddAreaFilled(points, baseline_y, col, col);
+    }
+    // Shaded from col along the line to baseline_col at the baseline.
+    void AddAreaFilled(Span<f32x2 const> points, f32 baseline_y, u32 col, u32 baseline_col);
 
     //
     // Brushes
