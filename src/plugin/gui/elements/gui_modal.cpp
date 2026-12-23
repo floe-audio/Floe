@@ -124,6 +124,8 @@ Box DoModalTabBar(GuiBuilder& builder, ModalTabBarConfig const& config) {
                                          .cross_align = CrossAlign::Start,
                                          .fill = Col {.c = Col::Background1},
                                      });
+    if (auto const r = BoxRect(builder, tab_container))
+        DrawTabTrack(builder.imgui, builder.imgui.ViewportRectToWindowRect(*r));
 
     for (auto const tab : config.tabs) {
         bool const is_current = tab.index == config.current_tab_index;
@@ -144,6 +146,10 @@ Box DoModalTabBar(GuiBuilder& builder, ModalTabBarConfig const& config) {
 
         if (tab_box.button_fired) config.current_tab_index = tab.index;
 
+        if (is_current)
+            if (auto const r = BoxRect(builder, tab_box))
+                DrawSelectedTabEdge(builder.imgui, builder.imgui.ViewportRectToWindowRect(*r));
+
         if (tab.icon) {
             DoBox(builder,
                   tab_box,
@@ -151,7 +157,7 @@ Box DoModalTabBar(GuiBuilder& builder, ModalTabBarConfig const& config) {
                       .text = *tab.icon,
                       .font = FontType::Icons,
                       .font_size = k_font_icons_size * 0.8f,
-                      .text_colour = Col {.c = is_current ? Col::Subtext0 : Col::Surface2},
+                      .text_colour = Col {.c = is_current ? Col::Subtext0 : Col::Overlay1},
                   });
         }
 
@@ -195,6 +201,8 @@ bool CheckboxButton(GuiBuilder& builder,
                     GuiSurface surface,
                     u64 id_extra) {
     auto const dark_mode = NeedsDarkModeColours(surface);
+    // On GuiSurface::Light the box is an empty well that fills with a lit cap when on.
+    auto const lit = state && !dark_mode;
     auto const button = DoBox(builder,
                               parent,
                               {
@@ -205,20 +213,24 @@ bool CheckboxButton(GuiBuilder& builder,
                                   .tooltip = tooltip,
                               });
 
-    DoBox(builder,
-          button,
-          {
-              .text = state ? ICON_FA_CHECK : ""_s,
-              .font = FontType::Icons,
-              .font_size = k_font_icons_size * 0.7f,
-              .text_colour = Col {.c = Col::Text, .dark_mode = dark_mode},
-              .text_justify = TextJustification::Centred,
-              .size = k_icon_button_size,
-              .fill = Col {.c = Col::Background2, .dark_mode = dark_mode},
-              .border = Col {.c = Col::Overlay0, .dark_mode = dark_mode},
-              .radius = k_corner_rounding,
-              .highlight = true,
-          });
+    DoBox(
+        builder,
+        button,
+        {
+            .text = state ? ICON_FA_CHECK : ""_s,
+            .font = FontType::Icons,
+            .font_size = k_font_icons_size * 0.7f,
+            .text_colour = lit ? Col {.c = Col::Highlight950} : Col {.c = Col::Text, .dark_mode = dark_mode},
+            .text_justify = TextJustification::Centred,
+            .size = k_icon_button_size,
+            .fill = lit         ? Col {.c = Col::Highlight400}
+                    : dark_mode ? Col {.c = Col::Background2, .dark_mode = true}
+                                : Col {.c = Col::Background1},
+            .border = Col {.c = dark_mode ? Col::Overlay0 : Col::None, .dark_mode = dark_mode},
+            .radius = k_corner_rounding,
+            .control_surface = lit ? ControlSurface::Normal : ControlSurface::Inset,
+            .highlight = true,
+        });
 
     if (text)
         DoBox(builder,
@@ -232,20 +244,24 @@ bool CheckboxButton(GuiBuilder& builder,
 }
 
 bool TextButton(GuiBuilder& builder, Box parent, TextButtonOptions const& options, u64 id_extra) {
-    auto const button = DoBox(
-        builder,
-        parent,
-        {
-            .id_extra = id_extra,
-            .size = {options.fill_x ? k_fill : k_hug, k_hug},
-            .padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
-            .align = Align::Middle,
-            .fill = Col {.c = options.is_default && !options.disabled ? Col::Highlight400 : Col::Background2},
-            .radius = k_corner_rounding,
-            .button = !options.disabled,
-            .highlight = !options.disabled,
-            .tooltip = options.disabled ? k_nullopt : options.tooltip,
-        });
+    auto const button =
+        DoBox(builder,
+              parent,
+              {
+                  .id_extra = id_extra,
+                  .size = {options.fill_x ? k_fill : k_hug, k_hug},
+                  .padding = {.lr = 8, .tb = k_button_padding_y},
+                  .align = Align::Middle,
+                  .fill = Col {.c = options.disabled     ? Col::Background1
+                                    : options.is_default ? Col::Highlight400
+                                                         : Col::White},
+                  .border = Col {.c = options.disabled ? Col::Background2 : Col::None},
+                  .radius = k_corner_rounding,
+                  .control_surface = options.disabled ? ControlSurface::None : ControlSurface::Normal,
+                  .button = !options.disabled,
+                  .highlight = !options.disabled,
+                  .tooltip = options.disabled ? k_nullopt : options.tooltip,
+              });
 
     DoBox(builder,
           button,
@@ -302,6 +318,8 @@ Box IconButton(GuiBuilder& builder,
 
 TextInputResult TextInput(GuiBuilder& builder, Box parent, TextInputOptions const& options, u64 id_extra) {
     auto const dm = NeedsDarkModeColours(options.surface);
+    // On GuiSurface::Light the inset surface draws the edge of a field that has a background.
+    auto const resting_border = options.border && (dm || !options.background);
     auto const box =
         DoBox(builder,
               parent,
@@ -309,14 +327,18 @@ TextInputResult TextInput(GuiBuilder& builder, Box parent, TextInputOptions cons
                   .id_extra = id_extra,
                   .size = options.size,
                   .align = Align::Middle,
-                  .fill = Col {.c = options.background ? Col::Background2 : Col::None, .dark_mode = dm},
+                  .fill = Col {.c = !options.background ? Col::None
+                                    : dm                ? Col::Background2
+                                                        : Col::Background1,
+                               .dark_mode = dm},
                   .border =
                       ColSet {
-                          .base = {.c = options.border ? Col::Overlay0 : Col::None, .dark_mode = dm},
-                          .hot = {.c = options.border ? Col::Overlay1 : Col::None, .dark_mode = dm},
+                          .base = {.c = resting_border ? Col::Overlay0 : Col::None, .dark_mode = dm},
+                          .hot = {.c = resting_border ? Col::Overlay1 : Col::None, .dark_mode = dm},
                           .active = {.c = options.border ? Col::Blue : Col::None, .dark_mode = dm},
                       },
                   .radius = k_corner_rounding,
+                  .control_surface = options.background ? ControlSurface::Inset : ControlSurface::None,
                   .tooltip = options.tooltip,
               });
 
@@ -359,6 +381,7 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
     auto const dm = NeedsDarkModeColours(options.surface);
     auto const greyed = options.greyed_out;
     auto const text_col = Col {.c = greyed ? Col::Overlay0 : Col::Text, .dark_mode = dm};
+    auto const stepper_col = dm || greyed ? text_col : Col {.c = Col::Subtext0};
     auto const min = options.constrainer(SmallestRepresentableValue<s64>());
     auto const max = options.constrainer(LargestRepresentableValue<s64>());
     auto value = Clamp(options.value, min, max);
@@ -372,16 +395,21 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
                                      .cross_align = CrossAlign::Middle,
                                  });
 
-    auto const item_container = DoBox(builder,
-                                      container,
-                                      {
-                                          .padding = {.l = 4},
-                                          .direction = Direction::Row,
-                                          .cross_align = CrossAlign::Middle,
-                                          .fill = Col {.c = Col::Background2, .dark_mode = dm},
-                                          .border = Col {.c = Col::Overlay0, .dark_mode = dm},
-                                          .radius = k_corner_rounding,
-                                      });
+    // On GuiSurface::Light the value is sunk and the stepper buttons are a raised segment within it, kept
+    // clear of the edge that the inset surface draws.
+    auto const surface_edge_width = dm ? 0.0f : PixelsToWw(HairlineThickness());
+    auto const item_container =
+        DoBox(builder,
+              container,
+              {
+                  .padding = {.l = 4, .r = surface_edge_width, .tb = surface_edge_width},
+                  .direction = Direction::Row,
+                  .cross_align = CrossAlign::Middle,
+                  .fill = Col {.c = dm ? Col::Background2 : Col::Background1, .dark_mode = dm},
+                  .border = Col {.c = dm ? Col::Overlay0 : Col::None, .dark_mode = dm},
+                  .radius = k_corner_rounding,
+                  .control_surface = ControlSurface::Inset,
+              });
 
     String display_string;
     if (options.midi_note_names && value >= 0 && value <= 127)
@@ -458,10 +486,13 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
               {
                   .text = ICON_FA_CARET_LEFT,
                   .font = FontType::Icons,
-                  .text_colour = text_col,
+                  .text_colour = stepper_col,
                   .text_justify = TextJustification::Centred,
                   .size = {k_button_width, k_fill},
-                  .radius = k_corner_rounding,
+                  .fill = Col {.c = dm ? Col::None : Col::White},
+                  .border = Col {.c = dm ? Col::None : Col::Surface0},
+                  .border_edges = 0b0001,
+                  .radius = dm ? k_corner_rounding : 0,
                   .rounded_corners = 0b1001,
                   .button = !greyed,
                   .highlight = !greyed,
@@ -476,9 +507,12 @@ Optional<s64> IntField(GuiBuilder& builder, Box parent, IntFieldOptions const& o
               {
                   .text = ICON_FA_CARET_RIGHT,
                   .font = FontType::Icons,
-                  .text_colour = text_col,
+                  .text_colour = stepper_col,
                   .text_justify = TextJustification::Centred,
                   .size = {k_button_width, k_fill},
+                  .fill = Col {.c = dm ? Col::None : Col::White},
+                  .border = Col {.c = dm ? Col::None : Col::Surface0},
+                  .border_edges = 0b0001,
                   .radius = k_corner_rounding,
                   .rounded_corners = 0b0110,
                   .button = !greyed,
@@ -525,8 +559,9 @@ void SearchBox(GuiBuilder& builder, Box parent, SearchBoxOptions const& options,
                                .padding = {.lr = k_small_gap},
                                .direction = Direction::Row,
                                .cross_align = CrossAlign::Middle,
-                               .fill = Col {.c = Col::Surface0, .dark_mode = dm},
+                               .fill = Col {.c = dm ? Col::Surface0 : Col::Background1, .dark_mode = dm},
                                .radius = k_corner_rounding,
+                               .control_surface = ControlSurface::Inset,
                            });
 
     DoBox(builder,

@@ -11,9 +11,9 @@
 constexpr imgui::ViewportConfig k_default_popup_menu_viewport {
     .mode = imgui::ViewportMode::PopupMenu,
     .positioning = imgui::ViewportPositioning::AutoPosition,
-    .draw_background = DrawOverlayViewportBackground,
+    .draw_background = DrawLightPopupMenuBackground,
     .draw_scrollbars = DrawLightScrollbars,
-    .padding = {.lr = 1, .tb = k_panel_rounding},
+    .padding = {.lr = k_panel_rounding, .tb = k_panel_rounding},
     .scrollbar_padding = k_scrollbar_rhs_space,
     .scrollbar_width = k_scrollbar_width,
     .scroll_button_size = k_scroll_button_size,
@@ -27,6 +27,11 @@ constexpr imgui::ViewportConfig k_dark_popup_menu_viewport = [] {
     cfg.draw_scrollbars = DrawDarkScrollbars;
     return cfg;
 }();
+
+constexpr ColSet k_menu_item_fill {
+    .hot = {.c = Col::Background1},
+    .active = {.c = Col::Background2},
+};
 
 struct MenuOpenButtonOptions {
     String text;
@@ -59,6 +64,7 @@ Box MenuItem(GuiBuilder& builder,
 struct MenuSubmenuItemOptions {
     String text;
     bool is_selected; // Marks the category with a dot, e.g. when the current value lives inside this submenu.
+    bool no_icon_gap = false;
     TrivialFunctionRef<void(Box submenu_root)> do_submenu_items;
 };
 

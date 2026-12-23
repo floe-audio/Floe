@@ -150,12 +150,15 @@ enum class ControlSurface : u8 {
     None,
     Normal, // Emphasised while hot or active.
     Emphasised, // Always emphasised, e.g. the selected tab.
+    Inset, // Sunk into the surface, e.g. a field that holds text.
 };
 
 struct ControlSurfaceOptions {
     f32 rounding = 0;
     Corners rounded_corners = 0b1111;
     bool emphasised = false; // The control is being interacted with, or is the selected one of a group.
+    bool inset = false;
+    bool pressed = false; // The mouse is held down on it.
 };
 using DrawControlSurfaceFunc = void(imgui::Context const& imgui,
                                     Rect r,

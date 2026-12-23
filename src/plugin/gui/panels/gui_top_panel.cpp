@@ -73,6 +73,7 @@ static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
                  {
                      .text = "Load Blank Preset",
                      .tooltip = "Set all parameters to their default values, clear all Instruments and IRs"_s,
+                     .no_icon_gap = true,
                  })
             .button_fired) {
         SetToDefaultState(g.engine);
@@ -83,6 +84,7 @@ static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
                  {
                      .text = "Panic (Stop All Sound)",
                      .tooltip = "Stops all audio and clears all playing notes"_s,
+                     .no_icon_gap = true,
                  })
             .button_fired) {
         ResetAudioProcessing(g.engine.processor);
@@ -93,6 +95,7 @@ static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
                  {
                      .text = "Rescan Libraries & Presets",
                      .tooltip = "Force a full rescan of all sample library and preset folders"_s,
+                     .no_icon_gap = true,
                  })
             .button_fired) {
         sample_lib_server::RescanAllFolders(g.shared_engine_systems.sample_library_server);
@@ -109,6 +112,7 @@ static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
                  {
                      .text = "Preferences",
                      .tooltip = "Open the Preferences window"_s,
+                     .no_icon_gap = true,
                  })
             .button_fired) {
         g.imgui.OpenModalViewport(g.preferences_panel_state.k_panel_id);
@@ -119,6 +123,7 @@ static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
                  {
                      .text = "Performance Controls",
                      .tooltip = "Open the Performance Controls window"_s,
+                     .no_icon_gap = true,
                  })
             .button_fired) {
         g.imgui.OpenModalViewport(g.performance_controls_panel_state.k_panel_id);
@@ -130,6 +135,7 @@ static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
                                         {
                                             .text = "Info",
                                             .tooltip = "Open the info window"_s,
+                                            .no_icon_gap = true,
                                         });
         if (info_item.button_fired) g.imgui.OpenModalViewport(g.info_panel_state.k_panel_id);
 
@@ -149,6 +155,7 @@ static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
                  {
                      .text = "Library Terms of Use",
                      .tooltip = "Open the license files that come with your installed libraries"_s,
+                     .no_icon_gap = true,
                  })
             .button_fired) {
         g.info_panel_state.tab = InfoPanelState::Tab::TermsOfUse;
@@ -160,6 +167,7 @@ static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
                  {
                      .text = "Share Feedback",
                      .tooltip = "Open the feedback panel to share your thoughts about Floe"_s,
+                     .no_icon_gap = true,
                  })
             .button_fired) {
         g.imgui.OpenModalViewport(g.feedback_panel_state.k_panel_id);
@@ -175,6 +183,7 @@ static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
                 .text = "Legacy Parameters",
                 .tooltip =
                     "Open the legacy parameters window to edit parameters that are not shown in the main UI"_s,
+                .no_icon_gap = true,
             })
             .button_fired) {
         g.imgui.OpenModalViewport(k_legacy_params_panel_id);
@@ -185,6 +194,7 @@ static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
                  {
                      .text = "Library Developer Tools",
                      .tooltip = "Open the developer panel for tools to help develop libraries"_s,
+                     .no_icon_gap = true,
                  })
             .button_fired) {
         g.imgui.OpenModalViewport(g.library_dev_panel_state.k_panel_id);
@@ -196,6 +206,7 @@ static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
                      {
                          .text = "Add Mirage Folders",
                          .tooltip = "Add sample library/preset folders from Mirage if needed"_s,
+                         .no_icon_gap = true,
                      })
                 .button_fired) {
             g.shared_engine_systems.AddMirageFoldersIfNeeded();
@@ -209,6 +220,7 @@ static void DoDotsMenu(GuiState& g, GuiFrameContext const& frame_context) {
         root,
         {
             .text = "Help",
+            .no_icon_gap = true,
             .do_submenu_items =
                 [&g, libraries = frame_context.libraries](Box submenu_root) {
                     if (MenuItem(g.builder,

@@ -20,6 +20,10 @@ void DrawControlSurface(imgui::Context const& imgui,
                         u32 colour,
                         ControlSurfaceOptions const& options = {});
 
+// The strip that a row of GuiSurface::Light tabs sits in, drawn over its fill.
+void DrawTabTrack(imgui::Context const& imgui, Rect r);
+void DrawSelectedTabEdge(imgui::Context const& imgui, Rect r);
+
 // Three diagonal lines filling the rect's bottom-right triangle, the classic corner grip.
 void DrawResizeCornerGrip(imgui::Context const& imgui, Rect r, u32 colour);
 
@@ -178,4 +182,5 @@ void DrawFloatingPanelOutline(imgui::Context const& imgui, Rect r, f32 rounding)
 
 void DrawModalViewportBackgroundWithFullscreenDim(imgui::Context const& imgui);
 void DrawOverlayViewportBackground(imgui::Context const& imgui);
+void DrawLightPopupMenuBackground(imgui::Context const& imgui);
 void DrawDarkPopupMenuBackground(imgui::Context const& imgui);

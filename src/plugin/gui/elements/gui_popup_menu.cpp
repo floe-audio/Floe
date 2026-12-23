@@ -11,7 +11,7 @@
 Box MenuOpenButton(GuiBuilder& builder, Box parent, MenuOpenButtonOptions const& options, u64 id_extra) {
     auto const background_colours = [&]() -> Colours {
         switch (options.surface) {
-            case GuiSurface::Light: return Col {.c = Col::Background2};
+            case GuiSurface::Light: return Col {.c = Col::White};
             case GuiSurface::Dark: return Col {.c = Col::Background2, .dark_mode = true};
             case GuiSurface::Glass: return k_glass_control_back_col;
         }
@@ -31,23 +31,21 @@ Box MenuOpenButton(GuiBuilder& builder, Box parent, MenuOpenButtonOptions const&
         PanicIfReached();
     }();
 
-    auto const button =
-        DoBox(builder,
-              parent,
-              {
-                  .id_extra = id_extra,
-                  .size = {options.width, k_hug},
-                  .padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
-                  .gap = 4,
-                  .align = Align::Justify,
-                  .fill = background_colours,
-                  .radius = k_corner_rounding,
-                  .control_surface =
-                      options.surface != GuiSurface::Light ? ControlSurface::Normal : ControlSurface::None,
-                  .button = true,
-                  .highlight = true,
-                  .tooltip = options.tooltip,
-              });
+    auto const button = DoBox(builder,
+                              parent,
+                              {
+                                  .id_extra = id_extra,
+                                  .size = {options.width, k_hug},
+                                  .padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
+                                  .gap = 4,
+                                  .align = Align::Justify,
+                                  .fill = background_colours,
+                                  .radius = k_corner_rounding,
+                                  .control_surface = ControlSurface::Normal,
+                                  .button = true,
+                                  .highlight = true,
+                                  .tooltip = options.tooltip,
+                              });
 
     DoBox(builder,
           button,
@@ -64,7 +62,8 @@ Box MenuOpenButton(GuiBuilder& builder, Box parent, MenuOpenButtonOptions const&
           {
               .text = ICON_FA_CARET_DOWN,
               .font = FontType::Icons,
-              .text_colour = text_colours,
+              .text_colour =
+                  options.surface == GuiSurface::Light ? Colours {Col {.c = Col::Subtext0}} : text_colours,
           });
 
     return button;
@@ -79,8 +78,9 @@ Box MenuItem(GuiBuilder& builder, Box parent, MenuItemOptions const& options, u6
                                 .size = {k_fill, k_hug},
                                 .direction = Direction::Row,
                                 .align = Align::Middle,
+                                .fill = disabled ? Colours {Col {}} : Colours {k_menu_item_fill},
+                                .radius = k_corner_rounding,
                                 .button = !disabled,
-                                .highlight = !disabled,
                                 .tooltip = options.tooltip,
                                 .tooltip_placement {
                                     .side = TooltipPlacement::RightThenBelow,
@@ -96,7 +96,7 @@ Box MenuItem(GuiBuilder& builder, Box parent, MenuItemOptions const& options, u6
               {
                   .text = options.is_selected ? String(ICON_FA_CHECK) : "",
                   .font = FontType::Icons,
-                  .text_colour = Col {.c = Col::Subtext0},
+                  .text_colour = Col {.c = disabled ? Col::Surface2 : Col::Text},
                   .size = k_icon_button_size,
                   .margins {.l = k_menu_item_padding_x},
               });
@@ -115,8 +115,15 @@ Box MenuItem(GuiBuilder& builder, Box parent, MenuItemOptions const& options, u6
           {
               .text = options.text,
               .font = FontType::Body,
-              .text_colour =
-                  Col {.c = options.mode != MenuItemOptions::Mode::Active ? Col::Overlay1 : Col::Text},
+              .text_colour = ({
+                  Col c {};
+                  switch (options.mode) {
+                      case MenuItemOptions::Mode::Active: c.c = Col::Text; break;
+                      case MenuItemOptions::Mode::Dimmed: c.c = Col::Overlay1; break;
+                      case MenuItemOptions::Mode::Disabled: c.c = Col::Surface2; break;
+                  }
+                  c;
+              }),
           });
     if (options.subtext && options.subtext->size) {
         DoBox(builder,
@@ -141,24 +148,26 @@ Box MenuSubmenuItem(GuiBuilder& builder, Box parent, MenuSubmenuItemOptions cons
                                 .size = {k_fill, k_hug},
                                 .direction = Direction::Row,
                                 .align = Align::Middle,
+                                .fill = k_menu_item_fill,
+                                .radius = k_corner_rounding,
                                 .button = true,
-                                .highlight = true,
                                 .show_as_hot = submenu_is_open,
                             });
 
     // The submenu is 'selected' when it contains the currently-active item. This is a different meaning to a
     // MenuItem's checkmark, so we mark the category with a subtle dot rather than a tick.
-    DoBox(builder,
-          item,
-          {
-              .text = options.is_selected ? String(ICON_FA_CIRCLE) : "",
-              .font = FontType::Icons,
-              .font_size = k_font_body_size * 0.3f,
-              .text_colour = Col {.c = Col::Subtext0},
-              .text_justify = TextJustification::Centred,
-              .size = k_icon_button_size,
-              .margins {.l = k_menu_item_padding_x},
-          });
+    if (!options.no_icon_gap)
+        DoBox(builder,
+              item,
+              {
+                  .text = options.is_selected ? String(ICON_FA_CIRCLE) : "",
+                  .font = FontType::Icons,
+                  .font_size = k_font_body_size * 0.3f,
+                  .text_colour = Col {.c = Col::Subtext0},
+                  .text_justify = TextJustification::Centred,
+                  .size = k_icon_button_size,
+                  .margins {.l = k_menu_item_padding_x},
+              });
 
     auto const label_row = DoBox(builder,
                                  item,

@@ -444,6 +444,12 @@ DoBoxWithOptionalParent(GuiBuilder& builder, Box const* parent, BoxConfig const&
             };
 
             auto const with_highlight = [&](u32 col) {
+                // A warm overlay turns opaque light fills muddy, so those darken neutrally.
+                if ((col >> k_alpha_shift) == 0xff && RelativeLuminance(col) > 0.4f) {
+                    if (is_hot) return BlendColours(col, WebHex(0x000000, 15));
+                    if (is_active) return BlendColours(col, WebHex(0x000000, 30));
+                    return col;
+                }
                 if (is_hot)
                     return col ? BlendColours(col, k_auto_hot_white_overlay) : k_auto_hot_white_overlay;
                 if (is_active)
@@ -469,26 +475,26 @@ DoBoxWithOptionalParent(GuiBuilder& builder, Box const* parent, BoxConfig const&
                 if (config.radius == k_round)
                     cache.draw_list->AddCircleFilled(r.Centre(), Min(r.w, r.h) / 2, col_u32);
                 else if (config.control_surface != ControlSurface::None)
-                    builder.config.draw_control_surface(builder.imgui,
-                                                        r,
-                                                        col_u32,
-                                                        {
-                                                            .rounding = rounding,
-                                                            .rounded_corners = config.rounded_corners,
-                                                            .emphasised = ({
-                                                                bool e = false;
-                                                                switch (config.control_surface) {
-                                                                    case ControlSurface::None: break;
-                                                                    case ControlSurface::Normal:
-                                                                        e = is_hot || is_active;
-                                                                        break;
-                                                                    case ControlSurface::Emphasised:
-                                                                        e = true;
-                                                                        break;
-                                                                }
-                                                                e;
-                                                            }),
-                                                        });
+                    builder.config.draw_control_surface(
+                        builder.imgui,
+                        r,
+                        col_u32,
+                        {
+                            .rounding = rounding,
+                            .rounded_corners = config.rounded_corners,
+                            .emphasised = ({
+                                bool e = false;
+                                switch (config.control_surface) {
+                                    case ControlSurface::None: break;
+                                    case ControlSurface::Inset:
+                                    case ControlSurface::Normal: e = is_hot || is_active; break;
+                                    case ControlSurface::Emphasised: e = true; break;
+                                }
+                                e;
+                            }),
+                            .inset = config.control_surface == ControlSurface::Inset,
+                            .pressed = config.control_surface == ControlSurface::Normal && is_active,
+                        });
                 else
                     cache.draw_list->AddRectFilled(r, col_u32, rounding, config.rounded_corners);
             }

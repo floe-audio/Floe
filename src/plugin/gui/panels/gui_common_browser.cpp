@@ -478,34 +478,35 @@ static String CurrentItemUnlistedTooltip(Arena& arena, String type, CurrentItemS
 
 BrowserItemResult
 DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions const& options) {
-    auto item =
-        DoBox(builder,
-              options.parent,
-              {
-                  .id_extra = options.id_extra,
-                  .size = {k_fill, k_hug},
-                  .padding = {.l = k_browser_row_pad_x},
-                  .direction = Direction::Row,
-                  .align = Align::Middle,
-                  .fill = Col {.c = options.is_current ? Col::Highlight : Col::None},
-                  .button = imgui::ButtonConfig {.dont_fire_on_double_click = true},
-                  .highlight = true,
-                  .tooltip = FunctionRef<String()>([&]() -> String {
-                      return Format(builder.arena,
-                                    "Click to load this {}. The browser stays open until you move the mouse "
-                                    "away from it, so you can try a few in a row. Double-click to load and "
-                                    "close straight away.",
-                                    options.type_name);
-                  }),
-                  .tooltip_footer = options.tooltip_footer,
-                  .value_popup = options.value_popup,
-                  .value_popup_delay_secs = 0.4,
-                  .tooltip_placement {
-                      .side = k_browser_results_tooltip_placement,
-                      .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
-                  },
-                  .cull_contents_when_offscreen = true,
-              });
+    auto item = DoBox(
+        builder,
+        options.parent,
+        {
+            .id_extra = options.id_extra,
+            .size = {k_fill, k_hug},
+            .padding = {.l = k_browser_row_pad_x},
+            .direction = Direction::Row,
+            .align = Align::Middle,
+            .fill = options.is_current ? Colours {Col {.c = Col::Highlight}} : Colours {k_menu_item_fill},
+            .radius = k_corner_rounding,
+            .button = imgui::ButtonConfig {.dont_fire_on_double_click = true},
+            .highlight = options.is_current,
+            .tooltip = FunctionRef<String()>([&]() -> String {
+                return Format(builder.arena,
+                              "Click to load this {}. The browser stays open until you move the mouse "
+                              "away from it, so you can try a few in a row. Double-click to load and "
+                              "close straight away.",
+                              options.type_name);
+            }),
+            .tooltip_footer = options.tooltip_footer,
+            .value_popup = options.value_popup,
+            .value_popup_delay_secs = 0.4,
+            .tooltip_placement {
+                .side = k_browser_results_tooltip_placement,
+                .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
+            },
+            .cull_contents_when_offscreen = true,
+        });
 
     auto const do_keyboard_navigation = [&]() {
         return key_nav::DoItem(builder,
@@ -540,7 +541,8 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                           icon_container,
                           {
                               .id_extra = i,
-                              .size = k_library_icon_standard_size,
+                              .size = 16,
+                              .margins = {.tb = (k_browser_item_height - 16) / 2},
                               .image = {.id = &tex},
                           });
                     break;
@@ -552,6 +554,7 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                               .id_extra = i,
                               .text = icon.Get<String>(),
                               .font = FontType::Icons,
+                              .text_colour = Col {.c = options.is_current ? Col::Highlight950 : Col::Text},
                           });
                     break;
                 }
@@ -564,6 +567,7 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
           {
               .text = options.text,
               .font = FontType::Body,
+              .text_colour = Col {.c = options.is_current ? Col::Highlight950 : Col::Text},
               .text_overflow = TextOverflow::Wrap,
               .size = {k_fill, k_hug},
           });
@@ -589,7 +593,7 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                 .text = ICON_FA_HOUSE,
                 .font = FontType::Icons,
                 .font_size = k_font_icons_size * 0.7f,
-                .text_colour = Col {.c = Col::Subtext0},
+                .text_colour = Col {.c = options.is_current ? Col::Highlight950 : Col::Subtext0},
                 .text_justify = TextJustification::CentredLeft,
                 .size = {16, k_fill},
                 .tooltip =
@@ -605,13 +609,17 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                   .text = ICON_FA_STAR,
                   .font = FontType::Icons,
                   .font_size = k_font_icons_size * 0.7f,
-                  .text_colour =
+                  .text_colour = ({
+                      // On the loaded item's amber, the star darkens to stay visible.
+                      auto const lit = options.is_current ? Col::Highlight600 : Col::Highlight400;
                       ColSet {
-                          .base = Col {.c = options.is_favourite() ? Col::Highlight400
-                                            : item.is_hot          ? Col::Surface2
-                                                                   : Col::None},
-                          .hot = Col {.c = Col::Highlight200},
-                      },
+                          .base = Col {.c = options.is_favourite() ? lit
+                                            : !item.is_hot         ? Col::None
+                                            : options.is_current   ? Col::Highlight400
+                                                                   : Col::Surface2},
+                          .hot = Col {.c = lit},
+                      };
+                  }),
                   .text_justify = TextJustification::Centred,
                   .size = {5 + (k_browser_row_pad_x * 2), k_fill},
                   .button = true,
@@ -637,6 +645,7 @@ Box DoBrowserItemsRoot(GuiBuilder& builder) {
     return DoBox(builder,
                  {
                      .size = k_fill,
+                     .padding = {.r = k_browser_rows_inset_from_scrollbar},
                      // Between folder sections only: the gap is not applied before the first, which
                      // would just be empty space at the top of the list.
                      .gap = k_browser_spacing,
@@ -1024,7 +1033,7 @@ struct NumUsedForFilterString {
 static NumUsedForFilterString
 NumUsedForFilterString(GuiBuilder& builder, u32 total_available, FontType font_type) {
     // We size to the largest possible number so that the layout doesn't jump around as the num_used changes.
-    auto const total_text = FormatInline<16>("({})"_s, total_available);
+    auto const total_text = FormatInline<16>("{}"_s, total_available);
     auto const number_size =
         Max(builder.fonts.atlas[ToInt(font_type)]->CalcTextSize(total_text, {}), f32x2 {0, 0});
     return {total_text, number_size};
@@ -1070,9 +1079,9 @@ static void DoRowNameAndCount(GuiBuilder& builder,
     DoBox(builder,
           row,
           {
-              .text = FormatInline<16>("({})"_s, count),
+              .text = FormatInline<16>("{}"_s, count),
               .font = FontType::Heading3,
-              .text_colour = text_colours,
+              .text_colour = text_colours.c == Col::Text ? k_dark_text_dimmed_col : text_colours,
           });
 }
 
@@ -1132,6 +1141,7 @@ Box DoFilterButton(GuiBuilder& builder,
                                                      .hot = Col {.c = Col::Surface1, .dark_mode = true},
                                                  }},
             .radius = k_corner_rounding,
+            .control_surface = ControlSurface::Normal,
             .button = true,
             .highlight = true,
             .tooltip = FilterValueTooltip(builder.arena, state, options.common, num_used),
@@ -1239,6 +1249,7 @@ Box DoFilterTreeButton(GuiBuilder& builder,
                   .padding {.lr = k_browser_row_pad_x},
                   .cross_align = CrossAlign::Middle,
                   .fill = BrowserRowColours(options.common.is_selected),
+                  .radius = k_corner_rounding,
                   .button = true,
                   .tooltip = FilterValueTooltip(builder.arena, state, options.common, num_used),
                   .value_popup = options.common.value_popup,
@@ -1262,7 +1273,8 @@ Box DoFilterTreeButton(GuiBuilder& builder,
                       button,
                       options.display_text.size ? options.display_text : options.common.text,
                       info.total_available,
-                      BrowserRowTextColour(num_used != 0),
+                      options.common.is_selected ? Col {.c = Col::Highlight200}
+                                                 : BrowserRowTextColour(num_used != 0),
                       options.font_override.ValueOr(FontType::Body));
 
     // The lines are drawn rather than laid out: the layout rounds each edge of a box to a pixel on its own,
@@ -1453,6 +1465,7 @@ static bool DoBrowseDrillDownRow(GuiBuilder& builder,
                   .gap = k_browser_row_pad_x,
                   .cross_align = CrossAlign::Middle,
                   .fill = BrowserRowColours(false),
+                  .radius = k_corner_rounding,
                   .button = true,
                   .tooltip = compact ? (String)Format(builder.arena, "{}\n\n{}", entry.name, entry.tooltip)
                                      : entry.tooltip,
@@ -1717,7 +1730,7 @@ static Box DoBrowsePageTitle(GuiBuilder& builder, BrowsePageTitleOptions const& 
         DoBox(builder,
               row,
               {
-                  .text = FormatInline<16>("({})"_s, *options.count),
+                  .text = FormatInline<16>("{}"_s, *options.count),
                   .font = FontType::Heading3,
                   .text_colour = k_dark_text_faint_col,
               });
@@ -2660,17 +2673,19 @@ BrowserSection::Result BrowserSection::Do(GuiBuilder& builder) {
                                  });
 
     if (!skip_heading && (heading || folder)) {
-        auto const heading_container = DoBox(builder,
-                                             container,
-                                             {
-                                                 .size = {k_fill, k_browser_item_height},
-                                                 .padding = {.lr = k_browser_row_pad_x},
-                                                 .gap = k_browser_row_pad_x,
-                                                 .direction = Direction::Row,
-                                                 .cross_align = CrossAlign::Middle,
-                                                 .button = true,
-                                                 .highlight = true,
-                                             });
+        auto const heading_container =
+            DoBox(builder,
+                  container,
+                  {
+                      .size = {k_fill, k_browser_item_height},
+                      .padding = {.lr = k_browser_row_pad_x},
+                      .gap = k_browser_row_pad_x,
+                      .direction = Direction::Row,
+                      .cross_align = CrossAlign::Middle,
+                      .fill = dark_mode ? BrowserRowColours(false) : Colours {k_menu_item_fill},
+                      .radius = k_corner_rounding,
+                      .button = true,
+                  });
         heading_box = heading_container;
 
         auto const heading_fired_via_keyboard =
@@ -3447,6 +3462,7 @@ static void DoBrowsePage(GuiBuilder& builder,
     auto const root = DoBox(builder,
                             {
                                 .size = k_fill,
+                                .padding = {.r = k_browser_rows_inset_from_scrollbar},
                                 .direction = Direction::Column,
                                 .cross_align = CrossAlign::Start,
                             });
@@ -3467,6 +3483,7 @@ DoFilterTree(GuiBuilder& builder, BrowserPopupContext& context, BrowserPopupOpti
     auto const root = DoBox(builder,
                             {
                                 .size = k_fill,
+                                .padding = {.r = k_browser_rows_inset_from_scrollbar},
                                 .gap = k_tree_inner_gap * 2,
                                 .direction = Direction::Column,
                                 .cross_align = CrossAlign::Start,
@@ -3597,8 +3614,9 @@ static void DoBrowserModeToggle(GuiBuilder& builder,
                                      .padding = {.lrtb = 2},
                                      .gap = 2,
                                      .direction = Direction::Row,
-                                     .fill = Col {.c = Col::Background2, .dark_mode = true},
+                                     .fill = Col {.c = Col::Background0, .dark_mode = true},
                                      .radius = k_corner_rounding,
+                                     .control_surface = ControlSurface::Inset,
                                      .name = "browser.mode-toggle"_s,
                                  });
 
@@ -3616,6 +3634,7 @@ static void DoBrowserModeToggle(GuiBuilder& builder,
                       .fill = is_selected ? Colours {Col {.c = Col::Surface1, .dark_mode = true}}
                                           : Colours {Col {.c = Col::None}},
                       .radius = k_corner_rounding,
+                      .control_surface = is_selected ? ControlSurface::Normal : ControlSurface::None,
                       .button = true,
                       .highlight = !is_selected,
                       .tooltip = BrowserModeTooltip(builder.arena, mode, options),
@@ -3674,9 +3693,10 @@ static Box ToolbarIconButton(GuiBuilder& builder,
                                   .size = {k_browser_item_height, k_browser_item_height},
                                   .align = Align::Middle,
                                   .cross_align = CrossAlign::Middle,
+                                  .fill = dark_mode ? Colours {Col {}} : Colours {k_menu_item_fill},
                                   .radius = k_corner_rounding,
                                   .button = true,
-                                  .highlight = true,
+                                  .highlight = dark_mode,
                                   .tooltip = tooltip,
                               });
 
@@ -3786,8 +3806,9 @@ static void DoToolbarSearch(GuiBuilder& builder, ToolbarSearchOptions const& opt
                                .padding = {.lr = k_browser_spacing / 2},
                                .direction = Direction::Row,
                                .cross_align = CrossAlign::Middle,
-                               .fill = Col {.c = Col::Background2, .dark_mode = dm},
+                               .fill = Col {.c = dm ? Col::Background0 : Col::Background1, .dark_mode = dm},
                                .radius = k_corner_rounding,
+                               .control_surface = ControlSurface::Inset,
                            });
 
     DoBox(builder,
@@ -3851,9 +3872,14 @@ static void DoToolbarSearch(GuiBuilder& builder, ToolbarSearchOptions const& opt
                                             .size = {k_browser_item_height - 4, k_browser_item_height - 4},
                                             .align = Align::Middle,
                                             .cross_align = CrossAlign::Middle,
+                                            .fill = dm ? Colours {Col {}}
+                                                       : Colours {ColSet {
+                                                             .hot = {.c = Col::Background2},
+                                                             .active = {.c = Col::Surface0},
+                                                         }},
                                             .radius = k_corner_rounding,
                                             .button = true,
-                                            .highlight = true,
+                                            .highlight = dm,
                                             .tooltip = "Clear the search."_s,
                                         });
         DoBox(builder,
@@ -3927,14 +3953,11 @@ static void DoResultsFooter(GuiBuilder& builder,
                                       .direction = Direction::Row,
                                       .align = Align::Middle,
                                       .cross_align = CrossAlign::Middle,
-                                      .fill =
-                                          ColSet {
-                                              .base = Col {.c = Col::Background2},
-                                              .hot = Col {.c = Col::Surface0},
-                                              .active = Col {.c = Col::Surface1},
-                                          },
+                                      .fill = Col {.c = Col::White},
                                       .radius = k_corner_rounding,
+                                      .control_surface = ControlSurface::Normal,
                                       .button = true,
+                                      .highlight = true,
                                       .tooltip = tooltip,
                                   });
         DoBox(builder,
@@ -4558,10 +4581,12 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                                               .align = Align::Middle,
                                           }),
                           .imgui_id = filters_viewport_id,
-                          // No padding: rows run edge to edge like a menu, and the scrollbar takes width from
-                          // them only when it's there.
+                          // Rows sit in from the edge like a menu's, and the scrollbar takes width from them
+                          // only when it's there.
                           .viewport_config = ({
                               auto cfg = k_dark_modal_subviewport;
+                              cfg.padding.l = k_panel_rounding;
+                              cfg.padding.r = k_browser_scrollbar_edge_gap;
                               cfg.scroll_line_size = k_browser_item_height;
                               cfg.scrollbar_padding = 0;
                               cfg;
@@ -4635,7 +4660,8 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                     PixelsToWw(builder.fonts.atlas[ToInt(FontType::Body)]
                                    ->CalcTextSize(FilterModeTextAbbreviated(context.state.filter_mode), {})
                                    .x);
-                needed += (k_browser_spacing / 2) + match_text_width + k_browser_spacing;
+                needed += (k_browser_spacing / 2) + match_text_width + k_browser_spacing + 4 +
+                          (k_font_icons_size * 0.6f);
             }
             needed <= available_width;
         });
@@ -4653,9 +4679,12 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                       {
                           .size = {k_hug, k_browser_item_height},
                           .padding = {.lr = k_browser_spacing / 2},
+                          .gap = 4,
                           .align = Align::Middle,
                           .cross_align = CrossAlign::Middle,
+                          .fill = Col {.c = Col::Background2, .dark_mode = true},
                           .radius = k_corner_rounding,
+                          .control_surface = ControlSurface::Normal,
                           .button = true,
                           .highlight = true,
                           .tooltip = (String)Format(builder.arena,
@@ -4669,6 +4698,14 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                   {
                       .text = FilterModeTextAbbreviated(context.state.filter_mode),
                       .font = FontType::Body,
+                      .text_colour = k_dark_text_col,
+                  });
+            DoBox(builder,
+                  match_button,
+                  {
+                      .text = ICON_FA_CARET_DOWN,
+                      .font = FontType::Icons,
+                      .font_size = k_font_icons_size * 0.6f,
                       .text_colour = k_dark_text_dimmed_col,
                   });
 
@@ -4738,10 +4775,12 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                                               .align = Align::Middle,
                                           }),
                           .imgui_id = results_viewport_id,
-                          // No padding: rows run edge to edge like a menu, and the scrollbar takes width
-                          // from them only when it's there.
+                          // Rows sit in from the edge like a menu's, and the scrollbar takes width from them
+                          // only when it's there.
                           .viewport_config = ({
                               auto cfg = k_default_modal_subviewport;
+                              cfg.padding.l = k_panel_rounding;
+                              cfg.padding.r = k_browser_scrollbar_edge_gap;
                               cfg.scroll_line_size = k_browser_item_height;
                               cfg.scrollbar_padding = 0;
                               cfg;
@@ -4893,19 +4932,20 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                     .gap = 3,
                     .align = Align::Middle,
                     .cross_align = CrossAlign::Middle,
-                    .fill =
-                        is_selected ? Colours {Col {.c = Col::Highlight}} : Colours {Col {.c = Col::None}},
+                    .fill = is_selected ? Colours {Col {.c = Col::Highlight400}} : Colours {k_menu_item_fill},
                     .radius = k_corner_rounding,
+                    .control_surface = is_selected ? ControlSurface::Normal : ControlSurface::None,
                     .button = true,
-                    .highlight = true,
+                    .highlight = is_selected,
                     .tooltip =
                         "Show only your favourites, within whatever the list is currently showing. Hover an item and click its star to make it a favourite."_s,
                     .name = "browser.favourites-button"_s,
                 });
 
             auto const text_colours = ColSet {
-                .base = Col {.c = grey_out ? Col::Surface1 : (is_selected ? Col::Text : Col::Subtext0)},
-                .hot = Col {.c = Col::Text},
+                .base =
+                    Col {.c = grey_out ? Col::Surface1 : (is_selected ? Col::Highlight950 : Col::Subtext0)},
+                .hot = Col {.c = is_selected ? Col::Highlight950 : Col::Text},
             };
 
             DoBox(builder,

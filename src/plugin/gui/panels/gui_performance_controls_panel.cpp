@@ -209,8 +209,9 @@ static void ProfileRow(GuiBuilder& builder,
                   .text_overflow = TextOverflow::DotsOnRight,
                   .size = {k_fill, k_table_row_height},
                   .margins = {.l = k_menu_item_padding_x},
+                  .fill = k_menu_item_fill,
+                  .radius = k_corner_rounding,
                   .button = imgui::ButtonConfig {.closes_popup_or_modal = true},
-                  .highlight = true,
                   .tooltip = "Load this profile, applying it to the current instance"_s,
               })
             .button_fired) {

@@ -2165,7 +2165,8 @@ void Context::BeginViewport(ViewportConfig const& cfg, Viewport* viewport, Rect 
         for (auto const i : Range(2uz)) {
             viewport->has_scrollbar[i] =
                 viewport->prev_content_size[i] > (bounds_for_scrollbar.size[i] + epsilon) &&
-                !viewport->contents_was_auto[i];
+                !viewport->contents_was_auto[i] &&
+                cfg.scrollbar_visibility[i] != ViewportScrollbarVisibility::Never;
 
             if (cfg.scrollbar_visibility[i] == ViewportScrollbarVisibility::Always) {
                 if (!viewport->has_scrollbar[i]) viewport->scroll_offset[i] = 0;

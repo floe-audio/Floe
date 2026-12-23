@@ -2318,6 +2318,7 @@ HarmonySelectionMenu(GuiState& g, LayerProcessor& layer, Box parent, HarmonyInte
                     auto cfg = k_default_popup_menu_viewport;
                     cfg.positioning = imgui::ViewportPositioning::WindowAbsolute;
                     cfg.auto_size = false;
+                    cfg.padding.lr = 1;
                     cfg.scrollbar_visibility = imgui::ViewportScrollbarVisibility::Never;
                     cfg;
                 }),

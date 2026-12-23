@@ -43,8 +43,8 @@ constexpr f32 k_panel_rounding = 4.0f;
 constexpr f32 k_small_gap = 3.0f;
 constexpr f32 k_medium_gap = 10.0f;
 constexpr f32 k_icon_button_size = 16.0f;
-constexpr f32 k_menu_item_padding_x = 8;
-constexpr f32 k_menu_item_padding_y = 3;
+constexpr f32 k_menu_item_padding_x = 6;
+constexpr f32 k_menu_item_padding_y = 4;
 
 constexpr f32 k_library_icon_standard_size = 20;
 constexpr f32 k_small_knob_width = 28.90f;

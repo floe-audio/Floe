@@ -10,6 +10,7 @@
 #include "shared/sample_library/tags.hpp"
 
 #include "gui/core/gui_library_images.hpp"
+#include "gui/elements/gui_constants.hpp"
 #include "gui/framework/gui_builder.hpp"
 #include "gui/overlays/gui_confirmation_dialog.hpp"
 #include "servers/sample_library_server.hpp"
@@ -20,9 +21,14 @@ struct FileTrasher;
 constexpr auto k_browser_item_height = 20.0f;
 constexpr auto k_browser_spacing = 7.0f;
 
-// Both browser panels are laid out like a menu: neither has a gutter, so full-width rows run edge to edge
-// and each one insets its own contents by this much to keep icons and text off the panel edges.
+// Both browser panels are laid out like a menu: rows sit a little in from the panel edges, and each one
+// insets its own contents by this much to keep icons and text off the row's edges.
 constexpr auto k_browser_row_pad_x = 6.0f;
+
+// The scrollbar sits close to the panel edge, so the rest of the rows' inset on that side belongs to the
+// scrolling content: it keeps the rows clear of the scrollbar, or of the edge when there isn't one.
+constexpr auto k_browser_scrollbar_edge_gap = 1.0f;
+constexpr auto k_browser_rows_inset_from_scrollbar = k_panel_rounding - k_browser_scrollbar_edge_gap;
 
 // The filters panel is a tree. A section (LIBRARIES, TAGS, ...) is a top-level branch; a collection or a
 // tag category is a branch within one; folder rows and pills are the leaves. Every branch's heading is a

@@ -21,13 +21,92 @@ void DrawDropShadow(DrawList& draw_list, Rect r, DropShadowOptions const& option
                             options.rounding.ValueOr(WwToPixels(k_corner_rounding)));
 }
 
+// Opaque light colours are only used on GuiSurface::Light. Everything else sits on something dark.
+static bool IsLightSurfaceColour(u32 colour) {
+    return (colour >> k_alpha_shift) == 0xff && RelativeLuminance(colour) > 0.4f;
+}
+
+[[maybe_unused]] static void DrawInsetShade(imgui::Context const& imgui,
+                                            Rect r,
+                                            f32 rounding,
+                                            Corners rounded_corners,
+                                            u8 alpha,
+                                            f32 height_ww = 6.0f) {
+    Rect const shade_r {.xywh = {r.x, r.y, r.w, Min(WwToPixels(height_ww), r.h / 2)}};
+    imgui.draw_list->AddRectFilled(shade_r,
+                                   Brush::Vertical(shade_r, {WebHex(0x000000, alpha), WebHex(0x000000, 0)}),
+                                   rounding,
+                                   rounded_corners & 0b1100);
+}
+
+// On GuiSurface::Light a control is told apart by its lightness against the panel: lighter is raised and
+// pressable, darker is sunk and holds a value. A hairline edge gives it its shape; the rest is only a hint
+// of depth.
+static void
+DrawLightControlSurface(imgui::Context const& imgui, Rect r, ControlSurfaceOptions const& options) {
+    auto const sunk = options.inset || options.pressed;
+    auto const hairline = HairlineThickness();
+
+    if constexpr (FLOE_GUI_EFFECTS) {
+        if (options.pressed)
+            imgui.draw_list->AddRectFilled(r,
+                                           WebHex(0x000000, 15),
+                                           options.rounding,
+                                           options.rounded_corners);
+
+        if (sunk)
+            DrawInsetShade(imgui, r, options.rounding, options.rounded_corners, 10, 3.0f);
+        else
+            imgui.draw_list->AddRectFilled(r,
+                                           Brush::Vertical(r, {WebHex(0x000000, 0), WebHex(0x000000, 5)}),
+                                           options.rounding,
+                                           options.rounded_corners);
+
+        // Under the bottom edge: light catching the lip of a sunk control, or the shadow of a raised one.
+        imgui.draw_list->AddHorizontalLine(r.x + options.rounding,
+                                           r.Right() - options.rounding,
+                                           r.Bottom() + (hairline / 2),
+                                           sunk ? WebHex(0xffffff, 153)
+                                                : WebHex(0x000000, options.emphasised ? 18 : 10),
+                                           hairline);
+    }
+
+    auto const edge_top_alpha = (u8)(sunk ? (options.emphasised ? 64 : 38) : (options.emphasised ? 64 : 48));
+    auto const edge_bottom_alpha =
+        (u8)(sunk ? (options.emphasised ? 48 : 31) : (options.emphasised ? 80 : 64));
+    if constexpr (FLOE_GUI_EFFECTS) {
+        imgui.draw_list->AddRect(
+            r,
+            Brush::Vertical(r, {WebHex(0x000000, edge_top_alpha), WebHex(0x000000, edge_bottom_alpha)}),
+            options.rounding,
+            options.rounded_corners,
+            hairline);
+    } else {
+        imgui.draw_list->AddRect(r,
+                                 WebHex(0x000000, (u8)((edge_top_alpha + edge_bottom_alpha) / 2)),
+                                 options.rounding,
+                                 options.rounded_corners,
+                                 hairline);
+    }
+}
+
 void DrawControlSurface(imgui::Context const& imgui,
                         Rect r,
                         u32 colour,
                         ControlSurfaceOptions const& options) {
     imgui.draw_list->AddRectFilled(r, colour, options.rounding, options.rounded_corners);
 
+    if (IsLightSurfaceColour(colour)) {
+        DrawLightControlSurface(imgui, r, options);
+        return;
+    }
+
     if constexpr (FLOE_GUI_EFFECTS) {
+        if (options.inset) {
+            DrawInsetShade(imgui, r, options.rounding, options.rounded_corners, 40);
+            return;
+        }
+
         // Lit from above: the surface shades a little towards its bottom, and its top edge catches the light,
         // fading to the hint of a border around the rest. At rest it is nearly flat: little more than a faint
         // outline.
@@ -53,18 +132,44 @@ void DrawControlSurface(imgui::Context const& imgui,
     }
 }
 
+void DrawTabTrack(imgui::Context const& imgui, Rect r) {
+    if constexpr (FLOE_GUI_EFFECTS) DrawInsetShade(imgui, r, 0, 0, 10, 4.0f);
+    auto const hairline = HairlineThickness();
+    imgui.draw_list->AddHorizontalLine(r.x,
+                                       r.Right(),
+                                       r.Bottom() - (hairline / 2),
+                                       ToU32({.c = Col::Surface0}),
+                                       hairline);
+}
+
+void DrawSelectedTabEdge(imgui::Context const& imgui, Rect r) {
+    auto const rounding = WwToPixels(k_corner_rounding);
+    auto const hairline = HairlineThickness();
+
+    // The tab is open at the bottom, where it joins the panel.
+    imgui.draw_list->PushClipRect(r, true);
+    imgui.draw_list->AddRect({.xywh = {r.x, r.y, r.w, r.h + rounding + hairline}},
+                             ToU32({.c = Col::Surface0}),
+                             rounding,
+                             0b1100,
+                             hairline);
+    imgui.draw_list->PopClipRect();
+
+    if constexpr (FLOE_GUI_EFFECTS)
+        imgui.draw_list->AddHorizontalLine(r.x + rounding,
+                                           r.Right() - rounding,
+                                           r.y + (hairline * 1.5f),
+                                           WebHex(0xffffff, 255),
+                                           hairline);
+}
+
 void DrawGraphBackground(imgui::Context const& imgui, Rect window_r, u32 colour) {
     auto const rounding = WwToPixels(k_corner_rounding);
     imgui.draw_list->AddRectFilled(window_r, colour, rounding);
 
     if constexpr (FLOE_GUI_EFFECTS) {
         // A subtle inset: shade falling from the top edge, and a faint light line along the bottom.
-        Rect const shade_r {
-            .xywh = {window_r.x, window_r.y, window_r.w, Min(WwToPixels(6.0f), window_r.h / 2)}};
-        imgui.draw_list->AddRectFilled(shade_r,
-                                       Brush::Vertical(shade_r, {WebHex(0x000000, 40), WebHex(0x000000, 0)}),
-                                       rounding,
-                                       0b1100);
+        DrawInsetShade(imgui, window_r, rounding, 0b1111, 40);
         auto const edge_thickness = HairlineThickness();
         imgui.draw_list->AddHorizontalLine(window_r.x + rounding,
                                            window_r.Right() - rounding,
@@ -976,8 +1081,8 @@ static void DrawScrollbar(imgui::Context const& imgui,
                           imgui::ViewportScrollbar const& bar,
                           usize bar_index,
                           ScrollbarColours const& colours) {
-    auto const rounding = WwToPixels(1.5f);
     auto const inset = Max(1.0f, Round(WwToPixels(1.0f)));
+    auto const rounding = (Min(bar.handle.w, bar.handle.h) / 2) - inset;
 
     // Channel.
     {
@@ -985,7 +1090,7 @@ static void DrawScrollbar(imgui::Context const& imgui,
         if (bar.buttons)
             channel = Rect::FromMinMax(Min(channel.Min(), (*bar.buttons)[0].rect.Min()),
                                        Max(channel.Max(), (*bar.buttons)[1].rect.Max()));
-        imgui.draw_list->AddRectFilled(channel, colours.channel, rounding);
+        imgui.draw_list->AddRectFilled(channel, colours.channel, rounding + inset);
     }
 
     // Buttons.
@@ -1046,14 +1151,23 @@ void DrawGlassScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars 
 
 static void
 DrawOpaqueScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars, bool dark_mode) {
-    ScrollbarColours const colours {
-        .channel = ToU32({.c = Col::Surface0, .dark_mode = dark_mode}),
-        .handle = ToU32({.c = Col::Overlay0, .dark_mode = dark_mode}),
-        .handle_viewport_hovered = ToU32({.c = Col::Overlay1, .dark_mode = dark_mode}),
-        .handle_hot = ToU32({.c = Col::Overlay2, .dark_mode = dark_mode}),
-        .arrow = ToU32({.c = Col::Overlay1, .dark_mode = dark_mode}),
-        .arrow_hot = ToU32({.c = Col::Text, .dark_mode = dark_mode}),
-        .button_back_hot = ToU32({.c = Col::Surface2, .dark_mode = dark_mode}),
+    auto const colours = dark_mode ? ScrollbarColours {
+        .channel = ToU32({.c = Col::Surface0, .dark_mode = true}),
+        .handle = ToU32({.c = Col::Overlay0, .dark_mode = true}),
+        .handle_viewport_hovered = ToU32({.c = Col::Overlay1, .dark_mode = true}),
+        .handle_hot = ToU32({.c = Col::Overlay2, .dark_mode = true}),
+        .arrow = ToU32({.c = Col::Overlay1, .dark_mode = true}),
+        .arrow_hot = ToU32({.c = Col::Text, .dark_mode = true}),
+        .button_back_hot = ToU32({.c = Col::Surface2, .dark_mode = true}),
+        .handle_is_control_surface = false,
+    } : ScrollbarColours {
+        .channel = ToU32({.c = Col::Background1}),
+        .handle = ToU32({.c = Col::Surface2}),
+        .handle_viewport_hovered = ToU32({.c = Col::Overlay0}),
+        .handle_hot = ToU32({.c = Col::Overlay1}),
+        .arrow = ToU32({.c = Col::Overlay0}),
+        .arrow_hot = ToU32({.c = Col::Text}),
+        .button_back_hot = ToU32({.c = Col::Background2}),
         .handle_is_control_surface = false,
     };
     for (auto const bar_index : Range(bars.size))
@@ -1087,20 +1201,36 @@ void DrawFloatingPanelOutline(imgui::Context const& imgui, Rect r, f32 rounding)
     imgui.draw_list->PopClipRect();
 }
 
-void DrawModalViewportBackgroundWithFullscreenDim(imgui::Context const& imgui) {
-    DrawFullscreenDim(imgui);
-
+static void DrawLightPanelBackground(imgui::Context const& imgui, Col fill = {.c = Col::Background0}) {
     auto const rounding = WwToPixels(k_panel_rounding);
     auto const r = imgui.curr_viewport->unpadded_bounds;
     DrawDropShadow(*imgui.draw_list, r, {.rounding = rounding});
-    imgui.draw_list->AddRectFilled(r, ToU32({.c = Col::Background0}), rounding);
+    imgui.draw_list->AddRectFilled(r, ToU32(fill), rounding);
+    imgui.draw_list->AddRect(r, WebHex(0x000000, 36), rounding, 0b1111, HairlineThickness());
+
+    if constexpr (FLOE_GUI_EFFECTS) {
+        // The panel's top edge catches the light.
+        GradientStop const edge_stops[] {
+            {0.0f, WebHex(0xffffff, 255)},
+            {0.2f, WebHex(0xffffff, 0)},
+        };
+        imgui.draw_list->AddRect(r,
+                                 Brush::Vertical(r, Gradient {edge_stops}),
+                                 rounding,
+                                 0b1111,
+                                 HairlineThickness());
+    }
 }
 
-void DrawOverlayViewportBackground(imgui::Context const& imgui) {
-    auto const rounding = WwToPixels(k_panel_rounding);
-    auto const r = imgui.curr_viewport->unpadded_bounds;
-    DrawDropShadow(*imgui.draw_list, r, {.rounding = rounding});
-    imgui.draw_list->AddRectFilled(r, ToU32({.c = Col::Background0}), rounding);
+void DrawModalViewportBackgroundWithFullscreenDim(imgui::Context const& imgui) {
+    DrawFullscreenDim(imgui);
+    DrawLightPanelBackground(imgui);
+}
+
+void DrawOverlayViewportBackground(imgui::Context const& imgui) { DrawLightPanelBackground(imgui); }
+
+void DrawLightPopupMenuBackground(imgui::Context const& imgui) {
+    DrawLightPanelBackground(imgui, {.c = Col::White});
 }
 
 void DrawDarkPopupMenuBackground(imgui::Context const& imgui) {
