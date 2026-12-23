@@ -100,6 +100,10 @@ struct Gradient {
     u8 num_stops;
 };
 
+// How the ends of an open stroke are drawn. Butt ends stop at the end points, round ends extend past them by
+// half the thickness.
+enum class LineCap : u8 { Butt, Round };
+
 // Brushes use absolute coordinates, the same as the shapes they colour.
 struct Brush {
     enum class Type : u8 { Solid, Linear, Radial };
@@ -222,7 +226,7 @@ struct DrawList {
 
     // The line is centred exactly on the given points, which suits diagonal or moving lines. For gridlines,
     // dividers and other lines that should be crisp, use AddHorizontalLine or AddVerticalLine.
-    void AddLine(f32x2 a, f32x2 b, u32 colour, f32 thickness = 1.0f);
+    void AddLine(f32x2 a, f32x2 b, u32 colour, f32 thickness = 1.0f, LineCap cap = LineCap::Butt);
 
     // These snap to whole pixels across their thickness, so are always crisp.
     void AddHorizontalLine(f32 x0, f32 x1, f32 y, u32 colour, f32 thickness = 1.0f);
@@ -231,7 +235,8 @@ struct DrawList {
     // Draws inside the rect, snapped to whole pixels.
     void AddBorderEdges(Rect r, u32 colour, Edges edges, f32 thickness = 1.0f);
 
-    void AddPolyline(Span<f32x2 const> points, u32 col, bool closed, f32 thickness);
+    void
+    AddPolyline(Span<f32x2 const> points, u32 col, bool closed, f32 thickness, LineCap cap = LineCap::Butt);
 
     void AddConvexPolyFilled(Span<f32x2 const> points, u32 col);
 
@@ -253,7 +258,11 @@ struct DrawList {
                  f32 thickness = 1.0f);
     void AddCircleFilled(f32x2 centre, f32 radius, Brush const& brush);
     void AddConvexPolyFilled(Span<f32x2 const> points, Brush const& brush);
-    void AddPolyline(Span<f32x2 const> points, Brush const& brush, bool closed, f32 thickness);
+    void AddPolyline(Span<f32x2 const> points,
+                     Brush const& brush,
+                     bool closed,
+                     f32 thickness,
+                     LineCap cap = LineCap::Butt);
     void AddText(f32x2 pos, Brush const& brush, String str, AddTextOptions const& options = {});
 
     // Recolours every vertex from first_vtx_index onwards with the brush, keeping each vertex's alpha as a
@@ -362,12 +371,12 @@ struct DrawList {
         PathClear();
     }
 
-    void PathStroke(u32 col, bool closed, f32 thickness = 1.0f) {
-        AddPolyline(path, col, closed, thickness);
+    void PathStroke(u32 col, bool closed, f32 thickness = 1.0f, LineCap cap = LineCap::Butt) {
+        AddPolyline(path, col, closed, thickness, cap);
         PathClear();
     }
-    void PathStroke(Brush const& brush, bool closed, f32 thickness = 1.0f) {
-        AddPolyline(path, brush, closed, thickness);
+    void PathStroke(Brush const& brush, bool closed, f32 thickness = 1.0f, LineCap cap = LineCap::Butt) {
+        AddPolyline(path, brush, closed, thickness, cap);
         PathClear();
     }
 

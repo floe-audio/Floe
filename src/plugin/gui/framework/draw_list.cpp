@@ -611,14 +611,34 @@ static void AddBrushCutPolygon(DrawList& draw_list, Span<f32x2 const> polygon, B
 }
 
 // An anti-aliased stroke fades over a 1px ramp centred on its true edge, using vertex alpha. A blurred stroke
-// fades from its centre to its outer edge using a blur curve from the texture, and has round ends.
+// fades from its centre to its outer edge using a blur curve from the texture, and always has round ends.
 struct StrokeProfile {
     f32 solid_half_width;
     f32 outer_half_width;
     f32x2 solid_uv;
     f32x2 outer_uv;
     bool blurred;
+    bool round_caps;
 };
+
+// How much of the ribbon's half-width each side of a section reaches, from 0 to 1.
+struct SideReach {
+    f32 left;
+    f32 right;
+};
+
+// On the inside of a curve that's tighter than the ribbon is wide, the ribbon would reach past the curve's
+// centre and fold back over itself, blending twice where it overlaps. Round joins limit their inside
+// themselves.
+static SideReach
+JoinReach(StrokeProfile const& profile, f32x2 direction_in, f32x2 direction_out, f32 shortest_segment) {
+    auto const cos_turn = Clamp(Dot(direction_in, direction_out), -1.0f, 1.0f);
+    auto const tan_half_turn = Sqrt((1 - cos_turn) / (1 + cos_turn));
+    auto const distance_to_centre = shortest_segment * 0.5f / Max(tan_half_turn, 1e-6f);
+    auto const inside_reach = Min(1.0f, distance_to_centre / profile.outer_half_width);
+    if (Cross(direction_in, direction_out) >= 0) return {.left = 1, .right = inside_reach};
+    return {.left = inside_reach, .right = 1};
+}
 
 // A stroke is a ribbon: a sequence of cross-sections, with consecutive sections joined by quads. Each section
 // has 4 vertices: transparent edge, solid edge, solid edge, transparent edge. Nothing overlaps, so
@@ -641,15 +661,30 @@ struct StrokeWriter {
         }
     }
 
-    // left and right are the directions to the ribbon's edges, scaled by the miter.
-    void AddSection(f32x2 point, f32x2 left, f32x2 right, u32 section_col) {
+    // left and right are the directions to the ribbon's edges, scaled by the miter. A side whose reach is
+    // less than 1 stops short of the ribbon's full width; its texture coordinate stops short to match.
+    void AddSection(f32x2 point,
+                    f32x2 left,
+                    f32x2 right,
+                    u32 section_col,
+                    f32 left_reach = 1,
+                    f32 right_reach = 1) {
         auto const solid = profile.solid_half_width;
         auto const outer = profile.outer_half_width;
         auto const outer_col = profile.blurred ? section_col : section_col & k_alpha_mask_inv;
-        vtx[0] = {.pos = point + (left * outer), .uv = profile.outer_uv, .col = outer_col};
+        auto const edge = [&](f32x2 direction, f32 reach) {
+            auto const distance = Max(outer * reach, solid);
+            auto const uv_fraction = (distance - solid) / (outer - solid);
+            return DrawVert {
+                .pos = point + (direction * distance),
+                .uv = profile.solid_uv + ((profile.outer_uv - profile.solid_uv) * uv_fraction),
+                .col = outer_col,
+            };
+        };
+        vtx[0] = edge(left, left_reach);
         vtx[1] = {.pos = point + (left * solid), .uv = profile.solid_uv, .col = section_col};
         vtx[2] = {.pos = point + (right * solid), .uv = profile.solid_uv, .col = section_col};
-        vtx[3] = {.pos = point + (right * outer), .uv = profile.outer_uv, .col = outer_col};
+        vtx[3] = edge(right, right_reach);
         vtx += k_vtx_per_section;
         if (num_sections) Connect(next_idx - k_vtx_per_section, next_idx);
         next_idx += k_vtx_per_section;
@@ -657,27 +692,34 @@ struct StrokeWriter {
     }
 
     // towards_line points from the end into the line.
-    void AddCap(f32x2 point, f32x2 towards_line, f32 segment_length, f32x2 left, bool is_start) {
-        if (profile.blurred) {
-            AddRoundCap(point, towards_line, left, is_start);
+    // reach is the neighbouring join's, so that the end lines up with it.
+    void
+    AddCap(f32x2 point, f32x2 towards_line, f32 segment_length, f32x2 left, bool is_start, SideReach reach) {
+        if (profile.round_caps) {
+            AddRoundCap(point, towards_line, left, is_start, reach);
             return;
         }
         auto const inside = point + (towards_line * Min(k_half_fringe, segment_length * 0.5f));
         auto const outside = point - (towards_line * k_half_fringe);
         auto const transparent = col & k_alpha_mask_inv;
-        if (is_start) AddSection(outside, left, -left, transparent);
-        AddSection(inside, left, -left, col);
-        if (!is_start) AddSection(outside, left, -left, transparent);
+        if (is_start) AddSection(outside, left, -left, transparent, reach.left, reach.right);
+        AddSection(inside, left, -left, col, reach.left, reach.right);
+        if (!is_start) AddSection(outside, left, -left, transparent, reach.left, reach.right);
     }
 
     // A half-turn around the end: the sections swing round until both sides of the ribbon meet behind it.
-    void AddRoundCap(f32x2 point, f32x2 towards_line, f32x2 left, bool is_start) {
+    void AddRoundCap(f32x2 point, f32x2 towards_line, f32x2 left, bool is_start, SideReach reach) {
         auto const num_segments = NumRoundCapSegments(profile);
         for (auto const segment_index : Range(num_segments + 1)) {
             auto const fraction = (f32)segment_index / (f32)num_segments;
             auto const angle = (is_start ? 1 - fraction : fraction) * k_pi<> * 0.5f;
             auto const behind = towards_line * -Sin(angle);
-            AddSection(point, (left * Cos(angle)) + behind, (-left * Cos(angle)) + behind, col);
+            AddSection(point,
+                       (left * Cos(angle)) + behind,
+                       (-left * Cos(angle)) + behind,
+                       col,
+                       reach.left,
+                       reach.right);
         }
     }
 
@@ -690,7 +732,8 @@ struct StrokeWriter {
         auto const normal_out = LeftNormal(direction_out);
         if (!NeedsRoundJoin(direction_in, direction_out)) {
             auto const offset = MiterOffset(normal_in, normal_out, k_miter_limit);
-            AddSection(point, offset, -offset, col);
+            auto const reach = JoinReach(profile, direction_in, direction_out, shortest_segment);
+            AddSection(point, offset, -offset, col, reach.left, reach.right);
             return;
         }
 
@@ -764,7 +807,7 @@ static void AddStroke(DrawList& draw_list,
 
     // Each cap replaces its point's section.
     auto max_sections =
-        num_points + (closed ? 0 : 2 * (profile.blurred ? StrokeWriter::NumRoundCapSegments(profile) : 1));
+        num_points + (closed ? 0 : 2 * (profile.round_caps ? StrokeWriter::NumRoundCapSegments(profile) : 1));
     {
         auto previous = segment(closed ? num_segments - 1 : 0);
         for (auto const index : Range(closed ? 0u : 1u, num_segments)) {
@@ -787,9 +830,23 @@ static void AddStroke(DrawList& draw_list,
         .profile = profile,
     };
 
+    // Caps take the reach of the join next to them, or none if that's a round join.
+    auto const neighbouring_reach = [&](u32 join_index) -> SideReach {
+        if (num_points < 3) return {1, 1};
+        auto const in = segment(join_index - 1);
+        auto const out = segment(join_index);
+        if (StrokeWriter::NeedsRoundJoin(in.direction, out.direction)) return {1, 1};
+        return JoinReach(profile, in.direction, out.direction, Min(in.length, out.length));
+    };
+
     auto previous = segment(closed ? num_segments - 1 : 0);
     if (!closed)
-        writer.AddCap(points[0], previous.direction, previous.length, LeftNormal(previous.direction), true);
+        writer.AddCap(points[0],
+                      previous.direction,
+                      previous.length,
+                      LeftNormal(previous.direction),
+                      true,
+                      neighbouring_reach(1));
     for (auto const index : Range(closed ? 0u : 1u, num_segments)) {
         auto const next = segment(index);
         writer.AddJoin(points[index], previous.direction, next.direction, Min(previous.length, next.length));
@@ -802,7 +859,8 @@ static void AddStroke(DrawList& draw_list,
                       -previous.direction,
                       previous.length,
                       LeftNormal(previous.direction),
-                      false);
+                      false,
+                      neighbouring_reach(num_points - 2));
 
     draw_list.PrimUnreserve((u32)((draw_list.idx_write_ptr + max_idx) - writer.idx),
                             (u32)((draw_list.vtx_write_ptr + max_vtx) - writer.vtx));
@@ -811,7 +869,7 @@ static void AddStroke(DrawList& draw_list,
     draw_list.vtx_current_idx = writer.next_idx;
 }
 
-void DrawList::AddPolyline(Span<f32x2 const> points, u32 col, bool closed, f32 thickness) {
+void DrawList::AddPolyline(Span<f32x2 const> points, u32 col, bool closed, f32 thickness, LineCap cap) {
     // Strokes can't be drawn narrower than a pixel, so fade them out instead.
     col = ScaleAlpha(col, Clamp01(thickness));
     auto const half_width = Max(thickness, 1.0f) * 0.5f;
@@ -825,6 +883,7 @@ void DrawList::AddPolyline(Span<f32x2 const> points, u32 col, bool closed, f32 t
                   .solid_uv = fonts.atlas.tex_uv_white_pixel,
                   .outer_uv = fonts.atlas.tex_uv_white_pixel,
                   .blurred = false,
+                  .round_caps = cap == LineCap::Round,
               });
 }
 
@@ -865,6 +924,8 @@ static void AddConvexFill(DrawList& draw_list, Span<f32x2 const> all_points, u32
         return LeftNormal(delta) * (outward_sign / Length(delta));
     };
 
+    auto const solid_points = brush ? draw_list.scratch_arena.Alloc<f32x2>(num_points) : Span<f32x2> {};
+
     auto& vtx = draw_list.vtx_write_ptr;
     auto& idx = draw_list.idx_write_ptr;
     auto previous_normal = edge_normal(num_points - 1);
@@ -872,7 +933,9 @@ static void AddConvexFill(DrawList& draw_list, Span<f32x2 const> all_points, u32
         auto const normal = edge_normal(index);
         auto const offset = MiterOffset(previous_normal, normal, 2.0f);
         previous_normal = normal;
-        *vtx++ = {.pos = points[index] - (offset * inset), .uv = uv, .col = col};
+        auto const solid_point = points[index] - (offset * inset);
+        if (brush) solid_points[index] = solid_point;
+        *vtx++ = {.pos = solid_point, .uv = uv, .col = col};
         *vtx++ = {
             .pos = points[index] + (offset * k_half_fringe),
             .uv = uv,
@@ -899,12 +962,7 @@ static void AddConvexFill(DrawList& draw_list, Span<f32x2 const> all_points, u32
     }
     draw_list.vtx_current_idx += num_points * 2;
 
-    if (brush) {
-        auto const solid_points = draw_list.scratch_arena.Alloc<f32x2>(num_points);
-        for (auto const index : Range(num_points))
-            solid_points[index] = draw_list.vtx_buffer[solid_idx(index)].pos;
-        AddBrushCutPolygon(draw_list, solid_points, *brush, col);
-    }
+    if (brush) AddBrushCutPolygon(draw_list, solid_points, *brush, col);
 }
 
 void DrawList::AddConvexPolyFilled(Span<f32x2 const> points, u32 col) {
@@ -1011,8 +1069,8 @@ void DrawList::PathRect(f32x2 a, f32x2 b, f32 rounding, Corners corners_to_round
     corner(f32x2 {a.x, b.y}, 0b0001);
 }
 
-void DrawList::AddLine(f32x2 a, f32x2 b, u32 col, f32 thickness) {
-    AddPolyline(Array {a, b}, col, false, thickness);
+void DrawList::AddLine(f32x2 a, f32x2 b, u32 col, f32 thickness, LineCap cap) {
+    AddPolyline(Array {a, b}, col, false, thickness, cap);
 }
 
 // Fractional borders and gridlines would be smeared across an extra row of pixels.
@@ -1580,9 +1638,13 @@ void DrawList::AddConvexPolyFilled(Span<f32x2 const> points, Brush const& brush)
     ApplyBrush(first_vtx_index, brush);
 }
 
-void DrawList::AddPolyline(Span<f32x2 const> points, Brush const& brush, bool closed, f32 thickness) {
+void DrawList::AddPolyline(Span<f32x2 const> points,
+                           Brush const& brush,
+                           bool closed,
+                           f32 thickness,
+                           LineCap cap) {
     if (brush.type == Brush::Type::Solid) {
-        AddPolyline(points, brush.gradient.stops[0].colour, closed, thickness);
+        AddPolyline(points, brush.gradient.stops[0].colour, closed, thickness, cap);
         return;
     }
     auto const first_vtx_index = (u32)vtx_buffer.size;
@@ -1592,7 +1654,8 @@ void DrawList::AddPolyline(Span<f32x2 const> points, Brush const& brush, bool cl
         InsertCutPoints(scratch_arena, points, brush, closed, (Max(thickness, 1.0f) * 0.5f) + k_half_fringe),
         k_brush_mask_col,
         closed,
-        thickness);
+        thickness,
+        cap);
     ApplyBrush(first_vtx_index, brush);
 }
 
@@ -1674,6 +1737,7 @@ void DrawList::AddPolylineGlow(Span<f32x2 const> points,
                   .solid_uv = BlurCurveUv(fonts.atlas, 0, v),
                   .outer_uv = BlurCurveUv(fonts.atlas, 1, v),
                   .blurred = true,
+                  .round_caps = true,
               });
     ApplyBrush(first_vtx_index, brush);
 }
@@ -1780,6 +1844,19 @@ TEST_CASE(TestDrawListStrokes) {
                               4);
             });
             CHECK(geometry.min.y >= 50 - 2.5f - 0.01f);
+        }
+    }
+
+    SUBCASE("round caps add a circle's worth of coverage and reach past the ends") {
+        for (auto const thickness : Array {1.0f, 3.0f, 8.0f}) {
+            CAPTURE(thickness);
+            auto const geometry = MeasureGeometry(tester, [&](DrawList& d) {
+                d.AddLine(f32x2 {20, 30}, f32x2 {70, 30}, k_test_col, thickness, LineCap::Round);
+            });
+            auto const radius = thickness * 0.5f;
+            CHECK_APPROX_EQ(geometry.coverage, (50 * thickness) + (k_pi<> * radius * radius), 0.5f);
+            CHECK_APPROX_EQ(geometry.min.x, 20 - radius - k_half_fringe, 0.01f);
+            CHECK_APPROX_EQ(geometry.max.x, 70 + radius + k_half_fringe, 0.01f);
         }
     }
 
@@ -2036,6 +2113,32 @@ TEST_CASE(TestDrawListGlows) {
                               false,
                               3,
                               12);
+            d.EndDraw();
+
+            u32 num_clockwise = 0;
+            u32 num_anticlockwise = 0;
+            for (u32 idx = 0; idx < d.idx_buffer.size; idx += 3) {
+                auto const p0 = d.vtx_buffer[d.idx_buffer[idx]].pos;
+                auto const p1 = d.vtx_buffer[d.idx_buffer[idx + 1]].pos;
+                auto const p2 = d.vtx_buffer[d.idx_buffer[idx + 2]].pos;
+                auto const twice_area = Cross(p1 - p0, p2 - p0);
+                if (twice_area > 0.001f) ++num_clockwise;
+                if (twice_area < -0.001f) ++num_anticlockwise;
+            }
+            CHECK(num_clockwise == 0 || num_anticlockwise == 0);
+        }
+    }
+
+    SUBCASE("glows wider than their curve don't fold past its centre") {
+        // A fold shows up as triangles wound the opposite way to the rest of the ribbon.
+        for (auto const glow_radius : Array {10.0f, 16.0f, 22.0f, 40.0f}) {
+            CAPTURE(glow_radius);
+            NullRenderer renderer;
+            Fonts fonts;
+            DrawList d {renderer, fonts, tester.scratch_arena};
+            d.BeginDraw();
+            d.PathArcTo(f32x2 {100, 100}, 20.9f, 2.35f, 4.9f);
+            d.AddPolylineGlow(d.path, k_test_col, false, 5, glow_radius);
             d.EndDraw();
 
             u32 num_clockwise = 0;
