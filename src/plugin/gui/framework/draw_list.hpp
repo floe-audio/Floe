@@ -430,6 +430,7 @@ struct DrawList {
     void EndDraw() {
         PopTextureHandle();
         PopClipRect();
+        ASSERT(vtx_buffer.size <= (usize)LargestRepresentableValue<DrawIdx>() + 1);
     }
 
     //
