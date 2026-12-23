@@ -339,16 +339,39 @@ void DrawVerticalSlider(imgui::Context& imgui,
     auto const is_interacting =
         !options.is_fake && (imgui.IsHot(id) || imgui.IsActive(id, MouseButton::Left));
 
+    struct SliderGeometry {
+        f32 channel_width;
+        f32 handle_height;
+        f32 handle_pad;
+        f32 handle_rounding;
+    };
+    auto const geometry = ({
+        SliderGeometry g;
+        if constexpr (FLOE_GUI_EFFECTS) {
+            // Proportional to the slider so that it keeps the same shape at every size.
+            g.channel_width = r.w * 0.25f;
+            g.handle_height = r.w * 0.5f;
+            g.handle_pad = r.w * 0.0625f;
+            g.handle_rounding = r.w * 0.0625f;
+        } else {
+            g.channel_width = WwToPixels(4.0f);
+            g.handle_height = WwToPixels(8.0f);
+            g.handle_pad = WwToPixels(1.0f);
+            g.handle_rounding = WwToPixels(1.0f);
+        }
+        g;
+    });
+
     // Thin channel background (centred within the full rect)
     auto const channel_col = ToU32({.c = Col::Black, .alpha = 80});
-    auto const channel_width = WwToPixels(4.0f);
+    auto const channel_width = geometry.channel_width;
     auto const channel_x = r.x + ((r.w - channel_width) / 2);
     Rect const channel_r {.x = channel_x, .y = r.y, .w = channel_width, .h = r.h};
     imgui.draw_list->AddRectFilled(channel_r, channel_col, rounding);
 
     // Handle dimensions
-    auto const handle_height = WwToPixels(8.0f);
-    auto const handle_pad = WwToPixels(1.0f);
+    auto const handle_height = geometry.handle_height;
+    auto const handle_pad = geometry.handle_pad;
     auto const usable_height = r.h - handle_height;
     auto const handle_y = r.y + ((1 - percent) * usable_height);
 
@@ -358,30 +381,55 @@ void DrawVerticalSlider(imgui::Context& imgui,
         auto highlight_col = options.highlight_col;
         if (options.greyed_out) highlight_col = WithAlphaU8(highlight_col, 105);
 
-        if (options.modulation_percent) {
-            // Modulation: fill from modulated position to bottom of channel
-            auto const mod_percent = Clamp(*options.modulation_percent, 0.0f, 1.0f);
-            auto const mod_y = r.y + ((1 - mod_percent) * usable_height) + (handle_height / 2);
-            auto const fill_top = mod_y;
-            auto const fill_bottom = channel_r.Bottom();
-            if (fill_bottom > fill_top) {
-                Corners const corners = fill_top <= channel_r.y ? 0b1111 : 0b0011;
-                imgui.draw_list->AddRectFilled(f32x2 {channel_r.x, Max(fill_top, channel_r.y)},
-                                               f32x2 {channel_r.Right(), fill_bottom},
-                                               highlight_col,
-                                               rounding,
-                                               corners);
+        auto const fill_top = ({
+            f32 y;
+            if (options.modulation_percent) {
+                // Modulation: fill from modulated position to bottom of channel
+                auto const mod_percent = Clamp(*options.modulation_percent, 0.0f, 1.0f);
+                y = Max(r.y + ((1 - mod_percent) * usable_height) + (handle_height / 2), channel_r.y);
+            } else {
+                // No modulation: fill from handle to bottom of channel
+                y = handle_centre_y;
             }
-        } else {
-            // No modulation: fill from handle to bottom of channel
-            auto const fill_top = handle_centre_y;
-            auto const fill_bottom = channel_r.Bottom();
-            if (fill_bottom > fill_top) {
-                imgui.draw_list->AddRectFilled(f32x2 {channel_r.x, fill_top},
-                                               f32x2 {channel_r.Right(), fill_bottom},
-                                               highlight_col,
-                                               rounding,
-                                               0b0011);
+            y;
+        });
+        auto const fill_bottom = channel_r.Bottom();
+        if (fill_bottom > fill_top) {
+            if constexpr (FLOE_GUI_EFFECTS) {
+                auto const centre_x = channel_r.CentreX();
+                if (!options.greyed_out) {
+                    // The glow is brightest at the value, fading down the fill.
+                    f32x2 const tip {centre_x, fill_top};
+                    auto const glow_col = ChangeAlpha(highlight_col, is_interacting ? 0.25f : 0.05f);
+                    f32x2 const glow_line[] {tip, {centre_x, fill_bottom}};
+                    imgui.draw_list->AddPolylineGlow(
+                        glow_line,
+                        Brush::Radial(tip, r.w * 2.5f, {glow_col, glow_col & k_alpha_mask_inv}),
+                        false,
+                        channel_width,
+                        r.w * 0.4f);
+                }
+            }
+
+            Corners const corners = (options.modulation_percent && fill_top <= channel_r.y) ? 0b1111 : 0b0011;
+            imgui.draw_list->AddRectFilled(f32x2 {channel_r.x, fill_top},
+                                           f32x2 {channel_r.Right(), fill_bottom},
+                                           highlight_col,
+                                           rounding,
+                                           corners);
+
+            if constexpr (FLOE_GUI_EFFECTS) {
+                // A thin, lighter line down the middle of the fill.
+                auto const line_width = channel_width * 0.4f;
+                auto const inset = line_width / 2;
+                if (fill_bottom - fill_top > line_width) {
+                    imgui.draw_list->AddLine(f32x2 {channel_r.CentreX(), fill_top + inset},
+                                             f32x2 {channel_r.CentreX(), fill_bottom - inset},
+                                             WithAlphaU8(LerpColours(highlight_col, WebHex(0xffffff), 0.4f),
+                                                         (u8)(highlight_col >> k_alpha_shift)),
+                                             line_width,
+                                             LineCap::Round);
+                }
             }
         }
     }
@@ -416,7 +464,7 @@ void DrawVerticalSlider(imgui::Context& imgui,
         if (is_interacting) handle_col = ToU32({.c = Col::White});
 
         // Handle drop shadow
-        auto const handle_rounding = WwToPixels(1.0f);
+        auto const handle_rounding = geometry.handle_rounding;
         auto const shadow_offset = WwToPixels(1.0f);
         auto const shadow_col = ToU32({.c = Col::Black, .alpha = 60});
         Rect const shadow_r {
@@ -427,18 +475,48 @@ void DrawVerticalSlider(imgui::Context& imgui,
         };
         imgui.draw_list->AddRectFilled(shadow_r, shadow_col, handle_rounding);
 
-        // Handle body
-        imgui.draw_list->AddRectFilled(handle_r, handle_col, handle_rounding);
+        if constexpr (FLOE_GUI_EFFECTS) {
+            imgui.draw_list->AddRectFilled(
+                handle_r,
+                Brush::Vertical(handle_r, {handle_col, LerpColours(handle_col, WebHex(0x000000), 0.07f)}),
+                handle_rounding);
 
-        // Centre groove line on the handle
-        auto const groove_y = handle_r.y + (handle_r.h / 2);
-        auto const groove_inset = WwToPixels(1.5f);
-        auto const groove_col = WithAlphaU8(channel_col, 120);
-        imgui.draw_list->AddHorizontalLine(handle_r.x + groove_inset,
-                                           handle_r.Right() - groove_inset,
-                                           groove_y,
-                                           groove_col,
-                                           WwToPixels(1.0f));
+            // Subtle edges: light catching the top of the handle, and a faint dark line along its bottom.
+            auto const edge_thickness = Max(1.0f, handle_r.h * 0.1f);
+            auto const edge_inset = handle_rounding;
+            imgui.draw_list->AddLine(f32x2 {handle_r.x + edge_inset, handle_r.y + (edge_thickness / 2)},
+                                     f32x2 {handle_r.Right() - edge_inset, handle_r.y + (edge_thickness / 2)},
+                                     WebHex(0xffffff, 95),
+                                     edge_thickness);
+            imgui.draw_list->AddLine(
+                f32x2 {handle_r.x + edge_inset, handle_r.Bottom() - (edge_thickness / 2)},
+                f32x2 {handle_r.Right() - edge_inset, handle_r.Bottom() - (edge_thickness / 2)},
+                WebHex(0x000000, 40),
+                edge_thickness);
+
+            // Centre groove, sized to the handle with its rounded ends kept inside it.
+            auto const groove_weight = Max(1.0f, handle_r.h * 0.14f);
+            auto const groove_inset = (handle_r.w * 0.16f) + (groove_weight / 2);
+            auto const groove_y = handle_r.y + (handle_r.h / 2);
+            imgui.draw_list->AddLine(f32x2 {handle_r.x + groove_inset, groove_y},
+                                     f32x2 {handle_r.Right() - groove_inset, groove_y},
+                                     WithAlphaU8(channel_col, 120),
+                                     groove_weight,
+                                     LineCap::Round);
+        } else {
+            // Handle body
+            imgui.draw_list->AddRectFilled(handle_r, handle_col, handle_rounding);
+
+            // Centre groove line on the handle
+            auto const groove_y = handle_r.y + (handle_r.h / 2);
+            auto const groove_inset = WwToPixels(1.5f);
+            auto const groove_col = WithAlphaU8(channel_col, 120);
+            imgui.draw_list->AddHorizontalLine(handle_r.x + groove_inset,
+                                               handle_r.Right() - groove_inset,
+                                               groove_y,
+                                               groove_col,
+                                               WwToPixels(1.0f));
+        }
     }
 }
 
