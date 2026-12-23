@@ -743,7 +743,7 @@ struct TableFields<Region::Playback> {
                 return {
                     .name = "one_shot",
                     .description_sentence =
-                        "If true, this region is a one-shot: it ignores the key being released, has no volume envelope, never loops, and plays out entirely - suitable for drum hits. note-off and note-end regions are always one-shots.",
+                        "If true, this region is a one-shot: it ignores the key being released, has no volume envelope, never loops, and plays out entirely - suitable for drum hits. When the layer is set to a granular mode this is ignored, and the region plays like any other. note-off and note-end regions are always one-shots.",
                     .example = "false",
                     .default_value = "false",
                     .lua_type = LUA_TBOOLEAN,

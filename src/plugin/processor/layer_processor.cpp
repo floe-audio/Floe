@@ -256,10 +256,18 @@ static SamplerRegions TriggeredRegions(sample_lib::LoadedInstrument const& inst,
     return result;
 }
 
-static SamplerRegions RegionsWithOneShot(SamplerRegions const& regions, bool one_shot) {
+// Granular playback needs the volume envelope to end it, so there a region is only a one-shot if it's a
+// release sample, which never plays granularly.
+static bool PlaysAsOneShot(sample_lib::Region const& region, param_values::PlayMode play_mode) {
+    if (sample_lib::IsOneShotTriggerEvent(region.trigger.trigger_event)) return true;
+    return region.playback.one_shot && !IsGranular(play_mode);
+}
+
+static SamplerRegions
+RegionsWithOneShot(SamplerRegions const& regions, param_values::PlayMode play_mode, bool one_shot) {
     SamplerRegions result {};
     for (auto const& region : regions)
-        if (sample_lib::IsOneShot(*region.region) == one_shot) AppendOrDrop(result, region);
+        if (PlaysAsOneShot(*region.region, play_mode) == one_shot) AppendOrDrop(result, region);
     return result;
 }
 
@@ -462,7 +470,8 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
             auto sampler = sound_params.Get<VoiceStartParams::SamplerParams>();
             auto const regions = sampler.voice_sample_params;
             for (auto const one_shot : Array<bool, 2> {false, true}) {
-                sampler.voice_sample_params = RegionsWithOneShot(regions, one_shot);
+                sampler.voice_sample_params =
+                    RegionsWithOneShot(regions, layer.voice_controller.play_mode, one_shot);
                 if (sampler.voice_sample_params.size) start_voice(sampler, one_shot);
             }
             break;
@@ -1169,14 +1178,32 @@ TEST_CASE(TestRegionsWithOneShot) {
     for (auto const region : Array {&sustained, &one_shot, &release})
         Append(regions, SamplerRegion {.region = region});
 
-    auto const sustained_regions = RegionsWithOneShot(regions, false);
-    REQUIRE_EQ(sustained_regions.size, 1u);
-    CHECK(sustained_regions[0].region == &sustained);
+    SUBCASE("standard") {
+        auto const sustained_regions = RegionsWithOneShot(regions, param_values::PlayMode::Standard, false);
+        REQUIRE_EQ(sustained_regions.size, 1u);
+        CHECK(sustained_regions[0].region == &sustained);
 
-    auto const one_shot_regions = RegionsWithOneShot(regions, true);
-    REQUIRE_EQ(one_shot_regions.size, 2u);
-    CHECK(one_shot_regions[0].region == &one_shot);
-    CHECK(one_shot_regions[1].region == &release);
+        auto const one_shot_regions = RegionsWithOneShot(regions, param_values::PlayMode::Standard, true);
+        REQUIRE_EQ(one_shot_regions.size, 2u);
+        CHECK(one_shot_regions[0].region == &one_shot);
+        CHECK(one_shot_regions[1].region == &release);
+    }
+
+    SUBCASE("granular only keeps release samples as one-shots") {
+        for (auto const play_mode : Array {
+                 param_values::PlayMode::GranularPlayback,
+                 param_values::PlayMode::GranularFixed,
+             }) {
+            auto const sustained_regions = RegionsWithOneShot(regions, play_mode, false);
+            REQUIRE_EQ(sustained_regions.size, 2u);
+            CHECK(sustained_regions[0].region == &sustained);
+            CHECK(sustained_regions[1].region == &one_shot);
+
+            auto const one_shot_regions = RegionsWithOneShot(regions, play_mode, true);
+            REQUIRE_EQ(one_shot_regions.size, 1u);
+            CHECK(one_shot_regions[0].region == &release);
+        }
+    }
 
     return k_success;
 }
