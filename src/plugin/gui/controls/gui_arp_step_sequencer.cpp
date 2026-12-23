@@ -39,7 +39,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
     auto const arp_type = snapshot.type;
 
     // Global "dim" for visuals. True when the arp is off so step controls read as inactive.
-    auto const dim = [&](u32 col) -> u32 { return snapshot.on ? col : WithAlphaU8(col, 60); };
+    auto const dim = [&](u32 col) -> u32 { return snapshot.on ? col : ChangeAlpha(col, 0.4f); };
 
     auto const uses_fractional_velocity =
         g.engine.processor.uses_fractional_velocity_values.Load(LoadMemoryOrder::Relaxed);
@@ -58,10 +58,31 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
     bool const needs_show_all = active_steps > k_default_visible_steps;
     if (!needs_show_all) show_all = false;
 
-    auto const step_width =
-        show_all ? (rect.w - (k_gap * ((f32)active_steps - 1))) / (f32)active_steps
-                 : (rect.w - (k_gap * ((f32)k_default_visible_steps - 1))) / (f32)k_default_visible_steps;
+    // The row names sit in a gutter beside the steps, so they stay put while the steps scroll.
+    auto const gutter_width = WwToPixels(30.0f);
+    Rect const steps_rect {.x = rect.x + gutter_width, .y = rect.y, .w = rect.w - gutter_width, .h = rect.h};
+
+    auto const step_width = show_all ? (steps_rect.w - (k_gap * ((f32)active_steps - 1))) / (f32)active_steps
+                                     : (steps_rect.w - (k_gap * ((f32)k_default_visible_steps - 1))) /
+                                           (f32)k_default_visible_steps;
     auto const step_stride = step_width + k_gap;
+
+    auto const tie_root = [&](u32 step_index) {
+        while (step_index > 0 && snapshot.StepAt(step_index).tie)
+            --step_index;
+        return step_index;
+    };
+    auto const num_steps_tied_after = [&](u32 root_step_index) {
+        u32 num_tied = 0;
+        for (auto step_index = root_step_index + 1; step_index < active_steps; ++step_index) {
+            if (!snapshot.StepAt(step_index).tie) break;
+            ++num_tied;
+        }
+        return num_tied;
+    };
+    auto const tie_chain_width = [&](u32 root_step_index) {
+        return step_width + ((f32)num_steps_tied_after(root_step_index) * step_stride);
+    };
 
     // Open a horizontally scrolling viewport. Steps beyond those that fit in `rect.w` overflow and scroll.
     imgui.BeginViewport(
@@ -75,14 +96,14 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                                               : imgui::ViewportScrollbarVisibility::Auto,
                                      imgui::ViewportScrollbarVisibility::Never},
         },
-        rect,
+        steps_rect,
         "arp-steps");
 
     auto& draw_list = *imgui.draw_list;
 
     auto const label_pad = WwToPixels(2.0f);
     auto const row_height = WwToPixels(10.0f) + (label_pad * 2);
-    auto const knob_size = WwToPixels(12.0f);
+    auto const gate_control_height = WwToPixels(12.0f);
     auto const content_h = imgui.CurrentVpHeight();
 
     f32 bar_area_height;
@@ -96,7 +117,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
         auto const footer_rows_height = row_height * (f32)num_footer_rows;
         auto const num_gaps = num_footer_rows + 1;
         auto const footer_height =
-            footer_rows_height + knob_size + (label_pad * 2) + (k_row_gap * (f32)num_gaps);
+            footer_rows_height + gate_control_height + (label_pad * 2) + (k_row_gap * (f32)num_gaps);
         bar_area_height = content_h - footer_height;
     }
 
@@ -144,11 +165,6 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
         auto const& io = GuiIo().in;
         auto const pos_to_step = [&](f32 x) {
             return Clamp((x - bar_rect.x) / step_stride, 0.0f, (f32)active_steps - 1.0f);
-        };
-        auto const tie_root = [&](u32 step_index) {
-            while (step_index > 0 && snapshot.StepAt(step_index).tie)
-                --step_index;
-            return step_index;
         };
 
         // fired captures the mouse-down on the same frame; IsActive only goes true the frame after.
@@ -291,65 +307,139 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                          });
     };
 
+    auto const is_recording = arp_state.recording.Load(LoadMemoryOrder::Relaxed);
+    auto const recording_step =
+        is_recording ? arp_state.current_step_for_gui.Load(LoadMemoryOrder::Relaxed) : k_arp_max_steps;
+    auto const lit_root_step =
+        (!is_recording && playing_step < active_steps) ? tie_root(playing_step) : k_arp_max_steps;
+
+    // Everything that sits behind the bars. A tie chain gets a single lane spanning it, covering the gaps
+    // between its steps so that it reads as continuous.
+    {
+        for (auto const step_index : Range(active_steps)) {
+            auto const step = snapshot.StepAt(step_index);
+            if (step.tie && step_index > 0) continue;
+            auto const in_alternate_group_of_four = ((step_index / 4) % 2) == 1;
+            draw_list.AddRectFilled(imgui.ViewportRectToWindowRect({
+                                        .x = (f32)step_index * step_stride,
+                                        .y = 0,
+                                        .w = tie_chain_width(step_index),
+                                        .h = bar_area_height,
+                                    }),
+                                    dim(WebHex(0x000000,
+                                               !step.on                     ? 15
+                                               : in_alternate_group_of_four ? 60
+                                                                            : k_graph_shade_col.alpha)));
+        }
+
+        // Steps beyond the sequence's length, so that it's clear where it ends.
+        if (!show_all) {
+            for (auto const step_index : Range(k_default_visible_steps)) {
+                if (step_index < active_steps) continue;
+                auto const x_vp = (f32)step_index * step_stride;
+                draw_list.AddRectFilled(imgui.ViewportRectToWindowRect({
+                                            .x = x_vp,
+                                            .y = 0,
+                                            .w = step_width,
+                                            .h = bar_area_height,
+                                        }),
+                                        dim(WebHex(0x000000, 15)));
+                draw_list.AddTextInRect(imgui.ViewportRectToWindowRect({
+                                            .x = x_vp,
+                                            .y = bar_area_height + 1,
+                                            .w = step_width,
+                                            .h = row_height + label_pad,
+                                        }),
+                                        dim(WithAlphaU8(ToU32(k_glass_text_dimmed_col), 50)),
+                                        Format(g.scratch_arena, "{}", step_index + 1),
+                                        {
+                                            .justification = TextJustification::Centred,
+                                            .font_scaling = 0.85f,
+                                        });
+            }
+        }
+
+        for (auto const height_01 : Array {0.25f, 0.5f, 0.75f}) {
+            auto const grid_col = ToU32(k_graph_grid_col);
+            draw_list.AddHorizontalLine(bar_rect.x,
+                                        bar_rect.Right(),
+                                        bar_rect.y + Round(bar_area_height * height_01),
+                                        dim(height_01 == 0.5f ? grid_col : ChangeAlpha(grid_col, 0.55f)),
+                                        HairlineThickness());
+        }
+
+        auto const highlighted_step = is_recording ? recording_step : playing_step;
+        if (highlighted_step < active_steps)
+            draw_list.AddRectFilled(
+                imgui.ViewportRectToWindowRect({
+                    .x = (f32)highlighted_step * step_stride,
+                    .y = 0,
+                    .w = step_width,
+                    .h = bar_area_height,
+                }),
+                dim(is_recording ? ToU32(Col {.c = Col::Coral, .alpha = 40}) : WebHex(0xffffff, 18)));
+    }
+
     u32 last_overview_label = 0;
     for (u32 i = 0; i < k_arp_max_steps; ++i) {
         if (i >= active_steps) continue;
 
         auto const x_vp = (f32)i * step_stride;
         auto const step = snapshot.StepAt(i);
-        auto const is_recording = arp_state.recording.Load(LoadMemoryOrder::Relaxed);
-        auto const playing = !is_recording && i == playing_step;
-        auto const recording =
-            is_recording && i == arp_state.current_step_for_gui.Load(LoadMemoryOrder::Relaxed);
+        auto const recording = i == recording_step;
         auto const step_off = !step.on;
         auto const is_tied = step.tie && i > 0;
+        auto const lit = i == lit_root_step && !step_off;
 
-        // At each tie-chain root, draw a single BG + bar spanning the whole chain (covering the
-        // intermediate gaps so the chain reads as continuous). Then draw the per-step
-        // playing/recording highlight on top so it stays visible regardless of the gate width.
-        {
-            if (!is_tied) {
-                u32 num_tied_following = 0;
-                for (u32 j = i + 1; j < active_steps; ++j) {
-                    if (!snapshot.StepAt(j).tie) break;
-                    ++num_tied_following;
-                }
-                auto const chain_width = step_width + ((f32)num_tied_following * step_stride);
+        // Velocity is read from the bar's cap; the playing step's bar lights up. A tie chain shares one bar.
+        if (!is_tied) {
+            auto const bar_height = step.Velocity01() * bar_area_height;
+            auto const bar_r = imgui.ViewportRectToWindowRect({
+                .x = x_vp,
+                .y = bar_area_height - bar_height,
+                .w = tie_chain_width(i) * step.Gate01(),
+                .h = bar_height,
+            });
+            auto const cap_thickness = Max(1.0f, Round(WwToPixels(1.5f)));
+            Rect const cap_r {
+                .x = bar_r.x,
+                .y = Min(bar_r.y, bar_r.Bottom() - cap_thickness),
+                .w = bar_r.w,
+                .h = cap_thickness,
+            };
 
-                auto const bg_rect = imgui.ViewportRectToWindowRect({
-                    .x = x_vp,
-                    .y = 0,
-                    .w = chain_width,
-                    .h = bar_area_height,
-                });
-                auto const bg_col =
-                    dim(step_off ? WithAlphaU8(ToU32(k_graph_shade_col), 15) : ToU32(k_graph_shade_col));
-                draw_list.AddRectFilled(bg_rect, bg_col);
+            struct BarColours {
+                u32 top;
+                u32 bottom;
+                u32 cap;
+                u32 glow;
+            };
+            auto const colours = ({
+                BarColours c;
+                if (step_off)
+                    c = {WebHex(0xffffff, 28), WebHex(0xffffff, 13), WebHex(0xffffff, 76), 0};
+                else if (lit)
+                    c = {
+                        ToU32(Col {.c = Col::Highlight100, .alpha = 245}),
+                        ToU32(Col {.c = Col::Highlight200, .alpha = 184}),
+                        ToU32(Col {.c = Col::Highlight50}),
+                        ToU32(Col {.c = Col::Highlight200, .alpha = 128}),
+                    };
+                else
+                    c = {
+                        WithAlphaU8(ToU32(k_graph_highlight_col), 148),
+                        WithAlphaU8(ToU32(k_graph_highlight_col), 66),
+                        ToU32(k_graph_highlight_col),
+                        WithAlphaU8(ToU32(k_graph_highlight_col), 76),
+                    };
+                c;
+            });
 
-                auto const bar_height = step.Velocity01() * bar_area_height;
-                auto const gated_bar_w = chain_width * step.Gate01();
-                auto const bar_rect_draw = imgui.ViewportRectToWindowRect({
-                    .x = x_vp,
-                    .y = bar_area_height - bar_height,
-                    .w = gated_bar_w,
-                    .h = bar_height,
-                });
-                auto const col = dim(step_off ? WithAlphaU8(ToU32(k_graph_highlight_col), 30)
-                                              : ToU32(k_graph_highlight_col));
-                draw_list.AddRectFilled(bar_rect_draw, col);
-            }
-
-            if (playing || recording) {
-                auto const hl_rect = imgui.ViewportRectToWindowRect({
-                    .x = x_vp,
-                    .y = 0,
-                    .w = step_width,
-                    .h = bar_area_height,
-                });
-                auto const hl_col = dim(recording ? WithAlphaU8(ToU32(k_glass_text_hot_col), 40)
-                                                  : WithAlphaU8(ToU32(k_graph_point_hover_col), 40));
-                draw_list.AddRectFilled(hl_rect, hl_col);
-            }
+            if (bar_r.h > 0)
+                draw_list.AddRectFilled(bar_r,
+                                        Brush::Vertical(bar_r, {dim(colours.top), dim(colours.bottom)}));
+            if (colours.glow) draw_list.AddGlowRect(cap_r, dim(colours.glow), WwToPixels(lit ? 6.0f : 4.0f));
+            draw_list.AddRectFilled(cap_r, dim(colours.cap));
         }
 
         // Per-step right-click context menu (opened from the global bar right-click handler above).
@@ -516,12 +606,8 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
 
         // Row: Step number + on/off toggle (always shown, spans tie chain)
         if (!is_tied) {
-            u32 num_tied_following = 0;
-            for (u32 j = i + 1; j < active_steps; ++j) {
-                if (!snapshot.StepAt(j).tie) break;
-                ++num_tied_following;
-            }
-            auto const chain_width = step_width + ((f32)num_tied_following * step_stride);
+            auto const num_tied_following = num_steps_tied_after(i);
+            auto const chain_width = tie_chain_width(i);
             auto const btn_height = row_height + label_pad;
 
             auto const label_click_rect =
@@ -591,13 +677,30 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                 imgui.PopId();
             }
 
-            // The border is reserved for the on/off state so that hovering can never imitate it; hot is
-            // shown by the fill instead.
-            draw_list.AddRectFilled(label_rect,
-                                    label_hot  ? WithAlphaU8(ToU32(k_glass_text_hot_col), 30)
-                                    : step_off ? WithAlphaU8(ToU32(k_glass_text_dimmed_col), 10)
-                                               : WithAlphaU8(ToU32(k_graph_highlight_col), 15));
-            if (!step_off) draw_list.AddRect(label_rect, WithAlphaU8(ToU32(k_graph_highlight_col), 80));
+            // A pad: tinted and outlined when the step is on, sunk when it's off, lit while it plays. The
+            // outline is reserved for the on/off state so that hovering can never imitate it; hot is shown
+            // by the fill instead.
+            auto const pad_rounding = WwToPixels(2.0f);
+            if (lit) {
+                draw_list.AddGlowRect(label_rect,
+                                      dim(WithAlphaU8(ToU32(k_graph_highlight_col), 90)),
+                                      WwToPixels(4.0f),
+                                      pad_rounding);
+                draw_list.AddRectFilled(label_rect, dim(ToU32(k_graph_highlight_col)), pad_rounding);
+            } else if (step_off) {
+                draw_list.AddRectFilled(label_rect, dim(WebHex(0x000000, 51)), pad_rounding);
+            } else {
+                draw_list.AddRectFilled(label_rect,
+                                        dim(WithAlphaU8(ToU32(k_graph_highlight_col), 33)),
+                                        pad_rounding);
+                draw_list.AddRect(label_rect,
+                                  dim(WithAlphaU8(ToU32(k_graph_highlight_col), 107)),
+                                  pad_rounding);
+            }
+            if (label_hot)
+                draw_list.AddRectFilled(label_rect,
+                                        WithAlphaU8(ToU32(k_glass_text_hot_col), 30),
+                                        pad_rounding);
 
             auto const text_rect = imgui.ViewportRectToWindowRect({
                 .x = x_vp,
@@ -605,9 +708,10 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                 .w = step_width,
                 .h = btn_height,
             });
-            auto const text_col = dim(label_hot  ? ToU32(k_glass_text_hot_col)
-                                      : step_off ? WithAlphaU8(ToU32(k_glass_text_dimmed_col), 60)
-                                                 : ToU32(k_glass_text_dimmed_col));
+            auto const text_col = dim(lit         ? WebHex(0x2b2718)
+                                      : label_hot ? ToU32(k_glass_text_hot_col)
+                                      : step_off  ? WithAlphaU8(ToU32(k_glass_text_dimmed_col), 110)
+                                                  : ToU32(k_glass_text_on_col));
             draw_list.AddTextInRect(text_rect,
                                     text_col,
                                     Format(g.scratch_arena, "{}", i + 1),
@@ -624,7 +728,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                     .w = step_width,
                     .h = btn_height,
                 });
-                auto const last_text_col = dim(WithAlphaU8(ToU32(k_glass_text_dimmed_col), 80));
+                auto const last_text_col = ChangeAlpha(text_col, 0.7f);
                 draw_list.AddTextInRect(last_text_rect,
                                         last_text_col,
                                         Format(g.scratch_arena, "{}", last_step_index + 1),
@@ -785,9 +889,22 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                     .avoid_r = rect,
                 });
 
-            auto const note_col = dim(note_hot   ? ToU32(k_glass_text_hot_col)
-                                      : step_off ? WithAlphaU8(ToU32(k_glass_text_dimmed_col), 60)
-                                                 : ToU32(k_glass_text_col));
+            // A sunk field, so the value reads as editable. The step waiting for a recorded note is ringed.
+            auto const field_rounding = WwToPixels(2.0f);
+            if (recording) {
+                auto const ring_col = ToU32(Col {.c = Col::Coral});
+                draw_list.AddRectFilled(note_rect, dim(WithAlphaU8(ring_col, 50)), field_rounding);
+                draw_list.AddRect(note_rect, dim(ring_col), field_rounding);
+            } else {
+                draw_list.AddRectFilled(note_rect, dim(WebHex(0x000000, 36)), field_rounding);
+            }
+
+            // An offset of zero is the default, so it's dimmed to let the steps that transpose stand out.
+            auto const is_default_offset = !is_fixed && step.interval == 0;
+            auto const note_col = dim(note_hot            ? ToU32(k_glass_text_hot_col)
+                                      : step_off          ? WithAlphaU8(ToU32(k_glass_text_dimmed_col), 100)
+                                      : is_default_offset ? ToU32(k_glass_text_dimmed_col)
+                                                          : ToU32(k_glass_text_col));
             draw_list.AddTextInRect(note_rect,
                                     note_col,
                                     note_str,
@@ -801,19 +918,14 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
         }
         if (edit.step_note) row_y_vp += row_height + k_row_gap;
 
-        // Row: Tie toggle (hidden when show_tie_row is false, not on first step)
+        // Row: Tie toggle (hidden when show_tie_row is false, not on first step). It's centred on the
+        // boundary between this step and the previous one, since those are the two steps it joins.
         if (edit.step_tie && i > 0) {
             auto const tie_click_rect = imgui.RegisterAndConvertRect({
-                .x = x_vp,
+                .x = x_vp - (k_gap / 2) - (step_stride / 2),
                 .y = row_y_vp,
-                .w = step_width,
+                .w = step_stride,
                 .h = row_height,
-            });
-            auto const tie_rect = imgui.ViewportRectToWindowRect({
-                .x = x_vp,
-                .y = row_y_vp + label_pad,
-                .w = step_width,
-                .h = row_height - (label_pad * 2),
             });
 
             bool tie_hot = false;
@@ -848,42 +960,53 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                 imgui.PopId();
             }
 
+            // Drawn like a tie in sheet music: a curve from one step to the next. When off, it's a short
+            // faint curve marking where a tie could go.
             auto const tie_col = dim(tie_hot    ? ToU32(k_glass_text_hot_col)
                                      : step.tie ? ToU32(k_glass_text_on_col)
-                                                : WithAlphaU8(ToU32(k_glass_text_dimmed_col), 60));
-            g.fonts.Push(g.fonts.atlas[ToInt(FontType::Icons)]);
-            draw_list.AddTextInRect(tie_rect,
-                                    tie_col,
-                                    ICON_FA_LINK,
-                                    {
-                                        .justification = TextJustification::Centred,
-                                        .font_scaling = 0.75f,
-                                    });
-            g.fonts.Pop();
+                                                : WithAlphaU8(ToU32(k_glass_text_dimmed_col), 76));
+            auto const curve_half_width =
+                step.tie ? step_stride * 0.42f : Min(WwToPixels(4.0f), step_stride * 0.3f);
+            auto const curve_top_y = tie_click_rect.y + WwToPixels(step.tie ? 3.5f : 5.0f);
+            auto const curve_sag = WwToPixels(step.tie ? 5.0f : 2.5f);
+            Array<f32x2, 13> curve_points;
+            for (auto const point_index : Range(curve_points.size)) {
+                auto const pos_bipolar = (((f32)point_index / (f32)(curve_points.size - 1)) * 2) - 1;
+                curve_points[point_index] = {
+                    tie_click_rect.CentreX() + (pos_bipolar * curve_half_width),
+                    curve_top_y + (curve_sag * (1 - (pos_bipolar * pos_bipolar))),
+                };
+            }
+            draw_list.AddPolyline(curve_points,
+                                  tie_col,
+                                  false,
+                                  CurveLineThickness(step.tie ? 1.75f : 1.25f),
+                                  LineCap::Round);
         }
         if (edit.step_tie) row_y_vp += row_height + k_row_gap;
 
-        // Row: Gate knob (always shown, skipped for tied steps)
+        // Row: Gate bar (always shown, skipped for tied steps). It spans the same width as the step's
+        // velocity bar could, so its end lines up with the end of that bar.
         if (!is_tied) {
-            auto const knob_rect = imgui.RegisterAndConvertRect({
-                .x = x_vp + ((step_width - knob_size) / 2.0f),
-                .y = row_y_vp + label_pad,
-                .w = knob_size,
-                .h = knob_size,
+            auto const gate_rect = imgui.RegisterAndConvertRect({
+                .x = x_vp,
+                .y = row_y_vp,
+                .w = tie_chain_width(i),
+                .h = gate_control_height + (label_pad * 2),
             });
 
-            bool knob_hot = false;
+            bool gate_hot = false;
             Optional<imgui::TextInputResult> gate_text_input_result {};
             {
                 imgui.PushId((u64)(i + (k_arp_max_steps * 3)));
-                auto const knob_id = imgui.MakeId(SourceLocationHash());
+                auto const gate_id = imgui.MakeId(SourceLocationHash());
 
                 auto gate_pct = step.Gate01() * 100.0f;
                 auto const gate_str = Format(g.scratch_arena, "{}%", (int)Round(gate_pct));
 
                 auto const dragger_result = imgui.DraggerBehaviour({
-                    .rect_in_window_coords = knob_rect,
-                    .id = knob_id,
+                    .rect_in_window_coords = gate_rect,
+                    .id = gate_id,
                     .text = gate_str,
                     .min = 5.0f,
                     .max = 100.0f,
@@ -907,8 +1030,8 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                 });
 
                 do_step_dragger_context_menu(
-                    knob_id,
-                    knob_rect,
+                    gate_id,
+                    gate_rect,
                     gate_str,
                     "Reset gate to 100%"_s,
                     "Reset every step's gate to 100%"_s,
@@ -930,9 +1053,9 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                         RecordUndoableStep(g.engine, "Reset all arp step gates"_s);
                     });
 
-                if (imgui.WasJustActivated(knob_id, MouseButton::Left))
+                if (imgui.WasJustActivated(gate_id, MouseButton::Left))
                     BeginUndoableStep(g.engine, "Arp step gate"_s);
-                if (imgui.WasJustDeactivated(knob_id, MouseButton::Left)) EndUndoableStep(g.engine);
+                if (imgui.WasJustDeactivated(gate_id, MouseButton::Left)) EndUndoableStep(g.engine);
 
                 if (dragger_result.value_changed) {
                     auto const new_gate = Clamp(gate_pct / 100.0f, 0.05f, 1.0f);
@@ -949,12 +1072,12 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                 }
                 gate_text_input_result = dragger_result.text_input_result;
 
-                knob_hot = imgui.IsHotOrActive(knob_id, MouseButton::Left);
+                gate_hot = imgui.IsHotOrActive(gate_id, MouseButton::Left);
 
                 Tooltip(
                     g,
-                    knob_id,
-                    knob_rect,
+                    gate_id,
+                    gate_rect,
                     {
                         .value_popup = FunctionRef<String()> {[&]() -> String {
                             return Format(g.scratch_arena, "Step {} gate: {}%", i + 1, (int)Round(gate_pct));
@@ -967,27 +1090,46 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
                 imgui.PopId();
             }
 
-            // Draw a tiny arc knob.
-            auto const center = f32x2 {knob_rect.x + (knob_size / 2), knob_rect.y + (knob_size / 2)};
-            auto const radius = (knob_size / 2) - 1;
-            constexpr f32 k_start_angle = 2.356f; // ~135 degrees
-            constexpr f32 k_end_angle = 7.069f; // ~405 degrees (135 + 270)
-            auto const value_angle = k_start_angle + (step.Gate01() * (k_end_angle - k_start_angle));
+            auto const track_height = Round(WwToPixels(5.0f));
+            Rect const track_r {
+                .x = gate_rect.x,
+                .y = Round(gate_rect.y + ((gate_rect.h - track_height) / 2)),
+                .w = gate_rect.w,
+                .h = track_height,
+            };
+            Rect const fill_r {
+                .x = track_r.x,
+                .y = track_r.y,
+                .w = track_r.w * step.Gate01(),
+                .h = track_r.h,
+            };
+            auto const track_rounding = WwToPixels(1.5f);
+            draw_list.AddRectFilled(track_r, dim(WebHex(0x000000, 82)), track_rounding);
 
-            auto const track_col = dim(WithAlphaU8(ToU32(k_glass_text_dimmed_col), 40));
-            auto const fill_col = dim(knob_hot   ? ToU32(k_glass_text_hot_col)
-                                      : step_off ? WithAlphaU8(ToU32(k_graph_highlight_col), 60)
-                                                 : ToU32(k_graph_highlight_col));
+            auto const fill_col = gate_hot   ? ToU32(k_glass_text_hot_col)
+                                  : step_off ? WebHex(0xffffff, 60)
+                                             : ToU32(k_graph_highlight_col);
+            draw_list.AddRectFilled(
+                fill_r,
+                Brush::Vertical(fill_r,
+                                {dim(ChangeAlpha(fill_col, 0.7f)), dim(ChangeAlpha(fill_col, 0.45f))}),
+                Min(track_rounding, fill_r.w / 2));
 
-            draw_list.PathClear();
-            draw_list.PathArcTo(center, radius, k_start_angle, k_end_angle);
-            draw_list.PathStroke(track_col, false, WwToPixels(1.5f));
+            auto const handle_width = Max(1.0f, Round(WwToPixels(1.5f)));
+            auto const handle_height = track_height + (Round(WwToPixels(1.25f)) * 2);
+            draw_list.AddRectFilled(
+                Rect {
+                    .x = Max(fill_r.Right() - handle_width, track_r.x),
+                    .y = track_r.y - ((handle_height - track_height) / 2),
+                    .w = handle_width,
+                    .h = handle_height,
+                },
+                dim(gate_hot   ? ToU32(Col {.c = Col::Highlight50})
+                    : step_off ? WebHex(0xffffff, 115)
+                               : ToU32(k_glass_text_hot_col)),
+                handle_width / 2);
 
-            draw_list.PathClear();
-            draw_list.PathArcTo(center, radius, k_start_angle, value_angle);
-            draw_list.PathStroke(fill_col, false, WwToPixels(1.5f));
-
-            if (gate_text_input_result) DrawParameterTextInput(imgui, knob_rect, *gate_text_input_result);
+            if (gate_text_input_result) DrawParameterTextInput(imgui, gate_rect, *gate_text_input_result);
         }
     }
 
@@ -1072,8 +1214,8 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
 
     imgui.EndViewport();
 
-    auto const visible_x = Max(bar_rect.x, rect.x);
-    auto const visible_w = Max(Min(bar_rect.Right(), rect.Right()) - visible_x, 0.0f);
+    auto const visible_x = Max(bar_rect.x, steps_rect.x);
+    auto const visible_w = Max(Min(bar_rect.Right(), steps_rect.Right()) - visible_x, 0.0f);
     ArpStepSequencerAreas areas {
         .velocity_bars = {.xywh {visible_x, bar_rect.y, visible_w, bar_rect.h}},
         .step_rows = {.xywh {visible_x, bar_rect.Bottom(), visible_w, rect.Bottom() - bar_rect.Bottom()}},
@@ -1093,7 +1235,30 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
             areas.tie_row = row_rect(row_height);
             row_y += row_height + k_row_gap;
         }
-        areas.gate_row = row_rect(knob_size + (label_pad * 2));
+        areas.gate_row = row_rect(gate_control_height + (label_pad * 2));
     }
+
+    {
+        g.fonts.Push(g.fonts.atlas[ToInt(FontType::Heading3)]);
+        DEFER { g.fonts.Pop(); };
+        auto const draw_row_name = [&](Rect row, String name) {
+            auto const pad_left = WwToPixels(3.5f);
+            imgui.draw_list->AddTextInRect(
+                {.x = rect.x + pad_left, .y = row.y, .w = gutter_width - pad_left, .h = row.h},
+                WithAlphaU8(ToU32(k_glass_text_dimmed_col), snapshot.on ? 130 : 90),
+                name,
+                {
+                    .justification = TextJustification::CentredLeft,
+                    .font_scaling = 0.8f,
+                });
+        };
+        draw_row_name(areas.velocity_bars, "VEL"_s);
+        if (areas.step_number_row) draw_row_name(*areas.step_number_row, "ON"_s);
+        if (areas.pitch_row)
+            draw_row_name(*areas.pitch_row, arp_type == param_values::ArpMode::Fixed ? "NOTE"_s : "PITCH"_s);
+        if (areas.tie_row) draw_row_name(*areas.tie_row, "TIE"_s);
+        if (areas.gate_row) draw_row_name(*areas.gate_row, "GATE"_s);
+    }
+
     return areas;
 }
