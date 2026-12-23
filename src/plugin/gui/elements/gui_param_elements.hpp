@@ -71,6 +71,7 @@ struct ButtonParameterComponentOptions {
                                     // greyed out and non-interactive.
     String override_tooltip {};
     String override_label {};
+    bool label_below = false; // Toggle above its label, sized like a knob of the same width.
 };
 
 Box DoButtonParameter(GuiState& g,

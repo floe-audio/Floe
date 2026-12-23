@@ -8,9 +8,16 @@
 #include "shared/state/state_snapshot.hpp"
 
 #include "engine/engine.hpp"
+#include "gui/controls/gui_chorus_display.hpp"
+#include "gui/controls/gui_compressor_display.hpp"
+#include "gui/controls/gui_delay_display.hpp"
 #include "gui/controls/gui_distortion_display.hpp"
 #include "gui/controls/gui_envelope.hpp"
+#include "gui/controls/gui_limiter_display.hpp"
+#include "gui/controls/gui_phaser_display.hpp"
+#include "gui/controls/gui_reverb_display.hpp"
 #include "gui/controls/gui_spectrum.hpp"
+#include "gui/controls/gui_stereo_widen_display.hpp"
 #include "gui/controls/gui_waveform.hpp"
 #include "gui/core/gui_actions.hpp"
 #include "gui/core/gui_file_picker.hpp"
@@ -85,6 +92,13 @@ struct GuiState : EngineListener {
     MidPanelState mid_panel_state {};
     MacrosGuiState macros_gui_state {};
     DistortionDisplayState distortion_display_state {};
+    CompressorDisplayState compressor_display_state {};
+    LimiterDisplayState limiter_display_state {};
+    StereoWidenDisplayState stereo_widen_display_state {};
+    ChorusDisplayState chorus_display_state {};
+    ReverbDisplayState reverb_display_state {};
+    DelayDisplayState delay_display_state {};
+    PhaserDisplayState phaser_display_state {};
 
     SpectrumAnalyser spectrum_analyser {};
     Array<EqSpectrumDisplayState, k_num_layers> layer_eq_spectrums {};

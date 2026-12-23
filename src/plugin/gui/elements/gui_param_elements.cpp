@@ -1201,10 +1201,11 @@ Box DoButtonParameter(GuiState& g,
               parent,
               {
                   .id_extra = (u64)param.info.id,
-                  .size = {options.width, options.height},
+                  .size = {options.width, options.label_below ? k_hug : options.height},
                   .margins = options.margins,
                   .padding = {.r = options.extra_clickable_width},
-                  .direction = Direction::Row,
+                  .gap = options.label_below ? 2.0f : 0.0f,
+                  .direction = options.label_below ? Direction::Column : Direction::Row,
                   .cross_align = CrossAlign::Middle,
                   .button =
                       imgui::ButtonConfig {
@@ -1218,14 +1219,33 @@ Box DoButtonParameter(GuiState& g,
               });
 
     // Toggle icon.
-    DoToggleIcon(g.builder,
-                 container,
-                 {
-                     .state = state,
-                     .greyed_out = options.greyed_out,
-                     .highlight_with_parent = interactive,
-                     .on_colour = options.on_colour,
-                 });
+    if (options.label_below) {
+        auto const knob_sized_area = DoBox(g.builder,
+                                           container,
+                                           {
+                                               .size = {options.width, options.width * 0.96f},
+                                               .align = Align::Middle,
+                                           });
+        DoToggleIcon(g.builder,
+                     knob_sized_area,
+                     {
+                         .state = state,
+                         .greyed_out = options.greyed_out,
+                         .highlight_with_parent = interactive,
+                         .width = options.width,
+                         .justify = TextJustification::Centred,
+                         .on_colour = options.on_colour,
+                     });
+    } else {
+        DoToggleIcon(g.builder,
+                     container,
+                     {
+                         .state = state,
+                         .greyed_out = options.greyed_out,
+                         .highlight_with_parent = interactive,
+                         .on_colour = options.on_colour,
+                     });
+    }
 
     // Text label.
     auto const label_colours = ({
@@ -1233,14 +1253,16 @@ Box DoButtonParameter(GuiState& g,
         auto const hot = interactive ? k_glass_text_hot_col : base;
         Colours {ColSet {.base = base, .hot = hot}};
     });
-    DoBox(g.builder,
-          container,
-          {
-              .text = label_text,
-              .text_colour = label_colours,
-              .text_justify = TextJustification::CentredLeft,
-              .size = {options.width == k_hug ? k_hug : k_fill, options.height},
-          });
+    DoBox(
+        g.builder,
+        container,
+        {
+            .text = label_text,
+            .text_colour = label_colours,
+            .text_justify = options.label_below ? TextJustification::Centred : TextJustification::CentredLeft,
+            .size = options.label_below ? f32x2 {options.width, k_font_body_size}
+                                        : f32x2 {options.width == k_hug ? k_hug : k_fill, options.height},
+        });
 
     // Toggle behaviour.
     if (interactive && container.button_fired)

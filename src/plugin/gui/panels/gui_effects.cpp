@@ -12,8 +12,15 @@
 
 #include "engine/engine.hpp"
 #include "gui/controls/gui_bit_crush_display.hpp"
+#include "gui/controls/gui_chorus_display.hpp"
+#include "gui/controls/gui_compressor_display.hpp"
+#include "gui/controls/gui_delay_display.hpp"
 #include "gui/controls/gui_distortion_display.hpp"
 #include "gui/controls/gui_filter_graphs.hpp"
+#include "gui/controls/gui_limiter_display.hpp"
+#include "gui/controls/gui_phaser_display.hpp"
+#include "gui/controls/gui_reverb_display.hpp"
+#include "gui/controls/gui_stereo_widen_display.hpp"
 #include "gui/controls/gui_waveform.hpp"
 #include "gui/core/custom_icons.hpp"
 #include "gui/core/gui_screenshot.hpp"
@@ -32,9 +39,15 @@
 #include "processor/effect.hpp"
 #include "processor/effect_limiter.hpp"
 
-constexpr f32 k_fx_controls_gap_x = 28;
+constexpr f32 k_fx_knob_w = 30;
+constexpr f32 k_fx_controls_gap_x = 30;
 constexpr f32 k_fx_controls_gap_y = 8;
-constexpr f32 k_fx_heading_h = 18;
+// A knob with its label beneath: the unit of height that rows of controls are built from.
+constexpr f32 k_fx_cell_h = (k_fx_knob_w * 0.96f) + 2 + k_font_body_size;
+constexpr f32 k_fx_box_w = 210;
+constexpr f32 k_fx_row_h = 72;
+constexpr f32 k_fx_docked_display_h = k_fx_row_h - 4 - k_mid_button_height;
+constexpr f32 k_fx_heading_h = 20;
 constexpr f32 k_fx_heading_text_pad_lr = 8;
 
 constexpr auto k_phaser_params = ComptimeParamSearch<ComptimeParamSearchOptions {
@@ -146,18 +159,19 @@ static void DoTidyFxOrderMenuItem(GuiState& g, Box root) {
     }
 }
 
+static imgui::Id EffectMenuPopupId(GuiState& g, EffectType type) {
+    return g.imgui.MakeId(SourceLocationHash() + ToInt(type));
+}
+
 static void DoEffectRightClickMenu(GuiState& g,
                                    imgui::Id button_id,
                                    Rect window_r,
                                    EffectType type,
-                                   bool in_switchboard,
-                                   bool open) {
-    auto const right_click_id = g.imgui.MakeId(SourceLocationHash() + ToInt(type));
-    if (open) g.imgui.OpenPopupMenu(right_click_id, button_id);
+                                   bool in_switchboard) {
     DoRightClickMenu(g,
                      {
                          .button_id = button_id,
-                         .popup_id = right_click_id,
+                         .popup_id = EffectMenuPopupId(g, type),
                          .interaction_r = window_r,
                          .do_menu_items =
                              [&](Box root) {
@@ -296,68 +310,93 @@ static String EffectRackHeadingName(EffectType type) {
     return k_effect_info[ToInt(type)].name;
 }
 
-static Box DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool at_rack_top_left, bool bypassed) {
-    auto const cols = FxColoursForType(fx.type);
-    auto const name = EffectRackHeadingName(fx.type);
-
-    auto const back_col = ({
-        auto col = cols.back;
-        if (bypassed) col.alpha = (u8)((f32)col.alpha * 0.4f);
-        col;
-    });
-
-    auto const heading_btn =
-        DoBox(g.builder,
-              parent,
-              {
-                  .id_extra = ToInt(fx.type),
-                  .padding {.lr = k_fx_heading_text_pad_lr},
-                  .gap = 4,
-                  .direction = Direction::Row,
-                  .cross_align = CrossAlign::Middle,
-                  .fill = back_col,
-                  .radius = k_panel_rounding,
-                  .rounded_corners = at_rack_top_left ? Corners {0b1010} : Corners {0b0010},
-                  .control_surface = ControlSurface::Normal,
-                  .button = true,
-                  .tooltip = FunctionRef<String()> {[&]() -> String {
-                      return Format(g.scratch_arena,
-                                    "Drag to move this effect up or down the chain.\n\n{}"_s,
-                                    k_effect_info[ToInt(fx.type)].description);
-                  }},
-                  .tooltip_footer = k_section_menu_tooltip_footer,
-              });
-
-    DoBox(g.builder,
-          heading_btn,
-          {
-              .text = name,
-              .text_colour = k_glass_text_col,
-              .text_justify = TextJustification::CentredLeft,
-              .size = {k_hug, k_fx_heading_h},
-          });
-
-    DoBox(g.builder,
-          heading_btn,
-          {
-              .text = ICON_FA_CARET_DOWN,
-              .font = FontType::Icons,
-              .font_size = k_font_icons_size * 0.6f,
-              .text_colour = k_glass_text_col,
-          });
-
-    return heading_btn;
+static f32 FxColumnsWidth(f32 num_columns) {
+    return (num_columns * (k_fx_knob_w + k_fx_controls_gap_x)) - k_fx_controls_gap_x;
 }
 
-static Box DoEffectParamContainer(GuiBuilder& builder, Box parent, u64 loc_hash = SourceLocationHash()) {
+// The single row of controls that every effect lays out on: fixed-width cells separated by the column gap,
+// so controls in different effects line up down the rack.
+static Box DoFxControlsRow(GuiBuilder& builder, Box parent, u64 loc_hash = SourceLocationHash()) {
     return DoBox(builder,
                  parent,
                  {
-                     .size = {k_fill, k_hug},
-                     .gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
+                     .size = {FxColumnsWidth(12), k_hug},
+                     .gap = {k_fx_controls_gap_x, 0},
                      .direction = Direction::Row,
-                     .wrap_children = true,
-                     .align = Align::Middle,
+                 },
+                 loc_hash);
+}
+
+static void
+DoFxSpacer(GuiBuilder& builder, Box parent, f32 num_columns, u64 loc_hash = SourceLocationHash()) {
+    DoBox(builder,
+          parent,
+          {
+              .size = {FxColumnsWidth(num_columns), 1},
+          },
+          loc_hash);
+}
+
+// Pushes whatever follows it to the right-hand end of the controls row.
+static void DoFxFillSpacer(GuiBuilder& builder, Box parent, u64 loc_hash = SourceLocationHash()) {
+    DoBox(builder,
+          parent,
+          {
+              .size = {k_fill, 1},
+          },
+          loc_hash);
+}
+
+static Optional<Rect>
+DoFxDisplayBox(GuiBuilder& builder, Box parent, f32x2 size, u64 loc_hash = SourceLocationHash()) {
+    return BoxRect(builder,
+                   DoBox(builder,
+                         parent,
+                         {
+                             .size = size,
+                         },
+                         loc_hash));
+}
+
+// A display with a menu docked beneath it, for displays that aren't interactive and so can spare the height.
+static Box DoFxDockedDisplayColumn(GuiBuilder& builder, Box parent, u64 loc_hash = SourceLocationHash()) {
+    return DoBox(builder,
+                 parent,
+                 {
+                     .size = {k_fx_box_w, k_hug},
+                     .gap = 4,
+                     .direction = Direction::Column,
+                 },
+                 loc_hash);
+}
+
+// A small graph that sits level with the knobs it describes.
+static Optional<Rect> DoFxMiniGraphBox(GuiBuilder& builder, Box parent, u64 loc_hash = SourceLocationHash()) {
+    auto const cell = DoBox(builder,
+                            parent,
+                            {
+                                .size = {FxColumnsWidth(2), k_fx_cell_h},
+                                .direction = Direction::Column,
+                                .align = Align::Start,
+                            },
+                            loc_hash);
+    return BoxRect(builder,
+                   DoBox(builder,
+                         cell,
+                         {
+                             .size = {k_fill, 32},
+                         },
+                         loc_hash));
+}
+
+// A cell for a labelled menu whose label lines up with the knob labels beside it.
+static Box DoFxMenuCell(GuiBuilder& builder, Box parent, u64 loc_hash = SourceLocationHash()) {
+    return DoBox(builder,
+                 parent,
+                 {
+                     .size = {FxColumnsWidth(3), k_fx_cell_h},
+                     .direction = Direction::Column,
+                     .align = Align::End,
                  },
                  loc_hash);
 }
@@ -483,8 +522,8 @@ static void DoImpulseResponseSelector(GuiState& g,
     auto const selector_column = DoBox(g.builder,
                                        param_container,
                                        {
-                                           .size = {193, k_hug},
-                                           .padding {.r = 3},
+                                           .size = {k_fx_box_w, k_hug},
+                                           .gap = 4,
                                            .direction = Direction::Column,
                                        });
 
@@ -492,8 +531,7 @@ static void DoImpulseResponseSelector(GuiState& g,
         g.builder,
         selector_column,
         {
-            .size = {k_fill, 46},
-            .margins = {.b = 4},
+            .size = {k_fill, k_fx_docked_display_h},
             .tooltip =
                 g.engine.processor.convo.ir_id
                     ? "The waveform of the current impulse response, from start to end. Its shape hints at how the reverb unfolds: a sudden burst, a slow swell or a steady wash."_s
@@ -517,16 +555,6 @@ static void DoImpulseResponseSelector(GuiState& g,
                        GuiBuilder&) { DoImpulseResponseSelectorRow(g, frame_context, greyed_out); },
             .debug_name = "ir-selector",
         });
-
-    // Label below
-    DoBox(g.builder,
-          selector_column,
-          {
-              .text = "Impulse"_s,
-              .text_colour = greyed_out ? Colours {k_glass_text_dimmed_col} : Colours {k_glass_text_col},
-              .text_justify = TextJustification::Centred,
-              .size = {k_fill, k_font_body_size},
-          });
 }
 
 // The right portion of a switchboard card shows a checkbox: ticked when the effect is in the rack, empty
@@ -761,7 +789,7 @@ static void DoSwitchboard(GuiState& g, Box root) {
                             .placement = TooltipPlacement::RightThenBelow,
                         });
 
-                DoEffectRightClickMenu(g, btn_id, window_slot_r, fx->type, true, false);
+                DoEffectRightClickMenu(g, btn_id, window_slot_r, fx->type, true);
 
                 if (fired) {
                     auto const press_pos = GuiIo().in.mouse_buttons[0].last_press.point;
@@ -845,12 +873,13 @@ static void DoSwitchboard(GuiState& g, Box root) {
 // A gain reduction meter is a single bar, so it's drawn much narrower than a stereo peak meter.
 constexpr f32 k_gain_reduction_meter_w = 9.0f;
 
-// Row of meters sitting alongside an effect's knobs.
-static Box DoFxMetersRow(GuiState& g, Box param_container) {
+// Row of meters that fills the height of its parent.
+static Box DoFxMetersRow(GuiState& g, Box parent) {
     return DoBox(g.builder,
-                 param_container,
+                 parent,
                  {
-                     .gap = 16,
+                     .size = {k_hug, k_fill},
+                     .gap = 14,
                      .direction = Direction::Row,
                  });
 }
@@ -872,7 +901,7 @@ static void DoFxMeterColumn(GuiState& g,
                               options.parent,
                               {
                                   .id_extra = options.id_extra,
-                                  .size = {options.width, k_hug},
+                                  .size = {options.width, k_fill},
                                   .gap = 3,
                                   .direction = Direction::Column,
                               });
@@ -880,7 +909,7 @@ static void DoFxMeterColumn(GuiState& g,
         DoBox(g.builder,
               column,
               {
-                  .size = {k_fill, 40},
+                  .size = k_fill,
                   .tooltip = FunctionRef<String()> {[&]() -> String { return text().tooltip; }},
                   .value_popup = FunctionRef<String()> {[&]() -> String { return text().value_popup; }},
               });
@@ -896,66 +925,67 @@ static void DoFxMeterColumn(GuiState& g,
           });
 }
 
+// The display box for the level-controlling effects: a curve with the meters alongside it.
+struct FxDynamicsBox {
+    Optional<Rect> curve_r;
+    Box meters_row;
+};
+
+static FxDynamicsBox DoFxDynamicsBox(GuiState& g, Box parent) {
+    auto const box = DoBox(g.builder,
+                           parent,
+                           {
+                               .size = {k_fx_box_w, k_fx_row_h},
+                               .gap = 10,
+                               .direction = Direction::Row,
+                           });
+    auto const curve = DoBox(g.builder,
+                             box,
+                             {
+                                 .size = k_fill,
+                             });
+    return {.curve_r = BoxRect(g.builder, curve), .meters_row = DoFxMetersRow(g, box)};
+}
+
 // Per-effect-type parameter controls.
 static void DoEffectParams(GuiState& g,
                            GuiFrameContext const& frame_context,
                            Effect& fx,
-                           Box param_container,
+                           Box controls_pane,
                            Col highlight_col,
                            bool greyed_out) {
 
     auto& engine = g.engine;
     auto& params = engine.processor.main_params;
-    constexpr f32 k_knob_w = 30.0f;
+
+    auto const knob = [&](Box parent, ParamIndex index, bool bidirectional = false) {
+        return DoKnobParameter(g,
+                               parent,
+                               params.DescribedValue(index),
+                               {
+                                   .width = k_fx_knob_w,
+                                   .knob_highlight_col = highlight_col,
+                                   .greyed_out = greyed_out,
+                                   .bidirectional = bidirectional,
+                               });
+    };
+
+    auto const row = DoFxControlsRow(g.builder, controls_pane);
 
     switch (fx.type) {
         case EffectType::StereoWiden: {
-            bool const has_bass_mono =
-                params.IntValue<param_values::StereoWidenMode>(ParamIndex::StereoWidenMode) ==
-                param_values::StereoWidenMode::BassMono;
-
-            // Bass Mono mode shows an extra knob. Flank the main controls with equal-fill spacers so they
-            // stay centred at the same point, and the knob appears in the right spacer without shifting
-            // the rest of the layout.
-            if (has_bass_mono)
-                DoBox(g.builder,
-                      param_container,
-                      {
-                          .size = {k_fill, 0},
-                      });
-
+            auto const box = DoFxDockedDisplayColumn(g.builder, row);
+            if (auto const r = DoFxDisplayBox(g.builder, box, f32x2 {k_fill, k_fx_docked_display_h}))
+                DoStereoWidenDisplay(g, *r, greyed_out);
             DoMenuParameter(g,
-                            param_container,
+                            box,
                             params.DescribedValue(ParamIndex::StereoWidenMode),
-                            {.greyed_out = greyed_out});
+                            {.width = k_fx_box_w, .greyed_out = greyed_out, .label = false});
 
-            DoKnobParameter(g,
-                            param_container,
-                            params.DescribedValue(ParamIndex::StereoWidenWidth),
-                            {
-                                .width = k_knob_w,
-                                .knob_highlight_col = highlight_col,
-                                .greyed_out = greyed_out,
-                                .bidirectional = true,
-                            });
-
-            if (has_bass_mono) {
-                auto const right_spacer = DoBox(g.builder,
-                                                param_container,
-                                                {
-                                                    .size = {k_fill, k_hug},
-                                                    .direction = Direction::Row,
-                                                    .cross_align = CrossAlign::Middle,
-                                                });
-                DoKnobParameter(g,
-                                right_spacer,
-                                params.DescribedValue(ParamIndex::StereoWidenBassMono),
-                                {
-                                    .width = k_knob_w,
-                                    .knob_highlight_col = highlight_col,
-                                    .greyed_out = greyed_out,
-                                });
-            }
+            knob(row, ParamIndex::StereoWidenWidth, true);
+            if (params.IntValue<param_values::StereoWidenMode>(ParamIndex::StereoWidenMode) ==
+                param_values::StereoWidenMode::BassMono)
+                knob(row, ParamIndex::StereoWidenBassMono);
             break;
         }
 
@@ -963,54 +993,26 @@ static void DoEffectParams(GuiState& g,
             auto const is_legacy = param_values::IsLegacyDistortionType(
                 params.IntValue<param_values::DistortionType>(ParamIndex::DistortionType));
 
-            auto const vis_box = DoBox(g.builder,
-                                       param_container,
-                                       {
-                                           .size = {120, 50},
-                                       });
-            if (auto const r = BoxRect(g.builder, vis_box)) DoDistortionDisplay(g, *r, greyed_out);
-
+            auto const box = DoFxDockedDisplayColumn(g.builder, row);
+            if (auto const r = DoFxDisplayBox(g.builder, box, f32x2 {k_fill, k_fx_docked_display_h}))
+                DoDistortionDisplay(g, *r, greyed_out);
             DoMenuParameter(g,
-                            param_container,
+                            box,
                             params.DescribedValue(ParamIndex::DistortionType),
-                            {.greyed_out = greyed_out});
-            DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::DistortionDrive),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-            DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::DistortionPunish),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-            DoKnobParameter(g,
-                            param_container,
-                            params.DescribedValue(ParamIndex::DistortionTilt),
-                            {
-                                .width = k_knob_w,
-                                .knob_highlight_col = highlight_col,
-                                .greyed_out = greyed_out,
-                                .bidirectional = true,
-                            });
-            DoKnobParameter(g,
-                            param_container,
-                            params.DescribedValue(ParamIndex::DistortionGain),
-                            {
-                                .width = k_knob_w,
-                                .knob_highlight_col = highlight_col,
-                                .greyed_out = greyed_out,
-                                .bidirectional = true,
-                            });
+                            {.width = k_fx_box_w, .greyed_out = greyed_out, .label = false});
+
+            knob(row, ParamIndex::DistortionDrive);
+            knob(row, ParamIndex::DistortionPunish);
+            knob(row, ParamIndex::DistortionTilt, true);
+            DoFxFillSpacer(g.builder, row);
             // Only Legacy types can switch Auto Gain off; the other types always compensate, so the button
             // stays in place but is shown locked on.
             DoButtonParameter(
                 g,
-                param_container,
+                row,
                 params.DescribedValue(ParamIndex::DistortionAutoGain),
                 {
-                    .width = k_hug,
-                    .height = k_fx_heading_h,
+                    .width = k_fx_knob_w,
                     .greyed_out = greyed_out,
                     .on_colour = highlight_col,
                     .locked_state = is_legacy ? Optional<bool> {} : Optional<bool> {true},
@@ -1018,102 +1020,29 @@ static void DoEffectParams(GuiState& g,
                         is_legacy
                             ? String {}
                             : "Auto Gain is always on for this type, holding its loudness steady as Drive is increased. It can only be switched off for Legacy types."_s,
+                    .label_below = true,
                 });
+            knob(row, ParamIndex::DistortionGain, true);
             break;
         }
 
         case EffectType::BitCrush: {
-            auto const vis_box = DoBox(g.builder,
-                                       param_container,
-                                       {
-                                           .size = {120, 50},
-                                       });
-            if (auto const r = BoxRect(g.builder, vis_box)) DoBitCrushDisplay(g, *r, greyed_out);
-
-            DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::BitCrushBits),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-            DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::BitCrushBitRate),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-
-            DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::BitCrushOutput),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
+            if (auto const r = DoFxDisplayBox(g.builder, row, f32x2 {k_fx_box_w, k_fx_row_h}))
+                DoBitCrushDisplay(g, *r, greyed_out);
+            knob(row, ParamIndex::BitCrushBits);
+            knob(row, ParamIndex::BitCrushBitRate);
+            DoFxFillSpacer(g.builder, row);
+            knob(row, ParamIndex::BitCrushOutput);
             break;
         }
 
         case EffectType::Compressor: {
             auto const type =
                 params.DescribedValue(ParamIndex::CompressorType).IntValue<param_values::CompressorType>();
-
-            DoMenuParameter(g,
-                            param_container,
-                            params.DescribedValue(ParamIndex::CompressorType),
-                            {.greyed_out = greyed_out});
-
-            DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::CompressorThreshold),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-            DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::CompressorRatio),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-
-            if (type == param_values::CompressorType::Modern) {
-                DoKnobParameter(
-                    g,
-                    param_container,
-                    params.DescribedValue(ParamIndex::CompressorAttack),
-                    {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-                DoKnobParameter(
-                    g,
-                    param_container,
-                    params.DescribedValue(ParamIndex::CompressorRelease),
-                    {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-            }
-
-            DoKnobParameter(g,
-                            param_container,
-                            params.DescribedValue(ParamIndex::CompressorGain),
-                            {
-                                .width = k_knob_w,
-                                .knob_highlight_col = highlight_col,
-                                .greyed_out = greyed_out,
-                                .bidirectional = true,
-                            });
-
-            if (type == param_values::CompressorType::Vintage) {
-                // Give the button a slot exactly as wide as the Modern type's 2 extra knobs so the rest of
-                // the row doesn't move when switching type.
-                auto const auto_gain_slot = DoBox(g.builder,
-                                                  param_container,
-                                                  {
-                                                      .size = {(k_knob_w * 2) + k_fx_controls_gap_x, k_hug},
-                                                      .direction = Direction::Row,
-                                                      .align = Align::Middle,
-                                                      .cross_align = CrossAlign::Middle,
-                                                  });
-                DoButtonParameter(g,
-                                  auto_gain_slot,
-                                  params.DescribedValue(ParamIndex::CompressorAutoGain),
-                                  {.width = k_hug,
-                                   .height = k_fx_heading_h,
-                                   .greyed_out = greyed_out,
-                                   .on_colour = highlight_col});
-            }
-
             auto& compressor = static_cast<Compressor&>(fx);
-            auto const meters_row = DoFxMetersRow(g, param_container);
+
+            auto const box = DoFxDynamicsBox(g, row);
+            if (box.curve_r) DoCompressorDisplay(g, *box.curve_r, greyed_out);
 
             // The detectors are level-averaging rather than peak-reading, so the marker is where
             // compression starts to come in, not the exact level at which the meter shows it.
@@ -1131,7 +1060,7 @@ static void DoEffectParams(GuiState& g,
             DoFxMeterColumn(
                 g,
                 {
-                    .parent = meters_row,
+                    .parent = box.meters_row,
                     .id_extra = 0,
                     .label = "In"_s,
                     .width = k_peak_meter_standard_width,
@@ -1153,7 +1082,7 @@ static void DoEffectParams(GuiState& g,
             DoFxMeterColumn(
                 g,
                 {
-                    .parent = meters_row,
+                    .parent = box.meters_row,
                     .id_extra = 1,
                     .label = "GR"_s,
                     .width = k_gain_reduction_meter_w,
@@ -1175,7 +1104,7 @@ static void DoEffectParams(GuiState& g,
             DoFxMeterColumn(
                 g,
                 {
-                    .parent = meters_row,
+                    .parent = box.meters_row,
                     .id_extra = 2,
                     .label = "Out"_s,
                     .width = k_peak_meter_standard_width,
@@ -1186,404 +1115,236 @@ static void DoEffectParams(GuiState& g,
                     return PeakMeterTooltipText(g.builder.arena, compressor.output_peak_meter, out_options);
                 });
 
+            DoMenuParameter(g,
+                            DoFxMenuCell(g.builder, row),
+                            params.DescribedValue(ParamIndex::CompressorType),
+                            {.width = FxColumnsWidth(3), .greyed_out = greyed_out});
+
+            knob(row, ParamIndex::CompressorThreshold);
+            knob(row, ParamIndex::CompressorRatio);
+
+            // Attack and Release belong to Modern, Auto Gain to Vintage. They share the same two columns
+            // so that nothing else moves when switching type.
+            switch (type) {
+                case param_values::CompressorType::Modern: {
+                    knob(row, ParamIndex::CompressorAttack);
+                    knob(row, ParamIndex::CompressorRelease);
+                    break;
+                }
+                case param_values::CompressorType::Vintage: {
+                    DoFxSpacer(g.builder, row, 1);
+                    DoButtonParameter(g,
+                                      row,
+                                      params.DescribedValue(ParamIndex::CompressorAutoGain),
+                                      {
+                                          .width = k_fx_knob_w,
+                                          .greyed_out = greyed_out,
+                                          .on_colour = highlight_col,
+                                          .label_below = true,
+                                      });
+                    break;
+                }
+                case param_values::CompressorType::Count: PanicIfReached();
+            }
+
+            knob(row, ParamIndex::CompressorGain, true);
             break;
         }
 
         case EffectType::FilterEffect: {
-            bool const using_gain = engine.processor.filter_effect.IsUsingGainParam(params);
-
-            auto const vis_box = DoBox(g.builder,
-                                       param_container,
-                                       {
-                                           .size = {200, 70},
-                                       });
-            if (auto const r = BoxRect(g.builder, vis_box)) {
+            if (auto const r = DoFxDisplayBox(g.builder, row, f32x2 {k_fx_box_w, k_fx_row_h})) {
                 DoEffectFilterGraph(g, *r, greyed_out);
                 g.imgui.RegisterNamedRect("effects.filter-graph"_s, g.imgui.ViewportRectToWindowRect(*r));
             }
 
             DoMenuParameter(g,
-                            param_container,
+                            DoFxMenuCell(g.builder, row),
                             params.DescribedValue(ParamIndex::FilterType),
-                            {.greyed_out = greyed_out});
-            DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::FilterCutoff),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-            auto const resonance_knob = DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::FilterResonance),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
+                            {.width = FxColumnsWidth(3), .greyed_out = greyed_out});
+            knob(row, ParamIndex::FilterCutoff);
+            auto const resonance_knob = knob(row, ParamIndex::FilterResonance);
             if (auto const r = BoxRect(g.builder, resonance_knob))
                 g.imgui.RegisterNamedRect("effects.filter-resonance-knob"_s,
                                           g.imgui.ViewportRectToWindowRect(*r));
-            if (using_gain)
-                DoKnobParameter(g,
-                                param_container,
-                                params.DescribedValue(ParamIndex::FilterGain),
-                                {
-                                    .width = k_knob_w,
-                                    .knob_highlight_col = highlight_col,
-                                    .greyed_out = greyed_out || !using_gain,
-                                    .bidirectional = true,
-                                });
-            else
-                // We leave space for the gain knob even when it's not active so that the layout doesn't jump
-                // around while the user is interacting with it.
-                DoBox(g.builder,
-                      param_container,
-                      {
-                          .size = {k_knob_w, 1},
-                      });
-
+            if (engine.processor.filter_effect.IsUsingGainParam(params))
+                knob(row, ParamIndex::FilterGain, true);
             break;
         }
 
         case EffectType::Chorus: {
-            auto const rate_knob = DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::ChorusRate),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-            auto const depth_knob = DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::ChorusDepth),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
+            if (auto const r = DoFxDisplayBox(g.builder, row, f32x2 {k_fx_box_w, k_fx_row_h}))
+                DoChorusDisplay(g, *r, greyed_out);
+            auto const rate_knob = knob(row, ParamIndex::ChorusRate);
+            auto const depth_knob = knob(row, ParamIndex::ChorusDepth);
             DoKnobJoiningLine(g, rate_knob, depth_knob);
-
-            auto const hp_vis = DoBox(g.builder,
-                                      param_container,
-                                      {
-                                          .size = {200, 70},
-                                      });
-            if (auto const r = BoxRect(g.builder, hp_vis)) DoChorusHighpassGraph(g, *r, greyed_out);
-
-            DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::ChorusHighpass),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-
-            DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::ChorusOutput),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
+            if (auto const r = DoFxMiniGraphBox(g.builder, row)) DoChorusHighpassGraph(g, *r, greyed_out);
+            knob(row, ParamIndex::ChorusHighpass);
+            DoFxFillSpacer(g.builder, row);
+            knob(row, ParamIndex::ChorusOutput);
             break;
         }
 
         case EffectType::Reverb: {
-            constexpr f32 k_reverb_vis_w = 200;
-            constexpr f32 k_reverb_vis_h = 70;
-            constexpr f32 k_reverb_pair_gap = 16;
+            if (auto const r = DoFxDisplayBox(g.builder,
+                                              row,
+                                              f32x2 {k_fx_box_w, (k_fx_cell_h * 2) + k_fx_controls_gap_y}))
+                DoReverbDisplay(g, *r, greyed_out);
 
-            ParameterComponentOptions const knob_opts {
-                .width = k_knob_w,
-                .knob_highlight_col = highlight_col,
-                .greyed_out = greyed_out,
+            auto const knob_rows = DoBox(g.builder,
+                                         row,
+                                         {
+                                             .gap = {0, k_fx_controls_gap_y},
+                                             .direction = Direction::Column,
+                                             .cross_align = CrossAlign::Start,
+                                         });
+            auto const knob_row = [&](u64 id_extra) {
+                return DoBox(g.builder,
+                             knob_rows,
+                             {
+                                 .id_extra = id_extra,
+                                 .gap = {k_fx_controls_gap_x, 0},
+                                 .direction = Direction::Row,
+                             });
             };
 
-            auto const reverb_root = DoBox(g.builder,
-                                           param_container,
-                                           {
-                                               .size = {k_fill, k_hug},
-                                               .gap = {0, k_fx_controls_gap_y * 2},
-                                               .direction = Direction::Column,
-                                           });
-
-            auto const vis_row = DoBox(g.builder,
-                                       reverb_root,
-                                       {
-                                           .gap = {k_fx_controls_gap_x, 0},
-                                           .direction = Direction::Row,
-                                       });
-
-            // Pre-filter group: visualiser + Pre LP / Pre HP stacked vertically.
-            auto const pre_group = DoBox(g.builder,
-                                         vis_row,
-                                         {
-                                             .gap = {k_reverb_pair_gap, 0},
-                                             .direction = Direction::Row,
-                                             .cross_align = CrossAlign::Middle,
-                                         });
-            auto const pre_vis = DoBox(g.builder,
-                                       pre_group,
-                                       {
-                                           .size = {k_reverb_vis_w, k_reverb_vis_h},
-                                       });
-            if (auto const r = BoxRect(g.builder, pre_vis)) DoReverbPreFilterGraph(g, *r, greyed_out);
-            auto const pre_knobs = DoBox(g.builder,
-                                         pre_group,
-                                         {
-                                             .gap = {0, k_fx_controls_gap_y},
-                                             .direction = Direction::Column,
-                                         });
-            DoKnobParameter(g,
-                            pre_knobs,
-                            params.DescribedValue(ParamIndex::ReverbPreLowPassCutoff),
-                            knob_opts);
-            DoKnobParameter(g,
-                            pre_knobs,
-                            params.DescribedValue(ParamIndex::ReverbPreHighPassCutoff),
-                            knob_opts);
-
-            // Post-shelf group: visualiser + 2x2 grid (Lo-Shelf,Lo-Gain / Hi-Shelf,Hi-Gain).
-            auto const post_group = DoBox(g.builder,
-                                          vis_row,
-                                          {
-                                              .gap = {k_reverb_pair_gap, 0},
-                                              .direction = Direction::Row,
-                                              .cross_align = CrossAlign::Middle,
-                                          });
-            auto const post_vis = DoBox(g.builder,
-                                        post_group,
-                                        {
-                                            .size = {k_reverb_vis_w, k_reverb_vis_h},
-                                        });
-            if (auto const r = BoxRect(g.builder, post_vis)) DoReverbPostShelfGraph(g, *r, greyed_out);
-            auto const post_grid = DoBox(g.builder,
-                                         post_group,
-                                         {
-                                             .gap = {0, k_fx_controls_gap_y},
-                                             .direction = Direction::Column,
-                                         });
-            for (auto const row_pair : Array<Array<ParamIndex, 2>, 2> {{
-                     {ParamIndex::ReverbLowShelfCutoff, ParamIndex::ReverbLowShelfGain},
-                     {ParamIndex::ReverbHighShelfCutoff, ParamIndex::ReverbHighShelfGain},
-                 }}) {
-                auto const row = DoBox(g.builder,
-                                       post_grid,
-                                       {
-                                           .id_extra = (u64)row_pair[0],
-                                           .gap = {k_fx_controls_gap_x, 0},
-                                           .direction = Direction::Row,
-                                       });
-                auto const k0 = DoKnobParameter(g, row, params.DescribedValue(row_pair[0]), knob_opts);
-                auto const k1 = DoKnobParameter(g, row, params.DescribedValue(row_pair[1]), knob_opts);
-                DoKnobJoiningLine(g, k0, k1);
+            // The two rows keep their filter graphs in the same columns, one above the other.
+            {
+                auto const top_row = knob_row(0);
+                knob(top_row, ParamIndex::ReverbDecayTimeMs);
+                knob(top_row, ParamIndex::ReverbSize);
+                if (auto const r = DoFxMiniGraphBox(g.builder, top_row))
+                    DoReverbPreFilterGraph(g, *r, greyed_out);
+                knob(top_row, ParamIndex::ReverbPreHighPassCutoff);
+                knob(top_row, ParamIndex::ReverbPreLowPassCutoff);
+                auto const mod_rate = knob(top_row, ParamIndex::ReverbChorusFrequency);
+                auto const mod_depth = knob(top_row, ParamIndex::ReverbChorusAmount);
+                DoKnobJoiningLine(g, mod_rate, mod_depth);
             }
-
-            // Bottom row: remaining reverb knobs.
-            auto const knob_row = DoBox(g.builder,
-                                        reverb_root,
-                                        {
-                                            .size = {k_fill, k_hug},
-                                            .gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
-                                            .direction = Direction::Row,
-                                            .wrap_children = true,
-                                            .align = Align::Middle,
-                                        });
-
-            DoKnobParameter(g, knob_row, params.DescribedValue(ParamIndex::ReverbDecayTimeMs), knob_opts);
-            DoKnobParameter(g, knob_row, params.DescribedValue(ParamIndex::ReverbSize), knob_opts);
-            DoKnobParameter(g, knob_row, params.DescribedValue(ParamIndex::ReverbDelay), knob_opts);
-
-            auto const chorus_box = DoBox(g.builder,
-                                          knob_row,
-                                          {
-                                              .margins = {.l = 8},
-                                              .gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
-                                              .direction = Direction::Row,
-                                          });
-            auto const mod_rate = DoKnobParameter(g,
-                                                  chorus_box,
-                                                  params.DescribedValue(ParamIndex::ReverbChorusFrequency),
-                                                  knob_opts);
-            auto const depth = DoKnobParameter(g,
-                                               chorus_box,
-                                               params.DescribedValue(ParamIndex::ReverbChorusAmount),
-                                               knob_opts);
-            DoKnobJoiningLine(g, mod_rate, depth);
+            {
+                auto const bottom_row = knob_row(1);
+                knob(bottom_row, ParamIndex::ReverbDelay);
+                DoFxSpacer(g.builder, bottom_row, 1);
+                if (auto const r = DoFxMiniGraphBox(g.builder, bottom_row))
+                    DoReverbPostShelfGraph(g, *r, greyed_out);
+                auto const low_cutoff = knob(bottom_row, ParamIndex::ReverbLowShelfCutoff);
+                auto const low_gain = knob(bottom_row, ParamIndex::ReverbLowShelfGain);
+                DoKnobJoiningLine(g, low_cutoff, low_gain);
+                auto const high_cutoff = knob(bottom_row, ParamIndex::ReverbHighShelfCutoff);
+                auto const high_gain = knob(bottom_row, ParamIndex::ReverbHighShelfGain);
+                DoKnobJoiningLine(g, high_cutoff, high_gain);
+            }
             break;
         }
 
         case EffectType::Phaser: {
-            Optional<Box> group_container {};
+            if (auto const r = DoFxDisplayBox(g.builder, row, f32x2 {k_fx_box_w, k_fx_row_h}))
+                DoPhaserDisplay(g, *r, greyed_out);
+
             u8 previous_group = 0;
-            Box prev_knob {};
-            for (auto const i : Range(k_phaser_params.size)) {
-                auto const& info = k_param_descriptors[ToInt(k_phaser_params[i])];
-                auto knob_parent = param_container;
-                if (info.grouping_within_module != 0) {
-                    if (!group_container || info.grouping_within_module != previous_group) {
-                        group_container = DoBox(g.builder,
-                                                param_container,
-                                                {
-                                                    .id_extra = (u64)i,
-                                                    .gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
-                                                    .direction = Direction::Row,
-                                                });
-                    }
-                    knob_parent = *group_container;
-                    if (info.grouping_within_module == previous_group) {
-                        auto const knob = DoKnobParameter(g,
-                                                          knob_parent,
-                                                          params.DescribedValue(k_phaser_params[i]),
-                                                          {.width = k_knob_w,
-                                                           .knob_highlight_col = highlight_col,
-                                                           .greyed_out = greyed_out});
-                        DoKnobJoiningLine(g, prev_knob, knob);
-                        prev_knob = knob;
-                        previous_group = info.grouping_within_module;
-                        continue;
-                    }
-                    previous_group = info.grouping_within_module;
-                } else {
-                    group_container = {};
-                    previous_group = 0;
-                }
-                prev_knob = DoKnobParameter(
-                    g,
-                    knob_parent,
-                    params.DescribedValue(k_phaser_params[i]),
-                    {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
+            Box previous_knob {};
+            for (auto const param_index : k_phaser_params) {
+                auto const group = k_param_descriptors[ToInt(param_index)].grouping_within_module;
+                auto const this_knob = knob(row, param_index);
+                if (group != 0 && group == previous_group) DoKnobJoiningLine(g, previous_knob, this_knob);
+                previous_knob = this_knob;
+                previous_group = group;
             }
             break;
         }
 
         case EffectType::Delay: {
-            bool const synced = params.BoolValue(ParamIndex::DelayTimeSyncSwitch);
+            auto const box = DoFxDockedDisplayColumn(g.builder, row);
+            if (auto const r = DoFxDisplayBox(g.builder, box, f32x2 {k_fill, k_fx_docked_display_h}))
+                DoDelayDisplay(g, *r, greyed_out);
+            DoMenuParameter(g,
+                            box,
+                            params.DescribedValue(ParamIndex::DelayMode),
+                            {.width = k_fx_box_w, .greyed_out = greyed_out, .label = false});
 
-            auto const time_group = DoBox(g.builder,
-                                          param_container,
-                                          {
-                                              .size = {150, k_hug},
-                                              .gap = {0, k_fx_controls_gap_y},
-                                              .direction = Direction::Column,
-                                              .cross_align = CrossAlign::Middle,
-                                          });
+            DoButtonParameter(g,
+                              row,
+                              params.DescribedValue(ParamIndex::DelayTimeSyncSwitch),
+                              {
+                                  .width = k_fx_knob_w,
+                                  .greyed_out = greyed_out,
+                                  .on_colour = highlight_col,
+                                  .override_label = "Sync"_s,
+                                  .label_below = true,
+                              });
 
-            auto const time_row = DoBox(g.builder,
-                                        time_group,
-                                        {
-                                            .size = {k_fill, (k_knob_w * 0.96f) + 2 + k_font_body_size},
-                                            .gap = synced ? 4 : k_fx_controls_gap_x,
-                                            .align = Align::Middle,
-                                            .cross_align = CrossAlign::Middle,
-                                        });
-            // Time params (conditional)
-            if (synced) {
-                DoMenuParameter(g,
-                                time_row,
-                                params.DescribedValue(ParamIndex::DelayTimeSyncedL),
-                                {.greyed_out = greyed_out});
-                DoMenuParameter(g,
-                                time_row,
-                                params.DescribedValue(ParamIndex::DelayTimeSyncedR),
-                                {.greyed_out = greyed_out});
+            if (params.BoolValue(ParamIndex::DelayTimeSyncSwitch)) {
+                // The two menus stack so they take the same two columns as the two time knobs.
+                auto const menus = DoBox(g.builder,
+                                         row,
+                                         {
+                                             .size = {FxColumnsWidth(2), k_hug},
+                                             .gap = 2,
+                                             .direction = Direction::Column,
+                                         });
+                struct SyncedTime {
+                    ParamIndex index;
+                    String channel;
+                };
+                for (auto const& synced_time : Array {
+                         SyncedTime {ParamIndex::DelayTimeSyncedL, "L"_s},
+                         SyncedTime {ParamIndex::DelayTimeSyncedR, "R"_s},
+                     }) {
+                    auto const line = DoBox(g.builder,
+                                            menus,
+                                            {
+                                                .id_extra = (u64)synced_time.index,
+                                                .size = {k_fill, k_hug},
+                                                .gap = 5,
+                                                .direction = Direction::Row,
+                                            });
+                    DoBox(g.builder,
+                          line,
+                          {
+                              .text = synced_time.channel,
+                              .text_colour = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
+                              .text_justify = TextJustification::CentredLeft,
+                              .size = {8, k_font_body_size},
+                          });
+                    DoMenuParameter(g,
+                                    line,
+                                    params.DescribedValue(synced_time.index),
+                                    {.width = k_fill, .greyed_out = greyed_out, .label = false});
+                }
             } else {
-                auto const left_knob = DoKnobParameter(
-                    g,
-                    time_row,
-                    params.DescribedValue(ParamIndex::DelayTimeLMs),
-                    {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-                auto const right_knob = DoKnobParameter(
-                    g,
-                    time_row,
-                    params.DescribedValue(ParamIndex::DelayTimeRMs),
-                    {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
+                auto const left_knob = knob(row, ParamIndex::DelayTimeLMs);
+                auto const right_knob = knob(row, ParamIndex::DelayTimeRMs);
                 DoKnobJoiningLine(g, left_knob, right_knob);
             }
 
-            DoButtonParameter(g,
-                              time_group,
-                              params.DescribedValue(ParamIndex::DelayTimeSyncSwitch),
-                              {.width = k_hug,
-                               .height = k_fx_heading_h,
-                               .greyed_out = greyed_out,
-                               .on_colour = highlight_col});
-
-            DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::DelayFeedback),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-
-            DoMenuParameter(g,
-                            param_container,
-                            params.DescribedValue(ParamIndex::DelayMode),
-                            {.greyed_out = greyed_out});
-
-            auto sub = DoBox(g.builder,
-                             param_container,
-                             {
-                                 .gap = {k_fx_controls_gap_x, k_fx_controls_gap_y},
-                                 .direction = Direction::Row,
-                                 .cross_align = CrossAlign::Middle,
-                             });
-            if (auto const r = BoxRect(g.builder,
-                                       DoBox(g.builder,
-                                             sub,
-                                             {
-                                                 .size = {190, 70},
-                                             })))
-                DoDelayFilterGraph(g, *r, greyed_out);
-            auto const cutoff_knob = DoKnobParameter(
-                g,
-                sub,
-                params.DescribedValue(ParamIndex::DelayFilterCutoffSemitones),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-            auto const spread_knob = DoKnobParameter(
-                g,
-                sub,
-                params.DescribedValue(ParamIndex::DelayFilterSpread),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
+            knob(row, ParamIndex::DelayFeedback);
+            if (auto const r = DoFxMiniGraphBox(g.builder, row)) DoDelayFilterGraph(g, *r, greyed_out);
+            auto const cutoff_knob = knob(row, ParamIndex::DelayFilterCutoffSemitones);
+            auto const spread_knob = knob(row, ParamIndex::DelayFilterSpread);
             DoKnobJoiningLine(g, cutoff_knob, spread_knob);
             break;
         }
 
         case EffectType::ConvolutionReverb: {
-            DoImpulseResponseSelector(g, frame_context, param_container, greyed_out);
-
-            auto const hp_vis = DoBox(g.builder,
-                                      param_container,
-                                      {
-                                          .size = {200, 70},
-                                      });
-            if (auto const r = BoxRect(g.builder, hp_vis))
+            DoImpulseResponseSelector(g, frame_context, row, greyed_out);
+            if (auto const r = DoFxMiniGraphBox(g.builder, row))
                 DoConvolutionReverbHighpassGraph(g, *r, greyed_out);
-
-            DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::ConvolutionReverbHighpass),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-
-            DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::ConvolutionReverbOutput),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
+            knob(row, ParamIndex::ConvolutionReverbHighpass);
+            DoFxFillSpacer(g.builder, row);
+            knob(row, ParamIndex::ConvolutionReverbOutput);
             break;
         }
 
         case EffectType::Eq: {
-            constexpr f32 k_eq_vis_w = 320;
-            constexpr f32 k_eq_vis_h = 140;
-            constexpr f32 k_small_knob_w = 24.0f;
-
-            auto const eq_root = DoBox(g.builder,
-                                       param_container,
-                                       {
-                                           .gap = {16, 0},
-                                           .direction = Direction::Row,
-                                           .cross_align = CrossAlign::Middle,
-                                       });
-
-            auto const vis = DoBox(g.builder,
-                                   eq_root,
-                                   {
-                                       .size = {k_eq_vis_w, k_eq_vis_h},
-                                   });
-            if (auto const r = BoxRect(g.builder, vis)) DoEffectEqGraph(g, *r, greyed_out);
+            if (auto const r =
+                    DoFxDisplayBox(g.builder,
+                                   row,
+                                   f32x2 {FxColumnsWidth(6), (k_fx_cell_h * 3) + (k_fx_controls_gap_y * 2)}))
+                DoEffectEqGraph(g, *r, greyed_out);
 
             auto const bands_container = DoBox(g.builder,
-                                               eq_root,
+                                               row,
                                                {
-                                                   .gap = 8,
+                                                   .gap = {0, k_fx_controls_gap_y},
                                                    .direction = Direction::Column,
                                                });
 
@@ -1593,25 +1354,27 @@ static void DoEffectParams(GuiState& g,
                 {ParamIndex::EqType3, ParamIndex::EqFreq3, ParamIndex::EqResonance3, ParamIndex::EqGain3},
             }};
 
-            for (auto const band_idx : Range(k_num_eq_bands)) {
-                auto const& bp = k_band_params[band_idx];
-                auto const band_number = (u8)(band_idx + 1);
+            for (auto const band_index : Range(k_num_eq_bands)) {
+                auto const& band_params = k_band_params[band_index];
+                auto const band_number = (u8)(band_index + 1);
 
-                auto const row = DoBox(g.builder,
-                                       bands_container,
-                                       {
-                                           .id_extra = band_number,
-                                           .gap = 20,
-                                           .direction = Direction::Row,
-                                           .cross_align = CrossAlign::Middle,
-                                       });
+                auto const band_row = DoBox(g.builder,
+                                            bands_container,
+                                            {
+                                                .id_extra = band_number,
+                                                .gap = {k_fx_controls_gap_x, 0},
+                                                .direction = Direction::Row,
+                                            });
 
+                // The menu sits level with the knobs rather than with the knobs and their labels.
                 auto const label_and_menu = DoBox(g.builder,
-                                                  row,
+                                                  band_row,
                                                   {
+                                                      .size = {FxColumnsWidth(3), k_fx_cell_h},
+                                                      .padding = {.t = 3.2f},
                                                       .gap = 5,
                                                       .direction = Direction::Row,
-                                                      .cross_align = CrossAlign::Middle,
+                                                      .cross_align = CrossAlign::Start,
                                                   });
 
                 DoBox(g.builder,
@@ -1620,35 +1383,29 @@ static void DoEffectParams(GuiState& g,
                           .text = Format(g.scratch_arena, "{}", band_number),
                           .text_colour = greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
                           .text_justify = TextJustification::CentredLeft,
-                          .size = {8, k_font_body_size},
+                          .size = {8, k_mid_button_height},
                       });
 
                 DoMenuParameter(g,
                                 label_and_menu,
-                                params.DescribedValue(bp[0]),
+                                params.DescribedValue(band_params[0]),
                                 {
-                                    .width = 110,
+                                    .width = k_fill,
                                     .greyed_out = greyed_out,
                                     .label = false,
                                 });
 
-                ParameterComponentOptions const small_knob_opts {
-                    .width = k_small_knob_w,
-                    .knob_highlight_col = highlight_col,
-                    .greyed_out = greyed_out,
-                };
-                DoKnobParameter(g, row, params.DescribedValue(bp[1]), small_knob_opts);
-                DoKnobParameter(g, row, params.DescribedValue(bp[2]), small_knob_opts);
+                knob(band_row, band_params[1]);
+                knob(band_row, band_params[2]);
 
-                auto const eq_type = params.DescribedValue(bp[0]).IntValue<param_values::EqType>();
-                auto const gain_greyed = greyed_out || !param_values::EqTypeUsesGain(eq_type);
+                auto const eq_type = params.DescribedValue(band_params[0]).IntValue<param_values::EqType>();
                 DoKnobParameter(g,
-                                row,
-                                params.DescribedValue(bp[3]),
+                                band_row,
+                                params.DescribedValue(band_params[3]),
                                 {
-                                    .width = k_small_knob_w,
+                                    .width = k_fx_knob_w,
                                     .knob_highlight_col = highlight_col,
-                                    .greyed_out = gain_greyed,
+                                    .greyed_out = greyed_out || !param_values::EqTypeUsesGain(eq_type),
                                     .bidirectional = true,
                                 });
             }
@@ -1656,26 +1413,12 @@ static void DoEffectParams(GuiState& g,
         }
 
         case EffectType::Limiter: {
-            DoKnobParameter(g,
-                            param_container,
-                            params.DescribedValue(ParamIndex::LimiterGain),
-                            {
-                                .width = k_knob_w,
-                                .knob_highlight_col = highlight_col,
-                                .greyed_out = greyed_out,
-                                .bidirectional = true,
-                            });
-            DoKnobParameter(
-                g,
-                param_container,
-                params.DescribedValue(ParamIndex::LimiterCeiling),
-                {.width = k_knob_w, .knob_highlight_col = highlight_col, .greyed_out = greyed_out});
-
             auto& limiter = static_cast<Limiter&>(fx);
             auto const ceiling_db = params.DescribedValue(ParamIndex::LimiterCeiling).ProjectedValue();
             auto const gain_db = params.DescribedValue(ParamIndex::LimiterGain).ProjectedValue();
 
-            auto const meters_row = DoFxMetersRow(g, param_container);
+            auto const box = DoFxDynamicsBox(g, row);
+            if (box.curve_r) DoLimiterDisplay(g, *box.curve_r, greyed_out);
 
             // The input level at which limiting starts: whatever the Gain param pushes up to the ceiling.
             auto const in_options = DrawPeakMeterOptions {
@@ -1692,7 +1435,7 @@ static void DoEffectParams(GuiState& g,
             DoFxMeterColumn(
                 g,
                 {
-                    .parent = meters_row,
+                    .parent = box.meters_row,
                     .id_extra = 0,
                     .label = "In"_s,
                     .width = k_peak_meter_standard_width,
@@ -1713,7 +1456,7 @@ static void DoEffectParams(GuiState& g,
             DoFxMeterColumn(
                 g,
                 {
-                    .parent = meters_row,
+                    .parent = box.meters_row,
                     .id_extra = 1,
                     .label = "GR"_s,
                     .width = k_gain_reduction_meter_w,
@@ -1738,7 +1481,7 @@ static void DoEffectParams(GuiState& g,
             DoFxMeterColumn(
                 g,
                 {
-                    .parent = meters_row,
+                    .parent = box.meters_row,
                     .id_extra = 2,
                     .label = "Out"_s,
                     .width = k_peak_meter_standard_width,
@@ -1753,6 +1496,8 @@ static void DoEffectParams(GuiState& g,
                                                 out_options);
                 });
 
+            knob(row, ParamIndex::LimiterGain, true);
+            knob(row, ParamIndex::LimiterCeiling);
             break;
         }
 
@@ -1763,24 +1508,199 @@ static void DoEffectParams(GuiState& g,
 static constexpr Col k_rack_divider_col {.c = Col::White, .alpha = 35};
 
 // The rack viewport reserves right-hand padding for the scrollbar, so box rects stop short of the panel's
-// right edge. Divider lines are drawn manually so they can span that padding when no scrollbar is using it.
-static void DrawFxDividerLine(GuiState& g, Rect window_r, u32 colour, Edges edge) {
-    auto const& viewport = *g.imgui.curr_viewport;
+// right edge. This widens a rect to span that padding when no scrollbar is using it.
+static Rect FxRectSpanningRackWidth(imgui::Viewport const& viewport, Rect window_r) {
+    // Scrollbars are drawn before the viewport contents, so anything spanning a visible one would paint
+    // over its track.
+    window_r.w =
+        (viewport.has_scrollbar.y ? viewport.bounds.Right() : viewport.unpadded_bounds.Right()) - window_r.x;
+    return window_r;
+}
 
+static void PushFxClipSpanningRackWidth(GuiState& g) {
+    auto const& viewport = *g.imgui.curr_viewport;
     auto clip = viewport.clipping_rect;
     clip.w = viewport.unpadded_bounds.Right() - clip.x;
     g.imgui.draw_list->PushClipRect(clip);
-    DEFER { g.imgui.draw_list->PopClipRect(); };
-
-    // Scrollbars are drawn before the viewport contents, so a line spanning a visible one would paint over
-    // its track.
-    window_r.w =
-        (viewport.has_scrollbar.y ? viewport.bounds.Right() : viewport.unpadded_bounds.Right()) - window_r.x;
-
-    g.imgui.draw_list->AddBorderEdges(window_r, colour, edge);
 }
 
-// Effect sections: heading + params + divider for each active effect.
+static void DrawFxDividerLine(GuiState& g, Rect window_r, u32 colour, Edges edge) {
+    PushFxClipSpanningRackWidth(g);
+    DEFER { g.imgui.draw_list->PopClipRect(); };
+    g.imgui.draw_list->AddBorderEdges(FxRectSpanningRackWidth(*g.imgui.curr_viewport, window_r),
+                                      colour,
+                                      edge);
+}
+
+struct EffectHeading {
+    Box box;
+    imgui::Id drag_id;
+    bool cursor_over_name;
+};
+
+// A bar across the top of an effect: grip, bypass, name and remove. The whole bar is the handle for dragging
+// the effect up and down the chain, and clicking the name opens the effect's menu.
+static EffectHeading DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool at_rack_top, bool bypassed) {
+    auto const cols = FxColoursForType(fx.type);
+    auto const drag_id = g.imgui.MakeId(SourceLocationHash() + ToInt(fx.type));
+
+    auto const heading_btn = DoBox(g.builder,
+                                   parent,
+                                   {
+                                       .id_extra = ToInt(fx.type),
+                                       .size = {k_fill, k_fx_heading_h},
+                                       .padding {.l = 7, .r = 4},
+                                       .gap = 6,
+                                       .direction = Direction::Row,
+                                   });
+
+    bool clicked = false;
+    if (auto const r = BoxRect(g.builder, heading_btn)) {
+        auto const window_r = g.imgui.ViewportRectToWindowRect(*r);
+
+        // The bar's own behaviours are registered before the buttons inside it, so that those buttons take
+        // the cursor where they overlap it.
+        clicked = g.imgui.ButtonBehaviour(window_r, drag_id, {}) && !g.dragging_fx_unit;
+        Tooltip(g,
+                drag_id,
+                window_r,
+                {
+                    .tooltip = FunctionRef<String()> {[&]() -> String {
+                        return Format(g.scratch_arena,
+                                      "Drag to move this effect up or down the chain.\n\n{}"_s,
+                                      k_effect_info[ToInt(fx.type)].description);
+                    }},
+                    .tooltip_footer = "Click the name, or right-click, for presets, copy, paste and reset."_s,
+                });
+        DoEffectRightClickMenu(g, drag_id, window_r, fx.type, false);
+
+        PushFxClipSpanningRackWidth(g);
+        DEFER { g.imgui.draw_list->PopClipRect(); };
+        g.imgui.draw_list->AddRectFilled(FxRectSpanningRackWidth(*g.imgui.curr_viewport, window_r),
+                                         ToU32(Col {.c = Col::White, .alpha = bypassed ? (u8)9 : (u8)15}),
+                                         WwToPixels(k_panel_rounding),
+                                         at_rack_top ? Corners {0b1100} : Corners {0});
+    }
+
+    if (auto const r = BoxRect(g.builder,
+                               DoBox(g.builder,
+                                     heading_btn,
+                                     {
+                                         .size = {6, 10},
+                                     }))) {
+        auto const grip_r = g.imgui.ViewportRectToWindowRect(*r);
+        auto const dot_radius = WwToPixels(1.0f);
+        for (auto const dot_column : Range(2))
+            for (auto const dot_row : Range(3))
+                g.imgui.draw_list->AddCircleFilled(
+                    f32x2 {
+                        grip_r.x + dot_radius + ((f32)dot_column * (grip_r.w - (dot_radius * 2))),
+                        grip_r.y + dot_radius + ((f32)dot_row * ((grip_r.h - (dot_radius * 2)) / 2)),
+                    },
+                    dot_radius,
+                    ToU32(k_glass_icon_dimmed_col));
+    }
+
+    {
+        bool const is_on = !bypassed;
+        auto const bypass_btn = DoBox(
+            g.builder,
+            heading_btn,
+            {
+                .text = String {ICON_FA_POWER_OFF},
+                .font = FontType::Icons,
+                .font_size = k_font_icons_size * 0.85f,
+                .text_colour =
+                    ColSet {
+                        .base = is_on ? cols.highlight : k_glass_icon_col,
+                        .hot = k_glass_text_hot_col,
+                    },
+                .text_justify = TextJustification::Centred,
+                .size = {17, k_fx_heading_h},
+                .button = true,
+                .tooltip =
+                    is_on
+                        ? "Bypass this effect, letting the sound pass straight through while it stays in the rack. Useful for hearing exactly what it's contributing.\n\nA bypassed effect is skipped by the audio engine entirely, so it costs no CPU."_s
+                        : "Un-bypass this effect so it processes the sound again."_s,
+            });
+        if (bypass_btn.button_fired)
+            SetParameterValue(g.engine.processor,
+                              k_effect_info[ToInt(fx.type)].on_param_index,
+                              is_on ? 0.0f : 1.0f,
+                              {});
+    }
+
+    auto const name_box = DoBox(g.builder,
+                                heading_btn,
+                                {
+                                    .size = {k_hug, k_fx_heading_h},
+                                    .gap = 4,
+                                    .direction = Direction::Row,
+                                    .cross_align = CrossAlign::Middle,
+                                });
+    auto const name_col = bypassed ? k_glass_text_dimmed_col : k_glass_text_col;
+    DoBox(g.builder,
+          name_box,
+          {
+              .text = EffectRackHeadingName(fx.type),
+              .text_colour = name_col,
+              .text_justify = TextJustification::CentredLeft,
+              .size = {k_hug, k_fx_heading_h},
+          });
+    DoBox(g.builder,
+          name_box,
+          {
+              .text = ICON_FA_CARET_DOWN,
+              .font = FontType::Icons,
+              .font_size = k_font_icons_size * 0.6f,
+              .text_colour = name_col,
+          });
+
+    bool cursor_over_name = false;
+    if (auto const r = BoxRect(g.builder, name_box)) {
+        auto const name_r = g.imgui.ViewportRectToWindowRect(*r);
+        cursor_over_name = name_r.Contains(GuiIo().in.cursor_pos);
+        if (clicked && name_r.Contains(GuiIo().in.Mouse(MouseButton::Left).last_press.point))
+            g.imgui.OpenPopupMenu(EffectMenuPopupId(g, fx.type), drag_id);
+    }
+
+    DoBox(g.builder,
+          heading_btn,
+          {
+              .size = {k_fill, 1},
+          });
+
+    {
+        auto const close_btn = DoBox(
+            g.builder,
+            heading_btn,
+            {
+                .text = String {ICON_FA_XMARK},
+                .font = FontType::Icons,
+                .font_size = k_font_icons_size * 0.85f,
+                .text_colour =
+                    ColSet {
+                        .base = k_glass_icon_col,
+                        .hot = k_glass_text_hot_col,
+                    },
+                .text_justify = TextJustification::Centred,
+                .size = {19, k_fx_heading_h},
+                .button = true,
+                .tooltip =
+                    "Remove this effect from the rack. You can add it back from the switchboard on the left whenever you want it again."_s,
+            });
+        if (close_btn.button_fired) {
+            BeginUndoableStep(g.engine, "Remove FX"_s);
+            DEFER { EndUndoableStep(g.engine); };
+            SetParameterValue(g.engine.processor, k_effect_info[ToInt(fx.type)].on_param_index, 0, {});
+            g.engine.fx_visible.SetToValue(ToInt(fx.type), false);
+        }
+    }
+
+    return {.box = heading_btn, .drag_id = drag_id, .cursor_over_name = cursor_over_name};
+}
+
+// Effect sections: heading bar above the effect's controls, with its Mix knob in a pane on the right.
 static BoundedArray<EffectSectionInfo, k_num_effect_types>
 DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, EffectsArray& ordered_effects) {
     auto& params = g.engine.processor.main_params;
@@ -1795,161 +1715,81 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
 
         bool const is_being_dragged = dragging_fx_unit && dragging_fx_unit->fx == fx;
 
-        auto const cols = FxColoursForType(fx->type);
-        auto const highlight_col = cols.highlight;
+        auto const highlight_col = FxColoursForType(fx->type).highlight;
 
         auto const section = DoBox(g.builder,
                                    root,
                                    {
                                        .size = {k_fill, k_hug},
-                                       .direction = Direction::Row,
-                                       .cross_align = CrossAlign::Start,
+                                       .direction = Direction::Column,
                                    });
 
-        auto const left_pane = DoBox(g.builder,
-                                     section,
-                                     {
-                                         .size = {k_fill, k_hug},
-                                         .padding = {.b = 8},
-                                         .direction = Direction::Column,
-                                         .cross_align = CrossAlign::Start,
-                                     });
-
-        // The first heading sits in the rack panel's rounded corner when unscrolled.
-        bool const at_rack_top_left =
-            effect_sections.size == 0 && g.imgui.curr_viewport->scroll_offset.y == 0;
+        // The first heading sits in the rack panel's rounded corners when unscrolled.
+        bool const at_rack_top = effect_sections.size == 0 && g.imgui.curr_viewport->scroll_offset.y == 0;
 
         bool const bypassed = !EffectIsOn(params, fx);
 
-        auto const heading_btn = DoEffectHeading(g, *fx, left_pane, at_rack_top_left, bypassed);
-        if (auto const r = BoxRect(g.builder, heading_btn)) {
-            DoEffectRightClickMenu(g,
-                                   heading_btn.imgui_id,
-                                   g.imgui.ViewportRectToWindowRect(*r),
-                                   fx->type,
-                                   false,
-                                   heading_btn.button_fired && !is_being_dragged);
-            if (effect_sections.size == 1)
+        auto const heading = DoEffectHeading(g, *fx, section, at_rack_top, bypassed);
+        if (effect_sections.size == 1)
+            if (auto const r = BoxRect(g.builder, heading.box))
                 g.imgui.RegisterNamedRect("effects.second-heading"_s, g.imgui.ViewportRectToWindowRect(*r));
-        }
 
         if (!is_being_dragged) {
             // Dragging needs some movement to start, so that a click can open the menu.
             auto const press_delta =
                 GuiIo().in.cursor_pos - GuiIo().in.Mouse(MouseButton::Left).last_press.point;
-            if (g.imgui.IsActive(heading_btn.imgui_id, MouseButton::Left) &&
+            if (g.imgui.IsActive(heading.drag_id, MouseButton::Left) &&
                 Sqrt((press_delta.x * press_delta.x) + (press_delta.y * press_delta.y)) > WwToPixels(4.0f)) {
                 dragging_fx_unit =
-                    DraggingFX {heading_btn.imgui_id, fx, FindSlotInEffects(ordered_effects, fx), {}};
+                    DraggingFX {heading.drag_id, fx, FindSlotInEffects(ordered_effects, fx), {}};
                 GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
             }
+            if (g.imgui.IsHotOrActive(heading.drag_id, MouseButton::Left) && !heading.cursor_over_name)
+                GuiIo().out.wants.cursor_type = CursorType::AllArrows;
         }
 
-        auto const params_row = DoBox(g.builder,
-                                      left_pane,
-                                      {
-                                          .size = {k_fill, k_hug},
-                                          .padding = {.lr = 12, .tb = 8},
-                                          .direction = Direction::Row,
-                                          .align = Align::Middle,
-                                          .cross_align = CrossAlign::Middle,
-                                      });
+        auto const body = DoBox(g.builder,
+                                section,
+                                {
+                                    .size = {k_fill, k_hug},
+                                    .direction = Direction::Row,
+                                });
 
-        auto const param_container = DoEffectParamContainer(g.builder, params_row);
+        auto const controls_pane = DoBox(g.builder,
+                                         body,
+                                         {
+                                             .size = {k_fill, k_hug},
+                                             .padding = {.l = 18, .tb = 10},
+                                             .direction = Direction::Row,
+                                         });
 
-        auto const common_controls = DoBox(g.builder,
-                                           section,
-                                           {
-                                               .size = {k_hug, k_fill},
-                                               .padding = {.l = 16, .r = 4, .tb = 4},
-                                               .gap = 8,
-                                               .direction = Direction::Row,
-                                               .align = Align::Middle,
-                                               .cross_align = CrossAlign::Middle,
-                                               .border = k_rack_divider_col,
-                                               .border_edges = 0b0001,
-                                           });
+        auto const mix_pane = DoBox(g.builder,
+                                    body,
+                                    {
+                                        .size = {k_hug, k_fill},
+                                        .padding = {.l = 23, .r = 25},
+                                        .direction = Direction::Row,
+                                        .align = Align::Middle,
+                                        .border = k_rack_divider_col,
+                                        .border_edges = 0b0001,
+                                    });
 
-        DoEffectParams(g, frame_context, *fx, param_container, highlight_col, bypassed);
+        DoEffectParams(g, frame_context, *fx, controls_pane, highlight_col, bypassed);
         if (effect_sections.size == 0)
-            if (auto const r = BoxRect(g.builder, common_controls))
+            if (auto const r = BoxRect(g.builder, mix_pane))
                 g.imgui.RegisterNamedRect("effects.first-common-controls"_s,
                                           g.imgui.ViewportRectToWindowRect(*r));
 
         DoKnobParameter(g,
-                        common_controls,
+                        mix_pane,
                         params.DescribedValue(k_effect_info[ToInt(fx->type)].mix_param_index),
-                        {.width = 30.0f, .knob_highlight_col = highlight_col, .greyed_out = bypassed});
-
-        auto const icon_col = DoBox(g.builder,
-                                    common_controls,
-                                    {
-                                        .gap = 4,
-                                        .direction = Direction::Column,
-                                        .cross_align = CrossAlign::Middle,
-                                    });
-
-        {
-            auto const close_btn = DoBox(
-                g.builder,
-                icon_col,
-                {
-                    .text = String {ICON_FA_XMARK},
-                    .font = FontType::Icons,
-                    .text_colour =
-                        ColSet {
-                            .base = k_glass_icon_col,
-                            .hot = k_glass_text_hot_col,
-                        },
-                    .text_justify = TextJustification::Centred,
-                    .size = {19, 17},
-                    .button = true,
-                    .tooltip =
-                        "Remove this effect from the rack. You can add it back from the switchboard on the left whenever you want it again."_s,
-                });
-            if (close_btn.button_fired) {
-                BeginUndoableStep(g.engine, "Remove FX"_s);
-                DEFER { EndUndoableStep(g.engine); };
-                SetParameterValue(g.engine.processor, k_effect_info[ToInt(fx->type)].on_param_index, 0, {});
-                g.engine.fx_visible.SetToValue(ToInt(fx->type), false);
-            }
-        }
-
-        {
-            bool const is_on = !bypassed;
-            auto const bypass_btn = DoBox(
-                g.builder,
-                icon_col,
-                {
-                    .text = String {ICON_FA_POWER_OFF},
-                    .font = FontType::Icons,
-                    .text_colour =
-                        ColSet {
-                            .base = is_on ? cols.highlight : k_glass_icon_col,
-                            .hot = k_glass_text_hot_col,
-                        },
-                    .text_justify = TextJustification::Centred,
-                    .size = {19, 17},
-                    .button = true,
-                    .tooltip =
-                        is_on
-                            ? "Bypass this effect, letting the sound pass straight through while it stays in the rack. Useful for hearing exactly what it's contributing.\n\nA bypassed effect is skipped by the audio engine entirely, so it costs no CPU."_s
-                            : "Un-bypass this effect so it processes the sound again."_s,
-                });
-            if (bypass_btn.button_fired)
-                SetParameterValue(g.engine.processor,
-                                  k_effect_info[ToInt(fx->type)].on_param_index,
-                                  is_on ? 0.0f : 1.0f,
-                                  {});
-        }
+                        {.width = k_fx_knob_w, .knob_highlight_col = highlight_col, .greyed_out = bypassed});
 
         if (auto const r = BoxRect(g.builder, section)) {
             auto const window_r = g.imgui.ViewportRectToWindowRect(*r);
 
             if (RequestedEffectScreenshot() == fx->type)
                 g.imgui.RegisterNamedRect("effects.screenshot-section"_s, window_r);
-
-            DrawFxDividerLine(g, window_r, ToU32(k_rack_divider_col), 0b0010);
 
             // Jump requested from the switchboard. The request is only cleared once we've actually
             // scrolled, because on the frame an effect is added to the rack it has no section yet.
@@ -1972,7 +1812,7 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
                 // the offset itself next frame, when it knows the real height.
                 if (scroll_delta != 0)
                     imgui::Context::SetYScroll(&viewport, Max(0.0f, viewport.scroll_offset.y + scroll_delta));
-                if (g.fx_scroll_to->flash) g.imgui.StartAnimation(heading_btn.imgui_id, 1.0f, 0.6f, true);
+                if (g.fx_scroll_to->flash) g.imgui.StartAnimation(heading.drag_id, 1.0f, 0.6f, true);
                 g.fx_scroll_to.Clear();
             }
 
@@ -1980,7 +1820,7 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
             // The animation system's ease-out decays as (1-t)^2, which is nearly invisible for the second
             // half of its duration. Sqrt undoes that to a linear fade, and the clamped scale holds it at
             // full for the first ~150ms so the eye can land on it before it starts fading.
-            auto const flash = Min(1.0f, Sqrt(g.imgui.GetAnimatedValue(heading_btn.imgui_id, 0.0f)) * 1.3f);
+            auto const flash = Min(1.0f, Sqrt(g.imgui.GetAnimatedValue(heading.drag_id, 0.0f)) * 1.3f);
             if (flash > 0.001f) {
                 auto const flash_col = Col {.c = Col::White, .alpha = (u8)(flash * 30.0f)};
                 g.imgui.draw_list->AddRectFilled(window_r, ToU32(flash_col));
