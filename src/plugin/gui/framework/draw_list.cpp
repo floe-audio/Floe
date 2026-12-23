@@ -880,8 +880,10 @@ static void AddConvexFill(DrawList& draw_list, Span<f32x2 const> all_points, u32
         auto& solid_points = draw_list.brush_scratch.fill_inside;
         ::Clear(solid_points);
         Reserve(solid_points, num_points);
-        for (auto const index : Range(num_points))
-            Append(solid_points, draw_list.vtx_buffer[solid_idx(index)].pos);
+        for (auto const index : Range(num_points)) {
+            auto const pos = draw_list.vtx_buffer[solid_idx(index)].pos; // Packed, so can't be referenced.
+            Append(solid_points, pos);
+        }
         AddBrushCutPolygon(draw_list, solid_points, *brush, col);
     }
 }
@@ -1931,6 +1933,16 @@ TEST_CASE(TestDrawListBrushes) {
         auto const brush = Brush::Radial(r.Centre(), 80, Gradient::Even(Array {red, green, blue}));
         CheckBrushColours(tester, inner, brush, 2, [&](DrawList& d) {
             d.AddCircleFilled(r.Centre(), 70, brush);
+        });
+    }
+
+    SUBCASE("brushes work after an odd number of vertices") {
+        auto const brush = Brush::Radial(r.Centre(), 80, Gradient {red, green});
+        CheckBrushColours(tester, inner, brush, 2, [&](DrawList& d) {
+            // Cut polygons can have any number of vertices.
+            AddPolygonFan(d, Array {f32x2 {0, 0}, f32x2 {5, 0}, f32x2 {0, 5}}, red);
+            ASSERT(d.vtx_current_idx % 2 == 1);
+            d.AddRectFilled(r, brush, 30);
         });
     }
 
