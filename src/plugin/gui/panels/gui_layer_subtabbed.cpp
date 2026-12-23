@@ -303,10 +303,7 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
     if (auto const r = BoxRect(g.builder, selector_box)) {
         auto const window_r = g.imgui.ViewportRectToWindowRect(*r);
         auto const rounding = WwToPixels(k_corner_rounding);
-        auto const corners = BrowserOpenerCornersToRound(g.imgui, browser_id, window_r);
-
-        if (g.imgui.IsModalOpen(browser_id))
-            g.inst_browser_state[layer_index].common_state.absolute_button_rect = window_r;
+        auto const corners = BrowserOpenerCornersToRound(g.imgui, browser_id);
 
         g.imgui.draw_list->AddRectFilled(window_r, ToU32(k_glass_control_back_col), rounding, corners);
 
@@ -395,16 +392,7 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
               .margins {.l = icon_tex ? 0.0f : 7.54f},
           });
 
-    if (inst_button.button_fired) {
-        if (g.imgui.IsModalOpen(browser_id))
-            g.imgui.CloseModal(browser_id);
-        else {
-            g.imgui.OpenModalViewport(browser_id);
-            if (auto const r = BoxRect(g.builder, selector_box))
-                g.inst_browser_state[layer_index].common_state.absolute_button_rect =
-                    g.imgui.ViewportRectToWindowRect(*r);
-        }
-    }
+    if (inst_button.button_fired) g.imgui.ToggleModalViewport(browser_id);
 
     // Right-click menu
     DoInstSelectorRightClickMenu(g, inst_button, layer_index);
@@ -497,6 +485,7 @@ static void DoInstSelector(GuiState& g, GuiFrameContext const& frame_context, u8
         g.builder,
         {
             .browser_id = g.inst_browser_state[layer_index].id,
+            .browser_state = g.inst_browser_state[layer_index].common_state,
             .viewport_id = g.imgui.MakeId("inst-selector"),
             .bounds = bounds,
             .run = [&g, &frame_context, layer_index](

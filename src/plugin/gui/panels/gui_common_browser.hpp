@@ -290,7 +290,7 @@ struct CommonBrowserState {
         return filters[(usize)i];
     }
 
-    Rect absolute_button_rect {}; // Absolute rectangle of the button that opened the browser.
+    Rect absolute_button_rect {}; // Window coordinates. Set by DoBrowserOpenerViewport.
     BoundedArray<FilterSelection, k_max_browser_filters> filters {};
 
     // Like the search box, favourites is a refinement of the current results rather than a filter: it
@@ -734,8 +734,9 @@ struct BrowserPopupOptions {
 };
 
 // Corners to round on an element that a browser opens flush from (BrowserPopupOptions::flush_with_opener):
-// those touching the open browser are square so the two join as one shape. All of them when it's closed.
-Corners BrowserOpenerCornersToRound(imgui::Context const& imgui, imgui::Id browser_id, Rect opener_rect);
+// those touching the open browser are square so the two join as one shape. All of them when it's closed. Call
+// from inside the opener's viewport.
+Corners BrowserOpenerCornersToRound(imgui::Context const& imgui, imgui::Id browser_id);
 
 // Runs the element that opens a browser in its own viewport so that, while the browser is open, it floats
 // above the modal's dim, stays interactable, and gets an opaque surface to join the browser. See
@@ -743,6 +744,7 @@ Corners BrowserOpenerCornersToRound(imgui::Context const& imgui, imgui::Id brows
 // can't be hugged. The run function is deferred, so capture only what outlives the current viewport's run.
 struct BrowserOpenerViewportOptions {
     imgui::Id browser_id;
+    CommonBrowserState& browser_state;
     imgui::Id viewport_id;
     Box bounds;
     BoxViewportConfig::RunFunction run;

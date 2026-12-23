@@ -160,12 +160,11 @@ constexpr f32 k_inst_name_top_margin = 2;
 static void DoInstButtonContents(GuiState& g, GuiBuilder& builder, u8 layer_index, bool active) {
     auto& layer = g.engine.Layer(layer_index);
     auto const browser_id = g.inst_browser_state[layer_index].id;
-    auto const window_r = g.imgui.curr_viewport->unpadded_bounds;
 
     auto const inst_btn = DoBox(
         builder,
         {
-            .size = PixelsToWw(window_r.size),
+            .size = PixelsToWw(g.imgui.curr_viewport->unpadded_bounds.size),
             .direction = Direction::Column,
             .cross_align = CrossAlign::Start,
             .fill =
@@ -175,7 +174,7 @@ static void DoInstButtonContents(GuiState& g, GuiBuilder& builder, u8 layer_inde
                     .active = Col {.c = Col::White, .alpha = 18},
                 },
             .radius = k_corner_rounding,
-            .rounded_corners = BrowserOpenerCornersToRound(g.imgui, browser_id, window_r),
+            .rounded_corners = BrowserOpenerCornersToRound(g.imgui, browser_id),
             .button = true,
             .tooltip =
                 active
@@ -183,17 +182,7 @@ static void DoInstButtonContents(GuiState& g, GuiBuilder& builder, u8 layer_inde
                     : "Open the Instrument Browser to choose an Instrument for this layer. The Instrument is the sound source that this layer plays.\n\nThis layer is silent until it has an Instrument."_s,
         });
 
-    if (g.imgui.IsModalOpen(browser_id))
-        g.inst_browser_state[layer_index].common_state.absolute_button_rect = window_r;
-
-    if (inst_btn.button_fired) {
-        if (g.imgui.IsModalOpen(browser_id))
-            g.imgui.CloseModal(browser_id);
-        else {
-            g.imgui.OpenModalViewport(browser_id);
-            g.inst_browser_state[layer_index].common_state.absolute_button_rect = window_r;
-        }
-    }
+    if (inst_btn.button_fired) g.imgui.ToggleModalViewport(browser_id);
 
     if (active) {
         auto const inst_name = layer.InstName();
@@ -370,6 +359,7 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
             DoBrowserOpenerViewport(builder,
                                     {
                                         .browser_id = g.inst_browser_state[layer_index].id,
+                                        .browser_state = g.inst_browser_state[layer_index].common_state,
                                         .viewport_id = g.imgui.MakeId("inst-button"),
                                         .bounds = inst_btn_bounds,
                                         .run =

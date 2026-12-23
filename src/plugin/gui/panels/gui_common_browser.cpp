@@ -4999,11 +4999,11 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
 
 // A corner is square when the other shape butts against that edge and spans past the corner, so that the two
 // join as one shape.
-Corners BrowserOpenerCornersToRound(imgui::Context const& imgui, imgui::Id browser_id, Rect opener_rect) {
+Corners BrowserOpenerCornersToRound(imgui::Context const& imgui, imgui::Id browser_id) {
     if (!imgui.IsModalOpen(browser_id)) return 0b1111;
     auto const browser = imgui.FindViewport(browser_id);
     if (!browser) return 0b1111;
-    return CornersNotTouching(opener_rect, browser->unpadded_bounds);
+    return CornersNotTouching(imgui.curr_viewport->unpadded_bounds, browser->unpadded_bounds);
 }
 
 // A faint hairline around the opener and browser together, so the opener reads as part of what's in play
@@ -5084,6 +5084,10 @@ static void DrawBrowserAndOpenerOutline(imgui::Context const& imgui, Rect opener
 }
 
 void DoBrowserOpenerViewport(GuiBuilder& builder, BrowserOpenerViewportOptions const& options) {
+    // Always kept up to date because the browser can be opened, and so placed, later in this same frame.
+    if (auto const r = BoxRect(builder, options.bounds))
+        options.browser_state.absolute_button_rect = builder.imgui.ViewportRectToWindowRect(*r);
+
     imgui::ViewportConfig cfg {
         .scrollbar_visibility = imgui::ViewportScrollbarVisibility::Never,
     };
@@ -5095,7 +5099,7 @@ void DoBrowserOpenerViewport(GuiBuilder& builder, BrowserOpenerViewportOptions c
         imgui.draw_list->AddRectFilled(r,
                                        ToU32({.c = Col::Surface0, .dark_mode = true}),
                                        WwToPixels(k_corner_rounding),
-                                       BrowserOpenerCornersToRound(imgui, browser_id, r));
+                                       BrowserOpenerCornersToRound(imgui, browser_id));
     };
     auto const draw_foreground = [browser_id](imgui::Context const& imgui) {
         if (auto const browser = imgui.FindViewport(browser_id))

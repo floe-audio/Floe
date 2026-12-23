@@ -422,15 +422,12 @@ static void DoIrSelectorRightClickMenu(GuiState& g, Box selector_button) {
 static void DoImpulseResponseSelectorRow(GuiState& g, GuiFrameContext const& frame_context, bool greyed_out) {
     auto const ir_name = IrName(g.engine, frame_context.lib_table);
     auto const browser_id = g.ir_browser_state.k_panel_id;
-    auto const window_r = g.imgui.curr_viewport->unpadded_bounds;
 
     // Row for button + arrows + shuffle
     auto const btn_row = DoMidPanelPrevNextRow(g.builder,
                                                k_nullopt,
-                                               PixelsToWw(window_r.w),
-                                               BrowserOpenerCornersToRound(g.imgui, browser_id, window_r));
-
-    if (g.imgui.IsModalOpen(browser_id)) g.ir_browser_state.common_state.absolute_button_rect = window_r;
+                                               PixelsToWw(g.imgui.curr_viewport->unpadded_bounds.w),
+                                               BrowserOpenerCornersToRound(g.imgui, browser_id));
 
     // IR name button
     auto const ir_btn = DoBox(
@@ -461,14 +458,7 @@ static void DoImpulseResponseSelectorRow(GuiState& g, GuiFrameContext const& fra
             }},
         });
 
-    if (ir_btn.button_fired) {
-        if (g.imgui.IsModalOpen(browser_id))
-            g.imgui.CloseModal(browser_id);
-        else {
-            g.imgui.OpenModalViewport(browser_id);
-            g.ir_browser_state.common_state.absolute_button_rect = window_r;
-        }
-    }
+    if (ir_btn.button_fired) g.imgui.ToggleModalViewport(browser_id);
 
     DoIrSelectorRightClickMenu(g, ir_btn);
 
@@ -557,6 +547,7 @@ static void DoImpulseResponseSelector(GuiState& g,
         g.builder,
         {
             .browser_id = g.ir_browser_state.k_panel_id,
+            .browser_state = g.ir_browser_state.common_state,
             .viewport_id = g.imgui.MakeId("ir-selector"),
             .bounds = btn_row_bounds,
             .run = [&g, &frame_context, greyed_out](

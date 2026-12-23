@@ -266,27 +266,18 @@ static Box DoTopPanelIconButton(GuiBuilder& builder,
 // and stays interactable, with the browser flush beneath it so the two read as one element.
 static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const& frame_context) {
     auto const browser_id = g.preset_browser_state.k_panel_id;
-    auto const browser_open = g.imgui.IsModalOpen(browser_id);
 
-    auto preset_box = DoBox(
-        builder,
-        {
-            .size = PixelsToWw(builder.imgui.CurrentVpSize()),
-            .padding = {.l = 7, .r = 4, .tb = 2},
-            .direction = Direction::Row,
-            .cross_align = CrossAlign::Middle,
-            .fill = Col {.c = Col::Surface0, .dark_mode = true},
-            .radius = k_corner_rounding,
-            .rounded_corners = BrowserOpenerCornersToRound(builder.imgui,
-                                                           browser_id,
-                                                           builder.imgui.curr_viewport->unpadded_bounds),
-            .name = "top-panel.preset-box"_s,
-        });
-
-    if (browser_open)
-        if (auto const r = BoxRect(builder, preset_box))
-            g.preset_browser_state.common_state.absolute_button_rect =
-                builder.imgui.ViewportRectToWindowRect(*r);
+    auto preset_box = DoBox(builder,
+                            {
+                                .size = PixelsToWw(builder.imgui.CurrentVpSize()),
+                                .padding = {.l = 7, .r = 4, .tb = 2},
+                                .direction = Direction::Row,
+                                .cross_align = CrossAlign::Middle,
+                                .fill = Col {.c = Col::Surface0, .dark_mode = true},
+                                .radius = k_corner_rounding,
+                                .rounded_corners = BrowserOpenerCornersToRound(builder.imgui, browser_id),
+                                .name = "top-panel.preset-box"_s,
+                            });
 
     {
         // Don't allow multi-line description to overflow.
@@ -311,16 +302,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                     "Open the Preset Browser, where you can choose from all the presets installed.\n\nThis area shows the name of the current preset, with a short description underneath. If you've changed anything since loading it, the name is marked as '(modified)'. Tip: the COMPARE toggle on the PERFORM page lets you flick between the original preset and your modified version."_s,
             });
 
-        if (preset_box_left.button_fired) {
-            if (browser_open)
-                g.imgui.CloseModal(browser_id);
-            else {
-                g.imgui.OpenModalViewport(browser_id);
-                if (auto const r = BoxRect(builder, preset_box))
-                    g.preset_browser_state.common_state.absolute_button_rect =
-                        builder.imgui.ViewportRectToWindowRect(*r);
-            }
-        }
+        if (preset_box_left.button_fired) g.imgui.ToggleModalViewport(browser_id);
         if (preset_box_left.is_hot) StartScanningIfNeeded(g.engine.shared_engine_systems.preset_server);
 
         DoRightClickMenu(g, preset_box_left, builder.imgui.MakeId("PresetRClick"), [&](Box root) {
@@ -593,6 +575,7 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
             builder,
             {
                 .browser_id = g.preset_browser_state.k_panel_id,
+                .browser_state = g.preset_browser_state.common_state,
                 .viewport_id = builder.imgui.MakeId("PresetBox"),
                 .bounds = preset_box_bounds,
                 .run = [&g, &frame_context](GuiBuilder& builder) { DoPresetBox(builder, g, frame_context); },

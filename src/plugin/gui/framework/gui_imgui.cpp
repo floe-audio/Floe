@@ -2529,6 +2529,13 @@ void Context::OpenModalViewport(Id id) {
     if (GuiIoValid()) GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
 }
 
+void Context::ToggleModalViewport(Id id) {
+    if (IsModalOpen(id))
+        CloseModal(id);
+    else
+        OpenModalViewport(id);
+}
+
 bool Context::IsModalOpen(Id id) const {
     for (auto& m : open_modals)
         if (m->id == id) return true;
