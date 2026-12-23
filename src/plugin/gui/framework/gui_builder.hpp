@@ -146,6 +146,21 @@ struct DropShadowOptions {
     f32 blur_radius_ww = 9;
 };
 using DrawDropShadowFunc = void(DrawList& draw_list, Rect r, DropShadowOptions const& options);
+enum class ControlSurface : u8 {
+    None,
+    Normal, // Emphasised while hot or active.
+    Emphasised, // Always emphasised, e.g. the selected tab.
+};
+
+struct ControlSurfaceOptions {
+    f32 rounding = 0;
+    Corners rounded_corners = 0b1111;
+    bool emphasised = false; // The control is being interacted with, or is the selected one of a group.
+};
+using DrawControlSurfaceFunc = void(imgui::Context const& imgui,
+                                    Rect r,
+                                    u32 colour,
+                                    ControlSurfaceOptions const& options);
 
 struct GuiBuilder {
     struct WordWrappedText {
@@ -186,6 +201,7 @@ struct GuiBuilder {
         bool instant_value_popups;
         DrawOverlayTooltipForRectFunc* draw_tooltip;
         DrawDropShadowFunc* draw_drop_shadow;
+        DrawControlSurfaceFunc* draw_control_surface;
     };
 
     bool IsLayoutPass() const { return state->pass == GuiBuilderPass::LayoutBoxes; }
@@ -342,6 +358,9 @@ struct BoxConfig {
     f32 radius = 0; // Rounds the fill, border and image. k_round for a circle.
     Corners rounded_corners = 0b1111; // Which corners radius applies to.
     bool drop_shadow = false;
+    // The fill is the body of a control such as a button or value field, which may be drawn with more
+    // detail than a flat colour.
+    ControlSurface control_surface = ControlSurface::None;
     BoxImage image {};
 
     //

@@ -14,6 +14,12 @@
 
 void DrawDropShadow(DrawList& draw_list, Rect r, DropShadowOptions const& options = {});
 
+// The body of a control such as a button or value field. Works over any colour, including translucent ones.
+void DrawControlSurface(imgui::Context const& imgui,
+                        Rect r,
+                        u32 colour,
+                        ControlSurfaceOptions const& options = {});
+
 // Three diagonal lines filling the rect's bottom-right triangle, the classic corner grip.
 void DrawResizeCornerGrip(imgui::Context const& imgui, Rect r, u32 colour);
 
@@ -22,6 +28,23 @@ inline f32 HairlineThickness() { return Max(1.0f, Floor(WwToPixels(0.5f))); }
 
 // For anti-aliased curves: base_pixels except on very large GUIs, growing smoothly from there.
 inline f32 CurveLineThickness(f32 base_pixels) { return Max(base_pixels, WwToPixels(base_pixels / 2)); }
+
+// Graph-like displays share these so that they all read as the same kind of surface.
+void DrawGraphBackground(imgui::Context const& imgui, Rect window_r, u32 colour = ToU32(k_graph_back_col));
+
+// The fill between a curve and its baseline. points must be ordered by x.
+void DrawGraphArea(imgui::Context const& imgui,
+                   Span<f32x2 const> points,
+                   f32 baseline_y,
+                   u32 colour = ToU32(k_graph_area_col));
+
+// Draw before the curve's line.
+void DrawGraphLineGlow(imgui::Context const& imgui,
+                       Span<f32x2 const> points,
+                       u32 line_colour,
+                       f32 line_thickness);
+
+void DrawGraphHandle(imgui::Context const& imgui, f32x2 pos, f32 radius, u32 colour);
 
 struct VoiceMarkerLineOptions {
     f32 opacity = 1;

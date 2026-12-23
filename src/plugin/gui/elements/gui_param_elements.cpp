@@ -1290,6 +1290,7 @@ DoMuteSoloButton(GuiState& g, Box parent, DescribedParamValue const& param, bool
                                .fill = state ? Colours {on_back_col} : Colours {Col {.c = Col::None}},
                                .radius = k_corner_rounding,
                                .rounded_corners = corners,
+                               .control_surface = ControlSurface::Emphasised,
                                .button = true,
                                .tooltip = FunctionRef<String()> {[&]() -> String {
                                    return ParamTooltipText(param, g.builder.arena);
@@ -1325,7 +1326,7 @@ void DoMuteSoloButtons(GuiState& g,
     if (auto const r = BoxRect(g.builder, container)) {
         auto const window_r = g.imgui.ViewportRectToWindowRect(*r);
         auto const rounding = WwToPixels(k_corner_rounding);
-        g.imgui.draw_list->AddRectFilled(window_r, ToU32(k_glass_control_back_col), rounding);
+        DrawControlSurface(g.imgui, window_r, ToU32(k_glass_control_back_col), {.rounding = rounding});
 
         // Divider line between the two buttons
         if (vertical)

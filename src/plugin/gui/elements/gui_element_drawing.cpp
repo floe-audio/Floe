@@ -21,6 +21,90 @@ void DrawDropShadow(DrawList& draw_list, Rect r, DropShadowOptions const& option
                             options.rounding.ValueOr(WwToPixels(k_corner_rounding)));
 }
 
+void DrawControlSurface(imgui::Context const& imgui,
+                        Rect r,
+                        u32 colour,
+                        ControlSurfaceOptions const& options) {
+    imgui.draw_list->AddRectFilled(r, colour, options.rounding, options.rounded_corners);
+
+    if constexpr (FLOE_GUI_EFFECTS) {
+        // Lit from above: the surface shades a little towards its bottom, and its top edge catches the light,
+        // fading to the hint of a border around the rest. At rest it is nearly flat: little more than a faint
+        // outline.
+        GradientStop const shade_stops[] {
+            {0.0f, WebHex(0xffffff, options.emphasised ? 9 : 3)},
+            {0.5f, WebHex(0x808080, 0)},
+            {1.0f, WebHex(0x000000, options.emphasised ? 16 : 5)},
+        };
+        imgui.draw_list->AddRectFilled(r,
+                                       Brush::Vertical(r, Gradient {shade_stops}),
+                                       options.rounding,
+                                       options.rounded_corners);
+        GradientStop const edge_stops[] {
+            {0.0f, WebHex(0xffffff, options.emphasised ? 34 : 9)},
+            {0.6f, WebHex(0xffffff, options.emphasised ? 9 : 7)},
+            {1.0f, WebHex(0xffffff, options.emphasised ? 9 : 7)},
+        };
+        imgui.draw_list->AddRect(r,
+                                 Brush::Vertical(r, Gradient {edge_stops}),
+                                 options.rounding,
+                                 options.rounded_corners,
+                                 HairlineThickness());
+    }
+}
+
+void DrawGraphBackground(imgui::Context const& imgui, Rect window_r, u32 colour) {
+    auto const rounding = WwToPixels(k_corner_rounding);
+    imgui.draw_list->AddRectFilled(window_r, colour, rounding);
+
+    if constexpr (FLOE_GUI_EFFECTS) {
+        // A subtle inset: shade falling from the top edge, and a faint light line along the bottom.
+        Rect const shade_r {
+            .xywh = {window_r.x, window_r.y, window_r.w, Min(WwToPixels(6.0f), window_r.h / 2)}};
+        imgui.draw_list->AddRectFilled(shade_r,
+                                       Brush::Vertical(shade_r, {WebHex(0x000000, 40), WebHex(0x000000, 0)}),
+                                       rounding,
+                                       0b1100);
+        auto const edge_thickness = HairlineThickness();
+        imgui.draw_list->AddHorizontalLine(window_r.x + rounding,
+                                           window_r.Right() - rounding,
+                                           window_r.Bottom() - (edge_thickness / 2),
+                                           WebHex(0xffffff, 12),
+                                           edge_thickness);
+    }
+}
+
+void DrawGraphArea(imgui::Context const& imgui, Span<f32x2 const> points, f32 baseline_y, u32 colour) {
+    if constexpr (FLOE_GUI_EFFECTS) {
+        // Strongest against the curve, fading to the baseline.
+        imgui.draw_list->AddAreaFilled(points,
+                                       baseline_y,
+                                       ChangeAlpha(colour, 1.35f),
+                                       ChangeAlpha(colour, 0.4f));
+    } else {
+        imgui.draw_list->AddAreaFilled(points, baseline_y, colour);
+    }
+}
+
+void DrawGraphLineGlow(imgui::Context const& imgui,
+                       Span<f32x2 const> points,
+                       u32 line_colour,
+                       f32 line_thickness) {
+    if constexpr (FLOE_GUI_EFFECTS) {
+        imgui.draw_list->AddPolylineGlow(points,
+                                         ChangeAlpha(line_colour, 0.07f),
+                                         false,
+                                         line_thickness,
+                                         WwToPixels(5.0f));
+    }
+}
+
+void DrawGraphHandle(imgui::Context const& imgui, f32x2 pos, f32 radius, u32 colour) {
+    if constexpr (FLOE_GUI_EFFECTS)
+        imgui.draw_list->AddCircleFilled(pos, radius + Max(1.0f, radius * 0.25f), WebHex(0x000000, 50));
+    imgui.draw_list->AddCircleFilled(pos, radius, colour);
+}
+
 void DrawResizeCornerGrip(imgui::Context const& imgui, Rect r, u32 colour) {
     auto const glyph_size = Min(r.w, r.h);
     auto const bottom_right = r.BottomRight();
@@ -272,13 +356,15 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
             {0.45f, WebHex(0xffffff, 0)},
             {1.0f, WebHex(0xffffff, 0)},
         };
-        imgui.draw_list->PathArcTo(c,
-                                   inner_ring.outer_radius - (edge_thickness / 2),
-                                   start_radians,
-                                   end_radians);
-        imgui.draw_list->PathStroke(Brush::Vertical(inner_arc_bounds, Gradient {top_light_stops}),
-                                    false,
-                                    edge_thickness);
+        if (!options.greyed_out) {
+            imgui.draw_list->PathArcTo(c,
+                                       inner_ring.outer_radius - (edge_thickness / 2),
+                                       start_radians,
+                                       end_radians);
+            imgui.draw_list->PathStroke(Brush::Vertical(inner_arc_bounds, Gradient {top_light_stops}),
+                                        false,
+                                        edge_thickness);
+        }
         imgui.draw_list->PathArcTo(c,
                                    inner_ring.inner_radius + (edge_thickness / 2),
                                    start_radians,
@@ -862,6 +948,7 @@ struct ScrollbarColours {
     u32 arrow;
     u32 arrow_hot;
     u32 button_back_hot;
+    bool handle_is_control_surface;
 };
 
 static void DrawScrollbar(imgui::Context const& imgui,
@@ -905,24 +992,32 @@ static void DrawScrollbar(imgui::Context const& imgui,
 
     // Handle.
     {
+        auto const hot = imgui.IsHotOrActive(bar.id, MouseButton::Left);
         auto handle_col = colours.handle;
-        if (imgui.IsHotOrActive(bar.id, MouseButton::Left))
+        if (hot)
             handle_col = colours.handle_hot;
         else if (imgui.IsViewportHovered(imgui.curr_viewport))
             handle_col = colours.handle_viewport_hovered;
-        imgui.draw_list->AddRectFilled(bar.handle.Reduced(inset), handle_col, rounding);
+        if (colours.handle_is_control_surface && hot)
+            DrawControlSurface(imgui,
+                               bar.handle.Reduced(inset),
+                               handle_col,
+                               {.rounding = rounding, .emphasised = true});
+        else
+            imgui.draw_list->AddRectFilled(bar.handle.Reduced(inset), handle_col, rounding);
     }
 }
 
 void DrawGlassScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars const& bars) {
     ScrollbarColours const colours {
-        .channel = ToU32({.c = Col::Black, .alpha = 60}),
+        .channel = ToU32(k_graph_back_col),
         .handle = ToU32({.c = Col::White, .alpha = 70}),
         .handle_viewport_hovered = ToU32({.c = Col::White, .alpha = 90}),
         .handle_hot = ToU32({.c = Col::White, .alpha = 130}),
         .arrow = ToU32({.c = Col::White, .alpha = 70}),
         .arrow_hot = ToU32({.c = Col::White, .alpha = 130}),
         .button_back_hot = ToU32({.c = Col::White, .alpha = 30}),
+        .handle_is_control_surface = true,
     };
     for (auto const bar_index : Range(bars.size))
         if (auto const& b = bars[bar_index]) DrawScrollbar(imgui, *b, bar_index, colours);
@@ -938,6 +1033,7 @@ DrawOpaqueScrollbars(imgui::Context const& imgui, imgui::ViewportScrollbars cons
         .arrow = ToU32({.c = Col::Overlay1, .dark_mode = dark_mode}),
         .arrow_hot = ToU32({.c = Col::Text, .dark_mode = dark_mode}),
         .button_back_hot = ToU32({.c = Col::Surface2, .dark_mode = dark_mode}),
+        .handle_is_control_surface = false,
     };
     for (auto const bar_index : Range(bars.size))
         if (auto const& b = bars[bar_index]) DrawScrollbar(imgui, *b, bar_index, colours);

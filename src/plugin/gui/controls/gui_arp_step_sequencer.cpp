@@ -50,7 +50,7 @@ ArpStepSequencerAreas DoArpStepSequencer(GuiState& g,
     };
 
     // Background drawn on the parent viewport, so corner rounding covers the whole widget.
-    imgui.draw_list->AddRectFilled(rect, ToU32(k_graph_back_col), WwToPixels(k_corner_rounding));
+    DrawGraphBackground(imgui, rect);
 
     constexpr f32 k_gap = 2.0f;
     auto const k_default_visible_steps =

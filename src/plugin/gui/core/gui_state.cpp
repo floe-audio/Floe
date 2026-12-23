@@ -353,6 +353,7 @@ void GuiUpdate(GuiState& g) {
                        prefs::GetBool(g.prefs, SettingDescriptor(GuiPreference::InstantValueReadouts)),
                    .draw_tooltip = DrawOverlayTooltipForRect,
                    .draw_drop_shadow = DrawDropShadow,
+                   .draw_control_surface = DrawControlSurface,
                });
 
     g.show_new_version_indicator =

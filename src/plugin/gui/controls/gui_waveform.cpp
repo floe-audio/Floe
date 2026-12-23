@@ -136,6 +136,25 @@ static Optional<String> WaveformTooltipText(Arena& arena,
 #undef MULTISAMPLE_INTRO
 }
 
+struct SpreadRegion {
+    f32 start_01;
+    f32 end_01;
+};
+
+// Where the region sits across the display, which is the same whether or not Reverse is on.
+static SpreadRegion GranularFixedSpreadRegion(GuiState& g, u8 layer_index) {
+    auto const adjusted_projected = [&](LayerParamIndex layer_param) {
+        auto const index = ParamIndexFromLayerParamIndex(layer_index, layer_param);
+        return k_param_descriptors[ToInt(index)].ProjectValue(
+            AdjustedLayerParamLinear(g, layer_index, layer_param));
+    };
+    auto const position = adjusted_projected(LayerParamIndex::GranularPosition);
+    return {
+        .start_01 = position,
+        .end_01 = Min(position + adjusted_projected(LayerParamIndex::GranularSpread), 1.0f),
+    };
+}
+
 // Sweep diagonal lines across the rect.
 static void DrawHatchPattern(DrawList& draw_list, Rect r, u32 col, f32 spacing, f32 thickness) {
     if ((col & k_alpha_mask) == 0) return;
@@ -158,6 +177,23 @@ static void DrawHatchPattern(DrawList& draw_list, Rect r, u32 col, f32 spacing, 
     }
 
     draw_list.PopClipRect();
+}
+
+// Overlays that reach the left or right edge of the display follow its rounded corners.
+static Corners CornersAtDisplayEdges(Rect r, Rect display_r) {
+    Corners corners = 0;
+    if (r.x <= display_r.x + 0.5f) corners |= 0b1001;
+    if (r.Right() >= display_r.Right() - 0.5f) corners |= 0b0110;
+    return corners;
+}
+
+// A marker line with a dark edge either side, so it stays visible where it crosses the waveform's body.
+static void DrawWaveformMarkerLine(imgui::Context const& imgui, Rect line, u32 colour) {
+    if constexpr (FLOE_GUI_EFFECTS)
+        imgui.draw_list->AddRectFilled(line.Min() - f32x2 {HairlineThickness(), 0},
+                                       line.Max() + f32x2 {HairlineThickness(), 0},
+                                       WebHex(0x000000, 55));
+    imgui.draw_list->AddRectFilled(line, colour);
 }
 
 struct PlayModeFeatures {
@@ -205,7 +241,8 @@ static void DrawSpreadRegionRect(DrawList& draw_list,
                                  f32 start_01, // audio-data 0-1 space
                                  f32 end_01, // audio-data 0-1 space
                                  bool reverse,
-                                 u32 col) {
+                                 u32 col,
+                                 u32 edge_col) {
     if (start_01 >= end_01) return;
 
     // Convert from audio-data space to visual space.
@@ -216,7 +253,17 @@ static void DrawSpreadRegionRect(DrawList& draw_list,
     f32 const right = Min(window_r.x + (visual_end * viewport_w), window_r.Right());
     if (left >= right) return;
 
-    draw_list.AddRectFilled(f32x2 {left, window_r.y}, f32x2 {right, window_r.Bottom()}, col);
+    auto const region_r = Rect::FromMinMax({left, window_r.y}, {right, window_r.Bottom()});
+    draw_list.AddRectFilled(region_r,
+                            col,
+                            WwToPixels(k_corner_rounding),
+                            CornersAtDisplayEdges(region_r, window_r));
+    if constexpr (FLOE_GUI_EFFECTS) {
+        for (auto const x : Array {left, right}) {
+            if (x <= window_r.x || x >= window_r.Right()) continue;
+            draw_list.AddVerticalLine(x, window_r.y, window_r.Bottom(), edge_col, HairlineThickness());
+        }
+    }
 }
 
 struct WaveformMarkerColours {
@@ -369,18 +416,31 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
             }
         }
 
+        auto const rounding = WwToPixels(k_corner_rounding);
+        auto const corners = ({
+            Corners rc = 0;
+            switch (handle_direction) {
+                case HandleDirection::Left: rc = 0b1001; break;
+                case HandleDirection::Right: rc = 0b0110; break;
+            }
+            rc;
+        });
+        // A dark edge separates the handle from the waveform behind it.
+        if constexpr (FLOE_GUI_EFFECTS)
+            g.imgui.draw_list->AddRectFilled(r.Expanded(HairlineThickness()),
+                                             WebHex(0x000000, 55),
+                                             rounding + HairlineThickness(),
+                                             corners);
         g.imgui.draw_list->AddRectFilled(r,
                                          g.imgui.IsHotOrActive(id, MouseButton::Left) ? back_hover_col
                                                                                       : back_col,
-                                         WwToPixels(4.0f),
-                                         ({
-                                             u4 rc = 0;
-                                             switch (handle_direction) {
-                                                 case HandleDirection::Left: rc = 0b1001; break;
-                                                 case HandleDirection::Right: rc = 0b0110; break;
-                                             }
-                                             rc;
-                                         }));
+                                         rounding,
+                                         corners);
+        if constexpr (FLOE_GUI_EFFECTS)
+            g.imgui.draw_list->AddRectFilled(r,
+                                             Brush::Vertical(r, {WebHex(0x000000, 0), WebHex(0x000000, 34)}),
+                                             rounding,
+                                             corners);
         g.fonts.Push(g.fonts.atlas[ToInt(FontType::Icons)]);
         DEFER { g.fonts.Pop(); };
         g.imgui.draw_list->AddTextInRect(r,
@@ -858,12 +918,15 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
         auto const adj_sample_offset =
             AdjustedLayerParamLinear(g, layer.index, LayerParamIndex::SampleOffset);
         g.imgui.draw_list->AddRectFilled(g.imgui.ViewportRectToWindowRect(r.WithW(r.w * adj_sample_offset)),
-                                         ToU32({.c = Col::Black, .alpha = 46}));
-        g.imgui.draw_list->AddRectFilled(f32x2 {sample_offset_r.Right() - line_thickness, sample_offset_r.y},
-                                         sample_offset_r.Max(),
-                                         ToU32(g.imgui.IsHotOrActive(offs_imgui_id, MouseButton::Left)
-                                                   ? k_sample_offset_colours.hover
-                                                   : k_sample_offset_colours.normal));
+                                         ToU32({.c = Col::Black, .alpha = 46}),
+                                         WwToPixels(k_corner_rounding),
+                                         0b1001);
+        DrawWaveformMarkerLine(g.imgui,
+                               Rect::FromMinMax({sample_offset_r.Right() - line_thickness, sample_offset_r.y},
+                                                sample_offset_r.Max()),
+                               ToU32(g.imgui.IsHotOrActive(offs_imgui_id, MouseButton::Left)
+                                         ? k_sample_offset_colours.hover
+                                         : k_sample_offset_colours.normal));
 
         OverlayMacroDestinationRegion(g, g.imgui.ViewportRectToWindowRect(grabber), param_id);
     }
@@ -918,7 +981,9 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
         } else {
             g.imgui.draw_list->AddRectFilled(
                 adj_loop_region_r,
-                ToU32(region_active ? k_region_overlay_hover_col : k_region_overlay_col));
+                ToU32(region_active ? k_region_overlay_hover_col : k_region_overlay_col),
+                WwToPixels(k_corner_rounding),
+                CornersAtDisplayEdges(adj_loop_region_r, g.imgui.ViewportRectToWindowRect(r)));
         }
 
         struct LineAndId {
@@ -929,18 +994,20 @@ static void DoWaveformControls(GuiState& g, LayerProcessor& layer, Rect r, PlayM
                  LineAndId {start_line, start_id},
                  LineAndId {end_line, end_id},
              }) {
-            g.imgui.draw_list->AddRectFilled(line,
-                                             ToU32(g.imgui.IsHotOrActive(id, MouseButton::Left)
-                                                       ? k_loop_point_colours.hover
-                                                   : !single_builtin_loop ? k_loop_point_colours.normal
-                                                                          : k_builtin_loop_point_col));
+            DrawWaveformMarkerLine(g.imgui,
+                                   line,
+                                   ToU32(g.imgui.IsHotOrActive(id, MouseButton::Left)
+                                             ? k_loop_point_colours.hover
+                                         : !single_builtin_loop ? k_loop_point_colours.normal
+                                                                : k_builtin_loop_point_col));
         }
 
         if (draw_xfade && loop_xfade_size > 0.01f) {
-            g.imgui.draw_list->AddRectFilled(xfade_line,
-                                             ToU32(g.imgui.IsHotOrActive(xfade_id, MouseButton::Left)
-                                                       ? k_crossfade_colours.hover
-                                                       : k_crossfade_colours.normal));
+            DrawWaveformMarkerLine(g.imgui,
+                                   xfade_line,
+                                   ToU32(g.imgui.IsHotOrActive(xfade_id, MouseButton::Left)
+                                             ? k_crossfade_colours.hover
+                                             : k_crossfade_colours.normal));
         }
 
         draw_handle(start_handle, start_id, HandleType::LoopStart, false);
@@ -980,9 +1047,7 @@ void DoImpulseResponseWaveform(GuiState& g, Rect viewport_r, bool greyed_out) {
     auto window_r = g.imgui.ViewportRectToWindowRect(viewport_r);
     window_r.xywh = Round(window_r.xywh);
 
-    g.imgui.draw_list->AddRectFilled(window_r,
-                                     ToU32({.c = Col::Black, .alpha = 47}),
-                                     WwToPixels(k_corner_rounding));
+    DrawGraphBackground(g.imgui, window_r, ToU32({.c = Col::Black, .alpha = 47}));
 
     auto const& ir_id = g.engine.processor.convo.ir_id;
     auto const& loaded_ir = g.engine.loaded_ir;
@@ -994,7 +1059,7 @@ void DoImpulseResponseWaveform(GuiState& g, Rect viewport_r, bool greyed_out) {
                                                                       *GuiIo().in.renderer,
                                                                       g.shared_engine_systems.thread_pool,
                                                                       window_r.size,
-                                                                      g.engine.instance_index)))
+                                                                      g.engine.instance_index))) {
         g.imgui.draw_list->AddImage(
             *tex,
             window_r.Min(),
@@ -1002,6 +1067,7 @@ void DoImpulseResponseWaveform(GuiState& g, Rect viewport_r, bool greyed_out) {
             {0, 0},
             {1, 1},
             ToU32(greyed_out ? Col {.c = Col::Highlight200, .alpha = 80} : k_waveform_col));
+    }
 }
 
 void DoWaveformElement(GuiState& g,
@@ -1020,9 +1086,7 @@ void DoWaveformElement(GuiState& g,
         r;
     });
 
-    g.imgui.draw_list->AddRectFilled(window_r,
-                                     ToU32({.c = Col::Black, .alpha = 47}),
-                                     WwToPixels(k_corner_rounding));
+    DrawGraphBackground(g.imgui, window_r, ToU32({.c = Col::Black, .alpha = 47}));
 
     if (g.engine.sample_lib_server_async_channel.instrument_loading_percents[(usize)layer.index].Load(
             LoadMemoryOrder::Relaxed) != -1) {
@@ -1144,12 +1208,27 @@ void DoWaveformElement(GuiState& g,
                 } else if (features.has_play_mode) {
                     // Play mode without loop controls (e.g. GranularFixed): draw
                     // the waveform plainly, with the sample offset overlay if applicable.
-                    g.imgui.draw_list->AddImage(tex.Value(),
-                                                window_r.Min() + f32x2 {offset * viewport_r.w, 0},
-                                                window_r.Max(),
-                                                whole_section_uv.lo,
-                                                whole_section_uv.hi,
-                                                ToU32(k_waveform_col));
+                    auto const dim_outside_grain_region =
+                        FLOE_GUI_EFFECTS && features.show_grain_position_indicator;
+                    g.imgui.draw_list->AddImage(
+                        tex.Value(),
+                        window_r.Min() + f32x2 {offset * viewport_r.w, 0},
+                        window_r.Max(),
+                        whole_section_uv.lo,
+                        whole_section_uv.hi,
+                        ToU32(dim_outside_grain_region ? k_waveform_outside_loop_col : k_waveform_col));
+
+                    // Grains are only drawn from the spread region, so it's the part shown at full strength.
+                    if (dim_outside_grain_region) {
+                        auto const region = GranularFixedSpreadRegion(g, layer.index);
+                        g.imgui.draw_list->AddImage(
+                            tex.Value(),
+                            window_r.Min() + f32x2 {region.start_01 * viewport_r.w, 0},
+                            f32x2 {window_r.x + (region.end_01 * viewport_r.w), window_r.Bottom()},
+                            {reverse ? 1.0f - region.start_01 : region.start_01, 0},
+                            {reverse ? 1.0f - region.end_01 : region.end_01, 1},
+                            ToU32(k_waveform_col));
+                    }
 
                     if (offset != 0) {
                         Range const offset_section_uv {
@@ -1302,18 +1381,12 @@ void DoWaveformElement(GuiState& g,
 
         // GranularFixed spread indicator from params (visible even with no notes playing).
         if (features.show_grain_position_indicator) {
-            auto const adj_projected = [&](LayerParamIndex layer_param) {
-                auto const index = ParamIndexFromLayerParamIndex(layer.index, layer_param);
-                return k_param_descriptors[ToInt(index)].ProjectValue(
-                    AdjustedLayerParamLinear(g, layer.index, layer_param));
-            };
-            auto const grain_pos = adj_projected(LayerParamIndex::GranularPosition);
             auto const reverse = params.BoolValue(layer.index, LayerParamIndex::Reverse);
-            auto const grain_spread = adj_projected(LayerParamIndex::GranularSpread);
             auto const col = ToU32(k_region_overlay_col);
 
-            f32 const fp_start = grain_pos;
-            f32 const fp_end = Min(grain_pos + grain_spread, 1.0f);
+            auto const region = GranularFixedSpreadRegion(g, layer.index);
+            f32 const fp_start = region.start_01;
+            f32 const fp_end = region.end_01;
             f32 const audio_start = reverse ? (1.0f - fp_end) : fp_start;
             f32 const audio_end = reverse ? (1.0f - fp_start) : fp_end;
             DrawSpreadRegionRect(*g.imgui.draw_list,
@@ -1322,7 +1395,8 @@ void DoWaveformElement(GuiState& g,
                                  audio_start,
                                  audio_end,
                                  reverse,
-                                 col);
+                                 col,
+                                 ToU32({.c = Col::Highlight200, .alpha = 100}));
         }
 
         // Voice cursors.

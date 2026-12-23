@@ -31,6 +31,7 @@ Box DoMidPanelPrevNextRow(GuiBuilder& builder, Optional<Box> parent, f32 width, 
         .fill = k_glass_control_back_col,
         .radius = k_corner_rounding,
         .rounded_corners = round_corners,
+        .control_surface = ControlSurface::Normal,
     };
     return parent ? DoBox(builder, *parent, config) : DoBox(builder, config);
 }
@@ -227,7 +228,8 @@ Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions c
                                                     .hot = k_tab_background_hot_col,
                                                     .active = k_tab_background_selected_col,
                                                 }},
-                  .radius = 4.0f,
+                  .radius = k_corner_rounding,
+                  .control_surface = ControlSurface::Emphasised,
                   .button = true,
                   .tooltip = options.tooltip,
                   .tooltip_footer = options.tooltip_footer,

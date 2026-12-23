@@ -65,13 +65,17 @@ void DoCurveMap(GuiState& g,
     auto const popup_avoid_r = rect.Expanded(grabber_radius);
 
     auto& draw_list = *imgui.draw_list;
-    draw_list.AddRectFilled(rect, ToU32(k_graph_back_col), WwToPixels(k_corner_rounding));
+    DrawGraphBackground(imgui, rect);
 
     auto const working = CurveMap::CreateWorkingPoints(curve_map.points);
 
     {
         draw_list.PathClear();
-        DEFER { draw_list.PathStroke(ToU32(k_graph_highlight_col), false, CurveLineThickness(1.0f)); };
+        DEFER {
+            auto const line_thickness = CurveLineThickness(FLOE_GUI_EFFECTS ? 1.5f : 1.0f);
+            DrawGraphLineGlow(imgui, draw_list.path, ToU32(k_graph_highlight_col), line_thickness);
+            draw_list.PathStroke(ToU32(k_graph_highlight_col), false, line_thickness);
+        };
         for (auto const i : Range(working.size - 1)) {
             auto const& p0 = working[i];
             auto const& p1 = working[i + 1];
@@ -464,11 +468,12 @@ void DoCurveMap(GuiState& g,
                 }
             }
 
-            draw_list.AddCircleFilled(pos,
-                                      point_radius,
-                                      imgui.IsHotOrActive(imgui_id, drag_activation_cfg.mouse_button)
-                                          ? point_hover_color
-                                          : point_color);
+            DrawGraphHandle(imgui,
+                            pos,
+                            point_radius,
+                            imgui.IsHotOrActive(imgui_id, drag_activation_cfg.mouse_button)
+                                ? point_hover_color
+                                : point_color);
 
             Tooltip(g,
                     imgui_id,

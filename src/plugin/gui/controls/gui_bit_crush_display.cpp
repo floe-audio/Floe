@@ -133,7 +133,7 @@ void DoBitCrushDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
                 });
     }
 
-    imgui.draw_list->AddRectFilled(window_r, ToU32(k_graph_back_col), WwToPixels(k_corner_rounding));
+    DrawGraphBackground(imgui, window_r);
 
     // Snapping to pixel centres gives every flat run the same subpixel offset, so they're all equally
     // crisp rather than each blurred by a different amount.
@@ -221,10 +221,8 @@ void DoBitCrushDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     }
 
     ASSERT(points.size >= 2);
-    auto const area_col = ToU32(k_graph_area_col);
-    imgui.draw_list->AddAreaFilled(points, zero_y, area_col);
-    imgui.draw_list->AddPolyline(points,
-                                 ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_graph_highlight_col),
-                                 false,
-                                 CurveLineThickness(1.5f));
+    auto const line_col = ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_graph_highlight_col);
+    DrawGraphArea(imgui, points, zero_y);
+    if (!greyed_out) DrawGraphLineGlow(imgui, points, line_col, CurveLineThickness(1.5f));
+    imgui.draw_list->AddPolyline(points, line_col, false, CurveLineThickness(1.5f));
 }

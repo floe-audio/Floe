@@ -468,6 +468,27 @@ DoBoxWithOptionalParent(GuiBuilder& builder, Box const* parent, BoxConfig const&
 
                 if (config.radius == k_round)
                     cache.draw_list->AddCircleFilled(r.Centre(), Min(r.w, r.h) / 2, col_u32);
+                else if (config.control_surface != ControlSurface::None)
+                    builder.config.draw_control_surface(builder.imgui,
+                                                        r,
+                                                        col_u32,
+                                                        {
+                                                            .rounding = rounding,
+                                                            .rounded_corners = config.rounded_corners,
+                                                            .emphasised = ({
+                                                                bool e = false;
+                                                                switch (config.control_surface) {
+                                                                    case ControlSurface::None: break;
+                                                                    case ControlSurface::Normal:
+                                                                        e = is_hot || is_active;
+                                                                        break;
+                                                                    case ControlSurface::Emphasised:
+                                                                        e = true;
+                                                                        break;
+                                                                }
+                                                                e;
+                                                            }),
+                                                        });
                 else
                     cache.draw_list->AddRectFilled(r, col_u32, rounding, config.rounded_corners);
             }

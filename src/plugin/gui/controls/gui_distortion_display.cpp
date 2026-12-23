@@ -116,7 +116,7 @@ void DoDistortionDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
             });
     }
 
-    imgui.draw_list->AddRectFilled(window_r, ToU32(k_graph_back_col), WwToPixels(k_corner_rounding));
+    DrawGraphBackground(imgui, window_r);
 
     auto const centre_y = viewport_r.y + (viewport_r.h * 0.5f);
     {
@@ -147,7 +147,7 @@ void DoDistortionDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     auto const wet_points = trace_points([&](u32 sample_index) { return wet[sample_index] * output_gain; });
 
     auto const zero_y_window = imgui.ViewportPosToWindowPos({viewport_r.x, centre_y}).y;
-    auto const area_col = ToU32(k_graph_area_col);
-    imgui.draw_list->AddAreaFilled(wet_points, zero_y_window, area_col);
+    DrawGraphArea(imgui, wet_points, zero_y_window);
+    if (!greyed_out) DrawGraphLineGlow(imgui, wet_points, line_col, CurveLineThickness(1.5f));
     imgui.draw_list->AddPolyline(wet_points, line_col, false, CurveLineThickness(1.5f));
 }

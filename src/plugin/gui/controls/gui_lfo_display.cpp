@@ -225,7 +225,7 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
         DoLfoDisplayDrag(g, window_rect, drag_id, amount_param, rate_param, sync_on, is_random, greyed_out);
 
     // Background.
-    imgui.draw_list->AddRectFilled(window_rect, ToU32(k_graph_back_col), WwToPixels(k_corner_rounding));
+    DrawGraphBackground(imgui, window_rect);
 
     // Centre line.
     auto const centre_y = viewport_r.y + (viewport_r.h * 0.5f);
@@ -303,8 +303,7 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
     });
 
     auto const zero_y_window = imgui.ViewportPosToWindowPos({viewport_r.x, centre_y}).y;
-    auto const area_col = ToU32(k_graph_area_col);
-    imgui.draw_list->AddAreaFilled(curve_points, zero_y_window, area_col);
+    DrawGraphArea(imgui, curve_points, zero_y_window);
 
     auto const line_col = ({
         Col c;
@@ -316,6 +315,7 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
             c = k_graph_highlight_col;
         ToU32(c);
     });
+    if (!greyed_out) DrawGraphLineGlow(imgui, curve_points, line_col, CurveLineThickness(1.5f));
     if (base_differs) {
         auto base_line_col = FromU32(line_col);
         base_line_col.a /= 3;

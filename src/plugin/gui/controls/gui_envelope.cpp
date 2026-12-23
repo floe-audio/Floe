@@ -79,7 +79,7 @@ DrawEnvelopeHandle(imgui::Context& imgui, f32x2 point, imgui::Id id, f32 handle_
         col = hover_col;
     }
     if (imgui.IsActive(id, MouseButton::Left)) col = hover_col;
-    imgui.draw_list->AddCircleFilled(point, handle_visible_size, col);
+    DrawGraphHandle(imgui, point, handle_visible_size, col);
 }
 
 static void DrawEnvelopeVoiceMarkers(GuiState& g,
@@ -189,12 +189,7 @@ void DoEnvelopeGui(GuiState& g,
     imgui.PushId(id);
     DEFER { imgui.PopId(); };
 
-    {
-        auto const rounding = WwToPixels(k_corner_rounding);
-        imgui.draw_list->AddRectFilled(imgui.ViewportRectToWindowRect(viewport_r),
-                                       ToU32(k_graph_back_col),
-                                       rounding);
-    }
+    DrawGraphBackground(imgui, imgui.ViewportRectToWindowRect(viewport_r));
 
     auto const padded_x = viewport_r.x;
     auto const padded_y = viewport_r.y;
@@ -565,7 +560,9 @@ void DoEnvelopeGui(GuiState& g,
         });
         auto const bottom_left = imgui.ViewportPosToWindowPos({padded_x, padded_bottom});
 
-        auto const area_col = ToU32(k_graph_shade_col);
+        // The tinted area is toned down because an envelope's is large.
+        auto const area_col =
+            FLOE_GUI_EFFECTS ? ChangeAlpha(ToU32(k_graph_area_col), 0.75f) : ToU32(k_graph_shade_col);
         auto const greyed_out_line_col = ToU32(k_graph_highlight_greyed_out_col);
         auto const line_col = ToU32(k_graph_highlight_col);
 
@@ -583,12 +580,15 @@ void DoEnvelopeGui(GuiState& g,
         };
 
         // Area fill.
-        imgui.draw_list->AddAreaFilled(line_points_for(adsr_window_points), bottom_left.y, area_col);
+        DrawGraphArea(imgui, line_points_for(adsr_window_points), bottom_left.y, area_col);
 
         if (!greyed_out) DrawEnvelopeVoiceMarkers(g, type, layer.index, bottom_left, adsr_window_points);
 
         // Lines.
         auto const active_line_col = greyed_out ? greyed_out_line_col : line_col;
+        auto const line_thickness = CurveLineThickness(FLOE_GUI_EFFECTS ? 1.5f : 1.0f);
+        if (!greyed_out)
+            DrawGraphLineGlow(imgui, line_points_for(adsr_window_points), active_line_col, line_thickness);
         if (base_differs) {
             auto base_line_col = FromU32(active_line_col);
             base_line_col.a /= 3;
@@ -600,7 +600,7 @@ void DoEnvelopeGui(GuiState& g,
         imgui.draw_list->AddPolyline(line_points_for(adsr_window_points),
                                      active_line_col,
                                      false,
-                                     CurveLineThickness(1));
+                                     line_thickness);
 
         // Handles.
         DrawEnvelopeHandle(imgui,

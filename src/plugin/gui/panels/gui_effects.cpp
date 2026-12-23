@@ -318,6 +318,7 @@ static Box DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool at_rack_top
                   .fill = back_col,
                   .radius = k_panel_rounding,
                   .rounded_corners = at_rack_top_left ? Corners {0b1010} : Corners {0b0010},
+                  .control_surface = ControlSurface::Normal,
                   .button = true,
                   .tooltip = FunctionRef<String()> {[&]() -> String {
                       return Format(g.scratch_arena,
@@ -564,17 +565,20 @@ static void DrawSwitchboardCard(GuiState& g, Rect card_r, SwitchboardCardOptions
     auto const cols = FxColoursForType(options.type);
     auto const rounding = WwToPixels(k_corner_rounding);
 
-    draw_list.AddRectFilled(card_r,
-                            ToU32(Col {.c = Col::White,
-                                       .alpha = options.body_hot  ? (u8)20
-                                                : options.in_rack ? (u8)5
-                                                                  : (u8)0}),
-                            rounding);
-    draw_list.AddRect(card_r,
-                      ToU32(Col {.c = Col::White, .alpha = options.in_rack ? (u8)10 : (u8)0}),
-                      rounding,
-                      0b1111,
-                      WwToPixels(1.0f));
+    auto const body_col = ToU32(Col {.c = Col::White,
+                                     .alpha = options.body_hot  ? (u8)20
+                                              : options.in_rack ? (u8)5
+                                                                : (u8)0});
+    if (FLOE_GUI_EFFECTS && options.in_rack) {
+        DrawControlSurface(g.imgui, card_r, body_col, {.rounding = rounding, .emphasised = options.body_hot});
+    } else {
+        draw_list.AddRectFilled(card_r, body_col, rounding);
+        draw_list.AddRect(card_r,
+                          ToU32(Col {.c = Col::White, .alpha = options.in_rack ? (u8)10 : (u8)0}),
+                          rounding,
+                          0b1111,
+                          WwToPixels(1.0f));
+    }
 
     auto const inactive_col = ToU32(Col {.c = Col::White, .alpha = options.body_hot ? (u8)80 : (u8)35});
 

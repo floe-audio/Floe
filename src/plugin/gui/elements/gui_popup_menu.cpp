@@ -31,20 +31,23 @@ Box MenuOpenButton(GuiBuilder& builder, Box parent, MenuOpenButtonOptions const&
         PanicIfReached();
     }();
 
-    auto const button = DoBox(builder,
-                              parent,
-                              {
-                                  .id_extra = id_extra,
-                                  .size = {options.width, k_hug},
-                                  .padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
-                                  .gap = 4,
-                                  .align = Align::Justify,
-                                  .fill = background_colours,
-                                  .radius = k_corner_rounding,
-                                  .button = true,
-                                  .highlight = true,
-                                  .tooltip = options.tooltip,
-                              });
+    auto const button =
+        DoBox(builder,
+              parent,
+              {
+                  .id_extra = id_extra,
+                  .size = {options.width, k_hug},
+                  .padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
+                  .gap = 4,
+                  .align = Align::Justify,
+                  .fill = background_colours,
+                  .radius = k_corner_rounding,
+                  .control_surface =
+                      options.surface != GuiSurface::Light ? ControlSurface::Normal : ControlSurface::None,
+                  .button = true,
+                  .highlight = true,
+                  .tooltip = options.tooltip,
+              });
 
     DoBox(builder,
           button,

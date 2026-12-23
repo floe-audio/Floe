@@ -48,17 +48,19 @@ void DoPinnedViewToggle(GuiState& g, Box parent) {
         });
 
     auto const do_segment = [&](String label, bool selected, u64 segment_id) {
-        auto const cell = DoBox(g.builder,
-                                track,
-                                {
-                                    .id_extra = segment_id,
-                                    .size = {segment_width, k_fill},
-                                    .align = Align::Middle,
-                                    .cross_align = CrossAlign::Middle,
-                                    .fill = selected ? Colours {Col {.c = Col::White, .alpha = scale(40)}}
-                                                     : Colours {Col {.c = Col::None}},
-                                    .radius = k_corner_rounding * 0.85f,
-                                });
+        auto const cell =
+            DoBox(g.builder,
+                  track,
+                  {
+                      .id_extra = segment_id,
+                      .size = {segment_width, k_fill},
+                      .align = Align::Middle,
+                      .cross_align = CrossAlign::Middle,
+                      .fill = selected ? Colours {Col {.c = Col::White, .alpha = scale(40)}}
+                                       : Colours {Col {.c = Col::None}},
+                      .radius = k_corner_rounding * 0.85f,
+                      .control_surface = has_comparison ? ControlSurface::Emphasised : ControlSurface::Normal,
+                  });
         DoBox(g.builder,
               cell,
               {

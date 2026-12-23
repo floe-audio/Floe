@@ -299,6 +299,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                                 .fill = Col {.c = Col::Surface0, .dark_mode = true},
                                 .radius = k_corner_rounding,
                                 .rounded_corners = BrowserOpenerCornersToRound(builder.imgui, browser_id),
+                                .control_surface = ControlSurface::Normal,
                                 .name = "top-panel.preset-box"_s,
                             });
 

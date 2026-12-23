@@ -306,7 +306,10 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
         auto const rounding = WwToPixels(k_corner_rounding);
         auto const corners = BrowserOpenerCornersToRound(g.imgui, browser_id);
 
-        g.imgui.draw_list->AddRectFilled(window_r, ToU32(k_glass_control_back_col), rounding, corners);
+        DrawControlSurface(g.imgui,
+                           window_r,
+                           ToU32(k_glass_control_back_col),
+                           {.rounding = rounding, .rounded_corners = corners});
 
         // Timbre layer highlight
         if (layer_obj.UsesTimbreLayering() &&
@@ -1673,6 +1676,7 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                 .cross_align = CrossAlign::Middle,
                 .fill = k_glass_control_back_col,
                 .radius = k_corner_rounding,
+                .control_surface = ControlSurface::Normal,
                 .button = true,
                 .highlight = true,
                 .tooltip =
@@ -2977,6 +2981,7 @@ static void DoArpPage(GuiState& g, u8 layer_index, Box parent) {
                     .size = {k_control_width, k_mid_button_height},
                     .fill = k_glass_control_back_col,
                     .radius = k_corner_rounding,
+                    .control_surface = ControlSurface::Normal,
                     .tooltip =
                         "The step rate Floe has chosen for this sliced Instrument, based on the loop's own recorded speed and your host tempo. Set Auto Rate to Off if you'd rather pick the rate yourself."_s,
                     .tooltip_placement = {.avoid_box = &cell},

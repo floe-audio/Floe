@@ -20,23 +20,7 @@ f32 DbToY(f32 db, Rect viewport_r) {
 
 void DrawBackground(imgui::Context& imgui, Rect viewport_r, ParamDescriptor const& freq_param_info) {
     auto const window_rect = imgui.ViewportRectToWindowRect(viewport_r);
-    auto const rounding = WwToPixels(k_corner_rounding);
-    imgui.draw_list->AddRectFilled(window_rect, ToU32(k_graph_back_col), rounding);
-
-    if constexpr (FLOE_GUI_EFFECTS) {
-        // A subtle inset: shade falling from the top edge, and a faint light line along the bottom.
-        Rect const shade_r {.xywh = {window_rect.x, window_rect.y, window_rect.w, WwToPixels(6.0f)}};
-        imgui.draw_list->AddRectFilled(shade_r,
-                                       Brush::Vertical(shade_r, {WebHex(0x000000, 40), WebHex(0x000000, 0)}),
-                                       rounding,
-                                       0b1100);
-        auto const edge_thickness = HairlineThickness();
-        imgui.draw_list->AddHorizontalLine(window_rect.x + rounding,
-                                           window_rect.Right() - rounding,
-                                           window_rect.Bottom() - (edge_thickness / 2),
-                                           WebHex(0xffffff, 12),
-                                           edge_thickness);
-    }
+    DrawGraphBackground(imgui, window_rect);
 
     auto const grid_col = ToU32(k_graph_grid_col);
     auto const zero_col = ToU32(k_graph_grid_zero_col);
@@ -101,25 +85,9 @@ void DrawResponseCurve(imgui::Context& imgui,
     DEFER { imgui.draw_list->PopClipRect(); };
 
     auto const zero_y_window = imgui.ViewportPosToWindowPos({viewport_r.x, DbToY(0.0f, viewport_r)}).y;
-    auto const area_col = ToU32(k_graph_area_col);
     auto const line_col = ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_graph_highlight_col);
-    if constexpr (FLOE_GUI_EFFECTS) {
-        // Strongest against the curve, fading to the 0 dB line.
-        imgui.draw_list->AddAreaFilled(curve_points,
-                                       zero_y_window,
-                                       ChangeAlpha(area_col, 1.35f),
-                                       ChangeAlpha(area_col, 0.4f));
-        if (!greyed_out) {
-            auto const glow_col = ChangeAlpha(line_col, 0.07f);
-            imgui.draw_list->AddPolylineGlow(curve_points,
-                                             glow_col,
-                                             false,
-                                             CurveLineThickness(1.5f),
-                                             WwToPixels(5.0f));
-        }
-    } else {
-        imgui.draw_list->AddAreaFilled(curve_points, zero_y_window, area_col);
-    }
+    DrawGraphArea(imgui, curve_points, zero_y_window);
+    if (!greyed_out) DrawGraphLineGlow(imgui, curve_points, line_col, CurveLineThickness(1.5f));
 
     if (base_differs) {
         auto base_line_col = FromU32(line_col);
@@ -158,11 +126,7 @@ void DrawHandle(imgui::Context& imgui,
         }
         col = ToU32(k_graph_handle_hover_col);
     }
-    if constexpr (FLOE_GUI_EFFECTS)
-        imgui.draw_list->AddCircleFilled(pos_in_window,
-                                         radius + Max(1.0f, radius * 0.25f),
-                                         WebHex(0x000000, 50));
-    imgui.draw_list->AddCircleFilled(pos_in_window, radius, col);
+    DrawGraphHandle(imgui, pos_in_window, radius, col);
 }
 
 } // namespace filter_graph_draw

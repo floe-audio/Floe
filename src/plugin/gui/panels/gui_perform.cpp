@@ -530,6 +530,7 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                 .size = {k_fill, k_fill},
                 .fill = Col {.c = Col::White, .alpha = 12},
                 .radius = k_corner_rounding,
+                .control_surface = ControlSurface::Normal,
                 .button = true,
                 .tooltip =
                     any_active
@@ -899,6 +900,7 @@ void MidPanelPerformContent(GuiBuilder& builder,
                                                .active = Col {.c = Col::White, .alpha = 35},
                                            },
                                        .radius = k_corner_rounding,
+                                       .control_surface = ControlSurface::Normal,
                                        .button = true,
                                        .tooltip = tooltip,
                                    });
