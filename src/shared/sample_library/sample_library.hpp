@@ -102,7 +102,7 @@ struct Region {
         // IMPROVE: add group_names for feather_overlapping_velocity_layers to allow for multiple overlaps
         // (e.g. overlap all close-mic regions with each other, and all room-mic regions with each other)
 
-        // IMPROVE: add feather_overlapping_key_ranges
+        bool feather_overlapping_key_ranges {};
         // IMPROVE: add feather_overlapping_key_ranges_curve: enum: equal-power, quarter-sine, linear
 
         // private
@@ -158,6 +158,27 @@ struct Region {
 // A view into the given audio; no samples are copied.
 AudioData TrimmedAudioData(AudioData const& whole, Region::Trim trim);
 
+enum class FeatherAxis : u8 { Velocity, Key, Count };
+
+// The region's range on the axis, if it feathers on that axis.
+inline Optional<Range<u16>> FeatherRange(Region const& region, FeatherAxis axis) {
+    switch (axis) {
+        case FeatherAxis::Velocity:
+            if (!region.trigger.feather_overlapping_velocity_layers) return k_nullopt;
+            return region.trigger.velocity_range;
+        case FeatherAxis::Key:
+            if (!region.trigger.feather_overlapping_key_ranges) return k_nullopt;
+            return Range<u16> {region.trigger.key_range.start, region.trigger.key_range.end};
+        case FeatherAxis::Count: break;
+    }
+    PanicIfReached();
+}
+
+// VelocityPair is how instruments feather when no region feathers its key range. It crossfades one pair of
+// regions by velocity, and its results are fixed for backwards compatibility. PerAxis gives every region its
+// own fade on each axis that it feathers.
+enum class FeatherAlgorithm : u8 { VelocityPair, PerAxis, Count };
+
 struct Library;
 
 struct LoopOverview {
@@ -199,6 +220,7 @@ struct Instrument {
     SamplerCategory category {};
     LoopOverview loop_overview {}; // Cached info about the loops in the regions.
     bool uses_timbre_layering {};
+    FeatherAlgorithm feather_algorithm {};
     Array<Span<RoundRobinGroup>, ToInt(TriggerEvent::Count)> round_robin_sequence_groups {};
 };
 

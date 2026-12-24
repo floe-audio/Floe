@@ -271,6 +271,97 @@ static auto BuildSorted(Allocator& arena, auto hash_table, FolderNode const* roo
     return result;
 }
 
+static bool CanTriggerTogether(Region const& a, Region const& b) {
+    if (a.trigger.trigger_event != b.trigger.trigger_event) return false;
+    if (!a.trigger.key_range.Overlaps(b.trigger.key_range)) return false;
+    if (!a.trigger.velocity_range.Overlaps(b.trigger.velocity_range)) return false;
+    if (a.trigger.round_robin_index && b.trigger.round_robin_index &&
+        a.trigger.round_robin_sequencing_group == b.trigger.round_robin_sequencing_group &&
+        *a.trigger.round_robin_index != *b.trigger.round_robin_index)
+        return false;
+    return true;
+}
+
+static String FeatherAxisName(FeatherAxis axis) {
+    switch (axis) {
+        case FeatherAxis::Velocity: return "velocity"_s;
+        case FeatherAxis::Key: return "key"_s;
+        case FeatherAxis::Count: break;
+    }
+    PanicIfReached();
+}
+
+struct FeatherPartner {
+    Region const* region;
+    Range<u16> range;
+};
+
+// Checks what the per-axis fades rely on: whenever regions sound together, each has only one other range to
+// crossfade with on an axis, and that range starts and ends on the same side of it.
+static Optional<String>
+PerAxisFeatheringError(Span<Region const> regions, Allocator& arena, Arena& scratch_arena) {
+    for (auto const& region : regions) {
+        for (auto const axis : Array {FeatherAxis::Velocity, FeatherAxis::Key}) {
+            auto const range = TRY_OPT_OR(FeatherRange(region, axis), continue);
+
+            ArrayList<FeatherPartner> partners {};
+            for (auto const& other : regions) {
+                if (&other == &region) continue;
+                if (!CanTriggerTogether(region, other)) continue;
+                auto const other_range = TRY_OPT_OR(FeatherRange(other, axis), continue);
+                if (other_range == range) continue;
+
+                auto const starts_and_ends_lower =
+                    other_range.start < range.start && other_range.end < range.end;
+                auto const starts_and_ends_higher =
+                    other_range.start > range.start && other_range.end > range.end;
+                if (!starts_and_ends_lower && !starts_and_ends_higher)
+                    return (String)Format(
+                        arena,
+                        "Feathered regions that overlap must either have the same {} range, or one must "
+                        "start and end lower than the other.\n"
+                        "{} ({}, {}) and:\n"
+                        "{} ({}, {})",
+                        FeatherAxisName(axis),
+                        path::Filename(region.path.str),
+                        range.start,
+                        range.end,
+                        path::Filename(other.path.str),
+                        other_range.start,
+                        other_range.end);
+
+                Append(partners, scratch_arena, FeatherPartner {&other, other_range});
+            }
+
+            for (auto const partner_index : ::Range(partners.size)) {
+                auto const& a = partners[partner_index];
+                for (auto const& b : partners.Items().SubSpan(partner_index + 1)) {
+                    if (a.range == b.range) continue;
+                    if (!CanTriggerTogether(*a.region, *b.region)) continue;
+
+                    return (String)Format(arena,
+                                          "Only 2 feathered {} ranges can be present on a given {} value.\n"
+                                          "{} ({}, {}) overlaps:\n"
+                                          "{} ({}, {}) and:\n"
+                                          "{} ({}, {})",
+                                          FeatherAxisName(axis),
+                                          FeatherAxisName(axis),
+                                          path::Filename(region.path.str),
+                                          range.start,
+                                          range.end,
+                                          path::Filename(a.region->path.str),
+                                          a.range.start,
+                                          a.range.end,
+                                          path::Filename(b.region->path.str),
+                                          b.range.start,
+                                          b.range.end);
+                }
+            }
+        }
+    }
+    return k_nullopt;
+}
+
 VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& scratch_arena) {
     if (lib.insts_by_id.size)
         FinaliseFolderTree(&lib.root_folders[ToInt(ResourceType::Instrument)], lib.insts_by_id);
@@ -370,6 +461,8 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& s
             if (region.loop.loop_requirement != LoopRequirement::NeverLoop) all_regions_never_loop = false;
 
             if (region.timbre_layering.layer_range) inst.uses_timbre_layering = true;
+            if (region.trigger.feather_overlapping_key_ranges)
+                inst.feather_algorithm = FeatherAlgorithm::PerAxis;
         }
 
         auto const num_loops = Sum(num_loops_per_mode);
@@ -469,6 +562,15 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& s
 
     for (auto [key, inst_ptr, _] : lib.insts_by_id) {
         auto const& inst = *inst_ptr;
+        switch (inst.feather_algorithm) {
+            case FeatherAlgorithm::VelocityPair: break;
+            case FeatherAlgorithm::PerAxis: {
+                if (auto const error = PerAxisFeatheringError(inst.regions, arena, scratch_arena))
+                    return *error;
+                continue;
+            }
+            case FeatherAlgorithm::Count: PanicIfReached();
+        }
         for (auto const& region : inst.regions) {
             if (!region.trigger.feather_overlapping_velocity_layers) continue;
             usize num_overlaps = 0;
@@ -608,6 +710,113 @@ TEST_CASE(TestTrimmedAudioData) {
     return k_success;
 }
 
+TEST_CASE(TestPerAxisFeatheringError) {
+    auto& arena = tester.scratch_arena;
+
+    struct Feather {
+        bool velocity;
+        bool key;
+    };
+    auto const region =
+        [](Range<u8> key_range, Range<u16> velocity_range, Feather feather, Optional<u8> round_robin_index) {
+            return Region {
+                .trigger =
+                    {
+                        .key_range = key_range,
+                        .velocity_range = velocity_range,
+                        .round_robin_index = round_robin_index,
+                        .feather_overlapping_velocity_layers = feather.velocity,
+                        .feather_overlapping_key_ranges = feather.key,
+                    },
+            };
+        };
+    auto const has_error = [&](Span<Region const> regions) {
+        auto const error = PerAxisFeatheringError(regions, arena, arena);
+        if (error) tester.log.Debug("{}", *error);
+        return error.HasValue();
+    };
+
+    constexpr Feather k_velocity {.velocity = true};
+    constexpr Feather k_both {.velocity = true, .key = true};
+
+    SUBCASE("a chain of velocity layers is valid") {
+        CHECK(!has_error(Array {
+            region({0, 128}, {0, 400}, k_velocity, k_nullopt),
+            region({0, 128}, {300, 700}, k_velocity, k_nullopt),
+            region({0, 128}, {600, 1000}, k_velocity, k_nullopt),
+        }));
+    }
+
+    SUBCASE("a grid of key ranges and velocity layers is valid") {
+        CHECK(!has_error(Array {
+            region({0, 60}, {0, 600}, k_both, k_nullopt),
+            region({0, 60}, {400, 1000}, k_both, k_nullopt),
+            region({50, 128}, {0, 600}, k_both, k_nullopt),
+            region({50, 128}, {400, 1000}, k_both, k_nullopt),
+        }));
+    }
+
+    SUBCASE("3 layers on one velocity is an error") {
+        CHECK(has_error(Array {
+            region({0, 128}, {0, 500}, k_velocity, k_nullopt),
+            region({0, 128}, {300, 700}, k_velocity, k_nullopt),
+            region({0, 128}, {400, 1000}, k_velocity, k_nullopt),
+        }));
+    }
+
+    SUBCASE("3 ranges on one key is an error") {
+        CHECK(has_error(Array {
+            region({0, 50}, {0, 1000}, k_both, k_nullopt),
+            region({30, 70}, {0, 1000}, k_both, k_nullopt),
+            region({40, 128}, {0, 1000}, k_both, k_nullopt),
+        }));
+    }
+
+    SUBCASE("a range inside another is an error") {
+        CHECK(has_error(Array {
+            region({0, 128}, {0, 1000}, k_velocity, k_nullopt),
+            region({0, 128}, {200, 500}, k_velocity, k_nullopt),
+        }));
+    }
+
+    SUBCASE("key ranges that crossfade need matching velocity layers") {
+        CHECK(has_error(Array {
+            region({0, 60}, {0, 500}, k_both, k_nullopt),
+            region({0, 60}, {400, 1000}, k_both, k_nullopt),
+            region({50, 128}, {0, 700}, k_both, k_nullopt),
+            region({50, 128}, {600, 1000}, k_both, k_nullopt),
+        }));
+    }
+
+    SUBCASE("a layer can overlap differently with regions that never play together") {
+        CHECK(!has_error(Array {
+            region({0, 128}, {400, 1000}, k_velocity, k_nullopt),
+            region({0, 60}, {0, 500}, k_velocity, k_nullopt),
+            region({60, 128}, {0, 600}, k_velocity, k_nullopt),
+        }));
+    }
+
+    SUBCASE("round robin alternatives never play together") {
+        CHECK(!has_error(Array {
+            region({0, 128}, {0, 500}, k_velocity, (u8)0),
+            region({0, 128}, {300, 1000}, k_velocity, (u8)0),
+            region({0, 128}, {0, 600}, k_velocity, (u8)1),
+            region({0, 128}, {400, 1000}, k_velocity, (u8)1),
+        }));
+    }
+
+    SUBCASE("regions that don't feather can overlap freely") {
+        CHECK(!has_error(Array {
+            region({0, 128}, {0, 500}, {}, k_nullopt),
+            region({0, 128}, {300, 700}, {}, k_nullopt),
+            region({0, 128}, {400, 1000}, {}, k_nullopt),
+            region({0, 128}, {0, 1000}, k_velocity, k_nullopt),
+        }));
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestConvertVelocityRange) {
     auto check = [&](s8 low_velo, s8 high_velo, Range<u16> expected_out) {
         auto const out = MapMidiVelocityRangeToNewRange<u16>(low_velo, high_velo);
@@ -651,6 +860,7 @@ TEST_CASE(TestLibraryLicenseFilename) {
 
 TEST_REGISTRATION(RegisterLibraryTests) {
     REGISTER_TEST(sample_lib::detail::TestTrimmedAudioData);
+    REGISTER_TEST(sample_lib::detail::TestPerAxisFeatheringError);
     REGISTER_TEST(sample_lib::detail::TestConvertVelocityRange);
     REGISTER_TEST(sample_lib::detail::TestLibraryLicenseFilename);
 }

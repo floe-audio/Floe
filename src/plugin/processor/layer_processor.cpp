@@ -282,6 +282,50 @@ static void ApplyVelocityFeathering(Span<SamplerRegion> regions, u16 velocity_99
     feather_region_2->amp *= QuarterSineFade(pos);
 }
 
+// A region fades in across its overlap with a region that starts below it on the axis, or out across its
+// overlap with one that starts above it. Library loading checks that the regions sounding with it only give
+// it one such range to fade against.
+static f32 FeatherFade(Span<SamplerRegion const> triggered_regions,
+                       sample_lib::Region const& region,
+                       sample_lib::FeatherAxis axis,
+                       u16 value) {
+    auto const range = TRY_OPT_OR(sample_lib::FeatherRange(region, axis), return 1.0f);
+    ASSERT(range.Contains(value));
+
+    // An overlap of keys is small, so no key in it is given to one region alone.
+    auto const pos_in_overlap = [axis, value](int overlap_low, int overlap_high) {
+        ASSERT(overlap_high > overlap_low);
+        f32 pos = 0;
+        switch (axis) {
+            case sample_lib::FeatherAxis::Velocity:
+                pos = (f32)(value - overlap_low) / (f32)(overlap_high - overlap_low);
+                break;
+            case sample_lib::FeatherAxis::Key:
+                pos = (f32)(value - overlap_low + 1) / (f32)(overlap_high - overlap_low + 1);
+                break;
+            case sample_lib::FeatherAxis::Count: PanicIfReached();
+        }
+        ASSERT(pos >= 0 && pos <= 1);
+        return pos;
+    };
+
+    for (auto const& other : triggered_regions) {
+        if (other.region == &region) continue;
+        auto const other_range = TRY_OPT_OR(sample_lib::FeatherRange(*other.region, axis), continue);
+        if (other_range.start < range.start)
+            return QuarterSineFade(pos_in_overlap(range.start, other_range.end));
+        if (other_range.start > range.start)
+            return QuarterSineFade(1 - pos_in_overlap(other_range.start, range.end));
+    }
+    return 1;
+}
+
+static void ApplyPerAxisFeathering(Span<SamplerRegion> regions, u7 note, u16 velocity_999) {
+    for (auto& r : regions)
+        r.amp *= FeatherFade(regions, *r.region, sample_lib::FeatherAxis::Velocity, velocity_999) *
+                 FeatherFade(regions, *r.region, sample_lib::FeatherAxis::Key, note);
+}
+
 static VoiceStartParams::LfoStartState InitialLfoState(LayerProcessor& layer, VoicePool& voice_pool) {
     switch (layer.lfo_restart_mode) {
         case param_values::LfoRestartMode::Retrigger: break;
@@ -392,7 +436,15 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
 
                 if (!regions.size) return;
 
-                ApplyVelocityFeathering(regions, velocity_999);
+                switch (inst.instrument.feather_algorithm) {
+                    case sample_lib::FeatherAlgorithm::VelocityPair:
+                        ApplyVelocityFeathering(regions, velocity_999);
+                        break;
+                    case sample_lib::FeatherAlgorithm::PerAxis:
+                        ApplyPerAxisFeathering(regions, note_for_samples, velocity_999);
+                        break;
+                    case sample_lib::FeatherAlgorithm::Count: PanicIfReached(); break;
+                }
 
                 VoiceStartParams::SamplerParams sampler {
                     .initial_timbre_param_value_01 = layer.shared_params.timbre_value_01,
@@ -1168,4 +1220,175 @@ TEST_CASE(TestKeyRangeFade) {
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterLayerProcessorTests) { REGISTER_TEST(TestKeyRangeFade); }
+TEST_CASE(TestFeathering) {
+    struct Feather {
+        bool velocity;
+        bool key;
+    };
+    auto const region =
+        [](sample_lib::Range<u8> key_range, sample_lib::Range<u16> velocity_range, Feather feather) {
+            return sample_lib::Region {
+                .trigger =
+                    {
+                        .key_range = key_range,
+                        .velocity_range = velocity_range,
+                        .feather_overlapping_velocity_layers = feather.velocity,
+                        .feather_overlapping_key_ranges = feather.key,
+                    },
+            };
+        };
+    auto const triggered = [](Span<sample_lib::Region const> all_regions, u7 note, u16 velocity_999) {
+        SamplerRegions result {};
+        for (auto const& r : all_regions)
+            if (r.trigger.key_range.Contains(note) && r.trigger.velocity_range.Contains(velocity_999))
+                AppendOrDrop(result, SamplerRegion {.region = &r, .amp = 1});
+        return result;
+    };
+    auto const power = [](SamplerRegions const& regions) {
+        f32 result = 0;
+        for (auto const& r : regions)
+            result += r.amp * r.amp;
+        return result;
+    };
+
+    constexpr Feather k_velocity {.velocity = true};
+    constexpr Feather k_key {.key = true};
+    constexpr Feather k_both {.velocity = true, .key = true};
+
+    SUBCASE("velocity pair") {
+        auto const regions = Array {
+            region({0, 128}, {0, 600}, k_velocity),
+            region({0, 128}, {400, 1000}, k_velocity),
+        };
+
+        SUBCASE("crossfades across the overlap") {
+            auto soft_only = triggered(regions, 60, 399);
+            ApplyVelocityFeathering(soft_only, 399);
+            REQUIRE_EQ(soft_only.size, 1u);
+            CHECK_EQ(soft_only[0].amp, 1.0f);
+
+            auto start_of_overlap = triggered(regions, 60, 400);
+            ApplyVelocityFeathering(start_of_overlap, 400);
+            REQUIRE_EQ(start_of_overlap.size, 2u);
+            CHECK_APPROX_EQ(start_of_overlap[0].amp, 1.0f, 0.001f);
+            CHECK_APPROX_EQ(start_of_overlap[1].amp, 0.0f, 0.001f);
+
+            auto middle_of_overlap = triggered(regions, 60, 500);
+            ApplyVelocityFeathering(middle_of_overlap, 500);
+            CHECK_APPROX_EQ(middle_of_overlap[0].amp, 0.7071f, 0.001f);
+            CHECK_APPROX_EQ(middle_of_overlap[1].amp, 0.7071f, 0.001f);
+        }
+
+        SUBCASE("per-axis gives identical amps") {
+            for (auto const velocity_999 : Range<u16>(1000)) {
+                auto pair = triggered(regions, 60, velocity_999);
+                auto per_axis = pair;
+                ApplyVelocityFeathering(pair, velocity_999);
+                ApplyPerAxisFeathering(per_axis, 60, velocity_999);
+                for (auto const region_index : Range(pair.size))
+                    CHECK_EQ(pair[region_index].amp, per_axis[region_index].amp);
+            }
+        }
+    }
+
+    SUBCASE("velocity pair with 3 regions on one velocity only fades the first and last") {
+        auto const regions = Array {
+            region({0, 128}, {0, 600}, k_velocity),
+            region({0, 128}, {300, 800}, k_velocity),
+            region({0, 128}, {400, 1000}, k_velocity),
+        };
+        auto all = triggered(regions, 60, 500);
+        ApplyVelocityFeathering(all, 500);
+        REQUIRE_EQ(all.size, 3u);
+        CHECK_APPROX_EQ(all[0].amp, 0.7071f, 0.001f);
+        CHECK_EQ(all[1].amp, 1.0f);
+        CHECK_APPROX_EQ(all[2].amp, 0.7071f, 0.001f);
+    }
+
+    SUBCASE("key ranges") {
+        auto const regions = Array {
+            region({0, 62}, {0, 1000}, k_key),
+            region({60, 128}, {0, 1000}, k_key),
+        };
+
+        auto below_overlap = triggered(regions, 59, 500);
+        ApplyPerAxisFeathering(below_overlap, 59, 500);
+        REQUIRE_EQ(below_overlap.size, 1u);
+        CHECK_EQ(below_overlap[0].amp, 1.0f);
+
+        // Both regions are audible on every key of the overlap.
+        auto first_key = triggered(regions, 60, 500);
+        ApplyPerAxisFeathering(first_key, 60, 500);
+        REQUIRE_EQ(first_key.size, 2u);
+        CHECK_APPROX_EQ(first_key[0].amp, QuarterSineFade(2.0f / 3), 0.001f);
+        CHECK_APPROX_EQ(first_key[1].amp, QuarterSineFade(1.0f / 3), 0.001f);
+        CHECK_APPROX_EQ(power(first_key), 1.0f, 0.01f);
+
+        auto second_key = triggered(regions, 61, 500);
+        ApplyPerAxisFeathering(second_key, 61, 500);
+        CHECK_APPROX_EQ(second_key[0].amp, QuarterSineFade(1.0f / 3), 0.001f);
+        CHECK_APPROX_EQ(second_key[1].amp, QuarterSineFade(2.0f / 3), 0.001f);
+
+        auto above_overlap = triggered(regions, 62, 500);
+        ApplyPerAxisFeathering(above_overlap, 62, 500);
+        REQUIRE_EQ(above_overlap.size, 1u);
+        CHECK_EQ(above_overlap[0].amp, 1.0f);
+    }
+
+    SUBCASE("a chain of key ranges fades each region in and out") {
+        auto const regions = Array {
+            region({0, 50}, {0, 1000}, k_key),
+            region({49, 70}, {0, 1000}, k_key),
+            region({69, 128}, {0, 1000}, k_key),
+        };
+        for (auto const note : Array<u7, 2> {49, 69}) {
+            auto pair = triggered(regions, note, 500);
+            ApplyPerAxisFeathering(pair, note, 500);
+            REQUIRE_EQ(pair.size, 2u);
+            CHECK_APPROX_EQ(pair[0].amp, 0.7071f, 0.001f);
+            CHECK_APPROX_EQ(pair[1].amp, 0.7071f, 0.001f);
+        }
+    }
+
+    SUBCASE("grid of key ranges and velocity layers") {
+        auto const regions = Array {
+            region({0, 63}, {0, 600}, k_both),
+            region({0, 63}, {400, 1000}, k_both),
+            region({60, 128}, {0, 600}, k_both),
+            region({60, 128}, {400, 1000}, k_both),
+        };
+
+        auto corner = triggered(regions, 61, 500);
+        ApplyPerAxisFeathering(corner, 61, 500);
+        REQUIRE_EQ(corner.size, 4u);
+        for (auto const& r : corner)
+            CHECK_APPROX_EQ(r.amp, 0.5f, 0.001f);
+
+        for (auto const note : Range<u7>(58, 65)) {
+            for (auto const velocity_999 : Array<u16, 4> {100, 450, 599, 900}) {
+                auto sounding = triggered(regions, note, velocity_999);
+                ApplyPerAxisFeathering(sounding, note, velocity_999);
+                CHECK_APPROX_EQ(power(sounding), 1.0f, 0.01f);
+            }
+        }
+    }
+
+    SUBCASE("regions that don't feather keep their amp") {
+        auto const regions = Array {
+            region({0, 62}, {0, 1000}, k_key),
+            region({60, 128}, {0, 1000}, k_key),
+            region({0, 128}, {0, 1000}, {}),
+        };
+        auto sounding = triggered(regions, 60, 500);
+        ApplyPerAxisFeathering(sounding, 60, 500);
+        REQUIRE_EQ(sounding.size, 3u);
+        CHECK_EQ(sounding[2].amp, 1.0f);
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterLayerProcessorTests) {
+    REGISTER_TEST(TestKeyRangeFade);
+    REGISTER_TEST(TestFeathering);
+}

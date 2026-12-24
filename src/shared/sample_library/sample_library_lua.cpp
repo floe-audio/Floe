@@ -894,6 +894,7 @@ struct TableFields<Region::TriggerCriteria> {
         RoundRobinIndex,
         RoundRobinGroup,
         FeatherOverlappingVelocityLayers,
+        FeatherOverlappingKeyRanges,
         AutoMapKeyRangeGroup,
         Count,
     };
@@ -1042,6 +1043,20 @@ struct TableFields<Region::TriggerCriteria> {
                     .set =
                         [](SET_FIELD_VALUE_ARGS) {
                             FIELD_OBJ.feather_overlapping_velocity_layers = lua_toboolean(ctx.lua, -1);
+                        },
+                };
+            case Field::FeatherOverlappingKeyRanges:
+                return {
+                    .name = "feather_overlapping_key_ranges",
+                    .description_sentence =
+                        "The same as feather_overlapping_velocity_layers, but for key ranges: if another region with this option enabled is triggered at the same time and its key_range partially overlaps this one, the 2 regions crossfade across the keys that they share, creating a smooth transition from one sample to the next along the keyboard. Only 2 regions can overlap at any given key. Can be combined with feather_overlapping_velocity_layers, in which case regions that crossfade across keys must have the same velocity_range, and regions that crossfade across velocities must have the same key_range.",
+                    .example = "false",
+                    .default_value = "false",
+                    .lua_type = LUA_TBOOLEAN,
+                    .required = false,
+                    .set =
+                        [](SET_FIELD_VALUE_ARGS) {
+                            FIELD_OBJ.feather_overlapping_key_ranges = lua_toboolean(ctx.lua, -1);
                         },
                 };
             case Field::AutoMapKeyRangeGroup:
@@ -4094,6 +4109,90 @@ TEST_CASE(TestSlices) {
     return k_success;
 }
 
+TEST_CASE(TestFeathering) {
+    auto& arena = tester.scratch_arena;
+    Arena result_arena {PageAllocator::Instance()};
+
+    auto const read = [&](String region_defs) {
+        return ReadLua(FormatJoin(arena,
+                                  Array {
+                                      R"aaa(
+        local library = floe.new_library({
+            name = "Lib",
+            tagline = "tagline",
+            author = "Sam",
+            background_image_path = "",
+            icon_image_path = "",
+        })
+        local instrument = floe.new_instrument(library, {
+            name = "Inst1",
+        })
+        local add = function(trigger_criteria)
+            floe.add_region(instrument, {
+                path = "f",
+                root_key = 60,
+                trigger_criteria = trigger_criteria,
+            })
+        end
+        )aaa"_s,
+                                      region_defs,
+                                      "\nreturn library"_s,
+                                  }),
+                       FAKE_ABSOLUTE_PATH_PREFIX "test.lua",
+                       result_arena,
+                       arena);
+    };
+    auto const instrument = [&](LibraryPtrOrError const& r) -> Instrument const& {
+        if (auto err = r.TryGet<Error>()) tester.log.Error("Error: {}, {}", err->code, err->message);
+        REQUIRE(!r.Is<Error>());
+        auto inst_ptr = r.Get<Library*>()->insts_by_id.Find("Inst1");
+        REQUIRE(inst_ptr);
+        return **inst_ptr;
+    };
+
+    SUBCASE("velocity layers alone keep the velocity pair algorithm") {
+        auto const r = read(R"aaa(
+        add({ velocity_range = { 0, 60 }, feather_overlapping_velocity_layers = true })
+        add({ velocity_range = { 40, 100 }, feather_overlapping_velocity_layers = true })
+        )aaa");
+        auto const& inst = instrument(r);
+        CHECK(inst.feather_algorithm == FeatherAlgorithm::VelocityPair);
+        CHECK(!inst.regions[0].trigger.feather_overlapping_key_ranges);
+    }
+
+    SUBCASE("3 velocity layers on one velocity still load without key feathering") {
+        auto const r = read(R"aaa(
+        add({ velocity_range = { 0, 60 }, feather_overlapping_velocity_layers = true })
+        add({ velocity_range = { 30, 80 }, feather_overlapping_velocity_layers = true })
+        add({ velocity_range = { 40, 100 }, feather_overlapping_velocity_layers = true })
+        )aaa");
+        CHECK(instrument(r).feather_algorithm == FeatherAlgorithm::VelocityPair);
+    }
+
+    SUBCASE("key ranges") {
+        auto const r = read(R"aaa(
+        add({ key_range = { 0, 62 }, feather_overlapping_key_ranges = true })
+        add({ key_range = { 60, 128 }, feather_overlapping_key_ranges = true })
+        )aaa");
+        auto const& inst = instrument(r);
+        CHECK(inst.feather_algorithm == FeatherAlgorithm::PerAxis);
+        REQUIRE_EQ(inst.regions.size, 2u);
+        CHECK(inst.regions[0].trigger.feather_overlapping_key_ranges);
+        CHECK(inst.regions[1].trigger.feather_overlapping_key_ranges);
+    }
+
+    SUBCASE("3 key ranges on one key is an error") {
+        auto const r = read(R"aaa(
+        add({ key_range = { 0, 62 }, feather_overlapping_key_ranges = true })
+        add({ key_range = { 50, 80 }, feather_overlapping_key_ranges = true })
+        add({ key_range = { 60, 128 }, feather_overlapping_key_ranges = true })
+        )aaa");
+        CHECK(r.Is<Error>());
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestRegionTrim) {
     auto& arena = tester.scratch_arena;
     Arena result_arena {PageAllocator::Instance()};
@@ -4318,6 +4417,7 @@ TEST_REGISTRATION(RegisterLibraryLuaTests) {
     REGISTER_TEST(sample_lib::TestAutoMapKeyRange);
     REGISTER_TEST(sample_lib::TestMidiVelocityRangeConversion);
     REGISTER_TEST(sample_lib::TestSlices);
+    REGISTER_TEST(sample_lib::TestFeathering);
     REGISTER_TEST(sample_lib::TestRegionTrim);
     REGISTER_TEST(sample_lib::TestRegionEndFrame);
 }
