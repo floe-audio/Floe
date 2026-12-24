@@ -484,6 +484,13 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
         !HandleMonophonicNoteOn(layer, voice_pool, context))
         return;
 
+    if (auto const inst = layer.audio_thread_inst.TryGet<sample_lib::LoadedInstrument const*>();
+        inst && (*inst)->instrument.uses_choke_groups)
+        ChokeVoices(voice_pool,
+                    layer.voice_controller,
+                    sound_params.Get<VoiceStartParams::SamplerParams>().voice_sample_params,
+                    context.sample_rate);
+
     auto const one_shot = sample_lib::IsOneShotTriggerEvent(args.trigger_event);
     StartVoice(voice_pool,
                layer.voice_controller,

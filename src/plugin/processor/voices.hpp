@@ -348,6 +348,13 @@ void StartVoice(VoicePool& pool,
 
 void NoteOff(VoicePool& pool, VoiceProcessingController& controller, MidiChannelNote note);
 
+// Ends the layer's voices that are choked by the choke groups of the regions about to start. Call it before
+// starting their voice, so that voice is never choked by itself.
+void ChokeVoices(VoicePool& pool,
+                 VoiceProcessingController& controller,
+                 Span<VoiceStartParams::SamplerParams::Region const> starting_regions,
+                 f32 sample_rate);
+
 // The GUI only ever sees the most recent publish, so publish_gui_markers need only be set for the last
 // sub-block of a host block.
 void ProcessVoices(VoicePool& pool,

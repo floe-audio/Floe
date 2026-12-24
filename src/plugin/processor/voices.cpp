@@ -785,6 +785,30 @@ void NoteOff(VoicePool& pool, VoiceProcessingController& controller, MidiChannel
         }
 }
 
+static bool IsChokedBy(Voice const& voice,
+                       Span<VoiceStartParams::SamplerParams::Region const> starting_regions) {
+    for (auto const& s : voice.sound_sources) {
+        if (!s.is_active) continue;
+        auto const sampler = s.source_data.TryGet<VoiceSoundSource::SampleSource>();
+        if (!sampler) continue;
+        auto const choked_by_group = sampler->region->trigger.choked_by_group;
+        if (!choked_by_group) continue;
+        for (auto const& starting : starting_regions)
+            if (starting.region->trigger.choke_group == choked_by_group) return true;
+    }
+    return false;
+}
+
+void ChokeVoices(VoicePool& pool,
+                 VoiceProcessingController& controller,
+                 Span<VoiceStartParams::SamplerParams::Region const> starting_regions,
+                 f32 sample_rate) {
+    for (auto& v : pool.EnumerateActiveLayerVoices(controller)) {
+        if (!IsChokedBy(v, starting_regions)) continue;
+        v.volume_fade.SetAsFadeOutIfNotAlready(sample_rate, 5);
+    }
+}
+
 static u32 GrainLengthSamples(VoiceProcessingController const& ctrl, f32 sample_rate) {
     return Max(1u, (u32)(ctrl.granular.length_ms * 0.001f * sample_rate));
 }
@@ -2339,6 +2363,105 @@ TEST_CASE(TestVoiceProcessingSampler) {
     return k_success;
 }
 
+TEST_CASE(TestChokeVoices) {
+    auto& fix = tests::CreateOrFetchFixtureObject<VoiceTestFixture>(tester);
+
+    constexpr u32 k_num_frames = 8192;
+    Array<f32, k_num_frames> buffer {};
+    auto const audio_data = CreateTestAudioData(buffer, k_num_frames);
+
+    constexpr u8 k_closed_group = 1;
+    constexpr u8 k_cymbal_group = 2;
+    sample_lib::Region const closed_hat {.root_key = 42, .trigger = {.choke_group = k_closed_group}};
+    sample_lib::Region const open_hat {.root_key = 46, .trigger = {.choked_by_group = k_closed_group}};
+    sample_lib::Region const cymbal {
+        .root_key = 49,
+        .trigger = {.choke_group = k_cymbal_group, .choked_by_group = k_cymbal_group},
+    };
+    sample_lib::Region const kick {.root_key = 36};
+
+    fix.controller.play_mode = param_values::PlayMode::Standard;
+    fix.controller.vol_env_on = true;
+    DEFER { fix.pool->EndAllVoicesInstantly(); };
+
+    auto const start = [&](sample_lib::Region const& region, bool disable_vol_env = false) {
+        VoiceStartParams::SamplerParams::Region const starting {.region = &region, .audio_data = &audio_data};
+        ChokeVoices(*fix.pool, fix.controller, {&starting, 1}, fix.context.sample_rate);
+        StartTestSamplerVoice(fix, region, audio_data, (u7)region.root_key, 0.8f, disable_vol_env);
+    };
+    auto const voice_of = [&](sample_lib::Region const& region, usize nth = 0) -> Voice& {
+        for (auto& v : fix.pool->EnumerateActiveVoices()) {
+            if (v.sound_sources[0].source_data.Get<VoiceSoundSource::SampleSource>().region != &region)
+                continue;
+            if (nth-- == 0) return v;
+        }
+        PanicIfReached();
+    };
+    auto const is_ending = [](Voice const& v) {
+        return v.vol_env.state == adsr::State::Release || v.volume_fade.IsFadingOut();
+    };
+    auto const is_choked = [](Voice const& v) {
+        return v.volume_fade.IsFadingOut() && v.vol_env.state != adsr::State::Release;
+    };
+
+    SUBCASE("one-way") {
+        start(open_hat);
+        start(kick);
+        start(closed_hat);
+        CHECK(is_choked(voice_of(open_hat)));
+        CHECK(!is_ending(voice_of(kick)));
+        CHECK(!is_ending(voice_of(closed_hat)));
+
+        // The open hat doesn't choke the closed hat, and neither chokes a repeat of itself.
+        start(open_hat);
+        start(closed_hat);
+        CHECK(!is_ending(voice_of(closed_hat, 0)));
+        CHECK(!is_ending(voice_of(closed_hat, 1)));
+    }
+
+    SUBCASE("a group that chokes itself ends the earlier voice of the same note, never the new one") {
+        start(cymbal);
+        start(cymbal);
+        REQUIRE_EQ(fix.pool->num_active_voices.Load(LoadMemoryOrder::Relaxed), 2u);
+        auto const first_is_older = voice_of(cymbal, 0).time_started < voice_of(cymbal, 1).time_started;
+        auto& older = voice_of(cymbal, first_is_older ? 0 : 1);
+        auto& newer = voice_of(cymbal, first_is_older ? 1 : 0);
+        CHECK(is_choked(older));
+        CHECK(!is_ending(newer));
+    }
+
+    SUBCASE("regions without choke fields leave voices alone") {
+        start(open_hat);
+        start(cymbal);
+        start(kick);
+        start(kick);
+        for (auto& v : fix.pool->EnumerateActiveVoices())
+            CHECK(!is_ending(v));
+    }
+
+    SUBCASE("a choked voice is faded out quickly, whatever its volume envelope") {
+        SUBCASE("layer envelope on") { start(open_hat); }
+        SUBCASE("layer envelope off") {
+            fix.controller.vol_env_on = false;
+            start(open_hat);
+        }
+        SUBCASE("voice started without an envelope") { start(open_hat, true); }
+
+        start(closed_hat);
+        CHECK(is_choked(voice_of(open_hat)));
+
+        // Long enough for the fade, far too short for the sample to reach its end.
+        for (auto _ : Range(1024 / k_block_size_max))
+            ProcessVoices(*fix.pool, k_block_size_max, fix.context, true);
+        for (auto& v : fix.pool->EnumerateActiveVoices())
+            CHECK(v.sound_sources[0].source_data.Get<VoiceSoundSource::SampleSource>().region != &open_hat);
+        CHECK_EQ(fix.pool->num_active_voices.Load(LoadMemoryOrder::Relaxed), 1u);
+        fix.controller.vol_env_on = true;
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestRegionEndFrame) {
     auto& fix = tests::CreateOrFetchFixtureObject<VoiceTestFixture>(tester);
 
@@ -2973,6 +3096,7 @@ TEST_REGISTRATION(RegisterVoiceTests) {
     REGISTER_TEST(TestTimbreXfadeIndependentOfRegionOrder);
     REGISTER_TEST(TestVoiceProcessingSampler);
     REGISTER_TEST(TestRegionEndFrame);
+    REGISTER_TEST(TestChokeVoices);
     REGISTER_TEST(TestVoiceProcessingGranular);
     REGISTER_TEST(TestGranularShareGrains);
     REGISTER_TEST(TestVoiceProcessingNonTypicalBufferSizes);
