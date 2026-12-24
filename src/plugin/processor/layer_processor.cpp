@@ -311,6 +311,7 @@ static f32 FeatherFade(Span<SamplerRegion const> triggered_regions,
 
     for (auto const& other : triggered_regions) {
         if (other.region == &region) continue;
+        if (other.region->trigger.feather_group != region.trigger.feather_group) continue;
         auto const other_range = TRY_OPT_OR(sample_lib::FeatherRange(*other.region, axis), continue);
         if (other_range.start < range.start)
             return QuarterSineFade(pos_in_overlap(range.start, other_range.end));
@@ -1371,6 +1372,35 @@ TEST_CASE(TestFeathering) {
                 CHECK_APPROX_EQ(power(sounding), 1.0f, 0.01f);
             }
         }
+    }
+
+    SUBCASE("feather groups crossfade separately") {
+        auto const in_group = [](sample_lib::Region region, u8 feather_group) {
+            region.trigger.feather_group = feather_group;
+            return region;
+        };
+        auto const regions = Array {
+            in_group(region({0, 128}, {0, 600}, k_velocity), 1),
+            in_group(region({0, 128}, {400, 1000}, k_velocity), 1),
+            in_group(region({0, 128}, {0, 500}, k_velocity), 2),
+            in_group(region({0, 128}, {300, 1000}, k_velocity), 2),
+        };
+
+        auto all = triggered(regions, 60, 450);
+        ApplyPerAxisFeathering(all, 60, 450);
+        REQUIRE_EQ(all.size, 4u);
+        CHECK_APPROX_EQ(all[0].amp, QuarterSineFade(0.75f), 0.001f);
+        CHECK_APPROX_EQ(all[1].amp, QuarterSineFade(0.25f), 0.001f);
+        CHECK_APPROX_EQ(all[2].amp, QuarterSineFade(0.25f), 0.001f);
+        CHECK_APPROX_EQ(all[3].amp, QuarterSineFade(0.75f), 0.001f);
+
+        // Inside the second group's overlap only.
+        auto second_group_overlap = triggered(regions, 60, 350);
+        ApplyPerAxisFeathering(second_group_overlap, 60, 350);
+        REQUIRE_EQ(second_group_overlap.size, 3u);
+        CHECK_EQ(second_group_overlap[0].amp, 1.0f);
+        CHECK_APPROX_EQ(second_group_overlap[1].amp, QuarterSineFade(0.75f), 0.001f);
+        CHECK_APPROX_EQ(second_group_overlap[2].amp, QuarterSineFade(0.25f), 0.001f);
     }
 
     SUBCASE("regions that don't feather keep their amp") {

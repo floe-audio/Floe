@@ -36,6 +36,7 @@ For instance: 0.0.1. Don't change the headings.
 - Library development: add `pan` to regions' `audio_props`, for placing a sample left or right - e.g. a stereo image built from separately recorded mono mics
 - Library development: add `end_frame` to a region's `audio_properties`, to stop playback early while still letting loops use the audio after it
 - Library development: add `feather_overlapping_key_ranges` to a region's `trigger_criteria`, for crossfading neighbouring samples along the keyboard so you don't hear where one ends and the next begins
+- Library development: add `feather_group` to a region's `trigger_criteria`, so separate sets of regions in one instrument each crossfade among themselves - e.g. microphone positions with different velocity layers
 - Instruments with FLAC samples load a little faster, most noticeably on Linux
 - The interface uses less CPU, most noticeably in the instrument, preset and IR browsers when you have lots of libraries or presets
 - The interface looks crisper and smoother: rounder knobs, circles and corners, sharper borders and graph lines, and smoother shadows, most noticeably on high-resolution screens

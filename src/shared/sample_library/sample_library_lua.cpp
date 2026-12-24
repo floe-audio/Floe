@@ -895,6 +895,7 @@ struct TableFields<Region::TriggerCriteria> {
         RoundRobinGroup,
         FeatherOverlappingVelocityLayers,
         FeatherOverlappingKeyRanges,
+        FeatherGroup,
         AutoMapKeyRangeGroup,
         Count,
     };
@@ -1058,6 +1059,17 @@ struct TableFields<Region::TriggerCriteria> {
                         [](SET_FIELD_VALUE_ARGS) {
                             FIELD_OBJ.feather_overlapping_key_ranges = lua_toboolean(ctx.lua, -1);
                         },
+                };
+            case Field::FeatherGroup:
+                return {
+                    .name = "feather_group",
+                    .description_sentence =
+                        "Regions only feather with other regions that have this same string. Use this when an instrument stacks sets of regions that should each crossfade among themselves, such as separate microphone positions whose velocity layers overlap at different places. Applies to both feather_overlapping_velocity_layers and feather_overlapping_key_ranges.",
+                    .example = "close-mic",
+                    .default_value = "instrument-wide group",
+                    .lua_type = LUA_TSTRING,
+                    .required = false,
+                    .set = [](SET_FIELD_VALUE_ARGS) { FIELD_OBJ.feather_group_name = StringFromTop(ctx); },
                 };
             case Field::AutoMapKeyRangeGroup:
                 return {
@@ -4179,6 +4191,37 @@ TEST_CASE(TestFeathering) {
         REQUIRE_EQ(inst.regions.size, 2u);
         CHECK(inst.regions[0].trigger.feather_overlapping_key_ranges);
         CHECK(inst.regions[1].trigger.feather_overlapping_key_ranges);
+    }
+
+    SUBCASE("feather groups") {
+        auto const r = read(R"aaa(
+        add({ velocity_range = { 0, 60 }, feather_overlapping_velocity_layers = true, feather_group = "close" })
+        add({ velocity_range = { 40, 100 }, feather_overlapping_velocity_layers = true, feather_group = "close" })
+        add({ velocity_range = { 0, 50 }, feather_overlapping_velocity_layers = true, feather_group = "room" })
+        add({ velocity_range = { 30, 100 }, feather_overlapping_velocity_layers = true, feather_group = "room" })
+        add({})
+        )aaa");
+        auto const& inst = instrument(r);
+        CHECK(inst.feather_algorithm == FeatherAlgorithm::PerAxis);
+        REQUIRE_EQ(inst.regions.size, 5u);
+        auto const close = inst.regions[0].trigger.feather_group;
+        auto const room = inst.regions[2].trigger.feather_group;
+        CHECK_EQ(inst.regions[1].trigger.feather_group, close);
+        CHECK_EQ(inst.regions[3].trigger.feather_group, room);
+        CHECK_NEQ(close, room);
+        CHECK_NEQ(close, 0);
+        CHECK_NEQ(room, 0);
+        CHECK_EQ(inst.regions[4].trigger.feather_group, 0);
+    }
+
+    SUBCASE("sets of layers that overlap at different velocities are an error without feather groups") {
+        auto const r = read(R"aaa(
+        add({ velocity_range = { 0, 60 }, feather_overlapping_velocity_layers = true, feather_overlapping_key_ranges = true })
+        add({ velocity_range = { 40, 100 }, feather_overlapping_velocity_layers = true, feather_overlapping_key_ranges = true })
+        add({ velocity_range = { 0, 50 }, feather_overlapping_velocity_layers = true, feather_overlapping_key_ranges = true })
+        add({ velocity_range = { 30, 100 }, feather_overlapping_velocity_layers = true, feather_overlapping_key_ranges = true })
+        )aaa");
+        CHECK(r.Is<Error>());
     }
 
     SUBCASE("3 key ranges on one key is an error") {

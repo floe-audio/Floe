@@ -99,15 +99,16 @@ struct Region {
 
         bool feather_overlapping_velocity_layers {};
         // IMPROVE: add feather_overlapping_velocity_layers_curve: enum: equal-power, quarter-sine, linear
-        // IMPROVE: add group_names for feather_overlapping_velocity_layers to allow for multiple overlaps
-        // (e.g. overlap all close-mic regions with each other, and all room-mic regions with each other)
 
         bool feather_overlapping_key_ranges {};
         // IMPROVE: add feather_overlapping_key_ranges_curve: enum: equal-power, quarter-sine, linear
 
+        u8 feather_group {}; // Regions only feather with regions that have the same value.
+
         // private
         String round_robin_sequencing_group_name {"default-rr-group"};
         Optional<String> auto_map_key_range_group {};
+        Optional<String> feather_group_name {};
     } trigger;
 
     struct AudioProperties {
@@ -174,9 +175,9 @@ inline Optional<Range<u16>> FeatherRange(Region const& region, FeatherAxis axis)
     PanicIfReached();
 }
 
-// VelocityPair is how instruments feather when no region feathers its key range. It crossfades one pair of
-// regions by velocity, and its results are fixed for backwards compatibility. PerAxis gives every region its
-// own fade on each axis that it feathers.
+// VelocityPair is how instruments feather when no region feathers its key range or names a feather group. It
+// crossfades one pair of regions by velocity, and its results are fixed for backwards compatibility. PerAxis
+// gives every region its own fade on each axis that it feathers.
 enum class FeatherAlgorithm : u8 { VelocityPair, PerAxis, Count };
 
 struct Library;

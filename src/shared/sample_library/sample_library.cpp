@@ -307,6 +307,7 @@ PerAxisFeatheringError(Span<Region const> regions, Allocator& arena, Arena& scra
             ArrayList<FeatherPartner> partners {};
             for (auto const& other : regions) {
                 if (&other == &region) continue;
+                if (other.trigger.feather_group != region.trigger.feather_group) continue;
                 if (!CanTriggerTogether(region, other)) continue;
                 auto const other_range = TRY_OPT_OR(FeatherRange(other, axis), continue);
                 if (other_range == range) continue;
@@ -442,6 +443,8 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& s
 
         bool all_regions_never_loop = true;
 
+        HashTable<String, u8> feather_groups {};
+
         for (auto& region : inst.regions) {
             if (auto const& l = region.loop.builtin_loop) {
                 ++num_loops_per_mode[ToInt(l->mode)];
@@ -463,6 +466,19 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& s
             if (region.timbre_layering.layer_range) inst.uses_timbre_layering = true;
             if (region.trigger.feather_overlapping_key_ranges)
                 inst.feather_algorithm = FeatherAlgorithm::PerAxis;
+            if (auto const name = region.trigger.feather_group_name) {
+                inst.feather_algorithm = FeatherAlgorithm::PerAxis;
+                // 0 is the group of the regions that don't name one.
+                auto const e = feather_groups.FindOrInsertGrowIfNeeded(scratch_arena,
+                                                                       *name,
+                                                                       (u8)(feather_groups.size + 1));
+                if (feather_groups.size > LargestRepresentableValue<u8>())
+                    return String(Format(scratch_arena,
+                                         "Instrument '{}': more than {} feather groups",
+                                         inst.name,
+                                         LargestRepresentableValue<u8>()));
+                region.trigger.feather_group = e.element.data;
+            }
         }
 
         auto const num_loops = Sum(num_loops_per_mode);
@@ -803,6 +819,37 @@ TEST_CASE(TestPerAxisFeatheringError) {
             region({0, 128}, {0, 600}, k_velocity, (u8)1),
             region({0, 128}, {400, 1000}, k_velocity, (u8)1),
         }));
+    }
+
+    SUBCASE("feather groups") {
+        auto const in_group = [](Region region, u8 feather_group) {
+            region.trigger.feather_group = feather_group;
+            return region;
+        };
+
+        SUBCASE("sets of layers that overlap at different velocities need their own groups") {
+            CHECK(has_error(Array {
+                region({0, 128}, {0, 600}, k_velocity, k_nullopt),
+                region({0, 128}, {400, 1000}, k_velocity, k_nullopt),
+                region({0, 128}, {0, 500}, k_velocity, k_nullopt),
+                region({0, 128}, {300, 1000}, k_velocity, k_nullopt),
+            }));
+            CHECK(!has_error(Array {
+                in_group(region({0, 128}, {0, 600}, k_velocity, k_nullopt), 1),
+                in_group(region({0, 128}, {400, 1000}, k_velocity, k_nullopt), 1),
+                in_group(region({0, 128}, {0, 500}, k_velocity, k_nullopt), 2),
+                in_group(region({0, 128}, {300, 1000}, k_velocity, k_nullopt), 2),
+            }));
+        }
+
+        SUBCASE("only 2 layers can share a velocity within a group") {
+            CHECK(has_error(Array {
+                in_group(region({0, 128}, {0, 500}, k_velocity, k_nullopt), 1),
+                in_group(region({0, 128}, {300, 700}, k_velocity, k_nullopt), 1),
+                in_group(region({0, 128}, {400, 1000}, k_velocity, k_nullopt), 1),
+                in_group(region({0, 128}, {0, 1000}, k_velocity, k_nullopt), 2),
+            }));
+        }
     }
 
     SUBCASE("regions that don't feather can overlap freely") {
