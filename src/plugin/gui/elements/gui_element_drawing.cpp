@@ -401,10 +401,10 @@ void DrawKnob(imgui::Context& imgui, imgui::Id id, Rect r, f32 percent, DrawKnob
                                    Min(arc_origin_radians, bright_end_radians),
                                    Max(arc_origin_radians, bright_end_radians));
 
-        if (!options.greyed_out) {
+        if (is_hot_or_active) {
             // The glow is brightest at the value, fading back along the arc.
             auto const tip = c + (f32x2 {Cos(bright_end_radians), Sin(bright_end_radians)} * arc_radius);
-            auto const glow_col = ChangeAlpha(bright_arc_col, is_hot_or_active ? 0.25f : 0.05f);
+            auto const glow_col = ChangeAlpha(bright_arc_col, 0.25f);
             imgui.draw_list->AddPolylineGlow(
                 imgui.draw_list->path,
                 Brush::Radial(tip, r.w * 0.8f, {glow_col, glow_col & k_alpha_mask_inv}),
