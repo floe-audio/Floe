@@ -78,11 +78,9 @@ TEST_CASE(TestJsonWriter) {
 
         tester.log.Debug("{}", output.WrittenString());
 
-        CHECK(Parse(output.WrittenString(),
-                    [](EventHandlerStack&, Event const&) { return true; },
-                    tester.scratch_arena,
-                    {})
-                  .Succeeded());
+        ReadContext read_ctx {.text = output.WrittenString(), .scratch = tester.scratch_arena};
+        CHECK(!SkipValue(read_ctx).HasError());
+        CHECK(!ExpectEnd(read_ctx).HasError());
     }
 
     SUBCASE("utf8") {

@@ -149,6 +149,14 @@ TEST_CASE(TestParseInt) {
     CHECK_EQ(ParseInt("deadc0de", ParseIntBase::Hexadecimal, &num_chars_read).Value(), 0xdeadc0de);
     CHECK_EQ(num_chars_read, 8u);
 
+    CHECK_EQ(ParseInt("9223372036854775807", ParseIntBase::Decimal).Value(),
+             LargestRepresentableValue<s64>());
+    CHECK(!ParseInt("9223372036854775808", ParseIntBase::Decimal));
+    CHECK(!ParseInt("-99999999999999999999", ParseIntBase::Decimal));
+    CHECK_EQ(ParseInt("7fffffffffffffff", ParseIntBase::Hexadecimal).Value(),
+             LargestRepresentableValue<s64>());
+    CHECK(!ParseInt("8000000000000000", ParseIntBase::Hexadecimal));
+
     return k_success;
 }
 

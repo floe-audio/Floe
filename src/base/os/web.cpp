@@ -22,6 +22,23 @@ ErrorCodeCategory const g_web_error_category {
     },
 };
 
+static ValueOrError<String, json::ReadError>
+FindStringInJsonObject(String json_text, String key, Arena& arena) {
+    json::ReadContext ctx {.text = json_text, .scratch = arena};
+    Optional<String> result {};
+
+    TRY(json::BeginObject(ctx));
+    while (auto const json_key = TRY(json::NextKey(ctx)))
+        if (*json_key == key)
+            result = TRY(json::ReadString(ctx));
+        else
+            TRY(json::SkipValue(ctx));
+    TRY(json::ExpectEnd(ctx));
+
+    if (!result) return json::ReadError {"Key not found"_s, ctx.pos};
+    return *result;
+}
+
 TEST_CASE(TestWeb) {
     // We expect a local test server to be running.
     constexpr auto k_base_url = "http://127.0.0.1:8081"_s;
@@ -38,20 +55,11 @@ TEST_CASE(TestWeb) {
         } else {
             tester.log.Debug("GET response: {}", response.WrittenString());
 
-            using namespace json;
-            auto parse_o = json::Parse(response.WrittenString(),
-                                       [&](EventHandlerStack&, Event const& event) {
-                                           String url;
-                                           if (SetIfMatchingRef(event, "url", url)) {
-                                               CHECK_EQ(url, get_url);
-                                               return true;
-                                           }
-                                           return false;
-                                       },
-                                       tester.scratch_arena,
-                                       {});
-            if (parse_o.HasError())
-                TEST_FAILED("Invalid HTTP GET JSON response: {}", parse_o.Error().message);
+            auto const url = FindStringInJsonObject(response.WrittenString(), "url"_s, tester.scratch_arena);
+            if (url.HasError())
+                TEST_FAILED("Invalid HTTP GET JSON response: {}", url.Error().message);
+            else
+                CHECK_EQ(url.ReleaseValue(), get_url);
         }
     }
 
@@ -69,20 +77,12 @@ TEST_CASE(TestWeb) {
         } else {
             tester.log.Debug("POST response: {}", response.WrittenString());
 
-            using namespace json;
-            auto parse_o = json::Parse(response.WrittenString(),
-                                       [&](EventHandlerStack&, Event const& event) {
-                                           String data;
-                                           if (SetIfMatchingRef(event, "data", data)) {
-                                               CHECK_EQ(data, "data"_s);
-                                               return true;
-                                           }
-                                           return false;
-                                       },
-                                       tester.scratch_arena,
-                                       {});
-            if (parse_o.HasError())
-                TEST_FAILED("Invalid HTTP POST JSON response: {}", parse_o.Error().message);
+            auto const data =
+                FindStringInJsonObject(response.WrittenString(), "data"_s, tester.scratch_arena);
+            if (data.HasError())
+                TEST_FAILED("Invalid HTTP POST JSON response: {}", data.Error().message);
+            else
+                CHECK_EQ(data.ReleaseValue(), "data"_s);
         }
     }
 

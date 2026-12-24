@@ -29,22 +29,14 @@ struct MenuNameMapping {
     String names[2];
 };
 
-static f32 FindMenuValue(Span<MenuNameMapping const> mappings, String search_name) {
-    bool found = false;
-    f32 result {};
+static Optional<f32> FindMenuValue(Span<MenuNameMapping const> mappings, String search_name) {
     for (auto const& mapping : mappings) {
         for (auto const& name : mapping.names) {
             if (name.size == 0) continue;
-            if (name == search_name) {
-                result = mapping.value;
-                found = true;
-                break;
-            }
+            if (name == search_name) return mapping.value;
         }
-        if (found) break;
     }
-    ASSERT(found);
-    return result;
+    return k_nullopt;
 }
 
 static Span<MenuNameMapping const> MenuNameMappingsForParam(ParamIndex index) {
@@ -205,293 +197,237 @@ static Optional<ParamProjection> ParamProjection(ParamIndex index) {
 
 } // namespace legacy_mappings
 
-class JsonStateParser {
-  public:
+struct MirageJsonPreset {
     enum class ParamValueType : u8 { None, Float, String };
     using ParamValue = TaggedUnion<ParamValueType,
                                    TypeAndTag<f32, ParamValueType::Float>,
                                    TypeAndTag<String, ParamValueType::String>>;
 
-    JsonStateParser(StateSnapshot& state) : m_state(state) {}
-
-    bool HandleEvent(EventHandlerStack& handler_stack, Event const& event) {
-        if (SetIfMatchingArray(handler_stack,
-                               event,
-                               "fx_order",
-                               [this](EventHandlerStack& handler_stack, Event const& event) {
-                                   return HandleFxOrder(handler_stack, event);
-                               }))
-            return true;
-
-        if (SetIfMatchingArray(handler_stack,
-                               event,
-                               "params",
-                               [this](EventHandlerStack& handler_stack, Event const& event) {
-                                   return HandleParams(handler_stack, event);
-                               }))
-            return true;
-
-        if (SetIfMatchingObject(handler_stack,
-                                event,
-                                "master",
-                                [this](EventHandlerStack& handler_stack, Event const& event) {
-                                    return HandleMaster(handler_stack, event);
-                                }))
-            return true;
-
-        if (SetIfMatchingObject(handler_stack,
-                                event,
-                                "library",
-                                [this](EventHandlerStack& handler_stack, Event const& event) {
-                                    return HandleLibrary(handler_stack, event);
-                                }))
-            return true;
-
-        if (SetIfMatchingArray(handler_stack,
-                               event,
-                               "layers",
-                               [this](EventHandlerStack& handler_stack, Event const& event) {
-                                   return HandleLayers(handler_stack, event);
-                               }))
-            return true;
-
-        return false;
-    }
-
     Array<bool, k_num_parameters> param_value_is_present {};
     BoundedArray<EffectType, k_num_effect_types> fx_order {};
-
     Optional<Version> mirage_version {};
-    String last_loaded_preset_name {};
-    bool last_loaded_preset_changed {};
     String library_name {};
-    bool corrupt {};
-
     InitialisedArray<ParamValue, ToInt(NoLongerExistingParam::Count)> non_existent_params {
         ParamValueType::None};
-
-  private:
-    void RegisterParsedParam() {
-        if (!m_param_name.size) return;
-        auto param_from_legacy = ParamFromLegacyId(m_param_name);
-        if (!param_from_legacy) return;
-
-        switch (param_from_legacy->tag) {
-            case ParamExistance::StillExists: {
-                auto const index = param_from_legacy->Get<ParamIndex>();
-                Optional<f32> param_value {};
-
-                switch (m_param_value.tag) {
-                    case ParamValueType::None: break;
-                    case ParamValueType::Float: {
-                        param_value = m_param_value.Get<f32>();
-                        break;
-                    }
-                    case ParamValueType::String: {
-                        auto const mappings = legacy_mappings::MenuNameMappingsForParam(index);
-                        if (!mappings.size) {
-                            corrupt = true;
-                            break;
-                        }
-                        param_value = legacy_mappings::FindMenuValue(mappings, m_param_value.Get<String>());
-                        break;
-                    }
-                }
-
-                if (param_value) {
-                    param_value_is_present[(usize)index] = true;
-                    m_state.param_values[(usize)index] = *param_value;
-                }
-                break;
-            }
-            case ParamExistance::NoLongerExists: {
-                non_existent_params[ToInt(param_from_legacy->Get<NoLongerExistingParam>())] = m_param_value;
-                break;
-            }
-        }
-    }
-
-    bool HandleParams(EventHandlerStack& handler_stack, Event const& event) {
-        if (SetIfMatchingObject(handler_stack, event, "", [this](EventHandlerStack&, Event const& event) {
-                if (event.type == EventType::HandlingStarted) {
-                    m_param_name = {};
-                    m_param_value = ParamValueType::None;
-                    return true;
-                } else if (event.type == EventType::HandlingEnded) {
-                    RegisterParsedParam();
-                    return true;
-                }
-
-                if (SetIfMatchingRef(event, "name", m_param_name)) return true;
-
-                if (event.key == "value"_s) {
-                    if (event.type == EventType::String)
-                        m_param_value = event.string;
-                    else if (event.type == EventType::Double)
-                        m_param_value = (f32)event.real;
-                    else if (event.type == EventType::Int)
-                        m_param_value = (f32)event.integer;
-                    return true;
-                }
-
-                return false;
-            }))
-            return true;
-        return false;
-    }
-
-    bool HandleLibrary(EventHandlerStack&, Event const& event) {
-        // if (SetIfMatching(event, "id", m_state.library_name_hash)) return true;
-        if (SetIfMatchingRef(event, "name", library_name)) return true;
-        return false;
-    }
-
-    bool HandleLayers(EventHandlerStack& handler_stack, Event const& event) {
-        if (event.type == EventType::HandlingStarted) {
-            m_inst_index = 0;
-            return true;
-        }
-
-        if (SetIfMatchingObject(handler_stack, event, "", [this](EventHandlerStack&, Event const& event) {
-                if (m_inst_index >= k_num_layers) {
-                    corrupt = true;
-                    return false;
-                }
-
-                String path;
-                if (SetIfMatchingRef(event, "path", path)) {
-                    if (path.size) {
-                        auto special_type = mdata::SpecialAudioDataFromInstPath(path);
-                        switch (special_type) {
-                            case mdata::SpecialAudioDataTypeNone: {
-                                auto id = path::Filename(path);
-
-                                // MDATA libraries (which is what was used when we were using this JSON config
-                                // format) didn't have the requirement that instrument names have to be unique
-                                // within a library.
-                                //
-                                // These are the handful of conflicts that existed in the MDATA libraries, and
-                                // the new names that we use to identify them.
-                                //
-                                // IMPORTANT: This is pretty hacky; it's paralleled with the renaming code in
-                                // the sample_library files. You must keep them in sync.
-                                if (path == "sampler/Rhythmic Movement/Strange Movements"_s)
-                                    id = "Strange Movements 2"_s;
-                                else if (path ==
-                                         "sampler/Oneshots/Ghost Voice Phrases/Male/Vocal Join Us 01"_s)
-                                    id = "Vocal Join Us 01 2"_s;
-                                else if (path ==
-                                         "sampler/Oneshots/Ghost Voice Phrases/Male/Vocal Join Us 02"_s)
-                                    id = "Vocal Join Us 02 2"_s;
-                                else if (path ==
-                                         "sampler/Oneshots/Ghost Voice Phrases/Male/Vocal We Can See You"_s)
-                                    id = "Vocal We Can See You 2"_s;
-
-                                // MDATA libraries could mark instruments as one of the special types. It
-                                // wasn't widely used. In Floe we have more advanced oscillator types so we
-                                // want to use those instead. When loading MDATA files, we discard special
-                                // types.
-                                if (path == "sampler/Air/Noise - White"_s) {
-                                    m_state.inst_ids[m_inst_index] = WaveformType::WhiteNoiseStereo;
-                                    break;
-                                } else if (path == "sampler/Mid/Mid - Sine"_s) {
-                                    m_state.inst_ids[m_inst_index] = WaveformType::Sine;
-                                    break;
-                                }
-
-                                if (id.size > k_max_instrument_id_size) {
-                                    corrupt = true;
-                                    break;
-                                }
-
-                                m_state.inst_ids[m_inst_index] = sample_lib::InstrumentId {
-                                    .library = {}, // filled in later
-                                    .inst_id {id},
-                                };
-                                break;
-                            }
-                            case mdata::SpecialAudioDataTypeSine:
-                                m_state.inst_ids[m_inst_index] = WaveformType::Sine;
-                                break;
-                            case mdata::SpecialAudioDataTypeWhiteNoiseStereo:
-                                m_state.inst_ids[m_inst_index] = WaveformType::WhiteNoiseStereo;
-                                break;
-                            case mdata::SpecialAudioDataTypeWhiteNoiseMono:
-                                m_state.inst_ids[m_inst_index] = WaveformType::WhiteNoiseMono;
-                                break;
-                            case mdata::SpecialAudioDataTypeCount: PanicIfReached(); break;
-                        }
-                    } else {
-                        m_state.inst_ids[m_inst_index] = InstrumentType::None;
-                    }
-                    return true;
-                }
-
-                if (event.type == EventType::HandlingEnded) ++m_inst_index;
-
-                return false;
-            }))
-            return true;
-        return false;
-    }
-
-    bool HandleFxOrder(EventHandlerStack&, Event const& event) {
-        if (event.type == EventType::HandlingStarted) {
-            Clear(fx_order);
-            return true;
-        }
-
-        String fx_name {};
-        if (SetIfMatchingRef(event, "", fx_name)) {
-            if (auto const e = FindEffectFromLegacyId(fx_name))
-                AppendIfNotAlreadyThere(fx_order, *e);
-            else
-                corrupt = true;
-            return true;
-        }
-        return false;
-    }
-
-    bool HandleMaster(EventHandlerStack& handler_stack, Event const& event) {
-        if (event.type == EventType::Int && event.key == "version") {
-            mirage_version = Version((u32)event.integer);
-            return true;
-        }
-        if (SetIfMatchingObject(handler_stack,
-                                event,
-                                "last loaded preset",
-                                [this](EventHandlerStack&, Event const& event) {
-                                    if (SetIfMatchingRef(event, "name", last_loaded_preset_name)) return true;
-                                    if (SetIfMatching(event, "changed", last_loaded_preset_changed))
-                                        return true;
-                                    return false;
-                                }))
-            return true;
-
-        return false;
-    }
-
-    static Optional<EffectType> FindEffectFromLegacyId(String id) {
-        if (id == "dist"_s) return EffectType::Distortion;
-        if (id == "bitcrush"_s) return EffectType::BitCrush;
-        if (id == "comp"_s) return EffectType::Compressor;
-        if (id == "filt"_s) return EffectType::FilterEffect;
-        if (id == "width"_s) return EffectType::StereoWiden;
-        if (id == "chorus"_s) return EffectType::Chorus;
-        if (id == "verb"_s) return EffectType::Reverb;
-        if (id == "delay"_s) return EffectType::Delay;
-        if (id == "phaser"_s) return EffectType::Phaser;
-        if (id == "conv"_s) return EffectType::ConvolutionReverb;
-        return k_nullopt;
-    }
-
-    StateSnapshot& m_state;
-
-    String m_param_name;
-
-    ParamValue m_param_value = ParamValueType::None;
-    usize m_inst_index = 0;
 };
+
+static Optional<EffectType> FindEffectFromLegacyId(String id) {
+    if (id == "dist"_s) return EffectType::Distortion;
+    if (id == "bitcrush"_s) return EffectType::BitCrush;
+    if (id == "comp"_s) return EffectType::Compressor;
+    if (id == "filt"_s) return EffectType::FilterEffect;
+    if (id == "width"_s) return EffectType::StereoWiden;
+    if (id == "chorus"_s) return EffectType::Chorus;
+    if (id == "verb"_s) return EffectType::Reverb;
+    if (id == "delay"_s) return EffectType::Delay;
+    if (id == "phaser"_s) return EffectType::Phaser;
+    if (id == "conv"_s) return EffectType::ConvolutionReverb;
+    return k_nullopt;
+}
+
+// nullopt if the instrument can't be represented.
+static Optional<InstrumentId> InstrumentFromMiragePath(String path) {
+    if (!path.size) return InstrumentId {InstrumentType::None};
+
+    switch (mdata::SpecialAudioDataFromInstPath(path)) {
+        case mdata::SpecialAudioDataTypeNone: break;
+        case mdata::SpecialAudioDataTypeSine: return InstrumentId {WaveformType::Sine};
+        case mdata::SpecialAudioDataTypeWhiteNoiseStereo:
+            return InstrumentId {WaveformType::WhiteNoiseStereo};
+        case mdata::SpecialAudioDataTypeWhiteNoiseMono: return InstrumentId {WaveformType::WhiteNoiseMono};
+        case mdata::SpecialAudioDataTypeCount: PanicIfReached();
+    }
+
+    auto id = path::Filename(path);
+
+    // MDATA libraries (which is what was used when we were using this JSON config
+    // format) didn't have the requirement that instrument names have to be unique
+    // within a library.
+    //
+    // These are the handful of conflicts that existed in the MDATA libraries, and
+    // the new names that we use to identify them.
+    //
+    // IMPORTANT: This is pretty hacky; it's paralleled with the renaming code in
+    // the sample_library files. You must keep them in sync.
+    if (path == "sampler/Rhythmic Movement/Strange Movements"_s)
+        id = "Strange Movements 2"_s;
+    else if (path == "sampler/Oneshots/Ghost Voice Phrases/Male/Vocal Join Us 01"_s)
+        id = "Vocal Join Us 01 2"_s;
+    else if (path == "sampler/Oneshots/Ghost Voice Phrases/Male/Vocal Join Us 02"_s)
+        id = "Vocal Join Us 02 2"_s;
+    else if (path == "sampler/Oneshots/Ghost Voice Phrases/Male/Vocal We Can See You"_s)
+        id = "Vocal We Can See You 2"_s;
+
+    // MDATA libraries could mark instruments as one of the special types. It
+    // wasn't widely used. In Floe we have more advanced oscillator types so we
+    // want to use those instead. When loading MDATA files, we discard special
+    // types.
+    if (path == "sampler/Air/Noise - White"_s) return InstrumentId {WaveformType::WhiteNoiseStereo};
+    if (path == "sampler/Mid/Mid - Sine"_s) return InstrumentId {WaveformType::Sine};
+
+    if (id.size > k_max_instrument_id_size) return k_nullopt;
+
+    return InstrumentId {sample_lib::InstrumentId {
+        .library = {}, // filled in later
+        .inst_id {id},
+    }};
+}
+
+static VoidOrError<json::ReadError>
+ReadMirageParam(json::ReadContext& ctx, StateSnapshot& state, MirageJsonPreset& preset) {
+    String name {};
+    MirageJsonPreset::ParamValue value = MirageJsonPreset::ParamValueType::None;
+
+    while (auto const key = TRY(json::NextKey(ctx))) {
+        if (*key == "name"_s) {
+            if (auto const string = TRY(json::ReadStringOrSkip(ctx))) name = *string;
+        } else if (*key == "value"_s) {
+            switch (TRY(json::PeekType(ctx))) {
+                case json::ValueType::String: {
+                    value = TRY(json::ReadString(ctx));
+                    break;
+                }
+                case json::ValueType::Number: {
+                    value = (f32)TRY(json::ReadFloat(ctx));
+                    break;
+                }
+                case json::ValueType::Null:
+                case json::ValueType::Bool:
+                case json::ValueType::Object:
+                case json::ValueType::Array: {
+                    TRY(json::SkipValue(ctx));
+                    break;
+                }
+            }
+        } else {
+            TRY(json::SkipValue(ctx));
+        }
+    }
+
+    if (!name.size) return k_success;
+    auto const param_from_legacy = ParamFromLegacyId(name);
+    if (!param_from_legacy) return k_success;
+
+    switch (param_from_legacy->tag) {
+        case ParamExistance::StillExists: {
+            auto const index = param_from_legacy->Get<ParamIndex>();
+            Optional<f32> param_value {};
+
+            switch (value.tag) {
+                case MirageJsonPreset::ParamValueType::None: break;
+                case MirageJsonPreset::ParamValueType::Float: {
+                    param_value = value.Get<f32>();
+                    break;
+                }
+                case MirageJsonPreset::ParamValueType::String: {
+                    param_value =
+                        legacy_mappings::FindMenuValue(legacy_mappings::MenuNameMappingsForParam(index),
+                                                       value.Get<String>());
+                    if (!param_value) return json::ReadError {"Unknown menu item"_s, ctx.pos};
+                    break;
+                }
+            }
+
+            if (param_value) {
+                preset.param_value_is_present[(usize)index] = true;
+                state.param_values[(usize)index] = *param_value;
+            }
+            break;
+        }
+        case ParamExistance::NoLongerExists: {
+            preset.non_existent_params[ToInt(param_from_legacy->Get<NoLongerExistingParam>())] = value;
+            break;
+        }
+    }
+
+    return k_success;
+}
+
+static VoidOrError<json::ReadError> ReadMirageLayers(json::ReadContext& ctx, StateSnapshot& state) {
+    u32 layer_index = 0;
+    while (TRY(json::NextElement(ctx))) {
+        if (!TRY(json::BeginObjectOrSkip(ctx))) continue;
+        if (layer_index == k_num_layers) return json::ReadError {"Too many layers"_s, ctx.pos};
+
+        while (auto const key = TRY(json::NextKey(ctx))) {
+            if (*key != "path"_s) {
+                TRY(json::SkipValue(ctx));
+                continue;
+            }
+            auto const path = TRY(json::ReadStringOrSkip(ctx));
+            if (!path) continue;
+            auto const instrument = InstrumentFromMiragePath(*path);
+            if (!instrument) return json::ReadError {"Instrument name is too long"_s, ctx.pos};
+            state.inst_ids[layer_index] = *instrument;
+        }
+
+        ++layer_index;
+    }
+    return k_success;
+}
+
+static VoidOrError<json::ReadError> ReadMirageFxOrder(json::ReadContext& ctx, MirageJsonPreset& preset) {
+    Clear(preset.fx_order);
+    while (TRY(json::NextElement(ctx))) {
+        auto const fx_name = TRY(json::ReadStringOrSkip(ctx));
+        if (!fx_name) continue;
+        auto const effect = FindEffectFromLegacyId(*fx_name);
+        if (!effect) return json::ReadError {"Unknown effect"_s, ctx.pos};
+        AppendIfNotAlreadyThere(preset.fx_order, *effect);
+    }
+    return k_success;
+}
+
+// Mirage's files are read tolerantly: unknown keys and values of an unexpected type are ignored.
+static VoidOrError<json::ReadError>
+ReadMirageJson(String data, Arena& scratch_arena, StateSnapshot& state, MirageJsonPreset& preset) {
+    json::ReadContext ctx {.text = data, .scratch = scratch_arena};
+
+    TRY(json::BeginObject(ctx));
+    while (auto const key = TRY(json::NextKey(ctx))) {
+        if (*key == "fx_order"_s) {
+            if (!TRY(json::BeginArrayOrSkip(ctx))) continue;
+            TRY(ReadMirageFxOrder(ctx, preset));
+        } else if (*key == "params"_s) {
+            if (!TRY(json::BeginArrayOrSkip(ctx))) continue;
+            while (TRY(json::NextElement(ctx))) {
+                if (!TRY(json::BeginObjectOrSkip(ctx))) continue;
+                TRY(ReadMirageParam(ctx, state, preset));
+            }
+        } else if (*key == "master"_s) {
+            if (!TRY(json::BeginObjectOrSkip(ctx))) continue;
+            while (auto const master_key = TRY(json::NextKey(ctx))) {
+                if (*master_key != "version"_s) {
+                    TRY(json::SkipValue(ctx));
+                    continue;
+                }
+                auto const version = TRY(json::ReadIntOrSkip(ctx));
+                if (!version) continue;
+                auto const packed_version = (u32)*version;
+                if (packed_version > PackVersionIntoU32(255, 255, 255))
+                    return json::ReadError {"Invalid version"_s, ctx.pos};
+                preset.mirage_version = Version(packed_version);
+            }
+        } else if (*key == "library"_s) {
+            if (!TRY(json::BeginObjectOrSkip(ctx))) continue;
+            while (auto const library_key = TRY(json::NextKey(ctx))) {
+                if (*library_key != "name"_s) {
+                    TRY(json::SkipValue(ctx));
+                    continue;
+                }
+                if (auto const name = TRY(json::ReadStringOrSkip(ctx))) preset.library_name = *name;
+            }
+        } else if (*key == "layers"_s) {
+            if (!TRY(json::BeginArrayOrSkip(ctx))) continue;
+            TRY(ReadMirageLayers(ctx, state));
+        } else {
+            TRY(json::SkipValue(ctx));
+        }
+    }
+    TRY(json::ExpectEnd(ctx));
+
+    return k_success;
+}
 
 // NOLINTNEXTLINE: performance-enum-size
 enum class StateVersion : u16 {
@@ -1043,29 +979,23 @@ ErrorCodeOr<void> DecodeMirageJsonState(StateSnapshot& state,
         };
     }
 
-    JsonStateParser parser(state);
+    MirageJsonPreset mirage_preset {};
+    if (ReadMirageJson(data, scratch_arena, state, mirage_preset).HasError())
+        return ErrorCode {CommonError::InvalidFileFormat};
 
-    auto const json_parse_outcome = Parse(data,
-                                          [&parser](EventHandlerStack& handler_stack, Event const& event) {
-                                              return parser.HandleEvent(handler_stack, event);
-                                          },
-                                          scratch_arena,
-                                          {});
-    if (json_parse_outcome.HasError() || parser.corrupt) return ErrorCode {CommonError::InvalidFileFormat};
-
-    if (parser.library_name == "None"_s || parser.library_name == ""_s) {
+    if (mirage_preset.library_name == "None"_s || mirage_preset.library_name == ""_s) {
         for (auto& i : state.inst_ids)
             i = InstrumentType::None;
     } else {
         for (auto& i : state.inst_ids)
             if (auto s = i.TryGet<sample_lib::InstrumentId>())
-                s->library = sample_lib::IdForMdataLibrary(parser.library_name);
+                s->library = sample_lib::IdForMdataLibrary(mirage_preset.library_name);
     }
 
     // Fill in missing values and convert the existing ones into their new formats
     // ======================================================================================================
     for (auto [index, v] : Enumerate<u16>(state.param_values)) {
-        if (parser.param_value_is_present[index]) {
+        if (mirage_preset.param_value_is_present[index]) {
             auto const param_index = ParamIndex {index};
             auto const legacy_projection = legacy_mappings::ParamProjection(param_index);
             if (legacy_projection) {
@@ -1086,8 +1016,8 @@ ErrorCodeOr<void> DecodeMirageJsonState(StateSnapshot& state,
     }
 
     auto old_p = [&](NoLongerExistingParam p) -> Optional<f32> {
-        auto old_param = parser.non_existent_params[ToInt(p)];
-        if (old_param.tag == JsonStateParser::ParamValueType::Float) return old_param.Get<f32>();
+        auto old_param = mirage_preset.non_existent_params[ToInt(p)];
+        if (old_param.tag == MirageJsonPreset::ParamValueType::Float) return old_param.Get<f32>();
         return k_nullopt;
     };
 
@@ -1096,8 +1026,8 @@ ErrorCodeOr<void> DecodeMirageJsonState(StateSnapshot& state,
     {
         state.ir_id = k_nullopt;
         auto const old_param =
-            parser.non_existent_params[ToInt(NoLongerExistingParam::ConvolutionLegacyMirageIrName)];
-        if (old_param.tag == JsonStateParser::ParamValueType::String) {
+            mirage_preset.non_existent_params[ToInt(NoLongerExistingParam::ConvolutionLegacyMirageIrName)];
+        if (old_param.tag == MirageJsonPreset::ParamValueType::String) {
             auto const ir_name = old_param.Get<String>();
             if (ir_name.size > k_max_ir_id_size) return ErrorCode {CommonError::InvalidFileFormat};
             if (ir_name.size && ir_name != "None"_s) {
@@ -1220,8 +1150,8 @@ ErrorCodeOr<void> DecodeMirageJsonState(StateSnapshot& state,
         auto const old_setting_wet_01 = DbToAmp(old_p(NoLongerExistingParam::DelayWet).ValueOr(-90));
 
         auto get_synced_delay_time = [&](NoLongerExistingParam p) -> Optional<f32> {
-            auto old_param = parser.non_existent_params[ToInt(p)];
-            if (old_param.tag == JsonStateParser::ParamValueType::String) {
+            auto old_param = mirage_preset.non_existent_params[ToInt(p)];
+            if (old_param.tag == MirageJsonPreset::ParamValueType::String) {
                 auto const str = old_param.Get<String>();
                 if (str == "1/64T"_s) return (f32)param_values::DelaySyncedTime::_1_64T;
                 if (str == "1/64"_s) return (f32)param_values::DelaySyncedTime::_1_64;
@@ -1265,8 +1195,9 @@ ErrorCodeOr<void> DecodeMirageJsonState(StateSnapshot& state,
 
         auto& new_mode = state.LinearParam(ParamIndex::DelayMode);
         new_mode = (f32)param_values::DelayMode::Stereo;
-        if (auto const str = parser.non_existent_params[ToInt(NoLongerExistingParam::DelaySinevibesMode)]
-                                 .TryGet<String>()) {
+        if (auto const str =
+                mirage_preset.non_existent_params[ToInt(NoLongerExistingParam::DelaySinevibesMode)]
+                    .TryGet<String>()) {
             if (*str == "Stereo"_s)
                 new_mode = (f32)param_values::DelayMode::Stereo;
             else if (*str == "Ping-pong LR"_s)
@@ -1359,9 +1290,9 @@ ErrorCodeOr<void> DecodeMirageJsonState(StateSnapshot& state,
             ASSERT_EQ(index, fallback_order_of_effects.size);
         }
 
-        if (parser.fx_order.size) {
+        if (mirage_preset.fx_order.size) {
             BoundedArray<EffectType, k_num_effect_types> effects {};
-            for (auto fx_type : parser.fx_order)
+            for (auto fx_type : mirage_preset.fx_order)
                 Append(effects, fx_type);
 
             if (effects.size != k_num_effect_types)
@@ -1379,7 +1310,7 @@ ErrorCodeOr<void> DecodeMirageJsonState(StateSnapshot& state,
     // Ensure backwards compatibility by recreating old Mirage bug behaviour
     // ======================================================================================================
     {
-        auto const mirage_preset_version_hex = parser.mirage_version.ValueOr({}).Packed();
+        auto const mirage_preset_version_hex = mirage_preset.mirage_version.ValueOr({}).Packed();
 
         auto layer_param_value = [&](u32 layer_index, LayerParamIndex param) -> f32& {
             return state.param_values[ToInt(ParamIndexFromLayerParamIndex(layer_index, param))];

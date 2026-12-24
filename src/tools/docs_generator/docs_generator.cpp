@@ -144,37 +144,45 @@ struct GithubRelease {
     ArenaList<Asset> assets {};
 };
 
-static json::EventCallback ReleaseJsonParser(GithubRelease& release, Arena& arena) {
-    auto handle_asset_object = [&arena, &release](json::EventHandlerStack&, json::Event const& event) {
-        if (event.type == json::EventType::HandlingStarted) {
-            release.assets.Prepend(arena);
-            return true;
-        }
+static VoidOrError<json::ReadError>
+ReadGithubReleases(String list_json_data, ArrayList<GithubRelease>& releases, Arena& arena) {
+    json::ReadContext ctx {.text = list_json_data, .scratch = arena};
 
-        if (json::SetIfMatchingRef(event, "name", release.assets.First().name)) return true;
-        if (json::SetIfMatching(event, "size", release.assets.First().size)) return true;
-        if (json::SetIfMatchingRef(event, "browser_download_url", release.assets.First().url)) return true;
+    TRY(json::BeginArray(ctx));
+    while (TRY(json::NextElement(ctx))) {
+        Append(releases, arena, {});
+        auto& release = Last(releases);
 
-        return false;
-    };
-
-    auto handle_asset_array = [handle_asset_object](json::EventHandlerStack& handler_stack,
-                                                    json::Event const& event) {
-        if (json::SetIfMatchingObject(handler_stack, event, "", handle_asset_object)) return true;
-        return false;
-    };
-
-    return json::EventCallback(
-        [handle_asset_array, &release](json::EventHandlerStack& handler_stack, json::Event const& event) {
-            if (json::SetIfMatchingRef(event, "tag_name", release.version_string)) {
-                release.version_string = TrimStartIfMatches(release.version_string, "v"_s);
+        TRY(json::BeginObject(ctx));
+        while (auto const key = TRY(json::NextKey(ctx))) {
+            if (*key == "tag_name"_s) {
+                release.version_string = TrimStartIfMatches(TRY(json::ReadString(ctx)), "v"_s);
                 release.version = ParseVersionString(release.version_string);
-                return true;
+            } else if (*key == "assets"_s) {
+                TRY(json::BeginArray(ctx));
+                while (TRY(json::NextElement(ctx))) {
+                    release.assets.Prepend(arena);
+                    auto& asset = release.assets.First();
+
+                    TRY(json::BeginObject(ctx));
+                    while (auto const asset_key = TRY(json::NextKey(ctx)))
+                        if (*asset_key == "name"_s)
+                            asset.name = TRY(json::ReadString(ctx));
+                        else if (*asset_key == "size"_s)
+                            asset.size = (usize)Max<s64>(0, TRY(json::ReadInt(ctx)));
+                        else if (*asset_key == "browser_download_url"_s)
+                            asset.url = TRY(json::ReadString(ctx));
+                        else
+                            TRY(json::SkipValue(ctx));
+                }
+            } else {
+                TRY(json::SkipValue(ctx));
             }
-            if (json::SetIfMatchingArray(handler_stack, event, "assets", handle_asset_array)) return true;
-            return false;
-        },
-        arena);
+        }
+    }
+    TRY(json::ExpectEnd(ctx));
+
+    return k_success;
 }
 
 static ErrorCodeOr<String> GetGitHubReleaseJson(Arena& arena) {
@@ -242,21 +250,8 @@ static ErrorCodeOr<void> WriteGithubReleaseData(json::WriteContext& ctx) {
     auto const list_json_data = TRY(GetGitHubReleaseJson(scratch));
 
     ArrayList<GithubRelease> releases {};
-    auto const o =
-        json::Parse(list_json_data,
-                    [&](json::EventHandlerStack& handler_stack, json::Event const& event) {
-                        if (event.type == json::EventType::ObjectStart) {
-                            Append(releases, scratch, {});
-                            json::PushHandler(handler_stack, ReleaseJsonParser(Last(releases), scratch));
-                            handler_stack.top->HandleEvent(handler_stack, event);
-                            return true;
-                        }
-                        return false;
-                    },
-                    scratch,
-                    {});
-
-    if (o.HasError()) return ErrorCode {CommonError::InvalidFileFormat};
+    if (ReadGithubReleases(list_json_data, releases, scratch).HasError())
+        return ErrorCode {CommonError::InvalidFileFormat};
     if (releases.size == 0) {
         LogError(ModuleName::Main, "No releases found in github releases: {}\n", list_json_data);
         return ErrorCode {CommonError::InvalidFileFormat};

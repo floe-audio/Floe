@@ -35,6 +35,27 @@ static ErrorCodeOr<Reader> CreateMdataFileReader(Library const& library, Library
     }
 }
 
+static VoidOrError<json::ReadError>
+ReadMdataInfoJson(String json_string, Library& library, Arena& arena, Arena& scratch_arena) {
+    json::ReadContext ctx {.text = json_string, .scratch = scratch_arena};
+
+    TRY(json::BeginObject(ctx));
+    while (auto const key = TRY(json::NextKey(ctx))) {
+        if (*key == "description"_s) {
+            if (auto const tagline = TRY(json::ReadStringOrSkip(ctx)))
+                library.tagline = Format(arena, "{} (Mirage library)", *tagline);
+        } else if (*key == "url"_s) {
+            if (auto const url = TRY(json::ReadStringOrSkip(ctx)))
+                library.library_url = (String)arena.Clone(*url);
+        } else {
+            TRY(json::SkipValue(ctx));
+        }
+    }
+    TRY(json::ExpectEnd(ctx));
+
+    return k_success;
+}
+
 static ErrorCodeOr<Library*> ReadMdataFile(Arena& arena, Arena& scratch_arena, Reader& reader) {
     static_assert(k_endianness == Endianness::Little);
     reader.pos = 0;
@@ -68,52 +89,7 @@ static ErrorCodeOr<Library*> ReadMdataFile(Arena& arena, Arena& scratch_arena, R
         auto const json_string = scratch_arena.Alloc<char>((usize)info_header.size_bytes_of_following_data);
         TRY(reader.Read(json_string.data, json_string.size));
 
-        using namespace json;
-
-        auto parsed = Parse(json_string,
-                            [&](EventHandlerStack&, Event const& event) {
-                                {
-                                    String tagline {};
-                                    if (SetIfMatchingRef(event, "description", tagline)) {
-                                        library.tagline = Format(arena, "{} (Mirage library)", tagline);
-                                        return true;
-                                    }
-                                }
-
-                                String url {};
-                                if (SetIfMatching(event, "url", url, arena)) {
-                                    library.library_url = url;
-                                    return true;
-                                }
-
-                                if constexpr (false) {
-                                    String s;
-                                    if (SetIfMatching(event, "default_inst_relative_folder", s, arena))
-                                        return true;
-                                }
-
-                                if constexpr (false) {
-                                    String file_extension {};
-                                    if (SetIfMatching(event, "file_extension", file_extension, arena))
-                                        return true;
-                                }
-
-                                if constexpr (false) {
-                                    u32 major;
-                                    u32 minor;
-                                    u32 patch;
-                                    if (SetIfMatching(event, "required_floe_version_major", major))
-                                        return true;
-                                    if (SetIfMatching(event, "required_floe_version_minor", minor))
-                                        return true;
-                                    if (SetIfMatching(event, "required_floe_version_patch", patch))
-                                        return true;
-                                }
-
-                                return false;
-                            },
-                            scratch_arena,
-                            {});
+        auto const parsed = ReadMdataInfoJson(json_string, library, arena, scratch_arena);
         if (parsed.HasError()) return ErrorCode(CommonError::CorruptFile);
     }
 

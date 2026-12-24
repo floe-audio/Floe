@@ -169,191 +169,145 @@ PreferencesTable ParsePreferencesFile(String file_data, Arena& arena) {
     return table.ToOwnedTable();
 }
 
+static void AddLegacyLibraryFolder(PreferencesTable& table, Arena& arena, String library_path) {
+    auto const dir = path::Directory(library_path);
+    if (!dir || !path::IsAbsolute(*dir)) return;
+
+    auto existing = table.Find(key::k_extra_libraries_folder);
+    if (existing) {
+        // skip if already exists
+        for (auto v = *existing; v; v = v->next)
+            if (auto const path = v->TryGet<String>(); path && path::Equal(*path, *dir)) return;
+
+        SinglyLinkedListPrepend(*existing, arena.New<Value>((String)arena.Clone(*dir)));
+    } else
+        table.InsertGrowIfNeeded(arena,
+                                 key::k_extra_libraries_folder,
+                                 arena.New<Value>((String)arena.Clone(*dir)));
+}
+
+static void
+AddLegacyCcToParamMapping(PreferencesTable& table, Arena& arena, u8 cc_num, String legacy_param_id) {
+    auto const result = ParamFromLegacyId(legacy_param_id);
+    if (!result || result->tag != ParamExistance::StillExists) return;
+
+    auto const key = SectionedKey {key::section::k_cc_to_param_id_map_section, (s64)cc_num};
+    auto const value = (s64)k_param_descriptors[ToInt(result->GetFromTag<ParamExistance::StillExists>())].id;
+
+    auto const existing = table.Find(key);
+    if (existing) {
+        for (auto v = *existing; v; v = v->next)
+            if (*v == value) return;
+        SinglyLinkedListPrepend(*existing, arena.New<Value>(value));
+    } else {
+        bool const inserted = table.InsertGrowIfNeeded(arena, key, arena.New<Value>(value));
+        ASSERT(inserted);
+    }
+}
+
+// Read tolerantly: unknown keys and values of an unexpected type are ignored.
+static VoidOrError<json::ReadError>
+ReadLegacyPreferences(String file_data, PreferencesTable& table, Arena& arena) {
+    ArenaStartingFixed<1000> scratch_arena {PageAllocator::Instance()};
+    json::ReadContext ctx {.text = file_data, .scratch = scratch_arena};
+
+    TRY(json::BeginObject(ctx));
+    while (auto const json_key = TRY(json::NextKey(ctx))) {
+        if (*json_key == "presets_folder"_s) {
+            auto const folder = TRY(json::ReadStringOrSkip(ctx));
+            if (!folder) continue;
+            // The old format only allowed for a single presets folder so we can just set it directly.
+            if (path::IsAbsolute(*folder) && IsValidUtf8(*folder))
+                table.InsertGrowIfNeeded(arena,
+                                         key::k_extra_presets_folder,
+                                         arena.New<Value>((String)arena.Clone(*folder)));
+        } else if (*json_key == "libraries"_s) {
+            if (!TRY(json::BeginArrayOrSkip(ctx))) continue;
+            while (TRY(json::NextElement(ctx))) {
+                if (!TRY(json::BeginObjectOrSkip(ctx))) continue;
+                while (auto const library_key = TRY(json::NextKey(ctx))) {
+                    if (*library_key != "path"_s) {
+                        TRY(json::SkipValue(ctx));
+                        continue;
+                    }
+                    if (auto const library_path = TRY(json::ReadStringOrSkip(ctx)))
+                        AddLegacyLibraryFolder(table, arena, *library_path);
+                }
+            }
+        } else if (*json_key == "default_ccs"_s) {
+            if (!TRY(json::BeginObjectOrSkip(ctx))) continue;
+            while (auto const cc_key = TRY(json::NextKey(ctx))) {
+                auto const cc_num = ParseInt(*cc_key, ParseIntBase::Decimal);
+                if (!cc_num || *cc_num <= 0 || *cc_num > 127) {
+                    TRY(json::SkipValue(ctx));
+                    continue;
+                }
+                if (!TRY(json::BeginArrayOrSkip(ctx))) continue;
+                while (TRY(json::NextElement(ctx)))
+                    if (auto const legacy_param_id = TRY(json::ReadStringOrSkip(ctx)))
+                        AddLegacyCcToParamMapping(table, arena, (u8)*cc_num, *legacy_param_id);
+            }
+        } else if (*json_key == "gui_settings"_s) {
+            if (!TRY(json::BeginObjectOrSkip(ctx))) continue;
+            while (auto const gui_key = TRY(json::NextKey(ctx))) {
+                // Let's ignore the old UI size because it's not in pixels - it might be logical units on
+                // macOS. We can't easily convert that here without information about the screen and the
+                // main-thread. Floe has reasonable default for size, and is easily resizable anyway.
+                if constexpr (false) {
+                    if (*gui_key == "GUISize"_s) {
+                        if (auto const gui_size_index = TRY(json::ReadIntOrSkip(ctx))) {
+                            // We used to set the window size based on an index in an array.
+                            constexpr s64 k_window_width_presets[] = {580, 690, 800, 910, 1020, 1130, 1240};
+                            auto const preset_index =
+                                Clamp<s64>(*gui_size_index, 0, (s64)ArraySize(k_window_width_presets) - 1);
+                            table.InsertGrowIfNeeded(arena,
+                                                     key::k_window_width,
+                                                     arena.New<Value>(k_window_width_presets[preset_index]));
+                        }
+                        continue;
+                    }
+                }
+
+                if (*gui_key == "KeyboardOctave"_s) {
+                    if (auto const octave = TRY(json::ReadIntOrSkip(ctx)))
+                        table.InsertGrowIfNeeded(arena,
+                                                 key::k_gui_keyboard_octave,
+                                                 arena.New<Value>(*octave));
+                } else if (*gui_key == "ShowKeyboard"_s) {
+                    if (auto const show_keyboard = TRY(json::ReadBoolOrSkip(ctx)))
+                        table.InsertGrowIfNeeded(arena,
+                                                 key::k_show_keyboard,
+                                                 arena.New<Value>(*show_keyboard));
+                } else if (*gui_key == "ShowTooltips"_s) {
+                    if (auto const show_tooltips = TRY(json::ReadBoolOrSkip(ctx)))
+                        table.InsertGrowIfNeeded(arena,
+                                                 key::k_show_tooltips,
+                                                 arena.New<Value>(*show_tooltips));
+                } else if (*gui_key == "HighContrast"_s) {
+                    if (auto const high_contrast = TRY(json::ReadBoolOrSkip(ctx)))
+                        table.InsertGrowIfNeeded(arena,
+                                                 key::k_high_contrast_gui,
+                                                 arena.New<Value>(*high_contrast));
+                } else {
+                    TRY(json::SkipValue(ctx));
+                }
+            }
+        } else {
+            TRY(json::SkipValue(ctx));
+        }
+    }
+    TRY(json::ExpectEnd(ctx));
+
+    return k_success;
+}
+
 PreferencesTable ParseLegacyPreferencesFile(String file_data, Arena& arena) {
     ASSERT(file_data.size < k_max_file_size);
     ASSERT(arena.ContainsPointer((u8 const*)file_data.data));
 
-    struct Parser {
-        bool HandleEvent(json::EventHandlerStack& handler_stack, json::Event const& event) {
-            Optional<String> folder {};
-            if (SetIfMatchingRef(event, "presets_folder", folder)) {
-                // The old format only allowed for a single presets folder so we can just set it directly.
-                if (path::IsAbsolute(*folder) && IsValidUtf8(*folder))
-                    table.InsertGrowIfNeeded(arena,
-                                             key::k_extra_presets_folder,
-                                             arena.New<Value>((String)arena.Clone(*folder)));
-                return true;
-            }
-            if (json::SetIfMatchingArray(
-                    handler_stack,
-                    event,
-                    "libraries",
-                    [this](json::EventHandlerStack& handler_stack, json::Event const& event) {
-                        return HandleLibraries(handler_stack, event);
-                    }))
-                return true;
-            if (json::SetIfMatchingObject(
-                    handler_stack,
-                    event,
-                    "default_ccs",
-                    [this](json::EventHandlerStack& handler_stack, json::Event const& event) {
-                        return HandleLegacyCcToParamMapping(handler_stack, event);
-                    }))
-                return true;
-            if (json::SetIfMatchingObject(
-                    handler_stack,
-                    event,
-                    "gui_settings",
-                    [this](json::EventHandlerStack& handler_stack, json::Event const& event) {
-                        return HandleGui(handler_stack, event);
-                    }))
-                return true;
-            return false;
-        }
-
-        bool HandleLibraries(json::EventHandlerStack& handler_stack, json::Event const& event) {
-            if (json::SetIfMatchingObject(
-                    handler_stack,
-                    event,
-                    "",
-                    [this](json::EventHandlerStack&, json::Event const& event) {
-                        String library_path {};
-                        if (json::SetIfMatchingRef(event, "path", library_path)) {
-                            if (auto const dir = path::Directory(library_path);
-                                dir && path::IsAbsolute(*dir)) {
-                                auto existing = table.Find(key::k_extra_libraries_folder);
-                                if (existing) {
-                                    // skip if already exists
-                                    for (auto v = *existing; v; v = v->next)
-                                        if (auto const path = v->TryGet<String>();
-                                            path && path::Equal(*path, *dir))
-                                            return true;
-
-                                    SinglyLinkedListPrepend(*existing,
-                                                            arena.New<Value>((String)arena.Clone(*dir)));
-                                } else
-                                    table.InsertGrowIfNeeded(arena,
-                                                             key::k_extra_libraries_folder,
-                                                             arena.New<Value>((String)arena.Clone(*dir)));
-                            }
-                            return true;
-                        }
-                        return false;
-                    })) {
-                return true;
-            }
-            return false;
-        }
-
-        bool HandleLegacyCcToParamMapping(json::EventHandlerStack& handler_stack, json::Event const& event) {
-            if (event.type == json::EventType::ArrayStart) {
-                if (auto o = ParseInt(event.key, ParseIntBase::Decimal); o.HasValue()) {
-                    auto num = o.Value();
-                    if (num > 0 && num <= 127) {
-                        cc_num = (u8)num;
-
-                        if (json::SetIfMatchingArray(
-                                handler_stack,
-                                event,
-                                event.key,
-                                [&](json::EventHandlerStack&, json::Event const& event) {
-                                    if (event.type == json::EventType::String) {
-                                        if (auto const result = ParamFromLegacyId(event.string);
-                                            result && result->tag == ParamExistance::StillExists) {
-                                            auto const key =
-                                                SectionedKey {key::section::k_cc_to_param_id_map_section,
-                                                              (s64)cc_num};
-                                            auto const value =
-                                                (s64)k_param_descriptors
-                                                    [ToInt(result->GetFromTag<ParamExistance::StillExists>())]
-                                                        .id;
-
-                                            auto const existing = table.Find(key);
-                                            if (existing) {
-                                                for (auto v = *existing; v; v = v->next)
-                                                    if (*v == value) return true;
-                                                SinglyLinkedListPrepend(*existing, arena.New<Value>(value));
-                                            } else {
-                                                bool const inserted =
-                                                    table.InsertGrowIfNeeded(arena,
-                                                                             key,
-                                                                             arena.New<Value>(value));
-                                                ASSERT(inserted);
-                                            }
-                                        }
-                                        return true;
-                                    }
-                                    return false;
-                                })) {
-                            return true;
-                        }
-                    }
-                }
-            }
-
-            return false;
-        }
-
-        bool HandleGui(json::EventHandlerStack&, json::Event const& event) {
-            // Let's ignore the old UI size because it's not in pixels - it might be logical units on macOS.
-            // We can't easily convert that here without information about the screen and the main-thread.
-            // Floe has reasonable default for size, and is easily resizable anyway.
-            if constexpr (false) {
-                u16 gui_size_index {};
-                if (SetIfMatching(event, "GUISize", gui_size_index)) {
-                    // We used to set the window size based on an index in an array.
-                    constexpr s64 k_window_width_presets[] = {580, 690, 800, 910, 1020, 1130, 1240};
-                    gui_size_index = Min(gui_size_index, (u16)(ArraySize(k_window_width_presets) - 1));
-                    table.InsertGrowIfNeeded(arena,
-                                             key::k_window_width,
-                                             arena.New<Value>(k_window_width_presets[gui_size_index]));
-                    return true;
-                }
-            }
-
-            s64 s64_value {};
-            if (SetIfMatching(event, "KeyboardOctave", s64_value)) {
-                table.InsertGrowIfNeeded(arena, key::k_gui_keyboard_octave, arena.New<Value>(s64_value));
-                return true;
-            }
-
-            bool bool_value {};
-            if (SetIfMatching(event, "ShowKeyboard", bool_value)) {
-                table.InsertGrowIfNeeded(arena, key::k_show_keyboard, arena.New<Value>(bool_value));
-                return true;
-            }
-            if (SetIfMatching(event, "ShowTooltips", bool_value)) {
-                table.InsertGrowIfNeeded(arena, key::k_show_tooltips, arena.New<Value>(bool_value));
-                return true;
-            }
-            if (SetIfMatching(event, "HighContrast", bool_value)) {
-                table.InsertGrowIfNeeded(arena, key::k_high_contrast_gui, arena.New<Value>(bool_value));
-                return true;
-            }
-            return false;
-        }
-
-        PreferencesTable& table;
-        Arena& arena;
-
-        u8 cc_num {};
-    };
-
-    ArenaStartingFixed<1000> scratch_arena {PageAllocator::Instance()};
-
     PreferencesTable table {};
 
-    Parser parser {
-        .table = table,
-        .arena = arena,
-    };
-
-    auto const o = json::Parse(file_data,
-                               [&parser](json::EventHandlerStack& handler_stack, json::Event const& event) {
-                                   return parser.HandleEvent(handler_stack, event);
-                               },
-                               scratch_arena,
-                               {});
+    auto const o = ReadLegacyPreferences(file_data, table, arena);
     if (o.HasError()) {
         // If the JSON is invalid we can't do anything about it, we'll just have to start with empty prefs.
         return table;

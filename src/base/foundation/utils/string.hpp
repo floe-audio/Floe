@@ -689,7 +689,9 @@ ParseInt(String str, ParseIntBase base, usize* num_chars_read = nullptr, bool tr
         case ParseIntBase::Decimal: {
             while (pos != end) {
                 if (!IsDigit(*pos)) break;
-                result = result * 10 + (*pos - '0');
+                if (__builtin_mul_overflow(result, 10, &result) ||
+                    __builtin_add_overflow(result, *pos - '0', &result))
+                    return k_nullopt;
                 ++pos;
                 has_digits = true;
             }
@@ -698,10 +700,10 @@ ParseInt(String str, ParseIntBase base, usize* num_chars_read = nullptr, bool tr
         case ParseIntBase::Hexadecimal: {
             while (pos != end) {
                 if (!IsHexDigit(*pos)) break;
-                if (IsDigit(*pos))
-                    result = result * 16 + (*pos - '0');
-                else
-                    result = result * 16 + (ToLowercaseAscii(*pos) - 'a' + 10);
+                auto const digit = IsDigit(*pos) ? (*pos - '0') : (ToLowercaseAscii(*pos) - 'a' + 10);
+                if (__builtin_mul_overflow(result, 16, &result) ||
+                    __builtin_add_overflow(result, digit, &result))
+                    return k_nullopt;
                 ++pos;
                 has_digits = true;
             }
