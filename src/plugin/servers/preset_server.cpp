@@ -80,6 +80,20 @@ bool IsFactoryPresetBank(FolderNode const& bank_node) {
     return ContainsCaseInsensitiveAscii(name, "factory presets"_s);
 }
 
+bool IsInsideFactoryPresetBank(PresetsSnapshot const& snapshot, FolderNode const& node) {
+    for (auto f = &node; f; f = f->parent)
+        for (auto const bank : snapshot.banks)
+            if (&bank->node == f) return IsFactoryPresetBank(*f);
+    return false;
+}
+
+Optional<PresetLocation> FindPresetByPath(PresetsSnapshot const& snapshot, String path) {
+    for (auto const listing : snapshot.folders)
+        for (auto const& preset : listing->folder->presets)
+            if (listing->folder->IsFullPathForPreset(preset, path)) return PresetLocation {*listing, preset};
+    return k_nullopt;
+}
+
 Optional<String> FolderPath(FolderNode const* folder, Arena& arena) {
     if (!folder) return k_nullopt;
 
@@ -209,17 +223,29 @@ void StartScanningIfNeeded(PresetServer& server) {
 }
 
 // Reader thread
-Optional<String> FindPresetMatchingUuid(PresetServer& server, u64 preset_uuid, Allocator& allocator) {
+Optional<String>
+FindPresetMatchingUuid(PresetServer& server, u64 preset_uuid, Allocator& allocator, String preferred_path) {
     StartScanningIfNeeded(server);
 
     server.mutex.Lock();
     DEFER { server.mutex.Unlock(); };
 
+    struct Match {
+        PresetFolder const& folder;
+        PresetFolder::Preset const& preset;
+    };
+    Optional<Match> first_match {};
+
     for (auto const folder : server.folders) {
-        for (auto const& preset : folder->presets)
-            if (preset.preset_uuid == preset_uuid) return folder->FullPathForPreset(preset, allocator);
+        for (auto const& preset : folder->presets) {
+            if (preset.preset_uuid != preset_uuid) continue;
+            if (preferred_path.size && folder->IsFullPathForPreset(preset, preferred_path))
+                return allocator.Clone(preferred_path);
+            if (!first_match) first_match.Emplace(*folder, preset);
+        }
     }
 
+    if (first_match) return first_match->folder.FullPathForPreset(first_match->preset, allocator);
     return k_nullopt;
 }
 

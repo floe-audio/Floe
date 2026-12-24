@@ -233,6 +233,13 @@ GuiState::GuiState(Engine& engine)
               .work = DoSectionPresetJob,
               .wake = [instance_index = engine.instance_index]() { RequestGuiUpdate(instance_index); },
           },
+      }
+    , rename_preset_dialog_state {
+          .renames {
+              .policy = AsyncOperationPolicy::InOrder,
+              .work = RenamePresetFile,
+              .wake = [instance_index = engine.instance_index]() { RequestGuiUpdate(instance_index); },
+          },
       } {
     Trace(ModuleName::Gui);
 
@@ -252,6 +259,7 @@ GuiState::~GuiState() {
     ShutdownFileTrasher(file_trasher);
     Shutdown(license_file_read, shared_engine_systems.thread_pool);
     Shutdown(section_menu_state.jobs, shared_engine_systems.thread_pool);
+    Shutdown(rename_preset_dialog_state.renames, shared_engine_systems.thread_pool);
     WriteFilesInBackgroundIfNeeded(shared_engine_systems);
     if (auto const pixels = loading_floe_logo.ShutdownAndRelease(60000u))
         pixels->Free(ImagePixelsAllocator::Instance());
@@ -381,6 +389,12 @@ void GuiUpdate(GuiState& g) {
                              .preset_server = g.shared_engine_systems.preset_server,
                          });
     CollectSectionPresetJobs(g);
+    CollectPresetRenames(g.rename_preset_dialog_state,
+                         {
+                             .engine = g.engine,
+                             .prefs = g.prefs,
+                             .thread_pool = g.shared_engine_systems.thread_pool,
+                         });
     ApplyLicenseFileOnceRead(g.license_file_read,
                              g.engine.package_install_jobs,
                              g.shared_engine_systems.thread_pool);
@@ -412,6 +426,7 @@ void GuiUpdate(GuiState& g) {
                                   .sample_lib_server = g.shared_engine_systems.sample_library_server,
                                   .preset_server = g.shared_engine_systems.preset_server,
                                   .engine = g.engine,
+                                  .save_preset_panel_state = g.save_preset_panel_state,
                               });
 
     CreateFontsIfNeeded(g.fonts.atlas);
@@ -503,6 +518,13 @@ void GuiUpdate(GuiState& g) {
     }
 
     DoConfirmationDialog(g.builder, g.confirmation_dialog_state);
+    DoRenamePresetDialog(g.builder,
+                         g.rename_preset_dialog_state,
+                         {
+                             .engine = g.engine,
+                             .prefs = g.prefs,
+                             .thread_pool = g.shared_engine_systems.thread_pool,
+                         });
 
     {
         SavePresetPanelContext context {
@@ -510,6 +532,7 @@ void GuiUpdate(GuiState& g) {
             .file_picker_state = g.file_picker_state,
             .paths = g.shared_engine_systems.paths,
             .prefs = g.prefs,
+            .confirmation_dialog_state = g.confirmation_dialog_state,
         };
         DoSavePresetPanel(g.builder, context, g.save_preset_panel_state);
     }
@@ -573,6 +596,7 @@ void GuiUpdate(GuiState& g) {
             .persistent_store = g.shared_engine_systems.persistent_store,
             .file_trasher = g.file_trasher,
             .confirmation_dialog_state = g.confirmation_dialog_state,
+            .rename_preset_dialog_state = g.rename_preset_dialog_state,
             .frame_context = frame_context,
         };
         DoPresetBrowser(g.builder, context, g.preset_browser_state);

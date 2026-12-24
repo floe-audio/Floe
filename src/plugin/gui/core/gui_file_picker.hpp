@@ -13,6 +13,8 @@
 #include "engine/package_installation.hpp"
 #include "gui/framework/gui_frame.hpp"
 
+struct SavePresetPanelState;
+
 struct AddScanFolderFilePickerState {
     ScanFolderType type {};
     bool set_as_install_folder {};
@@ -23,7 +25,7 @@ enum class FilePickerStateType : u8 {
     AddScanFolder,
     InstallPackage,
     LoadLicenseFile,
-    SavePreset,
+    SavePresetFolder,
     LoadPreset,
 };
 
@@ -57,6 +59,7 @@ struct FilePickerContext {
     sample_lib_server::Server& sample_lib_server;
     PresetServer& preset_server;
     Engine& engine;
+    SavePresetPanelState& save_preset_panel_state;
 };
 
 void OpenFilePickerAddExtraScanFolders(FilePickerState& state,
@@ -69,7 +72,10 @@ void OpenFilePickerInstallPackage(FilePickerState& state, persistent_store::Stor
 
 void OpenFilePickerLoadLicenseFile(FilePickerState& state, persistent_store::Store& store);
 
-void OpenFilePickerSavePreset(FilePickerState& state, FloePaths const& paths, persistent_store::Store& store);
+// A folder of the user's choosing for saving presets in, if they've chosen one.
+Optional<String> ChosenSavePresetFolder(persistent_store::Store& store, Arena& arena);
+
+void OpenFilePickerSavePresetFolder(FilePickerState& state, String default_folder);
 
 void OpenFilePickerLoadPreset(FilePickerState& state, FloePaths const& paths, persistent_store::Store& store);
 

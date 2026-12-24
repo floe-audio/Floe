@@ -55,6 +55,13 @@ LoadPresetFile(PresetFormat format, Reader& reader, Arena& scratch_arena, Decode
 // gets embedded in the file and becomes the preset's identity.
 ErrorCodeOr<void> SavePresetFile(String path, StateSnapshot const& state, bool write_experimental_params);
 
+enum class PresetNameError : u8 { Empty, TooLong, InvalidCharacters, AlreadyExists };
+
+// Whether the name works as a filename on every OS. 'name' should have no surrounding whitespace.
+Optional<PresetNameError> ValidatePresetName(String name, usize max_size, Span<String const> existing_names);
+
+String PresetNameErrorString(PresetNameError error);
+
 // True if a state file at this format version was written before preset_uuid embedding existed -
 // i.e. its identity is the content-derived fallback that the loader populates on read.
 bool PresetFilePredatesEmbeddedUuid(u16 state_version);

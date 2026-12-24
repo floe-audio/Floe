@@ -7,6 +7,7 @@
 #include "gui/core/gui_frame_context.hpp"
 #include "gui/core/gui_fwd.hpp"
 #include "gui/overlays/gui_confirmation_dialog.hpp"
+#include "gui/overlays/gui_rename_preset_dialog.hpp"
 #include "gui/panels/gui_common_browser.hpp"
 #include "servers/preset_server.hpp"
 
@@ -38,6 +39,7 @@ struct PresetBrowserContext {
     persistent_store::Store& persistent_store;
     FileTrasher& file_trasher;
     ConfirmationDialogState& confirmation_dialog_state;
+    RenamePresetDialogState& rename_preset_dialog_state;
     GuiFrameContext const& frame_context;
 
     u32 init = 0;

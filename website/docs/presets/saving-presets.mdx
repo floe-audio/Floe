@@ -15,7 +15,7 @@ import LibraryName from '@site/src/components/LibraryName';
 
 You can save your own <LibraryName>Floe</LibraryName> presets ready to load into another project or another instance of Floe. It's worth doing whenever you've found something you'd hate to lose.
 
-Click the <FAIcon icon="fa-solid fa-floppy-disk" /> save button in the [preset box](./loading-presets#the-preset-box) to open the Save Preset panel. All of its fields are optional: you can click _Save_ straight away and just choose a name. Filling them in helps you find the sound again later, especially once you've saved lots of presets.
+Click the <FAIcon icon="fa-solid fa-floppy-disk" /> save button in the [preset box](./loading-presets#the-preset-box) to open the Save Preset panel. Only the name is needed: you can type one and click _Save_ straight away. Filling them in helps you find the sound again later, especially once you've saved lots of presets.
 
 <GeneratedScreenshot name="save-preset" alt="Floe's Save Preset panel with the tags outlined" />
 
@@ -25,15 +25,24 @@ Click the <FAIcon icon="fa-solid fa-floppy-disk" /> save button in the [preset b
 
 ## Naming and saving
 
-You name a preset by naming its file. When you click _Save_ or _Save As New_, your system's file dialog opens, and the file name you choose there becomes the preset's name. To rename a preset later, rename its file in your file manager (Finder, File Explorer, etc.). The files are portable. Copy/move them as you like.
+Type the preset's name in the _Name_ field. _Save to_ sets where the preset goes:
 
-The buttons at the bottom of the panel depend on where the current sound came from. _Cancel_ closes the panel without saving, and the others are:
+- **User presets** — a `User` folder inside Floe's [preset folder](../installation/folders).
+- **Where this preset came from** — the folder of the preset you loaded, shown by name.
+- **Other** — a folder you choose with your system's folder picker. Floe remembers it, and _Change…_ picks a different one.
 
-- **Save** — choose a file name and folder for a new preset. This is the only option after _Load Blank Preset_.
-- **Overwrite** — save over the preset file you loaded, keeping its name. It doesn't ask for confirmation, and <FAIcon icon="fa-solid fa-undo" /> _Undo_ won't bring back the old file, so only use it when you're sure.
-- **Save As New** — save a new preset, leaving the one you loaded untouched.
+A preset from one of your own folders starts on the folder it came from. A preset from a factory preset bank starts on _User presets_, so the original is left alone. If you choose something else for a factory preset, Floe remembers and starts there next time.
 
-The first time you save, the file dialog opens in a `User` folder inside Floe's preset folder; after that it remembers where you last saved. Save inside one of Floe's [preset folders](../installation/folders) and the preset appears in the preset browser straight away.
+Each preset is a file named after the preset. The files are portable. Copy/move them as you like. Save inside one of Floe's preset folders and the preset appears in the preset browser straight away.
+
+The button at the bottom of the panel depends on the name and where you're saving to. _Cancel_ closes the panel without saving, and the other is:
+
+- **Overwrite** — shown while the name and folder match the preset you loaded. It saves over that preset's file. It doesn't ask for confirmation, and <FAIcon icon="fa-solid fa-undo" /> _Undo_ won't bring back the old file, so only use it when you're sure.
+- **Save** — shown otherwise, and whenever there's no preset file to save over, such as after _Load Blank Preset_. It saves a new preset, leaving the one you loaded untouched. If the folder already has a preset with that name, Floe asks before replacing it.
+
+## Renaming a preset
+
+Right-click a preset in the [preset browser](../usage/browsers), or right-click the name in the [preset box](./loading-presets#the-preset-box), and choose _Rename…_. The preset's file is renamed to match. It stays in your favourites, and it stays your default preset if it was one.
 
 The <FAIcon icon="fa-solid fa-lock" /> button at the top of the panel keeps it open, so you can step through presets and edit each one's author, description and tags as you go.
 

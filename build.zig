@@ -1882,6 +1882,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "gui/elements/gui_popup_menu.cpp",
             "gui/overlays/gui_confirmation_dialog.cpp",
             "gui/overlays/gui_notifications.cpp",
+            "gui/overlays/gui_rename_preset_dialog.cpp",
             "gui/panels/gui_bot_panel.cpp",
             "gui/panels/gui_common_browser.cpp",
             "gui/panels/gui_effects.cpp",

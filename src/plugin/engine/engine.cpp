@@ -886,6 +886,17 @@ void SaveCurrentStateToFile(Engine& engine, String path) {
     Submit(engine.preset_file_save, engine.shared_engine_systems.thread_pool, pending);
 }
 
+void SetPinnedPresetPath(Engine& engine, String path) {
+    ASSERT(g_is_logical_main_thread);
+    ASSERT(path.size);
+    ASSERT(IsValidUtf8(path));
+    ASSERT(path::IsAbsolute(path));
+    FillStateExtrasFromPath(engine.pinned_snapshot.state, path);
+    engine.pinned_snapshot.preset_path = OwnedString::Clone(path);
+    engine.pinned_snapshot.preset_path_needs_lookup = false;
+    NotifyListener(engine);
+}
+
 void RunFunctionOnMainThread(Engine& engine, ThreadsafeFunctionQueue::Function function) {
     if (auto thread_check =
             (clap_host_thread_check const*)engine.host.get_extension(&engine.host, CLAP_EXT_THREAD_CHECK)) {

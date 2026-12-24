@@ -124,18 +124,6 @@ ErrorCodeOr<StateSnapshot> DecodeSectionPreset(Span<u8 const> data, String expec
     return DecodeFromMemory(data.SubSpan(header_size), StateSource::PresetFile);
 }
 
-Optional<SectionPresetNameError> ValidateSectionPresetName(String name, Span<String const> existing_names) {
-    if (!name.size) return SectionPresetNameError::Empty;
-    if (name.size > k_max_section_preset_name_size) return SectionPresetNameError::TooLong;
-    if (!IsValidUtf8(name) || name[0] == '.') return SectionPresetNameError::InvalidCharacters;
-    for (auto const c : name)
-        if ((u8)c < 0x20 || Contains(":*?\"<>/\\|"_s, c)) return SectionPresetNameError::InvalidCharacters;
-    // Case-insensitive because most Windows and macOS filesystems are.
-    for (auto const existing : existing_names)
-        if (IsEqualToCaseInsensitiveAscii(existing, name)) return SectionPresetNameError::AlreadyExists;
-    return k_nullopt;
-}
-
 ErrorCodeOr<Span<String>> ListSectionPresets(String folder, Arena& arena) {
     auto const entries_outcome =
         FindEntriesInFolder(arena,
@@ -263,16 +251,6 @@ TEST_CASE(TestSectionPresetTypesAreUnique) {
     return k_success;
 }
 
-TEST_CASE(TestSectionPresetNames) {
-    auto const existing = Array {"Slow Drift"_s};
-    CHECK(!ValidateSectionPresetName("Tight Loop"_s, existing));
-    CHECK(ValidateSectionPresetName(""_s, existing) == SectionPresetNameError::Empty);
-    CHECK(ValidateSectionPresetName("slow drift"_s, existing) == SectionPresetNameError::AlreadyExists);
-    CHECK(ValidateSectionPresetName("a/b"_s, existing) == SectionPresetNameError::InvalidCharacters);
-    CHECK(ValidateSectionPresetName(".hidden"_s, existing) == SectionPresetNameError::InvalidCharacters);
-    return k_success;
-}
-
 TEST_CASE(TestListSectionPresets) {
     auto& arena = tester.scratch_arena;
     auto const folder = tests::TempFolderUnique(tester);
@@ -291,6 +269,5 @@ TEST_CASE(TestListSectionPresets) {
 TEST_REGISTRATION(RegisterSectionPresetTests) {
     REGISTER_TEST(TestSectionPresetRoundTrip);
     REGISTER_TEST(TestSectionPresetTypesAreUnique);
-    REGISTER_TEST(TestSectionPresetNames);
     REGISTER_TEST(TestListSectionPresets);
 }

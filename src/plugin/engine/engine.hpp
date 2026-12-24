@@ -249,6 +249,9 @@ void LoadDefaultPresetIfNeeded(Engine& engine);
 // The file is written asynchronously. Errors are reported via the engine's error notifications.
 void SaveCurrentStateToFile(Engine& engine, String path);
 
+// The file that the pinned snapshot came from is at a different path, such as after renaming it.
+void SetPinnedPresetPath(Engine& engine, String path);
+
 void SetToDefaultState(Engine& engine);
 
 // ================================================================================================

@@ -976,6 +976,7 @@ void MidPanelPerformContent(GuiBuilder& builder,
                 .persistent_store = g.shared_engine_systems.persistent_store,
                 .file_trasher = g.file_trasher,
                 .confirmation_dialog_state = g.confirmation_dialog_state,
+                .rename_preset_dialog_state = g.rename_preset_dialog_state,
                 .frame_context = frame_context,
             };
             context.Init(g.scratch_arena);

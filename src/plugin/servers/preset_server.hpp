@@ -166,6 +166,14 @@ struct PresetsSnapshot {
     Bitset<ToInt(PresetFormat::Count)> has_preset_type {};
 };
 
+bool IsInsideFactoryPresetBank(PresetsSnapshot const& snapshot, FolderNode const& node);
+
+struct PresetLocation {
+    PresetFolderListing const& listing;
+    PresetFolder::Preset const& preset;
+};
+Optional<PresetLocation> FindPresetByPath(PresetsSnapshot const& snapshot, String path);
+
 // Opaque handle that must be returned to EndReadFolders when done reading the snapshot.
 enum class PresetServerReadHandle : u64 {};
 
@@ -180,7 +188,11 @@ void StartScanningIfNeeded(PresetServer& server);
 BeginReadFoldersResult BeginReadFolders(PresetServer& server, Arena& arena);
 void EndReadFolders(PresetServer& server, PresetServerReadHandle handle);
 
-Optional<String> FindPresetMatchingUuid(PresetServer& server, u64 preset_uuid, Allocator& allocator);
+// Copies of a preset file share a UUID: preferred_path is returned if it's one of them.
+Optional<String> FindPresetMatchingUuid(PresetServer& server,
+                                        u64 preset_uuid,
+                                        Allocator& allocator,
+                                        String preferred_path = {});
 
 // Waits until all folders have finished scanning.
 // Returns true if loading completed, false if timeout was reached. If timeout is nullopt, waits indefinitely.

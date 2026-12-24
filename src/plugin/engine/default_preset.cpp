@@ -49,6 +49,13 @@ void SetSuggestedDefaultPreset(prefs::Preferences& prefs, String path) {
     prefs::SetValue(prefs, SuggestedDefaultPresetDescriptor(), path);
 }
 
+void MoveDefaultPreset(prefs::Preferences& prefs, String from_path, String to_path) {
+    for (auto const& descriptor : Array {DefaultPresetDescriptor(), SuggestedDefaultPresetDescriptor()})
+        if (auto const v = prefs::GetValue(prefs, descriptor);
+            !v.is_default && path::Equal(v.value.Get<String>(), from_path))
+            prefs::SetValue(prefs, descriptor, to_path);
+}
+
 void ClearDefaultPreset(prefs::Preferences& prefs) {
     prefs::Remove(prefs, DefaultPresetDescriptor().key);
     prefs::Remove(prefs, SuggestedDefaultPresetDescriptor().key);
@@ -86,6 +93,21 @@ TEST_CASE(TestDefaultPresetResolution) {
 
     CHECK(IsDefaultPreset(prefs, user_path));
     CHECK(!IsDefaultPreset(prefs, suggested_path));
+
+    {
+        auto const renamed_path =
+            IS_WINDOWS ? "C:/presets/Renamed.floe-preset"_s : "/presets/Renamed.floe-preset"_s;
+        MoveDefaultPreset(prefs, suggested_path, renamed_path);
+        CHECK(IsDefaultPreset(prefs, user_path));
+        MoveDefaultPreset(prefs, user_path, renamed_path);
+        CHECK(IsDefaultPreset(prefs, renamed_path));
+        ClearDefaultPreset(prefs);
+        CHECK(!ResolveDefaultPreset(prefs));
+
+        SetSuggestedDefaultPreset(prefs, suggested_path);
+        MoveDefaultPreset(prefs, user_path, renamed_path);
+        CHECK(IsDefaultPreset(prefs, suggested_path));
+    }
 
     ClearDefaultPreset(prefs);
     CHECK(!ResolveDefaultPreset(prefs));

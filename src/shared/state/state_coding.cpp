@@ -2280,6 +2280,30 @@ bool PresetFilePredatesEmbeddedUuid(u16 state_version) {
     return state_version < ToInt(StateVersion::AddedPresetUuid);
 }
 
+Optional<PresetNameError> ValidatePresetName(String name, usize max_size, Span<String const> existing_names) {
+    if (!name.size) return PresetNameError::Empty;
+    if (name.size > max_size) return PresetNameError::TooLong;
+    if (!IsValidUtf8(name)) return PresetNameError::InvalidCharacters;
+    // Everything after the first dot of a filename is its extension, so a dot can't be part of a name.
+    for (auto const c : name)
+        if ((u8)c < 0x20 || Contains(".:*?\"<>/\\|"_s, c)) return PresetNameError::InvalidCharacters;
+    // Case-insensitive because most Windows and macOS filesystems are.
+    for (auto const existing : existing_names)
+        if (IsEqualToCaseInsensitiveAscii(existing, name)) return PresetNameError::AlreadyExists;
+    return k_nullopt;
+}
+
+String PresetNameErrorString(PresetNameError error) {
+    switch (error) {
+        case PresetNameError::Empty: return "Name can't be empty"_s;
+        case PresetNameError::TooLong: return "Name is too long"_s;
+        case PresetNameError::InvalidCharacters:
+            return "Name contains characters that can't be used in a file name"_s;
+        case PresetNameError::AlreadyExists: return "A preset with this name already exists"_s;
+    }
+    PanicIfReached();
+}
+
 ErrorCodeOr<void> SavePresetFile(String path, StateSnapshot const& state, bool write_experiment_params) {
     ASSERT(path.size);
     ASSERT(IsValidUtf8(path));
@@ -3532,7 +3556,20 @@ TEST_CASE(TestDecodeSanitisesParamValues) {
     return k_success;
 }
 
+TEST_CASE(TestPresetNames) {
+    auto const existing = Array {"Slow Drift"_s};
+    CHECK(!ValidatePresetName("Tight Loop"_s, 64, existing));
+    CHECK(ValidatePresetName(""_s, 64, existing) == PresetNameError::Empty);
+    CHECK(ValidatePresetName("Tight Loop"_s, 5, existing) == PresetNameError::TooLong);
+    CHECK(ValidatePresetName("slow drift"_s, 64, existing) == PresetNameError::AlreadyExists);
+    CHECK(ValidatePresetName("a/b"_s, 64, existing) == PresetNameError::InvalidCharacters);
+    CHECK(ValidatePresetName(".hidden"_s, 64, existing) == PresetNameError::InvalidCharacters);
+    CHECK(ValidatePresetName("v1.2 Pad"_s, 64, existing) == PresetNameError::InvalidCharacters);
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterStateCodingTests) {
+    REGISTER_TEST(TestPresetNames);
     REGISTER_TEST(TestAdaptPreservesLegacyAudio);
     REGISTER_TEST(TestAdaptPreservesLegacyAudioUnderMacros);
     REGISTER_TEST(TestLoadingOldFiles);

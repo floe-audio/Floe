@@ -6,6 +6,7 @@
 #include "base/threading/async_operation.hpp"
 
 #include "shared/state/section_preset.hpp"
+#include "shared/state/state_coding.hpp"
 #include "shared/state/state_snapshot.hpp"
 
 #include "gui/core/gui_fwd.hpp"
@@ -53,7 +54,7 @@ struct SectionMenuState {
     bool focus_name_input {}; // Pending request.
     BoundedString<k_max_section_preset_name_size> name_input {};
     BoundedString<k_max_section_preset_name_size> rename_target {};
-    Optional<SectionPresetNameError> name_error {};
+    Optional<PresetNameError> name_error {};
 };
 
 ErrorCodeOr<SectionPresetJobResult> DoSectionPresetJob(SectionPresetJob const& job);

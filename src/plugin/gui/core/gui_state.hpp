@@ -33,6 +33,7 @@
 #include "gui/framework/renderer.hpp"
 #include "gui/overlays/gui_confirmation_dialog.hpp"
 #include "gui/overlays/gui_notifications.hpp"
+#include "gui/overlays/gui_rename_preset_dialog.hpp"
 #include "gui/panels/gui_bot_panel.hpp"
 #include "gui/panels/gui_feedback_panel.hpp"
 #include "gui/panels/gui_info_panel.hpp"
@@ -195,6 +196,7 @@ struct GuiState : EngineListener {
     FileTrasher file_trasher;
     LicenseFileReadOperation license_file_read;
     SectionMenuState section_menu_state;
+    RenamePresetDialogState rename_preset_dialog_state;
 };
 
 void GuiUpdate(GuiState& g);

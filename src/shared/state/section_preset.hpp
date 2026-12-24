@@ -41,10 +41,5 @@ Optional<String> SectionPresetTypeIdOfData(Span<u8 const> data);
 // Fails if the data is for a different type of section.
 ErrorCodeOr<StateSnapshot> DecodeSectionPreset(Span<u8 const> data, String expected_type_id);
 
-enum class SectionPresetNameError : u8 { Empty, TooLong, InvalidCharacters, AlreadyExists };
-
-// 'name' should have no surrounding whitespace.
-Optional<SectionPresetNameError> ValidateSectionPresetName(String name, Span<String const> existing_names);
-
 // Sorted names of the presets in the folder. A folder that doesn't exist has no presets.
 ErrorCodeOr<Span<String>> ListSectionPresets(String folder, Arena& arena);

@@ -7,6 +7,8 @@
 
 #include "shared/app/common_errors.hpp"
 
+#include "gui/panels/gui_save_preset_panel.hpp"
+
 constexpr u64 k_save_preset_last_path_store_id = HashFnv1a("file_picker.save_preset_last_path");
 constexpr u64 k_load_license_last_path_store_id = HashFnv1a("file_picker.load_license_last_path");
 constexpr u64 k_load_preset_last_path_store_id = HashFnv1a("file_picker.load_preset_last_path");
@@ -144,43 +146,26 @@ void OpenFilePickerLoadLicenseFile(FilePickerState& state, persistent_store::Sto
     state.data = FilePickerStateType::LoadLicenseFile;
 }
 
-static String FirstTimeSavePresetFolder(FloePaths const& paths, Arena& arena) {
-    auto const base = paths.always_scanned_folder[ToInt(ScanFolderType::Presets)];
-    auto const user_dir = path::Join(arena, Array {base, "User"_s});
-    auto _ = CreateDirectory(user_dir, {.create_intermediate_directories = true});
-    return user_dir;
+Optional<String> ChosenSavePresetFolder(persistent_store::Store& store, Arena& arena) {
+    if (auto const persisted = PersistedFolder(store, PresetLastPathStoreId(PresetFilePickerMode::Save)))
+        return arena.Clone(*persisted);
+    return k_nullopt;
 }
 
-void OpenFilePickerSavePreset(FilePickerState& state,
-                              FloePaths const& paths,
-                              persistent_store::Store& store) {
-    static constexpr auto k_save_preset_wildcards = Array {String {"*" FLOE_PRESET_FILE_EXTENSION}};
-    static constexpr auto k_filters = ArrayT<FilePickerDialogOptions::FileFilter>({
-        {
-            .description = "Floe Preset"_s,
-            .wildcard_filters = k_save_preset_wildcards,
-        },
-    });
-
+void OpenFilePickerSavePresetFolder(FilePickerState& state, String default_folder) {
     auto& out = GuiIo().out;
-
-    auto const persisted = PersistedFolder(store, PresetLastPathStoreId(PresetFilePickerMode::Save));
-    auto const default_folder =
-        persisted ? *persisted : FirstTimeSavePresetFolder(paths, out.file_picker_options_arena);
 
     out.file_picker_dialog =
         FilePickerDialogOptions {
-            .type = FilePickerDialogOptions::Type::SaveFile,
-            .title = "Save Floe Preset",
+            .type = FilePickerDialogOptions::Type::SelectFolder,
+            .title = "Select Folder for Presets",
             .default_folder = default_folder,
-            .default_filename = "untitled" FLOE_PRESET_FILE_EXTENSION,
-            .filters = k_filters,
+            .filters = {},
             .allow_multiple_selection = false,
-            .force_default_folder = true,
         }
             .Clone(out.file_picker_options_arena);
 
-    state.data = FilePickerStateType::SavePreset;
+    state.data = FilePickerStateType::SavePresetFolder;
 }
 
 void OpenFilePickerLoadPreset(FilePickerState& state,
@@ -270,10 +255,11 @@ void CheckForFilePickerResults(GuiFrameInput const& frame_input,
             RememberPickedFileFolder(store, k_load_license_last_path_store_id, license_path);
             break;
         }
-        case FilePickerStateType::SavePreset: {
-            auto const& saved_path = frame_input.file_picker_results.First();
-            RememberPickedFileFolder(store, PresetLastPathStoreId(PresetFilePickerMode::Save), saved_path);
-            SaveCurrentStateToFile(context.engine, saved_path);
+        case FilePickerStateType::SavePresetFolder: {
+            RememberFolder(store,
+                           PresetLastPathStoreId(PresetFilePickerMode::Save),
+                           frame_input.file_picker_results.First());
+            SetSaveDestination(context.save_preset_panel_state, store, SaveDestination::Other);
             break;
         }
         case FilePickerStateType::LoadPreset: {

@@ -368,6 +368,27 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                     .button_fired) {
                 if (containing_folder) OpenFolderInFileBrowser(*containing_folder);
             }
+
+            {
+                auto& preset_server = g.engine.shared_engine_systems.preset_server;
+                StartScanningIfNeeded(preset_server);
+                auto const read = BeginReadFolders(preset_server, g.scratch_arena);
+                DEFER { EndReadFolders(preset_server, read.handle); };
+
+                auto const preset = preset_path.size ? FindPresetByPath(read.snapshot, preset_path)
+                                                     : Optional<PresetLocation> {};
+                if (MenuItem(
+                        g.builder,
+                        root,
+                        {
+                            .text = "Rename…",
+                            .mode = preset ? MenuItemOptions::Mode::Active : MenuItemOptions::Mode::Disabled,
+                            .no_icon_gap = true,
+                        })
+                        .button_fired &&
+                    preset)
+                    OpenRenamePresetDialog(g.imgui, g.rename_preset_dialog_state, *preset);
+            }
         });
 
         DoBox(builder,
@@ -461,6 +482,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                     .persistent_store = g.shared_engine_systems.persistent_store,
                     .file_trasher = g.file_trasher,
                     .confirmation_dialog_state = g.confirmation_dialog_state,
+                    .rename_preset_dialog_state = g.rename_preset_dialog_state,
                     .frame_context = frame_context,
                 };
                 context.Init(g.scratch_arena);
@@ -491,6 +513,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                     .persistent_store = g.shared_engine_systems.persistent_store,
                     .file_trasher = g.file_trasher,
                     .confirmation_dialog_state = g.confirmation_dialog_state,
+                    .rename_preset_dialog_state = g.rename_preset_dialog_state,
                     .frame_context = frame_context,
                 };
                 context.Init(g.scratch_arena);
@@ -521,6 +544,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                     .persistent_store = g.shared_engine_systems.persistent_store,
                     .file_trasher = g.file_trasher,
                     .confirmation_dialog_state = g.confirmation_dialog_state,
+                    .rename_preset_dialog_state = g.rename_preset_dialog_state,
                     .frame_context = frame_context,
                 };
                 context.Init(g.scratch_arena);
@@ -536,7 +560,7 @@ static void DoPresetBox(GuiBuilder& builder, GuiState& g, GuiFrameContext const&
                 builder,
                 preset_box,
                 ICON_FA_FLOPPY_DISK,
-                "Open the save panel.\n\nFrom there you can set the preset's name, tags, description and other details, then either overwrite the existing preset or save it as a new file."_s,
+                "Open the save panel.\n\nFrom there you can set the preset's name, folder, tags, description and other details, then either overwrite the existing preset or save it as a new one."_s,
                 0.8f,
                 3);
             if (preset_save.button_fired) g.imgui.OpenModalViewport(g.save_preset_panel_state.k_panel_id);

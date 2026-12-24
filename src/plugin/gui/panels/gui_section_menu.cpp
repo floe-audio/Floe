@@ -202,17 +202,6 @@ static void StopNaming(SectionMenuState& state) {
     state.name_error = k_nullopt;
 }
 
-static String NameErrorString(SectionPresetNameError error) {
-    switch (error) {
-        case SectionPresetNameError::Empty: return "Name can't be empty"_s;
-        case SectionPresetNameError::TooLong: return "Name is too long"_s;
-        case SectionPresetNameError::InvalidCharacters:
-            return "Name contains characters that can't be used in a file name"_s;
-        case SectionPresetNameError::AlreadyExists: return "A preset with this name already exists"_s;
-    }
-    PanicIfReached();
-}
-
 // Replaces the menu's items while a preset is being named.
 static void
 DoNaming(GuiState& g, Box root, SectionMenuOptions const& options, SectionPresetType const& type) {
@@ -281,7 +270,7 @@ DoNaming(GuiState& g, Box root, SectionMenuOptions const& options, SectionPreset
         DoBox(builder,
               container,
               {
-                  .text = NameErrorString(*state.name_error),
+                  .text = PresetNameErrorString(*state.name_error),
                   .font = FontType::BodyItalic,
                   .text_colour = Col {.c = Col::Red},
               });
@@ -296,7 +285,8 @@ DoNaming(GuiState& g, Box root, SectionMenuOptions const& options, SectionPreset
             if (!is_rename || existing != (String)state.rename_target)
                 other_names[num_other_names++] = existing;
 
-        state.name_error = ValidateSectionPresetName(name, other_names.SubSpan(0, num_other_names));
+        state.name_error =
+            ValidatePresetName(name, k_max_section_preset_name_size, other_names.SubSpan(0, num_other_names));
         if (!state.name_error) {
             if (is_rename)
                 SubmitRenameJob(g, options.section, type, state.rename_target, name);

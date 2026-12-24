@@ -21,6 +21,9 @@ Optional<DefaultPreset> ResolveDefaultPreset(prefs::PreferencesTable const& pref
 void SetDefaultPreset(prefs::Preferences& prefs, String path);
 void SetSuggestedDefaultPreset(prefs::Preferences& prefs, String path);
 
+// The preset file at from_path is at to_path instead. Does nothing if it isn't a default.
+void MoveDefaultPreset(prefs::Preferences& prefs, String from_path, String to_path);
+
 // Removes both the explicit and the suggested default.
 void ClearDefaultPreset(prefs::Preferences& prefs);
 

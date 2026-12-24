@@ -290,18 +290,19 @@ void PresetRightClickMenu(GuiBuilder& builder,
                                 .direction = Direction::Column,
                             });
 
-    struct PresetAndFolder {
-        PresetFolder const& folder;
-        PresetFolder::Preset const& preset;
-    };
-
-    auto const find_preset = [&](u64 hash) -> Optional<PresetAndFolder> {
-        for (auto const& folder : context.presets_snapshot.folders) {
-            for (auto const& preset : folder->folder->presets)
-                if (preset.full_path_hash == hash) return PresetAndFolder {*folder->folder, preset};
+    auto const preset = ({
+        Optional<PresetLocation> found {};
+        for (auto const& listing : context.presets_snapshot.folders) {
+            for (auto const& p : listing->folder->presets)
+                if (p.full_path_hash == menu_state.item_hash) found.Emplace(*listing, p);
+            if (found) break;
         }
-        return k_nullopt;
-    };
+        found;
+    });
+    if (!preset) return;
+
+    auto const& folder = *preset->listing.folder;
+    auto const full_path = folder.FullPathForPreset(preset->preset, builder.arena);
 
     if (MenuItem(builder,
                  root,
@@ -309,17 +310,11 @@ void PresetRightClickMenu(GuiBuilder& builder,
                      .text = "Open Containing Folder",
                      .is_selected = false,
                  })
-            .button_fired) {
-        if (auto const preset = find_preset(menu_state.item_hash)) {
-            OpenFolderInFileBrowser(
-                path::Join(builder.arena, Array {preset->folder.scan_folder, preset->folder.folder}));
-        }
-    }
+            .button_fired)
+        OpenFolderInFileBrowser(path::Join(builder.arena, Array {folder.scan_folder, folder.folder}));
+
     {
-        auto const preset = find_preset(menu_state.item_hash);
-        auto const full_path =
-            preset ? preset->folder.FullPathForPreset(preset->preset, builder.arena) : String {};
-        auto const is_default = full_path.size && IsDefaultPreset(context.prefs, full_path);
+        auto const is_default = IsDefaultPreset(context.prefs, full_path);
         if (MenuItem(builder,
                      root,
                      {
@@ -329,24 +324,28 @@ void PresetRightClickMenu(GuiBuilder& builder,
                 .button_fired) {
             if (is_default)
                 ClearDefaultPreset(context.prefs);
-            else if (full_path.size)
+            else
                 SetDefaultPreset(context.prefs, full_path);
         }
     }
+
+    if (MenuItem(builder,
+                 root,
+                 {
+                     .text = "Rename…",
+                     .is_selected = false,
+                 })
+            .button_fired)
+        OpenRenamePresetDialog(builder.imgui, context.rename_preset_dialog_state, *preset);
+
     if (MenuItem(builder,
                  root,
                  {
                      .text = "Send file to " TRASH_NAME,
                      .is_selected = false,
                  })
-            .button_fired) {
-        if (auto const preset = find_preset(menu_state.item_hash)) {
-            RequestTrash(context.file_trasher,
-                         TrashItemType::PresetFile,
-                         preset->folder.FullPathForPreset(preset->preset, builder.arena));
-        }
-    }
-    // TODO: add rename option
+            .button_fired)
+        RequestTrash(context.file_trasher, TrashItemType::PresetFile, full_path);
 }
 
 void PresetFolderRightClickMenu(GuiBuilder& builder,

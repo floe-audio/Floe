@@ -99,6 +99,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterPresetDescriptionTests)                                                                        \
     X(RegisterPresetLuaCodecTests)                                                                           \
     X(RegisterPresetServerTests)                                                                             \
+    X(RegisterRenamePresetDialogTests)                                                                       \
     X(RegisterRandomTests)                                                                                   \
     X(RegisterSampleLibraryServerTests)                                                                      \
     X(RegisterScanFoldersTests)                                                                              \
