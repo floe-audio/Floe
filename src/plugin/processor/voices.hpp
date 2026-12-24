@@ -362,10 +362,13 @@ void ChokeVoices(VoicePool& pool,
                  Span<VoiceStartParams::SamplerParams::Region const> starting_regions,
                  f32 sample_rate);
 
-// Fades out the layer's sounding notes over a short fixed time, for a legato note that's about to start.
-// The time is fixed because the volume envelope's release also shapes the last note of a phrase, where a
-// long tail is wanted. Release samples are left to play out.
-void CrossfadeOutVoicesForLegato(VoicePool& pool, VoiceProcessingController& controller, f32 sample_rate);
+// Fades out the layer's sounding notes for a legato note that's about to start. The volume envelope's
+// release isn't used because it also shapes the last note of a phrase, where a long tail is wanted. Release
+// samples are left to play out.
+void CrossfadeOutVoicesForLegato(VoicePool& pool,
+                                 VoiceProcessingController& controller,
+                                 f32 sample_rate,
+                                 f32 crossfade_ms);
 
 // The GUI only ever sees the most recent publish, so publish_gui_markers need only be set for the last
 // sub-block of a host block.

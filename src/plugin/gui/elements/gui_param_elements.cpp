@@ -1392,7 +1392,9 @@ Box DoIntParameter(GuiState& g,
     auto const format_value = [&]() -> String {
         if (options.midi_note_names) return NoteName(CheckedCast<u7>(param.IntValue<int>()));
         auto const format_str = options.always_show_plus ? "{+}"_s : "{}"_s;
-        return Format(g.scratch_arena, format_str, param.IntValue<int>());
+        auto const number = Format(g.scratch_arena, format_str, param.IntValue<int>());
+        if (!options.unit.size) return number;
+        return Format(g.scratch_arena, "{} {}", number, options.unit);
     };
 
     auto const display_string = format_value();
@@ -1457,7 +1459,10 @@ Box DoIntParameter(GuiState& g,
                 if (options.midi_note_names) {
                     if (auto const midi_note = MidiNoteFromName(*dragger_result.new_string_value))
                         new_val = (f32)midi_note.Value();
-                } else if (auto const o = ParseInt(*dragger_result.new_string_value, ParseIntBase::Decimal)) {
+                } else if (usize num_chars_read = 0;
+                           auto const o = ParseInt(*dragger_result.new_string_value,
+                                                   ParseIntBase::Decimal,
+                                                   options.unit.size ? &num_chars_read : nullptr)) {
                     new_val = (f32)Clamp((int)o.Value(),
                                          (int)param.info.linear_range.min,
                                          (int)param.info.linear_range.max);

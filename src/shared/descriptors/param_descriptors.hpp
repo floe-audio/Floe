@@ -122,6 +122,7 @@ enum class LayerParamIndex : u8 {
 
     // Successor of the monophonic mode param, with the legato mode.
     MonophonicMode,
+    LegatoTime,
 
     Count,
 };
@@ -4533,6 +4534,24 @@ consteval auto CreateParams() {
                 "Monophonic decides what happens when notes on this layer overlap. Left off, the layer is polyphonic and every note you play gets a voice of its own; the other modes hold it to one note at a time, in different ways.\n\n"
                 "It's set per layer, so a monophonic lead can sit on top of a polyphonic pad in the same preset.\n\n"
                 "The arpeggiator handles its own notes, so this has no effect while the arpeggiator is running on this layer."_s,
+        };
+        lp(LegatoTime) = Args {
+            .id = id(region, 109), // never change
+            .id_string = LAYER_ID("config.legato_time"),
+            .added_in_generation = 10,
+            .value_config =
+                ParamDescriptor::ConstructorArgs::ValueConfig {
+                    .linear_range = {1, 500},
+                    .projection = k_nullopt,
+                    .default_linear_value = 50,
+                    .display_format = ParamDisplayFormat::Ms,
+                    .value_type = ParamValueType::Int,
+                },
+            .modules = {layer_module, ParameterModule::Config},
+            .name = "Legato Time"_s,
+            .gui_label = "Legato Time"_s,
+            .tooltip =
+                "Legato Time sets how long the previous note takes to crossfade into the new one when Monophonic is set to Legato. Short times give a crisp change of note; longer times blur one note into the next."_s,
         };
         lp(MidiTranspose) = Args {
             .id = id(region, 48), // never change

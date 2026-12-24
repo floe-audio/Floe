@@ -412,7 +412,10 @@ static bool HandleMonophonicNoteOn(LayerProcessor& layer,
 
         case param_values::MonophonicMode::Legato:
             if (is_legato_note)
-                CrossfadeOutVoicesForLegato(voice_pool, layer.voice_controller, context.sample_rate);
+                CrossfadeOutVoicesForLegato(voice_pool,
+                                            layer.voice_controller,
+                                            context.sample_rate,
+                                            layer.legato_time_ms);
             else
                 EndVoicesForRetrigger(layer, voice_pool, context.sample_rate);
             return true;
@@ -1059,6 +1062,9 @@ void ProcessLayerChanges(LayerProcessor& layer,
         layer.monophonic_mode = *p;
         if (*p != param_values::MonophonicMode::Latch) layer.monophonic_latch = false;
     }
+
+    if (auto const p = changed.IntValue<u16>(layer_index, LayerParamIndex::LegatoTime))
+        layer.legato_time_ms = (f32)*p;
 
     if (auto const p = changed.IntValue<u7>(layer_index, LayerParamIndex::KeyRangeLow))
         controller.key_range_low = *p;

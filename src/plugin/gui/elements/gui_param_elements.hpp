@@ -84,6 +84,7 @@ struct IntParameterComponentOptions {
     bool greyed_out = false;
     bool always_show_plus = false;
     bool midi_note_names = false;
+    String unit {}; // Shown after the value, e.g. "ms".
     bool label = true;
     String override_tooltip {};
     String override_label {};

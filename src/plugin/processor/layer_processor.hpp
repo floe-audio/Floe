@@ -268,6 +268,7 @@ struct LayerProcessor {
     f32 tune_semitone = 0;
     f32 tune_cents = 0;
     param_values::MonophonicMode monophonic_mode {};
+    f32 legato_time_ms {50};
     bool monophonic_latch {};
     u7 most_recent_note_on_key {};
 

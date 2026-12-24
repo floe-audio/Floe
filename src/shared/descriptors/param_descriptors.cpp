@@ -567,6 +567,11 @@ bool IsParamCurrentlyRelevant(ParamIndex index, StaticSpan<f32 const, k_num_para
             case LayerParamIndex::ArpOctavePolyrate:
             case LayerParamIndex::ArpOneShot: return layer_is_on(ln, LayerParamIndex::ArpOn);
 
+            case LayerParamIndex::LegatoTime:
+                return ParamToInt<param_values::MonophonicMode>(
+                           layer_linear(ln, LayerParamIndex::MonophonicMode)) ==
+                       param_values::MonophonicMode::Legato;
+
             case LayerParamIndex::MpePressDestination:
             case LayerParamIndex::MpeSlideDestination: return true;
             case LayerParamIndex::MpePressAmount:
@@ -1144,7 +1149,7 @@ TEST_CASE(TestParamGenerationsMatchSnapshot) {
     static constexpr u8 k_gen8_layer[] = {103, 104, 105, 106};
     static constexpr u8 k_gen9_layer[] = {107};
     static constexpr u8 k_gen10_master[] = {155};
-    static constexpr u8 k_gen10_layer[] = {108};
+    static constexpr u8 k_gen10_layer[] = {108, 109};
 
     static constexpr GenerationIds k_generations[] = {
         {.master = k_gen0_master, .layer = k_gen0_layer},

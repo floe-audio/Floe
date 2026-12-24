@@ -1617,11 +1617,13 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
     // Monophonic mode
     {
         auto const param = params.DescribedValue(layer_index, LayerParamIndex::MonophonicMode);
+        auto const is_legato =
+            param.IntValue<param_values::MonophonicMode>() == param_values::MonophonicMode::Legato;
 
         auto const row = DoBox(g.builder,
                                page,
                                {
-                                   .gap = k_page_row_gap_x,
+                                   .gap = k_narrow_control_gap_x,
                                    .direction = Direction::Row,
                                    .cross_align = CrossAlign::Middle,
                                });
@@ -1633,10 +1635,31 @@ static void DoConfigPage(GuiState& g, u8 layer_index, Box parent) {
                   .text_colour = k_glass_text_col,
                   .text_justify = TextJustification::CentredRight,
                   .size = {k_play_label_width, k_font_body_size},
+                  .margins {.r = k_page_row_gap_x - k_narrow_control_gap_x},
                   .tooltip = FunctionRef<String()> {[&]() -> String { return param.info.tooltip; }},
               });
 
-        DoMenuParameter(g, row, param, {.width = k_wide_control_width, .label = false});
+        // In Legato mode the menu makes room for the legato time, keeping the row's overall width.
+        DoMenuParameter(g,
+                        row,
+                        param,
+                        {
+                            .width = (f32)(is_legato ? k_wide_control_width - k_narrow_control_gap_x -
+                                                           k_narrow_control_width
+                                                     : k_wide_control_width),
+                            .label = false,
+                        });
+
+        if (is_legato)
+            DoIntParameter(g,
+                           row,
+                           params.DescribedValue(layer_index, LayerParamIndex::LegatoTime),
+                           {
+                               .width = k_narrow_control_width,
+                               .unit = "ms"_s,
+                               .label = false,
+                           });
+
         RegisterLayerNamedRect(g, layer_index, "config.monophonic"_s, row);
     }
 

@@ -865,10 +865,14 @@ void ChokeVoices(VoicePool& pool,
     }
 }
 
-void CrossfadeOutVoicesForLegato(VoicePool& pool, VoiceProcessingController& controller, f32 sample_rate) {
+void CrossfadeOutVoicesForLegato(VoicePool& pool,
+                                 VoiceProcessingController& controller,
+                                 f32 sample_rate,
+                                 f32 crossfade_ms) {
+    ASSERT(crossfade_ms > 0);
     for (auto& v : pool.EnumerateActiveLayerVoices(controller)) {
         if (v.disable_vol_env) continue;
-        v.volume_fade.SetAsFadeOutIfNotAlready(sample_rate, 50);
+        v.volume_fade.SetAsFadeOutIfNotAlready(sample_rate, crossfade_ms);
     }
 }
 
@@ -2545,7 +2549,7 @@ TEST_CASE(TestCrossfadeOutVoicesForLegato) {
 
     SUBCASE("a sounding note is faded out, with its envelope left alone") {
         StartTestSamplerVoice(fix, region, audio_data, 60, 0.8f, false);
-        CrossfadeOutVoicesForLegato(*fix.pool, fix.controller, fix.context.sample_rate);
+        CrossfadeOutVoicesForLegato(*fix.pool, fix.controller, fix.context.sample_rate, 50);
         for (auto& v : fix.pool->EnumerateActiveVoices()) {
             CHECK(v.volume_fade.IsFadingOut());
             CHECK(v.vol_env.state != adsr::State::Release);
@@ -2562,9 +2566,19 @@ TEST_CASE(TestCrossfadeOutVoicesForLegato) {
         CHECK_EQ(fix.pool->num_active_voices.Load(LoadMemoryOrder::Relaxed), 0u);
     }
 
+    SUBCASE("the fade lasts for the time given") {
+        StartTestSamplerVoice(fix, region, audio_data, 60, 0.8f, false);
+        CrossfadeOutVoicesForLegato(*fix.pool, fix.controller, fix.context.sample_rate, 5);
+
+        // Longer than 5 ms, shorter than the 50 ms of the case above.
+        for (auto _ : Range(1024 / k_block_size_max))
+            ProcessVoices(*fix.pool, k_block_size_max, fix.context, true);
+        CHECK_EQ(fix.pool->num_active_voices.Load(LoadMemoryOrder::Relaxed), 0u);
+    }
+
     SUBCASE("a release sample is left to play out") {
         StartTestSamplerVoice(fix, region, audio_data, 60, 0.8f, true);
-        CrossfadeOutVoicesForLegato(*fix.pool, fix.controller, fix.context.sample_rate);
+        CrossfadeOutVoicesForLegato(*fix.pool, fix.controller, fix.context.sample_rate, 50);
         for (auto& v : fix.pool->EnumerateActiveVoices())
             CHECK(!v.volume_fade.IsFadingOut());
     }

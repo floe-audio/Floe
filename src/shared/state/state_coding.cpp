@@ -665,6 +665,9 @@ enum class StateVersion : u16 {
     // Added the Timbre 2 knob, for instruments with a second dimension of crossfade layers.
     AddedTimbre2,
 
+    // Added the Legato Time parameter: how long the legato monophonic mode crossfades between notes.
+    AddedLegatoTime,
+
     LatestPlusOne,
     Latest = LatestPlusOne - 1,
 };
@@ -679,7 +682,7 @@ static void AdaptNewerParams(StateSnapshot& state, StateVersion version, StateSo
     // Experimental params don't need a state version bump or adaptation code here. They
     // are automatically defaulted on load if not present in the file (see CodeState).
     // Non-experimental params DO require a version bump and adaptation code.
-    static_assert(k_num_non_experimental_parameters == 435,
+    static_assert(k_num_non_experimental_parameters == 438,
                   "You have changed the number of non-experimental parameters. You "
                   "must bump the state version number and handle setting the new "
                   "parameters to backwards-compatible states so old presets don't "
@@ -977,6 +980,13 @@ static void AdaptNewerParams(StateSnapshot& state, StateVersion version, StateSo
     if (version < StateVersion::AddedTimbre2)
         state.LinearParam(ParamIndex::MasterTimbre2) =
             k_param_descriptors[ToInt(ParamIndex::MasterTimbre2)].default_linear_value;
+
+    // The legato mode didn't exist before its time parameter, so any value is inactive.
+    if (version < StateVersion::AddedLegatoTime)
+        for (auto const layer_index : Range(k_num_layers)) {
+            auto const index = ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::LegatoTime);
+            state.LinearParam(index) = k_param_descriptors[ToInt(index)].default_linear_value;
+        }
 
     // When sustain is at max, decay has no audible effect but a short value causes the GUI's
     // decay handle to overlap with the attack point, which looks confusing. Set it to 200ms so
@@ -2329,6 +2339,25 @@ TEST_CASE(TestAdaptDefaultsTimbre2) {
     return k_success;
 }
 
+TEST_CASE(TestAdaptDefaultsLegatoTime) {
+    for (auto const source : Array {StateSource::PresetFile, StateSource::Daw}) {
+        for (auto const layer_index : Range(k_num_layers)) {
+            auto const index = ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::LegatoTime);
+            auto state = DefaultStateSnapshot();
+
+            state.LinearParam(index) = 200;
+            AdaptNewerParams(state, StateVersion::AddedTimbre2, source);
+            CHECK_EQ(state.LinearParam(index), 50.0f);
+
+            state.LinearParam(index) = 200;
+            AdaptNewerParams(state, StateVersion::AddedLegatoTime, source);
+            CHECK_EQ(state.LinearParam(index), 200.0f);
+        }
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestAdaptOldWaveformLayersKeepFlatVelocityAndNoKeyRangeFades) {
     auto const flat_curve = ModerniseVelocityToCurve(param_values::VelocityMappingMode::None, 0);
     auto const fade_param = [](u8 layer_index, LayerParamIndex fade) {
@@ -3483,6 +3512,7 @@ TEST_REGISTRATION(RegisterStateCodingTests) {
     REGISTER_TEST(TestParsersHandleInvalidData);
     REGISTER_TEST(TestAdaptPreAddedLayerVelocityCurvesParams);
     REGISTER_TEST(TestAdaptDefaultsTimbre2);
+    REGISTER_TEST(TestAdaptDefaultsLegatoTime);
     REGISTER_TEST(TestAdaptOldWaveformLayersKeepFlatVelocityAndNoKeyRangeFades);
     REGISTER_TEST(TestPresetUuidRoundTrip);
     REGISTER_TEST(TestDecodeSanitisesParamValues);
