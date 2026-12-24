@@ -64,6 +64,10 @@ constexpr bool IsOneShotTriggerEvent(TriggerEvent e) {
     return false;
 }
 
+// Which note-ons play a region, relative to the notes already held. The layer only tells first notes and
+// legato notes apart when its monophonic mode is legato; otherwise every note is a first note.
+enum class LegatoTrigger : u8 { Always, FirstNote, LegatoNote, Count };
+
 enum class LoopMode : u8 { Standard, PingPong, Count };
 
 enum class LoopRequirement : u8 { Default, AlwaysLoop, NeverLoop, Count };
@@ -108,6 +112,10 @@ struct Region {
         // 0 means none. Starting a region in a choke group ends the voices of the regions choked by it.
         u8 choke_group {};
         u8 choked_by_group {};
+
+        LegatoTrigger legato_trigger {LegatoTrigger::Always};
+        // Semitones from the previous note to the new one. Only for LegatoNote regions; nullopt is any.
+        Optional<Range<s16>> legato_interval_range {};
 
         // private
         String round_robin_sequencing_group_name {"default-rr-group"};
@@ -229,6 +237,7 @@ struct Instrument {
     bool uses_timbre_layering {};
     FeatherAlgorithm feather_algorithm {};
     bool uses_choke_groups {};
+    bool uses_legato_triggers {};
     Array<Span<RoundRobinGroup>, ToInt(TriggerEvent::Count)> round_robin_sequence_groups {};
 };
 

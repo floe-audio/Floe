@@ -898,12 +898,17 @@ struct TableFields<Region::TriggerCriteria> {
         FeatherGroup,
         ChokeGroup,
         ChokedBy,
+        LegatoTrigger,
+        LegatoIntervalRange,
         AutoMapKeyRangeGroup,
         Count,
     };
 
     static constexpr char const* k_trigger_event_names[] = {"note-on", "note-off", "note-end", nullptr};
     static_assert(ArraySize(k_trigger_event_names) == ToInt(TriggerEvent::Count) + 1);
+
+    static constexpr char const* k_legato_trigger_names[] = {"always", "first-note", "legato-note", nullptr};
+    static_assert(ArraySize(k_legato_trigger_names) == ToInt(LegatoTrigger::Count) + 1);
 
     static constexpr FieldInfo FieldInfo(Field f) {
         switch (f) {
@@ -1094,6 +1099,46 @@ struct TableFields<Region::TriggerCriteria> {
                     .lua_type = LUA_TSTRING,
                     .required = false,
                     .set = [](SET_FIELD_VALUE_ARGS) { FIELD_OBJ.choked_by_name = StringFromTop(ctx); },
+                };
+            case Field::LegatoTrigger:
+                return {
+                    .name = "legato_trigger",
+                    .description_sentence =
+                        "Which notes play this region when the layer's Monophonic mode in Floe's GUI is set to Legato. always plays on every note. first-note plays only when no other key is held, so it suits samples that have the attack of a new phrase. legato-note plays only when another key is still held, so it suits samples of the transition from one note to the next. In any other Monophonic mode, every note is treated as a first note: first-note regions always play and legato-note regions never do. If a legato note finds no region to play, it plays as a first note. Only for note-on regions.",
+                    .example = FromNullTerminated(k_legato_trigger_names[2]),
+                    .default_value = FromNullTerminated(k_legato_trigger_names[0]),
+                    .lua_type = LUA_TSTRING,
+                    .required = false,
+                    .enum_options = k_legato_trigger_names,
+                    .set =
+                        [](SET_FIELD_VALUE_ARGS) {
+                            FIELD_OBJ.legato_trigger =
+                                (LegatoTrigger)luaL_checkoption(ctx.lua, -1, nullptr, k_legato_trigger_names);
+                        },
+                };
+            case Field::LegatoIntervalRange:
+                return {
+                    .name = "legato_interval_range",
+                    .description_sentence =
+                        "Limits a legato-note region to transitions of a particular size. The interval is the number of semitones from the previous note to the new note: positive when moving up the keyboard, negative when moving down. The start number is inclusive, the end is exclusive, so { 1, 3 } is a rise of 1 or 2 semitones and { -2, 0 } is a fall of 1 or 2 semitones. Combine with key_range, which is matched against the new note, to supply a different transition sample for each interval. Only for regions whose legato_trigger is legato-note.",
+                    .example = "{ 1, 3 }",
+                    .default_value = "any interval",
+                    .lua_type = LUA_TTABLE,
+                    .required = false,
+                    .is_array = LUA_TNUMBER,
+                    .set =
+                        [](SET_FIELD_VALUE_ARGS) {
+                            auto const vals = ListOfInts(ctx, 2, info);
+                            if (vals[0] < -127 || vals[1] > 128 || vals[0] >= vals[1])
+                                luaL_error(
+                                    ctx.lua,
+                                    "'%s' should be 2 numbers in the range [-127, 128], the first lower than the second",
+                                    info.name.data);
+                            FIELD_OBJ.legato_interval_range = Range<s16> {
+                                .start = (s16)vals[0],
+                                .end = (s16)vals[1],
+                            };
+                        },
                 };
             case Field::AutoMapKeyRangeGroup:
                 return {
@@ -4353,6 +4398,129 @@ TEST_CASE(TestChokeGroups) {
     return k_success;
 }
 
+TEST_CASE(TestLegatoTriggers) {
+    auto& arena = tester.scratch_arena;
+    Arena result_arena {PageAllocator::Instance()};
+
+    auto const read = [&](String region_defs) {
+        return ReadLua(FormatJoin(arena,
+                                  Array {
+                                      R"aaa(
+        local library = floe.new_library({
+            name = "Lib",
+            tagline = "tagline",
+            author = "Sam",
+            background_image_path = "",
+            icon_image_path = "",
+        })
+        local instrument = floe.new_instrument(library, {
+            name = "Inst1",
+        })
+        local add = function(trigger_criteria)
+            floe.add_region(instrument, {
+                path = "f",
+                root_key = 60,
+                trigger_criteria = trigger_criteria,
+            })
+        end
+        )aaa"_s,
+                                      region_defs,
+                                      "\nreturn library"_s,
+                                  }),
+                       FAKE_ABSOLUTE_PATH_PREFIX "test.lua",
+                       result_arena,
+                       arena);
+    };
+    auto const instrument = [&](LibraryPtrOrError const& r) -> Instrument const& {
+        if (auto err = r.TryGet<Error>()) tester.log.Error("Error: {}, {}", err->code, err->message);
+        REQUIRE(!r.Is<Error>());
+        auto inst_ptr = r.Get<Library*>()->insts_by_id.Find("Inst1");
+        REQUIRE(inst_ptr);
+        return **inst_ptr;
+    };
+
+    SUBCASE("no legato fields") {
+        auto const& inst = instrument(read("add({})"_s));
+        CHECK(!inst.uses_legato_triggers);
+        CHECK(inst.regions[0].trigger.legato_trigger == LegatoTrigger::Always);
+        CHECK(!inst.regions[0].trigger.legato_interval_range);
+    }
+
+    SUBCASE("first notes and legato notes with intervals") {
+        auto const& inst = instrument(read(R"aaa(
+        add({ legato_trigger = "always" })
+        add({ legato_trigger = "first-note" })
+        add({ legato_trigger = "legato-note" })
+        add({ legato_trigger = "legato-note", legato_interval_range = { 1, 3 } })
+        add({ legato_trigger = "legato-note", legato_interval_range = { -12, 0 } })
+        )aaa"));
+        CHECK(inst.uses_legato_triggers);
+        REQUIRE_EQ(inst.regions.size, 5u);
+        CHECK(inst.regions[0].trigger.legato_trigger == LegatoTrigger::Always);
+        CHECK(inst.regions[1].trigger.legato_trigger == LegatoTrigger::FirstNote);
+        CHECK(inst.regions[2].trigger.legato_trigger == LegatoTrigger::LegatoNote);
+        CHECK(!inst.regions[2].trigger.legato_interval_range);
+        CHECK(inst.regions[3].trigger.legato_interval_range == Range<s16> {1, 3});
+        CHECK(inst.regions[4].trigger.legato_interval_range == Range<s16> {-12, 0});
+    }
+
+    SUBCASE("only note-on regions can have a legato trigger") {
+        CHECK(read(R"aaa(add({ trigger_event = "note-off", legato_trigger = "first-note" }))aaa"_s)
+                  .Is<Error>());
+        CHECK(read(R"aaa(add({ trigger_event = "note-end", legato_trigger = "legato-note" }))aaa"_s)
+                  .Is<Error>());
+        CHECK(!read(R"aaa(add({ trigger_event = "note-off", legato_trigger = "always" }))aaa"_s).Is<Error>());
+    }
+
+    SUBCASE("an interval range needs a legato-note region") {
+        CHECK(read("add({ legato_interval_range = { 1, 3 } })"_s).Is<Error>());
+        CHECK(read(R"aaa(add({ legato_trigger = "first-note", legato_interval_range = { 1, 3 } }))aaa"_s)
+                  .Is<Error>());
+    }
+
+    SUBCASE("invalid values") {
+        CHECK(read(R"aaa(add({ legato_trigger = "legato" }))aaa"_s).Is<Error>());
+        CHECK(read(R"aaa(add({ legato_trigger = "legato-note", legato_interval_range = { 3, 3 } }))aaa"_s)
+                  .Is<Error>());
+        CHECK(read(R"aaa(add({ legato_trigger = "legato-note", legato_interval_range = { -128, 0 } }))aaa"_s)
+                  .Is<Error>());
+        CHECK(read(R"aaa(add({ legato_trigger = "legato-note", legato_interval_range = { 0, 129 } }))aaa"_s)
+                  .Is<Error>());
+    }
+
+    // First-note and legato-note regions never play on the same note, so they aren't counted as overlapping
+    // each other.
+    SUBCASE("feathered velocity layers can be repeated for first notes and legato notes") {
+        auto const r = read(R"aaa(
+        for _, legato_trigger in ipairs({ "first-note", "legato-note" }) do
+            add({
+                velocity_range = { 0, 60 },
+                feather_overlapping_velocity_layers = true,
+                legato_trigger = legato_trigger,
+            })
+            add({
+                velocity_range = { 40, 100 },
+                feather_overlapping_velocity_layers = true,
+                legato_trigger = legato_trigger,
+            })
+        end
+        )aaa");
+        CHECK(!r.Is<Error>());
+    }
+
+    SUBCASE("the same velocity layers without legato triggers overlap too many times") {
+        auto const r = read(R"aaa(
+        for _ = 1, 2 do
+            add({ velocity_range = { 0, 60 }, feather_overlapping_velocity_layers = true })
+            add({ velocity_range = { 40, 100 }, feather_overlapping_velocity_layers = true })
+        end
+        )aaa");
+        CHECK(r.Is<Error>());
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestRegionTrim) {
     auto& arena = tester.scratch_arena;
     Arena result_arena {PageAllocator::Instance()};
@@ -4579,6 +4747,7 @@ TEST_REGISTRATION(RegisterLibraryLuaTests) {
     REGISTER_TEST(sample_lib::TestSlices);
     REGISTER_TEST(sample_lib::TestFeathering);
     REGISTER_TEST(sample_lib::TestChokeGroups);
+    REGISTER_TEST(sample_lib::TestLegatoTriggers);
     REGISTER_TEST(sample_lib::TestRegionTrim);
     REGISTER_TEST(sample_lib::TestRegionEndFrame);
 }

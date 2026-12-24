@@ -187,6 +187,16 @@ static String TriggerEventString(sample_lib::TriggerEvent e) {
     return "unknown"_s;
 }
 
+static String LegatoTriggerString(sample_lib::LegatoTrigger t) {
+    switch (t) {
+        case sample_lib::LegatoTrigger::Always: return "always"_s;
+        case sample_lib::LegatoTrigger::FirstNote: return "first-note"_s;
+        case sample_lib::LegatoTrigger::LegatoNote: return "legato-note"_s;
+        case sample_lib::LegatoTrigger::Count: break;
+    }
+    return "unknown"_s;
+}
+
 static String SamplerCategoryString(sample_lib::SamplerCategory c) {
     switch (c) {
         case sample_lib::SamplerCategory::Empty: return "empty"_s;
@@ -265,6 +275,12 @@ static ErrorCodeOr<void> WriteRegion(Context& ctx, sample_lib::Region const& reg
     if (region.trigger.choke_group_name)
         TRY(WriteKeyValue(ctx, "choke_group", *region.trigger.choke_group_name));
     if (region.trigger.choked_by_name) TRY(WriteKeyValue(ctx, "choked_by", *region.trigger.choked_by_name));
+    if (region.trigger.legato_trigger != sample_lib::LegatoTrigger::Always)
+        TRY(WriteKeyValue(ctx, "legato_trigger", LegatoTriggerString(region.trigger.legato_trigger)));
+    if (auto const r = region.trigger.legato_interval_range) {
+        TRY(WriteKeyValue(ctx, "legato_interval_low", (s64)r->start));
+        TRY(WriteKeyValue(ctx, "legato_interval_high", (s64)r->end));
+    }
     TRY(WriteObjectEnd(ctx));
 
     TRY(WriteKeyObjectBegin(ctx, "loop"));

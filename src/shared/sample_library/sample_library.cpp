@@ -271,8 +271,18 @@ static auto BuildSorted(Allocator& arena, auto hash_table, FolderNode const* roo
     return result;
 }
 
+// A note is either a first note or a legato note with one interval, never both.
+static bool LegatoTriggersCanCoincide(Region const& a, Region const& b) {
+    if (a.trigger.legato_trigger == LegatoTrigger::Always) return true;
+    if (b.trigger.legato_trigger == LegatoTrigger::Always) return true;
+    if (a.trigger.legato_trigger != b.trigger.legato_trigger) return false;
+    if (!a.trigger.legato_interval_range || !b.trigger.legato_interval_range) return true;
+    return a.trigger.legato_interval_range->Overlaps(*b.trigger.legato_interval_range);
+}
+
 static bool CanTriggerTogether(Region const& a, Region const& b) {
     if (a.trigger.trigger_event != b.trigger.trigger_event) return false;
+    if (!LegatoTriggersCanCoincide(a, b)) return false;
     if (!a.trigger.key_range.Overlaps(b.trigger.key_range)) return false;
     if (!a.trigger.velocity_range.Overlaps(b.trigger.velocity_range)) return false;
     if (a.trigger.round_robin_index && b.trigger.round_robin_index &&
@@ -474,6 +484,28 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& s
                 region.trigger.choked_by_group = *group;
             }
 
+            switch (region.trigger.legato_trigger) {
+                case LegatoTrigger::Always: break;
+                case LegatoTrigger::FirstNote:
+                case LegatoTrigger::LegatoNote:
+                    inst.uses_legato_triggers = true;
+                    if (region.trigger.trigger_event != TriggerEvent::NoteOn)
+                        return String(
+                            Format(scratch_arena,
+                                   "Instrument '{}': {} has a legato_trigger but only note-on regions can",
+                                   inst.name,
+                                   path::Filename(region.path.str)));
+                    break;
+                case LegatoTrigger::Count: PanicIfReached();
+            }
+            if (region.trigger.legato_interval_range &&
+                region.trigger.legato_trigger != LegatoTrigger::LegatoNote)
+                return String(Format(scratch_arena,
+                                     "Instrument '{}': {} has a legato_interval_range but its legato_trigger "
+                                     "isn't legato-note",
+                                     inst.name,
+                                     path::Filename(region.path.str)));
+
             if (auto const& l = region.loop.builtin_loop) {
                 ++num_loops_per_mode[ToInt(l->mode)];
 
@@ -628,7 +660,8 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& s
                     region.trigger.round_robin_sequencing_group ==
                         other_region.trigger.round_robin_sequencing_group &&
                     region.trigger.key_range.Overlaps(other_region.trigger.key_range) &&
-                    region.trigger.velocity_range.Overlaps(other_region.trigger.velocity_range)) {
+                    region.trigger.velocity_range.Overlaps(other_region.trigger.velocity_range) &&
+                    LegatoTriggersCanCoincide(region, other_region)) {
                     if (num_overlaps == 0)
                         first_overlap = &other_region;
                     else if (num_overlaps == 1)
