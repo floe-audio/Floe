@@ -715,7 +715,6 @@ struct TableFields<Region::Playback> {
 
     enum class Field : u8 {
         KeytrackRequirement,
-        OneShot,
         Count,
     };
 
@@ -738,17 +737,6 @@ struct TableFields<Region::Playback> {
                             FIELD_OBJ.keytrack_requirement = (KeytrackRequirement)
                                 luaL_checkoption(ctx.lua, -1, nullptr, k_keytrack_requirement_names);
                         },
-                };
-            case Field::OneShot:
-                return {
-                    .name = "one_shot",
-                    .description_sentence =
-                        "If true, this region is a one-shot: it ignores the key being released, has no volume envelope, never loops, and plays out entirely - suitable for drum hits. When the layer is set to a granular mode this is ignored, and the region plays like any other. note-off and note-end regions are always one-shots.",
-                    .example = "false",
-                    .default_value = "false",
-                    .lua_type = LUA_TBOOLEAN,
-                    .required = false,
-                    .set = [](SET_FIELD_VALUE_ARGS) { FIELD_OBJ.one_shot = lua_toboolean(ctx.lua, -1); },
                 };
             case Field::Count: break;
         }
@@ -3586,7 +3574,6 @@ TEST_CASE(TestBasicFile) {
         path = "foo/file.flac",
         root_key = 10,
         trigger_criteria = { trigger_event = "note-end" },
-        playback = { one_shot = true },
     }))
     floe.add_ir(library, {
         name = "IR1",
@@ -3626,7 +3613,6 @@ TEST_CASE(TestBasicFile) {
         CHECK(inst2->tags.Get(ToInt(TagType::Warm)));
         REQUIRE(inst2->regions.size == 1);
         CHECK(inst2->regions[0].trigger.trigger_event == TriggerEvent::NoteEnd);
-        CHECK(inst2->regions[0].playback.one_shot);
     }
 
     {

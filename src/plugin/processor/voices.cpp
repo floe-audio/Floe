@@ -351,11 +351,6 @@ static f64 EffectiveStartOffset(f32 sample_offset_01, u32 start_offset_frames, u
                     Min<f64>((f64)(num_frames - 1), (f64)start_offset_frames));
 }
 
-// A one-shot region is only played as one by a voice that was started without a volume envelope.
-static bool PlaysAsOneShot(Voice const& voice, sample_lib::Region const& region) {
-    return voice.disable_vol_env && sample_lib::IsOneShot(region);
-}
-
 static Optional<BoundsCheckedLoop> LoopForSource(VoiceProcessingController const& controller,
                                                  VoiceSoundSource::SampleSource const& sampler) {
     return controller.vol_env_on ? ConfigureLoop(controller.loop_mode,
@@ -371,7 +366,7 @@ void UpdateLoopInfo(Voice& v) {
         if (s.source_data.tag != InstrumentType::Sampler) continue;
 
         auto& sampler = s.source_data.Get<VoiceSoundSource::SampleSource>();
-        if (PlaysAsOneShot(v, *sampler.region)) continue;
+        if (sample_lib::IsOneShotTriggerEvent(sampler.region->trigger.trigger_event)) continue;
 
         UpdatePlayhead(sampler.playhead,
                        LoopForSource(*v.controller, sampler),
@@ -629,9 +624,9 @@ void StartVoice(VoicePool& pool,
                                   voice_controller.reverse,
                                   num_frames);
                 } else if (voice_controller.play_mode == param_values::PlayMode::GranularFixed &&
-                           !PlaysAsOneShot(voice, *s_params.region)) {
+                           !sample_lib::IsOneShotTriggerEvent(s_params.region->trigger.trigger_event)) {
                     // GranularFixed ignores loops and sample offset; position is user-controlled.
-                    // One-shot samples use the standard playback path instead.
+                    // One-shot (release) samples use the standard playback path instead.
                     ResetPlayhead(s_sampler.playhead,
                                   0,
                                   k_nullopt,
@@ -639,7 +634,8 @@ void StartVoice(VoicePool& pool,
                                   s_sampler.data->num_frames);
                 } else {
                     auto const num_frames = s_sampler.data->num_frames;
-                    auto const is_one_shot = PlaysAsOneShot(voice, *s_params.region);
+                    auto const is_one_shot =
+                        sample_lib::IsOneShotTriggerEvent(s_params.region->trigger.trigger_event);
 
                     // One-shot samples never loop: with no envelope to end them, a loop would sustain
                     // them forever.
@@ -802,9 +798,10 @@ static f32 GrainSpawnIntervalRatio(f32 density) {
     return k_max_density_ratio + (t * (k_min_density_ratio - k_max_density_ratio));
 }
 
-static bool IsGranularSampleSource(Voice const& voice, VoiceSoundSource const& s) {
+static bool IsGranularSampleSource(VoiceSoundSource const& s) {
     return s.is_active && s.source_data.tag == InstrumentType::Sampler &&
-           !PlaysAsOneShot(voice, *s.source_data.Get<VoiceSoundSource::SampleSource>().region);
+           !sample_lib::IsOneShotTriggerEvent(
+               s.source_data.Get<VoiceSoundSource::SampleSource>().region->trigger.trigger_event);
 }
 
 struct VoiceProcessor {
@@ -1548,9 +1545,9 @@ struct VoiceProcessor {
             switch (s.source_data.tag) {
                 case InstrumentType::Sampler: {
                     bool ok;
-                    auto const is_one_shot =
-                        PlaysAsOneShot(voice, *s.source_data.Get<VoiceSoundSource::SampleSource>().region);
-                    if (is_granular && !is_one_shot)
+                    auto const is_one_shot_trigger = sample_lib::IsOneShotTriggerEvent(
+                        s.source_data.Get<VoiceSoundSource::SampleSource>().region->trigger.trigger_event);
+                    if (is_granular && !is_one_shot_trigger)
                         ok = AddGranularSampleDataOntoBuffer(voice,
                                                              s,
                                                              source_index,
@@ -1855,7 +1852,7 @@ static void ScheduleSharedGrainClockSpawns(VoicePool& pool, u32 num_frames, f32 
             if (!({
                     bool any = false;
                     for (auto const& s : v.sound_sources)
-                        if (IsGranularSampleSource(v, s)) any = true;
+                        if (IsGranularSampleSource(s)) any = true;
                     any;
                 }))
                 continue;
@@ -2241,70 +2238,6 @@ TEST_CASE(TestVoiceProcessingSampler) {
             ProcessVoices(*fix.pool, k_block_size_max, fix.context, true);
 
         REQUIRE_EQ(fix.pool->num_active_voices.Load(LoadMemoryOrder::Relaxed), 0u);
-    }
-
-    SUBCASE("one-shot note-on sample ignores loop mode and key release, and ends") {
-        Array<f32, 64> short_buf {};
-        auto short_data = CreateTestAudioData(short_buf, 64);
-
-        sample_lib::Region const one_shot_region {
-            .root_key = 60,
-            .playback = {.one_shot = true},
-        };
-
-        fix.controller.play_mode = param_values::PlayMode::Standard;
-        fix.controller.vol_env_on = true;
-        fix.controller.loop_mode = param_values::LoopMode::Standard;
-        fix.controller.loop = {.start = 0.0f, .end = 1.0f, .crossfade_size = 0.0f};
-        DEFER {
-            fix.controller.loop_mode = {};
-            fix.controller.loop = {};
-        };
-
-        StartTestSamplerVoice(fix, one_shot_region, short_data);
-        NoteOff(*fix.pool, fix.controller, {.note = 60, .channel = 0});
-
-        ProcessVoices(*fix.pool, 32, fix.context, true);
-        REQUIRE_EQ(fix.pool->num_active_voices.Load(LoadMemoryOrder::Relaxed), 1u);
-        REQUIRE(VoiceBufferHasNonZero(*fix.pool, 32));
-
-        for (int i = 0; i < 10; ++i)
-            ProcessVoices(*fix.pool, k_block_size_max, fix.context, true);
-
-        REQUIRE_EQ(fix.pool->num_active_voices.Load(LoadMemoryOrder::Relaxed), 0u);
-    }
-
-    SUBCASE("one-shot region in an enveloped granular voice sustains until released") {
-        Array<f32, 64> short_buf {};
-        auto short_data = CreateTestAudioData(short_buf, 64);
-
-        sample_lib::Region const one_shot_region {
-            .root_key = 60,
-            .playback = {.one_shot = true},
-        };
-
-        fix.controller.play_mode = param_values::PlayMode::GranularFixed;
-        fix.controller.vol_env_on = true;
-        fix.controller.granular = {
-            .speed = 1.0f,
-            .density = 0.5f,
-            .length_ms = 50.0f,
-            .spread = 0.1f,
-            .smoothing = 0.5f,
-        };
-        DEFER {
-            fix.controller.play_mode = param_values::PlayMode::Standard;
-            fix.controller.granular = {};
-        };
-
-        StartTestSamplerVoice(fix, one_shot_region, short_data, 60, 0.8f, false);
-
-        for (int i = 0; i < 10; ++i)
-            ProcessVoices(*fix.pool, k_block_size_max, fix.context, true);
-
-        REQUIRE_EQ(fix.pool->num_active_voices.Load(LoadMemoryOrder::Relaxed), 1u);
-
-        fix.pool->EndAllVoicesInstantly();
     }
 
     SUBCASE("loop mode is ignored when volume envelope is off") {

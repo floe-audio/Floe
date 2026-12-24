@@ -53,6 +53,7 @@ struct Range {
 
 enum class TriggerEvent : u8 { NoteOn, NoteOff, NoteEnd, Count };
 
+// One-shot regions have no volume envelope, never loop, and play out entirely.
 constexpr bool IsOneShotTriggerEvent(TriggerEvent e) {
     switch (e) {
         case TriggerEvent::NoteOn: return false;
@@ -127,7 +128,6 @@ struct Region {
 
     struct Playback {
         KeytrackRequirement keytrack_requirement {KeytrackRequirement::Default};
-        bool one_shot {};
         // IMPROVE: add monophonic_requirement: enum: default, always, never
         // IMPROVE: add volume_envelope_requirement?
     } playback;
@@ -154,11 +154,6 @@ struct Region {
     };
     Optional<Trim> trim {};
 };
-
-// One-shot regions have no volume envelope, never loop, and play out entirely.
-constexpr bool IsOneShot(Region const& region) {
-    return region.playback.one_shot || IsOneShotTriggerEvent(region.trigger.trigger_event);
-}
 
 // A view into the given audio; no samples are copied.
 AudioData TrimmedAudioData(AudioData const& whole, Region::Trim trim);

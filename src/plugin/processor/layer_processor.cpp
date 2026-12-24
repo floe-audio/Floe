@@ -256,21 +256,6 @@ static SamplerRegions TriggeredRegions(sample_lib::LoadedInstrument const& inst,
     return result;
 }
 
-// Granular playback needs the volume envelope to end it, so there a region is only a one-shot if it's a
-// release sample, which never plays granularly.
-static bool PlaysAsOneShot(sample_lib::Region const& region, param_values::PlayMode play_mode) {
-    if (sample_lib::IsOneShotTriggerEvent(region.trigger.trigger_event)) return true;
-    return region.playback.one_shot && !IsGranular(play_mode);
-}
-
-static SamplerRegions
-RegionsWithOneShot(SamplerRegions const& regions, param_values::PlayMode play_mode, bool one_shot) {
-    SamplerRegions result {};
-    for (auto const& region : regions)
-        if (PlaysAsOneShot(*region.region, play_mode) == one_shot) AppendOrDrop(result, region);
-    return result;
-}
-
 // If more than 2 regions feather, only 2 of them are cross-faded; any others play at normal volume.
 static void ApplyVelocityFeathering(Span<SamplerRegion> regions, u16 velocity_999) {
     SamplerRegion* feather_region_1 = nullptr;
@@ -446,39 +431,22 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
         !HandleMonophonicNoteOn(layer, voice_pool, context))
         return;
 
-    auto const start_voice = [&](VoiceStartParams::Params const& params, bool one_shot) {
-        StartVoice(voice_pool,
-                   layer.voice_controller,
-                   {
-                       .initial_pitch = layer.voice_controller.tune_semitones,
-                       .midi_key_trigger = args.note,
-                       .note_num = note_for_samples,
-                       .note_vel = args.velocity,
-                       .note_volume_amp = amp,
-                       .lfo_start_state = lfo_start_state,
-                       .num_frames_before_starting = args.offset,
-                       .params = params,
-                       .disable_vol_env = one_shot,
-                       .track_expression = args.trigger_event == sample_lib::TriggerEvent::NoteOn,
-                   },
-                   context);
-    };
-
-    switch (sound_params.tag) {
-        case InstrumentType::Sampler: {
-            // A voice has a single volume envelope, so one-shot regions get a voice of their own.
-            auto sampler = sound_params.Get<VoiceStartParams::SamplerParams>();
-            auto const regions = sampler.voice_sample_params;
-            for (auto const one_shot : Array<bool, 2> {false, true}) {
-                sampler.voice_sample_params =
-                    RegionsWithOneShot(regions, layer.voice_controller.play_mode, one_shot);
-                if (sampler.voice_sample_params.size) start_voice(sampler, one_shot);
-            }
-            break;
-        }
-        case InstrumentType::WaveformSynth: start_voice(sound_params, false); break;
-        case InstrumentType::None: PanicIfReached(); break;
-    }
+    auto const one_shot = sample_lib::IsOneShotTriggerEvent(args.trigger_event);
+    StartVoice(voice_pool,
+               layer.voice_controller,
+               {
+                   .initial_pitch = layer.voice_controller.tune_semitones,
+                   .midi_key_trigger = args.note,
+                   .note_num = note_for_samples,
+                   .note_vel = args.velocity,
+                   .note_volume_amp = amp,
+                   .lfo_start_state = lfo_start_state,
+                   .num_frames_before_starting = args.offset,
+                   .params = sound_params,
+                   .disable_vol_env = one_shot,
+                   .track_expression = !one_shot,
+               },
+               context);
 }
 
 static bool NoNotesHeld(AudioProcessingContext const& context) {
@@ -1169,45 +1137,6 @@ void ResetLayerAudioProcessing(LayerProcessor& layer) {
     layer.gain_smoother.Reset();
 }
 
-TEST_CASE(TestRegionsWithOneShot) {
-    sample_lib::Region const sustained {};
-    sample_lib::Region const one_shot {.playback = {.one_shot = true}};
-    sample_lib::Region const release {.trigger = {.trigger_event = sample_lib::TriggerEvent::NoteOff}};
-
-    SamplerRegions regions {};
-    for (auto const region : Array {&sustained, &one_shot, &release})
-        Append(regions, SamplerRegion {.region = region});
-
-    SUBCASE("standard") {
-        auto const sustained_regions = RegionsWithOneShot(regions, param_values::PlayMode::Standard, false);
-        REQUIRE_EQ(sustained_regions.size, 1u);
-        CHECK(sustained_regions[0].region == &sustained);
-
-        auto const one_shot_regions = RegionsWithOneShot(regions, param_values::PlayMode::Standard, true);
-        REQUIRE_EQ(one_shot_regions.size, 2u);
-        CHECK(one_shot_regions[0].region == &one_shot);
-        CHECK(one_shot_regions[1].region == &release);
-    }
-
-    SUBCASE("granular only keeps release samples as one-shots") {
-        for (auto const play_mode : Array {
-                 param_values::PlayMode::GranularPlayback,
-                 param_values::PlayMode::GranularFixed,
-             }) {
-            auto const sustained_regions = RegionsWithOneShot(regions, play_mode, false);
-            REQUIRE_EQ(sustained_regions.size, 2u);
-            CHECK(sustained_regions[0].region == &sustained);
-            CHECK(sustained_regions[1].region == &one_shot);
-
-            auto const one_shot_regions = RegionsWithOneShot(regions, play_mode, true);
-            REQUIRE_EQ(one_shot_regions.size, 1u);
-            CHECK(one_shot_regions[0].region == &release);
-        }
-    }
-
-    return k_success;
-}
-
 TEST_CASE(TestKeyRangeFade) {
     SUBCASE("fade in") {
         CHECK_EQ(KeyRangeFadeInAmp(0, 0, 0), 1.0f);
@@ -1239,7 +1168,4 @@ TEST_CASE(TestKeyRangeFade) {
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterLayerProcessorTests) {
-    REGISTER_TEST(TestKeyRangeFade);
-    REGISTER_TEST(TestRegionsWithOneShot);
-}
+TEST_REGISTRATION(RegisterLayerProcessorTests) { REGISTER_TEST(TestKeyRangeFade); }

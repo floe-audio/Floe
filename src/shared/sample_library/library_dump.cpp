@@ -290,7 +290,6 @@ static ErrorCodeOr<void> WriteRegion(Context& ctx, sample_lib::Region const& reg
     TRY(WriteKeyValue(ctx,
                       "keytrack_requirement",
                       KeytrackRequirementString(region.playback.keytrack_requirement)));
-    TRY(WriteKeyValue(ctx, "one_shot", region.playback.one_shot));
     TRY(WriteObjectEnd(ctx));
 
     if (region.timbre_layering.layer_range) {
