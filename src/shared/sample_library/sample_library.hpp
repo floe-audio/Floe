@@ -116,6 +116,9 @@ struct Region {
         LegatoTrigger legato_trigger {LegatoTrigger::Always};
         // Semitones from the previous note to the new one. Only for LegatoNote regions; nullopt is any.
         Optional<Range<s16>> legato_interval_range {};
+        // How long the previous note takes to crossfade into this one. Only for LegatoNote regions; nullopt
+        // leaves it to the layer.
+        Optional<u16> legato_crossfade_ms {};
 
         // private
         String round_robin_sequencing_group_name {"default-rr-group"};

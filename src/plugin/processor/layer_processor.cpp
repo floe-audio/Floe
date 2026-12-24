@@ -390,6 +390,16 @@ LegatoInterval(param_values::MonophonicMode mode, bool other_layer_key_is_held, 
     PanicIfReached();
 }
 
+// A recorded transition knows how long its crossfade should be; the layer's time covers everything else. The
+// shortest stated time is used because fading for longer than a transition was made for would smear it.
+static f32 LegatoCrossfadeMs(f32 layer_time_ms, Span<SamplerRegion const> starting_regions) {
+    Optional<u16> shortest_region_ms {};
+    for (auto const& r : starting_regions)
+        if (auto const ms = r.region->trigger.legato_crossfade_ms)
+            if (!shortest_region_ms || *ms < *shortest_region_ms) shortest_region_ms = ms;
+    return shortest_region_ms ? (f32)*shortest_region_ms : layer_time_ms;
+}
+
 static void EndVoicesForRetrigger(LayerProcessor& layer, VoicePool& voice_pool, f32 sample_rate) {
     for (auto& v : voice_pool.EnumerateActiveLayerVoices(layer.voice_controller))
         if (!layer.voice_controller.vol_env_on)
@@ -402,7 +412,7 @@ static void EndVoicesForRetrigger(LayerProcessor& layer, VoicePool& voice_pool, 
 static bool HandleMonophonicNoteOn(LayerProcessor& layer,
                                    VoicePool& voice_pool,
                                    AudioProcessingContext const& context,
-                                   bool is_legato_note) {
+                                   Optional<f32> legato_crossfade_ms) {
     switch (EffectiveMonophonicMode(layer)) {
         case param_values::MonophonicMode::Off: return true;
 
@@ -411,11 +421,11 @@ static bool HandleMonophonicNoteOn(LayerProcessor& layer,
             return true;
 
         case param_values::MonophonicMode::Legato:
-            if (is_legato_note)
+            if (legato_crossfade_ms)
                 CrossfadeOutVoicesForLegato(voice_pool,
                                             layer.voice_controller,
                                             context.sample_rate,
-                                            layer.legato_time_ms);
+                                            *legato_crossfade_ms);
             else
                 EndVoicesForRetrigger(layer, voice_pool, context.sample_rate);
             return true;
@@ -559,7 +569,17 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
     auto const lfo_start_state = InitialLfoState(layer, voice_pool);
 
     if (args.trigger_event == sample_lib::TriggerEvent::NoteOn) {
-        if (!HandleMonophonicNoteOn(layer, voice_pool, context, legato_interval.HasValue())) return;
+        auto const legato_crossfade_ms = ({
+            Optional<f32> ms {};
+            if (legato_interval) {
+                Span<SamplerRegion const> starting_regions {};
+                if (auto const sampler = sound_params.TryGet<VoiceStartParams::SamplerParams>())
+                    starting_regions = sampler->voice_sample_params;
+                ms = LegatoCrossfadeMs(layer.legato_time_ms, starting_regions);
+            }
+            ms;
+        });
+        if (!HandleMonophonicNoteOn(layer, voice_pool, context, legato_crossfade_ms)) return;
         layer.most_recent_note_on_key = args.note.note;
     }
 
@@ -1598,6 +1618,22 @@ TEST_CASE(TestLegatoRegionSelection) {
         CHECK(LegatoTriggerMatches(legato, (s16)3));
         CHECK(LegatoTriggerMatches(legato, (s16)-30));
         CHECK(LegatoTriggerMatches(legato, (s16)0));
+    }
+
+    SUBCASE("a region's crossfade time overrides the layer's, the shortest winning") {
+        sample_lib::Region const unstated {};
+        sample_lib::Region const slow {.trigger = {.legato_crossfade_ms = (u16)120}};
+        sample_lib::Region const fast {.trigger = {.legato_crossfade_ms = (u16)30}};
+        auto const crossfade_ms = [](Span<sample_lib::Region const* const> regions) {
+            SamplerRegions starting {};
+            for (auto const r : regions)
+                AppendOrDrop(starting, SamplerRegion {.region = r});
+            return LegatoCrossfadeMs(50, starting);
+        };
+        CHECK_EQ(crossfade_ms({}), 50.0f);
+        CHECK_EQ(crossfade_ms(Array {&unstated}), 50.0f);
+        CHECK_EQ(crossfade_ms(Array {&unstated, &slow}), 120.0f);
+        CHECK_EQ(crossfade_ms(Array {&slow, &fast, &unstated}), 30.0f);
     }
 
     SUBCASE("legato-note with an interval range") {

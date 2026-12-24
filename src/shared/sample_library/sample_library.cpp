@@ -588,6 +588,13 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& s
                                      "isn't legato-note",
                                      inst.name,
                                      path::Filename(region.path.str)));
+            if (region.trigger.legato_crossfade_ms &&
+                region.trigger.legato_trigger != LegatoTrigger::LegatoNote)
+                return String(Format(scratch_arena,
+                                     "Instrument '{}': {} has a legato_crossfade_ms but its legato_trigger "
+                                     "isn't legato-note",
+                                     inst.name,
+                                     path::Filename(region.path.str)));
 
             if (auto const& l = region.loop.builtin_loop) {
                 ++num_loops_per_mode[ToInt(l->mode)];

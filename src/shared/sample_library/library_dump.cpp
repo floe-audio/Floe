@@ -281,6 +281,8 @@ static ErrorCodeOr<void> WriteRegion(Context& ctx, sample_lib::Region const& reg
         TRY(WriteKeyValue(ctx, "legato_interval_low", (s64)r->start));
         TRY(WriteKeyValue(ctx, "legato_interval_high", (s64)r->end));
     }
+    if (auto const ms = region.trigger.legato_crossfade_ms)
+        TRY(WriteKeyValue(ctx, "legato_crossfade_ms", (s64)*ms));
     TRY(WriteObjectEnd(ctx));
 
     TRY(WriteKeyObjectBegin(ctx, "loop"));

@@ -911,6 +911,7 @@ struct TableFields<Region::TriggerCriteria> {
         ChokedBy,
         LegatoTrigger,
         LegatoIntervalRange,
+        LegatoCrossfadeMs,
         AutoMapKeyRangeGroup,
         Count,
     };
@@ -1149,6 +1150,25 @@ struct TableFields<Region::TriggerCriteria> {
                                 .start = (s16)vals[0],
                                 .end = (s16)vals[1],
                             };
+                        },
+                };
+            case Field::LegatoCrossfadeMs:
+                return {
+                    .name = "legato_crossfade_ms",
+                    .description_sentence =
+                        "How long, in milliseconds, the previous note takes to crossfade into this legato-note region. Set it to suit how the transition was recorded. When set, it's used in place of the Legato Time control in Floe's GUI. If the regions triggered by a note have different values, the shortest is used. Only valid when legato_trigger is legato-note.",
+                    .example = "80",
+                    .default_value = "the Legato Time control in Floe's GUI",
+                    .lua_type = LUA_TNUMBER,
+                    .required = false,
+                    .set =
+                        [](SET_FIELD_VALUE_ARGS) {
+                            auto const val = luaL_checkinteger(ctx.lua, -1);
+                            if (val < 1 || val > 10000)
+                                luaL_error(ctx.lua,
+                                           "'%s' should be a whole number in the range [1, 10000]",
+                                           info.name.data);
+                            FIELD_OBJ.legato_crossfade_ms = (u16)val;
                         },
                 };
             case Field::AutoMapKeyRangeGroup:
@@ -4623,6 +4643,23 @@ TEST_CASE(TestLegatoTriggers) {
         CHECK(!inst.regions[2].trigger.legato_interval_range);
         CHECK(inst.regions[3].trigger.legato_interval_range == Range<s16> {1, 3});
         CHECK(inst.regions[4].trigger.legato_interval_range == Range<s16> {-12, 0});
+    }
+
+    SUBCASE("a legato note can state its crossfade time") {
+        auto const& inst = instrument(read(R"aaa(
+        add({ legato_trigger = "legato-note" })
+        add({ legato_trigger = "legato-note", legato_crossfade_ms = 80 })
+        )aaa"));
+        CHECK(!inst.regions[0].trigger.legato_crossfade_ms);
+        CHECK(inst.regions[1].trigger.legato_crossfade_ms == Optional<u16> {(u16)80});
+
+        CHECK(read("add({ legato_crossfade_ms = 80 })"_s).Is<Error>());
+        CHECK(
+            read(R"aaa(add({ legato_trigger = "first-note", legato_crossfade_ms = 80 }))aaa"_s).Is<Error>());
+        CHECK(
+            read(R"aaa(add({ legato_trigger = "legato-note", legato_crossfade_ms = 0 }))aaa"_s).Is<Error>());
+        CHECK(read(R"aaa(add({ legato_trigger = "legato-note", legato_crossfade_ms = 10001 }))aaa"_s)
+                  .Is<Error>());
     }
 
     SUBCASE("only note-on regions can have a legato trigger") {

@@ -4551,7 +4551,8 @@ consteval auto CreateParams() {
             .name = "Legato Time"_s,
             .gui_label = "Legato Time"_s,
             .tooltip =
-                "Legato Time sets how long the previous note takes to crossfade into the new one when Monophonic is set to Legato. Short times give a crisp change of note; longer times blur one note into the next."_s,
+                "Legato Time sets how long the previous note takes to crossfade into the new one when Monophonic is set to Legato. Short times give a crisp change of note; longer times blur one note into the next.\n\n"
+                "Instruments with specially recorded note transitions can set their own time for those, which is used in place of this one."_s,
         };
         lp(MidiTranspose) = Args {
             .id = id(region, 48), // never change
