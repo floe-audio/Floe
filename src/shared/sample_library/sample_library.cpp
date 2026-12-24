@@ -403,6 +403,59 @@ PerAxisFeatheringError(Span<Region const> regions, Allocator& arena, Arena& scra
         });
 }
 
+static Optional<String>
+PerAxisTimbreLayeringError(Span<Region const> regions, Allocator& arena, Arena& scratch_arena) {
+    static constexpr auto k_axes = ArrayT<CrossfadeAxisText>({
+        {"layer_range"_s, "overlapping layer_range values"_s, "position of the Timbre knob"_s},
+        {"layer_range_2"_s, "overlapping layer_range_2 values"_s, "position of the Timbre 2 knob"_s},
+    });
+    static_assert(k_axes.size == ToInt(TimbreAxis::Count));
+    static_assert(ToInt(TimbreAxis::First) == 0 && ToInt(TimbreAxis::Second) == 1);
+    return PerAxisCrossfadeError(
+        regions,
+        arena,
+        scratch_arena,
+        {
+            .subject = "Timbre layers"_s,
+            .axes = k_axes,
+            .range_on_axis = [](Region const& region, u8 axis_index) -> Optional<Range<u16>> {
+                auto const range = TRY_OPT_OR(TimbreRange(region, (TimbreAxis)axis_index), return k_nullopt);
+                return Range<u16> {range.start, range.end};
+            },
+            .can_sound_together =
+                [](Region const& a, Region const& b) {
+                    if (!CanTriggerTogether(a, b)) return false;
+                    for (auto const axis : Array {TimbreAxis::First, TimbreAxis::Second}) {
+                        auto const range_a = TRY_OPT_OR(TimbreRange(a, axis), continue);
+                        auto const range_b = TRY_OPT_OR(TimbreRange(b, axis), continue);
+                        if (!range_a.Overlaps(range_b)) return false;
+                    }
+                    return true;
+                },
+        });
+}
+
+// Regions that can each trigger with every other one of a set can all trigger on one note, because every
+// trigger criterion is a range or an exact match.
+static bool CanGrowToTooManyForOneNote(Span<Region const> candidates,
+                                       BoundedArray<Region const*, k_max_num_voice_sound_sources>& set) {
+    for (auto const candidate_index : ::Range(candidates.size)) {
+        auto const& candidate = candidates[candidate_index];
+        if (!AllOf(set, [&](Region const* r) { return CanTriggerTogether(*r, candidate); })) continue;
+        if (set.size == k_max_num_voice_sound_sources) return true;
+        AppendAssumeCapacity(set, &candidate);
+        if (CanGrowToTooManyForOneNote(candidates.SubSpan(candidate_index + 1), set)) return true;
+        Pop(set);
+    }
+    return false;
+}
+
+static Region const* RegionOfTooManyForOneNote(Span<Region const> regions) {
+    BoundedArray<Region const*, k_max_num_voice_sound_sources> set {};
+    if (!CanGrowToTooManyForOneNote(regions, set)) return nullptr;
+    return set[0];
+}
+
 VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& scratch_arena) {
     if (lib.insts_by_id.size)
         FinaliseFolderTree(&lib.root_folders[ToInt(ResourceType::Instrument)], lib.insts_by_id);
@@ -554,6 +607,7 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& s
             if (region.loop.loop_requirement != LoopRequirement::NeverLoop) all_regions_never_loop = false;
 
             if (region.timbre_layering.layer_range) inst.uses_timbre_layering = true;
+            if (region.timbre_layering.layer_range_2) inst.uses_timbre_layering_2 = true;
             if (region.trigger.feather_overlapping_key_ranges)
                 inst.feather_algorithm = FeatherAlgorithm::PerAxis;
             if (auto const name = region.trigger.feather_group_name) {
@@ -727,6 +781,21 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& s
     }
     for (auto [key, inst_ptr, _] : lib.insts_by_id) {
         auto const& inst = *inst_ptr;
+        if (inst.uses_timbre_layering_2) {
+            if (auto const error = PerAxisTimbreLayeringError(inst.regions, arena, scratch_arena))
+                return *error;
+            if (auto const region = RegionOfTooManyForOneNote(inst.regions))
+                return (String)Format(
+                    arena,
+                    "Instrument {}: more than {} regions can be triggered by one note, including {}. "
+                    "Floe plays at most {} samples per note, and every timbre layer of a note counts "
+                    "towards that",
+                    inst.name,
+                    k_max_num_voice_sound_sources,
+                    path::Filename(region->path.str),
+                    k_max_num_voice_sound_sources);
+            continue;
+        }
         for (auto const& region : inst.regions) {
             if (!region.timbre_layering.layer_range) continue;
             usize num_overlaps = 0;

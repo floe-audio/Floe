@@ -149,6 +149,7 @@ struct Region {
 
     struct TimbreLayering {
         Optional<Range<u8>> layer_range {};
+        Optional<Range<u8>> layer_range_2 {};
         // IMPROVE: add layer_range_curve: enum: equal-power, quarter-sine, linear
     } timbre_layering;
 
@@ -172,6 +173,21 @@ struct Region {
 
 // A view into the given audio; no samples are copied.
 AudioData TrimmedAudioData(AudioData const& whole, Region::Trim trim);
+
+enum class TimbreAxis : u8 { First, Second, Count };
+
+inline Optional<Range<u8>> TimbreRange(Region const& region, TimbreAxis axis) {
+    switch (axis) {
+        case TimbreAxis::First: return region.timbre_layering.layer_range;
+        case TimbreAxis::Second: return region.timbre_layering.layer_range_2;
+        case TimbreAxis::Count: break;
+    }
+    PanicIfReached();
+}
+
+inline bool HasTimbreRange(Region const& region) {
+    return region.timbre_layering.layer_range || region.timbre_layering.layer_range_2;
+}
 
 enum class FeatherAxis : u8 { Velocity, Key, Count };
 
@@ -235,6 +251,7 @@ struct Instrument {
     SamplerCategory category {};
     LoopOverview loop_overview {}; // Cached info about the loops in the regions.
     bool uses_timbre_layering {};
+    bool uses_timbre_layering_2 {};
     FeatherAlgorithm feather_algorithm {};
     bool uses_choke_groups {};
     bool uses_legato_triggers {};

@@ -314,10 +314,16 @@ static ErrorCodeOr<void> WriteRegion(Context& ctx, sample_lib::Region const& reg
                       KeytrackRequirementString(region.playback.keytrack_requirement)));
     TRY(WriteObjectEnd(ctx));
 
-    if (region.timbre_layering.layer_range) {
+    if (HasTimbreRange(region)) {
         TRY(WriteKeyObjectBegin(ctx, "timbre_layering"));
-        TRY(WriteKeyValue(ctx, "layer_low", (s64)region.timbre_layering.layer_range->start));
-        TRY(WriteKeyValue(ctx, "layer_high", (s64)region.timbre_layering.layer_range->end));
+        if (auto const r = region.timbre_layering.layer_range) {
+            TRY(WriteKeyValue(ctx, "layer_low", (s64)r->start));
+            TRY(WriteKeyValue(ctx, "layer_high", (s64)r->end));
+        }
+        if (auto const r = region.timbre_layering.layer_range_2) {
+            TRY(WriteKeyValue(ctx, "layer_2_low", (s64)r->start));
+            TRY(WriteKeyValue(ctx, "layer_2_high", (s64)r->end));
+        }
         TRY(WriteObjectEnd(ctx));
     }
 
@@ -349,6 +355,7 @@ static ErrorCodeOr<void> WriteInstrument(Context& ctx, sample_lib::Instrument co
         TRY(WriteKeyNull(ctx, "description"));
     TRY(WriteKeyValue(ctx, "category", SamplerCategoryString(inst.category)));
     TRY(WriteKeyValue(ctx, "uses_timbre_layering", inst.uses_timbre_layering));
+    TRY(WriteKeyValue(ctx, "uses_timbre_layering_2", inst.uses_timbre_layering_2));
     TRY(WriteKey(ctx, "tags"));
     TRY(WriteTagsArray(ctx, inst.tags));
 

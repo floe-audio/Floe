@@ -750,8 +750,19 @@ struct TableFields<Region::TimbreLayering> {
 
     enum class Field : u8 {
         LayerRange,
+        LayerRange2,
         Count,
     };
+
+    static Range<u8> LayerRangeFromTop(LuaState& ctx, struct FieldInfo const& info) {
+        auto const vals = ListOfInts(ctx, 2, info);
+        if (vals[0] < 0 || vals[1] > 100 || vals[1] < 1 || vals[1] > 101)
+            luaL_error(ctx.lua,
+                       "'%s' should be in the range [0, 99] the first number and [1, 100] for the second",
+                       info.name.data);
+        return {(u8)vals[0], (u8)vals[1]};
+    }
+
     static constexpr FieldInfo FieldInfo(Field f) {
         switch (f) {
             case Field::LayerRange:
@@ -764,21 +775,21 @@ struct TableFields<Region::TimbreLayering> {
                     .lua_type = LUA_TTABLE,
                     .required = false,
                     .is_array = LUA_TNUMBER,
-                    .set =
-                        [](SET_FIELD_VALUE_ARGS) {
-                            auto& region = FIELD_OBJ;
-                            region.layer_range = Range<u8> {};
-                            auto const vals = ListOfInts(ctx, 2, info);
-                            if (vals[0] < 0 || vals[1] > 100 || vals[1] < 1 || vals[1] > 101)
-                                luaL_error(
-                                    ctx.lua,
-                                    "'%s' should be in the range [0, 99] the first number and [1, 100] for the second",
-                                    info.name.data);
-                            region.layer_range->start = (u8)vals[0];
-                            region.layer_range->end = (u8)vals[1];
-                        },
+                    .set = [](SET_FIELD_VALUE_ARGS) { FIELD_OBJ.layer_range = LayerRangeFromTop(ctx, info); },
                 };
-                break;
+            case Field::LayerRange2:
+                return {
+                    .name = "layer_range_2",
+                    .description_sentence =
+                        "The same as layer_range, but for the Timbre 2 knob on Floe's GUI: a second, independent set of crossfade layers. A region can have either range or both. With both, the 2 crossfades are multiplied together, so layers can be arranged in a grid with a different quality on each knob. All timbre layers of a note are loaded when the note starts and Floe plays at most 4 samples per note, so a grid can be at most 2 by 2.",
+                    .example = "{ 0, 50 }",
+                    .default_value = "no second timbre layering",
+                    .lua_type = LUA_TTABLE,
+                    .required = false,
+                    .is_array = LUA_TNUMBER,
+                    .set =
+                        [](SET_FIELD_VALUE_ARGS) { FIELD_OBJ.layer_range_2 = LayerRangeFromTop(ctx, info); },
+                };
             case Field::Count: break;
         }
         return {};
@@ -3510,6 +3521,8 @@ TEST_CASE(TestIncorrectParameters) {
                   ToInt(TableFields<Region::TriggerCriteria>::Field::VelocityRange)},
                  {InterpretedTypes::RegionTimbreLayering,
                   ToInt(TableFields<Region::TimbreLayering>::Field::LayerRange)},
+                 {InterpretedTypes::RegionTimbreLayering,
+                  ToInt(TableFields<Region::TimbreLayering>::Field::LayerRange2)},
              })) {
             AllocatingWriter printed {arena};
             MUST(printer.PrintWholeLua(printed.writer,
@@ -4398,6 +4411,154 @@ TEST_CASE(TestChokeGroups) {
     return k_success;
 }
 
+TEST_CASE(TestTimbreLayering) {
+    auto& arena = tester.scratch_arena;
+    Arena result_arena {PageAllocator::Instance()};
+
+    auto const read = [&](String region_defs) {
+        return ReadLua(FormatJoin(arena,
+                                  Array {
+                                      R"aaa(
+        local library = floe.new_library({
+            name = "Lib",
+            tagline = "tagline",
+            author = "Sam",
+            background_image_path = "",
+            icon_image_path = "",
+        })
+        local instrument = floe.new_instrument(library, {
+            name = "Inst1",
+        })
+        local add = function(timbre_layering, trigger_criteria)
+            floe.add_region(instrument, {
+                path = "f",
+                root_key = 60,
+                trigger_criteria = trigger_criteria,
+                timbre_layering = timbre_layering,
+            })
+        end
+        )aaa"_s,
+                                      region_defs,
+                                      "\nreturn library"_s,
+                                  }),
+                       FAKE_ABSOLUTE_PATH_PREFIX "test.lua",
+                       result_arena,
+                       arena);
+    };
+    auto const instrument = [&](LibraryPtrOrError const& r) -> Instrument const& {
+        if (auto err = r.TryGet<Error>()) tester.log.Error("Error: {}, {}", err->code, err->message);
+        REQUIRE(!r.Is<Error>());
+        auto inst_ptr = r.Get<Library*>()->insts_by_id.Find("Inst1");
+        REQUIRE(inst_ptr);
+        return **inst_ptr;
+    };
+
+    SUBCASE("one dimension") {
+        auto const& inst = instrument(read(R"aaa(
+        add({ layer_range = { 0, 60 } })
+        add({ layer_range = { 40, 100 } })
+        )aaa"));
+        CHECK(inst.uses_timbre_layering);
+        CHECK(!inst.uses_timbre_layering_2);
+        CHECK(!inst.regions[0].timbre_layering.layer_range_2);
+    }
+
+    SUBCASE("3 layers on one timbre value still load with one dimension") {
+        CHECK(!read(R"aaa(
+        add({ layer_range = { 0, 60 } })
+        add({ layer_range = { 30, 80 } })
+        add({ layer_range = { 40, 100 } })
+        )aaa")
+                   .Is<Error>());
+    }
+
+    SUBCASE("2 by 2 grid") {
+        auto const& inst = instrument(read(R"aaa(
+        add({ layer_range = { 0, 60 }, layer_range_2 = { 0, 70 } })
+        add({ layer_range = { 40, 100 }, layer_range_2 = { 0, 70 } })
+        add({ layer_range = { 0, 60 }, layer_range_2 = { 30, 100 } })
+        add({ layer_range = { 40, 100 }, layer_range_2 = { 30, 100 } })
+        )aaa"));
+        CHECK(inst.uses_timbre_layering);
+        CHECK(inst.uses_timbre_layering_2);
+        REQUIRE_EQ(inst.regions.size, 4u);
+        CHECK(inst.regions[2].timbre_layering.layer_range == Range<u8> {0, 60});
+        CHECK(inst.regions[2].timbre_layering.layer_range_2 == Range<u8> {30, 100});
+    }
+
+    SUBCASE("only the second dimension") {
+        auto const& inst = instrument(read(R"aaa(
+        add({ layer_range_2 = { 0, 60 } })
+        add({ layer_range_2 = { 40, 100 } })
+        add({})
+        )aaa"));
+        CHECK(!inst.uses_timbre_layering);
+        CHECK(inst.uses_timbre_layering_2);
+        CHECK(!inst.regions[0].timbre_layering.layer_range);
+        CHECK(!HasTimbreRange(inst.regions[2]));
+    }
+
+    SUBCASE("a chain of layers on one dimension, each on its own keys in the other") {
+        CHECK(!read(R"aaa(
+        add({ layer_range = { 0, 40 }, layer_range_2 = { 0, 100 } }, { key_range = { 0, 60 } })
+        add({ layer_range = { 30, 70 }, layer_range_2 = { 0, 100 } }, { key_range = { 0, 60 } })
+        add({ layer_range = { 60, 100 }, layer_range_2 = { 0, 100 } }, { key_range = { 0, 60 } })
+        add({ layer_range_2 = { 0, 60 } }, { key_range = { 60, 128 } })
+        add({ layer_range_2 = { 40, 100 } }, { key_range = { 60, 128 } })
+        )aaa")
+                   .Is<Error>());
+    }
+
+    SUBCASE("an uneven grid is an error") {
+        CHECK(read(R"aaa(
+        add({ layer_range = { 0, 60 }, layer_range_2 = { 0, 70 } })
+        add({ layer_range = { 40, 100 }, layer_range_2 = { 0, 70 } })
+        add({ layer_range = { 0, 100 }, layer_range_2 = { 30, 100 } })
+        )aaa")
+                  .Is<Error>());
+    }
+
+    SUBCASE("3 layers on one timbre value is an error with a second dimension") {
+        CHECK(read(R"aaa(
+        add({ layer_range = { 0, 60 } })
+        add({ layer_range = { 30, 80 } })
+        add({ layer_range = { 40, 100 } })
+        add({ layer_range_2 = { 0, 100 } }, { key_range = { 100, 128 } })
+        )aaa")
+                  .Is<Error>());
+    }
+
+    SUBCASE("more regions on a note than a voice can play is an error") {
+        CHECK(read(R"aaa(
+        add({ layer_range = { 0, 60 }, layer_range_2 = { 0, 70 } })
+        add({ layer_range = { 40, 100 }, layer_range_2 = { 0, 70 } })
+        add({ layer_range = { 0, 60 }, layer_range_2 = { 30, 100 } })
+        add({ layer_range = { 40, 100 }, layer_range_2 = { 30, 100 } })
+        add({})
+        )aaa")
+                  .Is<Error>());
+
+        // Round-robin alternatives never play on the same note.
+        CHECK(!read(R"aaa(
+        for round_robin_index = 0, 2 do
+            local trigger_criteria = { round_robin_index = round_robin_index }
+            add({ layer_range = { 0, 60 }, layer_range_2 = { 0, 70 } }, trigger_criteria)
+            add({ layer_range = { 40, 100 }, layer_range_2 = { 0, 70 } }, trigger_criteria)
+            add({ layer_range = { 0, 60 }, layer_range_2 = { 30, 100 } }, trigger_criteria)
+            add({ layer_range = { 40, 100 }, layer_range_2 = { 30, 100 } }, trigger_criteria)
+        end
+        )aaa")
+                   .Is<Error>());
+    }
+
+    SUBCASE("invalid values") {
+        CHECK(read("add({ layer_range_2 = { 0, 200 } })"_s).Is<Error>());
+        CHECK(read("add({ layer_range_2 = { 0 } })"_s).Is<Error>());
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestLegatoTriggers) {
     auto& arena = tester.scratch_arena;
     Arena result_arena {PageAllocator::Instance()};
@@ -4748,6 +4909,7 @@ TEST_REGISTRATION(RegisterLibraryLuaTests) {
     REGISTER_TEST(sample_lib::TestFeathering);
     REGISTER_TEST(sample_lib::TestChokeGroups);
     REGISTER_TEST(sample_lib::TestLegatoTriggers);
+    REGISTER_TEST(sample_lib::TestTimbreLayering);
     REGISTER_TEST(sample_lib::TestRegionTrim);
     REGISTER_TEST(sample_lib::TestRegionEndFrame);
 }
