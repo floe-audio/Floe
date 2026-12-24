@@ -1670,13 +1670,15 @@ struct VoiceProcessor {
                                 // compatibility.
                                 constexpr f32x2 k_sine_scale = 0.2f;
 
-                                val = f32x2(trig_table_lookup::SinTurnsPositive((f32)waveform_source.pos)) *
-                                      k_sine_scale * s.amp;
+                                ASSERT_HOT(waveform_source.pos >= 0 && waveform_source.pos < 1);
+                                val = SinFast(f32x2((f32)waveform_source.pos * k_two_pi<>)) * k_sine_scale *
+                                      s.amp;
 
+                                // Keeping the phase within a single turn means its precision doesn't decay
+                                // over a long note.
                                 waveform_source.pos +=
                                     PitchRatio(voice, s, lfo_amounts[frame_index], context);
-                                if (waveform_source.pos > (1 << 24)) [[unlikely]] // prevent overflow
-                                    waveform_source.pos -= (1 << 24);
+                                waveform_source.pos -= (f64)(s64)waveform_source.pos;
                             }
 
                             break;
@@ -3051,6 +3053,80 @@ TEST_CASE(TestWaveformVoiceIsScaledByNoteAmp) {
     return k_success;
 }
 
+TEST_CASE(TestSineVoiceStaysCleanOverLongNote) {
+    auto& fix = tests::CreateOrFetchFixtureObject<VoiceTestFixture>(tester);
+    fix.controller.play_mode = param_values::PlayMode::Standard;
+    fix.controller.vol_env_on = false;
+
+    StartVoice(*fix.pool,
+               fix.controller,
+               {
+                   .initial_pitch = 0,
+                   .midi_key_trigger = {.note = 96, .channel = 0},
+                   .note_num = 96,
+                   .note_vel = 0.8f,
+                   .lfo_start_state = {},
+                   .num_frames_before_starting = 0,
+                   .params = VoiceStartParams::WaveformParams {.type = WaveformType::Sine, .amp = 1.0f},
+                   .disable_vol_env = true,
+               },
+               fix.context);
+
+    f64 turns_per_frame = 0;
+    for (auto& v : fix.pool->EnumerateActiveVoices())
+        turns_per_frame = v.sound_sources[0].pitch_ratio;
+    REQUIRE(turns_per_frame > 0);
+
+    for (auto _ : Range((u32)(fix.context.sample_rate * 10) / k_block_size_max))
+        ProcessVoices(*fix.pool, k_block_size_max, fix.context, true);
+
+    // Least-squares fit of an ideal sine of the known frequency to the next stretch of output; whatever is
+    // left over is distortion and noise.
+    Array<f64, k_block_size_max * 128> rendered;
+    for (auto const block_index : Range(rendered.size / k_block_size_max)) {
+        ProcessVoices(*fix.pool, k_block_size_max, fix.context, true);
+        for (auto& v : fix.pool->EnumerateActiveVoices())
+            for (auto const frame_index : Range(k_block_size_max))
+                rendered[(block_index * k_block_size_max) + frame_index] = (f64)v.buffer[frame_index][0];
+    }
+    fix.pool->EndAllVoicesInstantly();
+
+    f64 sin_sin = 0;
+    f64 sin_cos = 0;
+    f64 cos_cos = 0;
+    f64 sin_rendered = 0;
+    f64 cos_rendered = 0;
+    for (auto const frame_index : Range(rendered.size)) {
+        auto const phase = k_two_pi<f64> * turns_per_frame * (f64)frame_index;
+        auto const sin = __builtin_sin(phase);
+        auto const cos = __builtin_cos(phase);
+        sin_sin += sin * sin;
+        sin_cos += sin * cos;
+        cos_cos += cos * cos;
+        sin_rendered += sin * rendered[frame_index];
+        cos_rendered += cos * rendered[frame_index];
+    }
+    auto const determinant = (sin_sin * cos_cos) - (sin_cos * sin_cos);
+    auto const sin_gain = ((sin_rendered * cos_cos) - (cos_rendered * sin_cos)) / determinant;
+    auto const cos_gain = ((cos_rendered * sin_sin) - (sin_rendered * sin_cos)) / determinant;
+
+    f64 signal_power = 0;
+    f64 residual_power = 0;
+    for (auto const frame_index : Range(rendered.size)) {
+        auto const phase = k_two_pi<f64> * turns_per_frame * (f64)frame_index;
+        auto const ideal = (sin_gain * __builtin_sin(phase)) + (cos_gain * __builtin_cos(phase));
+        signal_power += ideal * ideal;
+        auto const residual = rendered[frame_index] - ideal;
+        residual_power += residual * residual;
+    }
+    REQUIRE(signal_power > 0);
+    auto const residual_db = 10 * __builtin_log10(residual_power / signal_power);
+    tester.log.Debug("Sine residual: {} dB", residual_db);
+    CHECK(residual_db < -100);
+
+    return k_success;
+}
+
 // Presets bake in a granular seed, so the stream it produces is pinned like the master-seed draws above.
 TEST_CASE(TestGranularVariationModes) {
     auto& fix = tests::CreateOrFetchFixtureObject<VoiceTestFixture>(tester);
@@ -3371,6 +3447,7 @@ TEST_REGISTRATION(RegisterVoiceTests) {
     REGISTER_TEST(TestVoiceProcessingNonTypicalBufferSizes);
     REGISTER_TEST(TestVoiceRandomDrawsAreStable);
     REGISTER_TEST(TestWaveformVoiceIsScaledByNoteAmp);
+    REGISTER_TEST(TestSineVoiceStaysCleanOverLongNote);
     REGISTER_TEST(TestGranularVariationModes);
     REGISTER_TEST(TestLfoVariationModes);
 }
