@@ -642,13 +642,13 @@ JoinReach(StrokeProfile const& profile, f32x2 direction_in, f32x2 direction_out,
 
 // A stroke is a ribbon: a sequence of cross-sections, with consecutive sections joined by quads. Each section
 // has 4 vertices: transparent edge, solid edge, solid edge, transparent edge. Nothing overlaps, so
-// translucent strokes have an even colour.
+// translucent strokes have an even colour. Without a solid part, both solid edges are the centre line, so
+// they share a vertex.
 struct StrokeWriter {
-    static constexpr u32 k_vtx_per_section = 4;
-    static constexpr u32 k_idx_per_quad_row = 18;
+    static u32 VtxPerSection(StrokeProfile const& profile) { return profile.solid_half_width > 0 ? 4 : 3; }
 
     void Connect(u32 section_a, u32 section_b) {
-        for (auto const strip : Range(k_vtx_per_section - 1)) {
+        for (auto const strip : Range(vtx_per_section - 1)) {
             auto const a = section_a + strip;
             auto const b = section_b + strip;
             idx[0] = (DrawIdx)a;
@@ -681,13 +681,13 @@ struct StrokeWriter {
                 .col = outer_col,
             };
         };
-        vtx[0] = edge(left, left_reach);
-        vtx[1] = {.pos = point + (left * solid), .uv = profile.solid_uv, .col = section_col};
-        vtx[2] = {.pos = point + (right * solid), .uv = profile.solid_uv, .col = section_col};
-        vtx[3] = edge(right, right_reach);
-        vtx += k_vtx_per_section;
-        if (num_sections) Connect(next_idx - k_vtx_per_section, next_idx);
-        next_idx += k_vtx_per_section;
+        *vtx++ = edge(left, left_reach);
+        *vtx++ = {.pos = point + (left * solid), .uv = profile.solid_uv, .col = section_col};
+        if (vtx_per_section == 4)
+            *vtx++ = {.pos = point + (right * solid), .uv = profile.solid_uv, .col = section_col};
+        *vtx++ = edge(right, right_reach);
+        if (num_sections) Connect(next_idx - vtx_per_section, next_idx);
+        next_idx += vtx_per_section;
         ++num_sections;
     }
 
@@ -776,6 +776,7 @@ struct StrokeWriter {
     u32 next_idx;
     u32 col;
     StrokeProfile profile;
+    u32 vtx_per_section;
     u32 num_sections = 0;
 };
 
@@ -818,8 +819,9 @@ static void AddStroke(DrawList& draw_list,
         }
     }
 
-    auto const max_idx = max_sections * StrokeWriter::k_idx_per_quad_row;
-    auto const max_vtx = max_sections * StrokeWriter::k_vtx_per_section;
+    auto const vtx_per_section = StrokeWriter::VtxPerSection(profile);
+    auto const max_idx = max_sections * (vtx_per_section - 1) * 6;
+    auto const max_vtx = max_sections * vtx_per_section;
     draw_list.PrimReserve(max_idx, max_vtx);
     auto const first_idx = draw_list.vtx_current_idx;
     StrokeWriter writer {
@@ -828,6 +830,7 @@ static void AddStroke(DrawList& draw_list,
         .next_idx = first_idx,
         .col = col,
         .profile = profile,
+        .vtx_per_section = vtx_per_section,
     };
 
     // Caps take the reach of the join next to them, or none if that's a round join.
@@ -853,7 +856,7 @@ static void AddStroke(DrawList& draw_list,
         previous = next;
     }
     if (closed)
-        writer.Connect(writer.next_idx - StrokeWriter::k_vtx_per_section, first_idx);
+        writer.Connect(writer.next_idx - vtx_per_section, first_idx);
     else
         writer.AddCap(points[num_points - 1],
                       -previous.direction,
@@ -1017,13 +1020,32 @@ void DrawList::PathArcTo(f32x2 centre, f32 radius, f32 start_radians, f32 end_ra
         PathLineTo(centre);
         return;
     }
-    auto const num_segments = NumArcSegments(radius, end_radians - start_radians);
-    Reserve(path, path.size + num_segments + 1);
-    for (auto const segment_index : Range(num_segments + 1)) {
-        auto const angle =
-            start_radians + ((end_radians - start_radians) * ((f32)segment_index / (f32)num_segments));
-        PathLineTo(centre + (f32x2 {Cos(angle), Sin(angle)} * radius));
+    auto const sweep = end_radians - start_radians;
+    auto const point_at = [&](f32 fraction, f32 distance) {
+        auto const angle = start_radians + (sweep * fraction);
+        return centre + (f32x2 {Cos(angle), Sin(angle)} * distance);
+    };
+    auto const num_segments = NumArcSegments(radius, sweep);
+
+    // Points placed outside the arc let each chord pass as far inside the arc as its ends are outside it, so
+    // the same tolerance allows chords that turn through sqrt(2) times the angle. The arc's own ends stay on
+    // it so that it joins up with whatever comes next; the chords beside them turn through half the angle to
+    // stay within the tolerance.
+    auto const num_straddling_points = NumArcSegments(radius * 0.5f, sweep);
+    if (num_straddling_points + 1 >= num_segments) {
+        Reserve(path, path.size + num_segments + 1);
+        for (auto const segment_index : Range(num_segments + 1))
+            PathLineTo(point_at((f32)segment_index / (f32)num_segments, radius));
+        return;
     }
+
+    auto const half_step = Abs(sweep) / (f32)num_straddling_points * 0.5f;
+    auto const outside_radius = radius * 2.0f / (1.0f + Cos(half_step));
+    Reserve(path, path.size + num_straddling_points + 2);
+    PathLineTo(point_at(0, radius));
+    for (auto const point_index : Range(num_straddling_points))
+        PathLineTo(point_at(((f32)point_index + 0.5f) / (f32)num_straddling_points, outside_radius));
+    PathLineTo(point_at(1, radius));
 }
 
 struct CornerGeometry {
@@ -1861,10 +1883,45 @@ TEST_CASE(TestDrawListStrokes) {
         }
     }
 
+    SUBCASE("strokes without a solid part share their centre vertices") {
+        auto const num_vertices = [&](f32 thickness) {
+            usize result = 0;
+            MeasureGeometry(tester, [&](DrawList& d) {
+                d.AddLine(f32x2 {10, 10}, f32x2 {60, 10}, k_test_col, thickness);
+                result = d.vtx_buffer.size;
+            });
+            return result;
+        };
+        CHECK_EQ(num_vertices(1.0f) * 4, num_vertices(2.0f) * 3);
+    }
+
     return k_success;
 }
 
 TEST_CASE(TestDrawListFills) {
+    SUBCASE("arcs stay within the curve tolerance and end on the arc") {
+        for (auto const radius : Array {0.5f, 2.0f, 6.0f, 14.0f, 50.0f, 400.0f}) {
+            for (auto const sweep : Array {0.3f, k_pi<> * 0.5f, -k_pi<> * 1.5f, k_tau<>}) {
+                CAPTURE(radius);
+                CAPTURE(sweep);
+                MeasureGeometry(tester, [&](DrawList& d) {
+                    f32x2 const centre {300, 300};
+                    d.PathArcTo(centre, radius, 1.0f, 1.0f + sweep);
+                    auto const points = d.path.Items();
+                    auto const distance = [&](f32x2 point) { return Length(point - centre); };
+                    auto const tolerance = k_curve_tolerance_px * 1.1f;
+                    CHECK_APPROX_EQ(distance(points[0]), radius, 0.001f);
+                    CHECK_APPROX_EQ(distance(Last(points)), radius, 0.001f);
+                    for (auto const index : Range(points.size - 1)) {
+                        CHECK(distance(points[index]) <= radius + tolerance);
+                        CHECK(distance((points[index] + points[index + 1]) * 0.5f) >= radius - tolerance);
+                    }
+                    d.PathClear();
+                });
+            }
+        }
+    }
+
     SUBCASE("circles have the right area at any size") {
         for (auto const radius : Array {1.0f, 3.65f, 10.0f, 50.0f, 200.0f}) {
             CAPTURE(radius);
