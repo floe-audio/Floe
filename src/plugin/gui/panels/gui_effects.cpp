@@ -557,18 +557,34 @@ static void DoImpulseResponseSelector(GuiState& g,
         });
 }
 
-// The right portion of a switchboard card shows a checkbox: ticked when the effect is in the rack, empty
-// when it isn't. This icon is the zone that adds/removes the effect. For an effect in the rack, clicking
-// anywhere else on the card scrolls the rack to it; for an effect not in the rack, the rest of the card only
-// responds to dragging.
+// Six dots marking something that can be dragged up and down the chain.
+constexpr f32x2 k_fx_grip_size = {6, 10};
+
+static void DrawFxGrip(DrawList& draw_list, Rect grip_r) {
+    auto const dot_radius = WwToPixels(1.0f);
+    for (auto const dot_column : Range(2))
+        for (auto const dot_row : Range(3))
+            draw_list.AddCircleFilled(
+                f32x2 {
+                    grip_r.x + dot_radius + ((f32)dot_column * (grip_r.w - (dot_radius * 2))),
+                    grip_r.y + dot_radius + ((f32)dot_row * ((grip_r.h - (dot_radius * 2)) / 2)),
+                },
+                dot_radius,
+                ToU32(k_glass_icon_dimmed_col));
+}
+
+// The right portion of a switchboard card shows a cross when the effect is in the rack and a plus when it
+// isn't. This icon is the zone that adds/removes the effect. For an effect in the rack, clicking anywhere
+// else on the card scrolls the rack to it; for an effect not in the rack, the rest of the card only responds
+// to dragging.
 static Rect SwitchboardCardIconRect(Rect card_r) {
     auto const w = WwToPixels(26.0f);
     return {.xywh = {card_r.Right() - w, card_r.y, w, card_r.h}};
 }
 
-// The left portion holds the light, which for an effect in the rack is the zone that bypasses it.
-static Rect SwitchboardCardLightRect(Rect card_r) {
-    return {.xywh = {card_r.x, card_r.y, WwToPixels(15.0f), card_r.h}};
+// The left portion holds the power icon, which for an effect in the rack is the zone that bypasses it.
+static Rect SwitchboardCardPowerRect(Rect card_r) {
+    return {.xywh = {card_r.x, card_r.y, WwToPixels(20.0f), card_r.h}};
 }
 
 static Rect SwitchboardCardGripRect(Rect card_r) {
@@ -580,18 +596,21 @@ struct SwitchboardCardOptions {
     EffectType type;
     bool in_rack; // Whether the effect is in the rack at all, not whether it's bypassed.
     bool bypassed; // Only meaningful when in_rack.
-    // The body, the light and the add/remove icon light up separately so it's clear which one the cursor
-    // will act on.
+    // The body, the power icon and the add/remove icon light up separately so it's clear which one the
+    // cursor will act on.
     bool body_hot;
-    bool light_hot;
+    bool power_hot;
     bool icon_hot;
     bool show_grip;
+    bool being_dragged;
 };
 
 static void DrawSwitchboardCard(GuiState& g, Rect card_r, SwitchboardCardOptions const& options) {
     auto& draw_list = *g.imgui.draw_list;
     auto const cols = FxColoursForType(options.type);
     auto const rounding = WwToPixels(k_corner_rounding);
+
+    if (options.being_dragged) DrawDropShadow(draw_list, card_r, {.rounding = rounding, .opacity = 0.6f});
 
     auto const body_col = ToU32(Col {.c = Col::White,
                                      .alpha = options.body_hot  ? (u8)20
@@ -602,44 +621,50 @@ static void DrawSwitchboardCard(GuiState& g, Rect card_r, SwitchboardCardOptions
     else
         draw_list.AddRectFilled(card_r, body_col, rounding);
 
-    auto const inactive_col = ToU32(Col {.c = Col::White, .alpha = options.body_hot ? (u8)80 : (u8)35});
-
     bool const lit = options.in_rack && !options.bypassed;
-
-    // Light: the effect's colour only when it's actually processing. A bypassed effect loses the colour
-    // entirely, but stays brighter than one that isn't in the rack.
-    {
-        if (options.light_hot)
-            draw_list.AddRectFilled(SwitchboardCardLightRect(card_r),
-                                    ToU32(Col {.c = Col::White, .alpha = 30}),
-                                    rounding);
-
-        auto const light_w = WwToPixels(3.0f);
-        auto const light_r = Rect {
-            .xywh = {card_r.x + WwToPixels(6.0f), card_r.y + (card_r.h * 0.25f), light_w, card_r.h * 0.5f}};
-        draw_list.AddRectFilled(
-            light_r,
-            lit ? ToU32(cols.button)
-            : options.in_rack
-                ? ToU32(Col {.c = Col::White,
-                             .alpha = (options.body_hot || options.light_hot) ? (u8)130 : (u8)75})
-                : inactive_col,
-            light_w / 2);
-    }
 
     // Bypassed sits between the two: dimmer than a working effect, but still clearly brighter than one
     // that isn't in the rack.
     auto const text_r =
-        card_r.CutLeft(SwitchboardCardLightRect(card_r).w).CutRight(SwitchboardCardIconRect(card_r).w);
+        card_r.CutLeft(SwitchboardCardPowerRect(card_r).w).CutRight(SwitchboardCardIconRect(card_r).w);
     draw_list.AddTextInRect(text_r,
                             lit               ? ToU32(k_glass_text_col)
                             : options.in_rack ? ToU32(Col {.c = Col::White, .alpha = 170})
-                                              : ToU32(Col {.c = Col::White, .alpha = 100}),
+                                              : ToU32(k_glass_text_dimmed_col),
                             k_effect_info[ToInt(options.type)].name,
                             {.justification = TextJustification::CentredLeft});
 
+    if (options.show_grip) {
+        auto const zone_r = SwitchboardCardGripRect(card_r);
+        auto const size = f32x2 {WwToPixels(k_fx_grip_size.x), WwToPixels(k_fx_grip_size.y)};
+        DrawFxGrip(draw_list, {.pos = zone_r.Centre() - (size / 2), .size = size});
+    }
+
+    // An effect that isn't in the rack has nothing to bypass, so in place of the power icon it has an unlit
+    // lamp in its colour.
+    if (!options.in_rack)
+        draw_list.AddCircleFilled(SwitchboardCardPowerRect(card_r).Centre(),
+                                  WwToPixels(2.2f),
+                                  ToU32(Col {.c = cols.highlight.c, .alpha = 128}));
+
     g.fonts.Push(ToInt(FontType::Icons));
     DEFER { g.fonts.Pop(); };
+
+    // Power: the effect's colour only when it's actually processing.
+    if (options.in_rack) {
+        auto const power_r = SwitchboardCardPowerRect(card_r);
+        if (options.power_hot)
+            draw_list.AddRectFilled(power_r, ToU32(Col {.c = Col::White, .alpha = 30}), rounding);
+        draw_list.AddTextInRect(power_r,
+                                lit                                       ? ToU32(cols.button)
+                                : (options.body_hot || options.power_hot) ? ToU32(k_glass_icon_col)
+                                                                          : ToU32(k_glass_icon_dimmed_col),
+                                ICON_FA_POWER_OFF ""_s,
+                                {
+                                    .justification = TextJustification::Centred,
+                                    .font_scaling = 0.8f,
+                                });
+    }
 
     {
         auto const icon_r = SwitchboardCardIconRect(card_r);
@@ -647,20 +672,14 @@ static void DrawSwitchboardCard(GuiState& g, Rect card_r, SwitchboardCardOptions
             draw_list.AddRectFilled(icon_r, ToU32(Col {.c = Col::White, .alpha = 30}), rounding);
         draw_list.AddTextInRect(icon_r,
                                 options.icon_hot  ? ToU32(k_glass_text_hot_col)
-                                : options.in_rack ? ToU32(k_glass_icon_col)
-                                                  : inactive_col,
-                                options.in_rack ? ICON_CUSTOM_SQUARE_CHECK ""_s : ICON_CUSTOM_SQUARE ""_s,
+                                : options.in_rack ? ToU32(k_glass_icon_dimmed_col)
+                                                  : ToU32(k_glass_text_dimmed_col),
+                                options.in_rack ? ICON_FA_XMARK ""_s : ICON_FA_PLUS ""_s,
                                 {
                                     .justification = TextJustification::Centred,
                                     .font_scaling = 0.8f,
                                 });
     }
-
-    if (options.show_grip)
-        draw_list.AddTextInRect(SwitchboardCardGripRect(card_r),
-                                ToU32({.c = Col::White, .alpha = 123}),
-                                ICON_FA_ARROWS_UP_DOWN ""_s,
-                                {.justification = TextJustification::Centred, .font_scaling = 0.7f});
 }
 
 struct EffectSectionInfo {
@@ -708,9 +727,19 @@ static void DoSwitchboard(GuiState& g, Box root) {
                 if (g.dragging_fx_switch->drop_slot != slot)
                     GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
                 g.dragging_fx_switch->drop_slot = slot;
+                // Outlined in the effect's colour when it's one that will be heard there.
+                auto const dragged_type = g.dragging_fx_switch->fx->type;
                 draw_list.AddRectFilled(window_slot_r,
-                                        ToU32({.c = Col::White, .alpha = 38}),
+                                        ToU32({.c = Col::White, .alpha = 13}),
                                         WwToPixels(k_corner_rounding));
+                draw_list.AddRect(
+                    window_slot_r,
+                    g.engine.fx_visible.Get(ToInt(dragged_type))
+                        ? ToU32(Col {.c = FxColoursForType(dragged_type).highlight.c, .alpha = 150})
+                        : ToU32(Col {.c = Col::White, .alpha = 80}),
+                    WwToPixels(k_corner_rounding),
+                    Corners {0b1111},
+                    HairlineThickness());
             } else {
                 // Normal slot
                 auto fx = ordered_effects[fx_index++];
@@ -730,11 +759,11 @@ static void DoSwitchboard(GuiState& g, Box root) {
                 bool const cursor_over_icon =
                     SwitchboardCardIconRect(window_slot_r).Contains(GuiIo().in.cursor_pos);
 
-                // The light only acts as the bypass button for an effect that's in the rack; otherwise it's
-                // part of the body.
-                auto const light_r = SwitchboardCardLightRect(window_slot_r);
-                g.imgui.RegisterRectForMouseTracking(light_r);
-                bool const cursor_over_light = in_rack && light_r.Contains(GuiIo().in.cursor_pos);
+                // The power icon is only there for an effect that's in the rack; otherwise its zone is part
+                // of the body.
+                auto const power_r = SwitchboardCardPowerRect(window_slot_r);
+                g.imgui.RegisterRectForMouseTracking(power_r);
+                bool const cursor_over_power = in_rack && power_r.Contains(GuiIo().in.cursor_pos);
 
                 DrawSwitchboardCard(
                     g,
@@ -744,23 +773,42 @@ static void DoSwitchboard(GuiState& g, Box root) {
                         .in_rack = in_rack,
                         .bypassed = bypassed,
                         .body_hot =
-                            in_rack && (is_hot || is_active) && !cursor_over_icon && !cursor_over_light,
-                        .light_hot = is_hot && cursor_over_light,
+                            in_rack && (is_hot || is_active) && !cursor_over_icon && !cursor_over_power,
+                        .power_hot = is_hot && cursor_over_power,
                         .icon_hot = is_hot && cursor_over_icon,
-                        .show_grip = (is_hot || cursor_over_grip) && !cursor_over_icon && !cursor_over_light,
+                        .show_grip = (is_hot || cursor_over_grip) && !cursor_over_icon && !cursor_over_power,
                     });
+
+                // Marks the effects that the rack is showing, when it's too tall to show them all.
+                if (!g.dragging_fx_switch && g.fx_rack_view.scrolls &&
+                    g.fx_rack_view.effects_on_screen.Get(ToInt(fx->type))) {
+                    bool const next_is_on_screen =
+                        fx_index < k_num_effect_types &&
+                        g.fx_rack_view.effects_on_screen.Get(ToInt(ordered_effects[fx_index]->type));
+                    auto const bottom =
+                        next_is_on_screen
+                            ? g.imgui.ViewportRectToWindowRect(BoxRect(g.builder, slots[slot + 1]).Value()).y
+                            : window_slot_r.Bottom();
+                    auto const bar_w = WwToPixels(1.5f);
+                    draw_list.AddRectFilled(Rect {.xywh = {window_slot_r.Right() + WwToPixels(3.0f),
+                                                           window_slot_r.y,
+                                                           bar_w,
+                                                           bottom - window_slot_r.y}},
+                                            ToU32(Col {.c = Col::White, .alpha = 90}),
+                                            next_is_on_screen ? 0 : bar_w / 2);
+                }
 
                 auto const action_and_state = ({
                     String s;
                     if (cursor_over_icon)
                         s = in_rack ? "Click to take this effect out of the rack."_s
                                     : "Click to add this effect to the rack."_s;
-                    else if (cursor_over_light)
+                    else if (cursor_over_power)
                         s = bypassed
                                 ? "Click to un-bypass this effect so it processes the mix again."_s
                                 : "Click to bypass this effect, letting the mix pass straight through it."_s;
                     else if (!in_rack)
-                        s = "This effect isn't in the rack. Tick the checkbox to add it."_s;
+                        s = "This effect isn't in the rack. Click + to add it."_s;
                     else
                         s = bypassed
                                 ? "Click to jump to this effect in the rack. It's bypassed, so the mix passes straight through it."_s
@@ -798,7 +846,7 @@ static void DoSwitchboard(GuiState& g, Box root) {
                         g.engine.fx_visible.SetToValue(ToInt(fx->type), !in_rack);
                         if (!in_rack)
                             g.fx_scroll_to = GuiState::FxScrollRequest {.type = fx->type, .flash = false};
-                    } else if (in_rack && light_r.Contains(press_pos)) {
+                    } else if (in_rack && power_r.Contains(press_pos)) {
                         SetParameterValue(g.engine.processor,
                                           k_effect_info[ToInt(fx->type)].on_param_index,
                                           bypassed ? 1.0f : 0.0f,
@@ -845,6 +893,7 @@ static void DoSwitchboard(GuiState& g, Box root) {
                     .body_hot = true,
                     .icon_hot = false,
                     .show_grip = true,
+                    .being_dragged = true,
                 });
 
             GuiIo().out.wants.cursor_type = CursorType::AllArrows;
@@ -1580,20 +1629,9 @@ static EffectHeading DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool a
                                DoBox(g.builder,
                                      heading_btn,
                                      {
-                                         .size = {6, 10},
-                                     }))) {
-        auto const grip_r = g.imgui.ViewportRectToWindowRect(*r);
-        auto const dot_radius = WwToPixels(1.0f);
-        for (auto const dot_column : Range(2))
-            for (auto const dot_row : Range(3))
-                g.imgui.draw_list->AddCircleFilled(
-                    f32x2 {
-                        grip_r.x + dot_radius + ((f32)dot_column * (grip_r.w - (dot_radius * 2))),
-                        grip_r.y + dot_radius + ((f32)dot_row * ((grip_r.h - (dot_radius * 2)) / 2)),
-                    },
-                    dot_radius,
-                    ToU32(k_glass_icon_dimmed_col));
-    }
+                                         .size = k_fx_grip_size,
+                                     })))
+        DrawFxGrip(*g.imgui.draw_list, g.imgui.ViewportRectToWindowRect(*r));
 
     {
         bool const is_on = !bypassed;
@@ -1991,6 +2029,26 @@ static void DoEffects(GuiState& g, GuiFrameContext const& frame_context, Box str
                               auto const effect_sections =
                                   DoEffectSections(g, frame_context, effects_col, ordered_effects);
                               DoEffectDragAndDrop(g, effect_sections, ordered_effects);
+
+                              if (g.builder.IsInputAndRenderPass()) {
+                                  auto const& viewport = *g.imgui.curr_viewport;
+                                  GuiState::FxRackView view {.scrolls = viewport.scroll_max.y > 0};
+                                  for (auto const& section : effect_sections) {
+                                      auto const r = BoxRect(g.builder, section.container);
+                                      if (!r) continue;
+                                      auto const window_r = g.imgui.ViewportRectToWindowRect(*r);
+                                      auto const visible_h =
+                                          Min(window_r.Bottom(), viewport.visible_bounds.Bottom()) -
+                                          Max(window_r.y, viewport.visible_bounds.y);
+                                      if (visible_h >= window_r.h / 2)
+                                          view.effects_on_screen.Set(ToInt(section.fx->type));
+                                  }
+                                  if (view != g.fx_rack_view) {
+                                      g.fx_rack_view = view;
+                                      GuiIo().out.IncreaseUpdateInterval(
+                                          GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
+                                  }
+                              }
 
                               // Add gap at bottom so you can see the last border.
                               DoBox(g.builder,

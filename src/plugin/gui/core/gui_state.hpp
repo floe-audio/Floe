@@ -155,6 +155,14 @@ struct GuiState : EngineListener {
     };
     Optional<FxScrollRequest> fx_scroll_to {};
 
+    // Written by the effects rack, read by the switchboard on the following frame.
+    struct FxRackView {
+        Bitset<k_num_effect_types> effects_on_screen {}; // At least half of the effect's section is visible.
+        bool scrolls {};
+        bool operator==(FxRackView const&) const = default;
+    };
+    FxRackView fx_rack_view {};
+
     GuiEnvelopeCursor envelope_voice_cursors[ToInt(GuiEnvelopeType::Count)][k_num_voices] {};
 
     // Several elements can show a text input for the same parameter. widget_id names the one that should,
