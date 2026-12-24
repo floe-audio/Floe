@@ -15,47 +15,58 @@ For instance: 0.0.1. Don't change the headings.
 */}
 
 # Changelog
-## 2.0.10
-- Sixteen macros instead of four, for sounds that need more hands-on controls. The first four are always shown; add more in the Macros tab and they appear alongside them
-- Save and load presets for individual parts of a sound, so you can reuse settings you know work: a layer or any one of its tabs, all the layers, an effect, the whole effects rack, or the macros. Click a layer's new number, an effect's name or the Perform page's Macros heading, or right-click a layer's tab, to find them along with copy, paste and reset. Copying and swapping layers is now in the number's menu
-- The arpeggiator's step sequencer is easier to read: its rows are named, the playing step lights up, ties are drawn as a curve joining two steps, and each step's gate is a bar that matches the width of its velocity bar
-- The velocity to volume curve has labelled axes and a grid, so it's easier to see what a shape will do
-- EQ graphs show the live sound behind the curve, before and after the EQ, so you can see what to adjust and what each change does
-- EQ graphs number each band's handle, so you can tell which controls it belongs to
-- Dragging a filter, EQ, volume envelope or LFO graph turns that section on if it was off, so you hear your change straight away
-- When a macro is moving a parameter, a subtle blue mark shows where it has moved to on knobs, sliders, graphs and the waveform, so you can tell what's set from what's playing
-- Convolution Reverb shows the waveform of the loaded impulse response, so you can see at a glance how the reverb unfolds
-- Effects share one tidy layout: each opens with a picture of what it's doing, and the controls line up down the rack so they're quicker to find
-- Effect pictures can be dragged to shape the sound directly: Distortion, Bit Crush, Chorus and the LFO work as XY pads, and the Compressor, Limiter, Phaser, Delay, Reverb and Stereo Widen have handles on the part they control
-- Each effect's bypass and remove buttons are now in its heading, next to its name
-- The effects switchboard uses the same bypass, add and remove icons as the rack, so it's clearer what each click will do, and marks which effects are on screen when the rack is scrolled
-- New Legato option for a layer's Monophonic setting: play a note while still holding the last one and the old note quickly crossfades into the new one, for smoothly joined lines. The new Legato Time control beside it sets how long the crossfade takes
-- New Timbre 2 knob next to Timbre, shown when an Instrument has a second set of crossfade layers, so you can shape two qualities of its sound separately
-- VST3: fix a rare error on Windows when a DAW scans Floe
-- Loading and saving presets, and deleting libraries, presets or package files, no longer holds up Floe's interface or your DAW while the files are read or written, which helps with slow or network drives
-- Fix the 16th extra libraries or presets folder not showing in Preferences and not being scanned after a restart
-- Fix a crash when the preferences file is hand-edited with an invalid extra folder while Floe is running, and allow removing extra folders written with a trailing slash
-- Fix a crash when changing instrument while the arpeggiator's Auto Rate is on, mostly at tempos far from 120 BPM
-- Fix waveform layers (Sine, White Noise) sometimes cutting off other sounding notes when keys are released or arpeggiator notes end, when many voices are playing
-- Library development: add `trim` field to regions, for using just part of an audio file - e.g. many regions cut from one long recording
-- Library development: add `pan` to regions' `audio_props`, for placing a sample left or right - e.g. a stereo image built from separately recorded mono mics
-- Library development: add `end_frame` to a region's `audio_properties`, to stop playback early while still letting loops use the audio after it
-- Library development: add `feather_overlapping_key_ranges` to a region's `trigger_criteria`, for crossfading neighbouring samples along the keyboard so you don't hear where one ends and the next begins
-- Library development: add `feather_group` to a region's `trigger_criteria`, so separate sets of regions in one instrument each crossfade among themselves - e.g. microphone positions with different velocity layers
-- Library development: add `choke_group` and `choked_by` to a region's `trigger_criteria`, so one sound can cut another off - e.g. a closed hi-hat silencing an open one
-- Library development: add `legato_trigger`, `legato_interval_range` and `legato_crossfade_ms` to a region's `trigger_criteria`, for samples that only play at the start of a phrase or as the transition between two joined notes, each with its own crossfade time if needed. They take effect when the layer's Monophonic setting is Legato
-- Library development: add `layer_range_2` to a region's `timbre_layering`, for a second set of crossfade layers that's swept independently of the first - e.g. dynamics and vibrato shaped separately
-- Instruments with FLAC samples load a little faster, most noticeably on Linux
-- The interface uses less CPU, most noticeably in the instrument, preset and IR browsers when you have lots of libraries or presets
-- The interface looks crisper and smoother: rounder knobs, circles and corners, sharper borders and graph lines, and smoother shadows, most noticeably on high-resolution screens
-- The LUFS meter uses much less CPU when it's turned on
-- Text boxes: pressing Up on the first line moves the cursor to the start of the line
-- Library development: audio is now loaded from WAV files that are cut short, rather than the file being rejected
-- Handle corrupted package files more safely when installing
+## 2.1.0-beta.1
+### New features
+- Add 12 more macros, making 16 in total. The first four are always shown. When you need another, click _+ Macro_ in the Macros tab
+- Show in blue where a macro has moved a control. Before, a control moved by a macro could look broken or misaligned, because it didn't sit at the value it said it had. Now the difference between the value you set and the macro-adjusted value is drawn in blue, on knobs, sliders, graphs and the waveform
+- Add section presets, for saving and loading one part of a sound on its own. They work for a layer, a single layer tab, all the layers, an effect, the whole effects rack and the macros. Click a layer's number, an effect's name or the Macros heading on the Perform page to find them, or right-click a layer tab. The same menus have copy, paste and reset
+- Add a number to each layer. Copying and swapping layers has moved to its menu
+- Add Legato to a layer's Monophonic menu. Play a note while holding another and the old note crossfades into the new one, which is good for smoothly joined lines. The new Legato Time control sets the length of the crossfade
+- Add a Timbre 2 knob next to Timbre. It appears when an Instrument has a second set of crossfade layers, and shapes a second quality of the sound
+
+### Effects
+- Give every effect the same layout. Each one starts with a picture of what it's doing, and the controls line up down the rack so they're quicker to find
+- Make the effect pictures draggable. Distortion, Bit Crush and Chorus work as XY pads, and so does a layer's LFO. The Compressor, Limiter, Phaser, Delay, Reverb and Stereo Widen have handles to drag
+- Move each effect's bypass and remove buttons into its heading, next to its name
+- Show the waveform of the loaded impulse response in the Convolution Reverb
+- Use the same bypass, add and remove icons on the switchboard as in the rack. When the rack is scrolled, a slim bar beside the switchboard marks the effects that are on screen
+
+### Interface
+- Refresh the look of the interface with subtle shading and depth. Curves, borders and graph lines are smoother and sharper at every window size
+- Show the live sound behind the EQ graphs, before and after the EQ, which makes it easier to see what needs adjusting
+- Number the handles on the EQ graphs to match their bands
+- Turn on a filter, EQ, volume envelope or LFO when you drag its graph, so you hear the change straight away
+- Make the arpeggiator's step sequencer easier to read. Its rows are named, the playing step lights up, ties are drawn as a curve joining two steps and each step's gate is a bar
+- Add labelled axes and a grid to the velocity to volume curve
+- Stop Floe and your DAW being held up when presets are loaded or saved on a slow or network drive. The same goes for deleting libraries and presets
+- Reduce the CPU used by the interface, most noticeably in the browsers when you have lots of libraries or presets
+- Reduce the CPU used by the LUFS meter
+- Load Instruments with FLAC samples a little faster, most noticeably on Linux
+
+### Fixes
 - AU: fix some DAWs opening a project with Floe's default sound instead of the one you saved
 - AU: fix a DAW crash that could happen when Floe is removed while its window is open
+- VST3: fix a rare error on Windows when a DAW scans Floe
+- Fix silence in DAWs that report their buffer sizes the wrong way round
+- Fix a crash when changing Instrument while the arpeggiator's Auto Rate is on
+- Fix waveform layers (Sine, White Noise) sometimes cutting off other notes when keys are released while many voices are playing
+- Fix Instruments or IRs sometimes failing to load while a newer version of their library is still being scanned
+- Fix the 16th extra libraries or presets folder being ignored
+- Fix extra folders written with a trailing slash not being removable
 - Fix the shadows behind tooltips sometimes being hidden by whatever is next to them
-- Fix the box that opened a browser drawing over the errors panel
+- Fix a browser's selector drawing over the errors panel
+- Handle corrupted package files more safely when installing
+
+### Library development
+- Add `trim` field to regions, for using just part of an audio file - e.g. many regions cut from one long recording
+- Add `pan` to a region's `audio_properties`, for placing a sample left or right
+- Add `end_frame` to a region's `audio_properties`, to stop playback early while still letting loops use the audio after it
+- Add `feather_overlapping_key_ranges` to a region's `trigger_criteria`, for crossfading neighbouring samples along the keyboard
+- Add `feather_group` to a region's `trigger_criteria`, so separate sets of regions each crossfade among themselves - e.g. microphone positions
+- Add `choke_group` and `choked_by` to a region's `trigger_criteria`, so one sound can cut another off - e.g. a closed hi-hat silencing an open one
+- Add `legato_trigger`, `legato_interval_range` and `legato_crossfade_ms` to a region's `trigger_criteria`, for samples that only play at the start of a phrase or as the transition between two joined notes. They're used when the layer's Monophonic setting is Legato
+- Add `layer_range_2` to a region's `timbre_layering`, for a second set of crossfade layers that the Timbre 2 knob sweeps through
+- Load the audio from WAV files that are cut short, where before the file was rejected
 
 ## 2.0.9
 - Windows installer: give more fitting advice when security software blocks a fresh install
