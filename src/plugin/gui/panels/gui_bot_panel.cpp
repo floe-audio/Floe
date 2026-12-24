@@ -150,6 +150,9 @@ static void DoBotPanel(GuiState& g) {
 
     bool const perform_tab_active = g.mid_panel_state.tab == MidPanelTab::Perform;
 
+    if (perform_tab_active || g.bottom_panel_state.type != BottomPanelType::EditMacros)
+        g.macros_gui_state.revealed_empty_macro.Clear();
+
     auto const root = DoBox(builder,
                             {
                                 .size = k_fill,
@@ -159,6 +162,15 @@ static void DoBotPanel(GuiState& g) {
                                 .fill = Col {.c = Col::Background0, .dark_mode = true},
                                 .name = "bot-panel"_s,
                             });
+
+    // Applied once the panel is drawn: the boxes made in this pass have to match the ones that were laid out.
+    Optional<BottomPanelType> new_panel {};
+    DEFER {
+        if (new_panel) {
+            g.bottom_panel_state.type = *new_panel;
+            GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
+        }
+    };
 
     if (!perform_tab_active) {
         auto const tabs = DoBox(builder,
@@ -197,8 +209,6 @@ static void DoBotPanel(GuiState& g) {
                                id_extra);
         };
 
-        Optional<BottomPanelType> new_panel {};
-
         if (tab_button(BottomPanelType::Play, "Play tab: core UI for playing sounds"_s).button_fired)
             new_panel = BottomPanelType::Play;
 
@@ -213,8 +223,6 @@ static void DoBotPanel(GuiState& g) {
                              .name = "Macros"_s,
                          },
                          false);
-
-        if (new_panel) g.bottom_panel_state.type = *new_panel;
     }
 
     if (perform_tab_active) {
@@ -243,31 +251,59 @@ static void DoBotPanel(GuiState& g) {
     } else if (g.bottom_panel_state.type == BottomPanelType::Play) {
         // Macro knobs.
         {
+            auto const shown_macros = ShownMacroIndices(g.engine.processor.main_macro_destinations);
+            // One row holds eight knobs before the keyboard gets too narrow to play.
+            bool const two_rows = shown_macros.size > 8;
+
             auto const macro_box = DoBox(builder,
                                          root,
                                          {
                                              .size = {k_hug, k_fill},
-                                             .margins = {.lrtb = 3},
+                                             .margins = {.lr = 3, .tb = two_rows ? 0.0f : 3.0f},
                                              .padding = {.lr = 20},
-                                             .gap = 30,
-                                             .direction = Direction::Row,
-                                             .cross_align = CrossAlign::Middle,
+                                             .gap = two_rows ? 2.0f : 30.0f,
+                                             .direction = two_rows ? Direction::Column : Direction::Row,
+                                             .align = Align::Middle,
+                                             .cross_align = two_rows ? CrossAlign::Start : CrossAlign::Middle,
                                              .fill = Col {.c = Col::None},
                                              .radius = k_corner_rounding,
                                              .name = "bot-panel.play-macros"_s,
                                          });
 
-            for (auto const [macro_index, param_index] : Enumerate(k_macro_params))
+            auto const do_macro_knob = [&](Box parent, u8 macro_index) {
                 DoKnobParameter(
                     g,
-                    macro_box,
-                    g.engine.processor.main_params.DescribedValue(param_index),
+                    parent,
+                    g.engine.processor.main_params.DescribedValue(k_macro_params[macro_index]),
                     {
-                        .width = k_small_knob_width,
+                        .width = two_rows ? 20.0f : k_small_knob_width,
                         .greyed_out = g.engine.processor.main_macro_destinations[macro_index].Size() == 0,
+                        .small_label = two_rows,
                         .inactive_reason = "nothing assigned"_s,
                         .override_label = g.engine.macro_names[macro_index],
                     });
+            };
+
+            if (!two_rows) {
+                for (auto const macro_index : shown_macros)
+                    do_macro_knob(macro_box, macro_index);
+            } else {
+                auto const num_columns = (shown_macros.size + 1) / 2;
+                for (auto const row_index : Range<usize>(2)) {
+                    auto const row = DoBox(builder,
+                                           macro_box,
+                                           {
+                                               .id_extra = row_index,
+                                               .size = {k_hug, k_hug},
+                                               .gap = 35,
+                                               .direction = Direction::Row,
+                                           });
+                    for (auto const column_index : Range(num_columns)) {
+                        auto const shown_index = (row_index * num_columns) + column_index;
+                        if (shown_index < shown_macros.size) do_macro_knob(row, shown_macros[shown_index]);
+                    }
+                }
+            }
         }
 
         auto const keyboard_octave =
@@ -333,7 +369,12 @@ static void DoBotPanel(GuiState& g) {
     } else {
         switch (g.bottom_panel_state.type) {
             case BottomPanelType::EditMacros: {
-                DoMacrosEditGui(g, root);
+                DoMacrosEditGui(g,
+                                DoBox(builder,
+                                      root,
+                                      {
+                                          .size = k_fill,
+                                      }));
                 break;
             }
             case BottomPanelType::Play:

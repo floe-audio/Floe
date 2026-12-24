@@ -8,7 +8,9 @@
 
 constexpr u32 k_max_macro_destinations = 6;
 constexpr u32 k_max_macro_name_length = 20;
-constexpr u32 k_num_macros = 4;
+constexpr u32 k_num_macros = 16;
+// These are always shown. Later macros only appear once they control something.
+constexpr u32 k_num_always_shown_macros = 4;
 
 struct MacroDestination {
     constexpr bool operator==(MacroDestination const& other) const = default;
@@ -63,6 +65,18 @@ constexpr auto DefaultMacroNames() {
         "Macro 2",
         "Macro 3",
         "Macro 4",
+        "Macro 5",
+        "Macro 6",
+        "Macro 7",
+        "Macro 8",
+        "Macro 9",
+        "Macro 10",
+        "Macro 11",
+        "Macro 12",
+        "Macro 13",
+        "Macro 14",
+        "Macro 15",
+        "Macro 16",
     });
     static_assert(reuslt.size == k_num_macros);
     return reuslt;

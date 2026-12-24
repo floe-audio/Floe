@@ -1030,13 +1030,24 @@ Box DoKnobParameter(GuiState& g,
     }
 
     if (options.label) {
+        auto const label = options.override_label.size ? options.override_label : param.info.gui_label;
         DoBox(g.builder,
               container,
               {
-                  .text = options.override_label.size ? options.override_label : param.info.gui_label,
+                  .text = ({
+                      auto text = label;
+                      if (options.small_label) {
+                          auto const capitalised = g.builder.arena.Clone(label);
+                          for (auto& c : capitalised)
+                              c = ToUppercaseAscii(c);
+                          text = capitalised;
+                      }
+                      text;
+                  }),
+                  .font = options.small_label ? FontType::Heading3 : FontType::Body,
                   .text_colour = options.greyed_out ? k_glass_text_dimmed_col : k_glass_text_col,
                   .text_justify = TextJustification::Centred,
-                  .size = {knob_width, k_font_body_size},
+                  .size = {knob_width, options.small_label ? k_font_heading3_size : k_font_body_size},
               });
     }
 

@@ -24,6 +24,7 @@
 #include "gui/framework/layout.hpp"
 #include "gui/panels/gui_inst_browser.hpp"
 #include "gui/panels/gui_layer_common.hpp"
+#include "gui/panels/gui_macros.hpp"
 #include "gui/panels/gui_mid_panel.hpp"
 #include "gui/panels/gui_preset_browser.hpp"
 #include "gui/panels/gui_section_menu.hpp"
@@ -677,31 +678,15 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
     DoPinnedViewToggle(g, compare_section);
 }
 
-static void DoMacrosColumn(GuiBuilder& builder, GuiState& g, Box parent) {
-    constexpr f32 k_macros_column_width = 160;
-    constexpr f32 k_macro_knob_width = 32;
-
-    auto const column = DoBox(builder,
-                              parent,
-                              {
-                                  .size = {k_macros_column_width, k_fill},
-                                  .padding = {.lr = 10, .tb = 10},
-                                  .gap = 4,
-                                  .direction = Direction::Column,
-                                  .cross_align = CrossAlign::Start,
-                                  .border = Col {.c = Col::White, .alpha = 20},
-                                  .border_edges = 0b0100, // right
-                                  .name = "perform.macros"_s,
-                              });
-
+static void DoMacrosHeading(GuiBuilder& builder, GuiState& g, Box parent) {
     auto const heading = DoBox(builder,
-                               column,
+                               parent,
                                {
                                    .gap = 4,
                                    .direction = Direction::Row,
                                    .cross_align = CrossAlign::Middle,
                                    .button = true,
-                                   .tooltip = "All four macros: their names, values and what they control."_s,
+                                   .tooltip = "All the macros: their names, values and what they control."_s,
                                    .tooltip_footer = k_section_menu_tooltip_footer,
                                });
     auto const heading_colours = Colours {ColSet {
@@ -731,8 +716,41 @@ static void DoMacrosColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                          .name = "Macros"_s,
                      },
                      heading.button_fired);
+}
 
-    // 2x2 grid
+static void DoMacroKnob(GuiState& g, Box parent, u8 macro_index) {
+    DoKnobParameter(g,
+                    parent,
+                    g.engine.processor.main_params.DescribedValue(k_macro_params[macro_index]),
+                    {
+                        .width = 32,
+                        .greyed_out = g.engine.processor.main_macro_destinations[macro_index].Size() == 0,
+                        .inactive_reason = "nothing assigned"_s,
+                        .override_label = g.engine.macro_names[macro_index],
+                    });
+}
+
+constexpr usize k_max_macros_in_column = 6;
+
+static void DoMacrosColumn(GuiBuilder& builder, GuiState& g, Box parent, ShownMacros const& shown_macros) {
+    ASSERT(shown_macros.size <= k_max_macros_in_column);
+    auto const num_columns = Max(2uz, (shown_macros.size + 1) / 2);
+
+    auto const column = DoBox(builder,
+                              parent,
+                              {
+                                  .size = {((f32)num_columns * 70) + 20, k_fill},
+                                  .padding = {.lr = 10, .tb = 10},
+                                  .gap = 4,
+                                  .direction = Direction::Column,
+                                  .cross_align = CrossAlign::Start,
+                                  .border = Col {.c = Col::White, .alpha = 20},
+                                  .border_edges = 0b0100, // right
+                                  .name = "perform.macros"_s,
+                              });
+
+    DoMacrosHeading(builder, g, column);
+
     auto const grid = DoBox(builder,
                             column,
                             {
@@ -743,7 +761,7 @@ static void DoMacrosColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                                 .cross_align = CrossAlign::Start,
                             });
 
-    for (usize row = 0; row < 2; row++) {
+    for (auto const row : Range(2uz)) {
         auto const grid_row = DoBox(builder,
                                     grid,
                                     {
@@ -754,11 +772,7 @@ static void DoMacrosColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                                         .cross_align = CrossAlign::Start,
                                     });
 
-        for (usize col = 0; col < 2; col++) {
-            auto const macro_index = (row * 2) + col;
-            auto const param_index = k_macro_params[macro_index];
-            bool const has_destinations = g.engine.processor.main_macro_destinations[macro_index].Size() != 0;
-
+        for (auto const col : Range(num_columns)) {
             // Wrapper to give each knob equal space in the row
             auto const cell = DoBox(builder,
                                     grid_row,
@@ -768,16 +782,51 @@ static void DoMacrosColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                                         .align = Align::Middle,
                                         .cross_align = CrossAlign::Middle,
                                     });
-            DoKnobParameter(g,
-                            cell,
-                            g.engine.processor.main_params.DescribedValue(param_index),
-                            {
-                                .width = k_macro_knob_width,
-                                .greyed_out = !has_destinations,
-                                .inactive_reason = "nothing assigned"_s,
-                                .override_label = g.engine.macro_names[macro_index],
-                            });
+
+            auto const shown_index = (row * num_columns) + col;
+            if (shown_index >= shown_macros.size) continue;
+            DoMacroKnob(g, cell, shown_macros[shown_index]);
         }
+    }
+}
+
+static void DoMacrosStrip(GuiBuilder& builder, GuiState& g, Box parent, ShownMacros const& shown_macros) {
+    auto const strip = DoBox(builder,
+                             parent,
+                             {
+                                 .size = {k_fill, k_hug},
+                                 .padding = {.lr = 10, .t = 10, .b = 8},
+                                 .gap = 7,
+                                 .direction = Direction::Column,
+                                 .cross_align = CrossAlign::Start,
+                                 .border = Col {.c = Col::White, .alpha = 20},
+                                 .border_edges = 0b0010, // bottom
+                                 .name = "perform.macros"_s,
+                             });
+
+    DoMacrosHeading(builder, g, strip);
+
+    auto const knobs_row = DoBox(builder,
+                                 strip,
+                                 {
+                                     .size = {k_fill, k_hug},
+                                     .direction = Direction::Row,
+                                     .cross_align = CrossAlign::Start,
+                                 });
+
+    // There's a slot for every macro, so a knob's position doesn't depend on how many are shown.
+    for (auto const slot_index : Range<usize>(k_num_macros)) {
+        auto const slot = DoBox(builder,
+                                knobs_row,
+                                {
+                                    .id_extra = slot_index,
+                                    .size = {k_fill, k_hug},
+                                    .align = Align::Middle,
+                                    .cross_align = CrossAlign::Middle,
+                                });
+
+        if (slot_index >= shown_macros.size) continue;
+        DoMacroKnob(g, slot, shown_macros[slot_index]);
     }
 }
 
@@ -1069,8 +1118,8 @@ void MidPanelPerformContent(GuiBuilder& builder,
         auto const central_panel = DoBox(builder,
                                          root,
                                          {
-                                             .size = {k_fill, 170},
-                                             .direction = Direction::Row,
+                                             .size = {k_fill, k_hug},
+                                             .direction = Direction::Column,
                                              .cross_align = CrossAlign::Start,
                                          });
 
@@ -1080,10 +1129,23 @@ void MidPanelPerformContent(GuiBuilder& builder,
                                        builder.imgui.ViewportRectToWindowRect(*r),
                                        LibraryForOverallBackground(g.engine));
 
-        DoMacrosColumn(builder, g, central_panel);
+        auto const shown_macros = ShownMacroIndices(g.engine.processor.main_macro_destinations);
+        bool const macros_in_strip = shown_macros.size > k_max_macros_in_column;
 
-        DoLayersColumn(builder, g, central_panel);
+        if (macros_in_strip) DoMacrosStrip(builder, g, central_panel, shown_macros);
 
-        DoDescriptionColumn(builder, g, central_panel);
+        auto const columns_row = DoBox(builder,
+                                       central_panel,
+                                       {
+                                           .size = {k_fill, 170},
+                                           .direction = Direction::Row,
+                                           .cross_align = CrossAlign::Start,
+                                       });
+
+        if (!macros_in_strip) DoMacrosColumn(builder, g, columns_row, shown_macros);
+
+        DoLayersColumn(builder, g, columns_row);
+
+        DoDescriptionColumn(builder, g, columns_row);
     }
 }

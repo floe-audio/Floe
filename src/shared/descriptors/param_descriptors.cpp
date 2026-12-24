@@ -616,6 +616,18 @@ bool IsParamCurrentlyRelevant(ParamIndex index, StaticSpan<f32 const, k_num_para
         case ParamIndex::Macro2:
         case ParamIndex::Macro3:
         case ParamIndex::Macro4:
+        case ParamIndex::Macro5:
+        case ParamIndex::Macro6:
+        case ParamIndex::Macro7:
+        case ParamIndex::Macro8:
+        case ParamIndex::Macro9:
+        case ParamIndex::Macro10:
+        case ParamIndex::Macro11:
+        case ParamIndex::Macro12:
+        case ParamIndex::Macro13:
+        case ParamIndex::Macro14:
+        case ParamIndex::Macro15:
+        case ParamIndex::Macro16:
         case ParamIndex::DistortionOn:
         case ParamIndex::BitCrushOn:
         case ParamIndex::CompressorOn:
@@ -1148,7 +1160,7 @@ TEST_CASE(TestParamGenerationsMatchSnapshot) {
     static constexpr u8 k_gen7_master[] = {153, 154};
     static constexpr u8 k_gen8_layer[] = {103, 104, 105, 106};
     static constexpr u8 k_gen9_layer[] = {107};
-    static constexpr u8 k_gen10_master[] = {155};
+    static constexpr u8 k_gen10_master[] = {155, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51};
     static constexpr u8 k_gen10_layer[] = {108, 109};
 
     static constexpr GenerationIds k_generations[] = {

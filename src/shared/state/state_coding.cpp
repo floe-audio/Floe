@@ -668,6 +668,9 @@ enum class StateVersion : u16 {
     // Added the Legato Time parameter: how long the legato monophonic mode crossfades between notes.
     AddedLegatoTime,
 
+    // Raised the number of macros from 4 to 16. Older states leave the extra macros unused.
+    AddedMoreMacros,
+
     LatestPlusOne,
     Latest = LatestPlusOne - 1,
 };
@@ -682,7 +685,7 @@ static void AdaptNewerParams(StateSnapshot& state, StateVersion version, StateSo
     // Experimental params don't need a state version bump or adaptation code here. They
     // are automatically defaulted on load if not present in the file (see CodeState).
     // Non-experimental params DO require a version bump and adaptation code.
-    static_assert(k_num_non_experimental_parameters == 438,
+    static_assert(k_num_non_experimental_parameters == 450,
                   "You have changed the number of non-experimental parameters. You "
                   "must bump the state version number and handle setting the new "
                   "parameters to backwards-compatible states so old presets don't "
@@ -987,6 +990,10 @@ static void AdaptNewerParams(StateSnapshot& state, StateVersion version, StateSo
             auto const index = ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::LegatoTime);
             state.LinearParam(index) = k_param_descriptors[ToInt(index)].default_linear_value;
         }
+
+    if (version < StateVersion::AddedMoreMacros)
+        for (auto const macro_index : Range<u8>(4, k_num_macros))
+            state.LinearParam(k_macro_params[macro_index]) = 0;
 
     // When sustain is at max, decay has no audible effect but a short value causes the GUI's
     // decay handle to overlap with the attack point, which looks confusing. Set it to 200ms so
@@ -1963,6 +1970,14 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
         TRY(coder.CodeNumber(num_macros, k_added));
         if (num_macros > k_num_macros) return ErrorCode(CommonError::InvalidFileFormat);
 
+        if (coder.IsReading()) {
+            auto const default_names = DefaultMacroNames();
+            for (auto const macro_index : Range<u32>(num_macros, k_num_macros)) {
+                state.macro_names[macro_index] = default_names[macro_index];
+                state.macro_destinations[macro_index] = {};
+            }
+        }
+
         for (auto const macro_index : Range(num_macros)) {
             TRY(coder.CodeBoundedString(state.macro_names[macro_index], k_added));
 
@@ -2353,6 +2368,21 @@ TEST_CASE(TestAdaptDefaultsLegatoTime) {
             AdaptNewerParams(state, StateVersion::AddedLegatoTime, source);
             CHECK_EQ(state.LinearParam(index), 200.0f);
         }
+    }
+
+    return k_success;
+}
+
+TEST_CASE(TestAdaptStateFromBeforeMoreMacros) {
+    auto state = DefaultStateSnapshot();
+    for (auto const param_index : k_macro_params)
+        state.LinearParam(param_index) = 0.7f;
+
+    AdaptNewerParams(state, StateVersion::AddedLegatoTime, StateSource::PresetFile);
+
+    for (auto const [macro_index, param_index] : Enumerate(k_macro_params)) {
+        CAPTURE(macro_index);
+        CHECK_EQ(state.LinearParam(param_index), macro_index < 4 ? 0.7f : 0.0f);
     }
 
     return k_success;
@@ -3514,6 +3544,7 @@ TEST_REGISTRATION(RegisterStateCodingTests) {
     REGISTER_TEST(TestAdaptDefaultsTimbre2);
     REGISTER_TEST(TestAdaptDefaultsLegatoTime);
     REGISTER_TEST(TestAdaptOldWaveformLayersKeepFlatVelocityAndNoKeyRangeFades);
+    REGISTER_TEST(TestAdaptStateFromBeforeMoreMacros);
     REGISTER_TEST(TestPresetUuidRoundTrip);
     REGISTER_TEST(TestDecodeSanitisesParamValues);
 }

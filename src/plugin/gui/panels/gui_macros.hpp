@@ -62,9 +62,20 @@ struct MacrosGuiState {
     Optional<MacroPositionOverride> macro_audition_request {};
 
     imgui::Id open_remove_destination_button_id {0};
+
+    // A macro that's shown in the edit GUI despite controlling nothing yet, so that it can be given its
+    // first destination.
+    Optional<u8> revealed_empty_macro {};
+    bool scroll_to_revealed_macro = false;
 };
 
-void DoMacrosEditGui(GuiState& g, Box const& parent);
+using ShownMacros = BoundedArray<u8, k_num_macros>;
+
+// The first few macros are always shown. The rest are only shown once they control something.
+ShownMacros ShownMacroIndices(MacroDestinations const& destinations, Optional<u8> also_show = {});
+
+// Fills the bounds with a viewport that scrolls sideways when there are too many macros to fit.
+void DoMacrosEditGui(GuiState& g, Box const& bounds);
 
 void OverlayMacroDestinationRegion(GuiState& g, Rect window_r, ParamIndex param_index);
 

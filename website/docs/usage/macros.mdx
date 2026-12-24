@@ -13,17 +13,17 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 import GeneratedScreenshot from '@site/src/components/GeneratedScreenshot';
 import ManualExclude from '@site/src/components/ManualExclude';
 
-A macro is a knob that moves other controls for you. Floe has four of them, and each can be linked to up to six controls anywhere in Floe, each by its own amount.
+A macro is a knob that moves other controls for you. Floe has sixteen of them, and each can be linked to up to six controls anywhere in Floe, each by its own amount. The first four are always on show; the others appear once they're in use.
 
-<GeneratedScreenshot name="macros-play" alt="The four macro knobs in the bottom panel, each named for what it does in the preset" />
+<GeneratedScreenshot name="macros-play" alt="The macro knobs in the bottom panel, each named for what it does in the preset" />
 
 Preset authors use macros in two main ways. Sometimes a macro simply brings forward one control that matters a lot for this particular sound, tuned to a useful range, so you don't have to go looking for it. Other times it moves several controls together to create something that feels like a brand-new control made for the preset. A macro called _Surge_ might push up a distortion's drive, open a low-pass filter and thicken a granular texture, all with one turn.
 
-Each macro has a name, chosen by whoever made the preset, that hints at what it does. Not every preset uses all four.
+Each macro has a name, chosen by whoever made the preset, that hints at what it does. Most presets use four or fewer.
 
 ## Playing with macros
 
-The macro knobs appear on the [_Perform_](./perform) page, and on the _PLAY_ tab of the bottom panel when you're on the [_Layers_](./layers) or [_Effects_](./effects) page. They're the same four knobs in both places. A greyed-out macro isn't linked to anything, so it does nothing.
+The macro knobs appear on the [_Perform_](./perform) page, and on the _PLAY_ tab of the bottom panel when you're on the [_Layers_](./layers) or [_Effects_](./effects) page. They're the same knobs in both places. A greyed-out macro isn't linked to anything, so it does nothing.
 
 Your MIDI keyboard's mod wheel is linked to the first macro, so you can shape the sound as you play. You can change this, and link the other macros to knobs or faders on your controller, in the [Performance Controls](./performance-controls) panel. Macros are also handy for automation in your DAW: one lane can move several controls at once.
 
@@ -51,6 +51,10 @@ To set up macros, go to the _Layers_ or _Effects_ page and click the _MACROS_ ta
 _Linking controls, setting their amounts, and renaming a macro_
 
 </ManualExclude>
+
+### Adding more macros
+
+The first four macros are always there. When you need another, click _+ Macro_ at the end of the row and choose the first control for it to move. The new macro then appears alongside the others, here and wherever the macro knobs are shown. Once there are too many to fit, the row scrolls sideways.
 
 ### Linking a control
 

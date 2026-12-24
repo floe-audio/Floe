@@ -141,6 +141,18 @@ enum class ParamIndex : u16 {
     Macro2,
     Macro3,
     Macro4,
+    Macro5,
+    Macro6,
+    Macro7,
+    Macro8,
+    Macro9,
+    Macro10,
+    Macro11,
+    Macro12,
+    Macro13,
+    Macro14,
+    Macro15,
+    Macro16,
 
     LegacyDistortionType,
     DistortionType,
@@ -1823,24 +1835,13 @@ constexpr ParamIndex ParamIndexFromLayerParamIndex(u32 layer_index, LayerParamIn
 }
 
 constexpr Optional<u8> MacroIndexFromParamIndex(ParamIndex p) {
-    switch (p) {
-        case ParamIndex::Macro1: return (u8)0;
-        case ParamIndex::Macro2: return (u8)1;
-        case ParamIndex::Macro3: return (u8)2;
-        case ParamIndex::Macro4: return (u8)3;
-        default: return k_nullopt;
-    }
+    if (p < ParamIndex::Macro1 || p > ParamIndex::Macro16) return k_nullopt;
+    return (u8)(ToInt(p) - ToInt(ParamIndex::Macro1));
 }
 
 constexpr ParamIndex ParamIndexFromMacroIndex(u8 macro_index) {
-    switch (macro_index) {
-        case 0: return ParamIndex::Macro1;
-        case 1: return ParamIndex::Macro2;
-        case 2: return ParamIndex::Macro3;
-        case 3: return ParamIndex::Macro4;
-    }
-    PanicIfReached();
-    return ParamIndex::Macro1;
+    ASSERT(macro_index <= ToInt(ParamIndex::Macro16) - ToInt(ParamIndex::Macro1));
+    return ParamIndex(ToInt(ParamIndex::Macro1) + macro_index);
 }
 
 constexpr bool IsLayerParamOfSpecificType(ParamIndex global_index, LayerParamIndex layer_index) {
@@ -2324,6 +2325,31 @@ consteval auto CreateParams() {
         .gui_label = "Macro 4"_s,
         .tooltip = k_macro_tooltip,
     };
+
+#define ADDITIONAL_MACRO(number, id_in_region)                                                               \
+    mp(Macro##number) = Args {                                                                               \
+        .id = id(IdRegion::Master, id_in_region), /* never change */                                         \
+        .id_string = "macro." #number##_s,                                                                   \
+        .added_in_generation = 10,                                                                           \
+        .value_config = val_config_helpers::Percent({.default_percent = 0}),                                 \
+        .modules = {ParameterModule::Macro},                                                                 \
+        .name = #number##_s,                                                                                 \
+        .gui_label = "Macro " #number##_s,                                                                   \
+        .tooltip = k_macro_tooltip,                                                                          \
+    }
+    ADDITIONAL_MACRO(5, 40);
+    ADDITIONAL_MACRO(6, 41);
+    ADDITIONAL_MACRO(7, 42);
+    ADDITIONAL_MACRO(8, 43);
+    ADDITIONAL_MACRO(9, 44);
+    ADDITIONAL_MACRO(10, 45);
+    ADDITIONAL_MACRO(11, 46);
+    ADDITIONAL_MACRO(12, 47);
+    ADDITIONAL_MACRO(13, 48);
+    ADDITIONAL_MACRO(14, 49);
+    ADDITIONAL_MACRO(15, 50);
+    ADDITIONAL_MACRO(16, 51);
+#undef ADDITIONAL_MACRO
 
     // =====================================================================================================
     mp(LegacyDistortionType) = Args {

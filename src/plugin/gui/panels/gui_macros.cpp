@@ -294,8 +294,35 @@ static void DoDestinationRangeEditor(GuiState& g, u8 macro_index, u8 destination
         state.range_editor_keeps_current_value = !state.range_editor_keeps_current_value;
 }
 
-void DoMacrosEditGui(GuiState& g, Box const& parent) {
+ShownMacros ShownMacroIndices(MacroDestinations const& destinations, Optional<u8> also_show) {
+    ShownMacros result {};
+    for (auto const macro_index : Range<u8>(k_num_macros))
+        if (macro_index < k_num_always_shown_macros || destinations[macro_index].Size() != 0 ||
+            also_show == macro_index)
+            Append(result, macro_index);
+    return result;
+}
+
+static void DoMacrosEditContents(GuiState& g) {
     auto& builder = g.builder;
+
+    auto const shown_macros = ShownMacroIndices(g.engine.processor.main_macro_destinations,
+                                                g.macros_gui_state.revealed_empty_macro);
+    // With only the always-shown macros, they spread out across the panel. With more, each takes only the
+    // room it needs and the panel scrolls sideways.
+    bool const compact = shown_macros.size > k_num_always_shown_macros;
+
+    // Worked out before any destination can be removed below, so that both passes make the same boxes.
+    auto const next_hidden_macro = ({
+        Optional<u8> result {};
+        for (auto const macro_index : Range<u8>(k_num_always_shown_macros, k_num_macros)) {
+            if (g.engine.processor.main_macro_destinations[macro_index].Size() != 0) continue;
+            if (g.macros_gui_state.revealed_empty_macro == macro_index) continue;
+            result = macro_index;
+            break;
+        }
+        result;
+    });
 
     auto const initial_active_destination_knob = g.macros_gui_state.active_destination_knob;
     if (g.builder.IsInputAndRenderPass()) g.macros_gui_state.active_destination_knob = {};
@@ -309,17 +336,15 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
     };
 
     auto const macro_box = DoBox(builder,
-                                 parent,
                                  {
-                                     .size = k_fill,
-                                     .margins = {.lrtb = 3},
-                                     .padding = {.lr = 5},
-                                     .gap = 6,
+                                     .size = {compact ? k_hug : k_fill, k_fill},
+                                     .padding = {.lr = 8, .tb = 3},
+                                     .gap = compact ? 14.0f : 6.0f,
                                      .direction = Direction::Row,
                                      .cross_align = CrossAlign::Middle,
-                                     .radius = k_corner_rounding,
                                  });
-    for (auto const [macro_index, param_index] : Enumerate<u8>(k_macro_params)) {
+    for (auto const macro_index : shown_macros) {
+        auto const param_index = k_macro_params[macro_index];
         builder.imgui.PushId(macro_index);
         DEFER { builder.imgui.PopId(); };
 
@@ -328,7 +353,8 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
         auto const container = DoBox(builder,
                                      macro_box,
                                      {
-                                         .size = {k_fill, k_hug},
+                                         .id_extra = macro_index,
+                                         .size = {compact ? k_hug : k_fill, k_hug},
                                          .gap = 4,
                                          .direction = Direction::Column,
                                          .cross_align = CrossAlign::Start,
@@ -358,14 +384,25 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
         auto const dest_knob_size_px = WwToPixels(k_dest_knob_size);
         auto const dest_knob_gap_x_px = WwToPixels(k_dest_knob_gap_x);
 
-        auto const destination_box =
-            DoBox(builder,
-                  knobs_box,
-                  {
-                      .size = {(k_dest_knob_size * k_max_macro_destinations) +
-                                   (k_dest_knob_gap_x * (k_max_macro_destinations - 1)),
-                               k_dest_knob_size},
-                  });
+        // When compact, there's only room for the destinations that exist and the button that adds another.
+        auto const num_destination_slots = compact
+                                               ? (f32)Min<usize>(dests.Size() + 1, k_max_macro_destinations)
+                                               : (f32)k_max_macro_destinations;
+        auto const destination_box = DoBox(builder,
+                                           knobs_box,
+                                           {
+                                               .size = {(k_dest_knob_size * num_destination_slots) +
+                                                            (k_dest_knob_gap_x * (num_destination_slots - 1)),
+                                                        k_dest_knob_size},
+                                           });
+
+        if (g.macros_gui_state.scroll_to_revealed_macro &&
+            g.macros_gui_state.revealed_empty_macro == macro_index) {
+            if (auto const r = BoxRect(builder, container)) {
+                builder.imgui.ScrollViewportToShowRectangle(*r);
+                g.macros_gui_state.scroll_to_revealed_macro = false;
+            }
+        }
 
         Optional<u8> remove_destination_index {};
         DEFER {
@@ -958,6 +995,67 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
                 });
         }
     }
+
+    // One empty macro at a time: the revealed one has to be given a destination before another is offered.
+    if (next_hidden_macro && !g.macros_gui_state.revealed_empty_macro) {
+        auto const add_macro_button = DoBox(
+            builder,
+            macro_box,
+            {
+                .padding = {.lr = 6, .tb = 4},
+                .gap = 4,
+                .direction = Direction::Row,
+                .cross_align = CrossAlign::Middle,
+                .button = true,
+                .tooltip =
+                    "Bring another macro into use: click, then choose the first parameter for it to control.\n\nThere are sixteen macros. Those after the first four only appear once they control something."_s,
+            });
+        auto const colours = Colours {ColSet {
+            .base = k_dark_text_dimmed_col,
+            .hot = k_dark_text_col,
+            .active = k_dark_text_col,
+        }};
+        DoBox(builder,
+              add_macro_button,
+              {
+                  .text = ICON_FA_PLUS ""_s,
+                  .font = FontType::Icons,
+                  .font_size = k_font_icons_size * 0.7f,
+                  .text_colour = colours,
+              });
+        DoBox(builder,
+              add_macro_button,
+              {
+                  .text = "Macro"_s,
+                  .text_colour = colours,
+              });
+
+        if (add_macro_button.button_fired) {
+            g.macros_gui_state.revealed_empty_macro = next_hidden_macro;
+            g.macros_gui_state.scroll_to_revealed_macro = true;
+            g.macros_gui_state.macro_destination_select_mode = next_hidden_macro;
+        }
+    }
+}
+
+void DoMacrosEditGui(GuiState& g, Box const& bounds) {
+    if (g.macros_gui_state.revealed_empty_macro &&
+        g.engine.processor.main_macro_destinations[*g.macros_gui_state.revealed_empty_macro].Size() != 0)
+        g.macros_gui_state.revealed_empty_macro.Clear();
+
+    DoBoxViewport(g.builder,
+                  {
+                      .run = [&g](GuiBuilder&) { DoMacrosEditContents(g); },
+                      .bounds = bounds,
+                      .imgui_id = g.imgui.MakeId("macros-edit"),
+                      .viewport_config = ({
+                          auto cfg = k_dark_modal_subviewport;
+                          cfg.scrollbar_visibility = {imgui::ViewportScrollbarVisibility::Auto,
+                                                      imgui::ViewportScrollbarVisibility::Never};
+                          cfg;
+                      }),
+                      .debug_name = "macros-edit",
+                  });
 }
 
 // Must be the last call to register hotness (SetHot) on this rect, so that the macro destination
