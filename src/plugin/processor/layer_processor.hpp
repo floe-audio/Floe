@@ -28,6 +28,7 @@
 // processor manage them but each layer gets a reference.
 struct SharedLayerParams {
     f32 timbre_value_01 {};
+    f32 timbre_2_value_01 {};
     f32 velocity_to_volume_01 {};
 };
 

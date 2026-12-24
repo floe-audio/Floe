@@ -40,6 +40,7 @@ For instance: 0.0.1. Don't change the headings.
 - Library development: add `feather_group` to a region's `trigger_criteria`, so separate sets of regions in one instrument each crossfade among themselves - e.g. microphone positions with different velocity layers
 - Library development: add `choke_group` and `choked_by` to a region's `trigger_criteria`, so one sound can cut another off - e.g. a closed hi-hat silencing an open one
 - Library development: add `legato_trigger` and `legato_interval_range` to a region's `trigger_criteria`, for samples that only play at the start of a phrase or as the transition between two joined notes. They take effect when the layer's Monophonic setting is Legato
+- Library development: add `layer_range_2` to a region's `timbre_layering`, for a second set of crossfade layers that's swept independently of the first - e.g. dynamics and vibrato shaped separately
 - Instruments with FLAC samples load a little faster, most noticeably on Linux
 - The interface uses less CPU, most noticeably in the instrument, preset and IR browsers when you have lots of libraries or presets
 - The interface looks crisper and smoother: rounder knobs, circles and corners, sharper borders and graph lines, and smoother shadows, most noticeably on high-resolution screens

@@ -251,10 +251,20 @@ static void ProcessorHandleChanges(AudioProcessor& processor, ProcessBlockChange
 
     if (auto p = changes.changed_params.ProjectedValue(ParamIndex::MasterVolume)) processor.master_vol = *p;
 
-    if (auto p = changes.changed_params.ProjectedValue(ParamIndex::MasterTimbre)) {
-        processor.shared_layer_params.timbre_value_01 = *p;
-        for (auto& voice : processor.voice_pool.EnumerateActiveVoices())
-            UpdateXfade(voice, ExpressionAdjustedTimbre01(*p, voice), false);
+    {
+        auto const timbre = changes.changed_params.ProjectedValue(ParamIndex::MasterTimbre);
+        auto const timbre_2 = changes.changed_params.ProjectedValue(ParamIndex::MasterTimbre2);
+        auto& shared = processor.shared_layer_params;
+        if (timbre) shared.timbre_value_01 = *timbre;
+        if (timbre_2) shared.timbre_2_value_01 = *timbre_2;
+        if (timbre || timbre_2)
+            for (auto& voice : processor.voice_pool.EnumerateActiveVoices())
+                UpdateXfade(voice,
+                            {
+                                .timbre_01 = ExpressionAdjustedTimbre01(shared.timbre_value_01, voice),
+                                .timbre_2_01 = shared.timbre_2_value_01,
+                            },
+                            false);
     }
 
     if (auto p = changes.changed_params.ProjectedValue(ParamIndex::LegacyMasterVelocity))
@@ -1333,9 +1343,14 @@ static clap_process_status ProcessSubBlock(AudioProcessor& processor,
                 v.per_note_expression_active = false;
                 v.mpe_bend_semitones = 0;
                 UpdateVoicePitch(v, processor.audio_processing_context);
-                UpdateXfade(v,
+                UpdateXfade(
+                    v,
+                    {
+                        .timbre_01 =
                             ExpressionAdjustedTimbre01(processor.shared_layer_params.timbre_value_01, v),
-                            false);
+                        .timbre_2_01 = processor.shared_layer_params.timbre_2_value_01,
+                    },
+                    false);
             }
             for (auto const channel : Range(16u))
                 mpe.ResetChannelExpression((u4)channel);
@@ -1930,6 +1945,7 @@ AudioProcessor::AudioProcessor(clap_host const& host,
 
     voice_pool.master_random_seed = &master_random_seed;
     voice_pool.master_timbre_01 = &shared_layer_params.timbre_value_01;
+    voice_pool.master_timbre_2_01 = &shared_layer_params.timbre_2_value_01;
     ResetRandomState(*this, 0); // Initialise with default seed for deterministic starting state.
 
     for (auto const i : Range(k_num_parameters))

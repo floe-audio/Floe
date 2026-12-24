@@ -134,6 +134,7 @@ enum class ParamIndex : u16 {
     MasterVolume = FirstNonLayerParam,
     LegacyMasterVelocity, // Legacy
     MasterTimbre,
+    MasterTimbre2,
 
     Macro1,
     Macro2,
@@ -2269,6 +2270,17 @@ consteval auto CreateParams() {
         .gui_label = "Timbre"_s,
         .tooltip =
             "Sweep between an instrument's crossfade layers, such as soft-to-hard or dark-to-bright variations of the same sound.\n\nOnly instruments that were built with crossfade layers respond to this knob; they are highlighted while you drag it. If none of the loaded instruments have crossfade layers, the knob is inactive."_s,
+    };
+    mp(MasterTimbre2) = Args {
+        .id = id(IdRegion::Master, 155), // never change
+        .id_string = "master.timbre_2"_s,
+        .added_in_generation = 10,
+        .value_config = val_config_helpers::Percent({.default_percent = 80}),
+        .modules = {ParameterModule::Master},
+        .name = "Timbre 2"_s,
+        .gui_label = "Timbre 2"_s,
+        .tooltip =
+            "Sweep between a second set of an Instrument's crossfade layers. It works alongside Timbre, so two qualities of the same sound can be shaped separately.\n\nOnly Instruments that were built with a second set of crossfade layers respond to this knob."_s,
     };
 
     constexpr String k_macro_tooltip =

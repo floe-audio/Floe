@@ -224,7 +224,34 @@ static f32 EffectiveMpeDestinationValueForGui(Voice const& v, param_values::MpeD
     return 0;
 }
 
-void UpdateXfade(Voice& v, f32 knob_pos_01, bool hard_set) {
+// A layer is silent outside its range on the axis. Inside, it fades in across its overlap with a layer that
+// starts below it, or out across its overlap with one that starts above it. Library loading checks that the
+// layers sounding with it only give it one such range to fade against.
+static f32
+TimbreAxisGain(Voice const& v, sample_lib::Region const& region, sample_lib::TimbreAxis axis, f32 knob_pos) {
+    auto const range = TRY_OPT_OR(sample_lib::TimbreRange(region, axis), return 1.0f);
+    if (knob_pos < range.start || knob_pos >= range.end) return 0;
+
+    for (auto const& s : v.sound_sources) {
+        if (!s.is_active) continue;
+        auto const other = s.source_data.TryGet<VoiceSoundSource::SampleSource>();
+        if (!other) continue;
+        auto const other_range = TRY_OPT_OR(sample_lib::TimbreRange(*other->region, axis), continue);
+        if (other_range == range) continue;
+        if (knob_pos < other_range.start || knob_pos >= other_range.end) continue;
+
+        ASSERT_HOT(other_range.start != range.start);
+        auto const overlap_low = Max(range.start, other_range.start);
+        auto const overlap_high = Min(range.end, other_range.end);
+        ASSERT_HOT(overlap_high > overlap_low);
+        auto const pos = (knob_pos - overlap_low) / (f32)(overlap_high - overlap_low);
+        ASSERT_HOT(pos >= 0 && pos <= 1);
+        return QuarterSineFade(other_range.start < range.start ? pos : 1 - pos);
+    }
+    return 1;
+}
+
+void UpdateXfade(Voice& v, TimbrePositions positions, bool hard_set) {
     auto set_xfade_smoother = [&](VoiceSoundSource::SampleSource& s, f32 val) {
         // QuarterSineFade's polynomial approximation can overshoot [0, 1] by ~2.5e-5.
         ASSERT(val >= -0.001f && val <= 1.001f);
@@ -232,10 +259,35 @@ void UpdateXfade(Voice& v, f32 knob_pos_01, bool hard_set) {
         if (hard_set) s.xfade_vol_smoother.Reset();
     };
 
+    auto const knob_pos = positions.timbre_01 * 99;
+
+    // The calculation below for one dimension is fixed for backwards compatibility, so layers of a second
+    // dimension get their own.
+    auto const has_second_dimension = ({
+        bool result = false;
+        for (auto const& s : v.sound_sources) {
+            if (!s.is_active) continue;
+            auto const sampler = s.source_data.TryGet<VoiceSoundSource::SampleSource>();
+            if (sampler && sampler->region->timbre_layering.layer_range_2) result = true;
+        }
+        result;
+    });
+    if (has_second_dimension) {
+        auto const knob_2_pos = positions.timbre_2_01 * 99;
+        for (auto& s : v.sound_sources) {
+            if (!s.is_active) continue;
+            auto const sampler = s.source_data.TryGet<VoiceSoundSource::SampleSource>();
+            if (!sampler) continue;
+            set_xfade_smoother(
+                *sampler,
+                TimbreAxisGain(v, *sampler->region, sample_lib::TimbreAxis::First, knob_pos) *
+                    TimbreAxisGain(v, *sampler->region, sample_lib::TimbreAxis::Second, knob_2_pos));
+        }
+        return;
+    }
+
     VoiceSoundSource::SampleSource* voice_sample_1 = nullptr;
     VoiceSoundSource::SampleSource* voice_sample_2 = nullptr;
-
-    auto const knob_pos = knob_pos_01 * 99;
 
     for (auto& s : v.sound_sources) {
         if (!s.is_active) continue;
@@ -672,9 +724,13 @@ void StartVoice(VoicePool& pool,
             for (u32 i = voice.num_active_voice_samples; i < k_max_num_voice_sound_sources; ++i)
                 voice.sound_sources[i].is_active = false;
 
-            UpdateXfade(voice,
-                        ExpressionAdjustedTimbre01(sampler.initial_timbre_param_value_01, voice),
-                        true);
+            UpdateXfade(
+                voice,
+                {
+                    .timbre_01 = ExpressionAdjustedTimbre01(sampler.initial_timbre_param_value_01, voice),
+                    .timbre_2_01 = sampler.initial_timbre_2_param_value_01,
+                },
+                true);
 
             if (IsGranular(voice_controller.play_mode)) voice.grain_pool.Reset(sample_rate);
 
@@ -860,7 +916,12 @@ struct VoiceProcessor {
             auto const& mpe = voice.controller->mpe;
             if (mpe.press_dest == param_values::MpeDestination::Timbre ||
                 mpe.slide_dest == param_values::MpeDestination::Timbre) {
-                UpdateXfade(voice, ExpressionAdjustedTimbre01(*voice.pool.master_timbre_01, voice), false);
+                UpdateXfade(voice,
+                            {
+                                .timbre_01 = ExpressionAdjustedTimbre01(*voice.pool.master_timbre_01, voice),
+                                .timbre_2_01 = *voice.pool.master_timbre_2_01,
+                            },
+                            false);
             }
         }
 
@@ -1145,7 +1206,7 @@ struct VoiceProcessor {
                               });
         DropEndPointIfNoLongerApplicable(sampler);
 
-        if (sampler.region->timbre_layering.layer_range) {
+        if (sample_lib::HasTimbreRange(*sampler.region)) {
             for (auto const frame_index : Range(num_fetched)) {
                 auto const xfade_vol =
                     sampler.xfade_vol_smoother.LowPass(sampler.xfade_vol,
@@ -3113,7 +3174,7 @@ TEST_CASE(TestTimbreXfadeIndependentOfRegionOrder) {
             s.source_data.Get<VoiceSoundSource::SampleSource>().region =
                 ((index == 0) == loud_declared_first) ? &loud : &soft;
         }
-        UpdateXfade(voice, knob_pos_01, true);
+        UpdateXfade(voice, {.timbre_01 = knob_pos_01}, true);
         auto const& first = voice.sound_sources[0].source_data.Get<VoiceSoundSource::SampleSource>();
         auto const& second = voice.sound_sources[1].source_data.Get<VoiceSoundSource::SampleSource>();
         for (auto& s : voice.sound_sources)
@@ -3140,9 +3201,153 @@ TEST_CASE(TestTimbreXfadeIndependentOfRegionOrder) {
     return k_success;
 }
 
+TEST_CASE(TestTimbreXfadeTwoDimensions) {
+    auto& fix = tests::CreateOrFetchFixtureObject<VoiceTestFixture>(tester);
+    auto& voice = fix.pool->voices[0];
+    DEFER {
+        for (auto& s : voice.sound_sources)
+            s.is_active = false;
+    };
+
+    auto const set_regions = [&](Span<sample_lib::Region const> regions) {
+        ASSERT(regions.size <= voice.sound_sources.size);
+        for (auto const [index, s] : Enumerate(voice.sound_sources)) {
+            s.is_active = index < regions.size;
+            if (!s.is_active) continue;
+            s.source_data = VoiceSoundSource::SampleSource {};
+            s.source_data.Get<VoiceSoundSource::SampleSource>().region = &regions[index];
+        }
+    };
+    auto const gain = [&](usize index) {
+        return voice.sound_sources[index].source_data.Get<VoiceSoundSource::SampleSource>().xfade_vol;
+    };
+
+    constexpr sample_lib::Range<u8> k_low {0, 60};
+    constexpr sample_lib::Range<u8> k_high {40, 100};
+
+    SUBCASE("a pair on one dimension gets identical gains from both calculations") {
+        auto const regions = Array {
+            sample_lib::Region {.timbre_layering = {.layer_range = k_low}},
+            sample_lib::Region {.timbre_layering = {.layer_range = k_high}},
+        };
+        set_regions(regions);
+        for (auto const step : Range(1000)) {
+            auto const knob_pos_01 = (f32)step / 999;
+            UpdateXfade(voice, {.timbre_01 = knob_pos_01}, true);
+            for (auto const index : Range(regions.size))
+                CHECK_EQ(gain(index),
+                         Clamp01(TimbreAxisGain(voice,
+                                                regions[index],
+                                                sample_lib::TimbreAxis::First,
+                                                knob_pos_01 * 99)));
+        }
+    }
+
+    SUBCASE("2 by 2 grid") {
+        auto const regions = Array {
+            sample_lib::Region {.timbre_layering = {.layer_range = k_low, .layer_range_2 = k_low}},
+            sample_lib::Region {.timbre_layering = {.layer_range = k_high, .layer_range_2 = k_low}},
+            sample_lib::Region {.timbre_layering = {.layer_range = k_low, .layer_range_2 = k_high}},
+            sample_lib::Region {.timbre_layering = {.layer_range = k_high, .layer_range_2 = k_high}},
+        };
+        set_regions(regions);
+        auto const check_gains = [&](TimbrePositions positions, Array<f32, 4> expected) {
+            CAPTURE(positions.timbre_01);
+            CAPTURE(positions.timbre_2_01);
+            UpdateXfade(voice, positions, true);
+            for (auto const index : Range(regions.size))
+                CHECK_APPROX_EQ(gain(index), expected[index], 0.001f);
+        };
+        constexpr f32 k_middle = 50.0f / 99;
+
+        // corners
+        check_gains({0, 0}, {1, 0, 0, 0});
+        check_gains({1, 0}, {0, 1, 0, 0});
+        check_gains({0, 1}, {0, 0, 1, 0});
+        check_gains({1, 1}, {0, 0, 0, 1});
+
+        // edges
+        check_gains({k_middle, 0}, {0.7071f, 0.7071f, 0, 0});
+        check_gains({k_middle, 1}, {0, 0, 0.7071f, 0.7071f});
+        check_gains({0, k_middle}, {0.7071f, 0, 0.7071f, 0});
+        check_gains({1, k_middle}, {0, 0.7071f, 0, 0.7071f});
+
+        // centre
+        check_gains({k_middle, k_middle}, {0.5f, 0.5f, 0.5f, 0.5f});
+
+        // The power is constant wherever the knobs are.
+        for (auto const step : Range(100)) {
+            for (auto const step_2 : Range(100)) {
+                UpdateXfade(voice, {(f32)step / 99, (f32)step_2 / 99}, true);
+                f32 power = 0;
+                for (auto const index : Range(regions.size))
+                    power += gain(index) * gain(index);
+                CHECK_APPROX_EQ(power, 1.0f, 0.01f);
+            }
+        }
+    }
+
+    SUBCASE("layers with only the second dimension follow only the second knob") {
+        auto const regions = Array {
+            sample_lib::Region {.timbre_layering = {.layer_range_2 = k_low}},
+            sample_lib::Region {.timbre_layering = {.layer_range_2 = k_high}},
+            sample_lib::Region {},
+        };
+        set_regions(regions);
+        for (auto const timbre_01 : Array {0.0f, 0.5f, 1.0f}) {
+            CAPTURE(timbre_01);
+
+            UpdateXfade(voice, {timbre_01, 0}, true);
+            CHECK_EQ(gain(0), 1.0f);
+            CHECK_EQ(gain(1), 0.0f);
+            CHECK_EQ(gain(2), 1.0f);
+
+            UpdateXfade(voice, {timbre_01, 50.0f / 99}, true);
+            CHECK_APPROX_EQ(gain(0), 0.7071f, 0.001f);
+            CHECK_APPROX_EQ(gain(1), 0.7071f, 0.001f);
+            CHECK_EQ(gain(2), 1.0f);
+
+            UpdateXfade(voice, {timbre_01, 1}, true);
+            CHECK_EQ(gain(0), 0.0f);
+            CHECK_EQ(gain(1), 1.0f);
+            CHECK_EQ(gain(2), 1.0f);
+        }
+    }
+
+    SUBCASE("a chain of layers only crossfades neighbours") {
+        auto const regions = Array {
+            sample_lib::Region {.timbre_layering = {.layer_range = sample_lib::Range<u8> {0, 40},
+                                                    .layer_range_2 = sample_lib::Range<u8> {0, 100}}},
+            sample_lib::Region {.timbre_layering = {.layer_range = sample_lib::Range<u8> {30, 70},
+                                                    .layer_range_2 = sample_lib::Range<u8> {0, 100}}},
+            sample_lib::Region {.timbre_layering = {.layer_range = sample_lib::Range<u8> {60, 100},
+                                                    .layer_range_2 = sample_lib::Range<u8> {0, 100}}},
+        };
+        set_regions(regions);
+
+        UpdateXfade(voice, {35.0f / 99, 0.5f}, true);
+        CHECK_APPROX_EQ(gain(0), 0.7071f, 0.001f);
+        CHECK_APPROX_EQ(gain(1), 0.7071f, 0.001f);
+        CHECK_EQ(gain(2), 0.0f);
+
+        UpdateXfade(voice, {50.0f / 99, 0.5f}, true);
+        CHECK_EQ(gain(0), 0.0f);
+        CHECK_EQ(gain(1), 1.0f);
+        CHECK_EQ(gain(2), 0.0f);
+
+        UpdateXfade(voice, {65.0f / 99, 0.5f}, true);
+        CHECK_EQ(gain(0), 0.0f);
+        CHECK_APPROX_EQ(gain(1), 0.7071f, 0.001f);
+        CHECK_APPROX_EQ(gain(2), 0.7071f, 0.001f);
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterVoiceTests) {
     REGISTER_TEST(TestEqualPanGains);
     REGISTER_TEST(TestTimbreXfadeIndependentOfRegionOrder);
+    REGISTER_TEST(TestTimbreXfadeTwoDimensions);
     REGISTER_TEST(TestVoiceProcessingSampler);
     REGISTER_TEST(TestRegionEndFrame);
     REGISTER_TEST(TestChokeVoices);

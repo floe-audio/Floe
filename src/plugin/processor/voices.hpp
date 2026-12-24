@@ -249,6 +249,7 @@ struct VoicePool {
 
     u64* master_random_seed {}; // Points to AudioProcessor::master_random_seed. Audio thread only.
     f32 const* master_timbre_01 {}; // Points to SharedLayerParams::timbre_value_01. Audio thread only.
+    f32 const* master_timbre_2_01 {}; // Points to SharedLayerParams::timbre_2_value_01. Audio thread only.
     f32 press_slide_slew_cutoff = 1; // Computed once per voice-block. Audio thread only.
 
     u64 voice_start_counter = 0;
@@ -289,7 +290,12 @@ void SetVoicePitch(Voice& v, f32 pitch, f32 sample_rate);
 void UpdateLFOTime(Voice& v, f32 sample_rate);
 void SetPan(Voice& v, f32 pan_pos);
 void UpdateLoopInfo(Voice& v);
-void UpdateXfade(Voice& v, f32 knob_pos_01, bool hard_set);
+
+struct TimbrePositions {
+    f32 timbre_01;
+    f32 timbre_2_01;
+};
+void UpdateXfade(Voice& v, TimbrePositions positions, bool hard_set);
 
 // Recomputes a voice's pitch from its layer's tune, pitch bend (per-note aware in MPE mode) and any
 // CLAP tuning expression.
@@ -308,6 +314,7 @@ struct VoiceStartParams {
         };
 
         f32 initial_timbre_param_value_01 {};
+        f32 initial_timbre_2_param_value_01 {};
         BoundedArray<Region, k_max_num_voice_sound_sources> voice_sample_params {};
         Optional<u32> slice_start_frame {};
         Optional<u32> slice_end_frame {};

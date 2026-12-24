@@ -523,6 +523,7 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
 
                 VoiceStartParams::SamplerParams sampler {
                     .initial_timbre_param_value_01 = layer.shared_params.timbre_value_01,
+                    .initial_timbre_2_param_value_01 = layer.shared_params.timbre_2_value_01,
                     .voice_sample_params = regions,
                 };
                 if (args.slice) {
@@ -994,7 +995,13 @@ void ProcessLayerChanges(LayerProcessor& layer,
         // refresh it when the routing changes.
         if (mpe_routing_changed)
             for (auto& v : voice_pool.EnumerateActiveLayerVoices(controller))
-                UpdateXfade(v, ExpressionAdjustedTimbre01(layer.shared_params.timbre_value_01, v), false);
+                UpdateXfade(
+                    v,
+                    {
+                        .timbre_01 = ExpressionAdjustedTimbre01(layer.shared_params.timbre_value_01, v),
+                        .timbre_2_01 = layer.shared_params.timbre_2_value_01,
+                    },
+                    false);
     }
 
     // LFO

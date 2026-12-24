@@ -606,6 +606,7 @@ bool IsParamCurrentlyRelevant(ParamIndex index, StaticSpan<f32 const, k_num_para
     switch (index) {
         case ParamIndex::MasterVolume:
         case ParamIndex::MasterTimbre:
+        case ParamIndex::MasterTimbre2:
         case ParamIndex::Macro1:
         case ParamIndex::Macro2:
         case ParamIndex::Macro3:
@@ -1142,6 +1143,7 @@ TEST_CASE(TestParamGenerationsMatchSnapshot) {
     static constexpr u8 k_gen7_master[] = {153, 154};
     static constexpr u8 k_gen8_layer[] = {103, 104, 105, 106};
     static constexpr u8 k_gen9_layer[] = {107};
+    static constexpr u8 k_gen10_master[] = {155};
     static constexpr u8 k_gen10_layer[] = {108};
 
     static constexpr GenerationIds k_generations[] = {
@@ -1155,7 +1157,7 @@ TEST_CASE(TestParamGenerationsMatchSnapshot) {
         {.master = k_gen7_master},
         {.layer = k_gen8_layer},
         {.layer = k_gen9_layer},
-        {.layer = k_gen10_layer},
+        {.master = k_gen10_master, .layer = k_gen10_layer},
     };
 
     usize num_snapshot_params = 0;
