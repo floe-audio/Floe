@@ -86,13 +86,30 @@ static String PageName(LayerPageType page) {
     PanicIfReached();
 }
 
-static void DoTabRightClickMenu(GuiState& g,
-                                Box tab_button,
-                                u8 layer_index,
-                                ParameterModule tab_module,
-                                String tab_name,
-                                u64 id_extra) {
+static String PageMenuName(LayerPageType page) {
+    switch (page) {
+        case LayerPageType::Main: return "Main"_s;
+        case LayerPageType::Playback: return "Playback"_s;
+        case LayerPageType::Eq: return "EQ"_s;
+        case LayerPageType::Config: return "Config"_s;
+        case LayerPageType::Lfo: return "LFO"_s;
+        case LayerPageType::Arp: return "Arp"_s;
+        case LayerPageType::Count: break;
+    }
+    PanicIfReached();
+}
+
+// Shows the tab's menu when it's right-clicked, or straight away if open is true.
+static void DoTabMenu(GuiState& g,
+                      Box tab_button,
+                      u8 layer_index,
+                      ParameterModule tab_module,
+                      String tab_name,
+                      u64 id_extra,
+                      bool open) {
     auto const right_click_id = SourceLocationHash() + id_extra;
+
+    if (open) g.imgui.OpenPopupMenu(right_click_id, tab_button.imgui_id);
 
     if (layer_index == 0 && tab_module == ParameterModule::Main && IsScreenshotRequest("layer-tab-menu"_s) &&
         !g.imgui.IsPopupMenuOpen(right_click_id))
@@ -518,6 +535,9 @@ static void DoInstSelector(GuiState& g, GuiFrameContext const& frame_context, u8
                   },
               .text_justify = TextJustification::Centred,
           });
+    DrawMenuNotch(g.builder,
+                  layer_number,
+                  Col {.c = Col::White, .alpha = (u8)(layer_number.is_hot ? 230 : 130)});
     DoLayerMenu(g, layer_number, layer_index, layer_number.button_fired);
 
     auto const bounds = DoBox(g.builder,
@@ -851,15 +871,22 @@ static void DoPageTabs(GuiState& g, u8 layer_index, Box parent) {
                         {
                             .is_selected = is_selected,
                             .show_dot_indicator = tab_has_active_content,
+                            .show_menu_notch = is_selected,
                             .tooltip = FunctionRef<String()> {[&]() -> String { return tooltip; }},
-                            .tooltip_footer = k_right_click_tooltip_footer,
+                            .tooltip_footer = is_selected ? k_section_menu_tooltip_footer
+                                                          : k_section_menu_right_click_tooltip_footer,
                         },
                         (u64)i);
 
-        if (tab_btn.button_fired) layer_state.selected_page = page_type;
+        if (tab_btn.button_fired && !is_selected) layer_state.selected_page = page_type;
 
-        auto const tab_module = ModuleForPage(page_type);
-        DoTabRightClickMenu(g, tab_btn, layer_index, tab_module, name, (u64)(i + (layer_index * 16)));
+        DoTabMenu(g,
+                  tab_btn,
+                  layer_index,
+                  ModuleForPage(page_type),
+                  PageMenuName(page_type),
+                  (u64)(i + (layer_index * 16)),
+                  tab_btn.button_fired && is_selected);
     }
 
     // Auto-switch tab when a macro destination knob is being interacted

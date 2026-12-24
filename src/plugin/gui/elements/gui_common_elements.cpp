@@ -210,6 +210,17 @@ static constexpr Col k_tab_background_selected_col {.c = Col::Highlight200, .alp
 static constexpr Col k_tab_text_col {.c = Col::White, .alpha = 150};
 static constexpr Col k_tab_text_hot_col {.c = Col::White, .alpha = 220};
 
+void DrawMenuNotch(GuiBuilder& builder, Box const& box, Col col) {
+    auto const r = BoxRect(builder, box);
+    if (!r) return;
+    auto const window_r = builder.imgui.ViewportRectToWindowRect(*r);
+    auto const corner = window_r.Max() - f32x2 {WwToPixels(2.5f), WwToPixels(2.5f)};
+    auto const size = WwToPixels(3.5f);
+    builder.imgui.draw_list->AddConvexPolyFilled(
+        Array {corner, corner - f32x2 {size, 0}, corner - f32x2 {0, size}},
+        ToU32(col));
+}
+
 Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions const& options, u64 id_extra) {
     auto const btn =
         DoBox(builder,
@@ -222,12 +233,17 @@ Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions c
                   .direction = Direction::Row,
                   .align = Align::Middle,
                   .cross_align = CrossAlign::Middle,
-                  .fill = options.is_selected ? Colours {k_tab_background_selected_col}
-                                              : Colours {ColSet {
-                                                    .base = Col {.c = Col::None},
-                                                    .hot = k_tab_background_hot_col,
-                                                    .active = k_tab_background_selected_col,
-                                                }},
+                  .fill = options.is_selected
+                              ? Colours {ColSet {
+                                    .base = k_tab_background_selected_col,
+                                    .hot = options.show_menu_notch ? Col {.c = Col::Highlight200, .alpha = 62}
+                                                                   : k_tab_background_selected_col,
+                                }}
+                              : Colours {ColSet {
+                                    .base = Col {.c = Col::None},
+                                    .hot = k_tab_background_hot_col,
+                                    .active = k_tab_background_selected_col,
+                                }},
                   .radius = k_corner_rounding,
                   .control_surface = ControlSurface::Emphasised,
                   .button = true,
@@ -235,17 +251,19 @@ Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions c
                   .tooltip_footer = options.tooltip_footer,
               });
 
+    auto const text_colours = options.is_selected ? Colours {k_glass_text_on_col}
+                                                  : Colours {ColSet {
+                                                        .base = k_tab_text_col,
+                                                        .hot = k_tab_text_hot_col,
+                                                        .active = k_glass_text_on_col,
+                                                    }};
+
     DoBox(builder,
           btn,
           {
               .text = text,
               .font = FontType::Heading3,
-              .text_colour = options.is_selected ? Colours {k_glass_text_on_col}
-                                                 : Colours {ColSet {
-                                                       .base = k_tab_text_col,
-                                                       .hot = k_tab_text_hot_col,
-                                                       .active = k_glass_text_on_col,
-                                                   }},
+              .text_colour = text_colours,
               .text_justify = TextJustification::Centred,
           });
 
@@ -261,6 +279,9 @@ Box DoTabButton(GuiBuilder& builder, Box parent, String text, TabButtonOptions c
             builder.imgui.draw_list->AddCircleFilled(window_r.Centre(), WwToPixels(2.0f), col);
         }
     }
+
+    if (options.show_menu_notch)
+        DrawMenuNotch(builder, btn, btn.is_hot ? k_glass_text_hot_col : k_glass_text_on_col);
 
     return btn;
 }

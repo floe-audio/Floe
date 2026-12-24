@@ -189,6 +189,7 @@ static void DoBotPanel(GuiState& g) {
         auto const tab_button = [&](BottomPanelType type,
                                     TooltipString tooltip,
                                     String tooltip_footer = {},
+                                    bool has_menu = false,
                                     u64 id_extra = SourceLocationHash()) {
             auto const name = [type]() -> String {
                 switch (type) {
@@ -202,6 +203,7 @@ static void DoBotPanel(GuiState& g) {
                                name,
                                {
                                    .is_selected = type == g.bottom_panel_state.type,
+                                   .show_menu_notch = has_menu && type == g.bottom_panel_state.type,
                                    .width = k_fill,
                                    .tooltip = tooltip,
                                    .tooltip_footer = tooltip_footer,
@@ -212,17 +214,20 @@ static void DoBotPanel(GuiState& g) {
         if (tab_button(BottomPanelType::Play, "Play tab: core UI for playing sounds"_s).button_fired)
             new_panel = BottomPanelType::Play;
 
+        bool const macros_selected = g.bottom_panel_state.type == BottomPanelType::EditMacros;
         auto const macros_tab = tab_button(BottomPanelType::EditMacros,
                                            "Edit macros tab: change macro destinations and names"_s,
-                                           k_right_click_tooltip_footer);
-        if (macros_tab.button_fired) new_panel = BottomPanelType::EditMacros;
+                                           macros_selected ? k_section_menu_tooltip_footer
+                                                           : k_section_menu_right_click_tooltip_footer,
+                                           true);
+        if (macros_tab.button_fired && !macros_selected) new_panel = BottomPanelType::EditMacros;
         DoSectionMenuFor(g,
                          macros_tab,
                          {
                              .section = AllMacrosSection {},
                              .name = "Macros"_s,
                          },
-                         false);
+                         macros_tab.button_fired && macros_selected);
     }
 
     if (perform_tab_active) {

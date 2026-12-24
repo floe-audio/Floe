@@ -66,10 +66,14 @@ Box DoMidPanelIconButton(GuiBuilder& builder, Box row, MidPanelIconButtonOptions
 
 void DoExperimentalModeIndicatorIfNeeded(GuiBuilder& builder, Box parent, prefs::Preferences const& prefs);
 
+// A small mark in the corner of a box, showing that clicking it opens a menu.
+void DrawMenuNotch(GuiBuilder& builder, Box const& box, Col col);
+
 // Reusable tab button used in tab bars across the GUI.
 struct TabButtonOptions {
     bool is_selected;
     bool show_dot_indicator = false;
+    bool show_menu_notch = false; // For a selected tab that opens a menu when it's clicked.
     f32 width = k_hug;
     TooltipString tooltip = k_nullopt;
     String tooltip_footer = {};

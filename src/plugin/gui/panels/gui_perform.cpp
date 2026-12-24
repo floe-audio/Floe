@@ -46,6 +46,53 @@ DoSectionLabel(GuiBuilder& builder, Box parent, String text, u64 loc_hash = Sour
           });
 }
 
+struct SectionMenuHeadingOptions {
+    String text;
+    u8 alpha = 120;
+    Margins margins {};
+    TooltipString tooltip;
+};
+
+// A section label that opens the section's menu when it's clicked.
+static Box DoSectionMenuHeading(GuiBuilder& builder,
+                                Box parent,
+                                SectionMenuHeadingOptions const& options,
+                                u64 loc_hash = SourceLocationHash()) {
+    auto const heading = DoBox(builder,
+                               parent,
+                               {
+                                   .id_extra = loc_hash,
+                                   .margins = options.margins,
+                                   .gap = 4,
+                                   .direction = Direction::Row,
+                                   .cross_align = CrossAlign::Middle,
+                                   .button = true,
+                                   .tooltip = options.tooltip,
+                                   .tooltip_footer = k_section_menu_tooltip_footer,
+                               });
+    auto const heading_colours = Colours {ColSet {
+        .base = Col {.c = Col::White, .alpha = options.alpha},
+        .hot = Col {.c = Col::White, .alpha = 200},
+        .active = Col {.c = Col::White, .alpha = 200},
+    }};
+    DoBox(builder,
+          heading,
+          {
+              .text = options.text,
+              .font = FontType::Heading3,
+              .text_colour = heading_colours,
+          });
+    DoBox(builder,
+          heading,
+          {
+              .text = ICON_FA_CARET_DOWN,
+              .font = FontType::Icons,
+              .font_size = k_font_icons_size * 0.6f,
+              .text_colour = heading_colours,
+          });
+    return heading;
+}
+
 static void DoPresetInfo(GuiBuilder& builder, GuiState& g, GuiFrameContext const& frame_context, Box parent) {
     auto const& snapshot = g.engine.pinned_snapshot;
 
@@ -296,23 +343,14 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                                            });
 
             auto const layer_label =
-                DoBox(builder,
-                      heading_row,
-                      {
-                          .text = Format(g.scratch_arena, "LAYER {}", layer_index + 1),
-                          .font = FontType::Heading3,
-                          .text_colour =
-                              ColSet {
-                                  .base = Col {.c = Col::White, .alpha = (u8)(active ? 100 : 60)},
-                                  .hot = Col {.c = Col::White, .alpha = 200},
-                                  .active = Col {.c = Col::White, .alpha = 200},
-                              },
-                          .text_justify = TextJustification::CentredLeft,
-                          .margins = {.l = 2, .t = 10},
-                          .button = true,
-                          .tooltip = LayerMenuTooltip(g, (u8)layer_index),
-                          .tooltip_footer = k_section_menu_tooltip_footer,
-                      });
+                DoSectionMenuHeading(builder,
+                                     heading_row,
+                                     {
+                                         .text = Format(g.scratch_arena, "LAYER {}", layer_index + 1),
+                                         .alpha = (u8)(active ? 100 : 60),
+                                         .margins = {.l = 2, .t = 10},
+                                         .tooltip = LayerMenuTooltip(g, (u8)layer_index),
+                                     });
             DoLayerMenu(g, layer_label, (u8)layer_index, layer_label.button_fired);
 
             DoBox(builder,
@@ -679,36 +717,13 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
 }
 
 static void DoMacrosHeading(GuiBuilder& builder, GuiState& g, Box parent) {
-    auto const heading = DoBox(builder,
-                               parent,
-                               {
-                                   .gap = 4,
-                                   .direction = Direction::Row,
-                                   .cross_align = CrossAlign::Middle,
-                                   .button = true,
-                                   .tooltip = "All the macros: their names, values and what they control."_s,
-                                   .tooltip_footer = k_section_menu_tooltip_footer,
-                               });
-    auto const heading_colours = Colours {ColSet {
-        .base = Col {.c = Col::White, .alpha = 120},
-        .hot = Col {.c = Col::White, .alpha = 200},
-        .active = Col {.c = Col::White, .alpha = 200},
-    }};
-    DoBox(builder,
-          heading,
-          {
-              .text = "MACROS"_s,
-              .font = FontType::Heading3,
-              .text_colour = heading_colours,
-          });
-    DoBox(builder,
-          heading,
-          {
-              .text = ICON_FA_CARET_DOWN,
-              .font = FontType::Icons,
-              .font_size = k_font_icons_size * 0.6f,
-              .text_colour = heading_colours,
-          });
+    auto const heading =
+        DoSectionMenuHeading(builder,
+                             parent,
+                             {
+                                 .text = "MACROS"_s,
+                                 .tooltip = "All the macros: their names, values and what they control."_s,
+                             });
     DoSectionMenuFor(g,
                      heading,
                      {

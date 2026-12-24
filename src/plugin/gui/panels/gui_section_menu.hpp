@@ -61,6 +61,8 @@ ErrorCodeOr<SectionPresetJobResult> DoSectionPresetJob(SectionPresetJob const& j
 void CollectSectionPresetJobs(GuiState& g);
 
 constexpr String k_section_menu_tooltip_footer = "Click for presets, copy, paste and reset."_s;
+constexpr String k_section_menu_right_click_tooltip_footer =
+    "Right-click for presets, copy, paste and reset."_s;
 
 struct SectionMenuOptions {
     StateSnapshotSection section;

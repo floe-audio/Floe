@@ -1670,7 +1670,19 @@ static EffectHeading DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool a
                                     .direction = Direction::Row,
                                     .cross_align = CrossAlign::Middle,
                                 });
-    auto const name_col = bypassed ? k_glass_text_dimmed_col : k_glass_text_col;
+    bool cursor_over_name = false;
+    if (auto const r = BoxRect(g.builder, name_box)) {
+        auto const name_r = g.imgui.ViewportRectToWindowRect(*r);
+        // The bar is a single hot item, so the name needs tracking for it to redraw as the cursor moves
+        // onto it from elsewhere on the bar.
+        g.imgui.RegisterRectForMouseTracking(name_r);
+        cursor_over_name = name_r.Contains(GuiIo().in.cursor_pos);
+        if (clicked && name_r.Contains(GuiIo().in.Mouse(MouseButton::Left).last_press.point))
+            g.imgui.OpenPopupMenu(EffectMenuPopupId(g, fx.type), drag_id);
+    }
+    auto const name_col = cursor_over_name && g.imgui.IsHotOrActive(drag_id, MouseButton::Left)
+                              ? k_glass_text_hot_col
+                              : (bypassed ? k_glass_text_dimmed_col : k_glass_text_col);
     DoBox(g.builder,
           name_box,
           {
@@ -1687,14 +1699,6 @@ static EffectHeading DoEffectHeading(GuiState& g, Effect& fx, Box parent, bool a
               .font_size = k_font_icons_size * 0.6f,
               .text_colour = name_col,
           });
-
-    bool cursor_over_name = false;
-    if (auto const r = BoxRect(g.builder, name_box)) {
-        auto const name_r = g.imgui.ViewportRectToWindowRect(*r);
-        cursor_over_name = name_r.Contains(GuiIo().in.cursor_pos);
-        if (clicked && name_r.Contains(GuiIo().in.Mouse(MouseButton::Left).last_press.point))
-            g.imgui.OpenPopupMenu(EffectMenuPopupId(g, fx.type), drag_id);
-    }
 
     DoBox(g.builder,
           heading_btn,
