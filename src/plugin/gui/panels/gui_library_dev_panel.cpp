@@ -246,7 +246,8 @@ WriteTagsFile(TagsByInstrument const& tags, sample_lib::Library const& library, 
     return k_success;
 }
 
-static void DoTagBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, LibraryDevPanelState&) {
+static void
+DoTagBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& context, LibraryDevPanelState& state) {
     auto const root = DoBox(builder,
                             {
                                 .size = k_fill,
@@ -294,7 +295,7 @@ static void DoTagBuilderPanel(GuiBuilder& builder, LibraryDevPanelContext& conte
         }
     }
 
-    if (DoTagsGui(builder, this_inst_tags, root)) {
+    if (DoTagsGui(builder, this_inst_tags, root, state.tags_gui)) {
         // Update the tags for the changed instrument.
         auto& result = tags.FindOrInsertGrowIfNeeded(builder.arena, inst.instrument.id, {}).element.data;
         result.DeleteAll();

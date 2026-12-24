@@ -15,12 +15,13 @@ import LibraryName from '@site/src/components/LibraryName';
 
 You can save your own <LibraryName>Floe</LibraryName> presets ready to load into another project or another instance of Floe. It's worth doing whenever you've found something you'd hate to lose.
 
-Click the <FAIcon icon="fa-solid fa-floppy-disk" /> save button in the [preset box](./loading-presets#the-preset-box) to open the Save Preset panel. Only the name is needed: you can type one and click _Save_ straight away. Filling them in helps you find the sound again later, especially once you've saved lots of presets.
+Click the <FAIcon icon="fa-solid fa-floppy-disk" /> save button in the [preset box](./loading-presets#the-preset-box) to open the Save Preset panel. Only the name is needed: you can type one and click _Save_ straight away. Filling in the rest helps you find the sound again later, especially once you've saved lots of presets.
 
 <GeneratedScreenshot name="save-preset" alt="Floe's Save Preset panel with the tags outlined" />
 
-- **Author** — who made the preset. The buttons beside it store your name, so you don't have to type it out every time: <FAIcon icon="fa-solid fa-floppy-disk" /> stores the current name, and <FAIcon icon="fa-solid fa-file-import" /> fills in the stored name.
-- **Description** — a few words about the sound.
+- **Headline** — one line that sums up the sound.
+- **Author** — who made the preset. Floe remembers the name you last saved with and fills it in for you.
+- **Details** — anything else worth knowing, such as what the macros do.
 - **Tags** — the outlined section, describing the sound so you can find it again with the preset browser's filters.
 
 ## Naming and saving
@@ -40,20 +41,28 @@ The button at the bottom of the panel depends on the name and where you're savin
 - **Overwrite** — shown while the name and folder match the preset you loaded. It saves over that preset's file. It doesn't ask for confirmation, and <FAIcon icon="fa-solid fa-undo" /> _Undo_ won't bring back the old file, so only use it when you're sure.
 - **Save** — shown otherwise, and whenever there's no preset file to save over, such as after _Load Blank Preset_. It saves a new preset, leaving the one you loaded untouched. If the folder already has a preset with that name, Floe asks before replacing it.
 
+While _Overwrite_ is showing, the bottom-left of the panel names the preset it replaces.
+
+The <FAIcon icon="fa-solid fa-lock" /> button at the top of the panel keeps it open, so you can step through presets and edit each one's author, description and tags as you go.
+
 ## Renaming a preset
 
 Right-click a preset in the [preset browser](../usage/browsers), or right-click the name in the [preset box](./loading-presets#the-preset-box), and choose _Rename…_. The preset's file is renamed to match. It stays in your favourites, and it stays your default preset if it was one.
 
-The <FAIcon icon="fa-solid fa-lock" /> button at the top of the panel keeps it open, so you can step through presets and edit each one's author, description and tags as you go.
-
 ## Writing a description
 
-When you load a preset, its description appears in two places on Floe's UI. As much as fits goes beneath the preset name in the top panel, and the rest continues on the _Perform_ page. To choose where it splits add a newline when you write the description: everything before the first line break goes in the top panel. If that line is too long to fit, Floe splits it where it runs out of room instead.
+A description has two parts, and each has its own box because each is shown in a different place. The headline sits beneath the preset name in the top panel, and the details appear on the _Perform_ page.
 
-You can leave the description blank. When Floe loads a preset with no description, it generates one on the fly from what's in the preset and displays that instead, so even quick saves get something helpful.
+The top panel only has room for one line. If your headline is too long for it, the words that won't fit are highlighted as you type, and _Move the rest to details_ shifts them down for you. Leave them and Floe continues the headline on the _Perform_ page instead.
+
+A description can't be long: the counter above the details shows how much room is left, shared between the headline and the details.
+
+You can leave both boxes blank. When Floe loads a preset with no description, it generates one on the fly from what's in the preset and displays that instead, so even quick saves get something helpful. A headline on its own works too, in which case the _Perform_ page shows the generated summary.
 
 ## Choosing tags
 
-Tags are grouped into categories such as sound source, sound type, mood and timbre. Choose the ones that describe the sound: they're what the preset browser's tag filters use.
+Tags are split across five tabs: _Source_, _Type_, _Mood_, _Timbre_ and _Genre_. Each tab asks one question about the sound, and the number beside its name counts the tags you've chosen there. Hover over a tag to read what it means in the line beneath the tags.
 
-Some tags turn grey once you've chosen a related one. That's a hint that the combination is unusual, such as a real instrument category on a synthesized sound, but you can still click them if they fit.
+The box above the tabs holds every tag you've chosen: click one to remove it. Next to the _Tags_ heading, Floe suggests tags taken from the Instruments the sound uses: click one to add it.
+
+Some rows fold away once you've chosen a tag that rarely goes with them, such as the instrument families on a synthesized sound. That's only a hint that the combination is unusual: click _Show anyway_ if they fit.

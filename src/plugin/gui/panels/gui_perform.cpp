@@ -852,8 +852,8 @@ static void DoDescriptionColumn(GuiBuilder& builder, GuiState& g, Box parent) {
     bool const has_user_description = g.engine.pinned_snapshot.state.metadata.description.size != 0;
 
 #define WRITE_DESCRIPTION_TOOLTIP_NOTE                                                                       \
-    "When saving a preset, you can write a description of your own. Everything before the first line "       \
-    "break goes next to the preset name at the top of Floe, and the rest appears here."
+    "When saving a preset, you can write a description of your own: a headline that goes next to the "       \
+    "preset name at the top of Floe, and details that appear here."
 
     auto const column = DoBox(
         builder,

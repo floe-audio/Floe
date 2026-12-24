@@ -3,6 +3,8 @@
 #pragma once
 #include "base/foundation/foundation.hpp"
 
+#include "gui/panels/gui_save_preset_panel.hpp"
+
 struct Engine;
 struct GuiBuilder;
 struct Notifications;
@@ -21,6 +23,7 @@ struct LibraryDevPanelState {
     };
     static constexpr u64 k_panel_id = SourceLocationHash();
     Tab tab = Tab::TagBuilder;
+    TagsGuiState tags_gui {};
     bool modeless = true;
 };
 

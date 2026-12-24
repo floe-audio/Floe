@@ -350,6 +350,7 @@ TextInputResult TextInput(GuiBuilder& builder, Box parent, TextInputOptions cons
             .rect_in_window_coords = window_r,
             .id = box.imgui_id,
             .text = options.text,
+            .placeholder_text = options.placeholder,
             .input_cfg =
                 {
                     .x_padding = WwToPixels(4.0f),

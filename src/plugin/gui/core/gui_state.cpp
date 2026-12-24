@@ -533,6 +533,7 @@ void GuiUpdate(GuiState& g) {
             .paths = g.shared_engine_systems.paths,
             .prefs = g.prefs,
             .confirmation_dialog_state = g.confirmation_dialog_state,
+            .top_panel_description_width = g.top_panel_description_width,
         };
         DoSavePresetPanel(g.builder, context, g.save_preset_panel_state);
     }

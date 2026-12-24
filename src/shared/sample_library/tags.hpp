@@ -492,11 +492,6 @@ PUBLIC constexpr TagInfo GetTagInfo(TagType t) {
 
 PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
     using enum TagType;
-    static constexpr auto k_sound_type_exclude_categories = Array {
-        TagCategory::SoundTypeLong,
-        TagCategory::SoundTypeShort,
-        TagCategory::SoundTypeSequence,
-    };
     switch (category) {
         case TagCategory::SoundSource: {
             static constexpr auto k_tags = Array {
@@ -539,9 +534,6 @@ PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
                 Violin,
                 Wind,
             };
-            static constexpr auto k_exclude_categories = Array {
-                TagCategory::RealInstrument,
-            };
             static constexpr auto k_exclude_tags = Array {
                 Synthesized,
                 Vocal,
@@ -556,7 +548,6 @@ PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
                 .tags = k_tags,
                 .emoji = "🎻",
                 .font_awesome_icon = ICON_FA_GUITAR,
-                .exclude_categories = k_exclude_categories,
                 .exclude_tags = k_exclude_tags,
                 .group = TagCategoryGroup::Source,
             };
@@ -755,6 +746,10 @@ PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
                 Underscore,
                 Noise,
             };
+            static constexpr auto k_exclude_categories = Array {
+                TagCategory::SoundTypeShort,
+                TagCategory::SoundTypeSequence,
+            };
             return {
                 .name = "Sound type (long duration)",
                 .question = "If it's a long-duration sound, what type is it?",
@@ -763,7 +758,7 @@ PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
                 .tags = k_tags,
                 .emoji = "➡️",
                 .font_awesome_icon = ICON_FA_RIGHT_LONG,
-                .exclude_categories = k_sound_type_exclude_categories,
+                .exclude_categories = k_exclude_categories,
                 .group = TagCategoryGroup::Type,
             };
         }
@@ -776,6 +771,10 @@ PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
                 Pluck,
                 Stab,
             };
+            static constexpr auto k_exclude_categories = Array {
+                TagCategory::SoundTypeLong,
+                TagCategory::SoundTypeSequence,
+            };
             return {
                 .name = "Sound type (short duration)",
                 .question = "If it's a short-duration sound, what type is it?",
@@ -784,7 +783,7 @@ PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
                 .tags = k_tags,
                 .emoji = "↔️",
                 .font_awesome_icon = ICON_FA_ARROW_RIGHT,
-                .exclude_categories = k_sound_type_exclude_categories,
+                .exclude_categories = k_exclude_categories,
                 .group = TagCategoryGroup::Type,
             };
         }
@@ -794,6 +793,10 @@ PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
                 Sequence,
                 Loop,
             };
+            static constexpr auto k_exclude_categories = Array {
+                TagCategory::SoundTypeLong,
+                TagCategory::SoundTypeShort,
+            };
             return {
                 .name = "Sound type (sequence or pattern)",
                 .question = "If it's a sequence or pattern, what type is it?",
@@ -802,7 +805,7 @@ PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
                 .tags = k_tags,
                 .emoji = "🔁",
                 .font_awesome_icon = ICON_FA_REPEAT,
-                .exclude_categories = k_sound_type_exclude_categories,
+                .exclude_categories = k_exclude_categories,
                 .group = TagCategoryGroup::Type,
             };
         }
@@ -822,7 +825,6 @@ PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
                 .tags = k_tags,
                 .emoji = "🎛️",
                 .font_awesome_icon = ICON_FA_LAYER_GROUP,
-                .exclude_categories = k_sound_type_exclude_categories,
                 .group = TagCategoryGroup::Type,
             };
         }
@@ -854,9 +856,6 @@ PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
                 OrganLike,
                 Percussive,
             };
-            static constexpr auto k_exclude_tags = Array {
-                Acoustic,
-            };
             return {
                 .name = "Timbre (real instrument tone)",
                 .question = "What is its timbre like?",
@@ -864,7 +863,6 @@ PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
                 .tags = k_tags,
                 .emoji = "🎷",
                 .font_awesome_icon = ICON_FA_DRUM_STEELPAN,
-                .exclude_tags = k_exclude_tags,
                 .group = TagCategoryGroup::Timbre,
             };
         }
@@ -895,9 +893,6 @@ PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
                 Harsh, Hissing,     LoFi,    Lush,    Metallic,  Muddy,        Muffled, Nasal,  Noisy,
                 Pure,  Resonant,    Ringing, Rumbly,  Saturated, Smooth,       Thin,    Warm,   Whining,
             };
-            static constexpr auto k_exclude_tags = Array {
-                Acoustic,
-            };
             return {
                 .name = "Timbre (frequency)",
                 .question = "What is its timbre like?",
@@ -905,7 +900,6 @@ PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
                 .tags = k_tags,
                 .emoji = "💎",
                 .font_awesome_icon = ICON_FA_GEM,
-                .exclude_tags = k_exclude_tags,
                 .group = TagCategoryGroup::Timbre,
             };
         }
@@ -932,24 +926,27 @@ PUBLIC constexpr TagCategoryInfo Tags(TagCategory category) {
     return {};
 }
 
-PUBLIC bool ShouldGreyOutTagCategory(TagCategory category, Bitset<ToInt(TagType::Count)> selected_tags) {
-    auto const category_info = Tags(category);
-    for (auto const t : EnumIterator<TagType>()) {
-        if (selected_tags.Get(ToInt(t))) {
-            if (Contains(category_info.exclude_tags, t)) return true;
-        }
+// A category that excludes itself holds one tag at most.
+PUBLIC constexpr bool IsSingleChoiceTagCategory(TagCategory category) {
+    return Contains(Tags(category).exclude_categories, category);
+}
+
+// The first selected tag that makes tags from the given category an unusual choice. Tags in the category
+// itself are ignored: see IsSingleChoiceTagCategory.
+PUBLIC constexpr Optional<TagType> TagThatMakesCategoryUnusual(TagCategory category,
+                                                               TagsBitset const& selected_tags) {
+    for (auto const excluding_tag : Tags(category).exclude_tags)
+        if (selected_tags.Get(ToInt(excluding_tag))) return excluding_tag;
+
+    for (auto const other_category : EnumIterator<TagCategory>()) {
+        if (other_category == category) continue;
+        auto const other_info = Tags(other_category);
+        if (!Contains(other_info.exclude_categories, category)) continue;
+        for (auto const other_tag : other_info.tags)
+            if (selected_tags.Get(ToInt(other_tag))) return other_tag;
     }
 
-    for (auto const selected_category : EnumIterator<TagCategory>()) {
-        auto const selected_category_info = Tags(selected_category);
-        for (auto const selected_tag : selected_category_info.tags) {
-            if (selected_tags.Get(ToInt(selected_tag))) {
-                if (Contains(selected_category_info.exclude_categories, category)) return true;
-            }
-        }
-    }
-
-    return false;
+    return k_nullopt;
 }
 
 PUBLIC Optional<TagAndCategory> LookupTagName(String name) {

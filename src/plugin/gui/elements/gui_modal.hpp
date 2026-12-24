@@ -131,6 +131,7 @@ Box IconButton(GuiBuilder& builder,
 
 struct TextInputOptions {
     String text;
+    String placeholder = {}; // Shown while the input is empty.
     TooltipString tooltip = k_nullopt;
     f32x2 size;
     bool border = true;

@@ -108,6 +108,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterSentryTests)                                                                                   \
     X(RegisterLegacyParamLogicTests)                                                                         \
     X(RegisterSpectrumTests)                                                                                 \
+    X(RegisterSavePresetPanelTests)                                                                          \
     X(RegisterSectionMenuTests)                                                                              \
     X(RegisterSectionPresetTests)                                                                            \
     X(RegisterStateCodingTests)                                                                              \
