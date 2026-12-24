@@ -230,7 +230,22 @@ struct RegionTrigger {
     u7 note;
     u16 velocity_999;
     f32 amp;
+    Optional<s16> legato_interval {}; // Set for a legato note: semitones from the previous note to it.
 };
+
+static bool LegatoTriggerMatches(sample_lib::Region::TriggerCriteria const& criteria,
+                                 Optional<s16> legato_interval) {
+    switch (criteria.legato_trigger) {
+        case sample_lib::LegatoTrigger::Always: return true;
+        case sample_lib::LegatoTrigger::FirstNote: return !legato_interval;
+        case sample_lib::LegatoTrigger::LegatoNote:
+            if (!legato_interval) return false;
+            return !criteria.legato_interval_range ||
+                   criteria.legato_interval_range->Contains(*legato_interval);
+        case sample_lib::LegatoTrigger::Count: break;
+    }
+    PanicIfReached();
+}
 
 static SamplerRegions TriggeredRegions(sample_lib::LoadedInstrument const& inst,
                                        Span<u8 const> round_robin_positions,
@@ -244,7 +259,8 @@ static SamplerRegions TriggeredRegions(sample_lib::LoadedInstrument const& inst,
             (!region_trigger.round_robin_index ||
              *region_trigger.round_robin_index ==
                  round_robin_positions[region_trigger.round_robin_sequencing_group]) &&
-            region_trigger.trigger_event == trigger.event) {
+            region_trigger.trigger_event == trigger.event &&
+            LegatoTriggerMatches(region_trigger, trigger.legato_interval)) {
             AppendOrDrop(result,
                          SamplerRegion {
                              .region = &region,
@@ -359,6 +375,21 @@ OtherLayerKeyIsHeld(MidiNoteState const& note_state, u7 key, u7 key_range_low, u
     return false;
 }
 
+// Only the legato monophonic mode tells legato notes from first notes.
+static Optional<s16>
+LegatoInterval(param_values::MonophonicMode mode, bool other_layer_key_is_held, u7 key, u7 previous_key) {
+    switch (mode) {
+        case param_values::MonophonicMode::Off:
+        case param_values::MonophonicMode::Retrigger:
+        case param_values::MonophonicMode::Latch: return k_nullopt;
+        case param_values::MonophonicMode::Legato:
+            if (!other_layer_key_is_held) return k_nullopt;
+            return (s16)((s16)key - (s16)previous_key);
+        case param_values::MonophonicMode::Count: break;
+    }
+    PanicIfReached();
+}
+
 static void EndVoicesForRetrigger(LayerProcessor& layer, VoicePool& voice_pool, f32 sample_rate) {
     for (auto& v : voice_pool.EnumerateActiveLayerVoices(layer.voice_controller))
         if (!layer.voice_controller.vol_env_on)
@@ -417,6 +448,17 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
         (u7) n;
     });
 
+    auto const legato_interval = ({
+        Optional<s16> interval {};
+        if (args.trigger_event == sample_lib::TriggerEvent::NoteOn)
+            interval = LegatoInterval(
+                EffectiveMonophonicMode(layer),
+                OtherLayerKeyIsHeld(context.midi_note_state, args.note.note, key_range_low, key_range_high),
+                args.note.note,
+                layer.most_recent_note_on_key);
+        interval;
+    });
+
     auto const velocity_amp = ({
         auto amp = VelocityCurveAmp(layer, args.velocity);
         switch (layer.audio_thread_inst.tag) {
@@ -449,14 +491,20 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
                 for (auto [group_index, group] : Enumerate(rr_groups))
                     if (rr_pos[group_index] > group.max_rr_pos) rr_pos[group_index] = 0;
 
-                auto regions = TriggeredRegions(inst,
-                                                rr_pos,
-                                                {
-                                                    .event = args.trigger_event,
-                                                    .note = note_for_samples,
-                                                    .velocity_999 = velocity_999,
-                                                    .amp = amp,
-                                                });
+                RegionTrigger region_trigger {
+                    .event = args.trigger_event,
+                    .note = note_for_samples,
+                    .velocity_999 = velocity_999,
+                    .amp = amp,
+                    .legato_interval = legato_interval,
+                };
+                auto regions = TriggeredRegions(inst, rr_pos, region_trigger);
+
+                // A legato note that the instrument has no sample for plays as a first note.
+                if (!regions.size && legato_interval && inst.instrument.uses_legato_triggers) {
+                    region_trigger.legato_interval = k_nullopt;
+                    regions = TriggeredRegions(inst, rr_pos, region_trigger);
+                }
 
                 for (auto const group_index : Range(rr_groups.size))
                     ++rr_pos[group_index];
@@ -507,10 +555,7 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
     auto const lfo_start_state = InitialLfoState(layer, voice_pool);
 
     if (args.trigger_event == sample_lib::TriggerEvent::NoteOn) {
-        auto const is_legato_note =
-            EffectiveMonophonicMode(layer) == param_values::MonophonicMode::Legato &&
-            OtherLayerKeyIsHeld(context.midi_note_state, args.note.note, key_range_low, key_range_high);
-        if (!HandleMonophonicNoteOn(layer, voice_pool, context, is_legato_note)) return;
+        if (!HandleMonophonicNoteOn(layer, voice_pool, context, legato_interval.HasValue())) return;
         layer.most_recent_note_on_key = args.note.note;
     }
 
@@ -1499,8 +1544,72 @@ TEST_CASE(TestOtherLayerKeyIsHeld) {
     return k_success;
 }
 
+TEST_CASE(TestLegatoRegionSelection) {
+    using param_values::MonophonicMode;
+    using sample_lib::LegatoTrigger;
+
+    SUBCASE("only the legato mode has legato notes") {
+        for (auto const mode : Array {MonophonicMode::Off, MonophonicMode::Retrigger, MonophonicMode::Latch})
+            CHECK(!LegatoInterval(mode, true, 64, 60));
+        CHECK(!LegatoInterval(MonophonicMode::Legato, false, 64, 60));
+        CHECK_EQ(LegatoInterval(MonophonicMode::Legato, true, 64, 60), Optional<s16> {(s16)4});
+        CHECK_EQ(LegatoInterval(MonophonicMode::Legato, true, 55, 60), Optional<s16> {(s16)-5});
+        CHECK_EQ(LegatoInterval(MonophonicMode::Legato, true, 60, 60), Optional<s16> {(s16)0});
+        CHECK_EQ(LegatoInterval(MonophonicMode::Legato, true, 0, 127), Optional<s16> {(s16)-127});
+    }
+
+    auto const criteria = [](LegatoTrigger legato_trigger, Optional<sample_lib::Range<s16>> interval_range) {
+        return sample_lib::Region::TriggerCriteria {
+            .legato_trigger = legato_trigger,
+            .legato_interval_range = interval_range,
+        };
+    };
+    Optional<s16> const first_note {};
+
+    SUBCASE("always") {
+        auto const always = criteria(LegatoTrigger::Always, k_nullopt);
+        CHECK(LegatoTriggerMatches(always, first_note));
+        CHECK(LegatoTriggerMatches(always, (s16)3));
+    }
+
+    SUBCASE("first-note") {
+        auto const first = criteria(LegatoTrigger::FirstNote, k_nullopt);
+        CHECK(LegatoTriggerMatches(first, first_note));
+        CHECK(!LegatoTriggerMatches(first, (s16)3));
+        CHECK(!LegatoTriggerMatches(first, (s16)0));
+    }
+
+    SUBCASE("legato-note with any interval") {
+        auto const legato = criteria(LegatoTrigger::LegatoNote, k_nullopt);
+        CHECK(!LegatoTriggerMatches(legato, first_note));
+        CHECK(LegatoTriggerMatches(legato, (s16)3));
+        CHECK(LegatoTriggerMatches(legato, (s16)-30));
+        CHECK(LegatoTriggerMatches(legato, (s16)0));
+    }
+
+    SUBCASE("legato-note with an interval range") {
+        auto const up = criteria(LegatoTrigger::LegatoNote, sample_lib::Range<s16> {1, 3});
+        CHECK(!LegatoTriggerMatches(up, first_note));
+        CHECK(!LegatoTriggerMatches(up, (s16)0));
+        CHECK(LegatoTriggerMatches(up, (s16)1));
+        CHECK(LegatoTriggerMatches(up, (s16)2));
+        CHECK(!LegatoTriggerMatches(up, (s16)3));
+        CHECK(!LegatoTriggerMatches(up, (s16)-1));
+
+        auto const down = criteria(LegatoTrigger::LegatoNote, sample_lib::Range<s16> {-12, 0});
+        CHECK(LegatoTriggerMatches(down, (s16)-12));
+        CHECK(LegatoTriggerMatches(down, (s16)-1));
+        CHECK(!LegatoTriggerMatches(down, (s16)0));
+        CHECK(!LegatoTriggerMatches(down, (s16)-13));
+        CHECK(!LegatoTriggerMatches(down, (s16)5));
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterLayerProcessorTests) {
     REGISTER_TEST(TestKeyRangeFade);
     REGISTER_TEST(TestFeathering);
     REGISTER_TEST(TestOtherLayerKeyIsHeld);
+    REGISTER_TEST(TestLegatoRegionSelection);
 }

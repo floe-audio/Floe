@@ -1164,7 +1164,7 @@ constexpr String MonophonicModeDescription(MonophonicMode mode) {
         case MonophonicMode::Latch:
             return "The first note you play keeps sounding and later notes are ignored, until you lift every key. Handy for holding a drone or a long pad from a single key press."_s;
         case MonophonicMode::Legato:
-            return "Play a note while still holding the last one and the old note quickly crossfades into the new one, for smoothly joined lines. Lift the key before the next note and it rings out with its normal release."_s;
+            return "Play a note while still holding the last one and the old note quickly crossfades into the new one, for smoothly joined lines. Lift the key before the next note and it rings out with its normal release. Instruments that include samples recorded for the joins between notes play them in this mode."_s;
         case MonophonicMode::Count: break;
     }
     return {};
