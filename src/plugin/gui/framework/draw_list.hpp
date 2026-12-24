@@ -154,7 +154,7 @@ struct DrawVert {
 };
 #pragma pack(pop)
 
-using DrawIdx = u16;
+using DrawIdx = u32;
 
 struct DrawCmd {
     f32x4 clip_rect {-8192, -8192, 8192, 8192};

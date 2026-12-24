@@ -153,6 +153,7 @@ struct SharedRendererState {
             cfg.resolution.height = FLOE_BGFX_API_METAL ? 1 : 0;
             cfg.resolution.reset = k_reset_flags;
             cfg.callback = &callbacks;
+            cfg.limits.maxTransientIbSize = 4 << 20;
 
             if (!bgfx::init(cfg)) {
                 DestroyBgfxPlatformHandles(platform_handles);
@@ -230,6 +231,7 @@ struct SharedRendererState {
         bgfx::destroy(fs_atlas);
 
         ASSERT(bgfx::getCaps()->supported & BGFX_CAPS_SWAP_CHAIN);
+        ASSERT(bgfx::getCaps()->supported & BGFX_CAPS_INDEX32);
 
         num_users = 1;
         success = true;
@@ -613,7 +615,7 @@ struct BgfxRenderer : public Renderer {
             auto const num_indices = (u32)draw_list->idx_buffer.size;
 
             if (!bgfx::getAvailTransientVertexBuffer(num_vertices, g_shared_renderer.vertex_layout) ||
-                !bgfx::getAvailTransientIndexBuffer(num_indices)) {
+                !bgfx::getAvailTransientIndexBuffer(num_indices, sizeof(DrawIdx) == 4)) {
                 LogWarning(ModuleName::Bgfx, "Transient buffers not available, skipping draw list");
                 break;
             }
@@ -621,7 +623,7 @@ struct BgfxRenderer : public Renderer {
             bgfx::TransientVertexBuffer tvb;
             bgfx::TransientIndexBuffer tib;
             bgfx::allocTransientVertexBuffer(&tvb, num_vertices, g_shared_renderer.vertex_layout);
-            bgfx::allocTransientIndexBuffer(&tib, num_indices);
+            bgfx::allocTransientIndexBuffer(&tib, num_indices, sizeof(DrawIdx) == 4);
 
             // Copy index data directly
             CopyMemory(tib.data, draw_list->idx_buffer.data, num_indices * sizeof(DrawIdx));
