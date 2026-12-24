@@ -12,6 +12,7 @@
 #define BENCHMARK_REGISTER_FUNCTIONS                                                                         \
     X(RegisterAllocatorBenchmarks)                                                                           \
     X(RegisterAudioFileBenchmarks)                                                                           \
+    X(RegisterBandlimitedOscillatorBenchmarks)                                                               \
     X(RegisterSampleProcessingBenchmarks)                                                                    \
     X(RegisterLayoutBenchmarks)                                                                              \
     X(RegisterDrawListBenchmarks) X(RegisterDistortionBenchmarks) X(RegisterPluginProcessingBenchmarks)

@@ -131,6 +131,21 @@ CreateWaveformImage(WaveformAudioSource source, UiSize size, Allocator& a, Arena
                     levels = (0.6f + (0.4f * levels)) * 0.8f; // arbitrary scaling to make it look better
                     break;
                 }
+                // Like the sine, these draw the outline of half a cycle.
+                case WaveformAudioSourceType::Triangle: {
+                    auto const pos_01 = (f32)x / (f32)scaled_width;
+                    levels = (1 - Abs((2 * pos_01) - 1)) / 2;
+                    break;
+                }
+                case WaveformAudioSourceType::Saw: {
+                    levels = ((f32)x / (f32)scaled_width) / 2;
+                    break;
+                }
+                case WaveformAudioSourceType::Square: {
+                    auto const pos_01 = (f32)x / (f32)scaled_width;
+                    levels = (pos_01 >= 0.25f && pos_01 < 0.75f) ? 0.5f : 0.0f;
+                    break;
+                }
             }
 
             auto const fval = levels * (f32)scaled_height;

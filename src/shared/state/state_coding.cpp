@@ -1628,6 +1628,9 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
                 WaveformSine = 2,
                 WaveformWhiteNoiseMono = 3,
                 WaveformWhiteNoiseStereo = 4,
+                WaveformTriangle = 5,
+                WaveformSaw = 6,
+                WaveformSquare = 7,
             };
             Type type {};
             sample_lib::InstrumentId sampler_inst_id {};
@@ -1644,6 +1647,9 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
                             case WaveformType::Sine: type = Type::WaveformSine; break;
                             case WaveformType::WhiteNoiseMono: type = Type::WaveformWhiteNoiseMono; break;
                             case WaveformType::WhiteNoiseStereo: type = Type::WaveformWhiteNoiseStereo; break;
+                            case WaveformType::Triangle: type = Type::WaveformTriangle; break;
+                            case WaveformType::Saw: type = Type::WaveformSaw; break;
+                            case WaveformType::Square: type = Type::WaveformSquare; break;
                             case WaveformType::Count: break;
                         }
                         break;
@@ -1672,6 +1678,9 @@ ErrorCodeOr<void> CodeState(StateSnapshot& state, CodeStateArguments const& args
                     case Type::WaveformWhiteNoiseStereo:
                         state.inst_ids[i] = WaveformType::WhiteNoiseStereo;
                         break;
+                    case Type::WaveformTriangle: state.inst_ids[i] = WaveformType::Triangle; break;
+                    case Type::WaveformSaw: state.inst_ids[i] = WaveformType::Saw; break;
+                    case Type::WaveformSquare: state.inst_ids[i] = WaveformType::Square; break;
                 }
             }
 
@@ -3430,6 +3439,47 @@ TEST_CASE(TestPresetUuidRoundTrip) {
     return k_success;
 }
 
+TEST_CASE(TestWaveformInstrumentRoundTrip) {
+    for (auto const waveform_type : EnumIterator<WaveformType>()) {
+        CAPTURE(waveform_type);
+        auto state = DefaultStateSnapshot();
+        state.inst_ids[1] = waveform_type;
+
+        AllocatingWriter data {tester.scratch_arena};
+        REQUIRE(CodeState(state,
+                          CodeStateArguments {
+                              .mode = CodeStateArguments::Mode::Encode,
+                              .read_or_write_data = [&](void* p, usize n) -> ErrorCodeOr<void> {
+                                  data.AppendBytes({(u8 const*)p, n});
+                                  return k_success;
+                              },
+                              .source = StateSource::PresetFile,
+                              .write_experimental_params = false,
+                          })
+                    .Succeeded());
+        auto const encoded = data.ToOwnedSpan();
+
+        StateSnapshot out {};
+        usize pos = 0;
+        REQUIRE(CodeState(out,
+                          CodeStateArguments {
+                              .mode = CodeStateArguments::Mode::Decode,
+                              .read_or_write_data = [&](void* p, usize n) -> ErrorCodeOr<void> {
+                                  CHECK(pos + n <= encoded.size);
+                                  CopyMemory(p, encoded.data + pos, n);
+                                  pos += n;
+                                  return k_success;
+                              },
+                              .source = StateSource::PresetFile,
+                          })
+                    .Succeeded());
+
+        REQUIRE(out.inst_ids[1].tag == InstrumentType::WaveformSynth);
+        CHECK(out.inst_ids[1].Get<WaveformType>() == waveform_type);
+    }
+    return k_success;
+}
+
 TEST_CASE(TestDecodeSanitisesParamValues) {
     auto& scratch_arena = tester.scratch_arena;
 
@@ -3514,5 +3564,6 @@ TEST_REGISTRATION(RegisterStateCodingTests) {
     REGISTER_TEST(TestAdaptOldWaveformLayersKeepFlatVelocityAndNoKeyRangeFades);
     REGISTER_TEST(TestAdaptStateFromBeforeMoreMacros);
     REGISTER_TEST(TestPresetUuidRoundTrip);
+    REGISTER_TEST(TestWaveformInstrumentRoundTrip);
     REGISTER_TEST(TestDecodeSanitisesParamValues);
 }

@@ -12,6 +12,7 @@
 
 #include "dsp/adsr.hpp"
 #include "dsp/audio_processing_context.hpp"
+#include "dsp/bandlimited_oscillator.hpp"
 #include "dsp/filters.hpp"
 #include "dsp/lfo.hpp"
 #include "dsp/midi.hpp"
@@ -55,6 +56,7 @@ struct VoiceSoundSource {
     struct WaveformSource {
         WaveformType type;
         f64 pos;
+        bandlimited_osc::State bandlimited_osc_state;
     };
 
     using SourceData = TaggedUnion<InstrumentType,

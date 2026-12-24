@@ -100,6 +100,26 @@ void UpdateLFOTime(Voice& v, f32 sample_rate) { v.lfo.SetRate(sample_rate, v.con
 
 static f64 MidiNoteToFrequency(f64 note) { return 440.0 * Exp2((note - 69.0) / 12.0); }
 
+struct BandlimitedWaveform {
+    bandlimited_osc::Shape shape;
+    f32 scale;
+};
+
+// The scales are arbitrary, as the sine's is, chosen so that each shape is about as loud as the sine. They
+// must stay the same for backwards compatibility.
+static Optional<BandlimitedWaveform> BandlimitedWaveformFor(WaveformType type) {
+    switch (type) {
+        case WaveformType::Triangle: return BandlimitedWaveform {bandlimited_osc::Shape::Triangle, 0.24f};
+        case WaveformType::Saw: return BandlimitedWaveform {bandlimited_osc::Shape::Saw, 0.17f};
+        case WaveformType::Square: return BandlimitedWaveform {bandlimited_osc::Shape::Square, 0.1f};
+        case WaveformType::Sine:
+        case WaveformType::WhiteNoiseMono:
+        case WaveformType::WhiteNoiseStereo:
+        case WaveformType::Count: break;
+    }
+    return k_nullopt;
+}
+
 inline f64 CalculatePitchRatio(int note, VoiceSoundSource const& s, f32 pitch_semitones, f32 sample_rate) {
     switch (s.source_data.tag) {
         case InstrumentType::None: {
@@ -769,6 +789,12 @@ void StartVoice(VoicePool& pool,
             s.source_data = VoiceSoundSource::WaveformSource {
                 .type = waveform.type,
                 .pos = 0,
+                .bandlimited_osc_state = ({
+                    bandlimited_osc::State state {};
+                    if (auto const bandlimited = BandlimitedWaveformFor(waveform.type))
+                        state = bandlimited_osc::InitialState(bandlimited->shape);
+                    state;
+                }),
             };
             s.pitch_ratio = CalculatePitchRatio(voice.note_num, s, initial_pitch, sample_rate);
             s.pitch_ratio_smoother.Reset();
@@ -828,6 +854,7 @@ void VoicePool::EndAllVoicesInstantly() {
 }
 
 void VoicePool::PrepareToPlay() {
+    bandlimited_osc::EnsureTablesBuilt();
     decltype(Voice::index) index = 0;
     for (auto& v : voices)
         v.index = index++;
@@ -1698,6 +1725,26 @@ struct VoiceProcessor {
                                 DoStereoWiden(0.7f, samples[0], samples[1], samples[0], samples[1]);
                                 val = LoadAlignedToType<f32x2>(samples);
                             }
+                            break;
+                        }
+                        case WaveformType::Triangle:
+                        case WaveformType::Saw:
+                        case WaveformType::Square: {
+                            auto const bandlimited = *BandlimitedWaveformFor(waveform_source.type);
+
+                            f64 turns_per_frame[k_block_size_max];
+                            for (auto const frame_index : Range(buffer.size))
+                                turns_per_frame[frame_index] =
+                                    PitchRatio(voice, s, lfo_amounts[frame_index], context);
+
+                            f32 rendered[k_block_size_max];
+                            bandlimited_osc::Render(waveform_source.bandlimited_osc_state,
+                                                    bandlimited.shape,
+                                                    {turns_per_frame, buffer.size},
+                                                    {rendered, buffer.size});
+
+                            for (auto [frame_index, val] : Enumerate(buffer))
+                                val = f32x2(rendered[frame_index]) * (bandlimited.scale * s.amp);
                             break;
                         }
                         case WaveformType::Count: PanicIfReached(); break;
@@ -3036,8 +3083,12 @@ TEST_CASE(TestWaveformVoiceIsScaledByNoteAmp) {
         return frames;
     };
 
-    for (auto const type :
-         Array {WaveformType::Sine, WaveformType::WhiteNoiseMono, WaveformType::WhiteNoiseStereo}) {
+    for (auto const type : Array {WaveformType::Sine,
+                                  WaveformType::WhiteNoiseMono,
+                                  WaveformType::WhiteNoiseStereo,
+                                  WaveformType::Triangle,
+                                  WaveformType::Saw,
+                                  WaveformType::Square}) {
         auto const full = render(type, 1.0f);
         auto const quarter = render(type, 0.25f);
 

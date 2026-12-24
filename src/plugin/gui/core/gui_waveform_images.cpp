@@ -59,6 +59,9 @@ static Optional<u64> SourceHashForInstrument(Instrument const& inst, u64 audio_d
                 case WaveformType::Sine: source = WaveformAudioSourceType::Sine; break;
                 case WaveformType::WhiteNoiseMono:
                 case WaveformType::WhiteNoiseStereo: source = WaveformAudioSourceType::WhiteNoise; break;
+                case WaveformType::Triangle: source = WaveformAudioSourceType::Triangle; break;
+                case WaveformType::Saw: source = WaveformAudioSourceType::Saw; break;
+                case WaveformType::Square: source = WaveformAudioSourceType::Square; break;
                 case WaveformType::Count: PanicIfReached();
             }
             return (u64)source.tag + 1;
@@ -148,6 +151,9 @@ Optional<ImageID> GetWaveformImage(WaveformImagesTable& table,
                 case WaveformType::Sine: source = WaveformAudioSourceType::Sine; break;
                 case WaveformType::WhiteNoiseMono:
                 case WaveformType::WhiteNoiseStereo: source = WaveformAudioSourceType::WhiteNoise; break;
+                case WaveformType::Triangle: source = WaveformAudioSourceType::Triangle; break;
+                case WaveformType::Saw: source = WaveformAudioSourceType::Saw; break;
+                case WaveformType::Square: source = WaveformAudioSourceType::Square; break;
                 case WaveformType::Count: PanicIfReached();
             }
             break;

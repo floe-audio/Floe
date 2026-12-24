@@ -855,7 +855,7 @@ ALWAYS_INLINE NO_UBSAN inline u32 FetchSampleFrames(AudioData const& s,
     return frame_index;
 }
 
-enum class WaveformAudioSourceType : u8 { AudioData, Sine, WhiteNoise };
+enum class WaveformAudioSourceType : u8 { AudioData, Sine, WhiteNoise, Triangle, Saw, Square };
 
 using WaveformAudioSource =
     TaggedUnion<WaveformAudioSourceType, TypeAndTag<AudioData const*, WaveformAudioSourceType::AudioData>>;

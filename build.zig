@@ -1925,6 +1925,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "servers/scan_folders.cpp",
             "dsp/arpeggiator.cpp",
             "dsp/audio_processing_context.cpp",
+            "dsp/bandlimited_oscillator.cpp",
             "dsp/distortion.cpp",
             "dsp/lfo.cpp",
             "dsp/limiter.cpp",

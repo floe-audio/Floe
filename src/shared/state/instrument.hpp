@@ -13,6 +13,9 @@ enum class WaveformType : u8 {
     Sine,
     WhiteNoiseMono,
     WhiteNoiseStereo,
+    Triangle,
+    Saw,
+    Square,
     Count,
 };
 
@@ -20,6 +23,9 @@ constexpr auto k_waveform_type_names = Array {
     "Sine"_s,
     "White Noise Mono",
     "White Noise Stereo",
+    "Triangle",
+    "Saw",
+    "Square",
 };
 static_assert(k_waveform_type_names.size == ToInt(WaveformType::Count));
 
