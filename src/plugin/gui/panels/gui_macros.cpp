@@ -631,17 +631,6 @@ void DoMacrosEditGui(GuiState& g, Box const& parent) {
                     }
                 }
 
-                auto const centre = knob_r.Centre();
-                auto const radius = knob_r.w * 0.5f;
-
-                auto const arc_thickness = 5;
-
-                if (builder.imgui.IsHotOrActive(imgui_id, MouseButton::Left)) {
-                    builder.imgui.draw_list->AddCircleFilled(centre,
-                                                             radius - arc_thickness,
-                                                             ToU32({.c = Col::Blue}));
-                }
-
                 if (builder.imgui.WasJustMadeHot(imgui_id))
                     GuiIo().out.SetTimedWakeup(SourceLocationHash(), GuiIo().in.current_time + 0.5);
 

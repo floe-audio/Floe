@@ -528,9 +528,6 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
             {
                 .id_extra = 1,
                 .size = {k_fill, k_fill},
-                .fill = Col {.c = Col::White, .alpha = 12},
-                .radius = k_corner_rounding,
-                .control_surface = ControlSurface::Normal,
                 .button = true,
                 .tooltip =
                     any_active
@@ -542,6 +539,11 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
 
         if (auto const r = BoxRect(builder, strip)) {
             auto const wr = g.imgui.ViewportRectToWindowRect(*r);
+
+            DrawControlSurface(g.imgui,
+                               wr,
+                               ToU32(Col {.c = Col::White, .alpha = 12}),
+                               {.rounding = WwToPixels(k_corner_rounding)});
 
             f32 const flash = g.imgui.GetAnimatedValue(strip.imgui_id, 0.0f);
             if (flash > 0.001f) {
