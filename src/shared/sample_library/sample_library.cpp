@@ -292,34 +292,40 @@ static bool CanTriggerTogether(Region const& a, Region const& b) {
     return true;
 }
 
-static String FeatherAxisName(FeatherAxis axis) {
-    switch (axis) {
-        case FeatherAxis::Velocity: return "velocity"_s;
-        case FeatherAxis::Key: return "key"_s;
-        case FeatherAxis::Count: break;
-    }
-    PanicIfReached();
-}
+struct CrossfadeAxisText {
+    String range;
+    String ranges;
+    String value;
+};
 
-struct FeatherPartner {
+struct PerAxisCrossfadeRules {
+    String subject;
+    Span<CrossfadeAxisText const> axes;
+    Optional<Range<u16>> (*range_on_axis)(Region const& region, u8 axis_index);
+    bool (*can_sound_together)(Region const& a, Region const& b);
+};
+
+struct CrossfadePartner {
     Region const* region;
     Range<u16> range;
 };
 
-// Checks what the per-axis fades rely on: whenever regions sound together, each has only one other range to
+// Checks what per-axis crossfades rely on: whenever regions sound together, each has only one other range to
 // crossfade with on an axis, and that range starts and ends on the same side of it.
-static Optional<String>
-PerAxisFeatheringError(Span<Region const> regions, Allocator& arena, Arena& scratch_arena) {
+static Optional<String> PerAxisCrossfadeError(Span<Region const> regions,
+                                              Allocator& arena,
+                                              Arena& scratch_arena,
+                                              PerAxisCrossfadeRules const& rules) {
     for (auto const& region : regions) {
-        for (auto const axis : Array {FeatherAxis::Velocity, FeatherAxis::Key}) {
-            auto const range = TRY_OPT_OR(FeatherRange(region, axis), continue);
+        for (auto const axis_index : ::Range((u8)rules.axes.size)) {
+            auto const range = TRY_OPT_OR(rules.range_on_axis(region, axis_index), continue);
+            auto const& text = rules.axes[axis_index];
 
-            ArrayList<FeatherPartner> partners {};
+            ArrayList<CrossfadePartner> partners {};
             for (auto const& other : regions) {
                 if (&other == &region) continue;
-                if (other.trigger.feather_group != region.trigger.feather_group) continue;
-                if (!CanTriggerTogether(region, other)) continue;
-                auto const other_range = TRY_OPT_OR(FeatherRange(other, axis), continue);
+                if (!rules.can_sound_together(region, other)) continue;
+                auto const other_range = TRY_OPT_OR(rules.range_on_axis(other, axis_index), continue);
                 if (other_range == range) continue;
 
                 auto const starts_and_ends_lower =
@@ -327,36 +333,36 @@ PerAxisFeatheringError(Span<Region const> regions, Allocator& arena, Arena& scra
                 auto const starts_and_ends_higher =
                     other_range.start > range.start && other_range.end > range.end;
                 if (!starts_and_ends_lower && !starts_and_ends_higher)
-                    return (String)Format(
-                        arena,
-                        "Feathered regions that overlap must either have the same {} range, or one must "
-                        "start and end lower than the other.\n"
-                        "{} ({}, {}) and:\n"
-                        "{} ({}, {})",
-                        FeatherAxisName(axis),
-                        path::Filename(region.path.str),
-                        range.start,
-                        range.end,
-                        path::Filename(other.path.str),
-                        other_range.start,
-                        other_range.end);
+                    return (String)Format(arena,
+                                          "{} that overlap must either have the same {}, or one must "
+                                          "start and end lower than the other.\n"
+                                          "{} ({}, {}) and:\n"
+                                          "{} ({}, {})",
+                                          rules.subject,
+                                          text.range,
+                                          path::Filename(region.path.str),
+                                          range.start,
+                                          range.end,
+                                          path::Filename(other.path.str),
+                                          other_range.start,
+                                          other_range.end);
 
-                Append(partners, scratch_arena, FeatherPartner {&other, other_range});
+                Append(partners, scratch_arena, CrossfadePartner {&other, other_range});
             }
 
             for (auto const partner_index : ::Range(partners.size)) {
                 auto const& a = partners[partner_index];
                 for (auto const& b : partners.Items().SubSpan(partner_index + 1)) {
                     if (a.range == b.range) continue;
-                    if (!CanTriggerTogether(*a.region, *b.region)) continue;
+                    if (!rules.can_sound_together(*a.region, *b.region)) continue;
 
                     return (String)Format(arena,
-                                          "Only 2 feathered {} ranges can be present on a given {} value.\n"
+                                          "Only 2 {} can be present on a given {}.\n"
                                           "{} ({}, {}) overlaps:\n"
                                           "{} ({}, {}) and:\n"
                                           "{} ({}, {})",
-                                          FeatherAxisName(axis),
-                                          FeatherAxisName(axis),
+                                          text.ranges,
+                                          text.value,
                                           path::Filename(region.path.str),
                                           range.start,
                                           range.end,
@@ -371,6 +377,30 @@ PerAxisFeatheringError(Span<Region const> regions, Allocator& arena, Arena& scra
         }
     }
     return k_nullopt;
+}
+
+static Optional<String>
+PerAxisFeatheringError(Span<Region const> regions, Allocator& arena, Arena& scratch_arena) {
+    static constexpr auto k_axes = ArrayT<CrossfadeAxisText>({
+        {"velocity range"_s, "feathered velocity ranges"_s, "velocity value"_s},
+        {"key range"_s, "feathered key ranges"_s, "key value"_s},
+    });
+    static_assert(k_axes.size == ToInt(FeatherAxis::Count));
+    static_assert(ToInt(FeatherAxis::Velocity) == 0 && ToInt(FeatherAxis::Key) == 1);
+    return PerAxisCrossfadeError(
+        regions,
+        arena,
+        scratch_arena,
+        {
+            .subject = "Feathered regions"_s,
+            .axes = k_axes,
+            .range_on_axis = [](Region const& region,
+                                u8 axis_index) { return FeatherRange(region, (FeatherAxis)axis_index); },
+            .can_sound_together =
+                [](Region const& a, Region const& b) {
+                    return a.trigger.feather_group == b.trigger.feather_group && CanTriggerTogether(a, b);
+                },
+        });
 }
 
 VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& scratch_arena) {
