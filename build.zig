@@ -1861,6 +1861,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "gui/controls/gui_delay_display.cpp",
             "gui/controls/gui_phaser_display.cpp",
             "gui/controls/gui_filter_graphs.cpp",
+            "gui/controls/gui_graph_handle.cpp",
             "gui/controls/gui_keyboard.cpp",
             "gui/controls/gui_lfo_display.cpp",
             "gui/controls/gui_pinned_view_toggle.cpp",

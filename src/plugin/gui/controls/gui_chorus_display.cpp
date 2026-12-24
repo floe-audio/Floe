@@ -7,6 +7,7 @@
 #include "shared/state/macros.hpp"
 
 #include "engine/engine.hpp"
+#include "gui/controls/gui_graph_handle.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
@@ -66,18 +67,13 @@ void DoChorusDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     auto const depth01 = Clamp(audible_projected_value(ParamIndex::ChorusDepth), 0.0f, 1.0f);
 
     auto const window_r = imgui.ViewportRectToWindowRect(viewport_r);
+    constexpr String k_tooltip =
+        "The chorus voices drifting either side of the dry signal, which is the dashed line. Rate sets how quickly they swing and Depth how far."_s;
     {
         auto const id = imgui.MakeId("chorus_display");
         imgui.RegisterRectForMouseTracking(window_r, false);
         imgui.SetHot(window_r, id);
-        Tooltip(
-            g,
-            id,
-            window_r,
-            {
-                .tooltip =
-                    "The chorus voices drifting either side of the dry signal, which is the dashed line. Rate sets how quickly they swing and Depth how far."_s,
-            });
+        Tooltip(g, id, window_r, {.tooltip = k_tooltip});
     }
 
     imgui.draw_list->AddRectFilled(window_r, ToU32(k_graph_back_col), WwToPixels(k_corner_rounding));
@@ -111,17 +107,34 @@ void DoChorusDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
 
     auto const line_col = ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_graph_highlight_col);
 
-    imgui.draw_list->PushClipRect(window_r.Min(), window_r.Max(), true);
-    DEFER { imgui.draw_list->PopClipRect(); };
+    {
+        imgui.draw_list->PushClipRect(window_r.Min(), window_r.Max(), true);
+        DEFER { imgui.draw_list->PopClipRect(); };
 
-    for (auto const voice_index : Range(1uz, k_voices.size)) {
-        auto const& voice = k_voices[voice_index];
-        auto dim_col = FromU32(line_col);
-        dim_col.a = (u8)((f32)dim_col.a * voice.level * 0.8f);
-        imgui.draw_list->AddPolyline(voice_points(voice), ToU32(dim_col), false, CurveLineThickness(1.0f));
+        for (auto const voice_index : Range(1uz, k_voices.size)) {
+            auto const& voice = k_voices[voice_index];
+            auto dim_col = FromU32(line_col);
+            dim_col.a = (u8)((f32)dim_col.a * voice.level * 0.8f);
+            imgui.draw_list->AddPolyline(voice_points(voice),
+                                         ToU32(dim_col),
+                                         false,
+                                         CurveLineThickness(1.0f));
+        }
+
+        auto const main_points = voice_points(k_voices[0]);
+        imgui.draw_list->AddAreaFilled(main_points, centre_y, ToU32(k_graph_area_col));
+        imgui.draw_list->AddPolyline(main_points, line_col, false, CurveLineThickness(1.5f));
     }
 
-    auto const main_points = voice_points(k_voices[0]);
-    imgui.draw_list->AddAreaFilled(main_points, centre_y, ToU32(k_graph_area_col));
-    imgui.draw_list->AddPolyline(main_points, line_col, false, CurveLineThickness(1.5f));
+    DoGraphXyPad(g,
+                 {
+                     .id = imgui.MakeId("chorus_xy_pad"),
+                     .viewport_r = viewport_r,
+                     .x_param = params.DescribedValue(ParamIndex::ChorusRate),
+                     .y_param = params.DescribedValue(ParamIndex::ChorusDepth),
+                     .on_param = ParamIndex::ChorusOn,
+                     .drag_name = "Chorus display"_s,
+                     .tooltip = k_tooltip,
+                     .greyed_out = greyed_out,
+                 });
 }

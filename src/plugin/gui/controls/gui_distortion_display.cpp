@@ -8,6 +8,7 @@
 
 #include "dsp/distortion.hpp"
 #include "engine/engine.hpp"
+#include "gui/controls/gui_graph_handle.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
@@ -102,18 +103,13 @@ void DoDistortionDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     auto const output_gain = DbToAmp(audible_projected_value(ParamIndex::DistortionGain));
 
     auto const window_r = imgui.ViewportRectToWindowRect(viewport_r);
+    constexpr String k_tooltip =
+        "A preview of the distortion's shaping: a 200hz sine wave rendered through the current settings."_s;
     {
         auto const id = imgui.MakeId("distortion_display");
         imgui.RegisterRectForMouseTracking(window_r, false);
         imgui.SetHot(window_r, id);
-        Tooltip(
-            g,
-            id,
-            window_r,
-            {
-                .tooltip =
-                    "A preview of the distortion's shaping: a 200hz sine wave rendered through the current settings."_s,
-            });
+        Tooltip(g, id, window_r, {.tooltip = k_tooltip});
     }
 
     DrawGraphBackground(imgui, window_r);
@@ -150,4 +146,16 @@ void DoDistortionDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     DrawGraphArea(imgui, wet_points, zero_y_window);
     if (!greyed_out) DrawGraphLineGlow(imgui, wet_points, line_col, CurveLineThickness(1.5f));
     imgui.draw_list->AddPolyline(wet_points, line_col, false, CurveLineThickness(1.5f));
+
+    DoGraphXyPad(g,
+                 {
+                     .id = imgui.MakeId("distortion_xy_pad"),
+                     .viewport_r = viewport_r,
+                     .x_param = params.DescribedValue(ParamIndex::DistortionDrive),
+                     .y_param = params.DescribedValue(ParamIndex::DistortionPunish),
+                     .on_param = ParamIndex::DistortionOn,
+                     .drag_name = "Distortion display"_s,
+                     .tooltip = k_tooltip,
+                     .greyed_out = greyed_out,
+                 });
 }

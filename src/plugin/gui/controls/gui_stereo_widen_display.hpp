@@ -8,5 +8,6 @@
 
 struct StereoWidenDisplayState {};
 
-// Picture of the stereo image at the current Width, Mode and Bass Mono settings. Not interactive.
+// Picture of the stereo image at the current Width and Mode. The handle on the edge of the image drags
+// Width left/right.
 void DoStereoWidenDisplay(GuiState& g, Rect viewport_r, bool greyed_out);

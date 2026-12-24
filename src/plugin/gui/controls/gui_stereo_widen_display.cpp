@@ -8,6 +8,7 @@
 
 #include "dsp/stereo_widen.hpp"
 #include "engine/engine.hpp"
+#include "gui/controls/gui_graph_handle.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
@@ -42,8 +43,9 @@ static f32 FanHalfAngleRadians(param_values::StereoWidenMode mode, f32 width_par
 
 void DoStereoWidenDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     auto& imgui = g.imgui;
-    auto& params = g.engine.processor.main_params;
-    auto const& macro_dests = g.engine.processor.main_macro_destinations;
+    auto& processor = g.engine.processor;
+    auto& params = processor.main_params;
+    auto const& macro_dests = processor.main_macro_destinations;
 
     auto const audible_projected_value = [&](ParamIndex index) {
         auto const param = params.DescribedValue(index);
@@ -67,7 +69,7 @@ void DoStereoWidenDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
             window_r,
             {
                 .tooltip =
-                    "The spread of the stereo image between left and right. The dashed lines mark the unchanged width. In Bass Mono mode the stem is the low end held in the centre, with the fan opening out above it."_s,
+                    "The spread of the stereo image between left and right. The dashed lines mark the unchanged width."_s,
             });
     }
 
@@ -109,57 +111,12 @@ void DoStereoWidenDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
 
     auto const line_col = ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_graph_highlight_col);
 
-    // Distance from the origin stands for frequency, low to high. In Bass Mono mode everything below the
-    // crossover is held in the centre, so the fan only opens out beyond that distance.
-    auto const mono_radius01 = ({
-        f32 radius01 = 0;
-        switch (mode) {
-            case param_values::StereoWidenMode::BassMono: {
-                auto const range =
-                    k_param_descriptors[ToInt(ParamIndex::StereoWidenBassMono)].ProjectionRange();
-                auto const hz = audible_projected_value(ParamIndex::StereoWidenBassMono);
-                radius01 = MapFrom01(Clamp(Log2(hz / range.min) / Log2(range.max / range.min), 0.0f, 1.0f),
-                                     0.2f,
-                                     0.65f);
-                break;
-            }
-            case param_values::StereoWidenMode::Balanced:
-            case param_values::StereoWidenMode::Legacy:
-            case param_values::StereoWidenMode::Count: break;
-        }
-        radius01;
-    });
-
     if (half_angle <= 0.001f) {
         imgui.draw_list->AddLine(origin, fan_point(0), line_col, CurveLineThickness(1.5f));
-    } else if (mono_radius01 == 0) {
+    } else {
         auto const points = fan_points(half_angle);
         imgui.draw_list->AddConvexPolyFilled(points, ToU32(k_graph_area_col));
         imgui.draw_list->AddPolyline(points, line_col, true, CurveLineThickness(1.5f));
-    } else {
-        auto const arc_point = [&](u32 segment_index, f32 radius01) {
-            auto const radians = half_angle * ((((f32)segment_index / (f32)k_arc_segments) * 2.0f) - 1.0f);
-            return origin + (f32x2 {Sin(radians), -Cos(radians)} * radii * radius01);
-        };
-        BoundedArray<f32x2, (k_arc_segments + 1) * 2> outline;
-        for (auto const segment_index : Range(k_arc_segments + 1))
-            Append(outline, arc_point((u32)segment_index, mono_radius01));
-        for (auto const segment_index : Range(k_arc_segments + 1))
-            Append(outline, arc_point((u32)(k_arc_segments - segment_index), 1));
-        for (auto const segment_index : Range(k_arc_segments)) {
-            auto const quad = Array {
-                arc_point((u32)segment_index, mono_radius01),
-                arc_point((u32)segment_index, 1),
-                arc_point((u32)segment_index + 1, 1),
-                arc_point((u32)segment_index + 1, mono_radius01),
-            };
-            imgui.draw_list->AddConvexPolyFilled(quad, ToU32(k_graph_area_col));
-        }
-        imgui.draw_list->AddPolyline(outline, line_col, true, CurveLineThickness(1.5f));
-        imgui.draw_list->AddLine(origin,
-                                 origin + (f32x2 {0, -1} * radii * mono_radius01),
-                                 line_col,
-                                 CurveLineThickness(1.5f));
     }
 
     for (auto const direction : Array {-1.0f, 1.0f}) {
@@ -173,4 +130,49 @@ void DoStereoWidenDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
             imgui.draw_list->AddLine(from, to, ToU32(k_graph_grid_zero_col), HairlineThickness());
         }
     }
+
+    // The handle sits on the right-hand tip of the fan.
+    auto const width_param = params.DescribedValue(ParamIndex::StereoWidenWidth);
+
+    DoGraphHandle(
+        g,
+        {
+            .id = imgui.MakeId("stereo_widen_handle"),
+            .display_window_r = window_r,
+            .handle_pos =
+                [&](GraphHandleValues values) {
+                    auto linear = width_param.LinearValue();
+                    switch (values) {
+                        case GraphHandleValues::Set: break;
+                        case GraphHandleValues::MacroAdjusted:
+                            linear = AdjustedLinearValue(params.values,
+                                                         macro_dests,
+                                                         linear,
+                                                         ParamIndex::StereoWidenWidth);
+                            break;
+                    }
+                    return fan_point(
+                        FanHalfAngleRadians(mode, Clamp(width_param.info.ProjectValue(linear), -1.0f, 1.0f)));
+                },
+            .visibility = GraphHandleVisibility::Always,
+            .params = Array {width_param},
+            .horizontal_name = width_param.info.name,
+            .double_click_param = ParamIndex::StereoWidenWidth,
+            .on_param = ParamIndex::StereoWidenOn,
+            .drag_name = "Stereo Widen handle"_s,
+            .tooltip =
+                "The edge of the stereo image. Movement here is just another way to move the Width knob."_s,
+            .greyed_out = greyed_out,
+            .cursor = CursorType::HorizontalArrows,
+            .on_drag =
+                [&](GraphHandleDrag const& drag) {
+                    SetParameterValue(processor,
+                                      ParamIndex::StereoWidenWidth,
+                                      DraggedLinearValue(width_param.info,
+                                                         drag.linear_values_at_click[0],
+                                                         drag.movement.x,
+                                                         radii.x * 2),
+                                      {});
+                },
+        });
 }

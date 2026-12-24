@@ -7,6 +7,7 @@
 #include "shared/state/macros.hpp"
 
 #include "engine/engine.hpp"
+#include "gui/controls/gui_graph_handle.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
@@ -121,16 +122,13 @@ void DoBitCrushDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     };
 
     auto const window_r = imgui.ViewportRectToWindowRect(viewport_r);
+    constexpr String k_tooltip =
+        "An indicative preview of the bit crushing applied to a rising test signal."_s;
     {
         auto const id = imgui.MakeId("bit_crush_display");
         imgui.RegisterRectForMouseTracking(window_r, false);
         imgui.SetHot(window_r, id);
-        Tooltip(g,
-                id,
-                window_r,
-                {
-                    .tooltip = "An indicative preview of the bit crushing applied to a rising test signal."_s,
-                });
+        Tooltip(g, id, window_r, {.tooltip = k_tooltip});
     }
 
     DrawGraphBackground(imgui, window_r);
@@ -225,4 +223,16 @@ void DoBitCrushDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     DrawGraphArea(imgui, points, zero_y);
     if (!greyed_out) DrawGraphLineGlow(imgui, points, line_col, CurveLineThickness(1.5f));
     imgui.draw_list->AddPolyline(points, line_col, false, CurveLineThickness(1.5f));
+
+    DoGraphXyPad(g,
+                 {
+                     .id = imgui.MakeId("bit_crush_xy_pad"),
+                     .viewport_r = viewport_r,
+                     .x_param = params.DescribedValue(ParamIndex::BitCrushBitRate),
+                     .y_param = params.DescribedValue(ParamIndex::BitCrushBits),
+                     .on_param = ParamIndex::BitCrushOn,
+                     .drag_name = "Bit Crush display"_s,
+                     .tooltip = k_tooltip,
+                     .greyed_out = greyed_out,
+                 });
 }

@@ -30,5 +30,5 @@ struct DistortionDisplayState {
 
 // Preview of the distortion's shaping: a fixed test tone rendered through the real distortion DSP at the
 // current Type, Drive, Punish and Tilt, with Gain applied to the drawing. Shows the wet signal only. A pure
-// function of the parameter values; not interactive.
+// function of the parameter values. An XY pad: left/right edits Drive, up/down edits Punish.
 void DoDistortionDisplay(GuiState& g, Rect viewport_r, bool greyed_out);

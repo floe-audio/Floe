@@ -7,6 +7,7 @@
 #include "shared/state/macros.hpp"
 
 #include "engine/engine.hpp"
+#include "gui/controls/gui_graph_handle.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
@@ -107,21 +108,30 @@ static void UpdateResponses(PhaserDisplayState& state, PhaserDisplayState::Input
 
 void DoPhaserDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     auto& imgui = g.imgui;
-    auto& params = g.engine.processor.main_params;
-    auto const& macro_dests = g.engine.processor.main_macro_destinations;
+    auto& processor = g.engine.processor;
+    auto& params = processor.main_params;
+    auto const& macro_dests = processor.main_macro_destinations;
 
-    auto const audible_projected_value = [&](ParamIndex index) {
-        auto const param = params.DescribedValue(index);
-        return param.info.ProjectValue(
-            AdjustedLinearValue(params.values, macro_dests, param.LinearValue(), index));
+    auto const inputs_for = [&](GraphHandleValues values) {
+        auto const projected_value = [&](ParamIndex index) {
+            auto const param = params.DescribedValue(index);
+            auto linear = param.LinearValue();
+            switch (values) {
+                case GraphHandleValues::Set: break;
+                case GraphHandleValues::MacroAdjusted:
+                    linear = AdjustedLinearValue(params.values, macro_dests, linear, index);
+                    break;
+            }
+            return param.info.ProjectValue(linear);
+        };
+        return PhaserDisplayState::Inputs {
+            .centre_semitones = projected_value(ParamIndex::PhaserCenterSemitones),
+            .mod_depth_semitones = projected_value(ParamIndex::PhaserModDepth),
+            .feedback01 = projected_value(ParamIndex::PhaserFeedback),
+            .blend = projected_value(ParamIndex::PhaserShape) * 2,
+        };
     };
-
-    PhaserDisplayState::Inputs const inputs {
-        .centre_semitones = audible_projected_value(ParamIndex::PhaserCenterSemitones),
-        .mod_depth_semitones = audible_projected_value(ParamIndex::PhaserModDepth),
-        .feedback01 = audible_projected_value(ParamIndex::PhaserFeedback),
-        .blend = audible_projected_value(ParamIndex::PhaserShape) * 2,
-    };
+    auto const inputs = inputs_for(GraphHandleValues::MacroAdjusted);
     auto& state = g.phaser_display_state;
     UpdateResponses(state, inputs);
 
@@ -159,33 +169,84 @@ void DoPhaserDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
                                        ToU32(k_graph_grid_zero_col),
                                        HairlineThickness());
 
-    imgui.draw_list->PushClipRect(window_r.Min(), window_r.Max(), true);
-    DEFER { imgui.draw_list->PopClipRect(); };
+    {
+        imgui.draw_list->PushClipRect(window_r.Min(), window_r.Max(), true);
+        DEFER { imgui.draw_list->PopClipRect(); };
 
-    auto const curve_points = [&](SweepPosition position) {
-        BoundedArray<f32x2, k_curve_points> points;
-        for (auto const point_index : Range(k_curve_points)) {
-            auto const x01 = (f32)point_index / (f32)(k_curve_points - 1);
-            Append(points,
-                   f32x2 {window_r.x + (x01 * window_r.w),
-                          db_to_y(state.magnitude_db[ToInt(position)][point_index])});
+        auto const curve_points = [&](SweepPosition position) {
+            BoundedArray<f32x2, k_curve_points> points;
+            for (auto const point_index : Range(k_curve_points)) {
+                auto const x01 = (f32)point_index / (f32)(k_curve_points - 1);
+                Append(points,
+                       f32x2 {window_r.x + (x01 * window_r.w),
+                              db_to_y(state.magnitude_db[ToInt(position)][point_index])});
+            }
+            return points;
+        };
+
+        auto const line_col = ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_graph_highlight_col);
+
+        if (inputs.mod_depth_semitones > 0.0f) {
+            auto ghost_col = FromU32(line_col);
+            ghost_col.a /= 5;
+            for (auto const position : Array {SweepPosition::Lowest, SweepPosition::Highest})
+                imgui.draw_list->AddPolyline(curve_points(position),
+                                             ToU32(ghost_col),
+                                             false,
+                                             CurveLineThickness(1.0f));
         }
-        return points;
-    };
 
-    auto const line_col = ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_graph_highlight_col);
-
-    if (inputs.mod_depth_semitones > 0.0f) {
-        auto ghost_col = FromU32(line_col);
-        ghost_col.a /= 5;
-        for (auto const position : Array {SweepPosition::Lowest, SweepPosition::Highest})
-            imgui.draw_list->AddPolyline(curve_points(position),
-                                         ToU32(ghost_col),
-                                         false,
-                                         CurveLineThickness(1.0f));
+        auto const centre_points = curve_points(SweepPosition::Centre);
+        imgui.draw_list->AddAreaFilled(centre_points, zero_y, ToU32(k_graph_area_col));
+        imgui.draw_list->AddPolyline(centre_points, line_col, false, CurveLineThickness(1.5f));
     }
 
-    auto const centre_points = curve_points(SweepPosition::Centre);
-    imgui.draw_list->AddAreaFilled(centre_points, zero_y, ToU32(k_graph_area_col));
-    imgui.draw_list->AddPolyline(centre_points, line_col, false, CurveLineThickness(1.5f));
+    // The handle sits on the curve at the centre of the sweep.
+    auto const centre_param = params.DescribedValue(ParamIndex::PhaserCenterSemitones);
+    auto const feedback_param = params.DescribedValue(ParamIndex::PhaserFeedback);
+    auto const mod_depth_param = params.DescribedValue(ParamIndex::PhaserModDepth);
+    auto const semitones_across_display = 12.0f * Log2(k_max_hz / k_min_hz);
+
+    DoGraphHandle(
+        g,
+        {
+            .id = imgui.MakeId("phaser_centre_handle"),
+            .display_window_r = window_r,
+            .handle_pos =
+                [&](GraphHandleValues values) {
+                    auto const handle_inputs = inputs_for(values);
+                    auto const centre_hz =
+                        Clamp(SemitonesToHz(handle_inputs.centre_semitones), k_min_hz, k_max_hz);
+                    return f32x2 {window_r.x + (HzToX01(centre_hz) * window_r.w),
+                                  db_to_y(PhaserMagnitudeDb(centre_hz, centre_hz, handle_inputs))};
+                },
+            .visibility = GraphHandleVisibility::Always,
+            .params = Array {centre_param, feedback_param},
+            .horizontal_name = centre_param.info.name,
+            .vertical_name = feedback_param.info.name,
+            .scroll_param = &mod_depth_param,
+            .double_click_param = ParamIndex::PhaserCenterSemitones,
+            .on_param = ParamIndex::PhaserOn,
+            .drag_name = "Phaser handle"_s,
+            .tooltip =
+                "The centre of the phaser's sweep. Movement here is just another way to move the knobs beside it."_s,
+            .greyed_out = greyed_out,
+            .on_drag =
+                [&](GraphHandleDrag const& drag) {
+                    auto const centre_semitones =
+                        centre_param.info.ProjectValue(drag.linear_values_at_click[0]) +
+                        ((drag.movement.x / window_r.w) * semitones_across_display);
+                    SetParameterValue(processor,
+                                      ParamIndex::PhaserCenterSemitones,
+                                      *centre_param.info.LineariseValue(centre_semitones, true),
+                                      {});
+                    SetParameterValue(processor,
+                                      ParamIndex::PhaserFeedback,
+                                      DraggedLinearValue(feedback_param.info,
+                                                         drag.linear_values_at_click[1],
+                                                         drag.movement.y,
+                                                         -window_r.h),
+                                      {});
+                },
+        });
 }

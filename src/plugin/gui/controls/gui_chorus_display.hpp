@@ -17,5 +17,6 @@ struct ChorusDisplayState {
     Array<f32, k_curve_points> lfo_values {};
 };
 
-// Picture of the chorus voices drifting around the dry signal at the current Rate and Depth. Not interactive.
+// Picture of the chorus voices drifting around the dry signal at the current Rate and Depth. An XY pad:
+// left/right edits Rate, up/down edits Depth.
 void DoChorusDisplay(GuiState& g, Rect viewport_r, bool greyed_out);

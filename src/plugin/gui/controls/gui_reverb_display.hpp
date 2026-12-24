@@ -29,5 +29,6 @@ struct ReverbDisplayState {
 
 // Picture of the reverb over time: the dry hit, the predelay gap and the decaying tail. Derived from the
 // reverb's real timings rather than rendered audio: Decay sets where the tail dies away, Predelay the gap,
-// Size how long the tail takes to build up. A pure function of the parameter values; not interactive.
+// Size how long the tail takes to build up. The handle at the end of the tail
+// drags Decay left/right and Size up/down.
 void DoReverbDisplay(GuiState& g, Rect viewport_r, bool greyed_out);

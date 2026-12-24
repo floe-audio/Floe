@@ -7,6 +7,7 @@
 #include "shared/state/macros.hpp"
 
 #include "engine/engine.hpp"
+#include "gui/controls/gui_graph_handle.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
@@ -84,8 +85,9 @@ static Span<ReverbDisplayState::TailPoint const> Tail(ReverbDisplayState& state,
 
 void DoReverbDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     auto& imgui = g.imgui;
-    auto& params = g.engine.processor.main_params;
-    auto const& macro_dests = g.engine.processor.main_macro_destinations;
+    auto& processor = g.engine.processor;
+    auto& params = processor.main_params;
+    auto const& macro_dests = processor.main_macro_destinations;
 
     auto const audible_projected_value = [&](ParamIndex index) {
         auto const linear =
@@ -170,4 +172,84 @@ void DoReverbDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
                                      centre_y + (half_h * 0.84f),
                                      line_col,
                                      CurveLineThickness(1.5f));
+
+    // The handle sits where the tail dies away, and its height above the centre line is the Size.
+    auto const decay_param = params.DescribedValue(ParamIndex::ReverbDecayTimeMs);
+    auto const size_param = params.DescribedValue(ParamIndex::ReverbSize);
+    auto const predelay_param = params.DescribedValue(ParamIndex::ReverbDelay);
+    auto const size_height = half_h * 0.74f;
+
+    auto const tail_end_axis01 = [&](f32 decay_linear, f32 predelay_linear) {
+        auto const decay_seconds = Clamp(decay_param.info.ProjectValue(decay_linear) / 1000.0f,
+                                         k_min_decay_seconds,
+                                         k_max_decay_seconds);
+        auto const wet_start_seconds =
+            (predelay_param.info.ProjectValue(predelay_linear) / 1000.0f) + k_shortest_allpass_seconds;
+        return Min(TimeToAxis01(wet_start_seconds + decay_seconds), 1.0f);
+    };
+
+    auto const handle_pos = [&](GraphHandleValues values) {
+        auto const linear_value = [&](DescribedParamValue const& param) {
+            switch (values) {
+                case GraphHandleValues::Set: return param.LinearValue();
+                case GraphHandleValues::MacroAdjusted:
+                    return AdjustedLinearValue(params.values,
+                                               macro_dests,
+                                               param.LinearValue(),
+                                               param.info.index);
+            }
+            PanicIfReached();
+        };
+        auto const size01 = Clamp01(MapTo01(linear_value(size_param),
+                                            size_param.info.linear_range.min,
+                                            size_param.info.linear_range.max));
+        return f32x2 {
+            x_for_axis01(tail_end_axis01(linear_value(decay_param), linear_value(predelay_param))),
+            centre_y - (size01 * size_height),
+        };
+    };
+
+    // A stem ties the handle to the point on the time axis that it marks.
+    {
+        auto const pos = handle_pos(GraphHandleValues::Set);
+        imgui.draw_list->AddVerticalLine(pos.x, pos.y, centre_y, line_col, HairlineThickness());
+    }
+
+    DoGraphHandle(
+        g,
+        {
+            .id = imgui.MakeId("reverb_tail_handle"),
+            .display_window_r = window_r,
+            .handle_pos = handle_pos,
+            .visibility = GraphHandleVisibility::Always,
+            .params = Array {decay_param, size_param},
+            .horizontal_name = decay_param.info.name,
+            .vertical_name = size_param.info.name,
+            .double_click_param = ParamIndex::ReverbDecayTimeMs,
+            .on_param = ParamIndex::ReverbOn,
+            .drag_name = "Reverb tail handle"_s,
+            .tooltip =
+                "The end of the reverb's tail. Movement here is just another way to move the knobs beside it."_s,
+            .greyed_out = greyed_out,
+            .on_drag =
+                [&](GraphHandleDrag const& drag) {
+                    auto const axis01 = Clamp01(
+                        tail_end_axis01(drag.linear_values_at_click[0], predelay_param.LinearValue()) +
+                        (drag.movement.x / time_axis_w));
+                    auto const wet_start_seconds =
+                        (predelay_param.ProjectedValue() / 1000.0f) + k_shortest_allpass_seconds;
+                    auto const decay_ms = (Axis01ToTime(axis01) - wet_start_seconds) * 1000.0f;
+                    SetParameterValue(processor,
+                                      ParamIndex::ReverbDecayTimeMs,
+                                      *decay_param.info.LineariseValue(decay_ms, true),
+                                      {});
+                    SetParameterValue(processor,
+                                      ParamIndex::ReverbSize,
+                                      DraggedLinearValue(size_param.info,
+                                                         drag.linear_values_at_click[1],
+                                                         drag.movement.y,
+                                                         -size_height),
+                                      {});
+                },
+        });
 }

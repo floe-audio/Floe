@@ -36,6 +36,6 @@ struct DelayDisplayState {
 };
 
 // Picture of the delay repeats over time for the left and right channels, after a single centred hit.
-// Derived from the delay DSP's routing for each mode rather than rendered audio. A pure function of the
-// parameter values; not interactive.
+// Derived from the delay DSP's routing for each mode rather than rendered audio. The handle on one of the
+// repeats drags the delay times left/right and Feedback up/down.
 void DoDelayDisplay(GuiState& g, Rect viewport_r, bool greyed_out);

@@ -25,5 +25,6 @@ struct PhaserDisplayState {
     Array<Array<f32, k_curve_points>, ToInt(SweepPosition::Count)> magnitude_db {};
 };
 
-// Picture of the phaser notches and the range they sweep over. Not interactive.
+// Picture of the phaser notches and the range they sweep over. The handle drags the centre frequency
+// left/right and Feedback up/down; the wheel changes Mod Depth.
 void DoPhaserDisplay(GuiState& g, Rect viewport_r, bool greyed_out);

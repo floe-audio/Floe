@@ -7,6 +7,7 @@
 
 #include "dsp/synced_timings.hpp"
 #include "engine/engine.hpp"
+#include "gui/controls/gui_graph_handle.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
@@ -74,112 +75,6 @@ static f32 LfoShapeValue(param_values::LfoShape shape, f32 phase) {
     return 0;
 }
 
-// Two-dimensional drag: horizontal drives the rate parameter that the sync switch selects, vertical
-// drives the amount. Each axis uses the same pixels-per-range as the control it mirrors below the
-// display.
-static void DoLfoDisplayDrag(GuiState& g,
-                             Rect window_r,
-                             imgui::Id id,
-                             DescribedParamValue const& amount_param,
-                             DescribedParamValue const& rate_param,
-                             ParamIndex on_param,
-                             bool sync_on,
-                             bool is_random,
-                             bool greyed_out) {
-    auto& imgui = g.imgui;
-    auto& processor = g.engine.processor;
-    auto const& frame_input = GuiIo().in;
-
-    auto const amount_index = amount_param.info.index;
-    auto const rate_index = rate_param.info.index;
-
-    static f32x2 drag_start_pos;
-    static f32 amount_at_drag_start;
-    static f32 rate_at_drag_start;
-
-    auto const anchor_drag = [&]() {
-        drag_start_pos = frame_input.cursor_pos;
-        amount_at_drag_start = amount_param.LinearValue();
-        rate_at_drag_start = rate_param.LinearValue();
-    };
-
-    if (imgui.ButtonBehaviour(window_r, id, imgui::SliderConfig::k_activation_cfg)) {
-        anchor_drag();
-        ParameterJustStartedMoving(processor, amount_index);
-        ParameterJustStartedMoving(processor, rate_index);
-    }
-
-    if (imgui.IsActive(id, MouseButton::Left)) {
-        // Re-anchor when fine control is engaged or released so the handle doesn't jump.
-        if (frame_input.Key(KeyCode::ShiftL).presses.size || frame_input.Key(KeyCode::ShiftR).presses.size ||
-            frame_input.Key(KeyCode::ShiftL).releases.size || frame_input.Key(KeyCode::ShiftR).releases.size)
-            anchor_drag();
-
-        if (All(frame_input.cursor_pos != -1)) {
-            auto const slower = frame_input.modifiers.Get(ModifierKey::Shift) ? 4.0f : 1.0f;
-            auto const delta = frame_input.cursor_pos - drag_start_pos;
-
-            auto const& amount_range = amount_param.info.linear_range;
-            auto const& rate_range = rate_param.info.linear_range;
-
-            auto const amount_pixels_for_range = 256.0f * slower;
-            auto const rate_pixels_for_range = (sync_on ? 20.0f * rate_range.Delta() : 256.0f) * slower;
-
-            auto const new_amount =
-                Clamp(amount_at_drag_start - ((delta.y / amount_pixels_for_range) * amount_range.Delta()),
-                      amount_range.min,
-                      amount_range.max);
-            auto const new_rate =
-                Clamp(rate_at_drag_start + ((delta.x / rate_pixels_for_range) * rate_range.Delta()),
-                      rate_range.min,
-                      rate_range.max);
-
-            if (new_amount != amount_param.LinearValue())
-                SetParameterValue(processor, amount_index, new_amount, {});
-            if (new_rate != rate_param.LinearValue()) SetParameterValue(processor, rate_index, new_rate, {});
-        }
-    }
-
-    TurnOnWhenDragged(g, id, on_param);
-
-    if (imgui.WasJustDeactivated(id, MouseButton::Left)) {
-        ParameterJustStoppedMoving(processor, amount_index);
-        ParameterJustStoppedMoving(processor, rate_index);
-    }
-
-    if (imgui.IsHotOrActive(id, MouseButton::Left)) GuiIo().out.wants.cursor_type = CursorType::AllArrows;
-
-    AddParamContextMenuBehaviour(g, window_r, id, Array {amount_param, rate_param});
-
-    DescribedParamValue const* popup_params[] = {&amount_param, &rate_param};
-    Tooltip(
-        g,
-        id,
-        window_r,
-        {
-            .value_popup = FunctionRef<String()> {[&]() -> String {
-                auto const values = ParamValuePopupText(g, popup_params, g.scratch_arena);
-                if (!is_random) return values;
-                return Format(g.scratch_arena, "{}\nThe shape is a representation only", values);
-            }},
-            .tooltip = FunctionRef<String()> {[&]() -> String {
-                constexpr String k_description =
-                    "A preview of the LFO's settings: the current Shape at the current Amount, with faster Time settings showing more cycles."_s;
-                constexpr String k_random_note =
-                    "\n\nThis Shape is random, so the preview is just representative; the actual shape is an endlessly changing random sequence."_s;
-                constexpr String k_greyed_out_note =
-                    "\n\nThe LFO is off right now, so this is only a preview."_s;
-                return Format(g.scratch_arena,
-                              "{}{}{}",
-                              k_description,
-                              is_random ? k_random_note : ""_s,
-                              greyed_out ? k_greyed_out_note : ""_s);
-            }},
-            .tooltip_footer =
-                "Drag left/right to change Time, up/down to change Amount. Shift-drag for fine control. Right-click for more options."_s,
-        });
-}
-
 void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out) {
     auto& imgui = g.imgui;
     auto& engine = g.engine;
@@ -222,18 +117,6 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
         }
         flips;
     });
-
-    if (!IsAnyLegacyOverriding(amount_param.info.index, params.values) &&
-        !IsAnyLegacyOverriding(rate_param.info.index, params.values))
-        DoLfoDisplayDrag(g,
-                         window_rect,
-                         drag_id,
-                         amount_param,
-                         rate_param,
-                         ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::LfoOn),
-                         sync_on,
-                         is_random,
-                         greyed_out);
 
     // Background.
     DrawGraphBackground(imgui, window_rect);
@@ -316,16 +199,7 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
     auto const zero_y_window = imgui.ViewportPosToWindowPos({viewport_r.x, centre_y}).y;
     DrawGraphArea(imgui, curve_points, zero_y_window);
 
-    auto const line_col = ({
-        Col c;
-        if (greyed_out)
-            c = k_graph_highlight_greyed_out_col;
-        else if (imgui.IsHotOrActive(drag_id, MouseButton::Left))
-            c = k_graph_handle_hover_col;
-        else
-            c = k_graph_highlight_col;
-        ToU32(c);
-    });
+    auto const line_col = ToU32(greyed_out ? k_graph_highlight_greyed_out_col : k_graph_highlight_col);
     if (!greyed_out) DrawGraphLineGlow(imgui, curve_points, line_col, CurveLineThickness(1.5f));
     if (base_differs) {
         auto base_line_col = FromU32(line_col);
@@ -336,4 +210,26 @@ void DoLfoDisplay(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out)
                                      CurveLineThickness(1.0f));
     }
     imgui.draw_list->AddPolyline(curve_points, line_col, false, CurveLineThickness(1.5f));
+
+    DoGraphXyPad(
+        g,
+        {
+            .id = drag_id,
+            .viewport_r = viewport_r,
+            .x_param = rate_param,
+            .y_param = amount_param,
+            .x_name = "Time"_s,
+            .y_name = "Amount"_s,
+            .on_param = ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::LfoOn),
+            .drag_name = "LFO display"_s,
+            .tooltip = Format(
+                g.scratch_arena,
+                "A preview of the LFO's settings: the current Shape at the current Amount, with faster Time settings showing more cycles.{}{}",
+                is_random
+                    ? "\n\nThis Shape is random, so the preview is just representative; the actual shape is an endlessly changing random sequence."_s
+                    : ""_s,
+                greyed_out ? "\n\nThe LFO is off right now, so this is only a preview."_s : ""_s),
+            .value_popup_note = is_random ? "The shape is a representation only"_s : ""_s,
+            .greyed_out = greyed_out,
+        });
 }
