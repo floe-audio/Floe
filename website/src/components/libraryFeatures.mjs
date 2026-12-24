@@ -16,6 +16,8 @@ export const k_library_features = [
     'keytrack-marked-samples',
     // Instruments that the Timbre control sweeps between layers of samples
     'timbre-layers',
+    // Instruments with a second set of layers, which the Timbre 2 control sweeps between
+    'second-timbre-layers',
     'sliced-loops',
     'built-in-loops',
     'named-key-ranges',
