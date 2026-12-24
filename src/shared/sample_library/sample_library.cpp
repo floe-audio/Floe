@@ -444,8 +444,36 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& s
         bool all_regions_never_loop = true;
 
         HashTable<String, u8> feather_groups {};
+        HashTable<String, u8> choke_groups {};
 
         for (auto& region : inst.regions) {
+            if (auto const name = region.trigger.choke_group_name) {
+                inst.uses_choke_groups = true;
+                // 0 is for the regions that don't name one.
+                auto const e =
+                    choke_groups.FindOrInsertGrowIfNeeded(scratch_arena, *name, (u8)(choke_groups.size + 1));
+                if (choke_groups.size > LargestRepresentableValue<u8>())
+                    return String(Format(scratch_arena,
+                                         "Instrument '{}': more than {} choke groups",
+                                         inst.name,
+                                         LargestRepresentableValue<u8>()));
+                region.trigger.choke_group = e.element.data;
+            }
+        }
+
+        for (auto& region : inst.regions) {
+            if (auto const name = region.trigger.choked_by_name) {
+                auto const group = choke_groups.Find(*name);
+                if (!group)
+                    return String(Format(
+                        scratch_arena,
+                        "Instrument '{}': {} has choked_by \"{}\" but no region has that as its choke_group",
+                        inst.name,
+                        path::Filename(region.path.str),
+                        *name));
+                region.trigger.choked_by_group = *group;
+            }
+
             if (auto const& l = region.loop.builtin_loop) {
                 ++num_loops_per_mode[ToInt(l->mode)];
 

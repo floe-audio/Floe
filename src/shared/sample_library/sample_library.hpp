@@ -105,10 +105,16 @@ struct Region {
 
         u8 feather_group {}; // Regions only feather with regions that have the same value.
 
+        // 0 means none. Starting a region in a choke group ends the voices of the regions choked by it.
+        u8 choke_group {};
+        u8 choked_by_group {};
+
         // private
         String round_robin_sequencing_group_name {"default-rr-group"};
         Optional<String> auto_map_key_range_group {};
         Optional<String> feather_group_name {};
+        Optional<String> choke_group_name {};
+        Optional<String> choked_by_name {};
     } trigger;
 
     struct AudioProperties {
@@ -222,6 +228,7 @@ struct Instrument {
     LoopOverview loop_overview {}; // Cached info about the loops in the regions.
     bool uses_timbre_layering {};
     FeatherAlgorithm feather_algorithm {};
+    bool uses_choke_groups {};
     Array<Span<RoundRobinGroup>, ToInt(TriggerEvent::Count)> round_robin_sequence_groups {};
 };
 

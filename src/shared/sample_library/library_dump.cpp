@@ -262,6 +262,9 @@ static ErrorCodeOr<void> WriteRegion(Context& ctx, sample_lib::Region const& reg
     TRY(WriteKeyValue(ctx, "feather_overlapping_key_ranges", region.trigger.feather_overlapping_key_ranges));
     if (region.trigger.feather_group_name)
         TRY(WriteKeyValue(ctx, "feather_group", *region.trigger.feather_group_name));
+    if (region.trigger.choke_group_name)
+        TRY(WriteKeyValue(ctx, "choke_group", *region.trigger.choke_group_name));
+    if (region.trigger.choked_by_name) TRY(WriteKeyValue(ctx, "choked_by", *region.trigger.choked_by_name));
     TRY(WriteObjectEnd(ctx));
 
     TRY(WriteKeyObjectBegin(ctx, "loop"));

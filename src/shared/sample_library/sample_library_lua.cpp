@@ -896,6 +896,8 @@ struct TableFields<Region::TriggerCriteria> {
         FeatherOverlappingVelocityLayers,
         FeatherOverlappingKeyRanges,
         FeatherGroup,
+        ChokeGroup,
+        ChokedBy,
         AutoMapKeyRangeGroup,
         Count,
     };
@@ -1070,6 +1072,28 @@ struct TableFields<Region::TriggerCriteria> {
                     .lua_type = LUA_TSTRING,
                     .required = false,
                     .set = [](SET_FIELD_VALUE_ARGS) { FIELD_OBJ.feather_group_name = StringFromTop(ctx); },
+                };
+            case Field::ChokeGroup:
+                return {
+                    .name = "choke_group",
+                    .description_sentence =
+                        "The choke group that this region belongs to. When this region starts playing, it silences the regions in this instrument whose choked_by is this same string. For a group whose members all silence each other, give them all the same choke_group and choked_by.",
+                    .example = "closed-hat",
+                    .default_value = "no choke group",
+                    .lua_type = LUA_TSTRING,
+                    .required = false,
+                    .set = [](SET_FIELD_VALUE_ARGS) { FIELD_OBJ.choke_group_name = StringFromTop(ctx); },
+                };
+            case Field::ChokedBy:
+                return {
+                    .name = "choked_by",
+                    .description_sentence =
+                        "The choke group that silences this region: if this region is playing when a region with this string as its choke_group starts, this region is stopped. At least one region in the instrument must have this string as its choke_group.",
+                    .example = "closed-hat",
+                    .default_value = "not choked",
+                    .lua_type = LUA_TSTRING,
+                    .required = false,
+                    .set = [](SET_FIELD_VALUE_ARGS) { FIELD_OBJ.choked_by_name = StringFromTop(ctx); },
                 };
             case Field::AutoMapKeyRangeGroup:
                 return {
@@ -4236,6 +4260,99 @@ TEST_CASE(TestFeathering) {
     return k_success;
 }
 
+TEST_CASE(TestChokeGroups) {
+    auto& arena = tester.scratch_arena;
+    Arena result_arena {PageAllocator::Instance()};
+
+    auto const read = [&](String region_defs) {
+        return ReadLua(FormatJoin(arena,
+                                  Array {
+                                      R"aaa(
+        local library = floe.new_library({
+            name = "Lib",
+            tagline = "tagline",
+            author = "Sam",
+            background_image_path = "",
+            icon_image_path = "",
+        })
+        local instrument = floe.new_instrument(library, {
+            name = "Inst1",
+        })
+        local add = function(trigger_criteria)
+            floe.add_region(instrument, {
+                path = "f",
+                root_key = 60,
+                trigger_criteria = trigger_criteria,
+            })
+        end
+        )aaa"_s,
+                                      region_defs,
+                                      "\nreturn library"_s,
+                                  }),
+                       FAKE_ABSOLUTE_PATH_PREFIX "test.lua",
+                       result_arena,
+                       arena);
+    };
+    auto const instrument = [&](LibraryPtrOrError const& r) -> Instrument const& {
+        if (auto err = r.TryGet<Error>()) tester.log.Error("Error: {}, {}", err->code, err->message);
+        REQUIRE(!r.Is<Error>());
+        auto inst_ptr = r.Get<Library*>()->insts_by_id.Find("Inst1");
+        REQUIRE(inst_ptr);
+        return **inst_ptr;
+    };
+
+    SUBCASE("no choke fields") {
+        auto const& inst = instrument(read("add({})"));
+        CHECK(!inst.uses_choke_groups);
+        CHECK_EQ(inst.regions[0].trigger.choke_group, 0);
+        CHECK_EQ(inst.regions[0].trigger.choked_by_group, 0);
+    }
+
+    SUBCASE("one-way") {
+        auto const r = read(R"aaa(
+        add({ key_range = { 42, 43 }, choke_group = "closed-hat" })
+        add({ key_range = { 46, 47 }, choked_by = "closed-hat" })
+        add({ key_range = { 36, 37 } })
+        )aaa");
+        auto const& inst = instrument(r);
+        CHECK(inst.uses_choke_groups);
+        REQUIRE_EQ(inst.regions.size, 3u);
+        auto const closed_hat = inst.regions[0].trigger.choke_group;
+        CHECK_NEQ(closed_hat, 0);
+        CHECK_EQ(inst.regions[0].trigger.choked_by_group, 0);
+        CHECK_EQ(inst.regions[1].trigger.choke_group, 0);
+        CHECK_EQ(inst.regions[1].trigger.choked_by_group, closed_hat);
+        CHECK_EQ(inst.regions[2].trigger.choke_group, 0);
+        CHECK_EQ(inst.regions[2].trigger.choked_by_group, 0);
+    }
+
+    SUBCASE("a region can be choked by a group that's defined after it") {
+        auto const r = read(R"aaa(
+        add({ choke_group = "hats", choked_by = "cymbals" })
+        add({ choke_group = "cymbals", choked_by = "cymbals" })
+        )aaa");
+        auto const& inst = instrument(r);
+        REQUIRE_EQ(inst.regions.size, 2u);
+        auto const hats = inst.regions[0].trigger.choke_group;
+        auto const cymbals = inst.regions[1].trigger.choke_group;
+        CHECK_NEQ(hats, 0);
+        CHECK_NEQ(cymbals, 0);
+        CHECK_NEQ(hats, cymbals);
+        CHECK_EQ(inst.regions[0].trigger.choked_by_group, cymbals);
+        CHECK_EQ(inst.regions[1].trigger.choked_by_group, cymbals);
+    }
+
+    SUBCASE("choked_by a group that no region belongs to is an error") {
+        auto const r = read(R"aaa(
+        add({ choke_group = "hat" })
+        add({ choked_by = "hats" })
+        )aaa");
+        CHECK(r.Is<Error>());
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestRegionTrim) {
     auto& arena = tester.scratch_arena;
     Arena result_arena {PageAllocator::Instance()};
@@ -4461,6 +4578,7 @@ TEST_REGISTRATION(RegisterLibraryLuaTests) {
     REGISTER_TEST(sample_lib::TestMidiVelocityRangeConversion);
     REGISTER_TEST(sample_lib::TestSlices);
     REGISTER_TEST(sample_lib::TestFeathering);
+    REGISTER_TEST(sample_lib::TestChokeGroups);
     REGISTER_TEST(sample_lib::TestRegionTrim);
     REGISTER_TEST(sample_lib::TestRegionEndFrame);
 }
