@@ -254,6 +254,7 @@ struct LayerProcessor {
     f32 tune_cents = 0;
     param_values::MonophonicMode monophonic_mode {};
     bool monophonic_latch {};
+    u7 most_recent_note_on_key {};
 
     bool vol_env_on_param = true;
 

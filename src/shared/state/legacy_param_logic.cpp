@@ -45,6 +45,13 @@ constexpr auto k_legacy_lfo_shape_v2_to_current = ArrayT<param_values::LfoShape>
 });
 static_assert(k_legacy_lfo_shape_v2_to_current.size == ToInt(param_values::LegacyLfoShapeV2::Count));
 
+constexpr auto k_legacy_monophonic_mode_to_current = ArrayT<param_values::MonophonicMode>({
+    param_values::MonophonicMode::Off,
+    param_values::MonophonicMode::Retrigger,
+    param_values::MonophonicMode::Latch,
+});
+static_assert(k_legacy_monophonic_mode_to_current.size == ToInt(param_values::LegacyMonophonicMode::Count));
+
 constexpr auto k_legacy_layer_filter_type_to_current = ArrayT<param_values::LayerFilterType>({
     param_values::LayerFilterType::Lowpass,
     param_values::LayerFilterType::BandpassResonant,
@@ -149,7 +156,8 @@ static_assert(k_legacy_delay_synced_time_to_current.size ==
 
 constexpr Optional<LayerParamIndex> SuccessorOfLegacyLayerParamIndex(LayerParamIndex legacy) {
     switch (legacy) {
-        case LayerParamIndex::LegacyMonophonicBool: return LayerParamIndex::MonophonicMode;
+        case LayerParamIndex::LegacyMonophonicBool: return LayerParamIndex::LegacyMonophonicMode;
+        case LayerParamIndex::LegacyMonophonicMode: return LayerParamIndex::MonophonicMode;
         case LayerParamIndex::LegacyLfoShape: return LayerParamIndex::LegacyLfoShapeV2;
         case LayerParamIndex::LegacyLfoShapeV2: return LayerParamIndex::LfoShape;
         case LayerParamIndex::LegacyLfoDestination: return LayerParamIndex::LfoDestination;
@@ -259,8 +267,10 @@ static f32 RemapLegacyLayerValue(LayerParamIndex legacy_layer, u32 layer_num, f3
 
     switch (legacy_layer) {
         case LayerParamIndex::LegacyMonophonicBool:
-            return legacy_linear >= 0.5f ? (f32)param_values::MonophonicMode::Retrigger
-                                         : (f32)param_values::MonophonicMode::Off;
+            return legacy_linear >= 0.5f ? (f32)param_values::LegacyMonophonicMode::Retrigger
+                                         : (f32)param_values::LegacyMonophonicMode::Off;
+        case LayerParamIndex::LegacyMonophonicMode:
+            return EnumLookup(k_legacy_monophonic_mode_to_current, legacy_linear, successor_default);
         case LayerParamIndex::LegacyLfoShape:
             return EnumLookup(k_legacy_v1_lfo_shape_to_legacy_v2, legacy_linear, successor_default);
         case LayerParamIndex::LegacyLfoShapeV2:
@@ -999,6 +1009,48 @@ TEST_CASE(TestLayerPitchSemitoneMigration) {
     return k_success;
 }
 
+TEST_CASE(TestMonophonicModeMigration) {
+    struct Expected {
+        f32 legacy_linear;
+        param_values::MonophonicMode modern;
+    };
+
+    for (auto const layer_index : Range(k_num_layers)) {
+        auto const legacy_mode =
+            ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::LegacyMonophonicMode);
+        auto const modern_mode = ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::MonophonicMode);
+        REQUIRE(k_param_descriptors[ToInt(legacy_mode)].flags.legacy);
+
+        // Every mode keeps its meaning, so old states and automation behave as before.
+        for (auto const expected : Array {
+                 Expected {(f32)param_values::LegacyMonophonicMode::Off, param_values::MonophonicMode::Off},
+                 Expected {(f32)param_values::LegacyMonophonicMode::Retrigger,
+                           param_values::MonophonicMode::Retrigger},
+                 Expected {(f32)param_values::LegacyMonophonicMode::Latch,
+                           param_values::MonophonicMode::Latch},
+             }) {
+            auto const succ = SuccessorOfLegacyValue(legacy_mode, expected.legacy_linear);
+            REQUIRE(succ);
+            CHECK_EQ(succ->successor_param, modern_mode);
+            CHECK_EQ(succ->successor_linear, (f32)expected.modern);
+        }
+
+        // The oldest on/off parameter still reaches the same modes through the chain.
+        auto const legacy_bool =
+            ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::LegacyMonophonicBool);
+        for (auto const expected : Array {
+                 Expected {0.0f, param_values::MonophonicMode::Off},
+                 Expected {1.0f, param_values::MonophonicMode::Retrigger},
+             }) {
+            auto const top = TopmostSuccessorOfLegacyValue(legacy_bool, expected.legacy_linear);
+            REQUIRE(top);
+            CHECK_EQ(top->successor_param, modern_mode);
+            CHECK_EQ(top->successor_linear, (f32)expected.modern);
+        }
+    }
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterLegacyParamLogicTests) {
     REGISTER_TEST(TestModerniseWetDryEffectLossless);
     REGISTER_TEST(TestModerniseWetDryWetOnlyMacroPreservesAudio);
@@ -1006,4 +1058,5 @@ TEST_REGISTRATION(RegisterLegacyParamLogicTests) {
     REGISTER_TEST(TestModerniseLegacyFilterCutoffSingleMacroAudioMatch);
     REGISTER_TEST(TestReversedTempoSyncedRateMigration);
     REGISTER_TEST(TestLayerPitchSemitoneMigration);
+    REGISTER_TEST(TestMonophonicModeMigration);
 }

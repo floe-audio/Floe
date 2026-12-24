@@ -658,6 +658,10 @@ enum class StateVersion : u16 {
     // are adapted to keep their sound.
     AppliedVelocityAndKeyRangeFadeToWaveforms,
 
+    // Added the Legato monophonic mode. The previous parameter is hidden as LegacyMonophonicMode and kept
+    // only for DAW automation backwards compatibility.
+    AddedLegatoMonophonicMode,
+
     LatestPlusOne,
     Latest = LatestPlusOne - 1,
 };
@@ -672,7 +676,7 @@ static void AdaptNewerParams(StateSnapshot& state, StateVersion version, StateSo
     // Experimental params don't need a state version bump or adaptation code here. They
     // are automatically defaulted on load if not present in the file (see CodeState).
     // Non-experimental params DO require a version bump and adaptation code.
-    static_assert(k_num_non_experimental_parameters == 431,
+    static_assert(k_num_non_experimental_parameters == 434,
                   "You have changed the number of non-experimental parameters. You "
                   "must bump the state version number and handle setting the new "
                   "parameters to backwards-compatible states so old presets don't "
@@ -962,6 +966,9 @@ static void AdaptNewerParams(StateSnapshot& state, StateVersion version, StateSo
             }
         }
     }
+
+    if (version < StateVersion::AddedLegatoMonophonicMode)
+        ModerniseLegacyParam(state, LayerParamIndex::LegacyMonophonicMode, source);
 
     // When sustain is at max, decay has no audible effect but a short value causes the GUI's
     // decay handle to overlap with the attack point, which looks confusing. Set it to 200ms so

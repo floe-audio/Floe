@@ -73,7 +73,7 @@ enum class LayerParamIndex : u8 {
     LegacyVelocityMapping,
     Keytrack,
     LegacyMonophonicBool,
-    MonophonicMode,
+    LegacyMonophonicMode,
     MidiTranspose,
     PitchBendRange,
     KeyRangeLow,
@@ -119,6 +119,9 @@ enum class LayerParamIndex : u8 {
 
     // Wider-range successor of the layer semitone pitch param.
     TuneSemitone,
+
+    // Successor of the monophonic mode param, with the legato mode.
+    MonophonicMode,
 
     Count,
 };
@@ -1125,16 +1128,31 @@ constexpr auto k_velocity_mapping_mode_strings = ArrayT<String>({
 });
 static_assert(k_velocity_mapping_mode_strings.size == ToInt(VelocityMappingMode::Count));
 
+enum class LegacyMonophonicMode : u8 { // never reorder
+    Off,
+    Retrigger,
+    Latch,
+    Count,
+};
+constexpr auto k_legacy_monophonic_mode_strings = ArrayT<String>({
+    "Off",
+    "Retrigger",
+    "Latch",
+});
+static_assert(k_legacy_monophonic_mode_strings.size == ToInt(LegacyMonophonicMode::Count));
+
 enum class MonophonicMode : u8 { // never reorder
     Off,
     Retrigger,
     Latch,
+    Legato,
     Count,
 };
 constexpr auto k_monophonic_mode_strings = ArrayT<String>({
     "Off",
     "Retrigger",
     "Latch",
+    "Legato",
 });
 static_assert(k_monophonic_mode_strings.size == ToInt(MonophonicMode::Count));
 constexpr String MonophonicModeDescription(MonophonicMode mode) {
@@ -1145,6 +1163,8 @@ constexpr String MonophonicModeDescription(MonophonicMode mode) {
             return "Each new note cuts off whatever was sounding and starts again, so you only ever hear the most recent note. The classic monophonic lead behaviour, and also a way to stop a long sample piling up on itself."_s;
         case MonophonicMode::Latch:
             return "The first note you play keeps sounding and later notes are ignored, until you lift every key. Handy for holding a drone or a long pad from a single key press."_s;
+        case MonophonicMode::Legato:
+            return "Play a note while still holding the last one and the old note quickly crossfades into the new one, for smoothly joined lines. Lift the key before the next note and it rings out with its normal release."_s;
         case MonophonicMode::Count: break;
     }
     return {};
@@ -1497,6 +1517,7 @@ struct ParamDescriptor {
         DelaySyncedTime,
         DelayMode,
         VelocityMappingMode,
+        LegacyMonophonicMode,
         MonophonicMode,
         StereoWidenMode,
         PlayMode,
@@ -1865,6 +1886,7 @@ constexpr Span<String const> MenuItems(ParamDescriptor::MenuType type) {
         case ParamDescriptor::MenuType::DelaySyncedTime: return k_delay_synced_time_strings;
         case ParamDescriptor::MenuType::DelayMode: return k_delay_mode_strings;
         case ParamDescriptor::MenuType::VelocityMappingMode: return k_velocity_mapping_mode_strings;
+        case ParamDescriptor::MenuType::LegacyMonophonicMode: return k_legacy_monophonic_mode_strings;
         case ParamDescriptor::MenuType::MonophonicMode: return k_monophonic_mode_strings;
         case ParamDescriptor::MenuType::StereoWidenMode: return k_stereo_widen_mode_strings;
         case ParamDescriptor::MenuType::PlayMode: return k_play_mode_strings;
@@ -1915,6 +1937,7 @@ constexpr bool MenuIsOrderedScale(ParamDescriptor::MenuType type) {
         case ParamDescriptor::MenuType::CompressorType:
         case ParamDescriptor::MenuType::DelayMode:
         case ParamDescriptor::MenuType::VelocityMappingMode:
+        case ParamDescriptor::MenuType::LegacyMonophonicMode:
         case ParamDescriptor::MenuType::MonophonicMode:
         case ParamDescriptor::MenuType::StereoWidenMode:
         case ParamDescriptor::MenuType::PlayMode:
@@ -4469,9 +4492,24 @@ consteval auto CreateParams() {
             .tooltip = "Only allow one voice of each sound to play at a time"_s,
             .flags = {.legacy = true},
         };
-        lp(MonophonicMode) = Args {
+        lp(LegacyMonophonicMode) = Args {
             .id = id(region, 55), // never change
+            .id_string = LAYER_ID("config.legacy_monophonic_mode"),
+            .value_config = val_config_helpers::Menu({
+                .type = ParamDescriptor::MenuType::LegacyMonophonicMode,
+                .default_val = (u32)LegacyMonophonicMode::Off,
+            }),
+            .modules = {layer_module, ParameterModule::Config},
+            .name = "Legacy Monophonic Mode"_s,
+            .gui_label = "Monophonic"_s,
+            .tooltip =
+                "Legacy monophonic mode parameter. Kept for backwards-compatibility with DAW automation"_s,
+            .flags = {.legacy = true},
+        };
+        lp(MonophonicMode) = Args {
+            .id = id(region, 108), // never change
             .id_string = LAYER_ID("config.monophonic"),
+            .added_in_generation = 10,
             .value_config = val_config_helpers::Menu({
                 .type = ParamDescriptor::MenuType::MonophonicMode,
                 .default_val = (u32)MonophonicMode::Off,
@@ -4480,7 +4518,7 @@ consteval auto CreateParams() {
             .name = "Monophonic Mode"_s,
             .gui_label = "Monophonic"_s,
             .tooltip =
-                "Monophonic decides what happens when notes on this layer overlap. Left off, the layer is polyphonic and every note you play gets a voice of its own; the other two modes hold it to one note at a time, in different ways.\n\n"
+                "Monophonic decides what happens when notes on this layer overlap. Left off, the layer is polyphonic and every note you play gets a voice of its own; the other modes hold it to one note at a time, in different ways.\n\n"
                 "It's set per layer, so a monophonic lead can sit on top of a polyphonic pad in the same preset.\n\n"
                 "The arpeggiator handles its own notes, so this has no effect while the arpeggiator is running on this layer."_s,
         };

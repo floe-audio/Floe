@@ -809,6 +809,13 @@ void ChokeVoices(VoicePool& pool,
     }
 }
 
+void CrossfadeOutVoicesForLegato(VoicePool& pool, VoiceProcessingController& controller, f32 sample_rate) {
+    for (auto& v : pool.EnumerateActiveLayerVoices(controller)) {
+        if (v.disable_vol_env) continue;
+        v.volume_fade.SetAsFadeOutIfNotAlready(sample_rate, 50);
+    }
+}
+
 static u32 GrainLengthSamples(VoiceProcessingController const& ctrl, f32 sample_rate) {
     return Max(1u, (u32)(ctrl.granular.length_ms * 0.001f * sample_rate));
 }
@@ -2462,6 +2469,48 @@ TEST_CASE(TestChokeVoices) {
     return k_success;
 }
 
+TEST_CASE(TestCrossfadeOutVoicesForLegato) {
+    auto& fix = tests::CreateOrFetchFixtureObject<VoiceTestFixture>(tester);
+
+    constexpr u32 k_num_frames = 8192;
+    Array<f32, k_num_frames> buffer {};
+    auto const audio_data = CreateTestAudioData(buffer, k_num_frames);
+
+    sample_lib::Region const region {.root_key = 60};
+
+    fix.controller.play_mode = param_values::PlayMode::Standard;
+    fix.controller.vol_env_on = true;
+    DEFER { fix.pool->EndAllVoicesInstantly(); };
+
+    SUBCASE("a sounding note is faded out, with its envelope left alone") {
+        StartTestSamplerVoice(fix, region, audio_data, 60, 0.8f, false);
+        CrossfadeOutVoicesForLegato(*fix.pool, fix.controller, fix.context.sample_rate);
+        for (auto& v : fix.pool->EnumerateActiveVoices()) {
+            CHECK(v.volume_fade.IsFadingOut());
+            CHECK(v.vol_env.state != adsr::State::Release);
+        }
+
+        // Shorter than the fade.
+        for (auto _ : Range(1024 / k_block_size_max))
+            ProcessVoices(*fix.pool, k_block_size_max, fix.context, true);
+        CHECK_EQ(fix.pool->num_active_voices.Load(LoadMemoryOrder::Relaxed), 1u);
+
+        // Longer than the fade, far too short for the sample to reach its end.
+        for (auto _ : Range(2048 / k_block_size_max))
+            ProcessVoices(*fix.pool, k_block_size_max, fix.context, true);
+        CHECK_EQ(fix.pool->num_active_voices.Load(LoadMemoryOrder::Relaxed), 0u);
+    }
+
+    SUBCASE("a release sample is left to play out") {
+        StartTestSamplerVoice(fix, region, audio_data, 60, 0.8f, true);
+        CrossfadeOutVoicesForLegato(*fix.pool, fix.controller, fix.context.sample_rate);
+        for (auto& v : fix.pool->EnumerateActiveVoices())
+            CHECK(!v.volume_fade.IsFadingOut());
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestRegionEndFrame) {
     auto& fix = tests::CreateOrFetchFixtureObject<VoiceTestFixture>(tester);
 
@@ -3097,6 +3146,7 @@ TEST_REGISTRATION(RegisterVoiceTests) {
     REGISTER_TEST(TestVoiceProcessingSampler);
     REGISTER_TEST(TestRegionEndFrame);
     REGISTER_TEST(TestChokeVoices);
+    REGISTER_TEST(TestCrossfadeOutVoicesForLegato);
     REGISTER_TEST(TestVoiceProcessingGranular);
     REGISTER_TEST(TestGranularShareGrains);
     REGISTER_TEST(TestVoiceProcessingNonTypicalBufferSizes);

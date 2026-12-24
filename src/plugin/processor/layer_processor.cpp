@@ -346,18 +346,44 @@ static VoiceStartParams::LfoStartState InitialLfoState(LayerProcessor& layer, Vo
     return {};
 }
 
-// Returns whether the note-on should start a voice.
+// A legato note is one played while another of the layer's keys is still down. Keys that are only sounding
+// because of the sustain pedal don't count.
 static bool
-HandleMonophonicNoteOn(LayerProcessor& layer, VoicePool& voice_pool, AudioProcessingContext const& context) {
+OtherLayerKeyIsHeld(MidiNoteState const& note_state, u7 key, u7 key_range_low, u7 key_range_high) {
+    Bitset<128> held {};
+    for (auto const& channel_keys : note_state.keys_held)
+        held |= channel_keys;
+    held.Clear(key);
+    for (auto const other_key : Range<usize>(key_range_low, (usize)key_range_high + 1))
+        if (held.Get(other_key)) return true;
+    return false;
+}
+
+static void EndVoicesForRetrigger(LayerProcessor& layer, VoicePool& voice_pool, f32 sample_rate) {
+    for (auto& v : voice_pool.EnumerateActiveLayerVoices(layer.voice_controller))
+        if (!layer.voice_controller.vol_env_on)
+            v.volume_fade.SetAsFadeOutIfNotAlready(sample_rate, 5);
+        else
+            EndVoice(v);
+}
+
+// Returns whether the note-on should start a voice.
+static bool HandleMonophonicNoteOn(LayerProcessor& layer,
+                                   VoicePool& voice_pool,
+                                   AudioProcessingContext const& context,
+                                   bool is_legato_note) {
     switch (EffectiveMonophonicMode(layer)) {
         case param_values::MonophonicMode::Off: return true;
 
         case param_values::MonophonicMode::Retrigger:
-            for (auto& v : voice_pool.EnumerateActiveLayerVoices(layer.voice_controller))
-                if (!layer.voice_controller.vol_env_on)
-                    v.volume_fade.SetAsFadeOutIfNotAlready(context.sample_rate, 5);
-                else
-                    EndVoice(v);
+            EndVoicesForRetrigger(layer, voice_pool, context.sample_rate);
+            return true;
+
+        case param_values::MonophonicMode::Legato:
+            if (is_legato_note)
+                CrossfadeOutVoicesForLegato(voice_pool, layer.voice_controller, context.sample_rate);
+            else
+                EndVoicesForRetrigger(layer, voice_pool, context.sample_rate);
             return true;
 
         case param_values::MonophonicMode::Latch:
@@ -480,9 +506,13 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
 
     auto const lfo_start_state = InitialLfoState(layer, voice_pool);
 
-    if (args.trigger_event == sample_lib::TriggerEvent::NoteOn &&
-        !HandleMonophonicNoteOn(layer, voice_pool, context))
-        return;
+    if (args.trigger_event == sample_lib::TriggerEvent::NoteOn) {
+        auto const is_legato_note =
+            EffectiveMonophonicMode(layer) == param_values::MonophonicMode::Legato &&
+            OtherLayerKeyIsHeld(context.midi_note_state, args.note.note, key_range_low, key_range_high);
+        if (!HandleMonophonicNoteOn(layer, voice_pool, context, is_legato_note)) return;
+        layer.most_recent_note_on_key = args.note.note;
+    }
 
     if (auto const inst = layer.audio_thread_inst.TryGet<sample_lib::LoadedInstrument const*>();
         inst && (*inst)->instrument.uses_choke_groups)
@@ -564,7 +594,12 @@ static void LayerHandleNoteOff(LayerProcessor& layer,
                                   .velocity = velocity,
                                   .offset = 0,
                               });
-    if (release_triggers.note_end_regions)
+    // In legato mode a note that was left for another one has already stopped sounding, so lifting its key
+    // isn't the end of a note.
+    auto const left_by_legato = EffectiveMonophonicMode(layer) == param_values::MonophonicMode::Legato &&
+                                note.note != layer.most_recent_note_on_key;
+
+    if (release_triggers.note_end_regions && !left_by_legato)
         TriggerVoicesIfNeeded(layer,
                               context,
                               voice_pool,
@@ -1425,7 +1460,47 @@ TEST_CASE(TestFeathering) {
     return k_success;
 }
 
+TEST_CASE(TestOtherLayerKeyIsHeld) {
+    MidiNoteState note_state {};
+
+    CHECK(!OtherLayerKeyIsHeld(note_state, 60, 0, 127));
+
+    SUBCASE("the note itself doesn't count") {
+        note_state.NoteOn({.note = 60, .channel = 0}, 1);
+        CHECK(!OtherLayerKeyIsHeld(note_state, 60, 0, 127));
+    }
+
+    SUBCASE("another held key counts, on any channel") {
+        note_state.NoteOn({.note = 60, .channel = 0}, 1);
+        note_state.NoteOn({.note = 64, .channel = 5}, 1);
+        CHECK(OtherLayerKeyIsHeld(note_state, 60, 0, 127));
+        CHECK(OtherLayerKeyIsHeld(note_state, 64, 0, 127));
+
+        note_state.NoteOff({.note = 64, .channel = 5});
+        CHECK(!OtherLayerKeyIsHeld(note_state, 60, 0, 127));
+    }
+
+    SUBCASE("keys outside the layer's key range don't count") {
+        note_state.NoteOn({.note = 36, .channel = 0}, 1);
+        note_state.NoteOn({.note = 60, .channel = 0}, 1);
+        CHECK(!OtherLayerKeyIsHeld(note_state, 60, 48, 72));
+        CHECK(OtherLayerKeyIsHeld(note_state, 60, 36, 72));
+        CHECK(!OtherLayerKeyIsHeld(note_state, 36, 0, 59));
+    }
+
+    SUBCASE("a key that's only sustained by the pedal doesn't count") {
+        note_state.NoteOn({.note = 64, .channel = 0}, 1);
+        note_state.HandleSustainPedalOn(0);
+        note_state.NoteOff({.note = 64, .channel = 0});
+        note_state.NoteOn({.note = 60, .channel = 0}, 1);
+        CHECK(!OtherLayerKeyIsHeld(note_state, 60, 0, 127));
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterLayerProcessorTests) {
     REGISTER_TEST(TestKeyRangeFade);
     REGISTER_TEST(TestFeathering);
+    REGISTER_TEST(TestOtherLayerKeyIsHeld);
 }
