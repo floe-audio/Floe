@@ -1035,7 +1035,7 @@ struct TableFields<Region::TriggerCriteria> {
                 return {
                     .name = "feather_overlapping_velocity_layers",
                     .description_sentence =
-                        "If another region in this instrument is triggered at the same time as this one and is overlapping this, and also has this option enabled, then both regions will play crossfaded in a proportional amount for the overlapping area, creating a smooth transition between velocity layers. Only works if there's exactly 2 overlapping layers.",
+                        "If another region in this instrument is triggered at the same time as this one and is overlapping this, and also has this option enabled, then both regions will play crossfaded in a proportional amount for the overlapping area, creating a smooth transition between velocity layers. A region can overlap one layer below it and another above it, so any number of layers can be chained, but only 2 layers can overlap at any given velocity.",
                     .example = "false",
                     .default_value = "false",
                     .lua_type = LUA_TBOOLEAN,
