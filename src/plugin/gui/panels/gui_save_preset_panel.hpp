@@ -32,6 +32,7 @@ struct SavePresetPanelContext {
 
 struct TagsGuiState {
     enum class Tab : u8 {
+        Suggested, // Only shown when there are suggested tags.
         Source,
         Type,
         Mood,
@@ -39,13 +40,13 @@ struct TagsGuiState {
         Genre,
         Count,
     };
-    Tab tab = Tab::Source;
+    Tab tab = Tab::Suggested;
     // Categories that are shown in full even though a selected tag makes them an unusual choice.
     Bitset<ToInt(TagCategory::Count)> shown_despite_unusual {};
 };
 
 struct TagsGuiOptions {
-    TagsBitset suggested_tags {}; // Offered as one-click additions.
+    TagsBitset suggested_tags {}; // Listed in their own tab.
     TagsBitset most_used_genres {}; // Listed before the other genres.
 };
 

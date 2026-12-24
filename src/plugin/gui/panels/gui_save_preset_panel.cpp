@@ -17,6 +17,7 @@
 #include "gui/elements/gui_common_elements.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui/elements/gui_modal.hpp"
+#include "gui/elements/gui_popup_menu.hpp"
 #include "gui/overlays/gui_confirmation_dialog.hpp"
 #include "servers/preset_server.hpp"
 
@@ -84,6 +85,7 @@ struct TagRow {
 
 static Span<TagRow const> RowsForTagsTab(TagsTab tab) {
     switch (tab) {
+        case TagsTab::Suggested: break;
         case TagsTab::Source: {
             static constexpr auto k_rows = Array {
                 TagRow {TagCategory::SoundSource, "Origin"_s},
@@ -134,6 +136,7 @@ static Span<TagRow const> RowsForTagsTab(TagsTab tab) {
 
 static String TagsTabName(TagsTab tab) {
     switch (tab) {
+        case TagsTab::Suggested: return "Suggested"_s;
         case TagsTab::Source: return "Source"_s;
         case TagsTab::Type: return "Type"_s;
         case TagsTab::Mood: return "Mood"_s;
@@ -146,6 +149,7 @@ static String TagsTabName(TagsTab tab) {
 
 static String TagsTabQuestion(TagsTab tab) {
     switch (tab) {
+        case TagsTab::Suggested: return "Tags of the Instruments in use."_s;
         case TagsTab::Source: return "Where did the sound come from?"_s;
         case TagsTab::Type: return "What kind of sound is it?"_s;
         case TagsTab::Mood: return "What mood does it evoke?"_s;
@@ -174,14 +178,12 @@ static usize NumSelectedTagsInTab(TagsTab tab, TagsBitset const& tags) {
 enum class TagChipKind : u8 {
     Toggle,
     Token, // A selected tag that's removed when clicked.
-    Suggestion,
 };
 
 struct TagChipOptions {
     TagType tag;
     TagChipKind kind = TagChipKind::Toggle;
     bool selected = false;
-    bool unusual = false; // Selected despite another tag making it an unusual choice.
 };
 
 static Box DoTagChip(GuiBuilder& builder, Box parent, TagChipOptions const& options) {
@@ -199,26 +201,10 @@ static Box DoTagChip(GuiBuilder& builder, Box parent, TagChipOptions const& opti
                                 .highlight = true,
                             });
 
-    switch (options.kind) {
-        case TagChipKind::Suggestion:
-            DoBox(builder,
-                  chip,
-                  {
-                      .text = ICON_FA_PLUS,
-                      .font = FontType::Icons,
-                      .font_size = k_font_icons_size * 0.6f,
-                      .text_colour = Col {.c = Col::Subtext0},
-                  });
-            break;
-        case TagChipKind::Toggle:
-        case TagChipKind::Token: break;
-    }
-
     DoBox(builder,
           chip,
           {
               .text = GetTagInfo(options.tag).name,
-              .font = options.unusual ? FontType::BodyItalic : FontType::Body,
           });
 
     switch (options.kind) {
@@ -232,22 +218,14 @@ static Box DoTagChip(GuiBuilder& builder, Box parent, TagChipOptions const& opti
                       .text_colour = Col {.c = Col::Subtext1},
                   });
             break;
-        case TagChipKind::Toggle:
-        case TagChipKind::Suggestion: break;
+        case TagChipKind::Toggle: break;
     }
 
     return chip;
 }
 
-static String TagHint(Arena& arena, TagType tag, TagsBitset const& selected_tags) {
+static String TagHint(Arena& arena, TagType tag) {
     auto const info = GetTagInfo(tag);
-    if (selected_tags.Get(ToInt(tag))) {
-        if (auto const unusual_with = TagThatMakesCategoryUnusual(CategoryOfTag(tag), selected_tags))
-            return (String)Format(arena,
-                                  "{}: unusual with {}, kept because you chose it.",
-                                  info.name,
-                                  GetTagInfo(*unusual_with).name);
-    }
     if (info.description.size) return (String)Format(arena, "{}: {}", info.name, info.description);
     return info.name;
 }
@@ -262,7 +240,10 @@ bool DoTagsGui(GuiBuilder& builder,
     Optional<TagType> tag_to_toggle {};
     Optional<TagsTab> tab_to_select {};
     Optional<TagCategory> category_to_show {};
-    bool clear_all = false;
+
+    auto const current_tab = (state.tab == TagsTab::Suggested && !options.suggested_tags.AnyValuesSet())
+                                 ? TagsTab::Source
+                                 : state.tab;
 
     Optional<TagType> hot_tag {};
 
@@ -281,48 +262,13 @@ bool DoTagsGui(GuiBuilder& builder,
                                      .cross_align = CrossAlign::Start,
                                  });
 
-    // Heading, suggestions and count.
-    {
-        auto const header = DoBox(builder,
-                                  container,
-                                  {
-                                      .size = {k_fill, k_hug},
-                                      .gap = 6,
-                                      .direction = Direction::Row,
-                                  });
-        DoBox(builder,
-              header,
-              {
-                  .text = "TAGS"_s,
-                  .font = FontType::Heading3,
-                  .text_colour = Col {.c = Col::Subtext0},
-              });
-
-        auto const suggested_tags = options.suggested_tags & ~tags;
-        if (suggested_tags.AnyValuesSet()) {
-            DoBox(builder,
-                  header,
-                  {
-                      .text = "Suggested"_s,
-                      .text_colour = Col {.c = Col::Subtext0},
-                      .margins = {.l = 8},
-                  });
-            suggested_tags.ForEachSetBit(
-                [&](usize bit) { do_chip(header, {.tag = (TagType)bit, .kind = TagChipKind::Suggestion}); });
-        }
-
-        DoBox(builder, header, {.size = {k_fill, 1}});
-
-        if (auto const num_selected = tags.NumSet()) {
-            DoBox(builder,
-                  header,
-                  {
-                      .text = Format(builder.arena, "{} chosen", num_selected),
-                      .text_colour = Col {.c = Col::Subtext0},
-                  });
-            if (DoLinkButton(builder, header, "Clear"_s)) clear_all = true;
-        }
-    }
+    DoBox(builder,
+          container,
+          {
+              .text = "TAGS"_s,
+              .font = FontType::Heading3,
+              .text_colour = Col {.c = Col::Subtext0},
+          });
 
     // The selected tags. Clicking one removes it.
     if (tags.AnyValuesSet()) {
@@ -340,14 +286,7 @@ bool DoTagsGui(GuiBuilder& builder,
                                  });
 
         tags.ForEachSetBit([&](usize bit) {
-            auto const tag = (TagType)bit;
-            do_chip(field,
-                    {
-                        .tag = tag,
-                        .kind = TagChipKind::Token,
-                        .selected = true,
-                        .unusual = TagThatMakesCategoryUnusual(CategoryOfTag(tag), tags).HasValue(),
-                    });
+            do_chip(field, {.tag = (TagType)bit, .kind = TagChipKind::Token, .selected = true});
         });
     }
 
@@ -362,7 +301,8 @@ bool DoTagsGui(GuiBuilder& builder,
                                        .border_edges = 0b0010,
                                    });
         for (auto const tab : EnumIterator<TagsTab>()) {
-            bool const is_current = tab == state.tab;
+            if (tab == TagsTab::Suggested && !options.suggested_tags.AnyValuesSet()) continue;
+            bool const is_current = tab == current_tab;
             auto const tab_button = DoBox(builder,
                                           tab_row,
                                           {
@@ -464,22 +404,28 @@ bool DoTagsGui(GuiBuilder& builder,
                                      });
             for (auto const tag : info.tags) {
                 if (!tags_in_row.Get(ToInt(tag))) continue;
-                bool const selected = tags.Get(ToInt(tag));
-                do_chip(chips,
-                        {
-                            .tag = tag,
-                            .selected = selected,
-                            .unusual = selected && unusual_with.HasValue(),
-                        });
+                do_chip(chips, {.tag = tag, .selected = (bool)tags.Get(ToInt(tag))});
             }
         };
 
         auto const every_tag = ~TagsBitset {};
-        if (state.tab == TagsTab::Genre && options.most_used_genres.AnyValuesSet()) {
+        if (current_tab == TagsTab::Suggested) {
+            auto const chips = DoBox(builder,
+                                     container,
+                                     {
+                                         .size = {k_fill, k_hug},
+                                         .gap = 5,
+                                         .direction = Direction::Row,
+                                         .wrap_children = true,
+                                         .cross_align = CrossAlign::Start,
+                                     });
+            options.suggested_tags.ForEachSetBit(
+                [&](usize bit) { do_chip(chips, {.tag = (TagType)bit, .selected = (bool)tags.Get(bit)}); });
+        } else if (current_tab == TagsTab::Genre && options.most_used_genres.AnyValuesSet()) {
             do_row(TagCategory::Genre, "Most used"_s, options.most_used_genres, 0);
             do_row(TagCategory::Genre, "Others"_s, ~options.most_used_genres, 1);
         } else {
-            for (auto const& tag_row : RowsForTagsTab(state.tab))
+            for (auto const& tag_row : RowsForTagsTab(current_tab))
                 do_row(tag_row.category, tag_row.label, every_tag, 2 + (u64)tag_row.category);
         }
     }
@@ -488,7 +434,7 @@ bool DoTagsGui(GuiBuilder& builder,
     DoBox(builder,
           container,
           {
-              .text = hot_tag ? TagHint(builder.arena, *hot_tag, tags) : TagsTabQuestion(state.tab),
+              .text = hot_tag ? TagHint(builder.arena, *hot_tag) : TagsTabQuestion(current_tab),
               .font = FontType::BodyItalic,
               .text_colour = Col {.c = Col::Subtext0},
               .text_overflow = TextOverflow::DotsOnRight,
@@ -506,11 +452,6 @@ bool DoTagsGui(GuiBuilder& builder,
         tags.SetToValue(ToInt(*tag_to_toggle), !was_selected);
         tags_changed = true;
     }
-    if (clear_all) {
-        tags.ClearAll();
-        state.shown_despite_unusual.ClearAll();
-        tags_changed = true;
-    }
     if (tab_to_select) state.tab = *tab_to_select;
     if (category_to_show) state.shown_despite_unusual.Set(ToInt(*category_to_show));
 
@@ -524,9 +465,9 @@ bool DoTagsGui(GuiBuilder& builder,
 // Save preset panel
 //
 
-// The tags of the Instruments in use that aren't already selected. Limited to a handful so that they fit
-// beside the heading.
-static TagsBitset SuggestedTags(Engine& engine, TagsBitset const& selected_tags) {
+constexpr f32 k_save_panel_scrollbar_space = k_scrollbar_width + k_scrollbar_rhs_space;
+
+static TagsBitset SuggestedTags(Engine& engine) {
     TagsBitset instrument_tags {};
     for (auto const layer_index : Range(k_num_layers)) {
         auto const& instrument = engine.Layer((u32)layer_index).instrument;
@@ -535,16 +476,7 @@ static TagsBitset SuggestedTags(Engine& engine, TagsBitset const& selected_tags)
     }
     for (auto const reverb_tag : Tags(TagCategory::ReverbType).tags)
         instrument_tags.Clear(ToInt(reverb_tag));
-
-    TagsBitset result {};
-    usize num_suggested = 0;
-    for (auto const tag : EnumIterator<TagType>()) {
-        if (num_suggested == 3) break;
-        if (!instrument_tags.Get(ToInt(tag)) || selected_tags.Get(ToInt(tag))) continue;
-        result.Set(ToInt(tag));
-        ++num_suggested;
-    }
-    return result;
+    return instrument_tags;
 }
 
 // The genres that the scanned presets use most.
@@ -779,6 +711,51 @@ HeadlineBytesThatFitTopPanel(GuiBuilder& builder, String headline, f32 top_panel
 }
 
 static void
+SaveDestinationMenu(GuiBuilder& builder, SavePresetPanelContext& context, SavePresetPanelState& state) {
+    auto& store = context.engine.shared_engine_systems.persistent_store;
+    auto const folders = GetSaveFolders(context, builder.arena);
+
+    auto const root = DoBox(builder,
+                            {
+                                .direction = Direction::Column,
+                            });
+
+    if (MenuItem(builder,
+                 root,
+                 {
+                     .text = "User presets"_s,
+                     .is_selected = state.destination == SaveDestination::User,
+                 })
+            .button_fired)
+        SetSaveDestination(state, store, SaveDestination::User);
+
+    if (folders.source && MenuItem(builder,
+                                   root,
+                                   {
+                                       .text = FriendlyFolderName(context, *folders.source, builder.arena),
+                                       .subtext = "Where this preset came from"_s,
+                                       .is_selected = state.destination == SaveDestination::Source,
+                                   })
+                              .button_fired)
+        SetSaveDestination(state, store, SaveDestination::Source);
+
+    if (folders.other && MenuItem(builder,
+                                  root,
+                                  {
+                                      .text = FriendlyFolderName(context, *folders.other, builder.arena),
+                                      .tooltip = TooltipString {*folders.other},
+                                      .is_selected = state.destination == SaveDestination::Other,
+                                  })
+                             .button_fired)
+        SetSaveDestination(state, store, SaveDestination::Other);
+
+    MenuDivider(builder, root);
+
+    if (MenuItem(builder, root, {.text = "Choose folder…"_s}).button_fired)
+        OpenFilePickerSavePresetFolder(context.file_picker_state, folders.other.ValueOr(folders.user));
+}
+
+static void
 SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePresetPanelState& state) {
     if (Exchange(state.author_prefill_pending, false) && !state.metadata.author.size) {
         if (auto const remembered_name = prefs::GetValue(context.prefs, RememberedAuthorPrefsDescriptor());
@@ -797,10 +774,13 @@ SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePreset
 
     Optional<DescriptionParts> new_parts {};
 
+    // The rest of the right-hand spacing is the viewport's padding, which is where the scrollbar goes.
     auto const root = DoBox(builder,
                             {
                                 .size = k_fill,
-                                .padding = {.lrtb = k_default_spacing},
+                                .padding = {.l = k_default_spacing,
+                                            .r = k_default_spacing - k_save_panel_scrollbar_space,
+                                            .tb = k_default_spacing},
                                 .gap = 12,
                                 .direction = Direction::Column,
                                 .cross_align = CrossAlign::Start,
@@ -847,119 +827,57 @@ SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePreset
     }
 
     {
-        auto& store = context.engine.shared_engine_systems.persistent_store;
         auto const folders = GetSaveFolders(context, builder.arena);
 
-        auto const options = DoBox(builder,
-                                   root,
-                                   {
-                                       .size = {k_fill, k_hug},
-                                       .gap = 12,
-                                       .direction = Direction::Row,
-                                       .wrap_children = true,
-                                       .cross_align = CrossAlign::Middle,
-                                   });
+        auto const row = DoBox(builder,
+                               root,
+                               {
+                                   .size = {k_fill, k_hug},
+                                   .gap = 12,
+                                   .direction = Direction::Row,
+                                   .cross_align = CrossAlign::Middle,
+                               });
         DoBox(builder,
-              options,
+              row,
               {
                   .text = "SAVE TO"_s,
                   .font = FontType::Heading3,
                   .text_colour = Col {.c = Col::Subtext0},
               });
 
-        struct RadioOptions {
-            Box parent;
-            SaveDestination destination;
-            String text;
-            String hint {};
-            TooltipString tooltip = k_nullopt;
-        };
-        auto const radio = [&](RadioOptions const& radio_options) {
-            auto const selected = state.destination == radio_options.destination;
-            auto const button = DoBox(builder,
-                                      radio_options.parent,
-                                      {
-                                          .id_extra = (u64)radio_options.destination,
-                                          .gap = 6,
-                                          .direction = Direction::Row,
-                                          .button = true,
-                                          .tooltip = radio_options.tooltip,
-                                      });
-            DoBox(builder,
-                  button,
-                  {
-                      .text = selected ? ICON_FA_CIRCLE : ""_s,
-                      .font = FontType::Icons,
-                      .font_size = k_font_icons_size * 0.45f,
-                      .text_colour = Col {.c = Col::Highlight950},
-                      .text_justify = TextJustification::Centred,
-                      .size = k_icon_button_size,
-                      .fill = Col {.c = selected ? Col::Highlight400 : Col::Background1},
-                      .radius = k_icon_button_size / 2,
-                      .control_surface = selected ? ControlSurface::Normal : ControlSurface::Inset,
-                      .highlight = true,
-                  });
-            DoBox(builder,
-                  button,
-                  {
-                      .text = radio_options.text,
-                      .text_colour = Col {.c = Col::Text},
-                  });
-            if (radio_options.hint.size)
-                DoBox(builder,
-                      button,
-                      {
-                          .text = radio_options.hint,
-                          .font = FontType::BodyItalic,
-                          .text_colour = Col {.c = Col::Subtext0},
-                      });
-            return (bool)button.button_fired;
-        };
+        auto const popup_id = builder.imgui.MakeId("save-destination-menu");
+        auto const menu_button =
+            MenuOpenButton(builder,
+                           row,
+                           {
+                               .text = ({
+                                   String text {};
+                                   switch (state.destination) {
+                                       case SaveDestination::User: text = "User presets"_s; break;
+                                       case SaveDestination::Source:
+                                       case SaveDestination::Other:
+                                           text = FriendlyFolderName(context,
+                                                                     FolderFor(folders, state.destination),
+                                                                     builder.arena);
+                                           break;
+                                   }
+                                   text;
+                               }),
+                               .tooltip = TooltipString {FolderFor(folders, state.destination)},
+                               .width = k_fill,
+                           });
+        if (menu_button.button_fired) builder.imgui.OpenPopupMenu(popup_id, menu_button.imgui_id);
 
-        if (radio({
-                .parent = options,
-                .destination = SaveDestination::User,
-                .text = "User presets"_s,
-            }))
-            SetSaveDestination(state, store, SaveDestination::User);
-
-        if (folders.source && radio({
-                                  .parent = options,
-                                  .destination = SaveDestination::Source,
-                                  .text = FriendlyFolderName(context, *folders.source, builder.arena),
-                                  .hint = "where this preset came from"_s,
-                              }))
-            SetSaveDestination(state, store, SaveDestination::Source);
-
-        {
-            auto const other_row = DoBox(builder,
-                                         options,
-                                         {
-                                             .gap = 6,
-                                             .direction = Direction::Row,
-                                             .cross_align = CrossAlign::Middle,
-                                         });
-            auto const choose_folder = [&]() {
-                OpenFilePickerSavePresetFolder(context.file_picker_state,
-                                               folders.other.ValueOr(folders.user));
-            };
-            if (radio({
-                    .parent = other_row,
-                    .destination = SaveDestination::Other,
-                    .text = folders.other
-                                ? (String)Format(builder.arena,
-                                                 "Other: {}",
-                                                 FriendlyFolderName(context, *folders.other, builder.arena))
-                                : "Other…"_s,
-                    .tooltip = folders.other ? TooltipString {*folders.other} : k_nullopt,
-                })) {
-                if (folders.other)
-                    SetSaveDestination(state, store, SaveDestination::Other);
-                else
-                    choose_folder();
-            }
-            if (folders.other && DoLinkButton(builder, other_row, "Change…"_s)) choose_folder();
-        }
+        if (builder.imgui.IsPopupMenuOpen(popup_id))
+            DoBoxViewport(
+                builder,
+                {
+                    .run = [&context,
+                            &state](GuiBuilder& builder) { SaveDestinationMenu(builder, context, state); },
+                    .bounds = menu_button,
+                    .imgui_id = popup_id,
+                    .viewport_config = k_default_popup_menu_viewport,
+                });
     }
 
     auto const top_row = DoBox(builder,
@@ -1175,7 +1093,7 @@ SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePreset
               tags_container,
               state.tags_gui,
               {
-                  .suggested_tags = SuggestedTags(context.engine, state.metadata.tags),
+                  .suggested_tags = SuggestedTags(context.engine),
                   .most_used_genres = state.most_used_genres,
               });
 
@@ -1264,7 +1182,12 @@ void DoSavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, Sav
                                                 .name = "save-preset.contents"_s,
                                             }),
                             .imgui_id = k_save_panel_contents_imgui_id,
-                            .viewport_config = k_default_modal_subviewport,
+                            .viewport_config = ({
+                                auto cfg = k_default_modal_subviewport;
+                                cfg.padding.r = k_save_panel_scrollbar_space;
+                                cfg.scrollbar_inside_padding = true;
+                                cfg;
+                            }),
                         });
 
                     DoModalDivider(builder, root, {.horizontal = true});
