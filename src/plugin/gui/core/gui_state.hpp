@@ -180,6 +180,7 @@ struct GuiState : EngineListener {
     TimePoint redraw_counter = {};
 
     bool timbre_slider_is_held {};
+    bool timbre_2_slider_is_held {};
 
     ThreadsafeFunctionQueue main_thread_callbacks {.arena = {PageAllocator::Instance()}};
     sample_lib_server::AsyncCommsChannel& sample_lib_server_async_channel;

@@ -796,6 +796,31 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
             GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
     }
 
+    g.timbre_2_slider_is_held = false;
+    if (({
+            bool r = false;
+            for (auto const& layer : g.engine.processor.layer_processors) {
+                if (layer.UsesTimbreLayering2()) {
+                    r = true;
+                    break;
+                }
+            }
+            r;
+        })) {
+        auto const box =
+            DoKnobParameter(g,
+                            knob_container,
+                            g.engine.processor.main_params.DescribedValue(ParamIndex::MasterTimbre2),
+                            {
+                                .width = k_small_knob_width,
+                            });
+
+        g.timbre_2_slider_is_held = box.is_active;
+
+        if (builder.imgui.WasJustActivated(box.imgui_id, MouseButton::Left))
+            GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
+    }
+
     DoKnobParameter(g,
                     knob_container,
                     g.engine.processor.main_params.DescribedValue(ParamIndex::MasterVolume),

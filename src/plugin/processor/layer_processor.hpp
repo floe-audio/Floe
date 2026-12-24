@@ -181,6 +181,20 @@ struct LayerProcessor {
         }
     }
 
+    bool UsesTimbreLayering2() const {
+        ASSERT(g_is_logical_main_thread);
+        switch (instrument.tag) {
+            case InstrumentType::WaveformSynth: return false;
+            case InstrumentType::Sampler: {
+                auto const& s =
+                    instrument.Get<sample_lib_server::ResourcePointer<sample_lib::LoadedInstrument>>()
+                        ->instrument;
+                return s.uses_timbre_layering_2;
+            }
+            case InstrumentType::None: return false;
+        }
+    }
+
     bool VolumeEnvelopeIsOn(Parameters const& params) const {
         ASSERT(g_is_logical_main_thread);
         return EffectiveVolumeEnvelopeOn(params.BoolValue(index, LayerParamIndex::VolEnvOn), instrument.tag);

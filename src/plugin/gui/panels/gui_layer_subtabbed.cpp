@@ -312,9 +312,12 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
                            {.rounding = rounding, .rounded_corners = corners});
 
         // Timbre layer highlight
-        if (layer_obj.UsesTimbreLayering() &&
-            (g.timbre_slider_is_held ||
-             CcControllerMovedParamRecently(g.engine.processor, ParamIndex::MasterTimbre))) {
+        if ((layer_obj.UsesTimbreLayering() &&
+             (g.timbre_slider_is_held ||
+              CcControllerMovedParamRecently(g.engine.processor, ParamIndex::MasterTimbre))) ||
+            (layer_obj.UsesTimbreLayering2() &&
+             (g.timbre_2_slider_is_held ||
+              CcControllerMovedParamRecently(g.engine.processor, ParamIndex::MasterTimbre2)))) {
             g.imgui.draw_list->AddRectFilled(window_r,
                                              ToU32({.c = Col::White, .alpha = 41}),
                                              rounding,

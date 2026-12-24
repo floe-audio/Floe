@@ -2280,7 +2280,7 @@ consteval auto CreateParams() {
         .name = "Timbre 2"_s,
         .gui_label = "Timbre 2"_s,
         .tooltip =
-            "Sweep between a second set of an Instrument's crossfade layers. It works alongside Timbre, so two qualities of the same sound can be shaped separately.\n\nOnly Instruments that were built with a second set of crossfade layers respond to this knob."_s,
+            "Sweep between a second set of an Instrument's crossfade layers. It works alongside Timbre, so two qualities of the same sound can be shaped separately.\n\nOnly Instruments that were built with a second set of crossfade layers respond to this knob; they are highlighted while you drag it."_s,
     };
 
     constexpr String k_macro_tooltip =
