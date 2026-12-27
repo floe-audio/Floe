@@ -310,8 +310,9 @@ pub fn addConfiguredPlugin(
                     });
                     break :blk &install.step;
                 } else {
+                    // Not result_path: the binary is large, so an extra copy noticeably slows incremental builds.
                     const install = b.addInstallFile(
-                        result_path,
+                        path,
                         installSubPath(b, install_subdir, b.pathJoin(&.{ plugin_subdir, plugin_path })),
                     );
                     break :blk &install.step;
@@ -351,8 +352,9 @@ pub fn addConfiguredPlugin(
                     .au => @panic("AU not supported on Windows"),
                 };
 
+                // Not result_path: the binary is large, so an extra copy noticeably slows incremental builds.
                 const install = b.addInstallFile(
-                    result_path,
+                    path,
                     installSubPath(b, install_subdir, b.pathJoin(&.{ plugin_subdir, plugin_path })),
                 );
                 break :blk &install.step;
