@@ -18,6 +18,7 @@ pub const Options = struct {
     build_mode: BuildMode,
     windows_installer_require_admin: bool,
     enable_tracy: bool,
+    time_trace: bool,
     sanitize_thread: bool,
     tests_use_nix_loader: bool,
     fetch_floe_logos: bool,
@@ -39,6 +40,7 @@ pub const BuildContext = struct {
     native_archiver: ?*std.Build.Step.Compile,
     native_docs_generator: ?*std.Build.Step.Compile,
     enable_tracy: bool,
+    time_trace: bool,
     build_mode: BuildMode,
     optimise: std.lang.Optimize,
     windows_installer_require_admin: bool,
@@ -133,6 +135,7 @@ pub const TargetConfig = struct {
             hasher.update(target.zigTriple(ctx.b.allocator) catch "");
             hasher.update(@tagName(options.build_mode));
             hasher.update(std.mem.asBytes(&options.enable_tracy));
+            hasher.update(std.mem.asBytes(&options.time_trace));
             hasher.update(std.mem.asBytes(&options.sanitize_thread));
             hasher.update(std.mem.asBytes(&options.windows_installer_require_admin));
             hasher.update(std.mem.asBytes(&options.no_runtime_safety_checks));

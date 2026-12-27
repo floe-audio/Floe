@@ -1091,21 +1091,15 @@ static clap_plugin_params const floe_params {
 
 static bool ClapAuv2GetParamOrder(clap_plugin_t const*, usize* order, usize param_count) {
     if (param_count != k_num_parameters) return false;
-    static constexpr auto k_ordering = []() {
-        Array<u16, k_num_parameters> result {};
-        for (auto const i : Range(k_num_parameters))
-            result[i] = (u16)i;
-        Sort(result, [](u16 a, u16 b) {
-            auto const& a_desc = k_param_descriptors[a];
-            auto const& b_desc = k_param_descriptors[b];
-            if (a_desc.added_in_generation != b_desc.added_in_generation)
-                return a_desc.added_in_generation < b_desc.added_in_generation;
-            return a_desc.id < b_desc.id;
-        });
-        return result;
-    }();
-    for (auto const i : Range(k_num_parameters))
-        order[i] = (usize)k_ordering[i];
+    for (auto const i : Range(param_count))
+        order[i] = i;
+    Sort(order, param_count, [](usize a, usize b) {
+        auto const& a_desc = k_param_descriptors[a];
+        auto const& b_desc = k_param_descriptors[b];
+        if (a_desc.added_in_generation != b_desc.added_in_generation)
+            return a_desc.added_in_generation < b_desc.added_in_generation;
+        return a_desc.id < b_desc.id;
+    });
     return true;
 }
 

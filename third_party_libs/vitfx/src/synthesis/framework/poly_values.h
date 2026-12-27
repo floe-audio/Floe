@@ -21,7 +21,7 @@
 #endif
 
 #if VITAL_SSE2
-  #include <immintrin.h>
+  #include <emmintrin.h> // SSE2 only: immintrin.h is very slow to compile
 #elif VITAL_NEON
   #include <arm_neon.h>
 #endif

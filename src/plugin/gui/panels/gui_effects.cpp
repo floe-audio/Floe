@@ -50,11 +50,15 @@ constexpr f32 k_fx_docked_display_h = k_fx_row_h - 4 - k_mid_button_height;
 constexpr f32 k_fx_heading_h = 20;
 constexpr f32 k_fx_heading_text_pad_lr = 8;
 
-constexpr auto k_phaser_params = ComptimeParamSearch<ComptimeParamSearchOptions {
-    .modules = {ParameterModule::Effect, ParameterModule::Phaser},
-    .skip = ParamIndex::PhaserOn,
-    .skip2 = ParamIndex::PhaserMix,
-}>();
+// In display order. Parameters with the same grouping_within_module must be adjacent.
+constexpr auto k_phaser_params = Array {
+    ParamIndex::PhaserCenterSemitones,
+    ParamIndex::PhaserFeedback,
+    ParamIndex::PhaserShape,
+    ParamIndex::PhaserModFreqHz,
+    ParamIndex::PhaserModDepth,
+    ParamIndex::PhaserStereoAmount,
+};
 
 static String EffectScreenshotIdName(EffectType type) {
     switch (type) {

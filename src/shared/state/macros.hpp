@@ -84,10 +84,24 @@ constexpr auto DefaultMacroNames() {
 
 using MacroDestinations = Array<MacroDestinationList, k_num_macros>;
 
-constexpr auto k_macro_params = ComptimeParamSearch<ComptimeParamSearchOptions {
-    .modules = ParamModules {ParameterModule::Macro},
-    .skip = {},
-}>();
+constexpr auto k_macro_params = Array {
+    ParamIndex::Macro1,
+    ParamIndex::Macro2,
+    ParamIndex::Macro3,
+    ParamIndex::Macro4,
+    ParamIndex::Macro5,
+    ParamIndex::Macro6,
+    ParamIndex::Macro7,
+    ParamIndex::Macro8,
+    ParamIndex::Macro9,
+    ParamIndex::Macro10,
+    ParamIndex::Macro11,
+    ParamIndex::Macro12,
+    ParamIndex::Macro13,
+    ParamIndex::Macro14,
+    ParamIndex::Macro15,
+    ParamIndex::Macro16,
+};
 
 static_assert(k_macro_params.size == k_num_macros);
 

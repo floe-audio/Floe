@@ -41,3 +41,6 @@ Write tests. We use our own test framework (similar to Catch2): src/base/testing
 
 Benchmarks:
 `zb install:all -Dbuild-mode=performance_profiling`, then use `hyperfine './zig-out/bin/floe-benchmarks --filter=Name'`. Use `./zig-out/bin/floe-benchmarks --list` to see available benchmarks. Define benchmarks with `BENCHMARK_REGISTRATION`/`REGISTER_BENCHMARK` in the same cpp file as the code, then add the registration function to `src/tests/benchmarks_main.cpp`. API: `src/base/testing/benchmark_framework.hpp`.
+
+Compile times:
+`rm -rf .zig-cache/tmp/*.json; zig build install:clap -Dtime-trace` writes Clang `-ftime-trace` JSON for each source file to `.zig-cache/tmp/*.json`. Only files that actually recompile get one. Sum events across files to find hotspots: `Total *` events for overall phases, `Source` (begin/end pairs) for headers, `EvaluateAsInitializer` for constexpr variables. Avoid constexpr tables in widely-included headers: declare them `extern` and define them in a cpp file.

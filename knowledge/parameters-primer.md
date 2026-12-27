@@ -6,7 +6,7 @@ Therefore, parameters must NEVER:
 - have new values added to a menu/enum - this changes the max
 
 Instead, when we want to change a parameter, we must:
-- Mark the existing parameter as legacy (enum, name, tooltip, flags) - param_descriptors.hpp
+- Mark the existing parameter as legacy (enum in param_descriptors.hpp; name, tooltip, flags in param_descriptors.cpp)
 - Create a new parameter with our desired attributes
 - Set its `added_in_generation` to one more than the highest shipped generation (needed to avoid breaking AUv2 automation), and add its id to the snapshot in `TestParamGenerationsMatchSnapshot`
 - Consult what we need to change in legacy_param_logic.hpp/cpp file

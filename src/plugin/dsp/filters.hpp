@@ -638,20 +638,7 @@ constexpr auto k_projection_range = k_projection_max - k_projection_min;
 
 } // namespace detail
 
-static consteval auto CreateLinearSpaceLookupTable() {
-    using namespace detail;
-
-    Array<f32, 256> result {};
-    constexpr auto k_max_index = result.size - 1;
-
-    for (auto const i : Range(result.size)) {
-        auto t = (f64)i / (f64)k_max_index;
-        result[i] = (f32)((constexpr_math::Pow(t, (f64)k_projection_exponent) * (f64)k_projection_range) +
-                          (f64)k_projection_min);
-    }
-
-    return result;
-}
+extern Array<f32, 256> const k_linear_space_lookup_table;
 
 PUBLIC f32 HzToLinear(f32 hz) {
     using namespace detail;
@@ -662,7 +649,7 @@ PUBLIC f32 HzToLinear(f32 hz) {
 
 PUBLIC f32 LinearToHz(f32 linear) {
     ASSERT(linear >= 0 && linear <= 1);
-    static constexpr auto k_table = CreateLinearSpaceLookupTable();
+    auto const& k_table = k_linear_space_lookup_table;
     constexpr auto k_max_index = (u32)k_table.size - 1;
 
     auto scaled = linear * k_max_index;

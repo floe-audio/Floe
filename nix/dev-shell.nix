@@ -9,21 +9,6 @@
 
 pkgs.mkShell rec {
   nativeBuildInputs = [
-    (pkgs.stdenv.mkDerivation rec {
-      pname = "clang-build-analyzer";
-      version = "1.6.0";
-
-      src = pkgs.fetchFromGitHub {
-        owner = "aras-p";
-        repo = "ClangBuildAnalyzer";
-        rev = "v${version}";
-        hash = "sha256-GIMQZGPFKDrfMqCsA8nR3O8Hzp2jcaZ+yDrPeCxTsIg=";
-      };
-
-      nativeBuildInputs = [
-        pkgs.cmake
-      ];
-    })
     pkgs.rcodesign
     pkgs.llvmPackages_22.bintools-unwrapped # llvm-lipo, llvm-addr2line, dsymutil
     pkgs.llvmPackages_22.clang-unwrapped # clangd, clang-tidy, clang-format

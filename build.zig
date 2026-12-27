@@ -123,7 +123,7 @@ const FlagsBuilder = struct {
         try self.flags.append(self.allocator, "-D_USE_MATH_DEFINES");
         try self.flags.append(self.allocator, "-D__USE_FILE_OFFSET64");
         try self.flags.append(self.allocator, "-D_FILE_OFFSET_BITS=64");
-        try self.flags.append(self.allocator, "-ftime-trace"); // ClangBuildAnalyzer
+        if (ctx.time_trace) try self.flags.append(self.allocator, "-ftime-trace");
         try self.flags.append(self.allocator, "-fvisibility=hidden");
 
         // We want __builtin_FILE(), __FILE__ and debug info to be portable because we use this information in
@@ -493,6 +493,7 @@ pub fn build(b: *std.Build) void {
             "Whether the installer should be set to administrator-required mode",
         ) orelse false,
         .enable_tracy = b.option(bool, "tracy", "Enable Tracy profiler") orelse false,
+        .time_trace = b.option(bool, "time-trace", "Write Clang -ftime-trace JSON for each source file") orelse false,
         .sanitize_thread = sanitize_thread,
 
         // TSan's interceptors need a glibc that matches the one linked against, so it defaults to on there.
@@ -562,6 +563,7 @@ pub fn build(b: *std.Build) void {
         .native_archiver = null,
         .native_docs_generator = null,
         .enable_tracy = options.enable_tracy,
+        .time_trace = options.time_trace,
         .build_mode = options.build_mode,
         .optimise = switch (options.build_mode) {
             .development => std.lang.Optimize.debug,
@@ -1022,26 +1024,7 @@ fn buildVitfx(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Ste
     lib.root_module.addCSourceFiles(.{
         .root = ctx.b.path(path),
         .files = &.{
-            "src/synthesis/effects/reverb.cpp",
-            "src/synthesis/effects/phaser.cpp",
-            "src/synthesis/effects/delay.cpp",
-            "src/synthesis/effects/compressor.cpp",
-            "src/synthesis/framework/processor.cpp",
-            "src/synthesis/framework/processor_router.cpp",
-            "src/synthesis/framework/value.cpp",
-            "src/synthesis/framework/feedback.cpp",
-            "src/synthesis/framework/operators.cpp",
-            "src/synthesis/filters/phaser_filter.cpp",
-            "src/synthesis/filters/synth_filter.cpp",
-            "src/synthesis/filters/sallen_key_filter.cpp",
-            "src/synthesis/filters/comb_filter.cpp",
-            "src/synthesis/filters/digital_svf.cpp",
-            "src/synthesis/filters/dirty_filter.cpp",
-            "src/synthesis/filters/ladder_filter.cpp",
-            "src/synthesis/filters/diode_filter.cpp",
-            "src/synthesis/filters/formant_filter.cpp",
-            "src/synthesis/filters/formant_manager.cpp",
-            "wrapper.cpp",
+            "unity.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .gen_cdb_fragments = true,
@@ -1492,6 +1475,7 @@ fn bgfxFlags(ctx: *const BuildContext, cfg: *const TargetConfig) []const []const
         "-fno-rtti",
         "-Wno-tautological-constant-compare",
         "-DBGFX_CONFIG_MULTITHREADED=1",
+        "-DBIMG_DECODE_ASTC=0", // we don't use ASTC textures and astc-encoder is slow to compile
         switch (cfg.bgfx_api) {
             .vulkan => "-DBGFX_CONFIG_RENDERER_VULKAN=1",
             .metal => "-DBGFX_CONFIG_RENDERER_METAL=1",
@@ -1549,35 +1533,6 @@ fn buildBimg(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
         .files = &.{
             "image.cpp",
             "image_gnf.cpp",
-        },
-        .flags = flags,
-    });
-
-    lib.root_module.addCSourceFiles(.{
-        .root = ctx.dep_bimg.path("3rdparty/astc-encoder/source"),
-        .files = &.{
-            "astcenc_averages_and_directions.cpp",
-            "astcenc_block_sizes.cpp",
-            "astcenc_color_quantize.cpp",
-            "astcenc_color_unquantize.cpp",
-            "astcenc_compress_symbolic.cpp",
-            "astcenc_compute_variance.cpp",
-            "astcenc_decompress_symbolic.cpp",
-            "astcenc_diagnostic_trace.cpp",
-            "astcenc_entry.cpp",
-            "astcenc_find_best_partitioning.cpp",
-            "astcenc_ideal_endpoints_and_weights.cpp",
-            "astcenc_image.cpp",
-            "astcenc_integer_sequence.cpp",
-            "astcenc_mathlib.cpp",
-            "astcenc_mathlib_softfloat.cpp",
-            "astcenc_partition_tables.cpp",
-            "astcenc_percentile_tables.cpp",
-            "astcenc_pick_best_endpoint_format.cpp",
-            "astcenc_quantization.cpp",
-            "astcenc_symbolic_physical.cpp",
-            "astcenc_weight_align.cpp",
-            "astcenc_weight_quant_xfer_tables.cpp",
         },
         .flags = flags,
     });
@@ -1754,6 +1709,7 @@ fn buildShared(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct 
             "sample_library/sample_library.cpp",
             "sample_library/sample_library_lua.cpp",
             "sample_library/sample_library_mdata.cpp",
+            "sample_library/tags.cpp",
             "app/sentry.cpp",
             "state/legacy_param_logic.cpp",
             "state/macros.cpp",
@@ -1934,6 +1890,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "dsp/audio_processing_context.cpp",
             "dsp/bandlimited_oscillator.cpp",
             "dsp/distortion.cpp",
+            "dsp/filters.cpp",
             "dsp/lfo.cpp",
             "dsp/limiter.cpp",
             "dsp/loudness_meter.cpp",
