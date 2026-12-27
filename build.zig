@@ -627,6 +627,7 @@ pub fn build(b: *std.Build) void {
         .clang_tidy = b.step("check:clang-tidy", "Run clang-tidy on source files"),
         .format_step = b.step("script:format", "Format code with clang-format"),
         .create_gh_release = b.step("script:create-gh-release", "Create a GitHub release"),
+        .close_released_issues = b.step("script:close-released-issues", "After a release: comment on, unlabel and close GitHub issues labelled awaiting-release"),
         .upload_errors = b.step("script:upload-errors", "Upload error reports to Sentry"),
         .shaderc = b.step("script:shaderc", "Compile shaders in src/plugin/gui/shaders into .bin.h"),
         .website_gen = b.step("script:website-generate", "Generate the static JSON for the website"),
@@ -713,6 +714,7 @@ pub fn build(b: *std.Build) void {
         addRunScript(exe, top_level_steps.benchmark_ci, "benchmark-ci");
         addRunScript(exe, top_level_steps.format_step, "format");
         addRunScript(exe, top_level_steps.create_gh_release, "create-gh-release");
+        addRunScript(exe, top_level_steps.close_released_issues, "close-released-issues");
         addRunScript(exe, top_level_steps.upload_errors, "upload-errors");
         addRunScript(exe, top_level_steps.ci, "ci");
         addRunScript(exe, top_level_steps.ci_basic, "ci-basic");

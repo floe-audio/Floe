@@ -46,6 +46,8 @@ pub fn main(init: std.process.Init) !u8 {
         return runFormat(&context);
     } else if (std.mem.eql(u8, command, "create-gh-release")) {
         return runCreateGithubRelease(&context);
+    } else if (std.mem.eql(u8, command, "close-released-issues")) {
+        return runCloseReleasedIssues(&context);
     } else if (std.mem.eql(u8, command, "upload-errors")) {
         return runUploadErrors(&context);
     } else if (std.mem.eql(u8, command, "ci")) {
@@ -346,6 +348,58 @@ fn runCreateGithubRelease(context: *Context) !u8 {
         }
     }
 
+    return 0;
+}
+
+// Issues that are solved but not yet released are labelled "awaiting-release". After a release, this comments
+// on each of them, removes the label and closes them. Failures are only warnings: they shouldn't fail a release.
+fn runCloseReleasedIssues(context: *Context) !u8 {
+    const io = context.io;
+    const label = "awaiting-release";
+
+    const version = std.mem.trim(
+        u8,
+        try std.Io.Dir.cwd().readFileAlloc(io, "version.txt", context.allocator, .limited(1024)),
+        " \n\r\t",
+    );
+
+    const list_result = try std.process.run(context.allocator, io, .{
+        .argv = &.{ "gh", "issue", "list", "--label", label, "--state", "open", "--limit", "1000", "--json", "number", "--jq", ".[].number" },
+    });
+    if (list_result.term != .exited or list_result.term.exited != 0) {
+        std.log.warn("failed to fetch issue list: {s}", .{list_result.stderr});
+        return 0;
+    }
+
+    const comment = try context.allocator.print(
+        "This issue has been resolved and is now available in release {s}: https://floe.audio/download",
+        .{version},
+    );
+
+    var num_closed: u32 = 0;
+    var num_failed: u32 = 0;
+    var issue_numbers = std.mem.tokenizeAny(u8, list_result.stdout, " \n\r\t");
+    while (issue_numbers.next()) |issue_number| {
+        std.debug.print("Processing issue #{s}\n", .{issue_number});
+
+        const steps = [_][]const []const u8{
+            &.{ "gh", "issue", "comment", issue_number, "--body", comment },
+            &.{ "gh", "issue", "edit", issue_number, "--remove-label", label },
+            &.{ "gh", "issue", "close", issue_number, "--reason", "completed" },
+        };
+        const succeeded = for (steps) |argv| {
+            const term = try runInherited(io, argv);
+            if (term != .exited or term.exited != 0) {
+                std.log.warn("'gh issue {s}' failed for #{s}", .{ argv[2], issue_number });
+                // A failed comment isn't worth leaving the issue open for.
+                if (!std.mem.eql(u8, argv[2], "comment")) break false;
+            }
+        } else true;
+
+        if (succeeded) num_closed += 1 else num_failed += 1;
+    }
+
+    std.debug.print("Released {s}: {d} issue(s) closed, {d} failed\n", .{ version, num_closed, num_failed });
     return 0;
 }
 

@@ -102,6 +102,7 @@ pub const TopLevelSteps = struct {
     clang_tidy: *std.Build.Step,
     format_step: *std.Build.Step,
     create_gh_release: *std.Build.Step,
+    close_released_issues: *std.Build.Step,
     upload_errors: *std.Build.Step,
     shaderc: *std.Build.Step,
     website_gen: *std.Build.Step,

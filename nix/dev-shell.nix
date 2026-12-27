@@ -30,7 +30,6 @@ pkgs.mkShell rec {
     pkgs.gnused
     pkgs.coreutils
     pkgs.jq
-    pkgs.just
     pkgs.reuse
     pkgs.wget
     pkgs.lychee # link checker

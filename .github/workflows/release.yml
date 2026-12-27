@@ -62,7 +62,7 @@ jobs:
           release: floe@${{ env.VERSION }}
 
       - name: Clean up awaiting-release labels
-        run: nix develop --command just close-released-issues ${{ env.VERSION }}
+        run: nix develop --command zig build script:close-released-issues
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
