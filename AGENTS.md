@@ -2,6 +2,7 @@ This is the Floe repo, a open source sample library platform (audio plugin) writ
 - Linux, Windows, macOS
 - CLAP plugin at its core - using clap-wrapper third-party lib for VST3/AU versions
 - We manage a nix flake devshell as our build/dev environment
+- `develop` is the branch to work from: base branches, worktrees and PRs on it. Almost never `main`
 
 Commands - run via `nix develop --command`:
 - Quick compile check: `zb`. (friendly wrapper around zig build)
