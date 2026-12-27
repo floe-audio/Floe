@@ -475,6 +475,8 @@ pub fn build(b: *std.Build) void {
     ) orelse false;
     const rendering_doc_screenshots = doc_screenshots_option or screenshot_presets != null;
 
+    const sanitize_thread = b.option(bool, "sanitize-thread", "Enable thread sanitiser") orelse false;
+
     // IMPORTANT: if you add options here, you may need to also update the config_hash computation below.
     const options: Options = .{
         .build_mode = b.option(
@@ -491,11 +493,14 @@ pub fn build(b: *std.Build) void {
             "Whether the installer should be set to administrator-required mode",
         ) orelse false,
         .enable_tracy = b.option(bool, "tracy", "Enable Tracy profiler") orelse false,
-        .sanitize_thread = b.option(
+        .sanitize_thread = sanitize_thread,
+
+        // TSan's interceptors need a glibc that matches the one linked against, so it defaults to on there.
+        .tests_use_nix_loader = b.option(
             bool,
-            "sanitize-thread",
-            "Enable thread sanitiser",
-        ) orelse false,
+            "tests-use-nix-loader",
+            "Linux: run the tests exe with the Nix devshell's dynamic linker and libraries instead of the system's",
+        ) orelse sanitize_thread,
         .fetch_floe_logos = (b.option(
             bool,
             "fetch-floe-logos",
@@ -671,9 +676,9 @@ pub fn build(b: *std.Build) void {
         if (target.result.os.tag == .windows and options.sanitize_thread)
             @panic("thread sanitiser is not supported on Windows targets");
 
-        // The thread sanitiser build breaks on Linux due to glibc version issues unless the ABI is pinned.
-        if (target.result.os.tag == .linux and options.sanitize_thread and target.query.glibc_version == null)
-            @panic("thread sanitiser on Linux requires a pinned glibc ABI: pass -Dtargets=linux");
+        // Setting a dynamic linker makes the target query non-native, so the glibc ABI must be explicit.
+        if (target.result.os.tag == .linux and options.tests_use_nix_loader and target.query.glibc_version == null)
+            @panic("the thread sanitiser and -Dtests-use-nix-loader require a pinned glibc ABI: pass -Dtargets=linux");
 
         var cfg = TargetConfig.create(&ctx, target, &options);
         if (i != target_index_installed_at_prefix_root)
@@ -3754,11 +3759,10 @@ fn doTarget(
     if (ctx.build_mode != .production) {
         const exe = buildTests(ctx, cfg, .{ .plugin = plugin });
 
-        // TSan-instrumented binaries can't rely on the system loader/libraries — the interceptors
-        // and the host glibc need to match. When the Nix devshell has exported FLOE_DYNAMIC_LINKER
-        // and FLOE_RPATH, bake them into the tests exe at link time via Zig's own --dynamic-linker
-        // and DT_RUNPATH support, replacing the patchelf pass we used previously.
-        if (cfg.target.os.tag == .linux and options.sanitize_thread) {
+        // The tests exe links Nix-provided libraries, which need a glibc at least as new as the
+        // devshell's. Hosts with an older one, and TSan builds, can't use the system loader, so we
+        // bake in the FLOE_DYNAMIC_LINKER and FLOE_RPATH that the Nix devshell exports.
+        if (cfg.target.os.tag == .linux and options.tests_use_nix_loader) {
             if (std_extras.env(ctx.b, "FLOE_DYNAMIC_LINKER")) |dl|
                 exe.root_module.resolved_target.?.query.dynamic_linker = .init(dl);
             if (std_extras.env(ctx.b, "FLOE_RPATH")) |rpath| {

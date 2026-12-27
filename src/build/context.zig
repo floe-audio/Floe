@@ -19,6 +19,7 @@ pub const Options = struct {
     windows_installer_require_admin: bool,
     enable_tracy: bool,
     sanitize_thread: bool,
+    tests_use_nix_loader: bool,
     fetch_floe_logos: bool,
     no_runtime_safety_checks: bool,
     include_git_hash: ?bool,
