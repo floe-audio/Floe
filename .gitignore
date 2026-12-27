@@ -11,7 +11,8 @@ zig-out/
 zig-pkg/
 build_resources/external/
 .env
-.claude
+.claude/*
+!.claude/skills
 .harper-dictionary.txt
 opencode.jsonc
 website/node_modules/
