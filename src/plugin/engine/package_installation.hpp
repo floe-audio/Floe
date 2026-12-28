@@ -109,6 +109,9 @@ struct InstallJob {
         String suggested_default_preset_path {};
     };
     ArenaList<Component> components;
+
+    // Runs the job whenever the state is Installing.
+    Thread thread {};
 };
 
 // ==========================================================================================================
@@ -190,6 +193,10 @@ struct ManagedInstallJob {
 // job.
 using InstallJobs = BoundedList<ManagedInstallJob, 16>;
 
+// [main thread]
+void AddJob(InstallJobs& jobs, CreateJobOptions const& options);
+
+// Uses the install folders from the preferences.
 // [main thread]
 void AddJob(InstallJobs& jobs,
             String package_path,

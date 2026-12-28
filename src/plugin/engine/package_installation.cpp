@@ -997,12 +997,43 @@ InstallJob* CreateInstallJob(Arena& arena, CreateJobOptions opts) {
 void DestroyInstallJob(InstallJob* job) {
     ASSERT(job);
     ASSERT(job->state.Load(LoadMemoryOrder::Acquire) != InstallJob::State::Installing);
+    if (job->thread.Joinable()) job->thread.Join(); // It has set the state, so it's about to return.
     if (job->reader) package::ReaderDeinit(*job->reader);
     if (job->decrypting_reader) encrypted_package::DestroyDecryptingReader(*job->decrypting_reader);
     job->~InstallJob();
 }
 
 void DoJobPhase2(InstallJob& job);
+
+// The rest of phase 1, then phase 2 if nothing is needed from the user.
+static void DoJobFromOpenedPackage(InstallJob& job) {
+    auto const result = DoJobPhase1Impl(job);
+    LogDebug(ModuleName::Package, "DoJobPhase1 finished with state: {}", result);
+    if (result != InstallJob::State::Installing) {
+        job.state.Store(result, StoreMemoryOrder::Release);
+        return;
+    }
+
+    DoJobPhase2(job);
+}
+
+// The whole of a job runs on its own thread rather than on the thread pool: it waits for folder scans, which
+// themselves need the pool's workers.
+// [main thread]
+static void RunOnJobThread(InstallJob& job, void (*work)(InstallJob& job)) {
+    ASSERT_EQ(job.state.Load(LoadMemoryOrder::Acquire), InstallJob::State::Installing);
+    if (job.thread.Joinable()) job.thread.Join(); // It has set the state, so it's about to return.
+    job.thread.Start(
+        [&job, work]() {
+            try {
+                work(job);
+            } catch (PanicException) {
+                AppendSpan(job.error_buffer, job.arena, "fatal error\n");
+                job.state.Store(InstallJob::State::DoneError, StoreMemoryOrder::Release);
+            }
+        },
+        "pkg-instll-job");
+}
 
 // Run this and then check the 'state' variable. You might need to ask the user a question on the main thread
 // and then call OnAllUserInputReceived or OnLicenseKeyReceived.
@@ -1018,14 +1049,7 @@ void DoJobPhase1(InstallJob& job) {
         return;
     }
 
-    result = DoJobPhase1Impl(job);
-    LogDebug(ModuleName::Package, "DoJobPhase1 finished with state: {}", result);
-    if (result != InstallJob::State::Installing) {
-        job.state.Store(result, StoreMemoryOrder::Release);
-        return;
-    }
-
-    DoJobPhase2(job);
+    DoJobFromOpenedPackage(job);
 }
 
 // [worker thread (probably)]
@@ -1037,29 +1061,21 @@ void DoJobPhase2(InstallJob& job) {
 
 // Complete a job that was started but needed user input.
 // [main thread]
-void OnAllUserInputReceived(InstallJob& job, ThreadPool& thread_pool) {
+void OnAllUserInputReceived(InstallJob& job, ThreadPool&) {
     ASSERT_EQ(job.state.Load(LoadMemoryOrder::Acquire), InstallJob::State::AwaitingUserInput);
     for (auto& component : job.components)
         if (UserInputIsRequired(component.existing_installation_status))
             ASSERT(component.user_decision != InstallJob::UserDecision::Unknown);
 
     job.state.Store(InstallJob::State::Installing, StoreMemoryOrder::Release);
-    thread_pool.AddJob([&job]() {
-        try {
-            package::DoJobPhase2(job);
-        } catch (PanicException) {
-            AppendSpan(job.error_buffer, job.arena, "fatal error\n");
-            job.state.Store(InstallJob::State::DoneError, StoreMemoryOrder::Release);
-        }
-    });
+    RunOnJobThread(job, DoJobPhase2);
 }
 
 // Set up decryption from a license payload whose key has already been verified against this package
-// (via VerifyContentKey) and resume installation on the worker thread. Returns false and fills
+// (via VerifyContentKey) and resume installation on the job's thread. Returns false and fills
 // error_buffer if the decrypting reader could not be created.
 // [main thread]
-static bool
-ResumeWithMatchedLicense(InstallJob& job, license::LicensePayload const& payload, ThreadPool& thread_pool) {
+static bool ResumeWithMatchedLicense(InstallJob& job, license::LicensePayload const& payload) {
     CopyMemory(job.package_key.data, payload.package_key.data, encrypted_package::k_key_size);
     AssignTruncating(job.license_email, payload.email);
 
@@ -1082,25 +1098,13 @@ ResumeWithMatchedLicense(InstallJob& job, license::LicensePayload const& payload
     // Replace file_reader with a decrypting wrapper so Phase 1 reads decrypted ZIP data
     job.file_reader = encrypted_package::ReaderFromDecryptingReader(*job.decrypting_reader);
 
-    // Resume: run Phase 1 (component iteration) and Phase 2 (extraction) on worker thread
+    // Resume: component iteration then extraction.
     job.state.Store(InstallJob::State::Installing, StoreMemoryOrder::Release);
-    thread_pool.AddJob([&job]() {
-        try {
-            auto const result = DoJobPhase1Impl(job);
-            if (result != InstallJob::State::Installing) {
-                job.state.Store(result, StoreMemoryOrder::Release);
-                return;
-            }
-            DoJobPhase2(job);
-        } catch (PanicException) {
-            AppendSpan(job.error_buffer, job.arena, "fatal error\n");
-            job.state.Store(InstallJob::State::DoneError, StoreMemoryOrder::Release);
-        }
-    });
+    RunOnJobThread(job, DoJobFromOpenedPackage);
     return true;
 }
 
-bool OnLicenseKeyReceived(InstallJob& job, ThreadPool& thread_pool) {
+bool OnLicenseKeyReceived(InstallJob& job, ThreadPool&) {
     ASSERT_EQ(job.state.Load(LoadMemoryOrder::Acquire), InstallJob::State::AwaitingLicenseKey);
     ASSERT(job.encrypted_header.HasValue());
 
@@ -1125,10 +1129,10 @@ bool OnLicenseKeyReceived(InstallJob& job, ThreadPool& thread_pool) {
         return false;
     }
 
-    return ResumeWithMatchedLicense(job, payload, thread_pool);
+    return ResumeWithMatchedLicense(job, payload);
 }
 
-u32 ApplyCombinedLicenseKeys(InstallJobs& jobs, String combined_license_text, ThreadPool& thread_pool) {
+u32 ApplyCombinedLicenseKeys(InstallJobs& jobs, String combined_license_text, ThreadPool&) {
     ArenaStartingFixed<8192> arena {PageAllocator::Instance()};
     auto const payloads = license::ParseAndVerifyAll(combined_license_text, arena);
 
@@ -1145,7 +1149,7 @@ u32 ApplyCombinedLicenseKeys(InstallJobs& jobs, String combined_license_text, Th
                     .HasError())
                 continue;
             Clear(job.error_buffer);
-            if (ResumeWithMatchedLicense(job, payload, thread_pool)) ++num_activated;
+            if (ResumeWithMatchedLicense(job, payload)) ++num_activated;
             matched = true;
             break;
         }
@@ -1218,47 +1222,40 @@ String TypeOfActionTaken(InstallJob::Component const& component) {
 // ==========================================================================================================
 
 // [main thread]
+void AddJob(InstallJobs& jobs, CreateJobOptions const& options) {
+    ASSERT(!jobs.Full());
+    ASSERT(g_is_logical_main_thread);
+
+    auto job = jobs.AppendUninitialised();
+    PLACEMENT_NEW(job) ManagedInstallJob();
+    job->job = CreateInstallJob(job->arena, options);
+
+    RunOnJobThread(*job->job, DoJobPhase1);
+}
+
+// [main thread]
 void AddJob(InstallJobs& jobs,
             String package_path,
             prefs::Preferences& prefs,
             FloePaths const& paths,
             sample_lib_server::Server& sample_library_server,
             PresetServer& preset_server) {
-    ASSERT(!jobs.Full());
-    ASSERT(path::IsAbsolute(package_path));
-    ASSERT(g_is_logical_main_thread);
-
-    auto job = jobs.AppendUninitialised();
-    PLACEMENT_NEW(job) ManagedInstallJob();
-    job->job = CreateInstallJob(
-        job->arena,
-        CreateJobOptions {
-            .package_path = package_path,
-            .install_folders = ({
-                Array<String, ToInt(ComponentType::Count)> fs;
-                fs[ToInt(ComponentType::Library)] =
-                    prefs::GetString(prefs,
-                                     InstallLocationDescriptor(paths, prefs, ScanFolderType::Libraries));
-                fs[ToInt(ComponentType::Presets)] =
-                    prefs::GetString(prefs, InstallLocationDescriptor(paths, prefs, ScanFolderType::Presets));
-                fs;
-            }),
-            .sample_lib_server = sample_library_server,
-            .preset_server = preset_server,
-        });
-
-    Thread thread;
-    thread.Start(
-        [job]() {
-            try {
-                package::DoJobPhase1(*job->job);
-            } catch (PanicException) {
-                AppendSpan(job->job->error_buffer, job->job->arena, "fatal error\n");
-                job->job->state.Store(InstallJob::State::DoneError, StoreMemoryOrder::Release);
-            }
-        },
-        "pkg-instll-job");
-    thread.Detach();
+    AddJob(jobs,
+           CreateJobOptions {
+               .package_path = package_path,
+               .install_folders = ({
+                   Array<String, ToInt(ComponentType::Count)> fs;
+                   fs[ToInt(ComponentType::Library)] =
+                       prefs::GetString(prefs,
+                                        InstallLocationDescriptor(paths, prefs, ScanFolderType::Libraries));
+                   fs[ToInt(ComponentType::Presets)] =
+                       prefs::GetString(prefs,
+                                        InstallLocationDescriptor(paths, prefs, ScanFolderType::Presets));
+                   fs;
+               }),
+               .sample_lib_server = sample_library_server,
+               .preset_server = preset_server,
+           });
 }
 
 // [main thread]
@@ -1280,25 +1277,8 @@ void ShutdownJobs(InstallJobs& jobs) {
     for (auto& j : jobs)
         j.job->abort.Store(true, StoreMemoryOrder::Release);
 
-    u32 wait_ms = 0;
-    constexpr u32 k_sleep_ms = 100;
-    constexpr u32 k_timeout_ms = 120 * 1000;
-
-    for (; wait_ms < k_timeout_ms; wait_ms += k_sleep_ms) {
-        bool jobs_are_installing = false;
-        for (auto& j : jobs) {
-            if (j.job->state.Load(LoadMemoryOrder::Acquire) == InstallJob::State::Installing) {
-                jobs_are_installing = true;
-                break;
-            }
-        }
-
-        if (!jobs_are_installing) break;
-
-        SleepThisThread(k_sleep_ms);
-    }
-
-    ASSERT(wait_ms < k_timeout_ms);
+    for (auto& j : jobs)
+        if (j.job->thread.Joinable()) j.job->thread.Join();
 
     jobs.RemoveAll();
 }
@@ -2578,9 +2558,89 @@ TEST_CASE(TestEncryptedPackageInstallation) {
     return k_success;
 }
 
+TEST_CASE(TestPackageInstallationJobThread) {
+    auto const destination_folder = tests::TempFolderUnique(tester);
+
+    ThreadPool thread_pool;
+    thread_pool.Init("pkg-install", {});
+
+    ThreadsafeErrorNotifications error_notif;
+    sample_lib_server::Server sample_lib_server {thread_pool, destination_folder, error_notif};
+    sample_lib_server.disable_file_watching.Store(true, StoreMemoryOrder::Relaxed);
+    PresetServer preset_server {
+        .error_notifications = error_notif,
+    };
+    InitPresetServer(preset_server, destination_folder);
+    DEFER { ShutdownPresetServer(preset_server); };
+
+    auto const zip_path = CreatePackageZipFile(tester, LibFolder::Regular, "Test-Lib-1/floe.lua", true);
+
+    InstallJobs jobs;
+    DEFER { ShutdownJobs(jobs); };
+
+    auto const add_job = [&]() -> InstallJob& {
+        AddJob(jobs,
+               CreateJobOptions {
+                   .package_path = zip_path,
+                   .install_folders = {destination_folder, destination_folder},
+                   .sample_lib_server = sample_lib_server,
+                   .preset_server = preset_server,
+               });
+        return *jobs.Last().job;
+    };
+
+    auto const state_once_not_installing = [&](InstallJob& job) {
+        auto const start = TimePoint::Now();
+        while (job.state.Load(LoadMemoryOrder::Acquire) == InstallJob::State::Installing &&
+               start.SecondsFromNow() < 60)
+            SleepThisThread(1);
+        return job.state.Load(LoadMemoryOrder::Acquire);
+    };
+
+    SUBCASE("a job runs to completion on its thread") {
+        auto& job = add_job();
+        CHECK_EQ(state_once_not_installing(job), InstallJob::State::DoneSuccess);
+        RemoveJob(jobs, jobs.begin());
+        CHECK(jobs.Empty());
+    }
+
+    SUBCASE("shutting down waits for a job that's still installing") {
+        add_job();
+        ShutdownJobs(jobs);
+        CHECK(jobs.Empty());
+    }
+
+    SUBCASE("a job resumes on its thread once the user has decided") {
+        {
+            auto& job = add_job();
+            REQUIRE_EQ(state_once_not_installing(job), InstallJob::State::DoneSuccess);
+            RemoveJob(jobs, jobs.begin());
+        }
+
+        REQUIRE(sample_lib_server::WaitIfLibrariesAreScanning(sample_lib_server, 30u * 1000));
+        TRY(AppendFile(
+            path::Join(tester.scratch_arena, Array {destination_folder, "Tester - Test Lua", "floe.lua"}),
+            "\n"));
+        sample_lib_server::RescanFolder(sample_lib_server, destination_folder);
+
+        auto& job = add_job();
+        REQUIRE_EQ(state_once_not_installing(job), InstallJob::State::AwaitingUserInput);
+        for (auto& component : job.components)
+            if (UserInputIsRequired(component.existing_installation_status))
+                component.user_decision = InstallJob::UserDecision::Overwrite;
+
+        OnAllUserInputReceived(job, thread_pool);
+        CHECK_EQ(state_once_not_installing(job), InstallJob::State::DoneSuccess);
+        if (job.error_buffer.size) tester.log.Error("Unexpected errors: {}", job.error_buffer);
+    }
+
+    return k_success;
+}
+
 } // namespace package
 
 TEST_REGISTRATION(RegisterPackageInstallationTests) {
+    REGISTER_TEST(package::TestPackageInstallationJobThread);
     REGISTER_TEST(package::TestPackageInstallationExtraFiles);
     REGISTER_TEST(package::TestMacosFileLocationCategory);
     REGISTER_TEST(package::TestPackageInstallation);
