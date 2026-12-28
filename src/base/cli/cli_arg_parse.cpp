@@ -789,6 +789,15 @@ TEST_CASE(TestParseCommandLineMessages) {
               with_hint("Option --list requires at least one value", k_pack_hint));
     }
 
+    SUBCASE("a value given to an option that takes none is an error") {
+        check(Array {"tool", "pack", "--prune=false"},
+              CliError::InvalidArguments,
+              with_hint("Option --prune doesn't take a value", k_pack_hint));
+        check(Array {"tool", "pack", "--prune="},
+              CliError::InvalidArguments,
+              with_hint("Option --prune doesn't take a value", k_pack_hint));
+    }
+
     SUBCASE("all forms of requesting help are equivalent") {
         auto const help_output = [&](Span<char const* const> argv) {
             AllocatingWriter output {a};

@@ -406,6 +406,10 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
         }
 
         auto const& arg = arg_defs[*def_index];
+        if (arg.num_values == 0 && key.size != stripped.size) {
+            TRY(FormatToWriter(writer, "Option {} doesn't take a value\n", typed_option));
+            return error(CliError::InvalidArguments);
+        }
         if (arg.num_values != 0 && !values.size) {
             TRY(FormatToWriter(
                 writer,
