@@ -52,15 +52,15 @@ These examples use bash syntax.
 ```bash
 # Creates a .floe-pkg from the Slow library and the Slow Factory Presets.
 # Slow and "Slow Factory Presets" are folders in the current directory.
-./floe-packager --library-folder "Slow" \
-                --preset-folder "Slow Factory Presets" \
-                --output-dir .
+./floe-packager pack . \
+                --library-folder "Slow" \
+                --preset-folder "Slow Factory Presets"
 
 # Creates a .floe-pkg containing multiple libraries and no presets
-./floe-packager --library-folder "C:/Users/Sam/Floe-Dev/Strings" \
+./floe-packager pack "C:/Users/Sam/Floe-Dev/Releases" \
+                --library-folder "C:/Users/Sam/Floe-Dev/Strings" \
                                  "C:/Users/Sam/Floe-Dev/Common-IRs" \
-                --output-dir "C:/Users/Sam/Floe-Dev/Releases" \
-                --package-name "FrozenPlain - Strings"
+                --package-name "FrozenPlain - Strings.floe-pkg"
 ```
 
 
