@@ -55,9 +55,15 @@ bool LibraryIdLessThan(LibraryId a, LibraryId b) {
         g_registry_mutex.Lock();
         DEFER { g_registry_mutex.Unlock(); };
         auto& reg = LibraryIdStringRegistry();
-        return Pair<String*, String*> {
-            reg.table.Find(a),
-            reg.table.Find(b),
+        // We copy the strings out because the table can move its elements when another thread registers an
+        // ID. The characters themselves are never moved or freed.
+        auto const find = [&](LibraryId id) -> Optional<String> {
+            if (auto const s = reg.table.Find(id)) return *s;
+            return k_nullopt;
+        };
+        return Pair<Optional<String>, Optional<String>> {
+            find(a),
+            find(b),
         };
     }();
     if (str_a && str_b) return *str_a < *str_b;
