@@ -462,42 +462,13 @@ WritePreferencesFile(PreferencesTable const& table, String path, Optional<s128> 
 ErrorCodeOr<void> WritePreferencesFileData(String data, String path, Optional<s128> set_last_modified) {
     LogDebug(ModuleName::Preferences, "Writing preferences file: {}", path);
 
-    // We want to avoid partially-written files and so use the atomic rename approach.
-
-    ArenaStartingFixed<1000> scratch {PageAllocator::Instance()};
-    auto seed = RandomSeed();
-    auto const temp_path =
-        path::Join(scratch,
-                   Array {*path::Directory(path), UniqueFilename(k_temporary_directory_prefix, "", seed)});
-
-    bool success = false;
-    DEFER {
-        if (!success)
-            auto _ = Delete(temp_path, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false});
-    };
-
-    {
-        auto file = TRY(OpenFile(temp_path,
-                                 {
-                                     .capability = FileMode::Capability::Write,
-                                     .creation = FileMode::Creation::CreateNew,
-                                     .everyone_read_write = true,
-                                 }));
-
-        TRY(file.Write(data));
-        TRY(file.Flush());
-
-        // Rename preserves mtime: the final file's mtime is exact, and the watcher keeps ignoring our
-        // self-writes.
-        if (set_last_modified) TRY(file.SetLastModifiedTimeNsSinceEpoch(*set_last_modified));
-
-        // Close before renaming: an open handle blocks rename on Windows.
-    }
-
-    TRY(Rename(temp_path, path));
-    success = true;
-
-    return k_success;
+    // The watcher keeps ignoring our self-writes because the final file has exactly this modified time.
+    return WriteFileAtomically(path,
+                               data,
+                               {
+                                   .set_last_modified_ns = set_last_modified,
+                                   .everyone_read_write = true,
+                               });
 }
 
 Optional<s64> LookupInt(PreferencesTable const& table, Key const& key) {

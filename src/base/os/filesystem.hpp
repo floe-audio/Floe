@@ -236,6 +236,20 @@ inline ErrorCodeOr<usize> WriteFile(String filename, Span<char const> data) {
     return WriteFile(filename, data.ToByteSpan());
 }
 
+struct WriteFileAtomicallyOptions {
+    Optional<s128> set_last_modified_ns {};
+    bool everyone_read_write {};
+};
+
+// Readers see either the old contents or the new contents, never a partial file: writes a temporary file in
+// the same folder, then renames it over the destination.
+ErrorCodeOr<void>
+WriteFileAtomically(String path, Span<u8 const> data, WriteFileAtomicallyOptions options = {});
+inline ErrorCodeOr<void>
+WriteFileAtomically(String path, Span<char const> data, WriteFileAtomicallyOptions options = {}) {
+    return WriteFileAtomically(path, data.ToByteSpan(), options);
+}
+
 ErrorCodeOr<usize> AppendFile(String filename, Span<u8 const> data);
 inline ErrorCodeOr<usize> AppendFile(String filename, Span<char const> data) {
     return AppendFile(filename, data.ToByteSpan());

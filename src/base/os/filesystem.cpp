@@ -446,6 +446,43 @@ ErrorCodeOr<usize> WriteFile(String filename, Span<u8 const> data) {
     return file.Value().Write(data);
 }
 
+ErrorCodeOr<void> WriteFileAtomically(String path, Span<u8 const> data, WriteFileAtomicallyOptions options) {
+    ArenaStartingFixed<1000> scratch {PageAllocator::Instance()};
+    auto seed = RandomSeed();
+    auto const temp_path =
+        path::Join(scratch,
+                   Array {*path::Directory(path), UniqueFilename(k_temporary_directory_prefix, "", seed)});
+
+    bool success = false;
+    DEFER {
+        if (!success)
+            auto _ = Delete(temp_path, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false});
+    };
+
+    {
+        auto file = TRY(OpenFile(temp_path,
+                                 {
+                                     .capability = FileMode::Capability::Write,
+                                     .creation = FileMode::Creation::CreateNew,
+                                     .everyone_read_write = options.everyone_read_write,
+                                 }));
+
+        TRY(file.Write(data));
+        TRY(file.Flush());
+
+        // Rename preserves the modified time.
+        if (options.set_last_modified_ns)
+            TRY(file.SetLastModifiedTimeNsSinceEpoch(*options.set_last_modified_ns));
+
+        // Close before renaming: an open handle blocks rename on Windows.
+    }
+
+    TRY(Rename(temp_path, path));
+    success = true;
+
+    return k_success;
+}
+
 ErrorCodeOr<usize> AppendFile(String filename, Span<u8 const> data) {
     auto file = OpenFile(filename, FileMode::Append());
     if (file.HasError()) return file.Error();
@@ -1058,6 +1095,48 @@ TEST_CASE(TestFileApi) {
             auto last_modified = TRY(f.LastModifiedTimeNsSinceEpoch());
             CHECK_EQ(last_modified, time);
         }
+    }
+
+    SUBCASE("Write atomically") {
+        auto const folder_has_only_this_file = [&]() -> ErrorCodeOr<bool> {
+            auto const entries =
+                TRY(FindEntriesInFolder(scratch_arena, dir, {.options {.skip_dot_files = false}}));
+            return entries.size == 1 && entries[0].subpath == path::Filename(filename1);
+        };
+
+        TRY(WriteFileAtomically(filename1, k_data));
+        CHECK_EQ(TRY(ReadEntireFile(filename1, scratch_arena)), k_data);
+        CHECK(TRY(folder_has_only_this_file()));
+
+        // Replaces existing content, including when it was longer.
+        TRY(WriteFile(filename1, "much longer existing content"_s));
+        s128 const modified_time = 1234567890000000000;
+        TRY(WriteFileAtomically(filename1, "new"_s, {.set_last_modified_ns = modified_time}));
+        CHECK_EQ(TRY(ReadEntireFile(filename1, scratch_arena)), "new"_s);
+        CHECK_EQ(TRY(LastModifiedTimeNsSinceEpoch(filename1)), modified_time);
+        CHECK(TRY(folder_has_only_this_file()));
+
+        // A reader that already has the file open keeps the old contents.
+        {
+            auto reader =
+                TRY(OpenFile(filename1,
+                             {
+                                 .capability = FileMode::Capability::Read,
+                                 .win32_share = FileMode::Share::ReadWrite | FileMode::Share::DeleteRename,
+                                 .creation = FileMode::Creation::OpenExisting,
+                             }));
+            TRY(reader.Lock({.type = FileLockOptions::Type::Shared}));
+            DEFER { auto _ = reader.Unlock(); };
+            TRY(WriteFileAtomically(filename1, "newer"_s));
+            CHECK_EQ(TRY(reader.ReadWholeFile(scratch_arena)), "new"_s);
+        }
+        CHECK_EQ(TRY(ReadEntireFile(filename1, scratch_arena)), "newer"_s);
+        CHECK(TRY(folder_has_only_this_file()));
+
+        // Nothing is left behind on failure.
+        auto const missing_folder_file = path::Join(scratch_arena, Array {dir, "missing-folder", "file"});
+        CHECK(WriteFileAtomically(missing_folder_file, k_data).HasError());
+        CHECK(TRY(folder_has_only_this_file()));
     }
 
     SUBCASE("Try opening a file that does not exist") {
