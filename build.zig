@@ -2193,6 +2193,7 @@ fn buildPackager(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struc
         .name = "floe-packager",
         .root_module = ctx.b.createModule(cfg.module_options),
         .version = ctx.floe_version,
+        .win32_manifest = ctx.b.addWriteFiles().add("xml.manifest", windows_tool_manifest),
     });
     exe.root_module.addCSourceFiles(.{
         .files = &.{
@@ -2229,6 +2230,7 @@ fn buildLicenseTool(ctx: *const BuildContext, cfg: *const TargetConfig, deps: st
         .name = "floe-license-tool",
         .root_module = ctx.b.createModule(cfg.module_options),
         .version = ctx.floe_version,
+        .win32_manifest = ctx.b.addWriteFiles().add("xml.manifest", windows_tool_manifest),
     });
     exe.root_module.addCSourceFiles(.{
         .files = &.{
@@ -2260,6 +2262,7 @@ fn buildPresetTool(ctx: *const BuildContext, cfg: *const TargetConfig, deps: str
         .name = "floe-preset-tool",
         .root_module = ctx.b.createModule(cfg.module_options),
         .version = ctx.floe_version,
+        .win32_manifest = ctx.b.addWriteFiles().add("xml.manifest", windows_tool_manifest),
     });
     exe.root_module.addCSourceFiles(.{
         .files = &.{
@@ -2289,6 +2292,7 @@ fn buildLibraryInspector(ctx: *const BuildContext, cfg: *const TargetConfig, dep
         .name = "floe-library-inspector",
         .root_module = ctx.b.createModule(cfg.module_options),
         .version = ctx.floe_version,
+        .win32_manifest = ctx.b.addWriteFiles().add("xml.manifest", windows_tool_manifest),
     });
     exe.root_module.addCSourceFiles(.{
         .files = &.{
@@ -4123,6 +4127,18 @@ fn addPluginvalCommand(run: *std.Build.Step.Run, target: std.Target, use_system:
         @panic("Unsupported OS for pluginval");
     }
 }
+
+// On Windows, command-line arguments are only UTF-8 if the manifest says so.
+const windows_tool_manifest =
+    \\<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    \\<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+    \\    <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    \\        <windowsSettings>
+    \\            <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    \\        </windowsSettings>
+    \\    </application>
+    \\</assembly>
+;
 
 fn windowsManifestContent(b: *std.Build, args: struct {
     name: []const u8,
