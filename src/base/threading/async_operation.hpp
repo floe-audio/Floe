@@ -56,6 +56,7 @@ struct AsyncOperation {
     AsyncOperationPolicy const policy;
     WorkFunction const work;
     WakeFunction const wake;
+    JobPriority const priority {JobPriority::Normal};
 
     // Private.
     Node* in_flight {}; // Read by the worker while the future is in progress.
@@ -86,6 +87,7 @@ void StartNextIfIdle(auto& op, ThreadPool& thread_pool) {
                       ThreadPool::AsyncJob {
                           .work = [&op]() { return op.work(op.in_flight->request); },
                           .on_result_set = [&op]() { op.wake(); },
+                          .priority = op.priority,
                       });
 }
 
