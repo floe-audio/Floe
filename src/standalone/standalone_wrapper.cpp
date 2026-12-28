@@ -898,7 +898,7 @@ struct OfflineRenderOptions {
 
 struct RunOptions {
     Optional<OfflineRenderOptions> offline_render;
-    RenderTail tail;
+    RenderTail tail {0.25};
     Optional<String> dso_path;
     bool force_midi_channel_zero;
     Optional<String> screenshot_region;
@@ -907,7 +907,7 @@ struct RunOptions {
     Optional<UiSize> fixed_window_size;
     Optional<String> app_id;
     Optional<String> ui_dump_path;
-    f64 tempo_bpm;
+    f64 tempo_bpm {120};
     bool headless;
     bool midi_stdin;
 };
@@ -1172,7 +1172,7 @@ RunOfflineRender(Standalone& standalone, RunOptions const& run_options, Arena& a
 
     if (stats->num_clipped_samples)
         StdPrintF(StdStream::Err,
-                  "Warning: {} samples clipped, peak {.2} dBFS; lower --render-gain by at least {.2} dB\n",
+                  "Warning: {} samples clipped, peak {.2} dBFS; lower --gain by at least {.2} dB\n",
                   stats->num_clipped_samples,
                   AmpToDb(stats->peak),
                   AmpToDb(stats->peak));
@@ -1453,6 +1453,300 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
     return k_success;
 }
 
+enum class Command : u8 { Gui, Render, Screenshot, Count };
+
+constexpr CommandLineArgDefinition k_clap_plugin_path_arg_def {
+    .key = "clap-plugin-path",
+    .description = "Path to an external CLAP plugin to load instead of the built-in one.",
+    .value_type = "path",
+    .num_values = 1,
+};
+
+constexpr CommandLineArgDefinition k_preset_arg_def {
+    .key = "preset",
+    .description = "Path to a Floe preset file (.floe-preset) to load on startup.",
+    .value_type = "path",
+    .num_values = 1,
+};
+
+constexpr CommandLineArgDefinition k_fixed_window_size_arg_def {
+    .key = "fixed-window-size",
+    .description =
+        "Force a fixed (non-resizable) window width in pixels; the height follows the GUI's 10:7 aspect ratio. Must be a multiple of 10. Floe doesn't shrink the window to fit the screen, but the window manager may; a warning is printed if the window ends up a different size.",
+    .value_type = "width",
+    .num_values = 1,
+};
+
+constexpr CommandLineArgDefinition k_tempo_arg_def {
+    .key = "tempo",
+    .description = "Host tempo in BPM, e.g. '96.5'. Default 120.",
+    .value_type = "bpm",
+    .num_values = 1,
+};
+
+static consteval CommandLineArgDefinition WithId(CommandLineArgDefinition def, auto id) {
+    def.id = (u32)id;
+    return def;
+}
+
+enum class GuiArgId : u8 {
+    ClapPluginPath,
+    Preset,
+    FixedWindowSize,
+    Tempo,
+    ForceMidiChannelZero,
+    MidiStdin,
+    Tail,
+    Headless,
+    AppId,
+    UiDump,
+    Count,
+};
+
+constexpr auto k_gui_arg_defs = MakeCommandLineArgDefs<GuiArgId>({
+    {
+        .id = (u32)GuiArgId::ClapPluginPath,
+        .key = k_clap_plugin_path_arg_def.key,
+        .description =
+            "Path to an external CLAP plugin to load instead of the built-in one - this file is watched and the plugin is hot-reloaded if it changes.",
+        .value_type = "path",
+        .num_values = 1,
+    },
+    WithId(k_preset_arg_def, GuiArgId::Preset),
+    WithId(k_fixed_window_size_arg_def, GuiArgId::FixedWindowSize),
+    WithId(k_tempo_arg_def, GuiArgId::Tempo),
+    {
+        .id = (u32)GuiArgId::ForceMidiChannelZero,
+        .key = "force-midi-channel-zero",
+        .description = "Rewrite all incoming MIDI messages to channel 0.",
+    },
+    {
+        .id = (u32)GuiArgId::MidiStdin,
+        .key = "midi-stdin",
+        .description =
+            "Read raw MIDI bytes (status + data) from stdin and feed them to the plugin instead of opening a PortMidi input device. Exits on stdin EOF.",
+    },
+    {
+        .id = (u32)GuiArgId::Tail,
+        .key = "tail",
+        .description =
+            "How long to keep going after stdin closes with --midi-stdin. Either seconds, e.g. '2.5', or a threshold, e.g. '-90dB', meaning until the output has stayed below it for 3 seconds. Default 0.25.",
+        .value_type = "seconds|dB",
+        .num_values = 1,
+    },
+    {
+        .id = (u32)GuiArgId::Headless,
+        .key = "headless",
+        .description = "Run without a GUI.",
+    },
+    {
+        .id = (u32)GuiArgId::AppId,
+        .key = "app-id",
+        .description =
+            "Override the windowing system class/app ID (Wayland xdg-shell app_id, X11 WM_CLASS, Windows window class). Defaults to 'org.floe-audio.floe'.",
+        .value_type = "id",
+        .num_values = 1,
+    },
+    {
+        .id = (u32)GuiArgId::UiDump,
+        .key = "ui-dump",
+        .description =
+            "Write a JSON description of the GUI to the given path whenever it changes: window size, whether anything is still loading, and every interactive element's window-pixel rect with its text, name, value and tooltip. For automation tools that drive the GUI.",
+        .value_type = "path",
+        .num_values = 1,
+    },
+});
+
+enum class RenderArgId : u8 { Events, ClapPluginPath, Preset, SampleRate, Gain, Tail, Tempo, Count };
+
+constexpr auto k_render_arg_defs = MakeCommandLineArgDefs<RenderArgId>({
+    {
+        .id = (u32)RenderArgId::Events,
+        .key = "events",
+        .description =
+            "MIDI events to render. Text file, one event per line: '<seconds> <status> <data...>' with hex MIDI bytes, e.g. '1.5 90 3C 64'. '#' starts a comment. Time 0 is the first sample after the preset has loaded.",
+        .value_type = "path",
+        .required = true,
+        .num_values = 1,
+    },
+    WithId(k_clap_plugin_path_arg_def, RenderArgId::ClapPluginPath),
+    WithId(k_preset_arg_def, RenderArgId::Preset),
+    {
+        .id = (u32)RenderArgId::SampleRate,
+        .key = "sample-rate",
+        .description = "Sample rate of the output. Default 48000.",
+        .value_type = "hz",
+        .num_values = 1,
+    },
+    {
+        .id = (u32)RenderArgId::Gain,
+        .key = "gain",
+        .description =
+            "Gain applied to the output before it's written, so hot sounds don't clip, e.g. '--gain -12'. Default 0.",
+        .value_type = "dB",
+        .num_values = 1,
+    },
+    {
+        .id = (u32)RenderArgId::Tail,
+        .key = "tail",
+        .description =
+            "How long to keep going after the last event. Either seconds, e.g. '2.5', or a threshold, e.g. '-90dB', meaning until the output has stayed below it for 3 seconds (trailing silence is trimmed). Default -90dB.",
+        .value_type = "seconds|dB",
+        .num_values = 1,
+    },
+    WithId(k_tempo_arg_def, RenderArgId::Tempo),
+});
+
+constexpr auto k_render_positionals = Array {
+    PositionalArgDefinition {.name = "output-flac",
+                             .description = "Path of the 24-bit stereo FLAC to write."},
+};
+
+enum class ScreenshotArgId : u8 { ClapPluginPath, Preset, FixedWindowSize, MidiStdin, Count };
+
+constexpr auto k_screenshot_arg_defs = MakeCommandLineArgDefs<ScreenshotArgId>({
+    WithId(k_clap_plugin_path_arg_def, ScreenshotArgId::ClapPluginPath),
+    WithId(k_preset_arg_def, ScreenshotArgId::Preset),
+    WithId(k_fixed_window_size_arg_def, ScreenshotArgId::FixedWindowSize),
+    {
+        .id = (u32)ScreenshotArgId::MidiStdin,
+        .key = "midi-stdin",
+        .description =
+            "Read raw MIDI bytes (status + data) from stdin and feed them to the plugin, e.g. to show held notes.",
+    },
+});
+
+constexpr auto k_screenshot_positionals = Array {
+    PositionalArgDefinition {.name = "output-png", .description = "Path of the PNG to write."},
+    PositionalArgDefinition {
+        .name = "name",
+        .description =
+            "Put the GUI into the state of a named screenshot (e.g. 'perform') and capture only its region. An unknown name, such as 'list', prints all the names. Append ':full' (e.g. 'perform:full') to capture the whole window in that state. Without a name, the whole window is captured as it is.",
+        .required = false,
+    },
+};
+
+constexpr auto k_subcommands = MakeSubcommands<Command>({
+    {
+        .id = (u32)Command::Gui,
+        .name = "gui",
+        .description = "Run Floe in a window, with audio and MIDI devices.",
+        .args = k_gui_arg_defs,
+    },
+    {
+        .id = (u32)Command::Render,
+        .name = "render",
+        .description = "Render MIDI events to a FLAC file as fast as possible, without a GUI.",
+        .args = k_render_arg_defs,
+        .positionals = k_render_positionals,
+    },
+    {
+        .id = (u32)Command::Screenshot,
+        .name = "screenshot",
+        .description =
+            "Render the GUI offscreen, write a PNG of it, then exit. The window is 1800 pixels wide unless --fixed-window-size is given, so preferences can't change the picture.",
+        .args = k_screenshot_arg_defs,
+        .positionals = k_screenshot_positionals,
+    },
+});
+
+static ValueOrError<Optional<UiSize>, int> FixedWindowSizeArgValue(CommandLineArg const& arg) {
+    auto const width = TRY(IntArgValue(arg, k_min_gui_width, k_max_gui_width));
+    if (!width) return Optional<UiSize> {};
+    if (*width % k_gui_aspect_ratio.width != 0) {
+        StdPrintF(StdStream::Err,
+                  "Error: --{} must be a multiple of {} (got '{}')\n",
+                  arg.info.key,
+                  k_gui_aspect_ratio.width,
+                  *width);
+        return 1;
+    }
+    auto const size = SizeWithAspectRatio((u16)*width, k_gui_aspect_ratio);
+    ASSERT_EQ(size.width, *width);
+    return Optional<UiSize> {size};
+}
+
+static ValueOrError<RenderTail, int> TailArgValue(CommandLineArg const& arg, RenderTail default_tail) {
+    auto const text = arg.Value();
+    if (!text) return default_tail;
+    auto const tail = ParseRenderTail(*text);
+    if (!tail) {
+        StdPrintF(StdStream::Err,
+                  "Error: --{} must be seconds from 0 to 3600 or a threshold like -90dB (got '{}')\n",
+                  arg.info.key,
+                  *text);
+        return 1;
+    }
+    return *tail;
+}
+
+static ValueOrError<RunOptions, int> GuiRunOptions(ParsedSubcommand const& parsed) {
+    auto const arg = [&](GuiArgId id) -> CommandLineArg const& { return parsed.args[ToInt(id)]; };
+
+    if (arg(GuiArgId::Tail).was_provided && !arg(GuiArgId::MidiStdin).was_provided) {
+        StdPrintF(StdStream::Err, "Error: --tail requires --midi-stdin\n");
+        return 1;
+    }
+
+    RunOptions const defaults {};
+    return RunOptions {
+        .tail = TRY(TailArgValue(arg(GuiArgId::Tail), defaults.tail)),
+        .dso_path = arg(GuiArgId::ClapPluginPath).Value(),
+        .force_midi_channel_zero = arg(GuiArgId::ForceMidiChannelZero).was_provided,
+        .preset_path = arg(GuiArgId::Preset).Value(),
+        .fixed_window_size = TRY(FixedWindowSizeArgValue(arg(GuiArgId::FixedWindowSize))),
+        .app_id = arg(GuiArgId::AppId).Value(),
+        .ui_dump_path = arg(GuiArgId::UiDump).Value(),
+        .tempo_bpm = TRY(FloatArgValue(arg(GuiArgId::Tempo), 20, 999)).ValueOr(defaults.tempo_bpm),
+        .headless = arg(GuiArgId::Headless).was_provided,
+        .midi_stdin = arg(GuiArgId::MidiStdin).was_provided,
+    };
+}
+
+static ValueOrError<RunOptions, int> RenderRunOptions(ParsedSubcommand const& parsed) {
+    auto const arg = [&](RenderArgId id) -> CommandLineArg const& { return parsed.args[ToInt(id)]; };
+
+    f32 gain_db = 0;
+    if (auto const text = arg(RenderArgId::Gain).Value()) {
+        auto const parsed_gain = ParseRenderGainDb(*text);
+        if (!parsed_gain) {
+            StdPrintF(StdStream::Err, "Error: --gain must be from -60 to 24 dB (got '{}')\n", *text);
+            return 1;
+        }
+        gain_db = *parsed_gain;
+    }
+
+    RunOptions const defaults {};
+    return RunOptions {
+        .offline_render =
+            OfflineRenderOptions {
+                .out_flac_path = parsed.positionals[0],
+                .events_path = *arg(RenderArgId::Events).Value(),
+                .sample_rate = TRY(FloatArgValue(arg(RenderArgId::SampleRate), 8000, 384000)).ValueOr(48000),
+                .gain_db = gain_db,
+            },
+        .tail = TRY(TailArgValue(arg(RenderArgId::Tail), RenderTailUntilSilent {.threshold_db = -90})),
+        .dso_path = arg(RenderArgId::ClapPluginPath).Value(),
+        .preset_path = arg(RenderArgId::Preset).Value(),
+        .tempo_bpm = TRY(FloatArgValue(arg(RenderArgId::Tempo), 20, 999)).ValueOr(defaults.tempo_bpm),
+    };
+}
+
+static ValueOrError<RunOptions, int> ScreenshotRunOptions(ParsedSubcommand const& parsed) {
+    auto const arg = [&](ScreenshotArgId id) -> CommandLineArg const& { return parsed.args[ToInt(id)]; };
+
+    return RunOptions {
+        .dso_path = arg(ScreenshotArgId::ClapPluginPath).Value(),
+        .screenshot_region = parsed.positionals.size > 1 ? parsed.positionals[1] : "window"_s,
+        .screenshot_out_path = parsed.positionals[0],
+        .preset_path = arg(ScreenshotArgId::Preset).Value(),
+        .fixed_window_size =
+            TRY(FixedWindowSizeArgValue(arg(ScreenshotArgId::FixedWindowSize)))
+                .ValueOr(SizeWithAspectRatio(k_screenshot_default_width, k_gui_aspect_ratio)),
+        .midi_stdin = arg(ScreenshotArgId::MidiStdin).was_provided,
+    };
+}
+
 static int Main(ArgsCstr args) {
     GlobalInit({
         .init_error_reporting = true,
@@ -1464,283 +1758,29 @@ static int Main(ArgsCstr args) {
     // TODO: we should have a OS abstraction for setting the interupt handler (CTRL+C) so we can gracefully
     // exit the program.
 
-    enum class CommandLineArgId : u8 {
-        ClapPluginPath,
-        ForceMidiChannelZero,
-        Screenshot,
-        ScreenshotOut,
-        Preset,
-        FixedWindowSize,
-        AppId,
-        UiDump,
-        Headless,
-        MidiStdin,
-        Render,
-        Events,
-        SampleRate,
-        RenderGain,
-        Tail,
-        Tempo,
-        Count,
-    };
-
-    auto constexpr k_cli_arg_defs = MakeCommandLineArgDefs<CommandLineArgId>({
-        {
-            .id = (u32)CommandLineArgId::ClapPluginPath,
-            .key = "clap-plugin-path",
-            .description =
-                "Path to an external CLAP plugin to load instead of the built-in one - this file is watched and the plugin is hot-reloaded if it changes.",
-            .value_type = "path",
-            .required = false,
-            .num_values = 1,
-        },
-        {
-            .id = (u32)CommandLineArgId::ForceMidiChannelZero,
-            .key = "force-midi-channel-zero",
-            .description = "Rewrite all incoming MIDI messages to channel 0.",
-            .value_type = {},
-            .required = false,
-            .num_values = 0,
-        },
-        {
-            .id = (u32)CommandLineArgId::Screenshot,
-            .key = "screenshot",
-            .description =
-                "With --screenshot-out, put the GUI into the state of a named screenshot (e.g. 'perform') and capture only its region. An unknown name, such as 'list', prints all the names. Append ':full' (e.g. 'perform:full') to capture the whole window in that state.",
-            .value_type = "region",
-            .required = false,
-            .num_values = 1,
-        },
-        {
-            .id = (u32)CommandLineArgId::ScreenshotOut,
-            .key = "screenshot-out",
-            .description =
-                "Render the GUI offscreen, write a PNG of the whole window to this path, then exit. The window is 1800 pixels wide unless --fixed-window-size is given, so preferences can't change the picture.",
-            .value_type = "path",
-            .required = false,
-            .num_values = 1,
-        },
-        {
-            .id = (u32)CommandLineArgId::Preset,
-            .key = "preset",
-            .description = "Path to a Floe preset file (.floe-preset) to load on startup.",
-            .value_type = "path",
-            .required = false,
-            .num_values = 1,
-        },
-        {
-            .id = (u32)CommandLineArgId::FixedWindowSize,
-            .key = "fixed-window-size",
-            .description =
-                "Force a fixed (non-resizable) window width in pixels; the height follows the GUI's 10:7 aspect ratio. Must be a multiple of 10. Floe doesn't shrink the window to fit the screen, but the window manager may; a warning is printed if the window ends up a different size.",
-            .value_type = "width",
-            .required = false,
-            .num_values = 1,
-        },
-        {
-            .id = (u32)CommandLineArgId::AppId,
-            .key = "app-id",
-            .description =
-                "Override the windowing system class/app ID (Wayland xdg-shell app_id, X11 WM_CLASS, Windows window class). Defaults to 'org.floe-audio.floe'.",
-            .value_type = "id",
-            .required = false,
-            .num_values = 1,
-        },
-        {
-            .id = (u32)CommandLineArgId::UiDump,
-            .key = "ui-dump",
-            .description =
-                "Write a JSON description of the GUI to the given path whenever it changes: window size, whether anything is still loading, and every interactive element's window-pixel rect with its text, name, value and tooltip. For automation tools that drive the GUI.",
-            .value_type = "path",
-            .required = false,
-            .num_values = 1,
-        },
-        {
-            .id = (u32)CommandLineArgId::Headless,
-            .key = "headless",
-            .description = "Run without a GUI.",
-            .value_type = {},
-            .required = false,
-            .num_values = 0,
-        },
-        {
-            .id = (u32)CommandLineArgId::MidiStdin,
-            .key = "midi-stdin",
-            .description =
-                "Read raw MIDI bytes (status + data) from stdin and feed them to the plugin instead of opening a PortMidi input device. Exits on stdin EOF.",
-            .value_type = {},
-            .required = false,
-            .num_values = 0,
-        },
-        {
-            .id = (u32)CommandLineArgId::Render,
-            .key = "render",
-            .description =
-                "Render to a 24-bit stereo FLAC file at the given path as fast as possible, then exit. Requires --events. Time 0 is the first sample after the preset has loaded. Runs headless.",
-            .value_type = "path",
-            .required = false,
-            .num_values = 1,
-        },
-        {
-            .id = (u32)CommandLineArgId::Events,
-            .key = "events",
-            .description =
-                "MIDI events for --render. Text file, one event per line: '<seconds> <status> <data...>' with hex MIDI bytes, e.g. '1.5 90 3C 64'. '#' starts a comment.",
-            .value_type = "path",
-            .required = false,
-            .num_values = 1,
-        },
-        {
-            .id = (u32)CommandLineArgId::SampleRate,
-            .key = "sample-rate",
-            .description = "Sample rate for --render. Default 48000.",
-            .value_type = "hz",
-            .required = false,
-            .num_values = 1,
-        },
-        {
-            .id = (u32)CommandLineArgId::RenderGain,
-            .key = "render-gain",
-            .description =
-                "Gain applied to --render output before it's written, so hot sounds don't clip, e.g. '--render-gain -12'. Default 0.",
-            .value_type = "dB",
-            .required = false,
-            .num_values = 1,
-        },
-        {
-            .id = (u32)CommandLineArgId::Tail,
-            .key = "tail",
-            .description =
-                "How long to keep going after the last --render event, or after stdin closes with --midi-stdin. Either seconds, e.g. '2.5', or a threshold, e.g. '-90dB', meaning until the output has stayed below it for 3 seconds (trailing silence is trimmed from --render). Default: -90dB for --render, 0.25 for --midi-stdin.",
-            .value_type = "seconds|dB",
-            .required = false,
-            .num_values = 1,
-        },
-        {
-            .id = (u32)CommandLineArgId::Tempo,
-            .key = "tempo",
-            .description = "Host tempo in BPM, e.g. '96.5'. Default 120.",
-            .value_type = "bpm",
-            .required = false,
-            .num_values = 1,
-        },
-    });
-
     Arena arena {PageAllocator::Instance()};
-    auto const cli_args_outcome = ParseCommandLineArgsStandard(arena, args, k_cli_arg_defs);
-    if (cli_args_outcome.HasError()) return cli_args_outcome.Error();
-    auto const cli_args = cli_args_outcome.ReleaseValue().args;
+    auto const parsed = TRY(
+        ParseCommandLineSubcommandsStandard(arena,
+                                            args,
+                                            k_subcommands,
+                                            {
+                                                .description = "Runs Floe outside of a DAW, for development.",
+                                                .version = FLOE_VERSION_STRING,
+                                                .default_command = "gui",
+                                            }));
 
-    auto const screenshot_out_path = cli_args[ToInt(CommandLineArgId::ScreenshotOut)].Value();
-    auto const screenshot_region = ({
-        auto region = cli_args[ToInt(CommandLineArgId::Screenshot)].Value();
-        if (region && !screenshot_out_path) {
-            StdPrintF(StdStream::Err, "Error: --screenshot requires --screenshot-out\n");
-            return 1;
-        }
-        if (!region && screenshot_out_path) region = "window"_s;
-        region;
-    });
-
-    Optional<UiSize> fixed_window_size {};
-    if (screenshot_region)
-        fixed_window_size = SizeWithAspectRatio(k_screenshot_default_width, k_gui_aspect_ratio);
-    if (auto const width = TRY(IntArgValue(cli_args[ToInt(CommandLineArgId::FixedWindowSize)],
-                                           k_min_gui_width,
-                                           k_max_gui_width))) {
-        if (*width % k_gui_aspect_ratio.width != 0) {
-            StdPrintF(StdStream::Err,
-                      "Error: --fixed-window-size must be a multiple of {} (got '{}')\n",
-                      k_gui_aspect_ratio.width,
-                      *width);
-            return 1;
-        }
-        fixed_window_size = SizeWithAspectRatio((u16)*width, k_gui_aspect_ratio);
-        ASSERT_EQ(fixed_window_size->width, *width);
-    }
-
-    auto const midi_stdin = cli_args[ToInt(CommandLineArgId::MidiStdin)].was_provided;
-
-    auto const offline_render = ({
-        Optional<OfflineRenderOptions> result {};
-        auto const out_path = cli_args[ToInt(CommandLineArgId::Render)].Value();
-        auto const events_path = cli_args[ToInt(CommandLineArgId::Events)].Value();
-        auto const sample_rate =
-            TRY(FloatArgValue(cli_args[ToInt(CommandLineArgId::SampleRate)], 8000, 384000));
-        auto const gain_str = cli_args[ToInt(CommandLineArgId::RenderGain)].Value();
-        if (out_path) {
-            if (!events_path) {
-                StdPrintF(StdStream::Err, "Error: --render requires --events\n");
-                return 1;
-            }
-            if (midi_stdin || screenshot_region) {
-                StdPrintF(StdStream::Err,
-                          "Error: --render can't be combined with --midi-stdin or --screenshot\n");
-                return 1;
-            }
-            result = OfflineRenderOptions {
-                .out_flac_path = *out_path,
-                .events_path = *events_path,
-                .sample_rate = sample_rate.ValueOr(48000),
-                .gain_db = 0,
-            };
-            if (gain_str) {
-                auto const gain_db = ParseRenderGainDb(*gain_str);
-                if (!gain_db) {
-                    StdPrintF(StdStream::Err,
-                              "Error: invalid --render-gain '{}': must be in [-60, 24] dB\n",
-                              *gain_str);
-                    return 1;
-                }
-                result->gain_db = *gain_db;
-            }
-        } else if (events_path || sample_rate || gain_str) {
-            StdPrintF(StdStream::Err, "Error: --events, --sample-rate and --render-gain require --render\n");
-            return 1;
+    auto const options = ({
+        RunOptions result {};
+        switch ((Command)parsed.id) {
+            case Command::Gui: result = TRY(GuiRunOptions(parsed)); break;
+            case Command::Render: result = TRY(RenderRunOptions(parsed)); break;
+            case Command::Screenshot: result = TRY(ScreenshotRunOptions(parsed)); break;
+            case Command::Count: PanicIfReached();
         }
         result;
     });
 
-    auto const tail = ({
-        RenderTail result =
-            offline_render ? RenderTail {RenderTailUntilSilent {.threshold_db = -90}} : RenderTail {0.25};
-        if (auto const tail_str = cli_args[ToInt(CommandLineArgId::Tail)].Value()) {
-            if (!offline_render && !midi_stdin) {
-                StdPrintF(StdStream::Err, "Error: --tail requires --render or --midi-stdin\n");
-                return 1;
-            }
-            auto const parsed = ParseRenderTail(*tail_str);
-            if (!parsed) {
-                StdPrintF(
-                    StdStream::Err,
-                    "Error: invalid --tail '{}': expected seconds in [0, 3600] or a threshold like -90dB\n",
-                    *tail_str);
-                return 1;
-            }
-            result = *parsed;
-        }
-        result;
-    });
-
-    auto const tempo_bpm = TRY(FloatArgValue(cli_args[ToInt(CommandLineArgId::Tempo)], 20, 999)).ValueOr(120);
-
-    auto const o = Run(
-        {
-            .offline_render = offline_render,
-            .tail = tail,
-            .dso_path = cli_args[ToInt(CommandLineArgId::ClapPluginPath)].Value(),
-            .force_midi_channel_zero = cli_args[ToInt(CommandLineArgId::ForceMidiChannelZero)].was_provided,
-            .screenshot_region = screenshot_region,
-            .screenshot_out_path = screenshot_out_path,
-            .preset_path = cli_args[ToInt(CommandLineArgId::Preset)].Value(),
-            .fixed_window_size = fixed_window_size,
-            .app_id = cli_args[ToInt(CommandLineArgId::AppId)].Value(),
-            .ui_dump_path = cli_args[ToInt(CommandLineArgId::UiDump)].Value(),
-            .tempo_bpm = tempo_bpm,
-            .headless = cli_args[ToInt(CommandLineArgId::Headless)].was_provided,
-            .midi_stdin = midi_stdin,
-        },
-        arena);
+    auto const o = Run(options, arena);
     if (o.HasError()) {
         StdPrintF(StdStream::Err, "Error: {}\n", o.Error());
         return 1;
