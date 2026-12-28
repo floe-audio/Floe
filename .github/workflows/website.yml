@@ -1,0 +1,42 @@
+# Copyright 2026 Sam Windell
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+name: Website
+
+on:
+  push:
+    branches:
+      - develop
+    paths:
+      - "website/**"
+      - ".github/workflows/website.yml"
+  pull_request:
+    branches:
+      - main
+      - develop
+    paths:
+      - "website/**"
+      - ".github/workflows/website.yml"
+
+env:
+  ZIG_GLOBAL_CACHE_DIR: .zig-cache-global
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - uses: DeterminateSystems/nix-installer-action@main
+      - uses: DeterminateSystems/flakehub-cache-action@main
+
+      - run: nix develop --command zig build script:website-build -Dtargets=linux
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
