@@ -46,7 +46,7 @@ ErrorCodeOr<UiSize> ReadImageSize(Span<u8 const> image_data) {
     return UiSize {(u16)width, (u16)height};
 }
 
-static ErrorCodeOr<ImageBytes> DecodeJpgOrPng(Span<u8 const> image_data) {
+ErrorCodeOr<ImageBytes> DecodeImage(Span<u8 const> image_data) {
     // Reject dimensions that don't fit ImageBytes before stb allocates the decoded buffer.
     TRY(ReadImageSize(image_data));
 
@@ -73,8 +73,6 @@ static ErrorCodeOr<ImageBytes> DecodeJpgOrPng(Span<u8 const> image_data) {
         .size = {CheckedCast<u16>(width), CheckedCast<u16>(height)},
     };
 }
-
-ErrorCodeOr<ImageBytes> DecodeImage(Span<u8 const> image_data) { return DecodeJpgOrPng(image_data); }
 
 ErrorCodeOr<ImageBytes> DecodeImageFromFile(String filename, Arena& scratch_arena) {
     auto const file_data = TRY(ReadEntireFile(filename, scratch_arena));
