@@ -11,6 +11,16 @@ import OSTabs, { OSPanel } from '@site/src/components/OSTabs';
 import styles from './download.module.css';
 import useAssetUrl from '@site/src/components/useAssetUrl';
 
+// The Linux CLAP archive in the v2.0.9 release is corrupt and releases can't be changed once published.
+// A repacked archive of the same binary lives in its own release. This stops applying from the next version.
+const linuxClap = data['latest-stable-release-version'] === '2.0.9'
+    ? {
+        name: 'Floe-CLAP-v2.0.9-Linux.tar.gz',
+        url: 'https://github.com/floe-audio/Floe/releases/download/linux-clap-repack-v2.0.9/Floe-CLAP-v2.0.9-Linux.tar.gz',
+        size: '13 MB',
+    }
+    : staticData['Floe-CLAP-Linux'];
+
 function DownloadButton({ href, dataEvent, children, size }) {
     return (
         <a
@@ -120,9 +130,9 @@ function AdditionalDownloads({ os }) {
                 {os === 'linux' && (
                     <>
                         <li>
-                            <a href={staticData['Floe-CLAP-Linux'].url} data-umami-event="Download Linux CLAP">
-                                {staticData['Floe-CLAP-Linux'].name}
-                            </a> ({staticData['Floe-CLAP-Linux'].size})
+                            <a href={linuxClap.url} data-umami-event="Download Linux CLAP">
+                                {linuxClap.name}
+                            </a> ({linuxClap.size})
                         </li>
                         <li>
                             <a href={staticData['Floe-VST3-Linux'].url} data-umami-event="Download Linux VST3">
@@ -209,7 +219,7 @@ export default function Download() {
                                 <OSPanel os="linux">
                                     <p>Run the following command in a terminal to install or update Floe.</p>
                                     <p>CLAP:</p>
-                                    <pre><code>mkdir -p ~/.clap && curl -L {staticData['Floe-CLAP-Linux'].url} | tar -xzf - -C ~/.clap</code></pre>
+                                    <pre><code>mkdir -p ~/.clap && curl -L {linuxClap.url} | tar -xzf - -C ~/.clap</code></pre>
                                     <p>VST3:</p>
                                     <pre><code>mkdir -p ~/.vst3 && curl -L {staticData['Floe-VST3-Linux'].url} | tar -xzf - -C ~/.vst3</code></pre>
 
