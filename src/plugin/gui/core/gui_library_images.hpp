@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "base/threading/async_operation.hpp"
+
 #include "gui/framework/gui_imgui.hpp"
 #include "gui/framework/image.hpp"
 #include "servers/sample_library_server.hpp"
@@ -17,24 +19,10 @@ struct LibraryImages {
         Unavailable, // The library couldn't be found mid-scan, or couldn't be read. Retried soon.
     };
 
-    struct LoadedIcon {
-        Optional<ImageBytes> icon {};
-        Optional<LoadFailure> failure {};
-    };
-
-    struct LoadedBackgrounds {
-        Optional<ImageBytes> background {};
-        Optional<ImageBytes> blurred_background {};
-        Optional<LoadFailure> failure {};
-    };
-
-    using FutureIcon = Future<LoadedIcon>;
-    using FutureBackgrounds = Future<LoadedBackgrounds>;
-
     struct LoadState {
+        bool in_progress {};
         Optional<LoadFailure> failure {};
         TimePoint retry_time {};
-        u32 generation_at_start {};
     };
 
     enum class ImageType : u8 { Icon, Background, BlurredBackground, Count };
@@ -45,24 +33,54 @@ struct LibraryImages {
     LoadState icon_load {};
     LoadState backgrounds_load {};
 
-    // Incremented on invalidation. Results from loads that started before it are discarded.
+    // Incremented on invalidation. Results from loads that were requested before it are discarded.
     u32 generation {};
-
-    // Futures cannot be moved around (for example when a hash table resizes), so they are allocated elsewhere
-    // and we have pointers to them.
-    FutureIcon* loading_icon;
-    FutureBackgrounds* loading_backgrounds;
 
     // Per-frame state.
     Bitset<ToInt(ImageType::Count)> needs_reload {};
 };
 
+struct LibraryIconLoad {
+    sample_lib::LibraryId library_id {};
+    u32 generation {};
+    sample_lib_server::Server* server {};
+    bool log_failure {};
+    u16 desired_width {};
+};
+
+struct LoadedLibraryIcon {
+    OwnedImageBytes icon {};
+    Optional<LibraryImages::LoadFailure> failure {};
+};
+
+struct LibraryBackgroundsLoad {
+    sample_lib::LibraryId library_id {};
+    u32 generation {};
+    sample_lib_server::Server* server {};
+    bool log_failure {};
+    bool load_background {};
+    bool load_blurred_background {};
+    u16 window_width {};
+};
+
+struct LoadedLibraryBackgrounds {
+    OwnedImageBytes background {};
+    OwnedImageBytes blurred_background {};
+    Optional<LibraryImages::LoadFailure> failure {};
+};
+
+LoadedLibraryIcon LoadLibraryIcon(LibraryIconLoad const& request);
+LoadedLibraryBackgrounds LoadLibraryBackgrounds(LibraryBackgroundsLoad const& request);
+
 struct LibraryImagesTable {
-    // Memory for library images is never freed until Shutdown. We do free the pixel data and GPU resources,
-    // but the Futures and table is never freed - they are small and very infrequently changing - simplifying
-    // lifetime management.
+    ThreadPool& thread_pool;
+    AsyncOperation<LibraryIconLoad, LoadedLibraryIcon> icon_loads;
+    AsyncOperation<LibraryBackgroundsLoad, LoadedLibraryBackgrounds> backgrounds_loads;
+
+    // Entries are never removed until Shutdown: they are small and very infrequently changing. We do free
+    // the pixel data and GPU resources.
     Arena arena {PageAllocator::Instance()}; // Never reset.
-    HashTable<sample_lib::LibraryId, LibraryImages, NoHash> table;
+    HashTable<sample_lib::LibraryId, LibraryImages, NoHash> table {};
 };
 
 enum class LibraryImagesTypes : u8 {
@@ -78,7 +96,6 @@ LibraryImages GetLibraryImages(LibraryImagesTable& table,
                                imgui::Context& imgui,
                                sample_lib::LibraryId library_id,
                                sample_lib_server::Server& server,
-                               FloeInstanceIndex instance_index,
                                LibraryImagesTypes needed_types = LibraryImagesTypes::All);
 
 // True when no load is in progress or pending a quick retry. Libraries that aren't installed count as

@@ -4,7 +4,6 @@
 #include "gui/core/gui_library_images.hpp"
 
 #include "build_resources/embedded_files.h"
-#include "clap_interface/plugin.hpp"
 #include "engine/engine.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui/framework/gui_frame.hpp"
@@ -115,137 +114,89 @@ static Optional<ImageBytes> FloeIconPixels() {
     return outcome.ReleaseValue();
 }
 
-static void AsyncLoadIcon(sample_lib::LibraryId lib_id,
-                          imgui::Context const&,
-                          LibraryImages::FutureIcon& result,
-                          sample_lib_server::Server& server,
-                          ThreadPool& thread_pool,
-                          FloeInstanceIndex instance_index,
-                          bool log_failure) {
-    thread_pool.Async(
-        result,
-        ThreadPool::AsyncJob {
-            .work = [lib_id = lib_id,
-                     &server,
-                     log_failure,
-                     desired_icon_size = CheckedCast<u16>(Ceil(WwToPixels(k_library_icon_standard_size)) *
-                                                          2)]() -> LibraryImages::LoadedIcon {
-                Arena scratch_arena {PageAllocator::Instance()};
-                auto const pixels = ({
-                    ImagePixelsOrFailure p = LibraryImages::LoadFailure::Missing;
-                    if (UsesFloeIcon(lib_id)) {
-                        if (auto floe_icon = FloeIconPixels()) p = *floe_icon;
-                    } else {
-                        p = ImagePixelsFromLibrary(lib_id,
-                                                   LibraryImageType::Icon,
-                                                   server,
-                                                   scratch_arena,
-                                                   log_failure);
-                    }
-                    p;
-                });
-                if (pixels.HasError()) return {.failure = pixels.Error()};
-                auto const source = pixels.ReleaseValue();
-                auto const resized =
-                    ResizeImage(source, desired_icon_size, ImagePixelsAllocator::Instance(), scratch_arena);
-                if (!resized) return {.icon = source};
-                source.Free(ImagePixelsAllocator::Instance());
-                return {.icon = *resized};
-            },
-            .on_result_set = [instance_index]() { RequestGuiUpdate(instance_index); },
-        });
+LoadedLibraryIcon LoadLibraryIcon(LibraryIconLoad const& request) {
+    Arena scratch_arena {PageAllocator::Instance()};
+    auto const pixels = ({
+        ImagePixelsOrFailure p = LibraryImages::LoadFailure::Missing;
+        if (UsesFloeIcon(request.library_id)) {
+            if (auto floe_icon = FloeIconPixels()) p = *floe_icon;
+        } else {
+            p = ImagePixelsFromLibrary(request.library_id,
+                                       LibraryImageType::Icon,
+                                       *request.server,
+                                       scratch_arena,
+                                       request.log_failure);
+        }
+        p;
+    });
+    if (pixels.HasError()) return {.failure = pixels.Error()};
+    auto const source = pixels.ReleaseValue();
+    auto const resized =
+        ResizeImage(source, request.desired_width, ImagePixelsAllocator::Instance(), scratch_arena);
+    if (!resized) return {.icon = source};
+    source.Free(ImagePixelsAllocator::Instance());
+    return {.icon = *resized};
 }
 
-static void AsyncLoadBackgrounds(sample_lib::LibraryId lib_id,
-                                 imgui::Context const&,
-                                 LibraryImages::FutureBackgrounds& result,
-                                 bool reload_background,
-                                 bool reload_blurred_background,
-                                 sample_lib_server::Server& server,
-                                 ThreadPool& thread_pool,
-                                 FloeInstanceIndex instance_index,
-                                 bool log_failure) {
-    BlurredImageBackgroundOptions const blur_options {
-        .downscale_factor = Clamp01(29.13f / 100.0f),
+LoadedLibraryBackgrounds LoadLibraryBackgrounds(LibraryBackgroundsLoad const& request) {
+    constexpr BlurredImageBackgroundOptions k_blur_options {
+        .downscale_factor = 29.13f / 100.0f,
         .brightness_scaling_exponent = 62.0f / 100.0f,
-        .overlay_value = Clamp01(14.77f / 100.0f),
-        .overlay_alpha = Clamp01(26.12f / 100.0f),
+        .overlay_value = 14.77f / 100.0f,
+        .overlay_alpha = 26.12f / 100.0f,
         .blur1_radius_percent = 55.0f / 100,
         .blur2_radius_percent = 2.47f / 100,
-        .blur2_alpha = Clamp01(12.92f / 100.0f),
+        .blur2_alpha = 12.92f / 100.0f,
     };
 
-    thread_pool.Async(
-        result,
-        ThreadPool::AsyncJob {
-            .work = [lib_id,
-                     reload_background,
-                     reload_blurred_background,
-                     blur_options,
-                     &server,
-                     log_failure,
-                     window_width = GuiIo().in.window_size.width]() -> LibraryImages::LoadedBackgrounds {
-                Arena scratch_arena {PageAllocator::Instance()};
+    Arena scratch_arena {PageAllocator::Instance()};
 
-                auto const pixels_or_failure = ({
-                    ImagePixelsOrFailure p = LibraryImages::LoadFailure::Missing;
-                    if (lib_id == k_default_background_lib_id) {
-                        auto const image_data = EmbeddedDefaultBackground();
-                        p = MUST(DecodeImage({image_data.data, image_data.size}));
-                    } else {
-                        p = ImagePixelsFromLibrary(lib_id,
-                                                   LibraryImageType::Background,
-                                                   server,
-                                                   scratch_arena,
-                                                   log_failure);
-                    }
-                    p;
-                });
+    auto const pixels_or_failure = ({
+        ImagePixelsOrFailure p = LibraryImages::LoadFailure::Missing;
+        if (request.library_id == k_default_background_lib_id) {
+            auto const image_data = EmbeddedDefaultBackground();
+            p = MUST(DecodeImage({image_data.data, image_data.size}));
+        } else {
+            p = ImagePixelsFromLibrary(request.library_id,
+                                       LibraryImageType::Background,
+                                       *request.server,
+                                       scratch_arena,
+                                       request.log_failure);
+        }
+        p;
+    });
 
-                if (pixels_or_failure.HasError()) return {.failure = pixels_or_failure.Error()};
-                auto const pixels = pixels_or_failure.ReleaseValue();
+    if (pixels_or_failure.HasError()) return {.failure = pixels_or_failure.Error()};
+    auto const pixels = pixels_or_failure.ReleaseValue();
 
-                LibraryImages::LoadedBackgrounds result {};
+    // If the image is quite a lot larger than we need, resize it down to avoid storing a huge image on the
+    // GPU
+    OwnedImageBytes background = pixels;
+    if ((f32)pixels.size.width > (f32)request.window_width * 1.3f)
+        if (auto const resized =
+                ResizeImage(pixels, request.window_width, ImagePixelsAllocator::Instance(), scratch_arena))
+            background = *resized;
 
-                // If the image is quite a lot larger than we need, resize it down to avoid storing a huge
-                // image on the GPU
-                auto background = pixels;
-                if ((f32)pixels.size.width > (f32)window_width * 1.3f) {
-                    if (auto const resized = ResizeImage(pixels,
-                                                         window_width,
-                                                         ImagePixelsAllocator::Instance(),
-                                                         scratch_arena)) {
-                        pixels.Free(ImagePixelsAllocator::Instance());
-                        background = *resized;
-                    }
-                }
+    LoadedLibraryBackgrounds result {};
 
-                if (reload_background) result.background = background;
+    if (request.load_blurred_background)
+        result.blurred_background = CreateBlurredLibraryBackground(background.bytes,
+                                                                   ImagePixelsAllocator::Instance(),
+                                                                   scratch_arena,
+                                                                   k_blur_options);
 
-                if (reload_blurred_background)
-                    result.blurred_background =
-                        CreateBlurredLibraryBackground(background,
-                                                       ImagePixelsAllocator::Instance(),
-                                                       scratch_arena,
-                                                       blur_options);
+    if (request.load_background) result.background = Move(background);
 
-                if (!reload_background) background.Free(ImagePixelsAllocator::Instance());
-
-                return result;
-            },
-            .on_result_set = [instance_index]() { RequestGuiUpdate(instance_index); },
-            .priority = JobPriority::High,
-        });
+    return result;
 }
 
 constexpr auto k_background_type_bits =
     Array {ToInt(LibraryImages::ImageType::Background), ToInt(LibraryImages::ImageType::BlurredBackground)};
 
 LibraryImages GetLibraryImages(LibraryImagesTable& table,
-                               imgui::Context& imgui,
+                               imgui::Context&,
                                sample_lib::LibraryId lib_id,
                                sample_lib_server::Server& server,
-                               FloeInstanceIndex instance_index,
                                LibraryImagesTypes needed_types) {
     ASSERT(g_is_logical_main_thread);
 
@@ -256,23 +207,17 @@ LibraryImages GetLibraryImages(LibraryImagesTable& table,
 
     if ((needed_types & LibraryImagesTypes::Icon) &&
         images.needs_reload.Get(ToInt(LibraryImages::ImageType::Icon))) {
-        bool load = false;
-        if (!images.loading_icon) {
-            images.loading_icon = table.arena.New<LibraryImages::FutureIcon>();
-            load = true;
-        } else if (images.loading_icon->IsInactive()) {
-            load = true;
-        }
-
-        if (load) {
-            images.icon_load.generation_at_start = images.generation;
-            AsyncLoadIcon(lib_id,
-                          imgui,
-                          *images.loading_icon,
-                          server,
-                          server.thread_pool,
-                          instance_index,
-                          !images.icon_load.failure.HasValue());
+        if (!images.icon_load.in_progress) {
+            images.icon_load.in_progress = true;
+            auto& pending = NewRequest(table.icon_loads);
+            pending.request = {
+                .library_id = lib_id,
+                .generation = images.generation,
+                .server = &server,
+                .log_failure = !images.icon_load.failure.HasValue(),
+                .desired_width = CheckedCast<u16>(Ceil(WwToPixels(k_library_icon_standard_size)) * 2),
+            };
+            Submit(table.icon_loads, table.thread_pool, pending);
         }
 
         images.needs_reload.Clear(ToInt(LibraryImages::ImageType::Icon));
@@ -280,25 +225,20 @@ LibraryImages GetLibraryImages(LibraryImagesTable& table,
 
     if ((needed_types & LibraryImagesTypes::Backgrounds) &&
         images.needs_reload.AnySetInSpan(k_background_type_bits)) {
-        bool load = false;
-        if (!images.loading_backgrounds) {
-            images.loading_backgrounds = table.arena.New<LibraryImages::FutureBackgrounds>();
-            load = true;
-        } else if (images.loading_backgrounds->IsInactive()) {
-            load = true;
-        }
-
-        if (load) {
-            images.backgrounds_load.generation_at_start = images.generation;
-            AsyncLoadBackgrounds(lib_id,
-                                 imgui,
-                                 *images.loading_backgrounds,
-                                 images.needs_reload.Get(ToInt(LibraryImages::ImageType::Background)),
-                                 images.needs_reload.Get(ToInt(LibraryImages::ImageType::BlurredBackground)),
-                                 server,
-                                 server.thread_pool,
-                                 instance_index,
-                                 !images.backgrounds_load.failure.HasValue());
+        if (!images.backgrounds_load.in_progress) {
+            images.backgrounds_load.in_progress = true;
+            auto& pending = NewRequest(table.backgrounds_loads);
+            pending.request = {
+                .library_id = lib_id,
+                .generation = images.generation,
+                .server = &server,
+                .log_failure = !images.backgrounds_load.failure.HasValue(),
+                .load_background = images.needs_reload.Get(ToInt(LibraryImages::ImageType::Background)) != 0,
+                .load_blurred_background =
+                    images.needs_reload.Get(ToInt(LibraryImages::ImageType::BlurredBackground)) != 0,
+                .window_width = GuiIo().in.window_size.width,
+            };
+            Submit(table.backgrounds_loads, table.thread_pool, pending);
         }
 
         images.needs_reload.ClearBits(k_background_type_bits);
@@ -331,26 +271,11 @@ void InvalidateAllLibraryImages(LibraryImagesTable& table, Renderer& renderer) {
         Invalidate(imgs, renderer);
 }
 
-static void FreeLoadedBackgrounds(LibraryImages::LoadedBackgrounds const& backgrounds) {
-    if (backgrounds.background) backgrounds.background->Free(ImagePixelsAllocator::Instance());
-    if (backgrounds.blurred_background)
-        backgrounds.blurred_background->Free(ImagePixelsAllocator::Instance());
-}
-
 void Shutdown(LibraryImagesTable& table) {
     ASSERT(g_is_logical_main_thread);
 
-    for (auto [_, imgs, _] : table.table) {
-        if (imgs.loading_icon) {
-            if (auto const loaded = imgs.loading_icon->ShutdownAndRelease(60000u))
-                if (loaded->icon) loaded->icon->Free(ImagePixelsAllocator::Instance());
-        }
-
-        if (imgs.loading_backgrounds) {
-            if (auto const loaded = imgs.loading_backgrounds->ShutdownAndRelease(60000u))
-                FreeLoadedBackgrounds(*loaded);
-        }
-    }
+    Shutdown(table.icon_loads, table.thread_pool);
+    Shutdown(table.backgrounds_loads, table.thread_pool);
 }
 
 static void
@@ -382,8 +307,8 @@ static bool ShouldLoad(LibraryImages::LoadState const& state) {
 }
 
 bool IsSettled(LibraryImages const& imgs) {
-    if (imgs.loading_icon && imgs.loading_icon->IsInProgress()) return false;
-    if (imgs.loading_backgrounds && imgs.loading_backgrounds->IsInProgress()) return false;
+    if (imgs.icon_load.in_progress) return false;
+    if (imgs.backgrounds_load.in_progress) return false;
     if (imgs.icon_load.failure == LibraryImages::LoadFailure::Unavailable) return false;
     if (imgs.backgrounds_load.failure == LibraryImages::LoadFailure::Unavailable) return false;
     return true;
@@ -394,53 +319,51 @@ void BeginFrame(LibraryImagesTable& table) {
 
     auto& renderer = *GuiIo().in.renderer;
 
-    for (auto [lib_id, imgs, _] : table.table) {
-        if (imgs.loading_icon) {
-            if (auto result = imgs.loading_icon->TryReleaseResult()) {
-                if (imgs.icon_load.generation_at_start != imgs.generation) {
-                    if (result->icon) result->icon->Free(ImagePixelsAllocator::Instance());
-                } else if (result->icon) {
-                    imgs.icon = CreateImageIdChecked(renderer, *result->icon);
-                    imgs.icon_load.failure = k_nullopt;
-                } else {
-                    ASSERT(result->failure.HasValue());
-                    RecordLoadFailure(imgs.icon_load, *result->failure, Hash(lib_id) ^ SourceLocationHash());
-                }
-            }
+    while (auto loaded = TryCollect(table.icon_loads, table.thread_pool)) {
+        auto const lib_id = loaded->request.library_id;
+        auto& imgs = *table.table.Find(lib_id);
+        imgs.icon_load.in_progress = false;
+        if (loaded->request.generation != imgs.generation) continue;
+
+        if (loaded->result.icon) {
+            imgs.icon = CreateImageIdChecked(renderer, loaded->result.icon.Take());
+            imgs.icon_load.failure = k_nullopt;
+        } else {
+            ASSERT(loaded->result.failure.HasValue());
+            RecordLoadFailure(imgs.icon_load, *loaded->result.failure, Hash(lib_id) ^ SourceLocationHash());
         }
+    }
 
-        if (imgs.loading_backgrounds) {
-            if (auto result = imgs.loading_backgrounds->TryReleaseResult()) {
-                if (imgs.backgrounds_load.generation_at_start != imgs.generation) {
-                    FreeLoadedBackgrounds(*result);
-                } else if (result->failure) {
-                    RecordLoadFailure(imgs.backgrounds_load,
-                                      *result->failure,
-                                      Hash(lib_id) ^ SourceLocationHash());
-                } else {
-                    if (result->background)
-                        imgs.background = CreateImageIdChecked(renderer, *result->background);
-                    if (result->blurred_background)
-                        imgs.blurred_background = CreateImageIdChecked(renderer, *result->blurred_background);
-                    imgs.backgrounds_load.failure = k_nullopt;
-                }
-            }
+    while (auto loaded = TryCollect(table.backgrounds_loads, table.thread_pool)) {
+        auto const lib_id = loaded->request.library_id;
+        auto& imgs = *table.table.Find(lib_id);
+        imgs.backgrounds_load.in_progress = false;
+        if (loaded->request.generation != imgs.generation) continue;
+
+        auto& result = loaded->result;
+        if (result.failure) {
+            RecordLoadFailure(imgs.backgrounds_load, *result.failure, Hash(lib_id) ^ SourceLocationHash());
+        } else {
+            if (result.background) imgs.background = CreateImageIdChecked(renderer, result.background.Take());
+            if (result.blurred_background)
+                imgs.blurred_background = CreateImageIdChecked(renderer, result.blurred_background.Take());
+            imgs.backgrounds_load.failure = k_nullopt;
         }
+    }
 
-        // Check if we need to reload any images. We don't actually do the loading here because we want to
-        // defer it to the point where we know that the images are actually needed.
-        {
-            imgs.needs_reload.ClearAll();
+    // Check if we need to reload any images. We don't actually do the loading here because we want to defer
+    // it to the point where we know that the images are actually needed.
+    for (auto [_, imgs, _] : table.table) {
+        imgs.needs_reload.ClearAll();
 
-            if (!renderer.ImageIdIsValid(imgs.icon) && ShouldLoad(imgs.icon_load))
-                imgs.needs_reload.Set(ToInt(LibraryImages::ImageType::Icon));
+        if (!renderer.ImageIdIsValid(imgs.icon) && ShouldLoad(imgs.icon_load))
+            imgs.needs_reload.Set(ToInt(LibraryImages::ImageType::Icon));
 
-            if (ShouldLoad(imgs.backgrounds_load)) {
-                if (!renderer.ImageIdIsValid(imgs.background))
-                    imgs.needs_reload.Set(ToInt(LibraryImages::ImageType::Background));
-                if (!renderer.ImageIdIsValid(imgs.blurred_background))
-                    imgs.needs_reload.Set(ToInt(LibraryImages::ImageType::BlurredBackground));
-            }
+        if (ShouldLoad(imgs.backgrounds_load)) {
+            if (!renderer.ImageIdIsValid(imgs.background))
+                imgs.needs_reload.Set(ToInt(LibraryImages::ImageType::Background));
+            if (!renderer.ImageIdIsValid(imgs.blurred_background))
+                imgs.needs_reload.Set(ToInt(LibraryImages::ImageType::BlurredBackground));
         }
     }
 }

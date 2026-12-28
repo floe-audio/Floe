@@ -282,7 +282,6 @@ static bool InstBrowserWaveformItems(GuiBuilder& builder,
                                            builder.imgui,
                                            sample_lib::k_waveform_library_id,
                                            context.sample_library_server,
-                                           context.engine.instance_index,
                                            LibraryImagesTypes::Icon);
         decltype(BrowserItemOptions::icons) result {};
         Append(result, imgs.icon ? ItemIcon {*imgs.icon} : ItemIcon {ItemIconType::None});
@@ -440,7 +439,6 @@ static void InstBrowserItems(GuiBuilder& builder, InstBrowserContext& context, I
                                                                builder.imgui,
                                                                lib.id,
                                                                context.sample_library_server,
-                                                               context.engine.instance_index,
                                                                LibraryImagesTypes::Icon);
                             if (imgs.icon)
                                 lib_icon = *imgs.icon;

@@ -41,7 +41,6 @@ void DrawMidBlurredBackground(GuiState& g,
                                      g.imgui,
                                      library_id,
                                      g.shared_engine_systems.sample_library_server,
-                                     g.engine.instance_index,
                                      LibraryImagesTypes::Backgrounds);
 
         if (imgs.blurred_background) {
@@ -118,7 +117,6 @@ void DrawMidPanelBackgroundImage(GuiState& g, sample_lib::LibraryId library_id) 
                                      g.imgui,
                                      library_id,
                                      g.shared_engine_systems.sample_library_server,
-                                     g.engine.instance_index,
                                      LibraryImagesTypes::Backgrounds);
         if (imgs.background) {
             auto tex = GuiIo().in.renderer->GetTextureFromImage(*imgs.background);

@@ -1395,7 +1395,6 @@ static Optional<ImageID> LoadedCollectionIcon(GuiBuilder& builder, CollectionIco
                                        builder.imgui,
                                        *source.library_id,
                                        source.sample_library_server,
-                                       source.instance_index,
                                        LibraryImagesTypes::Icon);
     if (imgs.icon && *imgs.icon != k_invalid_image_id) return imgs.icon;
     return k_nullopt;
@@ -3044,7 +3043,6 @@ static void DoLibraryValues(GuiBuilder& builder,
                                                builder.imgui,
                                                lib_id,
                                                context.sample_library_server,
-                                               library_filters.instance_index,
                                                LibraryImagesTypes::Icon);
 
             auto const button = DoFilterButton(

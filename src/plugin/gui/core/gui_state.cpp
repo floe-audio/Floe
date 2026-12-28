@@ -218,6 +218,20 @@ GuiState::GuiState(Engine& engine)
           .wake = [instance_index = engine.instance_index]() { RequestGuiUpdate(instance_index); },
           .priority = JobPriority::High,
       }
+    , library_images {
+          .thread_pool = engine.shared_engine_systems.thread_pool,
+          .icon_loads {
+              .policy = AsyncOperationPolicy::Concurrent,
+              .work = LoadLibraryIcon,
+              .wake = [instance_index = engine.instance_index]() { RequestGuiUpdate(instance_index); },
+          },
+          .backgrounds_loads {
+              .policy = AsyncOperationPolicy::Concurrent,
+              .work = LoadLibraryBackgrounds,
+              .wake = [instance_index = engine.instance_index]() { RequestGuiUpdate(instance_index); },
+              .priority = JobPriority::High,
+          },
+      }
     , sample_lib_server_async_channel(sample_lib_server::OpenAsyncCommsChannel(
           engine.shared_engine_systems.sample_library_server,
           {

@@ -268,7 +268,6 @@ void IrBrowserItems(GuiBuilder& builder, IrBrowserContext& context, IrBrowserSta
                                                                              builder.imgui,
                                                                              lib.id,
                                                                              context.sample_library_server,
-                                                                             context.engine.instance_index,
                                                                              LibraryImagesTypes::Icon);
                                           if (imgs.icon)
                                               lib_icon = *imgs.icon;

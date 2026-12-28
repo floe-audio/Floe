@@ -366,7 +366,6 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
                                            g.imgui,
                                            sample_inst_id.library,
                                            g.shared_engine_systems.sample_library_server,
-                                           g.engine.instance_index,
                                            LibraryImagesTypes::Icon);
         if (imgs.icon) icon_tex = GuiIo().in.renderer->GetTextureFromImage(*imgs.icon);
     }

@@ -145,7 +145,7 @@ struct GuiState : EngineListener {
     Optional<ImageID> floe_logo_image {};
     AsyncOperation<LogoImageDecode, OwnedImageBytes> floe_logo_decode;
 
-    LibraryImagesTable library_images {};
+    LibraryImagesTable library_images;
 
     Optional<DraggingFX> dragging_fx_unit {};
     Optional<DraggingFX> dragging_fx_switch {};

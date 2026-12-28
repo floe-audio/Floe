@@ -545,7 +545,6 @@ void PresetBrowserItems(GuiBuilder& builder, PresetBrowserContext& context, Pres
                                                                builder.imgui,
                                                                lib_id,
                                                                context.sample_library_server,
-                                                               context.engine.instance_index,
                                                                LibraryImagesTypes::Icon);
                             if (!imgs.icon)
                                 ++num_unknown;

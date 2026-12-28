@@ -149,7 +149,6 @@ static void DoPresetInfo(GuiBuilder& builder, GuiState& g, GuiFrameContext const
                                                    g.imgui,
                                                    *first_lib_id,
                                                    g.shared_engine_systems.sample_library_server,
-                                                   g.engine.instance_index,
                                                    LibraryImagesTypes::Icon);
                 if (imgs.icon) {
                     DoBox(builder,
