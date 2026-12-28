@@ -842,6 +842,37 @@ TEST_CASE(TestParseCommandLineMessages) {
               with_hint("Option --prune doesn't take a value", k_pack_hint));
     }
 
+    SUBCASE("options before the command") {
+        auto const initial_level = GetLogLevel();
+        DEFER { SetLogLevel(initial_level); };
+
+        for (auto const& argv : Array {
+                 Array {"tool", "--log-level", "error", "pack", "x"},
+                 Array {"tool", "pack", "x", "--log-level", "error"},
+             }) {
+            SetLogLevel(LogLevel::Debug);
+            AllocatingWriter output {a};
+            auto const o =
+                ParseCommandLineSubcommands(output.writer, a, {(int)argv.size, argv.data}, k_subs, {});
+            auto const parsed = REQUIRE_UNWRAP(o);
+            CHECK(parsed.positionals == Array {"x"_s});
+            CHECK(GetLogLevel() == LogLevel::Error);
+        }
+
+        check(Array {"tool", "--log-level=error"},
+              CliError::InvalidArguments,
+              with_hint("A command is required", k_top_hint));
+        check(Array {"tool", "--log-level", "bogus", "pack"},
+              CliError::InvalidArguments,
+              with_hint("Unknown log level: bogus", k_top_hint));
+        check(Array {"tool", "--log-level"},
+              CliError::InvalidArguments,
+              with_hint("Option --log-level requires a value", k_top_hint));
+        check(Array {"tool", "--prune", "pack"},
+              CliError::InvalidArguments,
+              with_hint("Unknown option: --prune", k_top_hint));
+    }
+
     SUBCASE("all forms of requesting help are equivalent") {
         auto const help_output = [&](Span<char const* const> argv) {
             AllocatingWriter output {a};
@@ -855,6 +886,7 @@ TEST_CASE(TestParseCommandLineMessages) {
         CHECK(ContainsSpan(top, "Commands:"_s));
         CHECK_EQ(help_output(Array {"tool", "-h"}), top);
         CHECK_EQ(help_output(Array {"tool", "help"}), top);
+        CHECK_EQ(help_output(Array {"tool", "--log-level=debug", "--help"}), top);
 
         auto const pack = help_output(Array {"tool", "pack", "--help"});
         CHECK(ContainsSpan(pack, "--prune"_s));

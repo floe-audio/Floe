@@ -17,8 +17,7 @@ struct CommandLineArgDefinition {
     char short_key {}; // optional single-character alias, used as -x. 0 means unset.
 };
 
-// Synthetic definition for the universally-supported --log-level flag (handled by ParseCommandLineArgs,
-// not part of any tool's arg list). Listed in --help output via PrintUsage.
+// Options that the parser handles itself, for every program and command. Not part of any tool's arg list.
 constexpr CommandLineArgDefinition k_log_level_arg_def {
     .id = 0,
     .key = "log-level"_s,
@@ -27,6 +26,16 @@ constexpr CommandLineArgDefinition k_log_level_arg_def {
     .required = false,
     .num_values = 1,
 };
+constexpr CommandLineArgDefinition k_help_arg_def {
+    .key = "help"_s,
+    .description = "Print help and exit"_s,
+    .short_key = 'h',
+};
+constexpr CommandLineArgDefinition k_version_arg_def {
+    .key = "version"_s,
+    .description = "Print the version and exit"_s,
+};
+constexpr auto k_implicit_arg_defs = Array {k_log_level_arg_def, k_help_arg_def, k_version_arg_def};
 
 struct CommandLineArg {
     Optional<String> Value() const {
@@ -136,6 +145,13 @@ PUBLIC usize ArgKeyAndValuesSize(CommandLineArgDefinition const& arg) {
     return size;
 }
 
+PUBLIC usize ArgDescriptionColumn(Span<CommandLineArgDefinition const> args) {
+    usize column = 0;
+    for (auto const& arg : args)
+        column = Max(column, ArgKeyAndValuesSize(arg) + 2);
+    return column;
+}
+
 PUBLIC ErrorCodeOr<void>
 PrintArgDefinition(Writer& writer, CommandLineArgDefinition const& arg, usize description_column) {
     TRY(PrintArgKeyAndValues(writer, arg));
@@ -169,11 +185,7 @@ PUBLIC ErrorCodeOr<void> PrintUsage(Writer& writer,
         }
     }
 
-    usize description_column = 0;
-    for (auto const& arg : args)
-        description_column = Max(description_column, ArgKeyAndValuesSize(arg) + 2);
-    for (auto const& arg : implicit_args)
-        description_column = Max(description_column, ArgKeyAndValuesSize(arg) + 2);
+    auto const description_column = Max(ArgDescriptionColumn(args), ArgDescriptionColumn(implicit_args));
 
     if (FindIf(args, [](auto const& arg) { return arg.required; })) {
         TRY(FormatToWriter(writer, "\nRequired arguments:\n"));
@@ -236,6 +248,21 @@ PUBLIC KeyVal SplitKeyAndInlineValue(String arg) {
     return KeyVal {arg, ""_s};
 }
 
+// Writes a message and returns false if the level isn't valid.
+PUBLIC ErrorCodeOr<bool> TrySetLogLevel(Writer& writer, String typed_option, String level_name) {
+    if (!level_name.size) {
+        TRY(FormatToWriter(writer, "Option {} requires a value\n", typed_option));
+        return false;
+    }
+    auto const level = ParseLogLevelName(level_name);
+    if (!level) {
+        TRY(FormatToWriter(writer, "Unknown log level: {}\n", level_name));
+        return false;
+    }
+    SetLogLevel(*level);
+    return true;
+}
+
 } // namespace detail
 
 // Supports things like:
@@ -289,6 +316,20 @@ enum class CliError : u8 {
 extern ErrorCodeCategory const g_cli_error_code_category;
 PUBLIC ErrorCodeCategory const& ErrorCategoryForEnum(CliError) { return g_cli_error_code_category; }
 
+struct ImplicitArgDefsOptions {
+    bool log_level;
+    bool help;
+    bool version;
+};
+
+PUBLIC BoundedArray<CommandLineArgDefinition, 3> ImplicitArgDefs(ImplicitArgDefsOptions options) {
+    BoundedArray<CommandLineArgDefinition, 3> result {};
+    if (options.log_level) Append(result, k_log_level_arg_def);
+    if (options.help) Append(result, k_help_arg_def);
+    if (options.version) Append(result, k_version_arg_def);
+    return result;
+}
+
 struct ParseCommandLineArgsOptions {
     bool handle_help_option = true;
     bool print_usage_on_error = true;
@@ -304,9 +345,11 @@ PUBLIC ErrorCodeOr<ParsedCommandLine> ParseCommandLineArgs(Writer& writer,
                                                            Span<String const> args,
                                                            Span<CommandLineArgDefinition const> arg_defs,
                                                            ParseCommandLineArgsOptions options = {}) {
-    auto const implicit_args = options.handle_log_level_option
-                                   ? Span<CommandLineArgDefinition const> {&k_log_level_arg_def, 1}
-                                   : Span<CommandLineArgDefinition const> {};
+    auto const implicit_args = ImplicitArgDefs({
+        .log_level = options.handle_log_level_option,
+        .help = options.handle_help_option,
+        .version = options.version.size != 0,
+    });
 
     auto error = [&](CliError e) -> ErrorCode {
         if (options.print_usage_on_error) {
@@ -413,16 +456,8 @@ PUBLIC ErrorCodeOr<ParsedCommandLine> ParseCommandLineArgs(Writer& writer,
         }
 
         if (is_log_level) {
-            if (!values.size) {
-                TRY(FormatToWriter(writer, "Option {} requires a value\n", typed_option));
+            if (!TRY(detail::TrySetLogLevel(writer, typed_option, values.size ? values[0] : ""_s)))
                 return error(CliError::InvalidArguments);
-            }
-            auto const level = ParseLogLevelName(values[0]);
-            if (!level) {
-                TRY(FormatToWriter(writer, "Unknown log level: {}\n", values[0]));
-                return error(CliError::InvalidArguments);
-            }
-            SetLogLevel(*level);
             continue;
         }
 
@@ -537,7 +572,7 @@ ParseCommandLineArgsStandard(Arena& arena,
 //   <exe> <verb> --help   -> per-verb help, returns HelpRequested. Also: <verb> -h, help <verb>
 //   <exe> --version       -> prints version, returns VersionRequested
 //
-// --log-level is per-verb only (no pre-verb position is recognised).
+// The options that the parser handles itself (k_implicit_arg_defs) are accepted before the verb too.
 struct CommandLineSubcommand {
     u32 id; // normally an enum, matches the verb's index
     String name; // verb token, e.g. "inspect"
@@ -564,7 +599,8 @@ struct ParseSubcommandsOptions {
 PUBLIC ErrorCodeOr<void> PrintSubcommandsUsage(Writer& writer,
                                                String exe_name,
                                                String description,
-                                               Span<CommandLineSubcommand const> subs) {
+                                               Span<CommandLineSubcommand const> subs,
+                                               Span<CommandLineArgDefinition const> implicit_args = {}) {
     if (description.size) {
         TRY(PrintWrapped(writer, description, 0));
         TRY(writer.WriteChar('\n'));
@@ -582,6 +618,13 @@ PUBLIC ErrorCodeOr<void> PrintSubcommandsUsage(Writer& writer,
         TRY(writer.WriteCharRepeated(' ', (max_name - s.name.size) + 2));
         TRY(PrintWrapped(writer, s.description, max_name + 4));
     }
+
+    if (implicit_args.size) {
+        TRY(FormatToWriter(writer, "\nOptions (before or after the command):\n"));
+        for (auto const& arg : implicit_args)
+            TRY(PrintArgDefinition(writer, arg, ArgDescriptionColumn(implicit_args)));
+    }
+
     TRY(FormatToWriter(writer, "\nRun '{} <command> --help' for more information on a command.\n", exe_name));
     return k_success;
 }
@@ -595,7 +638,15 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
     auto const program_name = path::Filename(FromNullTerminated(argv.args[0]));
 
     auto print_top_help = [&]() {
-        return PrintSubcommandsUsage(writer, program_name, options.description, subs);
+        return PrintSubcommandsUsage(writer,
+                                     program_name,
+                                     options.description,
+                                     subs,
+                                     ImplicitArgDefs({
+                                         .log_level = options.handle_log_level_option,
+                                         .help = true,
+                                         .version = options.version.size != 0,
+                                     }));
     };
 
     auto error = [&](CliError e) -> ErrorCode {
@@ -606,21 +657,47 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
         return ErrorCode {e};
     };
 
-    if (argv.size < 2) {
+    auto args = Span<String const> {ArgsToStringsSpan(arena, argv, /*include_program_name=*/false)};
+
+    while (args.size) {
+        auto const type = detail::ClassifyArg(args[0]);
+        if (type == detail::ArgType::None) break;
+        auto const prefix_size = detail::ArgPrefixSize(type);
+        auto const [key, inline_value] = detail::SplitKeyAndInlineValue(args[0].SubSpan(prefix_size));
+        auto const typed_option = args[0].SubSpan(0, prefix_size + key.size);
+        args = args.SubSpan(1);
+
+        if (detail::IsHelpKey(key)) {
+            TRY(print_top_help());
+            return ErrorCode {CliError::HelpRequested};
+        }
+        if (options.version.size && key == k_version_arg_def.key) {
+            TRY(FormatToWriter(writer, "Version {}\n", options.version));
+            return ErrorCode {CliError::VersionRequested};
+        }
+        if (options.handle_log_level_option && key == k_log_level_arg_def.key) {
+            auto level_name = inline_value;
+            if (!level_name.size && args.size && detail::ClassifyArg(args[0]) == detail::ArgType::None) {
+                level_name = args[0];
+                args = args.SubSpan(1);
+            }
+            if (!TRY(detail::TrySetLogLevel(writer, typed_option, level_name)))
+                return error(CliError::InvalidArguments);
+            continue;
+        }
+        TRY(FormatToWriter(writer, "Unknown option: {}\n", typed_option));
+        return error(CliError::InvalidArguments);
+    }
+
+    if (!args.size) {
         TRY(FormatToWriter(writer, "A command is required\n"));
         return error(CliError::InvalidArguments);
     }
 
-    auto const args = ArgsToStringsSpan(arena, argv, /*include_program_name=*/false);
     auto const is_help_command = args[0] == k_help_command_name;
-
-    if (args[0] == "--help"_s || args[0] == "-h"_s || (is_help_command && args.size == 1)) {
+    if (is_help_command && args.size == 1) {
         TRY(print_top_help());
         return ErrorCode {CliError::HelpRequested};
-    }
-    if (options.version.size && args[0] == "--version"_s) {
-        TRY(FormatToWriter(writer, "Version {}\n", options.version));
-        return ErrorCode {CliError::VersionRequested};
     }
 
     auto const verb = is_help_command ? args[1] : args[0];
@@ -633,8 +710,7 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
 
     auto const sub_program_name = FormatJoin(arena, Array {program_name, " "_s, sub.name});
     auto const help_args = Array {"--help"_s};
-    auto const after_verb =
-        is_help_command ? Span<String const> {help_args} : Span<String const> {args}.SubSpan(1);
+    auto const after_verb = is_help_command ? Span<String const> {help_args} : args.SubSpan(1);
 
     auto result = TRY(ParseCommandLineArgs(writer,
                                            arena,

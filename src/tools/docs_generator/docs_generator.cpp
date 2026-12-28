@@ -311,7 +311,8 @@ static ErrorCodeOr<void> WritePackagerData(json::WriteContext& ctx) {
     MUST(PrintSubcommandsUsage(packager_help.writer,
                                "floe-packager",
                                k_packager_description,
-                               k_packager_subcommands));
+                               k_packager_subcommands,
+                               k_implicit_arg_defs));
     for (auto const& sub : k_packager_subcommands) {
         packager_help.AppendChar('\n');
         auto const sub_name = FormatJoin(scratch, Array {"floe-packager "_s, sub.name});
