@@ -180,13 +180,10 @@ namespace detail {
 enum class ArgType : u8 { Short, Long, None };
 
 PUBLIC ArgType ClassifyArg(String arg) {
-    if (arg.size < 2) return ArgType::None;
-    if (arg[0] == '-' && IsAlphanum(arg[1])) return ArgType::Short;
-    if (arg.size > 2) {
-        if (arg[0] == '-' && arg[1] == '-') return ArgType::Long;
-        if (arg[0] == '-' && IsAlphanum(arg[1]) && arg[2] == '=') return ArgType::Short;
-    }
-    return ArgType::None;
+    if (arg.size < 2 || arg[0] != '-') return ArgType::None;
+    if (arg[1] == '-') return arg.size > 2 ? ArgType::Long : ArgType::None;
+    // Anything else is a value, notably negative numbers: "-6", "-.5", "-90dB".
+    return IsAlpha(arg[1]) ? ArgType::Short : ArgType::None;
 }
 
 PUBLIC usize ArgPrefixSize(ArgType type) {
@@ -655,6 +652,8 @@ consteval Array<CommandLineArgDefinition, N> MakeCommandLineArgDefs(CommandLineA
         if (arg.num_values != 0 && !arg.value_type.size) throw "MakeCommandLineArgDefs: value_type is empty";
         if (detail::IsHelpKey(arg.key) || arg.short_key == 'h')
             throw "MakeCommandLineArgDefs: 'help' and 'h' are reserved";
+        if (arg.short_key && !IsAlpha(arg.short_key))
+            throw "MakeCommandLineArgDefs: short_key must be a letter, so that negative numbers are values";
 
         for (auto const& other_arg : args) {
             if (&arg == &other_arg) continue;

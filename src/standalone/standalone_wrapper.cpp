@@ -1602,7 +1602,7 @@ static int Main(ArgsCstr args) {
             .id = (u32)CommandLineArgId::RenderGain,
             .key = "render-gain",
             .description =
-                "Gain applied to --render output before it's written, so hot sounds don't clip, e.g. '--render-gain=-12'. Use '=' for negative values. Default 0.",
+                "Gain applied to --render output before it's written, so hot sounds don't clip, e.g. '--render-gain -12'. Default 0.",
             .value_type = "dB",
             .required = false,
             .num_values = 1,

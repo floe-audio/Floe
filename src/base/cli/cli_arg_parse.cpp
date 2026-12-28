@@ -536,6 +536,23 @@ TEST_CASE(TestParseCommandLineArgs) {
             CHECK(o.Error() == CliError::InvalidArguments);
         }
 
+        SUBCASE("negative numbers are values") {
+            auto const o = ParseCommandLineArgs(
+                writer,
+                a,
+                "my-program",
+                Array {"--a-arg"_s, "-90dB", "--d-arg", "-6", "-.5", "--e-arg", "-1", "2"},
+                k_arg_defs,
+                {
+                    .handle_help_option = false,
+                    .print_usage_on_error = false,
+                });
+            auto const args = REQUIRE_UNWRAP(o);
+            CHECK(args[ToInt(ArgId::A)].values == Array {"-90dB"_s});
+            CHECK(args[ToInt(ArgId::D)].values == Array {"-6"_s, "-.5"_s});
+            CHECK(args[ToInt(ArgId::E)].values == Array {"-1"_s, "2"_s});
+        }
+
         SUBCASE("last one wins for repeats of a fixed-arity option") {
             auto const o = ParseCommandLineArgs(writer,
                                                 a,
