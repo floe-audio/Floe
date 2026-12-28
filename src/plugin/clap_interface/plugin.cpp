@@ -26,6 +26,7 @@
 #include "shared/app/error_reporting.hpp"
 #include "shared/app/global.hpp"
 #include "shared/app/preferences.hpp"
+#include "shared/app/sentry.hpp"
 #include "shared/descriptors/param_descriptors.hpp"
 
 #include "dsp/scoped_fp_environment.hpp"

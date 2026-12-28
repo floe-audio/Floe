@@ -9,7 +9,6 @@
 #include "shared/app/paths.hpp"
 #include "shared/app/persistent_store.hpp"
 #include "shared/app/preferences.hpp"
-#include "shared/app/sentry.hpp"
 
 #include "check_for_update.hpp"
 #include "clap/plugin.h"
