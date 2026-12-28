@@ -93,12 +93,6 @@ let
       rev = "dfbebc36e7a17a0f9511798c1bd77d96f0e74413";
       hash = "sha256-AbBnvCxz+JE93cTMrQm6Hcjs9b1XXwrsDZ4PMQWcAfQ=";
     };
-    "N-V-__8AAPfYAwBFAs1WLASNXb7nC15FRXupKUjAJU4DTU4B" = fetchZigGit {
-      name = "ebur128";
-      url = "https://github.com/jiixyj/libebur128";
-      rev = "1f3fc73c9526c462405613e4fedca5d0f9fad9fc";
-      hash = "sha256-Ri6gZCPV/HSFlHNgmu7Duh07ukpHI4xYOsTH/5MNWeQ=";
-    };
     "N-V-__8AAHSrwgDkuwylGkEyZxj-_xKsppp8z8563UYjXs2B" = fetchzip {
       name = "flac";
       url = "https://github.com/xiph/flac/releases/download/1.5.0/flac-1.5.0.tar.xz";

@@ -329,7 +329,6 @@ fn applyUniversalSettings(
     step.root_module.addIncludePath(ctx.dep_clap.path("include"));
     step.root_module.addIncludePath(ctx.dep_icon_font_cpp_headers.path(""));
     step.root_module.addIncludePath(ctx.dep_dr_libs.path(""));
-    step.root_module.addIncludePath(ctx.dep_ebur128.path("ebur128"));
     step.root_module.addIncludePath(ctx.dep_flac.path("include"));
     step.root_module.addIncludePath(ctx.dep_lua.path(""));
     step.root_module.addIncludePath(ctx.dep_pugl.path("include"));
@@ -623,7 +622,6 @@ pub fn build(b: *std.Build) void {
         .dep_clap = b.dependency("clap", .{}),
         .dep_clap_wrapper = b.dependency("clap_wrapper", .{}),
         .dep_dr_libs = b.dependency("dr_libs", .{}),
-        .dep_ebur128 = b.dependency("ebur128", .{}),
         .dep_flac = b.dependency("flac", .{}),
         .dep_icon_font_cpp_headers = b.dependency("icon_font_cpp_headers", .{}),
         .dep_miniz = b.dependency("miniz", .{}),
@@ -838,7 +836,6 @@ pub fn build(b: *std.Build) void {
             break :blk buildDocsGenerator(&ctx, &native_target_cfg, .{
                 .shared = buildShared(&ctx, &native_target_cfg, .{
                     .dr_wav = buildDrWav(&ctx, &native_target_cfg),
-                    .ebur128 = buildEbur128(&ctx, &native_target_cfg),
                     .flac = buildFlac(&ctx, &native_target_cfg),
                     .xxhash = buildXxhash(&ctx, &native_target_cfg),
                     .base = buildBase(&ctx, &native_target_cfg, .{
@@ -868,7 +865,6 @@ pub fn build(b: *std.Build) void {
             const distortion_table_generator = buildDistortionTableGenerator(&ctx, &native_target_cfg, .{
                 .shared = buildShared(&ctx, &native_target_cfg, .{
                     .dr_wav = buildDrWav(&ctx, &native_target_cfg),
-                    .ebur128 = buildEbur128(&ctx, &native_target_cfg),
                     .flac = buildFlac(&ctx, &native_target_cfg),
                     .xxhash = buildXxhash(&ctx, &native_target_cfg),
                     .base = buildBase(&ctx, &native_target_cfg, .{
@@ -1055,28 +1051,6 @@ fn buildXxhash(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.St
     });
     obj.root_module.link_libc = true;
     return obj;
-}
-
-fn buildEbur128(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addLibrary(.{
-        .linkage = .static,
-        .name = "ebur128",
-        .root_module = ctx.b.createModule(cfg.module_options),
-    });
-    lib.root_module.addCSourceFiles(.{
-        .root = ctx.dep_ebur128.path("ebur128"),
-        .files = &.{
-            "ebur128.c",
-            if (cfg.target.os.tag == .windows) "ebur128/once.windows.c" else "ebur128/once.pthread.c",
-        },
-        .flags = FlagsBuilder.init(ctx, cfg, .{
-            .gen_cdb_fragments = true,
-        }).flags.items,
-    });
-    lib.root_module.addIncludePath(ctx.dep_ebur128.path("ebur128"));
-    lib.root_module.addIncludePath(ctx.dep_ebur128.path("ebur128/queue"));
-    lib.root_module.link_libc = true;
-    return lib;
 }
 
 fn buildTracy(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
@@ -1738,7 +1712,6 @@ fn buildFftConvolver(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Bu
 
 fn buildShared(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     dr_wav: *std.Build.Step.Compile,
-    ebur128: *std.Build.Step.Compile,
     flac: *std.Build.Step.Compile,
     xxhash: *std.Build.Step.Compile,
     base: *std.Build.Step.Compile,
@@ -1830,7 +1803,6 @@ fn buildShared(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct 
 
     lib.root_module.linkLibrary(lua);
     lib.root_module.addObject(deps.dr_wav);
-    lib.root_module.linkLibrary(deps.ebur128);
     lib.root_module.linkLibrary(deps.flac);
     lib.root_module.addObject(deps.xxhash);
     lib.root_module.addConfigHeader(cfg.floe_config_h);
@@ -3284,7 +3256,6 @@ fn doTarget(
     const debug_info_lib = buildDebugInfo(ctx, cfg);
     const stb_image = buildStbImage(ctx, cfg);
     const dr_wav = buildDrWav(ctx, cfg);
-    const ebur128 = buildEbur128(ctx, cfg);
     const miniz = buildMiniz(ctx, cfg);
     const flac = buildFlac(ctx, cfg);
     const fft_convolver = buildFftConvolver(ctx, cfg);
@@ -3313,7 +3284,6 @@ fn doTarget(
 
     const shared = buildShared(ctx, cfg, .{
         .dr_wav = dr_wav,
-        .ebur128 = ebur128,
         .flac = flac,
         .base = base,
         .miniz = miniz,
