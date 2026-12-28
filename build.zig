@@ -477,13 +477,23 @@ pub fn build(b: *std.Build) void {
 
     const sanitize_thread = b.option(bool, "sanitize-thread", "Enable thread sanitiser") orelse false;
 
+    const build_mode = b.option(
+        build_context.BuildMode,
+        "build-mode",
+        "The preset for building the project, affects optimisation, debug settings, etc.",
+    ) orelse .development;
+
+    // Off in production so that release builds are simpler, and so that something catches a file that only compiles
+    // because a precompiled header includes what the file itself forgot to.
+    const precompiled_headers = b.option(
+        bool,
+        "precompiled-headers",
+        "Use precompiled headers to compile faster. Default is true if not production build.",
+    ) orelse (build_mode != .production);
+
     // IMPORTANT: if you add options here, you may need to also update the config_hash computation below.
     const options: Options = .{
-        .build_mode = b.option(
-            build_context.BuildMode,
-            "build-mode",
-            "The preset for building the project, affects optimisation, debug settings, etc.",
-        ) orelse .development,
+        .build_mode = build_mode,
 
         // Installing plugins to global plugin folders requires admin rights but it's often easier to debug
         // things without requiring admin. For production builds it's always enabled.
@@ -494,6 +504,7 @@ pub fn build(b: *std.Build) void {
         ) orelse false,
         .enable_tracy = b.option(bool, "tracy", "Enable Tracy profiler") orelse false,
         .time_trace = b.option(bool, "time-trace", "Write Clang -ftime-trace JSON for each source file") orelse false,
+        .precompiled_headers = precompiled_headers,
         .sanitize_thread = sanitize_thread,
 
         // TSan's interceptors need a glibc that matches the one linked against, so it defaults to on there.
@@ -564,6 +575,7 @@ pub fn build(b: *std.Build) void {
         .native_docs_generator = null,
         .enable_tracy = options.enable_tracy,
         .time_trace = options.time_trace,
+        .precompiled_headers = options.precompiled_headers,
         .build_mode = options.build_mode,
         .optimise = switch (options.build_mode) {
             .development => std.lang.Optimize.debug,
@@ -932,6 +944,59 @@ pub fn build(b: *std.Build) void {
     }
 }
 
+// Wraps the precompiled header in a real object file, since Zig passes it through the linker like any other object.
+const pch_format_flags = [_][]const u8{ "-Xclang", "-fmodule-format=obj" };
+
+const PrecompiledHeader = struct {
+    step: *std.Build.Step,
+    path: []const u8, // Absolute since it's passed to clang.
+
+    // Clang reports the headers inside a precompiled header as dependencies of the file being compiled, so Zig still
+    // recompiles the right files when a header changes.
+    fn addTo(self: PrecompiledHeader, b: *std.Build, lib: *std.Build.Step.Compile, flags: []const []const u8) []const []const u8 {
+        lib.step.dependOn(self.step);
+        return std.mem.concat(b.allocator, []const u8, &.{ flags, &pch_format_flags, &.{ "-include-pch", self.path } }) catch @panic("OOM");
+    }
+};
+
+// Zig's build system doesn't support precompiled headers. Instead, we compile the header as if it were a source file so
+// that it gets the same target flags as the files that will use it, but tell clang to emit a precompiled header rather
+// than an object file. Flags can't refer to a path in Zig's cache, so we copy it to a path that's known upfront.
+fn buildFoundationPch(ctx: *const BuildContext, cfg: *const TargetConfig) ?PrecompiledHeader {
+    if (!ctx.precompiled_headers) return null;
+
+    const obj = ctx.b.addObject(.{
+        .name = "foundation_pch",
+        .root_module = ctx.b.createModule(cfg.module_options),
+    });
+    var flags = FlagsBuilder.init(ctx, cfg, .{
+        .all_warnings = true,
+        .ubsan = true,
+        .cpp = true,
+    });
+    flags.addFlags(&pch_format_flags);
+    flags.addFlags(&.{
+        "-Xclang", "-emit-pch",
+        // Zig decides what's out-of-date using file contents. Clang would additionally reject the precompiled header if a
+        // file's modification time changed, which happens when switching git branches.
+        "-Xclang", "-fno-pch-timestamp",
+    });
+    obj.root_module.addCSourceFile(.{
+        .file = ctx.b.path("src/base/foundation/foundation.hpp"),
+        .flags = flags.flags.items,
+        .language = .cpp,
+    });
+    obj.root_module.addConfigHeader(cfg.floe_config_h);
+    obj.root_module.link_libcpp = true;
+    applyUniversalSettings(ctx, obj);
+    obj.rdynamic = false; // the linker rejects it for objects
+
+    const path = ctx.b.pathJoin(&.{ cfg.precompiled_headers_dir, "foundation.pch" });
+    const copy = ctx.b.addUpdateSourceFiles();
+    copy.addCopyFileToSource(obj.getEmittedBin(), path);
+    return .{ .step = &copy.step, .path = std_extras.pathFromRoot(ctx.b, path) };
+}
+
 fn buildStbSprintf(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
     const obj = ctx.b.addObject(.{
         .name = "stb_sprintf",
@@ -1167,6 +1232,7 @@ fn buildBase(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
     debug_info_lib: *std.Build.Step.Compile,
     zig_std: *std.Build.Step.Compile,
     tracy: *std.Build.Step.Compile,
+    foundation_pch: ?PrecompiledHeader = null,
 }) *std.Build.Step.Compile {
     const lib = ctx.b.addLibrary(.{
         .linkage = .static,
@@ -1217,12 +1283,15 @@ fn buildBase(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
         "src/base/os/web_linux.cpp",
     };
 
-    const library_flags = FlagsBuilder.init(ctx, cfg, .{
-        .all_warnings = true,
-        .ubsan = true,
-        .cpp = true,
-        .gen_cdb_fragments = true,
-    }).flags.items;
+    const library_flags = blk: {
+        const flags = FlagsBuilder.init(ctx, cfg, .{
+            .all_warnings = true,
+            .ubsan = true,
+            .cpp = true,
+            .gen_cdb_fragments = true,
+        }).flags.items;
+        break :blk if (deps.foundation_pch) |pch| pch.addTo(ctx.b, lib, flags) else flags;
+    };
 
     switch (cfg.target.os.tag) {
         .windows => {
@@ -1645,6 +1714,7 @@ fn buildShared(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct 
     xxhash: *std.Build.Step.Compile,
     base: *std.Build.Step.Compile,
     miniz: *std.Build.Step.Compile,
+    foundation_pch: ?PrecompiledHeader = null,
 }) *std.Build.Step.Compile {
     const lua = blk2: {
         const lib = ctx.b.addLibrary(.{
@@ -1718,12 +1788,15 @@ fn buildShared(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct 
             "state/state_coding.cpp",
             "state/state_snapshot.cpp",
         },
-        .flags = FlagsBuilder.init(ctx, cfg, .{
-            .all_warnings = true,
-            .ubsan = true,
-            .cpp = true,
-            .gen_cdb_fragments = true,
-        }).flags.items,
+        .flags = blk: {
+            const flags = FlagsBuilder.init(ctx, cfg, .{
+                .all_warnings = true,
+                .ubsan = true,
+                .cpp = true,
+                .gen_cdb_fragments = true,
+            }).flags.items;
+            break :blk if (deps.foundation_pch) |pch| pch.addTo(ctx.b, lib, flags) else flags;
+        },
     });
 
     lib.root_module.linkLibrary(lua);
@@ -1785,6 +1858,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
     stb_image: *std.Build.Step.Compile,
     vitfx: *std.Build.Step.Compile,
     bgfx: *std.Build.Step.Compile,
+    foundation_pch: ?PrecompiledHeader = null,
 }) *std.Build.Step.Compile {
     const lib = ctx.b.addLibrary(.{
         .linkage = .static,
@@ -1793,12 +1867,13 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
     });
     const src_root = ctx.b.path("src/plugin");
 
-    const flags = FlagsBuilder.init(ctx, cfg, .{
+    const base_flags = FlagsBuilder.init(ctx, cfg, .{
         .all_warnings = true,
         .ubsan = true,
         .cpp = true,
         .gen_cdb_fragments = true,
     }).flags.items;
+    const flags = if (deps.foundation_pch) |pch| pch.addTo(ctx.b, lib, base_flags) else base_flags;
 
     lib.root_module.addCSourceFiles(.{
         .root = src_root,
@@ -3185,11 +3260,14 @@ fn doTarget(
 
     const zig_std = buildZigStd(ctx, cfg);
 
+    const foundation_pch = buildFoundationPch(ctx, cfg);
+
     const base = buildBase(ctx, cfg, .{
         .stb_sprintf = stb_sprintf,
         .tracy = tracy,
         .debug_info_lib = debug_info_lib,
         .zig_std = zig_std,
+        .foundation_pch = foundation_pch,
     });
 
     if (targetCanRunNatively(cfg.target)) {
@@ -3207,6 +3285,7 @@ fn doTarget(
         .base = base,
         .miniz = miniz,
         .xxhash = xxhash,
+        .foundation_pch = foundation_pch,
     });
 
     const plugin = buildPluginLib(ctx, cfg, .{
@@ -3219,6 +3298,7 @@ fn doTarget(
         .stb_image = stb_image,
         .vitfx = vitfx,
         .bgfx = bgfx,
+        .foundation_pch = foundation_pch,
     });
 
     if (targetCanRunNatively(cfg.target)) {

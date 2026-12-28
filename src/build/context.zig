@@ -19,6 +19,7 @@ pub const Options = struct {
     windows_installer_require_admin: bool,
     enable_tracy: bool,
     time_trace: bool,
+    precompiled_headers: bool,
     sanitize_thread: bool,
     tests_use_nix_loader: bool,
     fetch_floe_logos: bool,
@@ -41,6 +42,7 @@ pub const BuildContext = struct {
     native_docs_generator: ?*std.Build.Step.Compile,
     enable_tracy: bool,
     time_trace: bool,
+    precompiled_headers: bool,
     build_mode: BuildMode,
     optimise: std.lang.Optimize,
     windows_installer_require_admin: bool,
@@ -136,6 +138,7 @@ pub const TargetConfig = struct {
             hasher.update(@tagName(options.build_mode));
             hasher.update(std.mem.asBytes(&options.enable_tracy));
             hasher.update(std.mem.asBytes(&options.time_trace));
+            hasher.update(std.mem.asBytes(&options.precompiled_headers));
             hasher.update(std.mem.asBytes(&options.sanitize_thread));
             hasher.update(std.mem.asBytes(&options.windows_installer_require_admin));
             hasher.update(std.mem.asBytes(&options.no_runtime_safety_checks));
@@ -218,6 +221,11 @@ pub const TargetConfig = struct {
             .bgfx_api = bgfx_api,
             .cdb_fragments_dir = cdb_fragments_dir,
             .cdb_dir = cdb.cdbDirPath(ctx.b, target, config_hash),
+            .precompiled_headers_dir = ctx.b.pathJoin(&.{
+                constants.floe_cache_relative,
+                "precompiled-headers",
+                ctx.b.fmt("{x}", .{config_hash}),
+            }),
         };
 
         return result;
@@ -232,6 +240,8 @@ pub const TargetConfig = struct {
     cdb_fragments_dir: []const u8,
     // Relative to the build root.
     cdb_dir: []const u8,
+    // Relative to the build root.
+    precompiled_headers_dir: []const u8,
     // Relative to the install prefix. Empty for the target that installs directly into the prefix.
     install_subdir: []const u8 = "",
 };

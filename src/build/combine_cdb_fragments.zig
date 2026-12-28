@@ -202,6 +202,15 @@ fn argumentsForTooling(arena: std.mem.Allocator, arguments: []const []u8) ![][]u
             continue;
         }
 
+        // Clang tooling is often a different version of clang, which can't read our precompiled headers.
+        if (index + 1 < arguments.len and
+            (std.mem.eql(u8, arg, "-include-pch") or
+                (std.mem.eql(u8, arg, "-Xclang") and std.mem.eql(u8, arguments[index + 1], "-fmodule-format=obj"))))
+        {
+            index += 2;
+            continue;
+        }
+
         index += 1;
 
         const unwanted_args = [_][]const u8{
@@ -400,6 +409,23 @@ test "complete fragments are combined and consumed" {
     try std.testing.expectEqual(2, active.len);
 }
 
+test "precompiled headers are removed from commands" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var arguments: [6][]u8 = undefined;
+    for (&arguments, [_][]const u8{
+        "-DA", "-Xclang", "-fmodule-format=obj", "-include-pch", "engine.pch", "-DB",
+    }) |*argument, text|
+        argument.* = try arena.dupe(u8, text);
+
+    const result = try argumentsForTooling(arena, &arguments);
+    try std.testing.expectEqual(2, result.len);
+    try std.testing.expectEqualStrings("-DA", result[0]);
+    try std.testing.expectEqualStrings("-DB", result[1]);
+}
+
 test "a fragment that's still being written is left alone until it's too old to be" {
     var fixture: TestFixture = undefined;
     try fixture.init();
@@ -492,8 +518,8 @@ test "disabled target features are removed along with their -Xclang pairs" {
 
     var arguments: std.ArrayList([]u8) = .empty;
     for ([_][]const u8{
-        "zig",              "-Xclang", "-target-feature", "-Xclang", "+avx",
-        "-Xclang",          "-target-feature", "-Xclang", "-olympus", "--no-default-config",
+        "zig",     "-Xclang",         "-target-feature", "-Xclang",  "+avx",
+        "-Xclang", "-target-feature", "-Xclang",         "-olympus", "--no-default-config",
         "-DKEEP",
     }) |arg| try arguments.append(arena, try arena.dupe(u8, arg));
 
