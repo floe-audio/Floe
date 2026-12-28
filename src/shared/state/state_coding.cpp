@@ -2254,17 +2254,20 @@ ErrorCodeOr<void> SavePresetFile(String path, StateSnapshot const& state, bool w
                           Array {path.SubSpan(0, path.size - ext.size), FLOE_PRESET_FILE_EXTENSION});
     }
 
-    auto file = TRY(OpenFile(path, FileMode::Write()));
-    return CodeState(const_cast<StateSnapshot&>(state),
-                     CodeStateArguments {
-                         .mode = CodeStateArguments::Mode::Encode,
-                         .read_or_write_data = [&file](void* data, usize bytes) -> ErrorCodeOr<void> {
-                             TRY(file.Write({(u8 const*)data, bytes}));
-                             return k_success;
-                         },
-                         .source = StateSource::PresetFile,
-                         .write_experimental_params = write_experiment_params,
-                     });
+    AllocatingWriter encoded {scratch_arena};
+    TRY(CodeState(const_cast<StateSnapshot&>(state), // Encoding leaves it unchanged.
+                  CodeStateArguments {
+                      .mode = CodeStateArguments::Mode::Encode,
+                      .read_or_write_data = [&encoded](void* data, usize bytes) -> ErrorCodeOr<void> {
+                          encoded.AppendBytes({(u8 const*)data, bytes});
+                          return k_success;
+                      },
+                      .source = StateSource::PresetFile,
+                      .write_experimental_params = write_experiment_params,
+                  }));
+
+    // Anything reading the folder, such as the preset server, sees the old file or the whole new one.
+    return WriteFileAtomically(path, encoded.ToOwnedSpan());
 }
 
 ErrorCodeOr<StateSnapshot>
@@ -3549,7 +3552,35 @@ TEST_CASE(TestPresetNames) {
     return k_success;
 }
 
+TEST_CASE(TestSavePresetFileReplacesWholeFile) {
+    auto& scratch_arena = tester.scratch_arena;
+    auto const folder = tests::TempFolderUnique(tester);
+    auto const path = path::Join(scratch_arena, Array {folder, "preset" FLOE_PRESET_FILE_EXTENSION ""_s});
+
+    auto state = DefaultStateSnapshot();
+    state.extras.preset_uuid = 1;
+    TRY(SavePresetFile(path, state, false));
+    CHECK_EQ(TRY(LoadPresetFile(path, scratch_arena)).extras.preset_uuid, 1u);
+
+    // An existing preset that was longer leaves nothing behind.
+    auto const first_save_size = TRY(ReadEntireFile(path, scratch_arena)).size;
+    TRY(AppendFile(path, "stale bytes from a longer preset"_s.ToByteSpan()));
+    state.extras.preset_uuid = 2;
+    TRY(SavePresetFile(path, state, false));
+    CHECK_EQ(TRY(ReadEntireFile(path, scratch_arena)).size, first_save_size);
+    CHECK_EQ(TRY(LoadPresetFile(path, scratch_arena)).extras.preset_uuid, 2u);
+
+    // The preset server scans this folder: it must only ever find the preset.
+    auto const entries =
+        TRY(FindEntriesInFolder(scratch_arena, folder, {.options {.skip_dot_files = false}}));
+    REQUIRE_EQ(entries.size, 1u);
+    CHECK_EQ(entries[0].subpath, path::Filename(path));
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterStateCodingTests) {
+    REGISTER_TEST(TestSavePresetFileReplacesWholeFile);
     REGISTER_TEST(TestPresetNames);
     REGISTER_TEST(TestAdaptPreservesLegacyAudio);
     REGISTER_TEST(TestAdaptPreservesLegacyAudioUnderMacros);
