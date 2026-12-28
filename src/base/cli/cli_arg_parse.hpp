@@ -449,7 +449,17 @@ PUBLIC ErrorCodeOr<ParsedCommandLine> ParseCommandLineArgs(Writer& writer,
 
     auto const positional_defs = options.positionals;
     if (positionals.size < positional_defs.size && positional_defs[positionals.size].required) {
-        TRY(FormatToWriter(writer, "Missing argument: <{}>\n", positional_defs[positionals.size].name));
+        auto const& missing = positional_defs[positionals.size];
+        TRY(FormatToWriter(writer, "Missing argument: <{}>\n", missing.name));
+        auto const greedy_index = FindIf(result, [](CommandLineArg const& arg) {
+            return arg.was_provided && arg.info.num_values == -1;
+        });
+        if (greedy_index)
+            TRY(FormatToWriter(
+                writer,
+                "Note: --{} takes every value that follows it. Put <{}> before it, or after '--'.\n",
+                result[*greedy_index].info.key,
+                missing.name));
         return error(CliError::InvalidArguments);
     }
     bool const is_unlimited = positional_defs.size && Last(positional_defs).repeats;

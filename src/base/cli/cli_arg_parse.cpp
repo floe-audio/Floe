@@ -823,6 +823,11 @@ TEST_CASE(TestParseCommandLineMessages) {
         check(Array {"tool", "pack"},
               CliError::InvalidArguments,
               with_hint("Missing argument: <out>", k_pack_hint));
+        check(Array {"tool", "pack", "-l", "a", "out"},
+              CliError::InvalidArguments,
+              with_hint("Missing argument: <out>\nNote: --list takes every value that follows it. Put <out> "
+                        "before it, or after '--'.",
+                        k_pack_hint));
         check(Array {"tool", "pack", "a", "b", "c"},
               CliError::InvalidArguments,
               with_hint("Unexpected argument: c", k_pack_hint));
