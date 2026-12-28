@@ -29,34 +29,15 @@ void WriteLibraryIdCache(Span<String const> id_strings) {
     ArenaStartingFixed<2000> scratch {PageAllocator::Instance()};
     auto const path = LibraryIdCachePath(scratch, true);
 
-    auto file = TRY_OR(
-        OpenFile(path,
-                 {
-                     .capability = FileMode::Capability::Write,
-                     .win32_share = FileMode::Share::ReadWrite,
-                     .creation = FileMode::Creation::CreateAlways,
-                     .everyone_read_write = true,
-                 }),
-        {
-            LogError(ModuleName::SampleLibraryServer, "Failed to open library id cache for write: {}", error);
-            return;
-        });
-
-    TRY_OR(file.Lock({.type = FileLockOptions::Type::Exclusive}), return);
-    DEFER { auto _ = file.Unlock(); };
-
-    Array<u8, Kb(4)> buffer;
-    auto writer = file.Writer(buffer);
-    DEFER {
-        writer.FlushOrDiscard();
-        auto _ = file.Flush();
-    };
-
+    AllocatingWriter data {scratch};
     for (auto const& id_string : id_strings) {
         auto const size = (u32)id_string.size;
-        TRY_OR(writer.WriteBytes({(u8 const*)&size, sizeof(size)}), return);
-        if (size) TRY_OR(writer.WriteBytes(id_string.ToConstByteSpan()), return);
+        data.AppendBytes({(u8 const*)&size, sizeof(size)});
+        data.AppendBytes(id_string.ToConstByteSpan());
     }
+
+    TRY_OR(WriteFileAtomically(path, data.Written(), {.everyone_read_write = true}),
+           { LogError(ModuleName::SampleLibraryServer, "Failed to write library id cache: {}", error); });
 }
 
 void LoadLibraryIdCache(Arena& arena) {
