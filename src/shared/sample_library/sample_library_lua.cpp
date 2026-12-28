@@ -2434,6 +2434,9 @@ static const struct luaL_Reg k_floe_lib[] = {
     {nullptr, nullptr},
 };
 
+// Lua doesn't check that precompiled chunks are well-formed, so we only ever accept source code.
+constexpr char const* k_lua_text_chunks_only = "t";
+
 static int FloeDoFile(lua_State* lua) {
     auto& ctx = **(LuaState**)lua_getextraspace(lua);
 
@@ -2454,7 +2457,8 @@ static int FloeDoFile(lua_State* lua) {
                           Format(ctx.lua_arena, "{u}\0", error).data);
     });
 
-    auto result = luaL_loadbuffer(lua, file_data.data, file_data.size, filename_c_str);
+    auto result =
+        luaL_loadbufferx(lua, file_data.data, file_data.size, filename_c_str, k_lua_text_chunks_only);
     if (result != LUA_OK) return lua_error(lua);
 
     lua_call(lua, 0, LUA_MULTRET);
@@ -2510,6 +2514,11 @@ static void ReplaceBaseFunctions(lua_State* L) {
 }
 
 constexpr char const* k_floe_lua_helpers = R"aaa(
+local original_load = load
+load = function(chunk, chunkname, _, ...)
+    return original_load(chunk, chunkname, "t", ...)
+end
+
 floe.extend_table = function(base_table, t)
     if not t then
         t = {}
@@ -2674,10 +2683,11 @@ ReadLua(Reader& reader, String lua_filepath, Arena& result_arena, Arena& scratch
         lua_pushcfunction(ctx.lua, ErrorHandler);
         int const traceback_index = lua_gettop(ctx.lua);
 
-        if (auto const r = luaL_loadbuffer(ctx.lua,
-                                           (char const*)lua_source_code.data,
-                                           lua_source_code.size,
-                                           NullTerminated(path::Filename(lua_filepath), scratch_arena));
+        if (auto const r = luaL_loadbufferx(ctx.lua,
+                                            (char const*)lua_source_code.data,
+                                            lua_source_code.size,
+                                            NullTerminated(path::Filename(lua_filepath), scratch_arena),
+                                            k_lua_text_chunks_only);
             r != LUA_OK) {
             switch (r) {
                 case LUA_ERRSYNTAX: {
@@ -3856,6 +3866,17 @@ TEST_CASE(TestErrorHandling) {
             SUBCASE("really small") { seconds_allowed = 0.00001; }
             check(ErrorCode {LuaErrorCode::Timeout}, buf, {.max_seconds_allowed = seconds_allowed});
         }
+    }
+
+    SUBCASE("precompiled chunks are refused") {
+        check(ErrorCode {LuaErrorCode::Syntax}, "\x1bLua"_s);
+
+        // Hangs, and so times out, if load() accepts the precompiled chunk.
+        String const lua = R"aaa(
+        if load(string.dump(function() end)) ~= nil then while true do end end
+        assert(load("return 1")() == 1)
+        return {})aaa";
+        check(ErrorCode {LuaErrorCode::Runtime}, lua, {.max_seconds_allowed = 0.5});
     }
 
     SUBCASE("infinite loop") {

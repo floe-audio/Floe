@@ -117,7 +117,7 @@ LoadExistingTagsFile(sample_lib::Instrument const& inst, Arena& arena, String& e
     auto lua = luaL_newstate();
     DEFER { lua_close(lua); };
 
-    if (auto const r = luaL_loadbuffer(lua, data.data, data.size, "tags builder"); r != LUA_OK) {
+    if (auto const r = luaL_loadbufferx(lua, data.data, data.size, "tags builder", "t"); r != LUA_OK) {
         if (lua_isstring(lua, -1))
             error_message = Format(arena, "{}", LuaString(lua, -1));
         else
@@ -335,7 +335,7 @@ LoadExistingTuningFile(sample_lib::Library const& library, Arena& arena, String&
     auto lua = luaL_newstate();
     DEFER { lua_close(lua); };
 
-    if (auto const r = luaL_loadbuffer(lua, data.data, data.size, "tuning builder"); r != LUA_OK) {
+    if (auto const r = luaL_loadbufferx(lua, data.data, data.size, "tuning builder", "t"); r != LUA_OK) {
         if (lua_isstring(lua, -1))
             error_message = Format(arena, "{}", LuaString(lua, -1));
         else
