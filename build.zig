@@ -300,6 +300,23 @@ fn applyUniversalSettings(
     if (ctx.build_mode == .production and step.rootModuleTarget().os.tag == .linux) step.build_id = .sha1;
     step.root_module.link_libc = true;
 
+    // Bake in the FLOE_DYNAMIC_LINKER and FLOE_RPATH that the Nix devshell exports. Plugins need the rpath
+    // too: libraries they dlopen (Vulkan) are found through their own rpath, not the host executable's.
+    const is_shared_lib = step.kind == .lib and step.linkage == .dynamic;
+    if (ctx.nix_loader and step.rootModuleTarget().os.tag == .linux and (step.kind == .exe or is_shared_lib)) {
+        if (step.kind == .exe) {
+            if (std_extras.env(b, "FLOE_DYNAMIC_LINKER")) |dl|
+                step.root_module.resolved_target.?.query.dynamic_linker = .init(dl);
+        }
+        if (std_extras.env(b, "FLOE_RPATH")) |rpath| {
+            var it = std.mem.splitScalar(u8, rpath, ':');
+            while (it.next()) |dir| {
+                if (dir.len == 0) continue;
+                step.root_module.addRPath(b.graph.cwdRelativePath(dir));
+            }
+        }
+    }
+
     step.root_module.addIncludePath(ctx.dep_xxhash.path(""));
     step.root_module.addIncludePath(ctx.dep_stb.path(""));
     step.root_module.addIncludePath(ctx.dep_stb_sprintf.path(""));
@@ -507,12 +524,15 @@ pub fn build(b: *std.Build) void {
         .precompiled_headers = precompiled_headers,
         .sanitize_thread = sanitize_thread,
 
-        // TSan's interceptors need a glibc that matches the one linked against, so it defaults to on there.
-        .tests_use_nix_loader = b.option(
+        // Our binaries link the devshell's libraries but start with the system's loader, which only works where
+        // the system's glibc is at least as new as the devshell's (or on NixOS, through nix-ld). A host with an
+        // older glibc sets FLOE_NIX_LOADER=1 once in its environment. TSan's interceptors need a glibc that
+        // matches the one linked against, so it defaults to on there too.
+        .nix_loader = b.option(
             bool,
-            "tests-use-nix-loader",
-            "Linux: run the tests exe with the Nix devshell's dynamic linker and libraries instead of the system's",
-        ) orelse sanitize_thread,
+            "nix-loader",
+            "Linux: make executables use the Nix devshell's dynamic linker and libraries instead of the system's. Defaults to the FLOE_NIX_LOADER environment variable.",
+        ) orelse (std_extras.envAsBool(b, "FLOE_NIX_LOADER") orelse sanitize_thread),
         .fetch_floe_logos = (b.option(
             bool,
             "fetch-floe-logos",
@@ -583,6 +603,7 @@ pub fn build(b: *std.Build) void {
         },
         .windows_installer_require_admin = options.windows_installer_require_admin,
         .split_debug_symbols = options.split_debug_symbols orelse (options.build_mode == .production),
+        .nix_loader = options.nix_loader,
 
         .dep_floe_logos = if (options.fetch_floe_logos)
             b.lazyDependency("floe_logos", .{})
@@ -663,7 +684,10 @@ pub fn build(b: *std.Build) void {
 
     b.root.root_dir.handle.createDir(b.graph.io, constants.floe_cache_relative, .default_dir) catch {};
 
-    const targets = resolveTargets(b, options.targets) catch @panic("OOM");
+    // Setting a dynamic linker makes the target query non-native, so the glibc ABI must be explicit.
+    const default_targets: ?[]const u8 =
+        if (options.nix_loader and builtin.target.os.tag == .linux and builtin.target.cpu.arch == .x86_64) "linux" else null;
+    const targets = resolveTargets(b, options.targets orelse default_targets) catch @panic("OOM");
 
     // If we're building for multiple targets at the same time, we need to choose one that gets to be the
     // final compile_commands.json. We just say the first one.
@@ -691,9 +715,8 @@ pub fn build(b: *std.Build) void {
         if (target.result.os.tag == .windows and options.sanitize_thread)
             @panic("thread sanitiser is not supported on Windows targets");
 
-        // Setting a dynamic linker makes the target query non-native, so the glibc ABI must be explicit.
-        if (target.result.os.tag == .linux and options.tests_use_nix_loader and target.query.glibc_version == null)
-            @panic("the thread sanitiser and -Dtests-use-nix-loader require a pinned glibc ABI: pass -Dtargets=linux");
+        if (target.result.os.tag == .linux and options.nix_loader and target.query.glibc_version == null)
+            @panic("the thread sanitiser and -Dnix-loader require a pinned glibc ABI: pass -Dtargets=linux");
 
         var cfg = TargetConfig.create(&ctx, target, &options);
         if (i != target_index_installed_at_prefix_root)
@@ -3798,21 +3821,6 @@ fn doTarget(
     // We don't need tests in production builds so we can save some build time here.
     if (ctx.build_mode != .production) {
         const exe = buildTests(ctx, cfg, .{ .plugin = plugin });
-
-        // The tests exe links Nix-provided libraries, which need a glibc at least as new as the
-        // devshell's. Hosts with an older one, and TSan builds, can't use the system loader, so we
-        // bake in the FLOE_DYNAMIC_LINKER and FLOE_RPATH that the Nix devshell exports.
-        if (cfg.target.os.tag == .linux and options.tests_use_nix_loader) {
-            if (std_extras.env(ctx.b, "FLOE_DYNAMIC_LINKER")) |dl|
-                exe.root_module.resolved_target.?.query.dynamic_linker = .init(dl);
-            if (std_extras.env(ctx.b, "FLOE_RPATH")) |rpath| {
-                var it = std.mem.splitScalar(u8, rpath, ':');
-                while (it.next()) |dir| {
-                    if (dir.len == 0) continue;
-                    exe.root_module.addRPath(ctx.b.graph.cwdRelativePath(dir));
-                }
-            }
-        }
 
         const test_binary = exe.getEmittedBin();
 

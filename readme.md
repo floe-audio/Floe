@@ -39,6 +39,7 @@ Run `zig build --help` for every step and option. The main ones:
 ### Nix
 Optional, but it's what we use day to day. It pins Zig and all dependencies.
 - **Dev shell:** `nix develop` (flakes need to be enabled).
+- **Linux hosts other than NixOS:** binaries built in the dev shell need a system glibc at least as new as the dev shell's. If yours is older (`GLIBC_x.y not found` on running one), set `FLOE_NIX_LOADER=1` in your environment so they use the dev shell's loader and libraries instead.
 - **Package (Linux):** `nix build` gives a production build; `.#floe-profiling` and `.#floe-development` give the other modes. NixOS needs [nix-ld](https://github.com/nix-community/nix-ld).
 - **Profile install:** `nix profile add .#floe` installs binaries to `bin`, plugins to `lib/clap` and `lib/vst3` (picked up by setups like [musnix](https://github.com/musnix/musnix)). Only one variant fits at a time; swap with `nix profile remove --regex '.*floe.*' ; nix profile add .#floe-development`.
 

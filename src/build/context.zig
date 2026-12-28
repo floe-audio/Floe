@@ -21,7 +21,7 @@ pub const Options = struct {
     time_trace: bool,
     precompiled_headers: bool,
     sanitize_thread: bool,
-    tests_use_nix_loader: bool,
+    nix_loader: bool,
     fetch_floe_logos: bool,
     no_runtime_safety_checks: bool,
     include_git_hash: ?bool,
@@ -47,6 +47,7 @@ pub const BuildContext = struct {
     optimise: std.lang.Optimize,
     windows_installer_require_admin: bool,
     split_debug_symbols: bool,
+    nix_loader: bool,
 
     // Dependencies.
     dep_floe_logos: ?*std.Build.Dependency,
