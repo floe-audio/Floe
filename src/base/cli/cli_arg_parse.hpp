@@ -198,6 +198,8 @@ PUBLIC usize ArgPrefixSize(ArgType type) {
     return 0;
 }
 
+PUBLIC constexpr bool IsHelpKey(String key) { return key == "help"_s || key == "h"_s; }
+
 struct KeyVal {
     String key;
     String value;
@@ -331,7 +333,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
         auto const typed_option = cur.SubSpan(0, detail::ArgPrefixSize(type) + key.size);
         ++cursor;
 
-        if (options.handle_help_option && key == "help") {
+        if (options.handle_help_option && detail::IsHelpKey(key)) {
             TRY(PrintUsage(writer,
                            program_name,
                            options.description,
@@ -506,8 +508,8 @@ ParseCommandLineArgsStandard(Arena& arena,
 //
 // Help routing:
 //   <exe>                 -> error with a usage hint, returns InvalidArguments (missing command)
-//   <exe> --help          -> top-level help, returns HelpRequested
-//   <exe> <verb> --help   -> per-verb help, returns HelpRequested (handled by inner parser)
+//   <exe> --help          -> top-level help, returns HelpRequested. Also: -h, help
+//   <exe> <verb> --help   -> per-verb help, returns HelpRequested. Also: <verb> -h, help <verb>
 //   <exe> --version       -> prints version, returns VersionRequested
 //
 // --log-level is per-verb only (no pre-verb position is recognised).
@@ -518,6 +520,8 @@ struct CommandLineSubcommand {
     Span<CommandLineArgDefinition const> args; // built with MakeCommandLineArgDefs
     PositionalArgsInfo positionals {};
 };
+
+constexpr String k_help_command_name = "help"_s;
 
 struct ParsedSubcommand {
     u32 id;
@@ -578,27 +582,30 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
         return error(CliError::InvalidArguments);
     }
 
-    auto const first = FromNullTerminated(argv.args[1]);
+    auto const args = ArgsToStringsSpan(arena, argv, /*include_program_name=*/false);
+    auto const is_help_command = args[0] == k_help_command_name;
 
-    if (first == "--help"_s || first == "-h"_s) {
+    if (args[0] == "--help"_s || args[0] == "-h"_s || (is_help_command && args.size == 1)) {
         TRY(print_top_help());
         return ErrorCode {CliError::HelpRequested};
     }
-    if (options.version.size && first == "--version"_s) {
+    if (options.version.size && args[0] == "--version"_s) {
         TRY(FormatToWriter(writer, "Version {}\n", options.version));
         return ErrorCode {CliError::VersionRequested};
     }
 
-    auto const sub_index = FindIf(subs, [&](auto const& s) { return s.name == first; });
+    auto const verb = is_help_command ? args[1] : args[0];
+    auto const sub_index = FindIf(subs, [&](auto const& s) { return s.name == verb; });
     if (!sub_index) {
-        TRY(FormatToWriter(writer, "Unknown command: {}\n", first));
+        TRY(FormatToWriter(writer, "Unknown command: {}\n", verb));
         return error(CliError::InvalidArguments);
     }
     auto const& sub = subs[*sub_index];
 
     auto const sub_program_name = FormatJoin(arena, Array {program_name, " "_s, sub.name});
+    auto const help_args = Array {"--help"_s};
     auto const after_verb =
-        ArgsToStringsSpan(arena, ArgsCstr {argv.size - 1, argv.args + 1}, /*include_program_name=*/false);
+        is_help_command ? Span<String const> {help_args} : Span<String const> {args}.SubSpan(1);
 
     auto result = TRY(ParseCommandLineArgs(writer,
                                            arena,
@@ -642,6 +649,8 @@ consteval Array<CommandLineArgDefinition, N> MakeCommandLineArgDefs(CommandLineA
         if (!arg.key.size) throw "MakeCommandLineArgDefs: key is empty";
         if (!arg.description.size) throw "MakeCommandLineArgDefs: description is empty";
         if (arg.num_values != 0 && !arg.value_type.size) throw "MakeCommandLineArgDefs: value_type is empty";
+        if (detail::IsHelpKey(arg.key) || arg.short_key == 'h')
+            throw "MakeCommandLineArgDefs: 'help' and 'h' are reserved";
 
         for (auto const& other_arg : args) {
             if (&arg == &other_arg) continue;
@@ -664,8 +673,8 @@ consteval Array<CommandLineSubcommand, N> MakeSubcommands(CommandLineSubcommand 
         if (sub.id != (u32)sub_index) throw "MakeSubcommands: id is out of order with enum value";
         if (!sub.name.size) throw "MakeSubcommands: name is empty";
         if (!sub.description.size) throw "MakeSubcommands: description is empty";
-        if (sub.name == "--help"_s || sub.name == "-h"_s || sub.name == "--version"_s)
-            throw "MakeSubcommands: name collides with a reserved option";
+        if (sub.name[0] == '-') throw "MakeSubcommands: name looks like an option";
+        if (sub.name == k_help_command_name) throw "MakeSubcommands: 'help' is reserved";
 
         for (auto const& other : subs) {
             if (&sub == &other) continue;

@@ -789,6 +789,30 @@ TEST_CASE(TestParseCommandLineMessages) {
               with_hint("Option --list requires at least one value", k_pack_hint));
     }
 
+    SUBCASE("all forms of requesting help are equivalent") {
+        auto const help_output = [&](Span<char const* const> argv) {
+            AllocatingWriter output {a};
+            auto const o =
+                ParseCommandLineSubcommands(output.writer, a, {(int)argv.size, argv.data}, k_subs, {});
+            REQUIRE(o.HasError());
+            CHECK(o.Error() == CliError::HelpRequested);
+            return a.Clone(output.WrittenString());
+        };
+        auto const top = help_output(Array {"tool", "--help"});
+        CHECK(ContainsSpan(top, "Commands:"_s));
+        CHECK_EQ(help_output(Array {"tool", "-h"}), top);
+        CHECK_EQ(help_output(Array {"tool", "help"}), top);
+
+        auto const pack = help_output(Array {"tool", "pack", "--help"});
+        CHECK(ContainsSpan(pack, "--prune"_s));
+        CHECK_EQ(help_output(Array {"tool", "pack", "-h"}), pack);
+        CHECK_EQ(help_output(Array {"tool", "help", "pack"}), pack);
+
+        check(Array {"tool", "help", "bogus"},
+              CliError::InvalidArguments,
+              with_hint("Unknown command: bogus", k_top_hint));
+    }
+
     return k_success;
 }
 
