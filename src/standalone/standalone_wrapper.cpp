@@ -1506,7 +1506,7 @@ static int Main(ArgsCstr args) {
             .id = (u32)CommandLineArgId::Screenshot,
             .key = "screenshot",
             .description =
-                "With --screenshot-out, put the GUI into the state of a named screenshot (e.g. 'perform') and capture only its region. Names are defined by the GUI subsystems. Append ':full' (e.g. 'perform:full') to capture the whole window in that state.",
+                "With --screenshot-out, put the GUI into the state of a named screenshot (e.g. 'perform') and capture only its region. An unknown name, such as 'list', prints all the names. Append ':full' (e.g. 'perform:full') to capture the whole window in that state.",
             .value_type = "region",
             .required = false,
             .num_values = 1,

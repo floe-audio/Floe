@@ -17,6 +17,84 @@
 #include "gui/panels/gui_perform.hpp"
 #include "servers/sample_library_server.hpp"
 
+// Every name that can be requested. A name also needs a case in ResolveCapture.
+constexpr auto k_screenshot_names = Array {
+    "window"_s,
+    "top-panel"_s,
+    "top-panel-overview"_s,
+    "main-menu"_s,
+    "save-preset"_s,
+    "page-perform"_s,
+    "page-layers"_s,
+    "page-effects"_s,
+    "perform"_s,
+    "layers"_s,
+    "effects"_s,
+    "perform-tab-and-arrows"_s,
+    "perform-variation-strip"_s,
+    "macros"_s,
+    "macros-play"_s,
+    "layer-top-controls"_s,
+    "layer-main"_s,
+    "layer-playback"_s,
+    "layer-playback-granular-fixed"_s,
+    "layer-lfo"_s,
+    "layer-eq"_s,
+    "layer-arp"_s,
+    "layer-config"_s,
+    "layer-tab-menu"_s,
+    "granular-controls"_s,
+    "granular-random"_s,
+    "granular-harmony"_s,
+    "granular-variation"_s,
+    "arp-step-settings"_s,
+    "arp-sequence"_s,
+    "arp-config"_s,
+    "arp-fixed-notes"_s,
+    "arp-sliced"_s,
+    "looping"_s,
+    "loop-mode-menu"_s,
+    "velocity-curve"_s,
+    "key-range-controls"_s,
+    "key-range-bars"_s,
+    "key-range-enlarged"_s,
+    "keyboard"_s,
+    "knob"_s,
+    "knob-menu"_s,
+    "effect-distortion"_s,
+    "effect-bit-crush"_s,
+    "effect-compressor"_s,
+    "effect-filter"_s,
+    "effect-stereo-widen"_s,
+    "effect-chorus"_s,
+    "effect-reverb"_s,
+    "effect-delay"_s,
+    "effect-convolution-reverb"_s,
+    "effect-phaser"_s,
+    "effect-eq"_s,
+    "effect-limiter"_s,
+    "browser-full"_s,
+    "browser-browse"_s,
+    "browser-menu"_s,
+    "preset-browser"_s,
+    "check-for-updates"_s,
+    "update-indicator"_s,
+    "install-packages"_s,
+    "folders"_s,
+    "performance-controls"_s,
+    "reproducibility"_s,
+    "midi-cc"_s,
+    "mpe"_s,
+    "uninstall-preset-bank"_s,
+    "uninstall-library"_s,
+};
+
+static bool IsKnownScreenshotName(String id_name) {
+    for (auto const name : k_screenshot_names)
+        if (IsEqualToCaseInsensitiveAscii(name, id_name)) return true;
+    return false;
+}
+
 bool IsScreenshotRequest(String id_name) {
     return IsEqualToCaseInsensitiveAscii(GuiIo().in.requested_screenshot_id_name, id_name);
 }
@@ -765,14 +843,28 @@ void MaybeFireScreenshot(GuiState& g) {
         return;
     }
 
+    if (!IsKnownScreenshotName(GuiIo().in.requested_screenshot_id_name)) {
+        // The failure takes effect after this update, which may not be the last one before it.
+        if (!Exchange(g.screenshot_wait_reported, true)) {
+            BoundedString<2000> names {};
+            for (auto const name : k_screenshot_names)
+                FormatAdvanceTruncating(names, "{}{}", names.size ? ", "_s : ""_s, name);
+            LogWarning(ModuleName::Gui, "The screenshot names are: {}", names);
+        }
+        AssignTruncating(GuiIo().out.screenshot_request_failure,
+                         Format(g.scratch_arena,
+                                "there's no screenshot called '{}'",
+                                GuiIo().in.requested_screenshot_id_name));
+        return;
+    }
+
     CaptureBlocker blocker {};
     auto const spec = ResolveCapture(g, blocker);
     if (blocker.unknown_id) {
-        AssignTruncating(
-            GuiIo().out.screenshot_request_failure,
-            Format(g.scratch_arena,
-                   "there's no screenshot called '{}'; the names are listed in gui_screenshot.cpp",
-                   GuiIo().in.requested_screenshot_id_name));
+        AssignTruncating(GuiIo().out.screenshot_request_failure,
+                         Format(g.scratch_arena,
+                                "screenshot '{}' is in k_screenshot_names but has no case in ResolveCapture",
+                                GuiIo().in.requested_screenshot_id_name));
         return;
     }
     if (!spec || !ScreenshotPreconditionsMet(g)) {
