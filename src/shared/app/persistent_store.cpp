@@ -160,21 +160,12 @@ Optional<FileWrite> TakeFileWriteIfNeeded(Store& store, Allocator& allocator) {
 }
 
 ErrorCodeOr<void> PerformFileWrite(FileWrite const& write) {
-    auto file = TRY(OpenFile(write.path,
-                             {
-                                 .capability = FileMode::Capability::Write,
-                                 .win32_share = FileMode::Share::ReadWrite,
-                                 .creation = FileMode::Creation::CreateAlways,
-                                 .everyone_read_write = true,
-                             }));
-
-    TRY(file.Lock({.type = FileLockOptions::Type::Exclusive}));
-    DEFER { auto _ = file.Unlock(); };
-
-    TRY(file.Write(write.data));
-    TRY(file.Flush());
-    TRY(file.SetLastModifiedTimeNsSinceEpoch(write.last_modified_ns));
-    return k_success;
+    return WriteFileAtomically(write.path,
+                               write.data,
+                               {
+                                   .set_last_modified_ns = write.last_modified_ns,
+                                   .everyone_read_write = true,
+                               });
 }
 
 void ReportFileWriteError(ErrorCode error) {
