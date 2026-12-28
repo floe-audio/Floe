@@ -646,6 +646,48 @@ TEST_CASE(TestHostingClap) {
 
         SUBCASE("double deinit") { entry->deinit(); }
 
+        SUBCASE("plugins created concurrently are distinct") {
+            TestHost test_host {};
+            test_host.plugin_created = true;
+
+            auto factory = (clap_plugin_factory const*)entry->get_factory(CLAP_PLUGIN_FACTORY_ID);
+            REQUIRE(factory);
+            auto const plugin_id = factory->get_plugin_descriptor(factory, 0)->id;
+
+            constexpr usize k_num_threads = 8;
+            constexpr usize k_plugins_per_thread = 16;
+            Array<Thread, k_num_threads> threads {};
+            Array<Array<clap_plugin const*, k_plugins_per_thread>, k_num_threads> plugins {};
+            Atomic<bool> start {false};
+
+            for (auto const thread_index : Range(k_num_threads)) {
+                threads[thread_index].Start(
+                    [&, thread_index] {
+                        while (!start.Load(LoadMemoryOrder::Acquire))
+                            YieldThisThread();
+                        for (auto& plugin : plugins[thread_index])
+                            plugin = factory->create_plugin(factory, &test_host.host, plugin_id);
+                    },
+                    "create");
+            }
+            start.Store(true, StoreMemoryOrder::Release);
+            for (auto& thread : threads)
+                thread.Join();
+
+            for (auto const& thread_plugins : plugins)
+                for (auto const plugin : thread_plugins)
+                    REQUIRE(plugin);
+
+            auto const all_plugins =
+                Span<clap_plugin const*> {plugins[0].data, k_num_threads * k_plugins_per_thread};
+            for (auto const plugin_index : Range(all_plugins.size))
+                for (auto const other_index : Range(plugin_index + 1, all_plugins.size))
+                    CHECK(all_plugins[plugin_index]->plugin_data != all_plugins[other_index]->plugin_data);
+
+            for (auto const plugin : all_plugins)
+                plugin->destroy(plugin);
+        }
+
         SUBCASE("plugin") {
             TestHost test_host {};
 

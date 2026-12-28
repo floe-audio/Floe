@@ -116,6 +116,21 @@ inline Allocator& FloeInstanceAllocator() { return PageAllocator::Instance(); }
 static u16 g_floe_instances_initialised {};
 static Array<FloePluginInstance*, k_max_num_floe_instances> g_floe_instances {};
 
+// create_plugin may be called from any thread, so a slot is claimed here before g_floe_instances is
+// written. Each slot of g_floe_instances is then only touched by whoever holds its claim.
+static Array<Atomic<bool>, k_max_num_floe_instances> g_floe_instance_slot_claimed {};
+
+static Optional<FloeInstanceIndex> ClaimFreeInstanceSlot() {
+    for (auto [index, claimed] : Enumerate<FloeInstanceIndex>(g_floe_instance_slot_claimed))
+        if (!claimed.Exchange(true, RmwMemoryOrder::AcquireRelease)) return index;
+    return k_nullopt;
+}
+
+static void ReleaseInstanceSlot(FloeInstanceIndex index) {
+    ASSERT(g_floe_instances[index] == nullptr);
+    g_floe_instance_slot_claimed[index].Store(false, StoreMemoryOrder::Release);
+}
+
 static Array<Atomic<bool>, k_max_num_floe_instances> g_request_gui_update {};
 
 void RequestGuiUpdate(FloeInstanceIndex index) {
@@ -1726,6 +1741,7 @@ static void ClapDestroy(const struct clap_plugin* plugin) {
         auto const index = floe.index;
         FloeInstanceAllocator().Delete(&floe);
         g_floe_instances[index] = nullptr;
+        ReleaseInstanceSlot(index);
     } catch (PanicException) {
     }
 }
@@ -1918,13 +1934,7 @@ clap_plugin const* CreateFloeInstance(clap_host const* host) {
     ZoneScoped;
     if (!Check(host, "create_plugin", "host is null")) return nullptr;
 
-    Optional<FloeInstanceIndex> index {};
-    for (auto [i, instance] : Enumerate<FloeInstanceIndex>(g_floe_instances)) {
-        if (instance == nullptr) {
-            index = i;
-            break;
-        }
-    }
+    auto const index = ClaimFreeInstanceSlot();
     if (!index) return nullptr;
 
     static clap_plugin const floe_plugin {
@@ -1943,7 +1953,10 @@ clap_plugin const* CreateFloeInstance(clap_host const* host) {
     };
 
     auto result = FloeInstanceAllocator().New<FloePluginInstance>(*host, *index, floe_plugin);
-    if (!result) return nullptr;
+    if (!result) {
+        ReleaseInstanceSlot(*index);
+        return nullptr;
+    }
 
     g_floe_instances[*index] = result;
     return &result->clap_plugin;
