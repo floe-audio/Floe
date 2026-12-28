@@ -57,14 +57,8 @@ PUBLIC ErrorCodeOr<void> CountBytesSink(void* count, Span<u8 const> bytes) {
     return k_success;
 }
 
-PUBLIC ErrorCodeOr<void> PrintUsage(Writer& writer,
-                                    String exe_name,
-                                    String description,
-                                    Span<CommandLineArgDefinition const> args,
-                                    Span<CommandLineArgDefinition const> implicit_args = {},
-                                    PositionalArgsInfo const& positionals = {}) {
-    if (description.size) TRY(FormatToWriter(writer, "{}\n\n", description));
-
+PUBLIC ErrorCodeOr<void>
+PrintUsageLine(Writer& writer, String exe_name, PositionalArgsInfo const& positionals = {}) {
     TRY(FormatToWriter(writer, "Usage: {}", exe_name));
     if (positionals.name.size) {
         bool const optional = positionals.min_count == 0;
@@ -76,7 +70,28 @@ PUBLIC ErrorCodeOr<void> PrintUsage(Writer& writer,
                            multi ? "..."_s : ""_s,
                            optional ? "]"_s : ""_s));
     }
-    TRY(FormatToWriter(writer, " [OPTIONS]\n\n"));
+    TRY(FormatToWriter(writer, " [OPTIONS]\n"));
+    return k_success;
+}
+
+PUBLIC ErrorCodeOr<void> PrintSubcommandsUsageLine(Writer& writer, String exe_name) {
+    return FormatToWriter(writer, "Usage: {} <command> [OPTIONS]\n", exe_name);
+}
+
+PUBLIC ErrorCodeOr<void> PrintHelpHint(Writer& writer, String exe_name) {
+    return FormatToWriter(writer, "Try '{} --help' for more information.\n", exe_name);
+}
+
+PUBLIC ErrorCodeOr<void> PrintUsage(Writer& writer,
+                                    String exe_name,
+                                    String description,
+                                    Span<CommandLineArgDefinition const> args,
+                                    Span<CommandLineArgDefinition const> implicit_args = {},
+                                    PositionalArgsInfo const& positionals = {}) {
+    if (description.size) TRY(FormatToWriter(writer, "{}\n\n", description));
+
+    TRY(PrintUsageLine(writer, exe_name, positionals));
+    TRY(writer.WriteChar('\n'));
 
     static auto print_arg_key_val = [](Writer& writer,
                                        CommandLineArgDefinition const& arg) -> ErrorCodeOr<void> {
@@ -271,13 +286,10 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
                                    : Span<CommandLineArgDefinition const> {};
 
     auto error = [&](CliError e) -> ErrorCode {
-        if (options.print_usage_on_error)
-            TRY(PrintUsage(writer,
-                           program_name,
-                           options.description,
-                           arg_defs,
-                           implicit_args,
-                           options.positionals));
+        if (options.print_usage_on_error) {
+            TRY(PrintUsageLine(writer, program_name, options.positionals));
+            TRY(PrintHelpHint(writer, program_name));
+        }
         return ErrorCode {e};
     };
 
@@ -316,6 +328,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
 
         auto const stripped = cur.SubSpan(detail::ArgPrefixSize(type));
         auto const [key, inline_value] = detail::SplitKeyAndInlineValue(stripped);
+        auto const typed_option = cur.SubSpan(0, detail::ArgPrefixSize(type) + key.size);
         ++cursor;
 
         if (options.handle_help_option && key == "help") {
@@ -346,7 +359,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
                 return false;
             });
             if (!def_index) {
-                TRY(FormatToWriter(writer, "Unknown option: {}\n", key));
+                TRY(FormatToWriter(writer, "Unknown option: {}\n", typed_option));
                 return error(CliError::InvalidArguments);
             }
             expected_num_values = arg_defs[*def_index].num_values;
@@ -378,7 +391,7 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
 
         if (is_log_level) {
             if (!values.size) {
-                TRY(FormatToWriter(writer, "Option --{} requires a value\n", key));
+                TRY(FormatToWriter(writer, "Option {} requires a value\n", typed_option));
                 return error(CliError::InvalidArguments);
             }
             auto const level = ParseLogLevelName(values[0]);
@@ -394,8 +407,8 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
         if (arg.num_values != 0 && !values.size) {
             TRY(FormatToWriter(
                 writer,
-                "Option --{} requires {} value\n",
-                key,
+                "Option {} requires {} value\n",
+                typed_option,
                 arg.num_values == 1
                     ? "a"_s
                     : ((arg.num_values == -1) ? "at least one"_s : String(IntToString(arg.num_values)))));
@@ -403,14 +416,14 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
         }
         if (arg.num_values > 0 && (int)values.size != arg.num_values) {
             TRY(FormatToWriter(writer,
-                               "Option --{} requires {} value(s), got {}\n",
-                               key,
+                               "Option {} requires {} value(s), got {}\n",
+                               typed_option,
                                arg.num_values,
                                values.size));
             return error(CliError::InvalidArguments);
         }
         if (FindIf(values, [](String value) { return value.size == 0; })) {
-            TRY(FormatToWriter(writer, "Option --{} requires non-empty values\n", key));
+            TRY(FormatToWriter(writer, "Option {} requires non-empty values\n", typed_option));
             return error(CliError::InvalidArguments);
         }
 
@@ -457,10 +470,17 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
                                                               ParseCommandLineArgsOptions options = {}) {
     return ParseCommandLineArgs(writer,
                                 arena,
-                                FromNullTerminated(args.args[0]),
+                                path::Filename(FromNullTerminated(args.args[0])),
                                 ArgsToStringsSpan(arena, args, false),
                                 arg_defs,
                                 options);
+}
+
+// Requested output (help, version) goes to stdout, errors go to stderr. Returns the exit code.
+PUBLIC int PrintUnparsedOutcome(String output, ErrorCode error) {
+    bool const was_requested = error == CliError::HelpRequested || error == CliError::VersionRequested;
+    auto _ = StdPrint(was_requested ? StdStream::Out : StdStream::Err, output);
+    return was_requested ? 0 : 1;
 }
 
 PUBLIC ValueOrError<Span<CommandLineArg>, int>
@@ -471,17 +491,9 @@ ParseCommandLineArgsStandard(Arena& arena,
                                  .handle_help_option = true,
                                  .print_usage_on_error = true,
                              }) {
-    Array<u8, Kb(4)> buffer;
-    auto writer = StdWriter(StdStream::Err, buffer);
-    auto result = ParseCommandLineArgs(writer, arena, args, arg_defs, options);
-    writer.FlushOrDiscard();
-    if (result.HasError()) {
-        if (result.Error() == CliError::HelpRequested)
-            return 0;
-        else if (result.Error() == CliError::VersionRequested)
-            return 0;
-        return 1;
-    }
+    AllocatingWriter output {arena};
+    auto result = ParseCommandLineArgs(output.writer, arena, args, arg_defs, options);
+    if (result.HasError()) return PrintUnparsedOutcome(output.WrittenString(), result.Error());
     return result.Value();
 }
 
@@ -493,7 +505,7 @@ ParseCommandLineArgsStandard(Arena& arena,
 // `--log-level`, positionals, and validation all behave exactly as for a flat CLI.
 //
 // Help routing:
-//   <exe>                 -> top-level help, returns InvalidArguments (missing command)
+//   <exe>                 -> error with a usage hint, returns InvalidArguments (missing command)
 //   <exe> --help          -> top-level help, returns HelpRequested
 //   <exe> <verb> --help   -> per-verb help, returns HelpRequested (handled by inner parser)
 //   <exe> --version       -> prints version, returns VersionRequested
@@ -524,7 +536,8 @@ PUBLIC ErrorCodeOr<void> PrintSubcommandsUsage(Writer& writer,
                                                String description,
                                                Span<CommandLineSubcommand const> subs) {
     if (description.size) TRY(FormatToWriter(writer, "{}\n\n", description));
-    TRY(FormatToWriter(writer, "Usage: {} <command> [OPTIONS]\n\n", exe_name));
+    TRY(PrintSubcommandsUsageLine(writer, exe_name));
+    TRY(writer.WriteChar('\n'));
     TRY(FormatToWriter(writer, "Commands:\n"));
 
     usize max_name = 0;
@@ -546,18 +559,23 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
                                                                  Span<CommandLineSubcommand const> subs,
                                                                  ParseSubcommandsOptions options = {}) {
     ASSERT(argv.size > 0);
-    auto const program_name = FromNullTerminated(argv.args[0]);
+    auto const program_name = path::Filename(FromNullTerminated(argv.args[0]));
 
     auto print_top_help = [&]() {
         return PrintSubcommandsUsage(writer, program_name, options.description, subs);
     };
 
-    if (argv.size < 2) {
+    auto error = [&](CliError e) -> ErrorCode {
         if (options.print_usage_on_error) {
-            TRY(FormatToWriter(writer, "Error: a command is required\n\n"));
-            TRY(print_top_help());
+            TRY(PrintSubcommandsUsageLine(writer, program_name));
+            TRY(PrintHelpHint(writer, program_name));
         }
-        return ErrorCode {CliError::InvalidArguments};
+        return ErrorCode {e};
+    };
+
+    if (argv.size < 2) {
+        TRY(FormatToWriter(writer, "A command is required\n"));
+        return error(CliError::InvalidArguments);
     }
 
     auto const first = FromNullTerminated(argv.args[1]);
@@ -573,11 +591,8 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
 
     auto const sub_index = FindIf(subs, [&](auto const& s) { return s.name == first; });
     if (!sub_index) {
-        if (options.print_usage_on_error) {
-            TRY(FormatToWriter(writer, "Error: unknown command '{}'\n\n", first));
-            TRY(print_top_help());
-        }
-        return ErrorCode {CliError::InvalidArguments};
+        TRY(FormatToWriter(writer, "Unknown command: {}\n", first));
+        return error(CliError::InvalidArguments);
     }
     auto const& sub = subs[*sub_index];
 
@@ -607,15 +622,9 @@ ParseCommandLineSubcommandsStandard(Arena& arena,
                                     ArgsCstr argv,
                                     Span<CommandLineSubcommand const> subs,
                                     ParseSubcommandsOptions options = {}) {
-    Array<u8, Kb(4)> buffer;
-    auto writer = StdWriter(StdStream::Err, buffer);
-    auto result = ParseCommandLineSubcommands(writer, arena, argv, subs, options);
-    writer.FlushOrDiscard();
-    if (result.HasError()) {
-        if (result.Error() == CliError::HelpRequested) return 0;
-        if (result.Error() == CliError::VersionRequested) return 0;
-        return 1;
-    }
+    AllocatingWriter output {arena};
+    auto result = ParseCommandLineSubcommands(output.writer, arena, argv, subs, options);
+    if (result.HasError()) return PrintUnparsedOutcome(output.WrittenString(), result.Error());
     return result.Value();
 }
 

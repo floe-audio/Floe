@@ -715,7 +715,86 @@ TEST_CASE(TestParseCommandLineSubcommands) {
     return k_success;
 }
 
+TEST_CASE(TestParseCommandLineMessages) {
+    auto& a = tester.scratch_arena;
+
+    enum class ArgId : u8 { Name, List, Prune, Count };
+    static constexpr auto k_arg_defs = MakeCommandLineArgDefs<ArgId>({
+        {
+            .id = (u32)ArgId::Name,
+            .key = "name",
+            .description = "Name.",
+            .value_type = "name",
+            .required = false,
+            .num_values = 1,
+            .short_key = 'n',
+        },
+        {
+            .id = (u32)ArgId::List,
+            .key = "list",
+            .description = "List.",
+            .value_type = "path",
+            .required = false,
+            .num_values = -1,
+            .short_key = 'l',
+        },
+        {
+            .id = (u32)ArgId::Prune,
+            .key = "prune",
+            .description = "Prune.",
+            .value_type = {},
+            .required = false,
+            .num_values = 0,
+        },
+    });
+    static constexpr auto k_subs = Array {
+        CommandLineSubcommand {.id = 0, .name = "pack"_s, .description = "Pack."_s, .args = k_arg_defs},
+    };
+
+    auto const check = [&](Span<char const* const> argv, CliError expected_error, String expected_output) {
+        CAPTURE(argv[1]);
+        AllocatingWriter output {a};
+        auto const o = ParseCommandLineSubcommands(output.writer, a, {(int)argv.size, argv.data}, k_subs, {});
+        REQUIRE(o.HasError());
+        CHECK(o.Error() == expected_error);
+        CHECK_EQ(output.WrittenString(), expected_output);
+    };
+
+    constexpr auto k_top_hint =
+        "Usage: tool <command> [OPTIONS]\nTry 'tool --help' for more information.\n"_s;
+    constexpr auto k_pack_hint =
+        "Usage: tool pack [OPTIONS]\nTry 'tool pack --help' for more information.\n"_s;
+    auto const with_hint = [&](String message, String hint) {
+        return (String)FormatJoin(a, Array {message, "\n"_s, hint});
+    };
+
+    SUBCASE("errors are brief and use the program's basename") {
+        check(Array {"/usr/bin/tool", "bogus"},
+              CliError::InvalidArguments,
+              with_hint("Unknown command: bogus", k_top_hint));
+    }
+
+    SUBCASE("options are shown as they were typed") {
+        check(Array {"tool", "pack", "--foo=1"},
+              CliError::InvalidArguments,
+              with_hint("Unknown option: --foo", k_pack_hint));
+        check(Array {"tool", "pack", "-x"},
+              CliError::InvalidArguments,
+              with_hint("Unknown option: -x", k_pack_hint));
+        check(Array {"tool", "pack", "-n"},
+              CliError::InvalidArguments,
+              with_hint("Option -n requires a value", k_pack_hint));
+        check(Array {"tool", "pack", "--list"},
+              CliError::InvalidArguments,
+              with_hint("Option --list requires at least one value", k_pack_hint));
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterCliArgParseTests) {
+
     REGISTER_TEST(TestParseCommandLineArgs);
     REGISTER_TEST(TestParseCommandLineSubcommands);
+    REGISTER_TEST(TestParseCommandLineMessages);
 }
