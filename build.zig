@@ -1021,6 +1021,7 @@ fn buildFoundationPch(ctx: *const BuildContext, cfg: *const TargetConfig) ?Preco
     obj.root_module.link_libcpp = true;
     applyUniversalSettings(ctx, obj);
     obj.rdynamic = false; // the linker rejects it for objects
+    obj.link_gc_sections = false; // nothing references the section holding the precompiled header
 
     const path = ctx.b.pathJoin(&.{ cfg.precompiled_headers_dir, "foundation.pch" });
     const copy = ctx.b.addUpdateSourceFiles();
