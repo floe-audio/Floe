@@ -208,7 +208,7 @@ void ApplyLicenseFileOnceRead(LicenseFileReadOperation& license_file_read,
     ASSERT(g_is_logical_main_thread);
     if (auto const completed = TryCollect(license_file_read, thread_pool))
         if (completed->result.HasValue())
-            package::ApplyCombinedLicenseKeys(package_install_jobs, completed->result.Value(), thread_pool);
+            package::ApplyCombinedLicenseKeys(package_install_jobs, completed->result.Value());
 }
 
 void CheckForFilePickerResults(GuiFrameInput const& frame_input,

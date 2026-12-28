@@ -154,7 +154,6 @@ static void LicenseDialogErrorText(GuiBuilder& builder, Box parent, String text)
 static void PackageLicensePerProductInputs(GuiBuilder& builder,
                                            Box root,
                                            package::InstallJobs& package_install_jobs,
-                                           ThreadPool& thread_pool,
                                            bool show_package_names) {
     for (auto& job : package_install_jobs) {
         if (!IsAwaitingLicenseKey(job)) continue;
@@ -210,14 +209,13 @@ static void PackageLicensePerProductInputs(GuiBuilder& builder,
                        })) {
             Clear(job.job->error_buffer);
             // On failure the reason is in error_buffer, shown next frame.
-            package::OnLicenseKeyReceived(*job.job, thread_pool);
+            package::OnLicenseKeyReceived(*job.job);
         }
     }
 }
 
 PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
                                      package::InstallJobs& package_install_jobs,
-                                     ThreadPool& thread_pool,
                                      PackageInstallPanelState& panel_state,
                                      FilePickerState& file_picker_state,
                                      persistent_store::Store& persistent_store) {
@@ -412,7 +410,7 @@ PUBLIC void PackageLicenseInputPanel(GuiBuilder& builder,
             break;
         }
         case Mode::PerProduct: {
-            PackageLicensePerProductInputs(builder, root, package_install_jobs, thread_pool, several);
+            PackageLicensePerProductInputs(builder, root, package_install_jobs, several);
 
             DoModalDivider(builder, root, {.horizontal = true, .subtle = true});
 
@@ -507,8 +505,7 @@ UserDecisionSegmentedControl(GuiBuilder& builder, Box parent, package::InstallJo
 }
 
 // Asks what to do with the already-installed parts of one package.
-PUBLIC void
-PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job, ThreadPool& thread_pool) {
+PUBLIC void PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job) {
     auto const components_to_decide = ({
         ArrayList<package::InstallJob::Component*> components {};
         for (auto& component : job.components)
@@ -636,7 +633,7 @@ PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job, Threa
     if (TextButton(builder, button_row, {.text = "Cancel"}))
         job.state.Store(package::InstallJob::State::DoneCancelled, StoreMemoryOrder::Release);
     else if (TextButton(builder, button_row, {.text = "Continue", .is_default = true}))
-        package::OnAllUserInputReceived(job, thread_pool);
+        package::OnAllUserInputReceived(job);
 }
 
 PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
@@ -814,7 +811,6 @@ PUBLIC void PackageInstallSuccessPanel(GuiBuilder& builder,
 PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
                                           Engine& engine,
                                           Notifications& notifications,
-                                          ThreadPool& thread_pool,
                                           PackageInstallPanelState& panel_state,
                                           FilePickerState& file_picker_state,
                                           persistent_store::Store& persistent_store,
@@ -985,56 +981,52 @@ PUBLIC void DoPackageInstallNotifications(GuiBuilder& builder,
             panel_state.license_input_mode = PackageInstallPanelState::LicenseInputMode::AllKeysAtOnce;
 
         if (license_key_needed) {
-            DoBoxViewport(builder,
-                          {
-                              .run =
-                                  [&package_install_jobs,
-                                   &thread_pool,
-                                   &panel_state,
-                                   &file_picker_state,
-                                   &persistent_store](GuiBuilder& b) {
-                                      PackageLicenseInputPanel(b,
-                                                               package_install_jobs,
-                                                               thread_pool,
-                                                               panel_state,
-                                                               file_picker_state,
-                                                               persistent_store);
-                                  },
-                              .bounds = Rect {},
-                              .imgui_id = builder.imgui.MakeId("license input"),
-                              .viewport_config = ({
-                                  auto cfg = k_default_modal_viewport;
-                                  cfg.mode = imgui::ViewportMode::Floating;
-                                  cfg.positioning = imgui::ViewportPositioning::WindowCentred;
-                                  cfg.auto_size = true;
-                                  cfg.exclusive_focus = true;
-                                  cfg.z_order = ToInt(ViewportLayer::PackageInstallDialogs);
-                                  cfg;
-                              }),
-                              .debug_name = "pkg-license-input-dialog",
-                          });
+            DoBoxViewport(
+                builder,
+                {
+                    .run =
+                        [&package_install_jobs, &panel_state, &file_picker_state, &persistent_store](
+                            GuiBuilder& b) {
+                            PackageLicenseInputPanel(b,
+                                                     package_install_jobs,
+                                                     panel_state,
+                                                     file_picker_state,
+                                                     persistent_store);
+                        },
+                    .bounds = Rect {},
+                    .imgui_id = builder.imgui.MakeId("license input"),
+                    .viewport_config = ({
+                        auto cfg = k_default_modal_viewport;
+                        cfg.mode = imgui::ViewportMode::Floating;
+                        cfg.positioning = imgui::ViewportPositioning::WindowCentred;
+                        cfg.auto_size = true;
+                        cfg.exclusive_focus = true;
+                        cfg.z_order = ToInt(ViewportLayer::PackageInstallDialogs);
+                        cfg;
+                    }),
+                    .debug_name = "pkg-license-input-dialog",
+                });
         }
 
         if (job_awaiting_user_input && !license_key_needed) {
-            DoBoxViewport(builder,
-                          {
-                              .run =
-                                  [job_awaiting_user_input, &thread_pool](GuiBuilder& b) {
-                                      PackageInstallConflictPanel(b, *job_awaiting_user_input, thread_pool);
-                                  },
-                              .bounds = Rect {},
-                              .imgui_id = builder.imgui.MakeId("install conflict"),
-                              .viewport_config = ({
-                                  auto cfg = k_default_modal_viewport;
-                                  cfg.mode = imgui::ViewportMode::Floating;
-                                  cfg.positioning = imgui::ViewportPositioning::WindowCentred;
-                                  cfg.auto_size = true;
-                                  cfg.exclusive_focus = true;
-                                  cfg.z_order = ToInt(ViewportLayer::PackageInstallDialogs);
-                                  cfg;
-                              }),
-                              .debug_name = "pkg-user-input-dialog",
-                          });
+            DoBoxViewport(
+                builder,
+                {
+                    .run = [job_awaiting_user_input](
+                               GuiBuilder& b) { PackageInstallConflictPanel(b, *job_awaiting_user_input); },
+                    .bounds = Rect {},
+                    .imgui_id = builder.imgui.MakeId("install conflict"),
+                    .viewport_config = ({
+                        auto cfg = k_default_modal_viewport;
+                        cfg.mode = imgui::ViewportMode::Floating;
+                        cfg.positioning = imgui::ViewportPositioning::WindowCentred;
+                        cfg.auto_size = true;
+                        cfg.exclusive_focus = true;
+                        cfg.z_order = ToInt(ViewportLayer::PackageInstallDialogs);
+                        cfg;
+                    }),
+                    .debug_name = "pkg-user-input-dialog",
+                });
         }
     } else {
         notifications.Remove(k_installing_packages_notif_id);

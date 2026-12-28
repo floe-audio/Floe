@@ -153,13 +153,13 @@ InstallJob::UserDecision DefaultUserDecision(InstallJob::Component const& compon
 
 // Complete a job that was started but needed user input.
 // [main thread]
-void OnAllUserInputReceived(InstallJob& job, ThreadPool& thread_pool);
+void OnAllUserInputReceived(InstallJob& job);
 
 // Complete a job that was waiting for a license key. The pasted_license_text must already be set.
 // Returns true if the license was valid and installation will proceed.
 // Returns false if the license was invalid - error_buffer will contain the reason.
 // [main thread]
-bool OnLicenseKeyReceived(InstallJob& job, ThreadPool& thread_pool);
+bool OnLicenseKeyReceived(InstallJob& job);
 
 // [threadsafe]
 String TypeOfActionTaken(ExistingInstalledComponent existing_installation_status,
@@ -210,7 +210,7 @@ void AddJob(InstallJobs& jobs,
 // several packages can be activated at once from a single downloaded license file. Jobs left without a match
 // have their error_buffer set explaining why. Returns the number of jobs that were licensed and resumed.
 // [main thread]
-u32 ApplyCombinedLicenseKeys(InstallJobs& jobs, String combined_license_text, ThreadPool& thread_pool);
+u32 ApplyCombinedLicenseKeys(InstallJobs& jobs, String combined_license_text);
 
 // [main thread]
 InstallJobs::Iterator RemoveJob(InstallJobs& jobs, InstallJobs::Iterator it);

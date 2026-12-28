@@ -679,7 +679,6 @@ void GuiUpdate(GuiState& g) {
     DoPackageInstallNotifications(g.builder,
                                   g.engine,
                                   g.notifications,
-                                  g.shared_engine_systems.thread_pool,
                                   g.package_install_panel_state,
                                   g.file_picker_state,
                                   g.shared_engine_systems.persistent_store,

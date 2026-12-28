@@ -1061,7 +1061,7 @@ void DoJobPhase2(InstallJob& job) {
 
 // Complete a job that was started but needed user input.
 // [main thread]
-void OnAllUserInputReceived(InstallJob& job, ThreadPool&) {
+void OnAllUserInputReceived(InstallJob& job) {
     ASSERT_EQ(job.state.Load(LoadMemoryOrder::Acquire), InstallJob::State::AwaitingUserInput);
     for (auto& component : job.components)
         if (UserInputIsRequired(component.existing_installation_status))
@@ -1104,7 +1104,7 @@ static bool ResumeWithMatchedLicense(InstallJob& job, license::LicensePayload co
     return true;
 }
 
-bool OnLicenseKeyReceived(InstallJob& job, ThreadPool&) {
+bool OnLicenseKeyReceived(InstallJob& job) {
     ASSERT_EQ(job.state.Load(LoadMemoryOrder::Acquire), InstallJob::State::AwaitingLicenseKey);
     ASSERT(job.encrypted_header.HasValue());
 
@@ -1132,7 +1132,7 @@ bool OnLicenseKeyReceived(InstallJob& job, ThreadPool&) {
     return ResumeWithMatchedLicense(job, payload);
 }
 
-u32 ApplyCombinedLicenseKeys(InstallJobs& jobs, String combined_license_text, ThreadPool&) {
+u32 ApplyCombinedLicenseKeys(InstallJobs& jobs, String combined_license_text) {
     ArenaStartingFixed<8192> arena {PageAllocator::Instance()};
     auto const payloads = license::ParseAndVerifyAll(combined_license_text, arena);
 
@@ -2629,7 +2629,7 @@ TEST_CASE(TestPackageInstallationJobThread) {
             if (UserInputIsRequired(component.existing_installation_status))
                 component.user_decision = InstallJob::UserDecision::Overwrite;
 
-        OnAllUserInputReceived(job, thread_pool);
+        OnAllUserInputReceived(job);
         CHECK_EQ(state_once_not_installing(job), InstallJob::State::DoneSuccess);
         if (job.error_buffer.size) tester.log.Error("Unexpected errors: {}", job.error_buffer);
     }
