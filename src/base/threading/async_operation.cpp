@@ -30,10 +30,9 @@ static void SubmitRequest(TestOperation& op, ThreadPool& pool, AsyncOperationTes
 
 static void
 WaitAndCollectAll(TestOperation& op, ThreadPool& pool, ArrayList<u32>& results, Allocator& allocator) {
-    while (true) {
-        op.future.WaitUntilProducerDone();
+    while (op.in_flight) {
+        op.in_flight->future.WaitUntilProducerDone();
         if (auto completed = TryCollect(op, pool)) Append(results, allocator, completed->result);
-        if (op.future.IsInactive() && !op.queued) break;
     }
 }
 
@@ -100,7 +99,7 @@ TEST_CASE(TestAsyncOperation) {
             pending.request = {.value = 1, .text = pending.arena.Clone(text)};
             Submit(op, pool, pending);
         }
-        op.future.WaitUntilProducerDone();
+        op.in_flight->future.WaitUntilProducerDone();
         auto const completed = TryCollect(op, pool);
         REQUIRE(completed);
         CHECK_EQ(completed->request.text, "a"_s);
@@ -141,6 +140,40 @@ TEST_CASE(TestAsyncOperation) {
             Shutdown(op, pool);
             CHECK_LTE(num_runs.Load(LoadMemoryOrder::Acquire), 1u);
         }
+    }
+
+    SUBCASE("concurrent: requests don't wait for each other") {
+        TestOperation op {.policy = AsyncOperationPolicy::Concurrent, .work = TestWork, .wake = []() {}};
+        Atomic<bool> gate {false};
+        SubmitRequest(op, pool, {.value = 1, .gate = &gate});
+        SubmitRequest(op, pool, {.value = 2});
+        SubmitRequest(op, pool, {.value = 3});
+
+        while (results.size != 2)
+            if (auto completed = TryCollect(op, pool))
+                Append(results, tester.scratch_arena, completed->result);
+            else
+                YieldThisThread();
+        CHECK_EQ(results[0] + results[1], 50u);
+        REQUIRE(PendingRequest(op));
+        CHECK_EQ(PendingRequest(op)->value, 1u);
+
+        gate.Store(true, StoreMemoryOrder::Release);
+        WaitAndCollectAll(op, pool, results, tester.scratch_arena);
+        REQUIRE_EQ(results.size, 3u);
+        CHECK_EQ(results[2], 10u);
+        CHECK(!PendingRequest(op));
+        Shutdown(op, pool);
+    }
+
+    SUBCASE("concurrent: shutdown with uncollected requests") {
+        TestOperation op {.policy = AsyncOperationPolicy::Concurrent, .work = TestWork, .wake = []() {}};
+        Atomic<u32> num_runs {0};
+        for (auto const value : Range(8u))
+            SubmitRequest(op, pool, {.value = value, .num_runs = &num_runs});
+        Shutdown(op, pool);
+        CHECK_LTE(num_runs.Load(LoadMemoryOrder::Acquire), 8u);
+        CHECK(!op.in_flight);
     }
 
     return k_success;

@@ -27,6 +27,9 @@ enum class AsyncOperationPolicy : u8 {
     NewestWins,
     // Every request runs, one at a time, in submission order. Shutdown finishes them all.
     InOrder,
+    // Every request starts straight away and they're collected in whatever order they finish, so the request
+    // needs to say what it was for. Shutdown cancels those that haven't started.
+    Concurrent,
 };
 
 template <typename RequestType, typename ResultType>
@@ -46,6 +49,10 @@ struct AsyncOperation {
         Arena arena {Malloc::Instance()};
         Request request {};
         Node* next {};
+
+        // Private.
+        Future<Result> future {};
+        bool discarded {};
     };
 
     struct Completed {
@@ -59,11 +66,9 @@ struct AsyncOperation {
     JobPriority const priority {JobPriority::Normal};
 
     // Private.
-    Node* in_flight {}; // Read by the worker while the future is in progress.
-    bool in_flight_discarded {};
+    Node* in_flight {}; // Each is read by a worker while its future is in progress. Newest first.
     Node* queued {};
     Node* collected {};
-    Future<Result> future {};
 };
 
 namespace detail {
@@ -78,17 +83,30 @@ void FreeQueued(auto& op) {
         Malloc::Instance().Delete(SinglyLinkedListPop(op.queued));
 }
 
-void StartNextIfIdle(auto& op, ThreadPool& thread_pool) {
-    if (op.in_flight || !op.queued) return;
-    op.in_flight = SinglyLinkedListPop(op.queued);
-    op.in_flight->next = nullptr;
-    op.in_flight_discarded = false;
-    thread_pool.Async(op.future,
-                      ThreadPool::AsyncJob {
-                          .work = [&op]() { return op.work(op.in_flight->request); },
-                          .on_result_set = [&op]() { op.wake(); },
-                          .priority = op.priority,
-                      });
+void DiscardInFlight(auto& op) {
+    for (auto node = op.in_flight; node; node = node->next)
+        node->discarded = true;
+}
+
+void StartQueued(auto& op, ThreadPool& thread_pool) {
+    while (op.queued) {
+        switch (op.policy) {
+            case AsyncOperationPolicy::NewestWins:
+            case AsyncOperationPolicy::InOrder:
+                if (op.in_flight) return;
+                break;
+            case AsyncOperationPolicy::Concurrent: break;
+        }
+        auto& node = *SinglyLinkedListPop(op.queued);
+        node.next = op.in_flight;
+        op.in_flight = &node;
+        thread_pool.Async(node.future,
+                          ThreadPool::AsyncJob {
+                              .work = [&op, &node]() { return op.work(node.request); },
+                              .on_result_set = [&op]() { op.wake(); },
+                              .priority = op.priority,
+                          });
+    }
 }
 
 } // namespace detail
@@ -105,32 +123,41 @@ PUBLIC void Submit(Op& op, ThreadPool& thread_pool, typename Op::Node& node) {
     switch (op.policy) {
         case AsyncOperationPolicy::NewestWins:
             detail::FreeQueued(op);
-            if (op.in_flight) op.in_flight_discarded = true;
+            detail::DiscardInFlight(op);
             break;
-        case AsyncOperationPolicy::InOrder: break;
+        case AsyncOperationPolicy::InOrder:
+        case AsyncOperationPolicy::Concurrent: break;
     }
     if (auto const last = SinglyLinkedListLast(op.queued))
         last->next = &node;
     else
         op.queued = &node;
-    detail::StartNextIfIdle(op, thread_pool);
+    detail::StartQueued(op, thread_pool);
 }
 
-// Returns the result of the in-flight request once it's finished, unless it was discarded. Starts the next
-// queued request either way.
+// Returns the result of an in-flight request that has finished, unless it was discarded. Starts the next
+// queued request either way. With the Concurrent policy, call it until it returns nothing.
 template <typename Op>
 PUBLIC Optional<typename Op::Completed> TryCollect(Op& op, ThreadPool& thread_pool) {
     detail::FreeNodeIfSet(op.collected);
     Optional<typename Op::Completed> completed {};
-    if (auto result = op.future.TryReleaseResult()) {
-        if (op.in_flight_discarded) {
-            detail::FreeNodeIfSet(op.in_flight);
-        } else {
-            op.collected = Exchange(op.in_flight, nullptr);
-            completed.Emplace(op.collected->request, Move(*result));
+    for (auto link = &op.in_flight; *link;) {
+        auto node = *link;
+        auto result = node->future.TryReleaseResult();
+        if (!result) {
+            link = &node->next;
+            continue;
         }
+        *link = Exchange(node->next, nullptr);
+        if (node->discarded) {
+            detail::FreeNodeIfSet(node);
+            continue;
+        }
+        op.collected = node;
+        completed.Emplace(node->request, Move(*result));
+        break;
     }
-    detail::StartNextIfIdle(op, thread_pool);
+    detail::StartQueued(op, thread_pool);
     return completed;
 }
 
@@ -138,35 +165,35 @@ PUBLIC Optional<typename Op::Completed> TryCollect(Op& op, ThreadPool& thread_po
 PUBLIC void DiscardPending(auto& op) {
     ASSERT(op.policy == AsyncOperationPolicy::NewestWins);
     detail::FreeQueued(op);
-    if (op.in_flight) op.in_flight_discarded = true;
+    detail::DiscardInFlight(op);
 }
 
 // The newest request that hasn't been collected or discarded.
 template <typename Op>
 PUBLIC typename Op::Request const* PendingRequest(Op const& op) {
     if (op.queued) return &SinglyLinkedListLast(op.queued)->request;
-    if (op.in_flight && !op.in_flight_discarded) return &op.in_flight->request;
+    if (op.in_flight && !op.in_flight->discarded) return &op.in_flight->request;
     return nullptr;
 }
 
 PUBLIC void Shutdown(auto& op, ThreadPool& thread_pool) {
     switch (op.policy) {
-        case AsyncOperationPolicy::NewestWins: {
+        case AsyncOperationPolicy::NewestWins:
+        case AsyncOperationPolicy::Concurrent: {
             detail::FreeQueued(op);
-            auto _ = op.future.ShutdownAndRelease();
-            detail::FreeNodeIfSet(op.in_flight);
+            // Cancel them all first so that none start while we wait for another.
+            for (auto node = op.in_flight; node; node = node->next)
+                node->future.Cancel();
             break;
         }
-        case AsyncOperationPolicy::InOrder: {
-            while (true) {
-                op.future.WaitUntilProducerDone();
-                auto _ = op.future.ShutdownAndRelease();
-                detail::FreeNodeIfSet(op.in_flight);
-                if (!op.queued) break;
-                detail::StartNextIfIdle(op, thread_pool);
-            }
-            break;
-        }
+        case AsyncOperationPolicy::InOrder: break;
+    }
+    while (op.in_flight) {
+        auto node = SinglyLinkedListPop(op.in_flight);
+        node->future.WaitUntilProducerDone();
+        auto _ = node->future.ShutdownAndRelease();
+        detail::FreeNodeIfSet(node);
+        detail::StartQueued(op, thread_pool);
     }
     detail::FreeNodeIfSet(op.collected);
 }
