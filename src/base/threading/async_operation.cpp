@@ -10,6 +10,7 @@ struct AsyncOperationTestRequest {
     String text; // Added to the result's units digit, if set.
     Atomic<bool>* gate; // The work waits until this is true, if set.
     Atomic<u32>* num_runs;
+    Atomic<u32>* num_releases;
 };
 
 static u32 TestWork(AsyncOperationTestRequest const& request) {
@@ -18,6 +19,10 @@ static u32 TestWork(AsyncOperationTestRequest const& request) {
             YieldThisThread();
     if (request.num_runs) request.num_runs->FetchAdd(1, RmwMemoryOrder::AcquireRelease);
     return (request.value * 10) + (u32)request.text.size;
+}
+
+static void TestRelease(AsyncOperationTestRequest const& request) {
+    if (request.num_releases) request.num_releases->FetchAdd(1, RmwMemoryOrder::AcquireRelease);
 }
 
 using TestOperation = AsyncOperation<AsyncOperationTestRequest, u32>;
@@ -174,6 +179,30 @@ TEST_CASE(TestAsyncOperation) {
         Shutdown(op, pool);
         CHECK_LTE(num_runs.Load(LoadMemoryOrder::Acquire), 8u);
         CHECK(!op.in_flight);
+    }
+
+    SUBCASE("release is called once for every request, whatever became of it") {
+        TestOperation op {
+            .policy = AsyncOperationPolicy::NewestWins,
+            .work = TestWork,
+            .wake = []() {},
+            .release = TestRelease,
+        };
+        Atomic<bool> gate {false};
+        Atomic<u32> num_releases {0};
+        SubmitRequest(op, pool, {.value = 1, .gate = &gate, .num_releases = &num_releases}); // Discarded.
+        SubmitRequest(op, pool, {.value = 2, .num_releases = &num_releases}); // Replaced while queued.
+        SubmitRequest(op, pool, {.value = 3, .num_releases = &num_releases}); // Collected.
+        CHECK_EQ(num_releases.Load(LoadMemoryOrder::Acquire), 1u);
+        gate.Store(true, StoreMemoryOrder::Release);
+
+        WaitAndCollectAll(op, pool, results, tester.scratch_arena);
+        REQUIRE_EQ(results.size, 1u);
+        CHECK_EQ(num_releases.Load(LoadMemoryOrder::Acquire), 2u); // The collected request is still valid.
+
+        SubmitRequest(op, pool, {.value = 4, .num_releases = &num_releases}); // Shut down.
+        Shutdown(op, pool);
+        CHECK_EQ(num_releases.Load(LoadMemoryOrder::Acquire), 4u);
     }
 
     return k_success;

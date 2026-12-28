@@ -45,6 +45,10 @@ struct AsyncOperation {
     // Called on the worker thread once the result is ready to collect. It must not block.
     using WakeFunction = TrivialFixedSizeFunction<16, void()>;
 
+    // For the rare request that holds something that needs to be released, such as a reference count. Called
+    // on the consumer thread just before the request is freed, whether or not its work ran.
+    using ReleaseFunction = void (*)(Request const& request);
+
     struct Node {
         Arena arena {Malloc::Instance()};
         Request request {};
@@ -64,6 +68,7 @@ struct AsyncOperation {
     WorkFunction const work;
     WakeFunction const wake;
     JobPriority const priority {JobPriority::Normal};
+    ReleaseFunction const release {};
 
     // Private.
     Node* in_flight {}; // Each is read by a worker while its future is in progress. Newest first.
@@ -73,14 +78,18 @@ struct AsyncOperation {
 
 namespace detail {
 
-void FreeNodeIfSet(auto*& node) {
-    if (node) Malloc::Instance().Delete(node);
+void FreeNodeIfSet(auto& op, auto*& node) {
+    if (!node) return;
+    if (op.release) op.release(node->request);
+    Malloc::Instance().Delete(node);
     node = nullptr;
 }
 
 void FreeQueued(auto& op) {
-    while (op.queued)
-        Malloc::Instance().Delete(SinglyLinkedListPop(op.queued));
+    while (op.queued) {
+        auto node = SinglyLinkedListPop(op.queued);
+        FreeNodeIfSet(op, node);
+    }
 }
 
 void DiscardInFlight(auto& op) {
@@ -139,7 +148,7 @@ PUBLIC void Submit(Op& op, ThreadPool& thread_pool, typename Op::Node& node) {
 // queued request either way. With the Concurrent policy, call it until it returns nothing.
 template <typename Op>
 PUBLIC Optional<typename Op::Completed> TryCollect(Op& op, ThreadPool& thread_pool) {
-    detail::FreeNodeIfSet(op.collected);
+    detail::FreeNodeIfSet(op, op.collected);
     Optional<typename Op::Completed> completed {};
     for (auto link = &op.in_flight; *link;) {
         auto node = *link;
@@ -150,7 +159,7 @@ PUBLIC Optional<typename Op::Completed> TryCollect(Op& op, ThreadPool& thread_po
         }
         *link = Exchange(node->next, nullptr);
         if (node->discarded) {
-            detail::FreeNodeIfSet(node);
+            detail::FreeNodeIfSet(op, node);
             continue;
         }
         op.collected = node;
@@ -192,8 +201,8 @@ PUBLIC void Shutdown(auto& op, ThreadPool& thread_pool) {
         auto node = SinglyLinkedListPop(op.in_flight);
         node->future.WaitUntilProducerDone();
         auto _ = node->future.ShutdownAndRelease();
-        detail::FreeNodeIfSet(node);
+        detail::FreeNodeIfSet(op, node);
         detail::StartQueued(op, thread_pool);
     }
-    detail::FreeNodeIfSet(op.collected);
+    detail::FreeNodeIfSet(op, op.collected);
 }
