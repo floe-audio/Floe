@@ -736,31 +736,16 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
         return 0;
     }
 
-    VerbInputs inputs {};
-    switch (verb) {
-        case PackagerVerb::Pack: {
-            inputs.library_folders = parsed.args[ToInt(PackArgId::LibraryFolder)].values;
-            inputs.preset_folders = parsed.args[ToInt(PackArgId::PresetFolder)].values;
-            inputs.input_packages = parsed.args[ToInt(PackArgId::InputPackages)].values;
-            inputs.prune = parsed.args[ToInt(PackArgId::Prune)].was_provided;
-            inputs.omit_about_doc = parsed.args[ToInt(PackArgId::NoAboutDoc)].was_provided;
-            if (parsed.args[ToInt(PackArgId::PackageName)].was_provided)
-                inputs.package_name_override = parsed.args[ToInt(PackArgId::PackageName)].values[0];
-            if (parsed.args[ToInt(PackArgId::PackageKey)].was_provided)
-                inputs.package_key_hex = parsed.args[ToInt(PackArgId::PackageKey)].values[0];
-            break;
-        }
-        case PackagerVerb::Info: {
-            inputs.library_folders = parsed.args[ToInt(InfoArgId::LibraryFolder)].values;
-            inputs.preset_folders = parsed.args[ToInt(InfoArgId::PresetFolder)].values;
-            inputs.input_packages = parsed.args[ToInt(InfoArgId::InputPackages)].values;
-            inputs.prune = parsed.args[ToInt(InfoArgId::Prune)].was_provided;
-            if (parsed.args[ToInt(InfoArgId::PackageName)].was_provided)
-                inputs.package_name_override = parsed.args[ToInt(InfoArgId::PackageName)].values[0];
-            break;
-        }
-        case PackagerVerb::GenKey: PanicIfReached();
-        case PackagerVerb::Count: PanicIfReached();
+    VerbInputs inputs {
+        .library_folders = parsed.args[ToInt(PackArgId::LibraryFolder)].values,
+        .preset_folders = parsed.args[ToInt(PackArgId::PresetFolder)].values,
+        .input_packages = parsed.args[ToInt(PackArgId::InputPackages)].values,
+        .package_name_override = parsed.args[ToInt(PackArgId::PackageName)].Value(),
+        .prune = parsed.args[ToInt(PackArgId::Prune)].was_provided,
+    };
+    if (verb == PackagerVerb::Pack) {
+        inputs.package_key_hex = parsed.args[ToInt(PackArgId::PackageKey)].Value();
+        inputs.omit_about_doc = parsed.args[ToInt(PackArgId::NoAboutDoc)].was_provided;
     }
     TRY(CheckHasAnyInputSource(inputs));
 

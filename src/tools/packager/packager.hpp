@@ -16,32 +16,11 @@ enum class PackArgId : u8 {
     Count,
 };
 
-enum class InfoArgId : u8 {
-    LibraryFolder,
-    PresetFolder,
-    InputPackages,
-    Prune,
-    PackageName,
-    Count,
-};
-
-constexpr String k_library_folder_desc = "Library folder to include (repeatable)"_s;
-constexpr String k_preset_folder_desc = "Preset folder to include (repeatable)"_s;
-constexpr String k_input_package_desc =
-    "Existing package file to merge into the output. Files from --library-folder and "
-    "--preset-folder take precedence on conflict. (repeatable)"_s;
-constexpr String k_prune_desc =
-    "Silently drop files that aren't used: for libraries, files not referenced from Lua "
-    "(samples, images, IRs) or the .lua/license files; for preset folders, files that "
-    "aren't presets or preset-bank info files. Without this, such files are warned about "
-    "but still included."_s;
-constexpr String k_package_name_desc = "Override the auto-generated package name."_s;
-
 auto constexpr k_pack_arg_defs = MakeCommandLineArgDefs<PackArgId>({
     {
         .id = (u32)PackArgId::LibraryFolder,
         .key = "library-folder",
-        .description = k_library_folder_desc,
+        .description = "Library folder to include (repeatable)",
         .value_type = "path",
         .required = false,
         .num_values = -1,
@@ -50,7 +29,7 @@ auto constexpr k_pack_arg_defs = MakeCommandLineArgDefs<PackArgId>({
     {
         .id = (u32)PackArgId::PresetFolder,
         .key = "preset-folder",
-        .description = k_preset_folder_desc,
+        .description = "Preset folder to include (repeatable)",
         .value_type = "path",
         .required = false,
         .num_values = -1,
@@ -59,7 +38,8 @@ auto constexpr k_pack_arg_defs = MakeCommandLineArgDefs<PackArgId>({
     {
         .id = (u32)PackArgId::InputPackages,
         .key = "input-package",
-        .description = k_input_package_desc,
+        .description = "Existing package file to merge into the output. Files from --library-folder and "
+                       "--preset-folder take precedence on conflict. (repeatable)",
         .value_type = "path",
         .required = false,
         .num_values = -1,
@@ -68,7 +48,10 @@ auto constexpr k_pack_arg_defs = MakeCommandLineArgDefs<PackArgId>({
     {
         .id = (u32)PackArgId::Prune,
         .key = "prune",
-        .description = k_prune_desc,
+        .description = "Silently drop files that aren't used: for libraries, files not referenced from Lua "
+                       "(samples, images, IRs) or the .lua/license files; for preset folders, files that "
+                       "aren't presets or preset-bank info files. Without this, such files are warned about "
+                       "but still included.",
         .value_type = {},
         .required = false,
         .num_values = 0,
@@ -76,7 +59,7 @@ auto constexpr k_pack_arg_defs = MakeCommandLineArgDefs<PackArgId>({
     {
         .id = (u32)PackArgId::PackageName,
         .key = "package-name",
-        .description = k_package_name_desc,
+        .description = "Override the auto-generated package name.",
         .value_type = "name",
         .required = false,
         .num_values = 1,
@@ -102,52 +85,10 @@ auto constexpr k_pack_arg_defs = MakeCommandLineArgDefs<PackArgId>({
     },
 });
 
-auto constexpr k_info_arg_defs = MakeCommandLineArgDefs<InfoArgId>({
-    {
-        .id = (u32)InfoArgId::LibraryFolder,
-        .key = "library-folder",
-        .description = k_library_folder_desc,
-        .value_type = "path",
-        .required = false,
-        .num_values = -1,
-        .short_key = 'l',
-    },
-    {
-        .id = (u32)InfoArgId::PresetFolder,
-        .key = "preset-folder",
-        .description = k_preset_folder_desc,
-        .value_type = "path",
-        .required = false,
-        .num_values = -1,
-        .short_key = 'p',
-    },
-    {
-        .id = (u32)InfoArgId::InputPackages,
-        .key = "input-package",
-        .description = k_input_package_desc,
-        .value_type = "path",
-        .required = false,
-        .num_values = -1,
-        .short_key = 'i',
-    },
-    {
-        .id = (u32)InfoArgId::Prune,
-        .key = "prune",
-        .description = k_prune_desc,
-        .value_type = {},
-        .required = false,
-        .num_values = 0,
-    },
-    {
-        .id = (u32)InfoArgId::PackageName,
-        .key = "package-name",
-        .description = k_package_name_desc,
-        .value_type = "name",
-        .required = false,
-        .num_values = 1,
-        .short_key = 'n',
-    },
-});
+// 'info' takes the options up to and including --package-name, with the same PackArgIds.
+constexpr usize k_num_info_args = ToInt(PackArgId::PackageName) + 1;
+constexpr auto k_info_arg_defs =
+    Span<CommandLineArgDefinition const> {k_pack_arg_defs}.SubSpan(0, k_num_info_args);
 
 constexpr String k_pack_description =
     "Build a Floe package (.floe-pkg) from libraries and presets. Existing packages can be merged "
