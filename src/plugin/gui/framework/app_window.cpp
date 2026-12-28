@@ -669,6 +669,17 @@ static void HandlePostUpdateRequests(AppWindow& window) {
         }
 }
 
+static void FinishScreenshotRequest(AppWindow& window, bool failed) {
+    window.last_result.request_screenshot = k_nullopt;
+    window.last_result.screenshot_request_failure.size = 0;
+    if (window.gui) {
+        window.frame_state.requested_screenshot_id_name.size = 0;
+        window.frame_state.requested_screenshot_output_path.size = 0;
+        window.frame_state.requested_screenshot_full_window = false;
+        window.frame_state.requested_screenshot_failed = failed;
+    }
+}
+
 static void UpdateAndRender(AppWindow& window) {
     if (!window.renderer) return;
     if constexpr (!IS_MACOS) // Doesn't seem to work on macOS.
@@ -760,6 +771,7 @@ static void UpdateAndRender(AppWindow& window) {
         if (window.last_result.request_screenshot) {
             Arena scratch {PageAllocator::Instance()};
             auto const& req = *window.last_result.request_screenshot;
+            bool failed = false;
             if (auto const shot = window.renderer->Screenshot(window.last_result.draw_lists,
                                                               req.rect,
                                                               window_size,
@@ -786,7 +798,8 @@ static void UpdateAndRender(AppWindow& window) {
                                     3,
                                     shot->rgb.data,
                                     shot->size.width * 3)) {
-                    LogError(ModuleName::Gui, "stbi_write_png failed");
+                    LogError(ModuleName::Gui, "Failed to write the screenshot to {}", path);
+                    failed = true;
                 } else {
                     LogInfo(ModuleName::Gui, "Saved screenshot");
 
@@ -832,15 +845,16 @@ static void UpdateAndRender(AppWindow& window) {
                     }
                 }
             } else {
-                LogWarning(ModuleName::Gui, "Screenshot not supported by current renderer backend");
+                LogError(ModuleName::Gui, "The renderer couldn't capture the screenshot");
+                failed = true;
             }
-            window.last_result.request_screenshot = k_nullopt;
-            if (window.gui) {
-                window.frame_state.requested_screenshot_id_name.size = 0;
-                window.frame_state.requested_screenshot_output_path.size = 0;
-                window.frame_state.requested_screenshot_full_window = false;
-            }
+            FinishScreenshotRequest(window, failed);
         }
+    }
+
+    if (window.last_result.screenshot_request_failure.size) {
+        LogError(ModuleName::Gui, "Screenshot failed: {}", window.last_result.screenshot_request_failure);
+        FinishScreenshotRequest(window, true);
     }
 
     window.first_update_made = true;

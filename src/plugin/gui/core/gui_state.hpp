@@ -105,6 +105,8 @@ struct GuiState : EngineListener {
     Array<EqSpectrumDisplayState, k_num_layers> layer_eq_spectrums {};
     EqSpectrumDisplayState effect_eq_spectrum {};
     Optional<TimePoint> screenshot_clear_since {};
+    Optional<TimePoint> screenshot_waiting_since {};
+    bool screenshot_wait_reported {};
     OwnedString last_ui_dump {};
     f32x2 curve_map_add_point_click_pos {};
 

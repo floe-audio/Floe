@@ -483,6 +483,7 @@ enum class StandaloneError : u8 {
     WindowError,
     RenderFileError,
     ScreenshotTimeout,
+    ScreenshotFailed,
 };
 ErrorCodeCategory const standalone_error_category {
     .category_id = "STND",
@@ -494,6 +495,7 @@ ErrorCodeCategory const standalone_error_category {
             case StandaloneError::WindowError: str = "window error"; break;
             case StandaloneError::RenderFileError: str = "failed to write render file"; break;
             case StandaloneError::ScreenshotTimeout: str = "screenshot timed out"; break;
+            case StandaloneError::ScreenshotFailed: str = "screenshot failed"; break;
         }
         return writer.WriteChars(str);
     },
@@ -1292,10 +1294,12 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
                 LogInfo(ModuleName::Standalone,
                         "Requested screenshot of region '{}'",
                         *options.screenshot_region);
-            else
-                LogWarning(ModuleName::Standalone,
-                           "Failed to request screenshot of region '{}'",
-                           *options.screenshot_region);
+            else {
+                LogError(ModuleName::Standalone,
+                         "Failed to request screenshot of region '{}'",
+                         *options.screenshot_region);
+                return ErrorCode {StandaloneError::ScreenshotFailed};
+            }
         }
     }
 
@@ -1328,6 +1332,9 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
                 if (floe_ext && floe_ext->screenshot_request_pending) {
                     bool const pending = floe_ext->screenshot_request_pending(inst->plugin);
                     if (screenshot_request_was_pending && !pending) {
+                        if (floe_ext->screenshot_request_failed &&
+                            floe_ext->screenshot_request_failed(inst->plugin))
+                            return ErrorCode {StandaloneError::ScreenshotFailed};
                         LogInfo(ModuleName::Standalone, "Screenshot captured, exiting");
                         standalone.quit = true;
                     }

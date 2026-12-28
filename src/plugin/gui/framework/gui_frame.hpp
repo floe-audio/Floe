@@ -160,6 +160,7 @@ struct GuiFrameInput {
     BoundedString<64> requested_screenshot_id_name {};
     BoundedString<256> requested_screenshot_output_path {};
     bool requested_screenshot_full_window {};
+    bool requested_screenshot_failed {};
 
     // When set, a JSON description of the window's interactive elements is written here after each frame.
     BoundedString<256> ui_dump_output_path {};
@@ -305,6 +306,8 @@ struct GuiFrameOutput {
         BoundedArray<Overlay, 32> overlays {};
     };
     Optional<ScreenshotRequest> request_screenshot {};
+    // Set to the reason when the requested screenshot can never be captured.
+    BoundedString<200> screenshot_request_failure {};
 
     // Simple impermanent state.
     struct Wants {

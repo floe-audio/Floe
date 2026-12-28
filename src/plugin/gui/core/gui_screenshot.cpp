@@ -23,21 +23,25 @@ bool IsScreenshotRequest(String id_name) {
 
 bool IsAnyScreenshotInProgress() { return GuiIo().in.requested_screenshot_id_name.size != 0; }
 
-static bool AsyncLoadsInProgress(GuiState& g) {
-    if (PresetFileLoadInProgress(g.engine)) return true;
-    if (sample_lib_server::AreLibrariesScanning(g.shared_engine_systems.sample_library_server)) return true;
+// Empty when nothing is loading.
+static String AsyncLoadInProgress(GuiState& g) {
+    if (PresetFileLoadInProgress(g.engine)) return "the preset file to load"_s;
+    if (sample_lib_server::AreLibrariesScanning(g.shared_engine_systems.sample_library_server))
+        return "the library folders to be scanned"_s;
     auto& preset_server = g.shared_engine_systems.preset_server;
     if (preset_server.enable_scanning.Load(LoadMemoryOrder::Acquire) && AreFoldersScanning(preset_server))
-        return true;
+        return "the preset folders to be scanned"_s;
     for (auto& pct : g.engine.sample_lib_server_async_channel.instrument_loading_percents)
-        if (pct.Load(LoadMemoryOrder::Relaxed) != -1) return true;
-    if (g.loading_floe_logo.IsInProgress()) return true;
+        if (pct.Load(LoadMemoryOrder::Relaxed) != -1) return "an instrument to load"_s;
+    if (g.loading_floe_logo.IsInProgress()) return "the Floe logo to load"_s;
     for (auto const& [_, imgs, _] : g.library_images.table)
-        if (!IsSettled(imgs)) return true;
+        if (!IsSettled(imgs)) return "library images to load"_s;
     for (auto const& [_, w, _] : g.waveform_images.table)
-        if (w.loading_pixels && w.loading_pixels->IsInProgress()) return true;
-    return false;
+        if (w.loading_pixels && w.loading_pixels->IsInProgress()) return "waveform images to load"_s;
+    return {};
 }
+
+static bool AsyncLoadsInProgress(GuiState& g) { return AsyncLoadInProgress(g).size != 0; }
 
 static bool ScreenshotPreconditionsMet(GuiState& g) {
     if (AsyncLoadsInProgress(g)) {
@@ -71,12 +75,22 @@ static void AppendOverlay(CaptureSpec& spec, String name, Rect rect) {
     AppendOrDrop(spec.overlays, stored);
 }
 
+// Why ResolveCapture returned k_nullopt.
+struct CaptureBlocker {
+    bool unknown_id;
+    String missing_named_rect;
+};
+
 // Resolve the capture rect (and any overlay rects) for the currently requested ID name. Returns k_nullopt
 // when the required named rects haven't been registered yet — caller will request an immediate update and
 // retry on the next frame.
-static Optional<CaptureSpec> ResolveCapture(GuiState& g) {
+static Optional<CaptureSpec> ResolveCapture(GuiState& g, CaptureBlocker& blocker) {
     auto& imgui = g.imgui;
-    auto const named = [&](String n) { return imgui.NamedRect(n); };
+    auto const named = [&](String n) {
+        auto const rect = imgui.NamedRect(n);
+        if (!rect && !blocker.missing_named_rect.size) blocker.missing_named_rect = n;
+        return rect;
+    };
 
     auto const simple = [&](String rect_name) -> Optional<CaptureSpec> {
         if (auto const r = named(rect_name)) return CaptureSpec {.rect = *r};
@@ -709,21 +723,68 @@ static Optional<CaptureSpec> ResolveCapture(GuiState& g) {
         return spec;
     }
 
+    blocker.unknown_id = true;
     return k_nullopt;
+}
+
+// A screenshot that isn't ready after this long is probably waiting on something that will never happen.
+constexpr f64 k_seconds_before_reporting_screenshot_wait = 4.0;
+
+static void ReportLongScreenshotWait(GuiState& g, CaptureBlocker const& blocker) {
+    if (g.screenshot_wait_reported) return;
+    if (!g.screenshot_waiting_since) g.screenshot_waiting_since = TimePoint::Now();
+    if ((TimePoint::Now() - *g.screenshot_waiting_since) < k_seconds_before_reporting_screenshot_wait) return;
+    g.screenshot_wait_reported = true;
+
+    auto const id_name = String {GuiIo().in.requested_screenshot_id_name};
+    if (blocker.missing_named_rect.size)
+        LogWarning(
+            ModuleName::Gui,
+            "Screenshot '{}' is waiting for '{}' to be drawn. It probably needs a different --preset: one that puts that part of the GUI on screen.",
+            id_name,
+            blocker.missing_named_rect);
+    else if (auto const loading = AsyncLoadInProgress(g); loading.size)
+        LogWarning(ModuleName::Gui, "Screenshot '{}' is waiting for {}", id_name, loading);
+    else
+        LogWarning(ModuleName::Gui, "Screenshot '{}' is waiting for its capture region to be ready", id_name);
 }
 
 void MaybeFireScreenshot(GuiState& g) {
     if (IsAnyScreenshotInProgress())
         GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
 
-    if (GuiIo().in.requested_screenshot_id_name.size == 0) return;
+    if (GuiIo().in.requested_screenshot_id_name.size == 0) {
+        g.screenshot_waiting_since = k_nullopt;
+        g.screenshot_wait_reported = false;
+        return;
+    }
 
-    auto const spec = ResolveCapture(g);
+    CaptureBlocker blocker {};
+    auto const spec = ResolveCapture(g, blocker);
+    if (blocker.unknown_id) {
+        AssignTruncating(
+            GuiIo().out.screenshot_request_failure,
+            Format(g.scratch_arena,
+                   "there's no screenshot called '{}'; the names are listed in gui_screenshot.cpp",
+                   GuiIo().in.requested_screenshot_id_name));
+        return;
+    }
     if (!spec || !ScreenshotPreconditionsMet(g)) {
         // Required named rects not registered yet, or async loads still in flight: retry next frame.
+        ReportLongScreenshotWait(g, blocker);
         GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
         return;
     }
+
+    for (auto* notifications :
+         Array {&g.engine.error_notifications, &g.shared_engine_systems.error_notifications})
+        notifications->ForEach([](ThreadsafeErrorNotifications::Item const& error) {
+            LogWarning(ModuleName::Gui,
+                       "The screenshot has an error showing over the GUI: {}. {}",
+                       error.title,
+                       error.message);
+            return ThreadsafeErrorNotifications::ItemIterationResult::Continue;
+        });
 
     auto rect = spec->rect;
     if (GuiIo().in.requested_screenshot_full_window) {

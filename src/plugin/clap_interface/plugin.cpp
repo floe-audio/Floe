@@ -1426,6 +1426,7 @@ static FloeClapExtension const floe_custom_ext {
             if (!TryAssign(frame_state.requested_screenshot_output_path, out_path)) return false;
             if (!TryAssign(frame_state.requested_screenshot_id_name, base)) return false;
             frame_state.requested_screenshot_full_window = full_window;
+            frame_state.requested_screenshot_failed = false;
             return true;
         } catch (PanicException) {
             return false;
@@ -1451,6 +1452,30 @@ static FloeClapExtension const floe_custom_ext {
             DEFER { LeaveLogicalMainThread(); };
             if (!floe.app_window || !floe.app_window->gui) return false;
             return floe.app_window->frame_state.requested_screenshot_id_name.size != 0;
+        } catch (PanicException) {
+            return false;
+        }
+    },
+    .screenshot_request_failed = [](clap_plugin_t const* plugin) -> bool {
+        ZoneScoped;
+        if (PanicOccurred()) return false;
+
+        try {
+            auto& floe = *({
+                auto f = ExtractFloe(plugin);
+                if (!Check(f, "screenshot_request_failed", "plugin ptr is invalid")) return false;
+                f;
+            });
+            if (!Check(floe,
+                       IsMainThread(floe.host) != IsThreadResult::No,
+                       "screenshot_request_failed",
+                       "not main thread"))
+                return false;
+            if (!Check(floe, EnterLogicalMainThread(), "screenshot_request_failed", "multiple main threads"))
+                return false;
+            DEFER { LeaveLogicalMainThread(); };
+            if (!floe.app_window || !floe.app_window->gui) return false;
+            return floe.app_window->frame_state.requested_screenshot_failed;
         } catch (PanicException) {
             return false;
         }

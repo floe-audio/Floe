@@ -104,6 +104,8 @@ struct FloeClapExtension {
     bool (*load_gui_state)(clap_plugin const* plugin, String bytes) = nullptr;
     bool (*request_screenshot)(clap_plugin const* plugin, String id_name, String out_path) = nullptr;
     bool (*screenshot_request_pending)(clap_plugin const* plugin) = nullptr;
+    // Whether the last request ended without a screenshot being written.
+    bool (*screenshot_request_failed)(clap_plugin const* plugin) = nullptr;
     bool (*load_preset_file)(clap_plugin const* plugin, String path) = nullptr;
     bool (*set_ui_dump_path)(clap_plugin const* plugin, String out_path) = nullptr;
 };
