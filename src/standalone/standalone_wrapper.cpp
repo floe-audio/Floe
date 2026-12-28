@@ -1629,7 +1629,7 @@ static int Main(ArgsCstr args) {
     Arena arena {PageAllocator::Instance()};
     auto const cli_args_outcome = ParseCommandLineArgsStandard(arena, args, k_cli_arg_defs);
     if (cli_args_outcome.HasError()) return cli_args_outcome.Error();
-    auto const cli_args = cli_args_outcome.ReleaseValue();
+    auto const cli_args = cli_args_outcome.ReleaseValue().args;
 
     auto const screenshot_out_path = cli_args[ToInt(CommandLineArgId::ScreenshotOut)].Value();
     auto const screenshot_region = ({

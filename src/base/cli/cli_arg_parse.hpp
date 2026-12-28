@@ -44,12 +44,16 @@ struct ArgsCstr {
     char const* const* args; // remember the first arg is the program name
 };
 
-struct PositionalArgsInfo {
-    String name {}; // e.g. "preset-path"; presence enables positional parsing
-    String description {}; // shown in the "Positional arguments:" help section
-    int min_count {0};
-    int max_count {-1}; // -1 for unlimited
-    Span<String>* out {nullptr}; // where to write collected positionals
+struct PositionalArgDefinition {
+    String name; // e.g. "output-dir"
+    String description;
+    bool required = true; // optional ones must come after all required ones
+    bool repeats = false; // takes every remaining positional, so must be last
+};
+
+struct ParsedCommandLine {
+    Span<CommandLineArg> args; // same size and order as the definitions, was_provided = false if not given
+    Span<String> positionals; // in the order given; every required one is present
 };
 
 PUBLIC ErrorCodeOr<void> CountBytesSink(void* count, Span<u8 const> bytes) {
@@ -58,18 +62,15 @@ PUBLIC ErrorCodeOr<void> CountBytesSink(void* count, Span<u8 const> bytes) {
 }
 
 PUBLIC ErrorCodeOr<void>
-PrintUsageLine(Writer& writer, String exe_name, PositionalArgsInfo const& positionals = {}) {
+PrintUsageLine(Writer& writer, String exe_name, Span<PositionalArgDefinition const> positionals = {}) {
     TRY(FormatToWriter(writer, "Usage: {}", exe_name));
-    if (positionals.name.size) {
-        bool const optional = positionals.min_count == 0;
-        bool const multi = positionals.max_count != 1;
+    for (auto const& positional : positionals)
         TRY(FormatToWriter(writer,
                            " {}<{}>{}{}",
-                           optional ? "["_s : ""_s,
-                           positionals.name,
-                           multi ? "..."_s : ""_s,
-                           optional ? "]"_s : ""_s));
-    }
+                           positional.required ? ""_s : "["_s,
+                           positional.name,
+                           positional.repeats ? "..."_s : ""_s,
+                           positional.required ? ""_s : "]"_s));
     TRY(FormatToWriter(writer, " [OPTIONS]\n"));
     return k_success;
 }
@@ -87,7 +88,7 @@ PUBLIC ErrorCodeOr<void> PrintUsage(Writer& writer,
                                     String description,
                                     Span<CommandLineArgDefinition const> args,
                                     Span<CommandLineArgDefinition const> implicit_args = {},
-                                    PositionalArgsInfo const& positionals = {}) {
+                                    Span<PositionalArgDefinition const> positionals = {}) {
     if (description.size) TRY(FormatToWriter(writer, "{}\n\n", description));
 
     TRY(PrintUsageLine(writer, exe_name, positionals));
@@ -140,9 +141,17 @@ PUBLIC ErrorCodeOr<void> PrintUsage(Writer& writer,
         return k_success;
     };
 
-    if (positionals.name.size && positionals.description.size) {
+    if (positionals.size) {
+        usize max_name_size = 0;
+        for (auto const& positional : positionals)
+            max_name_size = Max(max_name_size, positional.name.size);
+
         TRY(FormatToWriter(writer, "Positional arguments:\n"));
-        TRY(FormatToWriter(writer, "  <{}>  {}\n", positionals.name, positionals.description));
+        for (auto const& positional : positionals) {
+            TRY(FormatToWriter(writer, "  <{}>", positional.name));
+            TRY(writer.WriteCharRepeated(' ', max_name_size - positional.name.size));
+            TRY(FormatToWriter(writer, "  {}\n", positional.description));
+        }
     }
 
     if (FindIf(args, [](auto const& arg) { return arg.required; })) {
@@ -267,19 +276,15 @@ struct ParseCommandLineArgsOptions {
     bool handle_log_level_option = true; // intercepts --log-level and calls SetLogLevel
     String description {};
     String version {}; // if present will be printed on --version
-    // If .out is non-null, positional arguments are collected and validated against min/max_count.
-    // The other fields drive --help output (Usage line and "Positional arguments:" section).
-    // If .out is null, any positional argument is an error.
-    PositionalArgsInfo positionals {};
+    Span<PositionalArgDefinition const> positionals {};
 };
 
-// always returns a span the same size as the arg_defs, if an arg wasn't set it will have was_provided = false
-PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
-                                                              Arena& arena,
-                                                              String program_name,
-                                                              Span<String const> args,
-                                                              Span<CommandLineArgDefinition const> arg_defs,
-                                                              ParseCommandLineArgsOptions options = {}) {
+PUBLIC ErrorCodeOr<ParsedCommandLine> ParseCommandLineArgs(Writer& writer,
+                                                           Arena& arena,
+                                                           String program_name,
+                                                           Span<String const> args,
+                                                           Span<CommandLineArgDefinition const> arg_defs,
+                                                           ParseCommandLineArgsOptions options = {}) {
     auto const implicit_args = options.handle_log_level_option
                                    ? Span<CommandLineArgDefinition const> {&k_log_level_arg_def, 1}
                                    : Span<CommandLineArgDefinition const> {};
@@ -442,35 +447,25 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
             return error(CliError::InvalidArguments);
         }
 
-    if (options.positionals.out) {
-        if ((int)positionals.size < options.positionals.min_count) {
-            TRY(FormatToWriter(writer,
-                               "Expected at least {} positional argument(s), got {}\n",
-                               options.positionals.min_count,
-                               positionals.size));
-            return error(CliError::InvalidArguments);
-        }
-        if (options.positionals.max_count >= 0 && (int)positionals.size > options.positionals.max_count) {
-            TRY(FormatToWriter(writer,
-                               "Expected at most {} positional argument(s), got {}\n",
-                               options.positionals.max_count,
-                               positionals.size));
-            return error(CliError::InvalidArguments);
-        }
-        *options.positionals.out = ToOwnedSpan(positionals, arena);
-    } else if (positionals.size) {
-        TRY(FormatToWriter(writer, "Unexpected positional argument: {}\n", positionals[0]));
+    auto const positional_defs = options.positionals;
+    if (positionals.size < positional_defs.size && positional_defs[positionals.size].required) {
+        TRY(FormatToWriter(writer, "Missing argument: <{}>\n", positional_defs[positionals.size].name));
+        return error(CliError::InvalidArguments);
+    }
+    bool const is_unlimited = positional_defs.size && Last(positional_defs).repeats;
+    if (positionals.size > positional_defs.size && !is_unlimited) {
+        TRY(FormatToWriter(writer, "Unexpected argument: {}\n", positionals[positional_defs.size]));
         return error(CliError::InvalidArguments);
     }
 
-    return result;
+    return ParsedCommandLine {.args = result, .positionals = ToOwnedSpan(positionals, arena)};
 }
 
-PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
-                                                              Arena& arena,
-                                                              ArgsCstr args,
-                                                              Span<CommandLineArgDefinition const> arg_defs,
-                                                              ParseCommandLineArgsOptions options = {}) {
+PUBLIC ErrorCodeOr<ParsedCommandLine> ParseCommandLineArgs(Writer& writer,
+                                                           Arena& arena,
+                                                           ArgsCstr args,
+                                                           Span<CommandLineArgDefinition const> arg_defs,
+                                                           ParseCommandLineArgsOptions options = {}) {
     return ParseCommandLineArgs(writer,
                                 arena,
                                 path::Filename(FromNullTerminated(args.args[0])),
@@ -486,7 +481,7 @@ PUBLIC int PrintUnparsedOutcome(String output, ErrorCode error) {
     return was_requested ? 0 : 1;
 }
 
-PUBLIC ValueOrError<Span<CommandLineArg>, int>
+PUBLIC ValueOrError<ParsedCommandLine, int>
 ParseCommandLineArgsStandard(Arena& arena,
                              ArgsCstr args,
                              Span<CommandLineArgDefinition const> arg_defs,
@@ -519,7 +514,7 @@ struct CommandLineSubcommand {
     String name; // verb token, e.g. "inspect"
     String description; // one-liner shown in top-level help; also used as the per-verb help description
     Span<CommandLineArgDefinition const> args; // built with MakeCommandLineArgDefs
-    PositionalArgsInfo positionals {};
+    Span<PositionalArgDefinition const> positionals {};
 };
 
 constexpr String k_help_command_name = "help"_s;
@@ -527,6 +522,7 @@ constexpr String k_help_command_name = "help"_s;
 struct ParsedSubcommand {
     u32 id;
     Span<CommandLineArg> args;
+    Span<String> positionals;
 };
 
 struct ParseSubcommandsOptions {
@@ -622,7 +618,7 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
                                                .positionals = sub.positionals,
                                            }));
 
-    return ParsedSubcommand {.id = sub.id, .args = result};
+    return ParsedSubcommand {.id = sub.id, .args = result.args, .positionals = result.positionals};
 }
 
 PUBLIC ValueOrError<ParsedSubcommand, int>
@@ -678,6 +674,14 @@ consteval Array<CommandLineSubcommand, N> MakeSubcommands(CommandLineSubcommand 
         if (!sub.description.size) throw "MakeSubcommands: description is empty";
         if (sub.name[0] == '-') throw "MakeSubcommands: name looks like an option";
         if (sub.name == k_help_command_name) throw "MakeSubcommands: 'help' is reserved";
+
+        for (auto const [positional_index, positional] : Enumerate(sub.positionals)) {
+            if (!positional_index) continue;
+            auto const& previous = sub.positionals[positional_index - 1];
+            if (previous.repeats) throw "MakeSubcommands: only the last positional can repeat";
+            if (!previous.required && positional.required)
+                throw "MakeSubcommands: required positionals must come before optional ones";
+        }
 
         for (auto const& other : subs) {
             if (&sub == &other) continue;

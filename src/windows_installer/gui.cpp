@@ -1098,7 +1098,8 @@ static ErrorCodeOr<int> Main(HINSTANCE h_instance, int cmd_show, ArgsCstr args) 
                                                                .print_usage_on_error = true,
                                                                .description = config.description,
                                                                .version = FLOE_VERSION_STRING,
-                                                           }));
+                                                           }))
+                              .args;
 
     constexpr INITCOMMONCONTROLSEX k_init_cc {.dwSize = sizeof(INITCOMMONCONTROLSEX),
                                               .dwICC = ICC_LINK_CLASS};

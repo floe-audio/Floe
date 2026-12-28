@@ -308,9 +308,11 @@ static ErrorCodeOr<void> WriteGithubReleaseData(json::WriteContext& ctx) {
 static ErrorCodeOr<void> WritePackagerData(json::WriteContext& ctx) {
     Arena scratch {PageAllocator::Instance()};
     AllocatingWriter packager_help {scratch};
-    auto subcommands = PackagerSubcommands();
-    MUST(PrintSubcommandsUsage(packager_help.writer, "floe-packager", k_packager_description, subcommands));
-    for (auto const& sub : subcommands) {
+    MUST(PrintSubcommandsUsage(packager_help.writer,
+                               "floe-packager",
+                               k_packager_description,
+                               k_packager_subcommands));
+    for (auto const& sub : k_packager_subcommands) {
         packager_help.AppendChar('\n');
         auto const sub_name = FormatJoin(scratch, Array {"floe-packager "_s, sub.name});
         MUST(PrintUsage(packager_help.writer, sub_name, sub.description, sub.args, {}, sub.positionals));
@@ -325,7 +327,9 @@ static ErrorCodeOr<void> WriteLibraryInspectorData(json::WriteContext& ctx) {
     MUST(PrintUsage(help.writer,
                     "floe-library-inspector",
                     k_library_inspector_description,
-                    k_library_inspector_command_line_args_defs));
+                    k_library_inspector_command_line_args_defs,
+                    {},
+                    k_library_inspector_positionals));
     TRY(json::WriteKeyValue(ctx, "library-inspector-help", WhitespaceStrippedEnd(help.WrittenString())));
     return k_success;
 }

@@ -157,13 +157,20 @@ constexpr String k_info_description =
     "Write a JSON manifest describing the package's instruments, presets, tags, etc., "
     "without producing a package file."_s;
 
-constexpr String k_pack_positional_name = "output-dir"_s;
-constexpr String k_pack_positional_desc =
-    "Directory to write the package into. Created if missing. The package filename is auto-generated."_s;
+auto constexpr k_pack_positionals = Array {
+    PositionalArgDefinition {
+        .name = "output-dir",
+        .description =
+            "Directory to write the package into. Created if missing. The package filename is auto-generated.",
+    },
+};
 
-constexpr String k_info_positional_name = "output-json"_s;
-constexpr String k_info_positional_desc =
-    "JSON file path to write the manifest to. Use '-' to write to stdout."_s;
+auto constexpr k_info_positionals = Array {
+    PositionalArgDefinition {
+        .name = "output-json",
+        .description = "JSON file path to write the manifest to. Use '-' to write to stdout.",
+    },
+};
 
 constexpr String k_packager_description =
     "Packages libraries and presets into a Floe package file (.floe-pkg or .floe-pkg-enc).\n"
@@ -179,38 +186,25 @@ constexpr String k_packager_description =
     "generate the key by some other means). Pass it to pack via --package-key for every version\n"
     "so that a single license key unlocks all of them.";
 
-// Build the CommandLineSubcommand array. Pass non-null out pointers to capture positionals; pass
-// nullptrs (the default) for help/docs rendering.
-PUBLIC Array<CommandLineSubcommand, ToInt(PackagerVerb::Count)>
-PackagerSubcommands(Span<String>* pack_positionals = nullptr, Span<String>* info_positionals = nullptr) {
-    return {
-        CommandLineSubcommand {
-            .id = (u32)PackagerVerb::Pack,
-            .name = "pack"_s,
-            .description = k_pack_description,
-            .args = k_pack_arg_defs,
-            .positionals = {.name = k_pack_positional_name,
-                            .description = k_pack_positional_desc,
-                            .min_count = 1,
-                            .max_count = 1,
-                            .out = pack_positionals},
-        },
-        CommandLineSubcommand {
-            .id = (u32)PackagerVerb::Info,
-            .name = "info"_s,
-            .description = k_info_description,
-            .args = k_info_arg_defs,
-            .positionals = {.name = k_info_positional_name,
-                            .description = k_info_positional_desc,
-                            .min_count = 1,
-                            .max_count = 1,
-                            .out = info_positionals},
-        },
-        CommandLineSubcommand {
-            .id = (u32)PackagerVerb::GenKey,
-            .name = "gen-key"_s,
-            .description = "Generate a random package key and print it to stdout."_s,
-            .args = {},
-        },
-    };
-}
+auto constexpr k_packager_subcommands = MakeSubcommands<PackagerVerb>({
+    {
+        .id = (u32)PackagerVerb::Pack,
+        .name = "pack",
+        .description = k_pack_description,
+        .args = k_pack_arg_defs,
+        .positionals = k_pack_positionals,
+    },
+    {
+        .id = (u32)PackagerVerb::Info,
+        .name = "info",
+        .description = k_info_description,
+        .args = k_info_arg_defs,
+        .positionals = k_info_positionals,
+    },
+    {
+        .id = (u32)PackagerVerb::GenKey,
+        .name = "gen-key",
+        .description = "Generate a random package key and print it to stdout.",
+        .args = {},
+    },
+});

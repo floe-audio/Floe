@@ -113,10 +113,9 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
 
     Arena arena {PageAllocator::Instance()};
 
-    auto subcommands = LicenseToolSubcommands();
     auto const parsed = TRY(ParseCommandLineSubcommandsStandard(arena,
                                                                 args,
-                                                                subcommands,
+                                                                k_license_tool_subcommands,
                                                                 {
                                                                     .description = k_license_tool_description,
                                                                     .version = FLOE_VERSION_STRING,

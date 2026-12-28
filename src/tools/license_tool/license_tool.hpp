@@ -51,20 +51,17 @@ auto constexpr k_sign_license_arg_defs = MakeCommandLineArgDefs<SignLicenseArgId
 constexpr String k_license_tool_description =
     "Server-side utility for the Floe encrypted package license key system.";
 
-PUBLIC Array<CommandLineSubcommand, ToInt(LicenseVerb::Count)> LicenseToolSubcommands() {
-    return {
-        CommandLineSubcommand {
-            .id = (u32)LicenseVerb::GenerateKeypair,
-            .name = "generate-keypair"_s,
-            .description =
-                "Generate a new Ed25519 keypair. Prints public and secret keys as hex to stdout."_s,
-            .args = {},
-        },
-        CommandLineSubcommand {
-            .id = (u32)LicenseVerb::SignLicense,
-            .name = "sign-license"_s,
-            .description = "Create a signed license key for a customer."_s,
-            .args = k_sign_license_arg_defs,
-        },
-    };
-}
+auto constexpr k_license_tool_subcommands = MakeSubcommands<LicenseVerb>({
+    {
+        .id = (u32)LicenseVerb::GenerateKeypair,
+        .name = "generate-keypair",
+        .description = "Generate a new Ed25519 keypair. Prints public and secret keys as hex to stdout.",
+        .args = {},
+    },
+    {
+        .id = (u32)LicenseVerb::SignLicense,
+        .name = "sign-license",
+        .description = "Create a signed license key for a customer.",
+        .args = k_sign_license_arg_defs,
+    },
+});

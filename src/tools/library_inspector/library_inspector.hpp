@@ -20,8 +20,12 @@ auto constexpr k_library_inspector_command_line_args_defs = MakeCommandLineArgDe
     },
 });
 
-constexpr String k_library_inspector_positional_description =
-    "Path to a floe.lua file (e.g. ./my-lib/my-lib.floe.lua).";
+auto constexpr k_library_inspector_positionals = Array {
+    PositionalArgDefinition {
+        .name = "library-path",
+        .description = "Path to a floe.lua file (e.g. ./my-lib/my-lib.floe.lua).",
+    },
+};
 
 constexpr String k_library_inspector_description =
     "Inspect a Floe sample library and dump structured information to stdout.\n"

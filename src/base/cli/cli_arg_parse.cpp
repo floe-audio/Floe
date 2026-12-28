@@ -158,6 +158,15 @@ TEST_CASE(TestParseCommandLineArgs) {
 
         });
 
+        static constexpr auto k_file_positionals = Array {
+            PositionalArgDefinition {
+                .name = "file",
+                .description = "desc",
+                .required = false,
+                .repeats = true,
+            },
+        };
+
         AllocatingWriter output {a};
         auto& writer = output.writer;
 
@@ -171,7 +180,7 @@ TEST_CASE(TestParseCommandLineArgs) {
                                                     .handle_help_option = false,
                                                     .print_usage_on_error = false,
                                                 });
-            auto const args = REQUIRE_UNWRAP(o);
+            auto const args = REQUIRE_UNWRAP(o).args;
             CHECK(args.size == k_arg_defs.size);
 
             auto a_arg = args[ToInt(ArgId::A)];
@@ -263,7 +272,7 @@ TEST_CASE(TestParseCommandLineArgs) {
                                                     .handle_help_option = false,
                                                     .print_usage_on_error = false,
                                                 });
-            auto const args = REQUIRE_UNWRAP(o);
+            auto const args = REQUIRE_UNWRAP(o).args;
             CHECK(args[ToInt(ShortArgId::Output)].was_provided);
             CHECK(args[ToInt(ShortArgId::Output)].values == Array {"out.txt"_s});
             CHECK(args[ToInt(ShortArgId::Verbose)].was_provided);
@@ -279,7 +288,7 @@ TEST_CASE(TestParseCommandLineArgs) {
                                                     .handle_help_option = false,
                                                     .print_usage_on_error = false,
                                                 });
-            auto const args = REQUIRE_UNWRAP(o);
+            auto const args = REQUIRE_UNWRAP(o).args;
             auto d_arg = args[ToInt(ArgId::D)];
             CHECK(d_arg.was_provided);
             CHECK(d_arg.values == Array {"1"_s, "2"_s});
@@ -314,7 +323,6 @@ TEST_CASE(TestParseCommandLineArgs) {
         }
 
         SUBCASE("empty positional is rejected") {
-            Span<String> positionals {};
             auto const o = ParseCommandLineArgs(writer,
                                                 a,
                                                 "my-program",
@@ -323,14 +331,13 @@ TEST_CASE(TestParseCommandLineArgs) {
                                                 {
                                                     .handle_help_option = false,
                                                     .print_usage_on_error = false,
-                                                    .positionals = {.out = &positionals},
+                                                    .positionals = k_file_positionals,
                                                 });
             REQUIRE(o.HasError());
             CHECK(o.Error() == CliError::InvalidArguments);
         }
 
         SUBCASE("positionals via parse opts") {
-            Span<String> positionals {};
             auto const o = ParseCommandLineArgs(writer,
                                                 a,
                                                 "my-program",
@@ -339,9 +346,9 @@ TEST_CASE(TestParseCommandLineArgs) {
                                                 {
                                                     .handle_help_option = false,
                                                     .print_usage_on_error = false,
-                                                    .positionals = {.out = &positionals},
+                                                    .positionals = k_file_positionals,
                                                 });
-            auto const args = REQUIRE_UNWRAP(o);
+            auto const [args, positionals] = REQUIRE_UNWRAP(o);
             CHECK(args[ToInt(ArgId::A)].was_provided);
             CHECK(args[ToInt(ArgId::A)].values == Array {"v"_s});
             REQUIRE(positionals.size == 2);
@@ -364,7 +371,6 @@ TEST_CASE(TestParseCommandLineArgs) {
         }
 
         SUBCASE("GNU: positionals after flags") {
-            Span<String> positionals {};
             auto const o = ParseCommandLineArgs(writer,
                                                 a,
                                                 "my-program",
@@ -373,9 +379,9 @@ TEST_CASE(TestParseCommandLineArgs) {
                                                 {
                                                     .handle_help_option = false,
                                                     .print_usage_on_error = false,
-                                                    .positionals = {.out = &positionals},
+                                                    .positionals = k_file_positionals,
                                                 });
-            auto const args = REQUIRE_UNWRAP(o);
+            auto const [args, positionals] = REQUIRE_UNWRAP(o);
             CHECK(args[ToInt(ArgId::A)].values == Array {"v"_s});
             CHECK(args[ToInt(ArgId::C)].was_provided);
             REQUIRE(positionals.size == 2);
@@ -384,7 +390,6 @@ TEST_CASE(TestParseCommandLineArgs) {
         }
 
         SUBCASE("GNU: positionals interleaved with flags") {
-            Span<String> positionals {};
             auto const o =
                 ParseCommandLineArgs(writer,
                                      a,
@@ -394,9 +399,9 @@ TEST_CASE(TestParseCommandLineArgs) {
                                      {
                                          .handle_help_option = false,
                                          .print_usage_on_error = false,
-                                         .positionals = {.out = &positionals},
+                                         .positionals = k_file_positionals,
                                      });
-            auto const args = REQUIRE_UNWRAP(o);
+            auto const [args, positionals] = REQUIRE_UNWRAP(o);
             CHECK(args[ToInt(ArgId::A)].values == Array {"v"_s});
             CHECK(args[ToInt(ArgId::C)].was_provided);
             REQUIRE(positionals.size == 3);
@@ -406,7 +411,6 @@ TEST_CASE(TestParseCommandLineArgs) {
         }
 
         SUBCASE("GNU: -- terminates flag parsing") {
-            Span<String> positionals {};
             auto const o = ParseCommandLineArgs(writer,
                                                 a,
                                                 "my-program",
@@ -415,9 +419,9 @@ TEST_CASE(TestParseCommandLineArgs) {
                                                 {
                                                     .handle_help_option = false,
                                                     .print_usage_on_error = false,
-                                                    .positionals = {.out = &positionals},
+                                                    .positionals = k_file_positionals,
                                                 });
-            auto const args = REQUIRE_UNWRAP(o);
+            auto const [args, positionals] = REQUIRE_UNWRAP(o);
             CHECK(args[ToInt(ArgId::A)].values == Array {"v"_s});
             CHECK(!args[ToInt(ArgId::C)].was_provided);
             REQUIRE(positionals.size == 3);
@@ -427,7 +431,6 @@ TEST_CASE(TestParseCommandLineArgs) {
         }
 
         SUBCASE("GNU: fixed-arity flag consumes exactly N values, rest are positionals") {
-            Span<String> positionals {};
             auto const o = ParseCommandLineArgs(writer,
                                                 a,
                                                 "my-program",
@@ -436,9 +439,9 @@ TEST_CASE(TestParseCommandLineArgs) {
                                                 {
                                                     .handle_help_option = false,
                                                     .print_usage_on_error = false,
-                                                    .positionals = {.out = &positionals},
+                                                    .positionals = k_file_positionals,
                                                 });
-            auto const args = REQUIRE_UNWRAP(o);
+            auto const [args, positionals] = REQUIRE_UNWRAP(o);
             CHECK(args[ToInt(ArgId::D)].values == Array {"1"_s, "2"_s});
             REQUIRE(positionals.size == 1);
             CHECK_EQ(positionals[0], "extra"_s);
@@ -459,7 +462,6 @@ TEST_CASE(TestParseCommandLineArgs) {
         }
 
         SUBCASE("GNU: unlimited-arity flag still stops at next flag") {
-            Span<String> positionals {};
             auto const o = ParseCommandLineArgs(writer,
                                                 a,
                                                 "my-program",
@@ -468,7 +470,7 @@ TEST_CASE(TestParseCommandLineArgs) {
                                                 {
                                                     .handle_help_option = false,
                                                     .print_usage_on_error = false,
-                                                    .positionals = {.out = &positionals},
+                                                    .positionals = k_file_positionals,
                                                 });
             // E is required to have a-arg too; this test only has e and c. Provide a-arg.
             (void)o;
@@ -481,9 +483,9 @@ TEST_CASE(TestParseCommandLineArgs) {
                                      {
                                          .handle_help_option = false,
                                          .print_usage_on_error = false,
-                                         .positionals = {.out = &positionals},
+                                         .positionals = k_file_positionals,
                                      });
-            auto const args = REQUIRE_UNWRAP(o2);
+            auto const [args, positionals] = REQUIRE_UNWRAP(o2);
             CHECK(args[ToInt(ArgId::E)].values == Array {"1"_s, "2"_s});
             CHECK(args[ToInt(ArgId::C)].was_provided);
             REQUIRE(positionals.size == 2);
@@ -501,7 +503,7 @@ TEST_CASE(TestParseCommandLineArgs) {
                                                     .handle_help_option = false,
                                                     .print_usage_on_error = false,
                                                 });
-            auto const args = REQUIRE_UNWRAP(o);
+            auto const args = REQUIRE_UNWRAP(o).args;
             auto e_arg = args[ToInt(ArgId::E)];
             CHECK(e_arg.was_provided);
             CHECK(e_arg.values == Array {"1"_s, "2"_s, "3"_s, "4"_s});
@@ -518,7 +520,7 @@ TEST_CASE(TestParseCommandLineArgs) {
                                          .handle_help_option = false,
                                          .print_usage_on_error = false,
                                      });
-            auto const args = REQUIRE_UNWRAP(o);
+            auto const args = REQUIRE_UNWRAP(o).args;
             CHECK(args[ToInt(ArgId::E)].values == Array {"1"_s, "2"_s, "3"_s, "4"_s});
         }
 
@@ -547,7 +549,7 @@ TEST_CASE(TestParseCommandLineArgs) {
                     .handle_help_option = false,
                     .print_usage_on_error = false,
                 });
-            auto const args = REQUIRE_UNWRAP(o);
+            auto const args = REQUIRE_UNWRAP(o).args;
             CHECK(args[ToInt(ArgId::A)].values == Array {"-90dB"_s});
             CHECK(args[ToInt(ArgId::D)].values == Array {"-6"_s, "-.5"_s});
             CHECK(args[ToInt(ArgId::E)].values == Array {"-1"_s, "2"_s});
@@ -563,7 +565,7 @@ TEST_CASE(TestParseCommandLineArgs) {
                                                     .handle_help_option = false,
                                                     .print_usage_on_error = false,
                                                 });
-            auto const args = REQUIRE_UNWRAP(o);
+            auto const args = REQUIRE_UNWRAP(o).args;
             CHECK(args[ToInt(ArgId::A)].values == Array {"2"_s});
         }
     }
@@ -577,7 +579,7 @@ TEST_CASE(TestParseCommandLineSubcommands) {
     enum class Verb : u8 { Inspect, Run, Count };
 
     enum class InspectId : u8 { Format, Raw, Count };
-    constexpr auto k_inspect_defs = MakeCommandLineArgDefs<InspectId>({
+    static constexpr auto k_inspect_defs = MakeCommandLineArgDefs<InspectId>({
         {
             .id = (u32)InspectId::Format,
             .key = "format",
@@ -597,7 +599,7 @@ TEST_CASE(TestParseCommandLineSubcommands) {
     });
 
     enum class RunId : u8 { ReadOnly, Count };
-    constexpr auto k_run_defs = MakeCommandLineArgDefs<RunId>({
+    static constexpr auto k_run_defs = MakeCommandLineArgDefs<RunId>({
         {
             .id = (u32)RunId::ReadOnly,
             .key = "read-only",
@@ -608,25 +610,26 @@ TEST_CASE(TestParseCommandLineSubcommands) {
         },
     });
 
-    Span<String> inspect_positionals {};
-    Span<String> run_positionals {};
+    static constexpr auto k_path_positionals = Array {
+        PositionalArgDefinition {.name = "path", .description = "desc", .required = false, .repeats = true},
+    };
 
-    auto const subs = Array {
+    static constexpr auto k_subs = MakeSubcommands<Verb>({
         CommandLineSubcommand {
             .id = (u32)Verb::Inspect,
             .name = "inspect"_s,
             .description = "Print preset(s)."_s,
             .args = k_inspect_defs,
-            .positionals = {.name = "path"_s, .out = &inspect_positionals},
+            .positionals = k_path_positionals,
         },
         CommandLineSubcommand {
             .id = (u32)Verb::Run,
             .name = "run"_s,
             .description = "Run a Lua script."_s,
             .args = k_run_defs,
-            .positionals = {.name = "path"_s, .out = &run_positionals},
+            .positionals = k_path_positionals,
         },
-    };
+    });
 
     AllocatingWriter output {a};
     auto& writer = output.writer;
@@ -636,16 +639,16 @@ TEST_CASE(TestParseCommandLineSubcommands) {
         auto const o = ParseCommandLineSubcommands(writer,
                                                    a,
                                                    {(int)ArraySize(argv), argv},
-                                                   subs,
+                                                   k_subs,
                                                    {.print_usage_on_error = false});
         auto const parsed = REQUIRE_UNWRAP(o);
         CHECK_EQ(parsed.id, (u32)Verb::Inspect);
         CHECK(parsed.args[ToInt(InspectId::Format)].was_provided);
         CHECK(parsed.args[ToInt(InspectId::Format)].values == Array {"json"_s});
         CHECK(!parsed.args[ToInt(InspectId::Raw)].was_provided);
-        REQUIRE(inspect_positionals.size == 2);
-        CHECK_EQ(inspect_positionals[0], "a.preset"_s);
-        CHECK_EQ(inspect_positionals[1], "b.preset"_s);
+        REQUIRE(parsed.positionals.size == 2);
+        CHECK_EQ(parsed.positionals[0], "a.preset"_s);
+        CHECK_EQ(parsed.positionals[1], "b.preset"_s);
     }
 
     SUBCASE("different verb routes to its own defs") {
@@ -653,13 +656,13 @@ TEST_CASE(TestParseCommandLineSubcommands) {
         auto const o = ParseCommandLineSubcommands(writer,
                                                    a,
                                                    {(int)ArraySize(argv), argv},
-                                                   subs,
+                                                   k_subs,
                                                    {.print_usage_on_error = false});
         auto const parsed = REQUIRE_UNWRAP(o);
         CHECK_EQ(parsed.id, (u32)Verb::Run);
         CHECK(parsed.args[ToInt(RunId::ReadOnly)].was_provided);
-        REQUIRE(run_positionals.size == 1);
-        CHECK_EQ(run_positionals[0], "x.preset"_s);
+        REQUIRE(parsed.positionals.size == 1);
+        CHECK_EQ(parsed.positionals[0], "x.preset"_s);
     }
 
     SUBCASE("missing verb is an error") {
@@ -667,7 +670,7 @@ TEST_CASE(TestParseCommandLineSubcommands) {
         auto const o = ParseCommandLineSubcommands(writer,
                                                    a,
                                                    {(int)ArraySize(argv), argv},
-                                                   subs,
+                                                   k_subs,
                                                    {.print_usage_on_error = false});
         REQUIRE(o.HasError());
         CHECK(o.Error() == CliError::InvalidArguments);
@@ -678,7 +681,7 @@ TEST_CASE(TestParseCommandLineSubcommands) {
         auto const o = ParseCommandLineSubcommands(writer,
                                                    a,
                                                    {(int)ArraySize(argv), argv},
-                                                   subs,
+                                                   k_subs,
                                                    {.print_usage_on_error = false});
         REQUIRE(o.HasError());
         CHECK(o.Error() == CliError::InvalidArguments);
@@ -689,7 +692,7 @@ TEST_CASE(TestParseCommandLineSubcommands) {
         auto const o = ParseCommandLineSubcommands(writer,
                                                    a,
                                                    {(int)ArraySize(argv), argv},
-                                                   subs,
+                                                   k_subs,
                                                    {.print_usage_on_error = false});
         REQUIRE(o.HasError());
         CHECK(o.Error() == CliError::HelpRequested);
@@ -701,7 +704,7 @@ TEST_CASE(TestParseCommandLineSubcommands) {
         auto const o = ParseCommandLineSubcommands(writer,
                                                    a,
                                                    {(int)ArraySize(argv), argv},
-                                                   subs,
+                                                   k_subs,
                                                    {.print_usage_on_error = false});
         REQUIRE(o.HasError());
         CHECK(o.Error() == CliError::HelpRequested);
@@ -712,7 +715,7 @@ TEST_CASE(TestParseCommandLineSubcommands) {
         auto const o = ParseCommandLineSubcommands(writer,
                                                    a,
                                                    {(int)ArraySize(argv), argv},
-                                                   subs,
+                                                   k_subs,
                                                    {.version = "9.9.9"_s, .print_usage_on_error = false});
         REQUIRE(o.HasError());
         CHECK(o.Error() == CliError::VersionRequested);
@@ -723,7 +726,7 @@ TEST_CASE(TestParseCommandLineSubcommands) {
         auto const o = ParseCommandLineSubcommands(writer,
                                                    a,
                                                    {(int)ArraySize(argv), argv},
-                                                   subs,
+                                                   k_subs,
                                                    {.print_usage_on_error = false});
         REQUIRE(o.HasError());
         CHECK(ContainsSpan(output.WrittenString(), "tool inspect"_s));
@@ -764,8 +767,18 @@ TEST_CASE(TestParseCommandLineMessages) {
             .num_values = 0,
         },
     });
+    static constexpr auto k_positionals = Array {
+        PositionalArgDefinition {.name = "out", .description = "Out."},
+        PositionalArgDefinition {.name = "extra", .description = "Extra.", .required = false},
+    };
     static constexpr auto k_subs = Array {
-        CommandLineSubcommand {.id = 0, .name = "pack"_s, .description = "Pack."_s, .args = k_arg_defs},
+        CommandLineSubcommand {
+            .id = 0,
+            .name = "pack"_s,
+            .description = "Pack."_s,
+            .args = k_arg_defs,
+            .positionals = k_positionals,
+        },
     };
 
     auto const check = [&](Span<char const* const> argv, CliError expected_error, String expected_output) {
@@ -780,7 +793,7 @@ TEST_CASE(TestParseCommandLineMessages) {
     constexpr auto k_top_hint =
         "Usage: tool <command> [OPTIONS]\nTry 'tool --help' for more information.\n"_s;
     constexpr auto k_pack_hint =
-        "Usage: tool pack [OPTIONS]\nTry 'tool pack --help' for more information.\n"_s;
+        "Usage: tool pack <out> [<extra>] [OPTIONS]\nTry 'tool pack --help' for more information.\n"_s;
     auto const with_hint = [&](String message, String hint) {
         return (String)FormatJoin(a, Array {message, "\n"_s, hint});
     };
@@ -804,6 +817,15 @@ TEST_CASE(TestParseCommandLineMessages) {
         check(Array {"tool", "pack", "--list"},
               CliError::InvalidArguments,
               with_hint("Option --list requires at least one value", k_pack_hint));
+    }
+
+    SUBCASE("wrong number of positionals") {
+        check(Array {"tool", "pack"},
+              CliError::InvalidArguments,
+              with_hint("Missing argument: <out>", k_pack_hint));
+        check(Array {"tool", "pack", "a", "b", "c"},
+              CliError::InvalidArguments,
+              with_hint("Unexpected argument: c", k_pack_hint));
     }
 
     SUBCASE("a value given to an option that takes none is an error") {

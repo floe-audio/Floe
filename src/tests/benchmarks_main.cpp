@@ -76,7 +76,8 @@ ErrorCodeOr<int> Main(ArgsCstr args) {
                                                            {
                                                                .handle_help_option = true,
                                                                .print_usage_on_error = true,
-                                                           }));
+                                                           }))
+                              .args;
 
     // Register the benchmark functions.
 #define X(fn) fn(benchmarker);

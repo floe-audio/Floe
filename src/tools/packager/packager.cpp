@@ -717,13 +717,9 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
     Arena scratch {PageAllocator::Instance()};
     auto const program_name = path::Filename(FromNullTerminated(args.args[0]));
 
-    Span<String> pack_positionals {};
-    Span<String> info_positionals {};
-    auto subcommands = PackagerSubcommands(&pack_positionals, &info_positionals);
-
     auto const parsed = TRY(ParseCommandLineSubcommandsStandard(arena,
                                                                 args,
-                                                                subcommands,
+                                                                k_packager_subcommands,
                                                                 {
                                                                     .description = k_packager_description,
                                                                     .version = FLOE_VERSION_STRING,
@@ -1043,8 +1039,8 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
         package_info.name = package_name;
 
         if (create_package) {
-            ASSERT(pack_positionals.size == 1);
-            String const folder = TRY_OR(AbsolutePath(arena, pack_positionals[0]), {
+            ASSERT(parsed.positionals.size == 1);
+            String const folder = TRY_OR(AbsolutePath(arena, parsed.positionals[0]), {
                 StdPrintF(StdStream::Err, "Error: failed to resolve output package folder: {}\n", error);
                 return error;
             });
@@ -1096,8 +1092,8 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
             return error;
         });
 
-        ASSERT(info_positionals.size == 1);
-        auto const output_json_path = info_positionals[0];
+        ASSERT(parsed.positionals.size == 1);
+        auto const output_json_path = parsed.positionals[0];
         if (output_json_path == "-"_s) {
             StdPrintF(StdStream::Out, "{}\n", json);
         } else {

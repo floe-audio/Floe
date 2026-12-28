@@ -58,6 +58,78 @@ constexpr auto k_run_arg_defs = MakeCommandLineArgDefs<RunArg>({
     },
 });
 
+constexpr auto k_inspect_positionals = Array {
+    PositionalArgDefinition {
+        .name = "preset-path",
+        .description =
+            "Preset file or directory (scanned recursively). If omitted, one path per line is read "
+            "from stdin.",
+        .required = false,
+        .repeats = true,
+    },
+};
+
+constexpr auto k_run_positionals = Array {
+    PositionalArgDefinition {
+        .name = "lua-script",
+        .description =
+            "Lua script path. The script sees these globals: 'preset' (mutable), 'default_preset', "
+            "'preset_path', 'inspect_library(path)', 'param_to_linear(id_string, value)', "
+            "'param_from_linear(id_string, linear)', 'param_linear_range(id_string)', 'json'. Run "
+            "'docs-shape' for the table structure.",
+    },
+    PositionalArgDefinition {
+        .name = "preset-path",
+        .description =
+            "Preset file or directory (scanned recursively). If omitted, one path per line is read "
+            "from stdin.",
+        .required = false,
+        .repeats = true,
+    },
+};
+
+constexpr auto k_apply_json_positionals = Array {
+    PositionalArgDefinition {
+        .name = "preset-path",
+        .description = "Target preset file. Overwritten if it exists, created otherwise. Any unknown JSON "
+                       "fields are ignored; missing fields keep their default values.",
+    },
+};
+
+constexpr auto k_subcommands = MakeSubcommands<Verb>({
+    {
+        .id = (u32)Verb::Inspect,
+        .name = "inspect",
+        .description = "Print preset(s) as a Lua table or JSON.",
+        .args = k_inspect_arg_defs,
+        .positionals = k_inspect_positionals,
+    },
+    {
+        .id = (u32)Verb::Run,
+        .name = "run",
+        .description = "Run a Lua script over preset(s) to transform them in place.",
+        .args = k_run_arg_defs,
+        .positionals = k_run_positionals,
+    },
+    {
+        .id = (u32)Verb::ApplyJson,
+        .name = "apply-json",
+        .description = "Overwrite a preset file from a JSON document read on stdin (same shape as "
+                       "'inspect --format=json').",
+        .positionals = k_apply_json_positionals,
+    },
+    {
+        .id = (u32)Verb::DocsShape,
+        .name = "docs-shape",
+        .description = "Reference: describe every field in the 'preset' Lua table seen by 'run' scripts.",
+    },
+    {
+        .id = (u32)Verb::DocsParams,
+        .name = "docs-params",
+        .description = "Reference: JSON catalog of every parameter (id_string, default, range, enums).",
+    },
+});
+
 // Cache of serialised library dumps shared across per-preset lua_States. A script that calls
 // inspect_library() on the same library for every preset would otherwise repeat the full
 // read/parse/serialise pipeline N times.
@@ -450,69 +522,10 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
 
     Arena arena {PageAllocator::Instance()};
 
-    Span<String> inspect_positionals {};
-    Span<String> run_positionals {};
-    Span<String> apply_json_positionals {};
-
-    auto const subcommands = Array {
-        CommandLineSubcommand {
-            .id = (u32)Verb::Inspect,
-            .name = "inspect"_s,
-            .description = "Print preset(s) as a Lua table or JSON."_s,
-            .args = k_inspect_arg_defs,
-            .positionals = {.name = "preset-path"_s,
-                            .description =
-                                "Preset file or directory (scanned recursively). If omitted, one path "
-                                "per line is read from stdin."_s,
-                            .out = &inspect_positionals},
-        },
-        CommandLineSubcommand {
-            .id = (u32)Verb::Run,
-            .name = "run"_s,
-            .description = "Run a Lua script over preset(s) to transform them in place."_s,
-            .args = k_run_arg_defs,
-            .positionals =
-                {.name = "lua-script"_s,
-                 .description =
-                     "Lua script path, followed by preset files or directories (scanned recursively). "
-                     "If no preset paths are given, one path per line is read from stdin. The script "
-                     "sees these globals: 'preset' (mutable), 'default_preset', 'preset_path', "
-                     "'inspect_library(path)', 'param_to_linear(id_string, value)', "
-                     "'param_from_linear(id_string, linear)', "
-                     "'param_linear_range(id_string)', 'json'. Run 'docs-shape' for the table structure."_s,
-                 .min_count = 1,
-                 .out = &run_positionals},
-        },
-        CommandLineSubcommand {
-            .id = (u32)Verb::ApplyJson,
-            .name = "apply-json"_s,
-            .description = "Overwrite a preset file from a JSON document read on stdin (same shape as "
-                           "'inspect --format=json')."_s,
-            .positionals = {.name = "preset-path"_s,
-                            .description = "Target preset file. Overwritten if it exists, created otherwise. "
-                                           "Any unknown JSON fields are ignored; missing fields keep their "
-                                           "default values."_s,
-                            .min_count = 1,
-                            .max_count = 1,
-                            .out = &apply_json_positionals},
-        },
-        CommandLineSubcommand {
-            .id = (u32)Verb::DocsShape,
-            .name = "docs-shape"_s,
-            .description =
-                "Reference: describe every field in the 'preset' Lua table seen by 'run' scripts."_s,
-        },
-        CommandLineSubcommand {
-            .id = (u32)Verb::DocsParams,
-            .name = "docs-params"_s,
-            .description = "Reference: JSON catalog of every parameter (id_string, default, range, enums)."_s,
-        },
-    };
-
     auto const parsed = TRY(ParseCommandLineSubcommandsStandard(
         arena,
         args,
-        subcommands,
+        k_subcommands,
         {
             .description =
                 "Inspect and transform Floe preset files.\n"
@@ -539,7 +552,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
             return 0;
         }
         case Verb::Inspect: {
-            auto const path_inputs = TRY(ResolvePresetPathInputs(arena, inspect_positionals));
+            auto const path_inputs = TRY(ResolvePresetPathInputs(arena, parsed.positionals));
 
             String script_source = FromNullTerminated(k_lua_print_serializer);
             String script_name = "print-serializer"_s;
@@ -567,9 +580,9 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
             });
         }
         case Verb::Run: {
-            ASSERT(run_positionals.size >= 1);
-            auto const script_input = run_positionals[0];
-            auto const path_inputs = TRY(ResolvePresetPathInputs(arena, run_positionals.SubSpan(1)));
+            ASSERT(parsed.positionals.size >= 1);
+            auto const script_input = parsed.positionals[0];
+            auto const path_inputs = TRY(ResolvePresetPathInputs(arena, parsed.positionals.SubSpan(1)));
 
             auto const script_path = TRY_OR(AbsolutePath(arena, script_input), {
                 StdPrintF(StdStream::Err, "Error: failed to resolve script path\n");
@@ -592,8 +605,8 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
             });
         }
         case Verb::ApplyJson: {
-            ASSERT(apply_json_positionals.size == 1);
-            auto const preset_path = TRY_OR(AbsolutePath(arena, apply_json_positionals[0]), {
+            ASSERT(parsed.positionals.size == 1);
+            auto const preset_path = TRY_OR(AbsolutePath(arena, parsed.positionals[0]), {
                 StdPrintF(StdStream::Err, "Error: failed to resolve preset path\n");
                 return error;
             });

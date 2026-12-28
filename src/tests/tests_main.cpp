@@ -227,7 +227,8 @@ ErrorCodeOr<int> Main(ArgsCstr args) {
                                                            {
                                                                .handle_help_option = true,
                                                                .print_usage_on_error = true,
-                                                           }));
+                                                           }))
+                              .args;
 
     tester.log.max_level_allowed = GetLogLevel();
 
