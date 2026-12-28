@@ -76,6 +76,7 @@ ErrorCodeOr<int> Main(ArgsCstr args) {
                                                            {
                                                                .handle_help_option = true,
                                                                .print_usage_on_error = true,
+                                                               .version = FLOE_VERSION_STRING,
                                                            }))
                               .args;
 
