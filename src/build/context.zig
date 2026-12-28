@@ -54,7 +54,6 @@ pub const BuildContext = struct {
     dep_xxhash: *std.Build.Dependency,
     dep_stb: *std.Build.Dependency,
     dep_stb_sprintf: *std.Build.Dependency,
-    dep_stb_image_resize: *std.Build.Dependency,
     dep_au_sdk: *std.Build.Dependency,
     dep_miniaudio: *std.Build.Dependency,
     dep_clap: *std.Build.Dependency,

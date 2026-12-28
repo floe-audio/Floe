@@ -180,12 +180,6 @@ let
       rev = "21866938dc8288aec83f31bb02e655a0d3847cd7";
       hash = "sha256-M6vqFKPF58KoQwroSbJUJ+2acjCyx7Fv3TtUmy+imtI=";
     };
-    "N-V-__8AALxjDQDSToEpyTPCnOOurvV-BQLxfkHSpFvj02r0" = fetchZigGit {
-      name = "stb_image_resize";
-      url = "https://github.com/nothings/stb_image_resize";
-      rev = "a4f303e34a92d1410d510cbe85a1781ce4b8c9fd";
-      hash = "sha256-wXHYmk/Bk1N4Q2RiW747JOU9GlUFrx6secWqE5SwCYw=";
-    };
     "N-V-__8AAKQKAQDqnK9V7C1R7BglnESzW3dHECOJ9usnfJmo" = fetchZigGit {
       name = "stb_sprintf";
       url = "https://github.com/nothings/stb_sprintf";
