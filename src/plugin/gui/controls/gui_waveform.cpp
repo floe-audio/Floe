@@ -1115,13 +1115,8 @@ void DoImpulseResponseWaveform(GuiState& g, Rect viewport_r, bool greyed_out) {
     auto const& loaded_ir = g.engine.loaded_ir;
     if (!ir_id || !loaded_ir || !(*ir_id == *loaded_ir)) return;
 
-    if (auto const tex =
-            GuiIo().in.renderer->GetTextureFromImage(GetWaveformImage(g.waveform_images,
-                                                                      loaded_ir,
-                                                                      *GuiIo().in.renderer,
-                                                                      g.shared_engine_systems.thread_pool,
-                                                                      window_r.size,
-                                                                      g.engine.instance_index))) {
+    if (auto const tex = GuiIo().in.renderer->GetTextureFromImage(
+            GetWaveformImage(g.waveform_images, loaded_ir, *GuiIo().in.renderer, window_r.size))) {
         g.imgui.draw_list->AddImage(
             *tex,
             window_r.Min(),
@@ -1209,14 +1204,12 @@ void DoWaveformElement(GuiState& g,
                 .hi = {reverse ? 0.0f : 1.0f, 1},
             };
 
-            if (auto const tex = GuiIo().in.renderer->GetTextureFromImage(
-                    GetWaveformImage(g.waveform_images,
-                                     layer.instrument,
-                                     *GuiIo().in.renderer,
-                                     g.shared_engine_systems.thread_pool,
-                                     viewport_r.size,
-                                     g.engine.instance_index,
-                                     last_activated_hash))) {
+            if (auto const tex =
+                    GuiIo().in.renderer->GetTextureFromImage(GetWaveformImage(g.waveform_images,
+                                                                              layer.instrument,
+                                                                              *GuiIo().in.renderer,
+                                                                              viewport_r.size,
+                                                                              last_activated_hash))) {
                 if (features.has_play_mode && features.show_loop_controls) {
                     auto const loop_start =
                         AdjustedLayerParamLinear(g, layer.index, LayerParamIndex::LoopStart);

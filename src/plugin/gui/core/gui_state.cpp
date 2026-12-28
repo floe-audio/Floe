@@ -202,6 +202,16 @@ GuiState::GuiState(Engine& engine)
     : engine(engine)
     , shared_engine_systems(engine.shared_engine_systems)
     , prefs(engine.shared_engine_systems.prefs)
+    , waveform_images {
+          .thread_pool = engine.shared_engine_systems.thread_pool,
+          .renders {
+              .policy = AsyncOperationPolicy::Concurrent,
+              .work = RenderWaveformImage,
+              .wake = [instance_index = engine.instance_index]() { RequestGuiUpdate(instance_index); },
+              .priority = JobPriority::High,
+              .release = ReleaseWaveformImageRender,
+          },
+      }
     , floe_logo_decode {
           .policy = AsyncOperationPolicy::NewestWins,
           .work = DecodeLogoImage,

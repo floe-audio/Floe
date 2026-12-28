@@ -7,38 +7,20 @@
 
 #include "shared/state/instrument.hpp"
 
-#include "clap_interface/plugin.hpp"
 #include "gui/framework/gui_frame.hpp"
 #include "gui/framework/image.hpp"
-#include "processor/sample_processing.hpp"
 #include "servers/sample_library_server.hpp"
 
-// The resource owns the source's audio data, if it has any; it's kept alive until the job is done.
-template <typename ResourceType>
-static void CreateWaveformImageAsync(WaveformImage::FuturePixels& future,
-                                     WaveformAudioSource source,
-                                     sample_lib_server::ResourcePointer<ResourceType> resource,
-                                     UiSize size,
-                                     ThreadPool& thread_pool,
-                                     FloeInstanceIndex instance_index) {
-    if (resource) resource.Retain();
+OwnedImageBytes RenderWaveformImage(WaveformImageRender const& request) {
+    Arena scratch_arena {PageAllocator::Instance()};
+    auto const bytes =
+        CreateWaveformImage(request.source, request.size, ImagePixelsAllocator::Instance(), scratch_arena);
+    return ImageBytes {.rgba = bytes.data, .size = request.size};
+}
 
-    thread_pool.Async(
-        future,
-        ThreadPool::AsyncJob {
-            .work = [source, size]() -> ImageBytes {
-                Arena scratch_arena {PageAllocator::Instance()};
-                auto const bytes =
-                    CreateWaveformImage(source, size, ImagePixelsAllocator::Instance(), scratch_arena);
-                return {.rgba = bytes.data, .size = size};
-            },
-            .cleanup =
-                [resource]() mutable { // Capture the RefCounted handle.
-                    if (resource) resource.Release();
-                },
-            .on_result_set = [instance_index]() { RequestGuiUpdate(instance_index); },
-            .priority = JobPriority::High,
-        });
+void ReleaseWaveformImageRender(WaveformImageRender const& request) {
+    if (auto instrument = request.instrument) instrument.Release();
+    if (auto ir = request.ir) ir.Release();
 }
 
 static u64 TableKey(u64 source_hash, UiSize size) {
@@ -89,43 +71,25 @@ static AudioData const* FindAudioDataByHash(Instrument const& inst, u64 hash) {
     return nullptr;
 }
 
-struct RequestWaveformImageArgs {
-    WaveformImagesTable& table;
-    Renderer& renderer;
-    ThreadPool& thread_pool;
-    UiSize size;
-    FloeInstanceIndex instance_index;
-    u64 source_hash;
-    WaveformAudioSource source;
-};
+// The request's table_key and generation are filled in here.
+static Optional<ImageID> RequestWaveformImage(WaveformImagesTable& table,
+                                              Renderer& renderer,
+                                              u64 source_hash,
+                                              WaveformImageRender request) {
+    request.table_key = TableKey(source_hash, request.size);
+    request.generation = table.generation;
 
-template <typename ResourceType>
-static Optional<ImageID>
-RequestWaveformImage(RequestWaveformImageArgs const& args,
-                     sample_lib_server::ResourcePointer<ResourceType> const& resource) {
-    auto& table = args.table;
-    auto const key = TableKey(args.source_hash, args.size);
-    auto e = table.table.FindOrInsertGrowIfNeeded(table.arena, key, {});
-    auto& waveform = e.element.data;
-    waveform.source_hash = args.source_hash;
+    auto& waveform = table.table.FindOrInsertGrowIfNeeded(table.arena, request.table_key, {}).element.data;
+    waveform.source_hash = source_hash;
     waveform.last_requested = TimePoint::Now();
 
-    if (!args.renderer.ImageIdIsValid(waveform.image_id)) {
-        bool need_start_loading = false;
-        if (!waveform.loading_pixels) {
-            waveform.loading_pixels = table.loading_pixels.Prepend(table.arena);
-            need_start_loading = true;
-        } else if (waveform.loading_pixels->IsInactive()) {
-            need_start_loading = true;
-        }
-
-        if (need_start_loading)
-            CreateWaveformImageAsync(*waveform.loading_pixels,
-                                     args.source,
-                                     resource,
-                                     args.size,
-                                     args.thread_pool,
-                                     args.instance_index);
+    if (!renderer.ImageIdIsValid(waveform.image_id) && !waveform.is_rendering) {
+        waveform.is_rendering = true;
+        request.instrument.Retain();
+        request.ir.Retain();
+        auto& pending = NewRequest(table.renders);
+        pending.request = request;
+        Submit(table.renders, table.thread_pool, pending);
     }
 
     return waveform.image_id;
@@ -134,9 +98,7 @@ RequestWaveformImage(RequestWaveformImageArgs const& args,
 Optional<ImageID> GetWaveformImage(WaveformImagesTable& table,
                                    Instrument const& inst,
                                    Renderer& renderer,
-                                   ThreadPool& thread_pool,
-                                   f32x2 f32_size,
-                                   FloeInstanceIndex instance_index,
+                                   f32x2 size,
                                    u64 audio_data_hash_override) {
     auto const opt_source_hash = SourceHashForInstrument(inst, audio_data_hash_override);
     if (!opt_source_hash) return k_nullopt;
@@ -172,75 +134,53 @@ Optional<ImageID> GetWaveformImage(WaveformImagesTable& table,
     }
 
     return RequestWaveformImage(
+        table,
+        renderer,
+        source_hash,
         {
-            .table = table,
-            .renderer = renderer,
-            .thread_pool = thread_pool,
-            .size = UiSize::FromFloat2(f32_size),
-            .instance_index = instance_index,
-            .source_hash = source_hash,
             .source = source,
-        },
-        inst.TryGetOpt<sample_lib_server::ResourcePointer<sample_lib::LoadedInstrument>>().ValueOr({}));
+            .size = UiSize::FromFloat2(size),
+            .instrument =
+                inst.TryGetOpt<sample_lib_server::ResourcePointer<sample_lib::LoadedInstrument>>().ValueOr(
+                    {}),
+        });
 }
 
 Optional<ImageID> GetWaveformImage(WaveformImagesTable& table,
                                    sample_lib_server::ResourcePointer<sample_lib::LoadedIr> const& ir,
                                    Renderer& renderer,
-                                   ThreadPool& thread_pool,
-                                   f32x2 size,
-                                   FloeInstanceIndex instance_index) {
-    return RequestWaveformImage(
-        {
-            .table = table,
-            .renderer = renderer,
-            .thread_pool = thread_pool,
-            .size = UiSize::FromFloat2(size),
-            .instance_index = instance_index,
-            .source_hash = ir->audio_data->hash,
-            .source = ir->audio_data,
-        },
-        ir);
+                                   f32x2 size) {
+    return RequestWaveformImage(table,
+                                renderer,
+                                ir->audio_data->hash,
+                                {
+                                    .source = ir->audio_data,
+                                    .size = UiSize::FromFloat2(size),
+                                    .ir = ir,
+                                });
 }
 
 void StartFrame(WaveformImagesTable& table, Renderer& renderer) {
-    for (auto [_, waveform, _] : table.table) {
-        // Consume any finished loading operations.
-        if (waveform.loading_pixels) {
-            if (auto const result = waveform.loading_pixels->TryReleaseResult())
-                waveform.image_id = CreateImageIdChecked(renderer, *result); // Create GPU resource.
-        }
+    while (auto rendered = TryCollect(table.renders, table.thread_pool)) {
+        auto const& request = rendered->request;
+        if (request.generation != table.generation) continue;
+        auto const waveform = table.table.Find(request.table_key);
+        if (!waveform || !waveform->is_rendering) continue;
+        waveform->is_rendering = false;
+        waveform->image_id = CreateImageIdChecked(renderer, rendered->result.Take());
     }
 }
 
-static void
-ReleaseWaveformResources(WaveformImagesTable& table, Renderer& renderer, WaveformImage& waveform) {
+// Any render that's still in progress carries on; its result is discarded when it's collected.
+static void ReleaseWaveformResources(Renderer& renderer, WaveformImage& waveform) {
     if (waveform.image_id) {
         renderer.DestroyImageID(*waveform.image_id);
         waveform.image_id = k_nullopt;
     }
-
-    auto const future = Exchange(waveform.loading_pixels, nullptr);
-    if (!future) return;
-
-    // The job still owns it; the orphan sweep in EndFrame removes it once the job stops.
-    if (future->Cancel()) return;
-
-    if (auto const result = future->TryReleaseResult()) result->Free(ImagePixelsAllocator::Instance());
-    table.loading_pixels.Remove(future);
+    waveform.is_rendering = false;
 }
 
 void EndFrame(WaveformImagesTable& table, Renderer& renderer, Span<Instrument const*> possible_instruments) {
-    // Clean up orphaned loading futures (cancelled while their job was still in progress).
-    table.loading_pixels.RemoveIf([](WaveformImage::FuturePixels& future) {
-        auto const status = future.AcquireStatus();
-        if (future.IsProducerDone(status) && future.IsCancelled(status)) {
-            if (auto const result = future.TryReleaseResult()) result->Free(ImagePixelsAllocator::Instance());
-            return true;
-        }
-        return false;
-    });
-
     // Remove entries that are no longer needed. An entry is kept if it matches a currently loaded
     // instrument's static waveform, OR if it was recently requested (which covers dynamically-selected
     // samples via audio_data_hash_override - these won't match any instrument's static waveform but
@@ -261,7 +201,7 @@ void EndFrame(WaveformImagesTable& table, Renderer& renderer, Span<Instrument co
             waveform.last_requested && waveform.last_requested.SecondsFromNow() > k_unrequested_timeout_secs;
 
         if (!still_needed && timed_out) {
-            ReleaseWaveformResources(table, renderer, waveform);
+            ReleaseWaveformResources(renderer, waveform);
             return true;
         }
         return false;
@@ -269,16 +209,13 @@ void EndFrame(WaveformImagesTable& table, Renderer& renderer, Span<Instrument co
 }
 
 void InvalidateAllWaveformImages(WaveformImagesTable& table, Renderer& renderer) {
+    ++table.generation;
     for (auto [_, waveform, _] : table.table)
-        ReleaseWaveformResources(table, renderer, waveform);
+        ReleaseWaveformResources(renderer, waveform);
 }
 
 void Shutdown(WaveformImagesTable& table) {
-    for (auto& pixels : table.loading_pixels)
-        if (auto image_bytes = pixels.ShutdownAndRelease(10000u))
-            image_bytes->Free(ImagePixelsAllocator::Instance());
-
-    table.loading_pixels.Clear();
+    Shutdown(table.renders, table.thread_pool);
     table.table.DeleteAll();
 }
 
@@ -307,93 +244,92 @@ struct WaveformTestRenderer : Renderer {
     ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*) override { return k_success; }
 };
 
-static usize NumLoadingPixels(WaveformImagesTable& table) {
-    usize result = 0;
-    for (auto& _ : table.loading_pixels)
-        ++result;
-    return result;
-}
-
-static bool EntriesOnlyReferenceLiveFutures(WaveformImagesTable& table) {
-    for (auto [_, waveform, _] : table.table) {
-        if (!waveform.loading_pixels) continue;
-        bool found = false;
-        for (auto& future : table.loading_pixels)
-            if (&future == waveform.loading_pixels) found = true;
-        if (!found) return false;
-    }
-    return true;
-}
-
 TEST_CASE(TestWaveformImages) {
+    ThreadPool thread_pool;
+    thread_pool.Init("waveforms", 1u);
+
     WaveformTestRenderer renderer;
-    WaveformImagesTable table;
+    WaveformImagesTable table {
+        .thread_pool = thread_pool,
+        .renders {
+            .policy = AsyncOperationPolicy::Concurrent,
+            .work = RenderWaveformImage,
+            .wake = []() {},
+            .release = ReleaseWaveformImageRender,
+        },
+    };
     DEFER { Shutdown(table); };
 
-    SUBCASE("invalidating while a job is pending doesn't leave a dangling future") {
-        auto& waveform = table.table.FindOrInsertGrowIfNeeded(table.arena, 1, {}).element.data;
-        waveform.source_hash = 1;
-        waveform.last_requested = TimePoint::Now();
-        waveform.loading_pixels = table.loading_pixels.Prepend(table.arena);
-        auto& future = *waveform.loading_pixels;
-        future.SetPending();
+    Array<f32, 256> samples;
+    for (auto const [frame_index, sample] : Enumerate(samples))
+        sample = 1.0f - ((f32)frame_index / (f32)samples.size);
+    AudioData const audio_data {
+        .hash = 123,
+        .channels = 1,
+        .sample_rate = 44100,
+        .num_frames = (u32)samples.size,
+        .format = AudioSampleFormat::Float32,
+        .interleaved_samples = samples.Items().ToByteSpan(),
+    };
+    sample_lib::Library const library {.file_format_specifics = sample_lib::LuaSpecifics {}};
+    sample_lib::ImpulseResponse const ir {.library = library};
+    sample_lib::LoadedIr loaded_ir {.ir = ir, .audio_data = &audio_data};
+    Atomic<u32> ref_count {1u};
+    sample_lib_server::ResourcePointer<sample_lib::LoadedIr> const resource {loaded_ir, ref_count};
+
+    auto const get_image = [&]() { return GetWaveformImage(table, resource, renderer, f32x2 {32, 16}); };
+    auto const wait_for_renders = [&]() {
+        for (auto node = table.renders.in_flight; node; node = node->next)
+            CHECK(node->future.WaitUntilProducerDone(10000u));
+    };
+
+    SUBCASE("the IR is kept alive only while its image is being rendered") {
+        CHECK(!get_image());
+        CHECK(!get_image()); // Doesn't start a second render.
+        CHECK_EQ(ref_count.Load(LoadMemoryOrder::Relaxed), 2u);
+        wait_for_renders();
+
+        StartFrame(table, renderer);
+        CHECK_EQ(ref_count.Load(LoadMemoryOrder::Relaxed), 1u);
+        CHECK(renderer.ImageIdIsValid(get_image()));
+        CHECK_EQ(table.table.size, 1u);
+        CHECK_EQ(ref_count.Load(LoadMemoryOrder::Relaxed), 1u);
 
         InvalidateAllWaveformImages(table, renderer);
-        CHECK(!future.TrySetRunning()); // The job sees the cancellation.
-        future.SetProducerDone();
-
-        EndFrame(table, renderer, {});
-        CHECK(EntriesOnlyReferenceLiveFutures(table));
-        CHECK_EQ(NumLoadingPixels(table), 0u);
     }
 
-    SUBCASE("removing an expired entry frees its inactive future") {
-        auto& waveform = table.table.FindOrInsertGrowIfNeeded(table.arena, 2, {}).element.data;
-        waveform.source_hash = 2;
-        waveform.last_requested = TimePoint::Now() + -60.0;
-        waveform.loading_pixels = table.loading_pixels.Prepend(table.arena);
+    SUBCASE("a render from before an invalidation is discarded") {
+        CHECK(!get_image());
+        InvalidateAllWaveformImages(table, renderer);
+        wait_for_renders();
+
+        StartFrame(table, renderer);
+        CHECK_EQ(ref_count.Load(LoadMemoryOrder::Relaxed), 1u);
+        REQUIRE_EQ(table.table.size, 1u);
+        for (auto [_, waveform, _] : table.table) {
+            CHECK(!waveform.image_id);
+            CHECK(!waveform.is_rendering);
+        }
+    }
+
+    SUBCASE("an entry can expire while its image is being rendered") {
+        CHECK(!get_image());
+        for (auto [_, waveform, _] : table.table)
+            waveform.last_requested = TimePoint::Now() + -60.0;
 
         EndFrame(table, renderer, {});
         CHECK_EQ(table.table.size, 0u);
-        CHECK_EQ(NumLoadingPixels(table), 0u);
-    }
-
-    SUBCASE("impulse response image keeps the IR alive only while it's being created") {
-        ThreadPool thread_pool;
-        thread_pool.Init("waveforms", 1u);
-
-        Array<f32, 256> samples;
-        for (auto const [frame_index, sample] : Enumerate(samples))
-            sample = 1.0f - ((f32)frame_index / (f32)samples.size);
-        AudioData const audio_data {
-            .hash = 123,
-            .channels = 1,
-            .sample_rate = 44100,
-            .num_frames = (u32)samples.size,
-            .format = AudioSampleFormat::Float32,
-            .interleaved_samples = samples.Items().ToByteSpan(),
-        };
-        sample_lib::Library const library {.file_format_specifics = sample_lib::LuaSpecifics {}};
-        sample_lib::ImpulseResponse const ir {.library = library};
-        sample_lib::LoadedIr loaded_ir {.ir = ir, .audio_data = &audio_data};
-        Atomic<u32> ref_count {1u};
-        sample_lib_server::ResourcePointer<sample_lib::LoadedIr> const resource {loaded_ir, ref_count};
-
-        auto const get_image = [&]() {
-            return GetWaveformImage(table, resource, renderer, thread_pool, f32x2 {32, 16}, 0);
-        };
-
-        CHECK(!get_image());
-        REQUIRE_EQ(NumLoadingPixels(table), 1u);
-        for (auto& future : table.loading_pixels)
-            REQUIRE(future.WaitUntilProducerDone(10000u));
-        CHECK_EQ(ref_count.Load(LoadMemoryOrder::Relaxed), 1u);
+        wait_for_renders();
 
         StartFrame(table, renderer);
-        CHECK(renderer.ImageIdIsValid(get_image()));
-        CHECK_EQ(table.table.size, 1u);
+        CHECK_EQ(table.table.size, 0u);
+        CHECK_EQ(ref_count.Load(LoadMemoryOrder::Relaxed), 1u);
+    }
 
-        InvalidateAllWaveformImages(table, renderer);
+    SUBCASE("shutting down mid-render releases the IR") {
+        CHECK(!get_image());
+        Shutdown(table);
+        CHECK_EQ(ref_count.Load(LoadMemoryOrder::Relaxed), 1u);
     }
 
     return k_success;

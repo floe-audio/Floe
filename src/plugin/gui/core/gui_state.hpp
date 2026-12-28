@@ -140,7 +140,7 @@ struct GuiState : EngineListener {
         {.layer_index = 2},
     }};
 
-    WaveformImagesTable waveform_images {};
+    WaveformImagesTable waveform_images;
     Array<WaveformHashDebounce, k_num_layers> waveform_hash_debounce {};
     Optional<ImageID> floe_logo_image {};
     AsyncOperation<LogoImageDecode, OwnedImageBytes> floe_logo_decode;

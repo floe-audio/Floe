@@ -115,7 +115,7 @@ static String AsyncLoadInProgress(GuiState& g) {
     for (auto const& [_, imgs, _] : g.library_images.table)
         if (!IsSettled(imgs)) return "library images to load"_s;
     for (auto const& [_, w, _] : g.waveform_images.table)
-        if (w.loading_pixels && w.loading_pixels->IsInProgress()) return "waveform images to load"_s;
+        if (w.is_rendering) return "waveform images to load"_s;
     return {};
 }
 
