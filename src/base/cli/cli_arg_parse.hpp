@@ -12,7 +12,8 @@ struct CommandLineArgDefinition {
     String description;
     String value_type; // for --help, e.g. path, time, num, depth
     bool required;
-    int num_values; // 0 for no value, -1 for unlimited, else exact number
+    int num_values; // 0 for no value, -1 for unlimited (repeats accumulate), else exact number (last one
+                    // wins)
     char short_key {}; // optional single-character alias, used as -x. 0 means unset.
 };
 
@@ -413,8 +414,10 @@ PUBLIC ErrorCodeOr<Span<CommandLineArg>> ParseCommandLineArgs(Writer& writer,
             return error(CliError::InvalidArguments);
         }
 
-        result[*def_index].values = ToOwnedSpan(values, arena);
-        result[*def_index].was_provided = true;
+        auto& arg_result = result[*def_index];
+        if (arg.num_values == -1) PrependSpan(values, arena, arg_result.values);
+        arg_result.values = ToOwnedSpan(values, arena);
+        arg_result.was_provided = true;
     }
 
     for (auto const arg_index : Range(arg_defs.size))

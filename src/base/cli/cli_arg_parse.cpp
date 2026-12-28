@@ -506,6 +506,49 @@ TEST_CASE(TestParseCommandLineArgs) {
             CHECK(e_arg.was_provided);
             CHECK(e_arg.values == Array {"1"_s, "2"_s, "3"_s, "4"_s});
         }
+
+        SUBCASE("repeats of an unlimited-arity option accumulate") {
+            auto const o =
+                ParseCommandLineArgs(writer,
+                                     a,
+                                     "my-program",
+                                     Array {"--a-arg=1"_s, "--e-arg", "1", "2", "--c-arg", "--e-arg=3", "4"},
+                                     k_arg_defs,
+                                     {
+                                         .handle_help_option = false,
+                                         .print_usage_on_error = false,
+                                     });
+            auto const args = REQUIRE_UNWRAP(o);
+            CHECK(args[ToInt(ArgId::E)].values == Array {"1"_s, "2"_s, "3"_s, "4"_s});
+        }
+
+        SUBCASE("repeats of an unlimited-arity option each need a value") {
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"--a-arg=1"_s, "--e-arg", "1", "--e-arg"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                });
+            REQUIRE(o.HasError());
+            CHECK(o.Error() == CliError::InvalidArguments);
+        }
+
+        SUBCASE("last one wins for repeats of a fixed-arity option") {
+            auto const o = ParseCommandLineArgs(writer,
+                                                a,
+                                                "my-program",
+                                                Array {"--a-arg=1"_s, "--a-arg", "2"},
+                                                k_arg_defs,
+                                                {
+                                                    .handle_help_option = false,
+                                                    .print_usage_on_error = false,
+                                                });
+            auto const args = REQUIRE_UNWRAP(o);
+            CHECK(args[ToInt(ArgId::A)].values == Array {"2"_s});
+        }
     }
 
     return k_success;
