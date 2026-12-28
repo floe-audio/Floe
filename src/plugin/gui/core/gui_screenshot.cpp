@@ -97,6 +97,12 @@ static Optional<CaptureSpec> ResolveCapture(GuiState& g, CaptureBlocker& blocker
         return k_nullopt;
     };
 
+    // The whole window, as it is.
+    if (IsScreenshotRequest("window"_s)) {
+        auto const window_size = GuiIo().in.window_size;
+        return CaptureSpec {.rect = {.xywh {0.0f, 0.0f, (f32)window_size.width, (f32)window_size.height}}};
+    }
+
     // --- Top panel, with the preset box outlined -------------------------------------------------------
     if (IsScreenshotRequest("top-panel"_s)) {
         auto spec = simple("top-panel"_s);

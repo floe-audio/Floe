@@ -477,6 +477,8 @@ ErrorCodeCategory const pugl_error_category {
 };
 inline ErrorCodeCategory const& ErrorCategoryForEnum(PuglStatus) { return pugl_error_category; }
 
+constexpr u16 k_screenshot_default_width = 1800;
+
 enum class StandaloneError : u8 {
     DeviceError,
     PluginInterfaceError,
@@ -1504,7 +1506,7 @@ static int Main(ArgsCstr args) {
             .id = (u32)CommandLineArgId::Screenshot,
             .key = "screenshot",
             .description =
-                "Request a screenshot of a named region (e.g. 'perform'). Region names are defined by the GUI subsystems. Append ':full' (e.g. 'perform:full') to prepare GUI state for the region but capture the whole window. Requires --screenshot-out. The program exits after the screenshot is captured.",
+                "With --screenshot-out, put the GUI into the state of a named screenshot (e.g. 'perform') and capture only its region. Names are defined by the GUI subsystems. Append ':full' (e.g. 'perform:full') to capture the whole window in that state.",
             .value_type = "region",
             .required = false,
             .num_values = 1,
@@ -1512,7 +1514,8 @@ static int Main(ArgsCstr args) {
         {
             .id = (u32)CommandLineArgId::ScreenshotOut,
             .key = "screenshot-out",
-            .description = "Output path for the PNG produced by --screenshot.",
+            .description =
+                "Render the GUI offscreen, write a PNG of the whole window to this path, then exit. The window is 1800 pixels wide unless --fixed-window-size is given, so preferences can't change the picture.",
             .value_type = "path",
             .required = false,
             .num_values = 1,
@@ -1628,14 +1631,20 @@ static int Main(ArgsCstr args) {
     if (cli_args_outcome.HasError()) return cli_args_outcome.Error();
     auto const cli_args = cli_args_outcome.ReleaseValue();
 
-    auto const screenshot_region = cli_args[ToInt(CommandLineArgId::Screenshot)].Value();
     auto const screenshot_out_path = cli_args[ToInt(CommandLineArgId::ScreenshotOut)].Value();
-    if (screenshot_region.HasValue() != screenshot_out_path.HasValue()) {
-        StdPrintF(StdStream::Err, "Error: --screenshot and --screenshot-out must be provided together\n");
-        return 1;
-    }
+    auto const screenshot_region = ({
+        auto region = cli_args[ToInt(CommandLineArgId::Screenshot)].Value();
+        if (region && !screenshot_out_path) {
+            StdPrintF(StdStream::Err, "Error: --screenshot requires --screenshot-out\n");
+            return 1;
+        }
+        if (!region && screenshot_out_path) region = "window"_s;
+        region;
+    });
 
     Optional<UiSize> fixed_window_size {};
+    if (screenshot_region)
+        fixed_window_size = SizeWithAspectRatio(k_screenshot_default_width, k_gui_aspect_ratio);
     if (auto const width_str = cli_args[ToInt(CommandLineArgId::FixedWindowSize)].Value()) {
         auto const width = ParseInt(*width_str, ParseIntBase::Decimal);
         if (!width || *width < k_min_gui_width || *width > (s64)k_max_gui_width ||
