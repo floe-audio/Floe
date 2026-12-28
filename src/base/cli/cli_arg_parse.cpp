@@ -905,6 +905,84 @@ static ErrorCodeOr<void> AllocatingWriterSink(void* output, Span<u8 const> bytes
     return ((AllocatingWriter*)output)->writer.WriteBytes(bytes);
 }
 
+TEST_CASE(TestCommandLineDefaultSubcommand) {
+    auto& a = tester.scratch_arena;
+
+    enum class Verb : u8 { Gui, Render, Count };
+    enum class GuiArg : u8 { Preset, Count };
+    static constexpr auto k_gui_arg_defs = MakeCommandLineArgDefs<GuiArg>({
+        {
+            .id = (u32)GuiArg::Preset,
+            .key = "preset",
+            .description = "Preset.",
+            .value_type = "path",
+            .required = false,
+            .num_values = 1,
+        },
+    });
+    static constexpr auto k_render_positionals = Array {
+        PositionalArgDefinition {.name = "out", .description = "Out."},
+    };
+    static constexpr auto k_subs = MakeSubcommands<Verb>({
+        {.id = (u32)Verb::Gui, .name = "gui", .description = "Gui.", .args = k_gui_arg_defs},
+        {
+            .id = (u32)Verb::Render,
+            .name = "render",
+            .description = "Render.",
+            .positionals = k_render_positionals,
+        },
+    });
+
+    AllocatingWriter output {a};
+    auto const parse = [&](Span<char const* const> argv) {
+        output.Clear();
+        return ParseCommandLineSubcommands(output.writer,
+                                           a,
+                                           {(int)argv.size, argv.data},
+                                           k_subs,
+                                           {.default_command = "gui"_s});
+    };
+
+    SUBCASE("no arguments") { CHECK_EQ(REQUIRE_UNWRAP(parse(Array {"tool"})).id, (u32)Verb::Gui); }
+
+    SUBCASE("only options") {
+        for (auto const& parsed : Array {
+                 REQUIRE_UNWRAP(parse(Array {"tool", "--preset", "render"})),
+                 REQUIRE_UNWRAP(parse(Array {"tool", "gui", "--preset", "render"})),
+             }) {
+            CHECK_EQ(parsed.id, (u32)Verb::Gui);
+            CHECK(parsed.args[ToInt(GuiArg::Preset)].values == Array {"render"_s});
+        }
+    }
+
+    SUBCASE("a named command") {
+        auto const parsed = REQUIRE_UNWRAP(parse(Array {"tool", "render", "x"}));
+        CHECK_EQ(parsed.id, (u32)Verb::Render);
+        CHECK(parsed.positionals == Array {"x"_s});
+    }
+
+    SUBCASE("errors") {
+        auto const unknown_command = parse(Array {"tool", "bogus"});
+        REQUIRE(unknown_command.HasError());
+        CHECK(StartsWithSpan(output.WrittenString(),
+                             "Unknown command: bogus\nUsage: tool [<command>] [OPTIONS]\n"_s));
+
+        auto const unknown_option = parse(Array {"tool", "--bogus"});
+        REQUIRE(unknown_option.HasError());
+        CHECK(
+            StartsWithSpan(output.WrittenString(), "Unknown option: --bogus\nUsage: tool gui [OPTIONS]\n"_s));
+    }
+
+    SUBCASE("--help is for the whole program") {
+        auto const help = parse(Array {"tool", "--help"});
+        REQUIRE(help.HasError());
+        CHECK(help.Error() == CliError::HelpRequested);
+        CHECK(ContainsSpan(output.WrittenString(), "Commands:"_s));
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestCommandLineArgValues) {
     auto& a = tester.scratch_arena;
     constexpr CommandLineArgDefinition k_def {.key = "opt", .num_values = 1};
@@ -1015,10 +1093,10 @@ Optional arguments:
 }
 
 TEST_REGISTRATION(RegisterCliArgParseTests) {
-
     REGISTER_TEST(TestParseCommandLineArgs);
     REGISTER_TEST(TestParseCommandLineSubcommands);
     REGISTER_TEST(TestParseCommandLineMessages);
+    REGISTER_TEST(TestCommandLineDefaultSubcommand);
     REGISTER_TEST(TestCommandLineArgValues);
     REGISTER_TEST(TestPrintCommandLineUsage);
 }

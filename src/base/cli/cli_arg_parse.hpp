@@ -113,8 +113,12 @@ PrintUsageLine(Writer& writer, String exe_name, Span<PositionalArgDefinition con
     return k_success;
 }
 
-PUBLIC ErrorCodeOr<void> PrintSubcommandsUsageLine(Writer& writer, String exe_name) {
-    return FormatToWriter(writer, "Usage: {} <command> [OPTIONS]\n", exe_name);
+PUBLIC ErrorCodeOr<void>
+PrintSubcommandsUsageLine(Writer& writer, String exe_name, bool has_default_command) {
+    return FormatToWriter(writer,
+                          "Usage: {} {} [OPTIONS]\n",
+                          exe_name,
+                          has_default_command ? "[<command>]"_s : "<command>"_s);
 }
 
 PUBLIC ErrorCodeOr<void> PrintHelpHint(Writer& writer, String exe_name) {
@@ -567,7 +571,8 @@ ParseCommandLineArgsStandard(Arena& arena,
 // `--log-level`, positionals, and validation all behave exactly as for a flat CLI.
 //
 // Help routing:
-//   <exe>                 -> error with a usage hint, returns InvalidArguments (missing command)
+//   <exe>                 -> error with a usage hint, returns InvalidArguments (missing command),
+//                            unless there's a default_command
 //   <exe> --help          -> top-level help, returns HelpRequested. Also: -h, help
 //   <exe> <verb> --help   -> per-verb help, returns HelpRequested. Also: <verb> -h, help <verb>
 //   <exe> --version       -> prints version, returns VersionRequested
@@ -594,18 +599,20 @@ struct ParseSubcommandsOptions {
     String version {};
     bool handle_log_level_option = true;
     bool print_usage_on_error = true;
+    String default_command {}; // name of the command to use when none is given, else one is required
 };
 
 PUBLIC ErrorCodeOr<void> PrintSubcommandsUsage(Writer& writer,
                                                String exe_name,
                                                String description,
                                                Span<CommandLineSubcommand const> subs,
-                                               Span<CommandLineArgDefinition const> implicit_args = {}) {
+                                               Span<CommandLineArgDefinition const> implicit_args = {},
+                                               String default_command = {}) {
     if (description.size) {
         TRY(PrintWrapped(writer, description, 0));
         TRY(writer.WriteChar('\n'));
     }
-    TRY(PrintSubcommandsUsageLine(writer, exe_name));
+    TRY(PrintSubcommandsUsageLine(writer, exe_name, default_command.size));
     TRY(writer.WriteChar('\n'));
     TRY(FormatToWriter(writer, "Commands:\n"));
 
@@ -619,6 +626,8 @@ PUBLIC ErrorCodeOr<void> PrintSubcommandsUsage(Writer& writer,
         TRY(PrintWrapped(writer, s.description, max_name + 4));
     }
 
+    if (default_command.size)
+        TRY(FormatToWriter(writer, "\nWithout a command, '{}' is used.\n", default_command));
     if (implicit_args.size) {
         TRY(FormatToWriter(writer, "\nOptions (before or after the command):\n"));
         for (auto const& arg : implicit_args)
@@ -646,12 +655,13 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
                                          .log_level = options.handle_log_level_option,
                                          .help = true,
                                          .version = options.version.size != 0,
-                                     }));
+                                     }),
+                                     options.default_command);
     };
 
     auto error = [&](CliError e) -> ErrorCode {
         if (options.print_usage_on_error) {
-            TRY(PrintSubcommandsUsageLine(writer, program_name));
+            TRY(PrintSubcommandsUsageLine(writer, program_name, options.default_command.size));
             TRY(PrintHelpHint(writer, program_name));
         }
         return ErrorCode {e};
@@ -665,7 +675,6 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
         auto const prefix_size = detail::ArgPrefixSize(type);
         auto const [key, inline_value] = detail::SplitKeyAndInlineValue(args[0].SubSpan(prefix_size));
         auto const typed_option = args[0].SubSpan(0, prefix_size + key.size);
-        args = args.SubSpan(1);
 
         if (detail::IsHelpKey(key)) {
             TRY(print_top_help());
@@ -676,6 +685,7 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
             return ErrorCode {CliError::VersionRequested};
         }
         if (options.handle_log_level_option && key == k_log_level_arg_def.key) {
+            args = args.SubSpan(1);
             auto level_name = inline_value;
             if (!level_name.size && args.size && detail::ClassifyArg(args[0]) == detail::ArgType::None) {
                 level_name = args[0];
@@ -685,22 +695,31 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
                 return error(CliError::InvalidArguments);
             continue;
         }
+        if (options.default_command.size) break;
         TRY(FormatToWriter(writer, "Unknown option: {}\n", typed_option));
         return error(CliError::InvalidArguments);
     }
 
-    if (!args.size) {
+    bool const has_command = args.size && detail::ClassifyArg(args[0]) == detail::ArgType::None;
+    if (!has_command && !options.default_command.size) {
         TRY(FormatToWriter(writer, "A command is required\n"));
         return error(CliError::InvalidArguments);
     }
 
-    auto const is_help_command = args[0] == k_help_command_name;
+    auto const is_help_command = has_command && args[0] == k_help_command_name;
     if (is_help_command && args.size == 1) {
         TRY(print_top_help());
         return ErrorCode {CliError::HelpRequested};
     }
 
-    auto const verb = is_help_command ? args[1] : args[0];
+    auto const verb = ({
+        String name = options.default_command;
+        if (is_help_command)
+            name = args[1];
+        else if (has_command)
+            name = args[0];
+        name;
+    });
     auto const sub_index = FindIf(subs, [&](auto const& s) { return s.name == verb; });
     if (!sub_index) {
         TRY(FormatToWriter(writer, "Unknown command: {}\n", verb));
@@ -710,7 +729,8 @@ PUBLIC ErrorCodeOr<ParsedSubcommand> ParseCommandLineSubcommands(Writer& writer,
 
     auto const sub_program_name = FormatJoin(arena, Array {program_name, " "_s, sub.name});
     auto const help_args = Array {"--help"_s};
-    auto const after_verb = is_help_command ? Span<String const> {help_args} : args.SubSpan(1);
+    auto const after_verb =
+        is_help_command ? Span<String const> {help_args} : args.SubSpan(has_command ? 1 : 0);
 
     auto result = TRY(ParseCommandLineArgs(writer,
                                            arena,
