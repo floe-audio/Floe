@@ -5,14 +5,7 @@
 
 #include "synth_filter.h"
 
-#include "comb_filter.h"
-#include "digital_svf.h"
-#include "diode_filter.h"
-#include "dirty_filter.h"
-#include "formant_filter.h"
-#include "ladder_filter.h"
 #include "phaser_filter.h"
-#include "sallen_key_filter.h"
 
 namespace vital {
 
@@ -36,29 +29,6 @@ namespace vital {
     interpolate_x = processor->input(kInterpolateX)->at(0);
     interpolate_y = processor->input(kInterpolateY)->at(0);
     transpose = processor->input(kTranspose)->at(0);
-  }
-
-  SynthFilter* SynthFilter::createFilter(constants::FilterModel model) {
-    switch (model) {
-      case constants::kAnalog:
-        return new SallenKeyFilter();
-      case constants::kComb:
-        return new CombFilter(1);
-      case constants::kDigital:
-        return new DigitalSvf();
-      case constants::kDirty:
-        return new DirtyFilter();
-      case constants::kLadder:
-        return new LadderFilter();
-      case constants::kDiode:
-        return new DiodeFilter();
-      case constants::kFormant:
-        return new FormantFilter(0);
-      case constants::kPhase:
-        return new PhaserFilter(false);
-      default:
-        return nullptr;
-    }
   }
 
 } // namespace vital

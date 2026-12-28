@@ -79,8 +79,6 @@ namespace vital {
 
       virtual void setupFilter(const FilterState& filter_state) = 0;
 
-      static SynthFilter* createFilter(constants::FilterModel model);
-
     protected:
       FilterState filter_state_;
 
