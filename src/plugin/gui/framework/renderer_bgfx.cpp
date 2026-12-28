@@ -167,6 +167,13 @@ struct SharedRendererState {
             }
         };
 
+        // bgfx falls back to a renderer that draws nothing when it can't start the one we asked for.
+        if (bgfx::getRendererType() == bgfx::RendererType::Noop) {
+            if constexpr (FLOE_BGFX_API_VULKAN)
+                return Error("no usable Vulkan driver was found (with no GPU, Mesa's lavapipe is one)");
+            return Error("no usable graphics driver was found");
+        }
+
         static_assert(offsetof(DrawVert, pos) == 0);
         static_assert(offsetof(DrawVert, uv) == 8);
         static_assert(offsetof(DrawVert, col) == 16);
