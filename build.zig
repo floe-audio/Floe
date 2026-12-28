@@ -459,6 +459,7 @@ fn resolveTargets(b: *std.Build, user_given_target_presets: ?[]const u8) !std.Ar
 const linux_use_pkg_config = std.Build.Module.SystemLib.UsePkgConfig.yes;
 
 const gen_doc_screenshots_step_name = "script:gen-doc-screenshots";
+const dev_screenshots_dir = constants.floe_cache_relative ++ "/screenshots";
 const generate_manual_step_name = "script:generate-manual";
 
 // Where screenshots rendered from -Dscreenshot-presets go. The folder's name is also their URL path in the manual
@@ -672,6 +673,7 @@ pub fn build(b: *std.Build) void {
         .website_promote = b.step("script:website-promote-beta-to-stable", "Promote the 'beta' documentation to be the latest stable version"),
         .website_upload_assets = b.step("script:website-upload-assets", "Upload new website images/videos to assets.floe.audio and update the asset manifest (needs FLOE_ASSETS_* keys in the environment or .env)"),
         .update_copyright_years = b.step("script:update-copyright-years", "Update copyright years in source files based on git history"),
+        .screenshot = b.step("screenshot", "Write a PNG of the GUI to " ++ dev_screenshots_dir ++ ", for checking GUI work: see -Dscreenshot-id, -Dscreenshot-preset and -Dscreenshot-out. Other floe-standalone options go after --"),
         .gen_doc_screenshots = b.step(gen_doc_screenshots_step_name, "Regenerate website screenshot PNGs by running floe-standalone for each known GUI area"),
         .zon2nix = b.step("script:zon2nix", "Regenerate build.zig.zon.nix from build.zig.zon"),
         .gen_distortion_table = b.step("script:gen-distortion-table", "Regenerate distortion_norm_table.hpp"),
@@ -3421,12 +3423,62 @@ fn doTarget(
         const installed = configure_binaries.installProcessedExecutable(exe, null, false, cfg.install_subdir);
         top_level_steps.install_bin.dependOn(installed.step);
 
-        if (targetCanRunNatively(cfg.target)) doc_screenshots: {
-            const screenshot_filter = ctx.b.option(
+        const screenshot_id = ctx.b.option(
+            []const u8,
+            "screenshot-id",
+            "The screenshot to take: for the screenshot step, a name for floe-standalone's --screenshot (default: the whole window as it is); for " ++ gen_doc_screenshots_step_name ++ ", the output PNG stem of the only one to generate (default: all)",
+        );
+
+        // Sees the test libraries and the real library and preset folders, but none of the real preferences, and
+        // loads a preset that needs nothing installed unless another is given.
+        if (targetCanRunNatively(cfg.target)) {
+            const preset = ctx.b.option(
                 []const u8,
-                "screenshot-id",
-                "Only generate the screenshot whose output PNG stem matches this value (default: all)",
+                "screenshot-preset",
+                "Preset for the screenshot step to load (default: test_files/presets/sine.floe-preset)",
+            ) orelse "test_files/presets/sine.floe-preset";
+            const out_path = ctx.b.option(
+                []const u8,
+                "screenshot-out",
+                "Where the screenshot step writes its PNG (default: " ++ dev_screenshots_dir ++ "/<screenshot-id or 'window'>.png)",
+            ) orelse blk: {
+                const stem = ctx.b.allocator.dupe(u8, screenshot_id orelse "window") catch @panic("OOM");
+                std.mem.replaceScalar(u8, stem, ':', '-');
+                ctx.b.root.root_dir.handle.createDirPath(ctx.b.graph.io, dev_screenshots_dir) catch |err|
+                    std.debug.panic("Failed to create {s}: {s}", .{ dev_screenshots_dir, @errorName(err) });
+                break :blk ctx.b.fmt("{s}/{s}.png", .{ dev_screenshots_dir, stem });
+            };
+
+            const home_path = std_extras.pathFromRoot(ctx.b, ctx.b.pathJoin(&.{
+                constants.floe_cache_relative,
+                "screenshot-floe-homes",
+                "dev",
+                "Floe",
+            }));
+            const real_home = realFloeHome(ctx.b);
+            const make_home = std_extras.addStepCmd(ctx.b, "screenshot-home");
+            make_home.addArgs(&.{ home_path, websiteScreenshotPrefs(ctx.b, real_home), real_home });
+            make_home.has_side_effects = true;
+
+            const run = ctx.b.addRunArtifact(exe);
+            run.has_side_effects = true;
+            run.step.dependOn(&make_home.step);
+            run.setEnvironmentVariable("FLOE_HOME", home_path);
+            if (screenshot_id) |id| run.addArg(ctx.b.fmt("--screenshot={s}", .{id}));
+            run.addArg(ctx.b.fmt("--screenshot-out={s}", .{
+                if (std.fs.path.isAbsolute(out_path)) out_path else std_extras.pathFromRoot(ctx.b, out_path),
+            }));
+            run.addFileArg2(
+                if (std.fs.path.isAbsolute(preset)) ctx.b.graph.cwdRelativePath(preset) else ctx.b.path(preset),
+                .{ .prefix = "--preset=" },
             );
+            run.addArg("--log-level=warning");
+            run.addPassthruArgs();
+            top_level_steps.screenshot.dependOn(&run.step);
+        }
+
+        if (targetCanRunNatively(cfg.target)) doc_screenshots: {
+            const screenshot_filter = screenshot_id;
             if (!options.doc_screenshots) {
                 top_level_steps.gen_doc_screenshots.dependOn(&ctx.b.addFail(
                     gen_doc_screenshots_step_name ++ " needs -Ddoc-screenshots (or -Dscreenshot-presets)",
