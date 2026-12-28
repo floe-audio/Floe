@@ -56,7 +56,8 @@ ErrorCodeOr<ImageBytes> DecodeImage(Span<u8 const> image_data);
 
 ErrorCodeOr<ImageBytes> DecodeImageFromFile(String filename, Arena& scratch_arena);
 
-Optional<ImageBytes> ResizeImage(ImageBytes image, u16 new_width, Allocator& allocator);
+// Keeps the aspect ratio. Returns nullopt if the result would have no pixels.
+Optional<ImageBytes> ResizeImage(ImageBytes image, u16 new_width, Allocator& allocator, Arena& scratch_arena);
 
 struct BlurredImageBackgroundOptions {
     f32 downscale_factor; // 0-1, 0.5 is half the size

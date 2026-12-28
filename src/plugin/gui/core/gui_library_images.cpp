@@ -146,7 +146,8 @@ static void AsyncLoadIcon(sample_lib::LibraryId lib_id,
                 });
                 if (pixels.HasError()) return {.failure = pixels.Error()};
                 auto const source = pixels.ReleaseValue();
-                auto const resized = ResizeImage(source, desired_icon_size, ImagePixelsAllocator::Instance());
+                auto const resized =
+                    ResizeImage(source, desired_icon_size, ImagePixelsAllocator::Instance(), scratch_arena);
                 if (!resized) return {.icon = source};
                 source.Free(ImagePixelsAllocator::Instance());
                 return {.icon = *resized};
@@ -210,8 +211,10 @@ static void AsyncLoadBackgrounds(sample_lib::LibraryId lib_id,
                 // image on the GPU
                 auto background = pixels;
                 if ((f32)pixels.size.width > (f32)window_width * 1.3f) {
-                    if (auto const resized =
-                            ResizeImage(pixels, window_width, ImagePixelsAllocator::Instance())) {
+                    if (auto const resized = ResizeImage(pixels,
+                                                         window_width,
+                                                         ImagePixelsAllocator::Instance(),
+                                                         scratch_arena)) {
                         pixels.Free(ImagePixelsAllocator::Instance());
                         background = *resized;
                     }

@@ -79,7 +79,158 @@ ErrorCodeOr<ImageBytes> DecodeImageFromFile(String filename, Arena& scratch_aren
     return DecodeImage(file_data.ToByteSpan());
 }
 
-Optional<ImageBytes> ResizeImage(ImageBytes image, u16 new_width, Allocator& allocator) {
+// Resampling
+// ============================================================
+
+// The source pixels that make up one destination pixel along one axis. Their weights sum to 1.
+struct ResampleSpan {
+    u16 first_source_index;
+    u16 num_sources;
+    u32 first_weight_index;
+};
+
+struct AxisResampler {
+    Span<ResampleSpan> spans; // One for each destination pixel.
+    Span<f32> weights;
+};
+
+// Shrinking averages the whole area of the source that each destination pixel covers, so nothing is skipped
+// however large the ratio. Enlarging interpolates linearly between the 2 nearest source pixels.
+static AxisResampler MakeAxisResampler(u16 source_size, u16 dest_size, Arena& arena) {
+    ASSERT(source_size);
+    ASSERT(dest_size);
+
+    AxisResampler result {
+        .spans = arena.Alloc<ResampleSpan>(dest_size),
+        .weights = arena.Alloc<f32>((usize)Max(source_size, dest_size) * 2),
+    };
+    u32 num_weights = 0;
+
+    if (dest_size <= source_size) {
+        // In units where a source pixel is dest_size long and a destination pixel is source_size long, all
+        // the pixel edges are integers.
+        for (auto const dest_index : Range<u32>(dest_size)) {
+            auto const dest_start = dest_index * source_size;
+            auto const dest_end = dest_start + source_size;
+            auto const first_source_index = dest_start / dest_size;
+            auto const last_source_index = (dest_end - 1) / dest_size;
+
+            result.spans[dest_index] = {
+                .first_source_index = (u16)first_source_index,
+                .num_sources = (u16)(last_source_index - first_source_index + 1),
+                .first_weight_index = num_weights,
+            };
+
+            for (auto source_index = first_source_index; source_index <= last_source_index; ++source_index) {
+                auto const overlap =
+                    Min(dest_end, (source_index + 1) * dest_size) - Max(dest_start, source_index * dest_size);
+                result.weights[num_weights++] = (f32)overlap / (f32)source_size;
+            }
+        }
+    } else {
+        for (auto const dest_index : Range<u32>(dest_size)) {
+            auto const source_position =
+                Clamp(((((f32)dest_index + 0.5f) * (f32)source_size) / (f32)dest_size) - 0.5f,
+                      0.0f,
+                      (f32)(source_size - 1));
+            auto const first_source_index = (u16)source_position;
+            auto const second_weight = source_position - (f32)first_source_index;
+            auto const has_second_source = second_weight != 0;
+            ASSERT(!has_second_source || first_source_index + 1 < source_size);
+
+            result.spans[dest_index] = {
+                .first_source_index = first_source_index,
+                .num_sources = (u16)(has_second_source ? 2 : 1),
+                .first_weight_index = num_weights,
+            };
+
+            result.weights[num_weights++] = 1 - second_weight;
+            if (has_second_source) result.weights[num_weights++] = second_weight;
+        }
+    }
+
+    ASSERT(num_weights <= result.weights.size);
+    return result;
+}
+
+// Colour is weighted by alpha when pixels are averaged, so that the colour of transparent pixels doesn't
+// bleed into visible ones. This tiny extra weight means fully transparent areas still keep their colour.
+constexpr f32 k_transparent_pixel_weight = 1.0f / 256.0f;
+
+// The undefined behaviour sanitiser makes these loops several times slower.
+NO_UBSAN static void AlphaWeightedPixelsFromBytes(u8 const* rgba, Span<f32x4> out) {
+    for (auto const [pixel_index, out_pixel] : Enumerate(out)) {
+        auto const pixel =
+            ConvertVector(LoadUnalignedToType<u8x4>(rgba + (pixel_index * k_rgba_channels)), f32x4);
+        auto const colour_weight = pixel[3] + k_transparent_pixel_weight;
+        out_pixel = pixel * f32x4 {colour_weight, colour_weight, colour_weight, 1};
+    }
+}
+
+NO_UBSAN static void WriteAlphaWeightedPixelsAsBytes(Span<f32x4 const> pixels, u8* out_rgba) {
+    for (auto const [pixel_index, weighted_pixel] : Enumerate(pixels)) {
+        auto const alpha = weighted_pixel[3];
+        auto pixel = weighted_pixel / (alpha + k_transparent_pixel_weight);
+        pixel[3] = alpha;
+        auto const bytes = ConvertVector(Min<f32x4>(pixel + 0.5f, 255.0f), u8x4);
+        StoreToUnaligned(out_rgba + (pixel_index * k_rgba_channels), bytes);
+    }
+}
+
+NO_UBSAN static void ResampleLine(Span<f32x4 const> source, AxisResampler const& resampler, Span<f32x4> out) {
+    ASSERT_EQ(out.size, resampler.spans.size);
+    for (auto const [dest_index, span] : Enumerate(resampler.spans)) {
+        auto const* source_pixels = source.data + span.first_source_index;
+        auto const* weights = resampler.weights.data + span.first_weight_index;
+        f32x4 sum = 0;
+        for (auto const tap_index : Range(span.num_sources))
+            sum += source_pixels[tap_index] * weights[tap_index];
+        out[dest_index] = sum;
+    }
+}
+
+NO_UBSAN static void AddWeighted(Span<f32x4 const> source, f32 weight, Span<f32x4> dest) {
+    ASSERT_EQ(source.size, dest.size);
+    for (auto const [pixel_index, pixel] : Enumerate(dest))
+        pixel += source[pixel_index] * weight;
+}
+
+// Channels are treated as linear values: there's no gamma conversion.
+static void ResampleImage(ImageBytes source, ImageBytes dest, Arena& scratch_arena) {
+    auto const columns = MakeAxisResampler(source.size.width, dest.size.width, scratch_arena);
+    auto const rows = MakeAxisResampler(source.size.height, dest.size.height, scratch_arena);
+
+    // Each source row is resized horizontally into a single row buffer, then accumulated into the
+    // destination rows it contributes to. Consecutive destination rows share at most their boundary source
+    // row when shrinking, so remembering the last one avoids resizing a row twice.
+    auto const source_row = scratch_arena.Alloc<f32x4>(source.size.width);
+    auto const resized_row = scratch_arena.Alloc<f32x4>(dest.size.width);
+    auto const dest_row = scratch_arena.Alloc<f32x4>(dest.size.width);
+    Optional<u32> resized_row_source_index {};
+
+    auto const source_stride = (usize)source.size.width * k_rgba_channels;
+    auto const dest_stride = (usize)dest.size.width * k_rgba_channels;
+
+    for (auto const [dest_row_index, row_span] : Enumerate(rows.spans)) {
+        FillMemory(dest_row.ToByteSpan(), 0);
+
+        for (auto const tap_index : Range<u32>(row_span.num_sources)) {
+            auto const source_row_index = row_span.first_source_index + tap_index;
+            if (resized_row_source_index != source_row_index) {
+                AlphaWeightedPixelsFromBytes(source.rgba + (source_row_index * source_stride), source_row);
+                ResampleLine(source_row, columns, resized_row);
+                resized_row_source_index = source_row_index;
+            }
+
+            AddWeighted(resized_row, rows.weights[row_span.first_weight_index + tap_index], dest_row);
+        }
+
+        WriteAlphaWeightedPixelsAsBytes(dest_row, dest.rgba + (dest_row_index * dest_stride));
+    }
+}
+
+Optional<ImageBytes>
+ResizeImage(ImageBytes image, u16 new_width, Allocator& allocator, Arena& scratch_arena) {
     ASSERT(image.size.width && image.size.height);
 
     UiSize const new_size = {
@@ -105,15 +256,7 @@ Optional<ImageBytes> ResizeImage(ImageBytes image, u16 new_width, Allocator& all
         .size = new_size,
     };
 
-    stbir_resize_uint8_linear(image.rgba,
-                              image.size.width,
-                              image.size.height,
-                              0,
-                              result.rgba,
-                              result.size.width,
-                              result.size.height,
-                              0,
-                              STBIR_RGBA);
+    ResampleImage(image, result, scratch_arena);
 
     return result;
 }
@@ -320,8 +463,9 @@ ImageBytes CreateBlurredLibraryBackground(ImageBytes original,
     // Shrink the image down for better speed. We are about to blur it, we don't need detail.
     auto const shrunk_width = Max(CheckedCast<u16>(original.size.width * options.downscale_factor),
                                   Min((u16)16, original.size.width));
-    auto const result =
-        ResizeImage(original, shrunk_width, allocator).OrElse([&] { return original.Clone(allocator); });
+    auto const result = ResizeImage(original, shrunk_width, allocator, scratch_arena).OrElse([&] {
+        return original.Clone(allocator);
+    });
 
     // For ease-of-use and performance, we convert the image to f32x4 format
     auto const pixels = ImageBytesToImageF32(result, scratch_arena);
@@ -422,7 +566,7 @@ TEST_CASE(TestBlurZeroHeight) {
 
     ImageBytes const original {.rgba = rgba_data.data, .size = {k_width, k_height}};
 
-    auto const resized = ResizeImage(original, 50, result_arena);
+    auto const resized = ResizeImage(original, 50, result_arena, tester.scratch_arena);
     CHECK(!resized.HasValue());
 
     BlurredImageBackgroundOptions const options {
@@ -455,7 +599,7 @@ TEST_CASE(TestBlurTallNarrowImage) {
         byte = (u8)(i % 256);
 
     ImageBytes const original {.rgba = rgba_data.data, .size = {k_width, k_height}};
-    auto const resized = ResizeImage(original, 1, result_arena);
+    auto const resized = ResizeImage(original, 1, result_arena, tester.scratch_arena);
 
     CHECK(resized.HasValue());
     if (resized) {
@@ -623,7 +767,197 @@ TEST_CASE(TestDecodeImage) {
     return k_success;
 }
 
+static ImageBytes MakeTestImage(Arena& arena, UiSize size, auto const& pixel_at) {
+    ImageBytes const image {
+        .rgba = arena.Alloc<u8>((usize)size.width * size.height * k_rgba_channels).data,
+        .size = size,
+    };
+    for (auto const y : Range<u16>(size.height))
+        for (auto const x : Range<u16>(size.width))
+            StoreToUnaligned(image.rgba + ((((usize)y * size.width) + x) * k_rgba_channels),
+                             (u8x4)pixel_at(x, y));
+    return image;
+}
+
+static u8x4 PixelAt(ImageBytes image, u16 x, u16 y) {
+    ASSERT(x < image.size.width && y < image.size.height);
+    return LoadUnalignedToType<u8x4>(image.rgba + ((((usize)y * image.size.width) + x) * k_rgba_channels));
+}
+
+static bool PixelsEqual(u8x4 a, u8x4 b) { return All(a == b); }
+
+TEST_CASE(TestResizeImage) {
+    auto& arena = tester.scratch_arena;
+
+    SUBCASE("solid colour is unchanged") {
+        for (auto const colour :
+             Array {u8x4 {200, 100, 50, 255}, u8x4 {200, 100, 50, 128}, u8x4 {7, 9, 11, 1}}) {
+            auto const image = MakeTestImage(arena, {37, 23}, [&](u16, u16) { return colour; });
+            for (auto const new_width : Array<u16, 6> {2, 7, 36, 37, 38, 80}) {
+                CAPTURE(new_width);
+                auto const resized = ResizeImage(image, new_width, arena, arena);
+                REQUIRE(resized);
+                CHECK_EQ(resized->size.width, new_width);
+                for (auto const y : Range<u16>(resized->size.height))
+                    for (auto const x : Range<u16>(resized->size.width))
+                        REQUIRE(PixelsEqual(PixelAt(*resized, x, y), colour));
+            }
+        }
+    }
+
+    SUBCASE("halving averages each 2x2 block") {
+        auto const image = MakeTestImage(arena, {6, 4}, [](u16 x, u16 y) {
+            return u8x4 {(u8)(x * 40), (u8)(y * 60), (u8)(((x * 7) + (y * 13)) * 4), 255};
+        });
+        auto const resized = ResizeImage(image, 3, arena, arena);
+        REQUIRE(resized);
+        CHECK(resized->size == UiSize {3, 2});
+        for (auto const y : Range<u16>(2)) {
+            for (auto const x : Range<u16>(3)) {
+                u32 sums[k_rgba_channels] {};
+                for (auto const block_y : Range<u16>(2))
+                    for (auto const block_x : Range<u16>(2)) {
+                        auto const pixel = PixelAt(image, (u16)((x * 2) + block_x), (u16)((y * 2) + block_y));
+                        for (auto const channel : Range(k_rgba_channels))
+                            sums[channel] += pixel[channel];
+                    }
+                auto const pixel = PixelAt(*resized, x, y);
+                for (auto const channel : Range(k_rgba_channels)) {
+                    REQUIRE(sums[channel] % 4 == 0);
+                    CHECK_EQ((u32)pixel[channel], sums[channel] / 4);
+                }
+            }
+        }
+    }
+
+    SUBCASE("non-integer ratio conserves mean brightness") {
+        auto const mean_of_channels = [](ImageBytes image) {
+            f64 sums[k_rgba_channels] {};
+            for (auto const [byte_index, byte] : Enumerate(image.Bytes()))
+                sums[byte_index % k_rgba_channels] += byte;
+            Array<f64, k_rgba_channels> means;
+            for (auto const channel : Range(k_rgba_channels))
+                means[channel] = sums[channel] / (f64)image.NumPixels();
+            return means;
+        };
+
+        u64 seed = 0x1234;
+        auto const image = MakeTestImage(arena, {100, 60}, [&](u16 x, u16 y) {
+            auto const noise = RandomU64(seed);
+            return u8x4 {(u8)(noise & 0xff), (u8)(x * 2), (u8)((y * 4) ^ ((noise >> 8) & 0x3f)), 255};
+        });
+        auto const source_means = mean_of_channels(image);
+
+        // The second width also shrinks the height by a ratio that isn't a whole number.
+        for (auto const new_width : Array<u16, 3> {37, 55, 93}) {
+            CAPTURE(new_width);
+            auto const resized = ResizeImage(image, new_width, arena, arena);
+            REQUIRE(resized);
+            auto const resized_means = mean_of_channels(*resized);
+            for (auto const channel : Range(k_rgba_channels))
+                CHECK_APPROX_EQ(resized_means[channel], source_means[channel], 1.0);
+        }
+    }
+
+    SUBCASE("transparent pixels don't bleed their colour") {
+        auto const image = MakeTestImage(arena, {2, 2}, [](u16 x, u16) {
+            return x == 0 ? u8x4 {255, 0, 0, 255} : u8x4 {0, 255, 0, 0};
+        });
+        auto const resized = ResizeImage(image, 1, arena, arena);
+        REQUIRE(resized);
+        CHECK(resized->size == UiSize {1, 1});
+        CHECK(PixelsEqual(PixelAt(*resized, 0, 0), u8x4 {255, 0, 0, 128}));
+    }
+
+    SUBCASE("fully transparent areas keep their colour") {
+        auto const image = MakeTestImage(arena, {4, 4}, [](u16, u16) { return u8x4 {10, 20, 30, 0}; });
+        auto const resized = ResizeImage(image, 2, arena, arena);
+        REQUIRE(resized);
+        CHECK(PixelsEqual(PixelAt(*resized, 1, 1), u8x4 {10, 20, 30, 0}));
+    }
+
+    SUBCASE("same size is an exact copy") {
+        u64 seed = 0x5678;
+        auto const image = MakeTestImage(arena, {31, 17}, [&](u16 x, u16) {
+            auto const noise = RandomU64(seed);
+            auto const alpha = (u8)(x % 3 == 0 ? 0 : (noise >> 24));
+            return u8x4 {(u8)noise, (u8)(noise >> 8), (u8)(noise >> 16), alpha};
+        });
+        auto const resized = ResizeImage(image, image.size.width, arena, arena);
+        REQUIRE(resized);
+        CHECK(resized->size == image.size);
+        CHECK(resized->rgba != image.rgba);
+        CHECK(MemoryIsEqual(resized->rgba, image.rgba, image.NumBytes()));
+    }
+
+    SUBCASE("lines one pixel thick") {
+        auto const gradient = [](u16 x, u16 y) { return u8x4 {(u8)(x + y), 0, 0, 255}; };
+
+        // 1 wide and tall.
+        {
+            auto const image = MakeTestImage(arena, {1, 100}, gradient);
+            auto const resized = ResizeImage(image, 1, arena, arena);
+            REQUIRE(resized);
+            CHECK(MemoryIsEqual(resized->rgba, image.rgba, image.NumBytes()));
+        }
+
+        // Shrinking a wide image until it's 1 tall.
+        {
+            auto const image = MakeTestImage(arena, {200, 2}, gradient);
+            auto const resized = ResizeImage(image, 100, arena, arena);
+            REQUIRE(resized);
+            CHECK(resized->size == UiSize {100, 1});
+            CHECK(PixelsEqual(PixelAt(*resized, 0, 0), u8x4 {1, 0, 0, 255}));
+            CHECK(PixelsEqual(PixelAt(*resized, 99, 0), u8x4 {199, 0, 0, 255}));
+        }
+
+        // Shrinking a tall image until it's 1 wide.
+        {
+            auto const image = MakeTestImage(arena, {2, 100}, gradient);
+            auto const resized = ResizeImage(image, 1, arena, arena);
+            REQUIRE(resized);
+            CHECK(resized->size == UiSize {1, 50});
+            CHECK(PixelsEqual(PixelAt(*resized, 0, 49), u8x4 {99, 0, 0, 255}));
+        }
+
+        // Too thin to have any pixels left.
+        {
+            auto const image = MakeTestImage(arena, {100, 1}, gradient);
+            CHECK(!ResizeImage(image, 50, arena, arena));
+        }
+
+        // Enlarging a single pixel.
+        {
+            auto const image = MakeTestImage(arena, {1, 1}, [](u16, u16) { return u8x4 {1, 2, 3, 4}; });
+            auto const resized = ResizeImage(image, 3, arena, arena);
+            REQUIRE(resized);
+            CHECK(resized->size == UiSize {3, 3});
+            for (auto const y : Range<u16>(3))
+                for (auto const x : Range<u16>(3))
+                    CHECK(PixelsEqual(PixelAt(*resized, x, y), u8x4 {1, 2, 3, 4}));
+        }
+    }
+
+    SUBCASE("enlarging interpolates between pixels") {
+        auto const image = MakeTestImage(arena, {2, 2}, [](u16 x, u16) {
+            return x == 0 ? u8x4 {0, 0, 0, 255} : u8x4 {200, 200, 200, 255};
+        });
+        auto const resized = ResizeImage(image, 4, arena, arena);
+        REQUIRE(resized);
+        CHECK(resized->size == UiSize {4, 4});
+        for (auto const y : Range<u16>(4)) {
+            CHECK(PixelsEqual(PixelAt(*resized, 0, y), u8x4 {0, 0, 0, 255}));
+            CHECK(PixelsEqual(PixelAt(*resized, 1, y), u8x4 {50, 50, 50, 255}));
+            CHECK(PixelsEqual(PixelAt(*resized, 2, y), u8x4 {150, 150, 150, 255}));
+            CHECK(PixelsEqual(PixelAt(*resized, 3, y), u8x4 {200, 200, 200, 255}));
+        }
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterImageTests) {
+    REGISTER_TEST(TestResizeImage);
     REGISTER_TEST(TestDecodeImage);
     REGISTER_TEST(TestBlurZeroHeight);
     REGISTER_TEST(TestBlurTallNarrowImage);
