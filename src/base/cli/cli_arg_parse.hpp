@@ -740,6 +740,55 @@ ParseCommandLineSubcommandsStandard(Arena& arena,
     return result.Value();
 }
 
+// Typed access to an option that takes one value: k_nullopt if it wasn't given, or an exit code if its value
+// isn't valid (after writing a message).
+
+PUBLIC ValueOrError<Optional<s64>, int>
+IntArgValue(CommandLineArg const& arg, s64 min, s64 max, Writer writer = StdWriter(StdStream::Err)) {
+    auto const text = arg.Value();
+    if (!text) return Optional<s64> {};
+    usize num_chars_read = 0;
+    auto const value = ParseInt(*text, ParseIntBase::Decimal, &num_chars_read, false);
+    if (value && num_chars_read == text->size && *value >= min && *value <= max) return value;
+    auto _ = FormatToWriter(writer,
+                            "Error: --{} must be a whole number from {} to {} (got '{}')\n",
+                            arg.info.key,
+                            min,
+                            max,
+                            *text);
+    return 1;
+}
+
+PUBLIC ValueOrError<Optional<f64>, int>
+FloatArgValue(CommandLineArg const& arg, f64 min, f64 max, Writer writer = StdWriter(StdStream::Err)) {
+    auto const text = arg.Value();
+    if (!text) return Optional<f64> {};
+    usize num_chars_read = 0;
+    auto const value = ParseFloat(*text, &num_chars_read);
+    if (value && num_chars_read == text->size && *value >= min && *value <= max) return value;
+    auto _ = FormatToWriter(writer,
+                            "Error: --{} must be a number from {g} to {g} (got '{}')\n",
+                            arg.info.key,
+                            min,
+                            max,
+                            *text);
+    return 1;
+}
+
+// Returns the index of the choice.
+PUBLIC ValueOrError<Optional<usize>, int> ChoiceArgValue(CommandLineArg const& arg,
+                                                         Span<String const> choices,
+                                                         Writer writer = StdWriter(StdStream::Err)) {
+    auto const text = arg.Value();
+    if (!text) return Optional<usize> {};
+    if (auto const index = Find(choices, *text)) return index;
+    auto _ = FormatToWriter(writer, "Error: --{} must be one of:", arg.info.key);
+    for (auto const [index, choice] : Enumerate(choices))
+        _ = FormatToWriter(writer, "{} {}", index ? ","_s : ""_s, choice);
+    _ = FormatToWriter(writer, " (got '{}')\n", *text);
+    return 1;
+}
+
 // Compile-time helper that ensures command line arg definitions exactly match an enum. Allowing for easy
 // lookup.
 template <EnumWithCount EnumType, usize N>

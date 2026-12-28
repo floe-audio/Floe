@@ -86,12 +86,7 @@ static ErrorCodeOr<int> DoSignLicense(Span<CommandLineArg const> cli_args, Arena
         return 1;
     }
 
-    auto const parsed_key_id = ParseInt(key_id_arg.values[0], ParseIntBase::Decimal, nullptr);
-    if (!parsed_key_id || *parsed_key_id < 1 || *parsed_key_id > 255) {
-        StdPrintF(StdStream::Err, "Error: --key-id must be an integer between 1 and 255\n");
-        return 1;
-    }
-    auto const key_id = (u8)*parsed_key_id;
+    auto const key_id = (u8)*TRY(IntArgValue(key_id_arg, 1, 255));
 
     auto const email = email_arg.values[0];
 

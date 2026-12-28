@@ -556,16 +556,10 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
 
             String script_source = FromNullTerminated(k_lua_print_serializer);
             String script_name = "print-serializer"_s;
-            if (auto const& fmt_arg = parsed.args[ToInt(InspectArg::Format)]; fmt_arg.was_provided) {
-                if (fmt_arg.values[0] == "json"_s) {
-                    script_source = FromNullTerminated(k_lua_json_serializer);
-                    script_name = "json-serializer"_s;
-                } else if (fmt_arg.values[0] != "lua"_s) {
-                    StdPrintF(StdStream::Err,
-                              "Error: --format must be 'lua' or 'json', got '{}'\n",
-                              fmt_arg.values[0]);
-                    return ErrorCode {CommonError::InvalidFileFormat};
-                }
+            constexpr auto k_formats = Array {"lua"_s, "json"};
+            if (TRY(ChoiceArgValue(parsed.args[ToInt(InspectArg::Format)], k_formats)) == 1uz) {
+                script_source = FromNullTerminated(k_lua_json_serializer);
+                script_name = "json-serializer"_s;
             }
 
             LoadLibraryIdCache(arena);

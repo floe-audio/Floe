@@ -901,6 +901,51 @@ TEST_CASE(TestParseCommandLineMessages) {
     return k_success;
 }
 
+static ErrorCodeOr<void> AllocatingWriterSink(void* output, Span<u8 const> bytes) {
+    return ((AllocatingWriter*)output)->writer.WriteBytes(bytes);
+}
+
+TEST_CASE(TestCommandLineArgValues) {
+    auto& a = tester.scratch_arena;
+    constexpr CommandLineArgDefinition k_def {.key = "opt", .num_values = 1};
+
+    auto const check = [&](auto get_value, String text, auto expected, String expected_message) {
+        CAPTURE(text);
+        Array<String, 1> values {text};
+        AllocatingWriter output {a};
+        auto const o = get_value(CommandLineArg {.info = k_def, .values = values, .was_provided = true},
+                                 WriterForSink<&AllocatingWriterSink>(&output));
+        CHECK_EQ(output.WrittenString(), expected_message);
+        CHECK_EQ(o.HasError(), expected_message.size != 0);
+        if (!o.HasError()) CHECK(o.ReleaseValue() == expected);
+    };
+
+    auto const get_int = [](CommandLineArg const& arg, Writer writer) {
+        return IntArgValue(arg, -5, 10, Move(writer));
+    };
+    check(get_int, "10", 10, "");
+    check(get_int, "-5", -5, "");
+    check(get_int, "11", 0, "Error: --opt must be a whole number from -5 to 10 (got '11')\n");
+    check(get_int, "5x", 0, "Error: --opt must be a whole number from -5 to 10 (got '5x')\n");
+
+    auto const get_float = [](CommandLineArg const& arg, Writer writer) {
+        return FloatArgValue(arg, 0, 2.5, Move(writer));
+    };
+    check(get_float, "1.5", 1.5, "");
+    check(get_float, "3", 0.0, "Error: --opt must be a number from 0 to 2.5 (got '3')\n");
+    check(get_float, "nan", 0.0, "Error: --opt must be a number from 0 to 2.5 (got 'nan')\n");
+
+    auto const get_choice = [](CommandLineArg const& arg, Writer writer) {
+        return ChoiceArgValue(arg, Array {"json"_s, "lua"}, Move(writer));
+    };
+    check(get_choice, "lua", 1uz, "");
+    check(get_choice, "xml", 0uz, "Error: --opt must be one of: json, lua (got 'xml')\n");
+
+    CHECK(!IntArgValue({.info = k_def, .values = {}, .was_provided = false}, 0, 1).ReleaseValue());
+
+    return k_success;
+}
+
 TEST_CASE(TestPrintCommandLineUsage) {
     auto& a = tester.scratch_arena;
 
@@ -974,5 +1019,6 @@ TEST_REGISTRATION(RegisterCliArgParseTests) {
     REGISTER_TEST(TestParseCommandLineArgs);
     REGISTER_TEST(TestParseCommandLineSubcommands);
     REGISTER_TEST(TestParseCommandLineMessages);
+    REGISTER_TEST(TestCommandLineArgValues);
     REGISTER_TEST(TestPrintCommandLineUsage);
 }

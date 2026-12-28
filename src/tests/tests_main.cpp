@@ -232,14 +232,9 @@ ErrorCodeOr<int> Main(ArgsCstr args) {
 
     tester.log.max_level_allowed = GetLogLevel();
 
-    if (auto const repeats_str = cli_args[ToInt(CommandLineArgId::Repeats)].Value()) {
-        auto const parsed_int = ParseInt(*repeats_str, ParseIntBase::Decimal);
-        if (!parsed_int || (*parsed_int < 1 || *parsed_int > LargestRepresentableValue<u16>())) {
-            StdPrintF(StdStream::Err, "Invalid number of repeats: {}\n", *repeats_str);
-            return ErrorCode {CliError::InvalidArguments};
-        }
-        tester.repeat_tests = (u16)*parsed_int;
-    }
+    if (auto const repeats =
+            TRY(IntArgValue(cli_args[ToInt(CommandLineArgId::Repeats)], 1, LargestRepresentableValue<u16>())))
+        tester.repeat_tests = (u16)*repeats;
 
     // Register the test functions
 #define X(fn) fn(tester);

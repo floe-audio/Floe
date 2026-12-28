@@ -1645,18 +1645,14 @@ static int Main(ArgsCstr args) {
     Optional<UiSize> fixed_window_size {};
     if (screenshot_region)
         fixed_window_size = SizeWithAspectRatio(k_screenshot_default_width, k_gui_aspect_ratio);
-    if (auto const width_str = cli_args[ToInt(CommandLineArgId::FixedWindowSize)].Value()) {
-        auto const width = ParseInt(*width_str, ParseIntBase::Decimal);
-        if (!width || *width < k_min_gui_width || *width > (s64)k_max_gui_width ||
-            *width % k_gui_aspect_ratio.width != 0) {
-            StdPrintF(
-                StdStream::Err,
-                "Error: invalid --fixed-window-size '{}': must be a width in pixels that is a multiple of "
-                "{}, in [{}, {}]\n",
-                *width_str,
-                k_gui_aspect_ratio.width,
-                k_min_gui_width,
-                k_max_gui_width);
+    if (auto const width = TRY(IntArgValue(cli_args[ToInt(CommandLineArgId::FixedWindowSize)],
+                                           k_min_gui_width,
+                                           k_max_gui_width))) {
+        if (*width % k_gui_aspect_ratio.width != 0) {
+            StdPrintF(StdStream::Err,
+                      "Error: --fixed-window-size must be a multiple of {} (got '{}')\n",
+                      k_gui_aspect_ratio.width,
+                      *width);
             return 1;
         }
         fixed_window_size = SizeWithAspectRatio((u16)*width, k_gui_aspect_ratio);
@@ -1669,7 +1665,8 @@ static int Main(ArgsCstr args) {
         Optional<OfflineRenderOptions> result {};
         auto const out_path = cli_args[ToInt(CommandLineArgId::Render)].Value();
         auto const events_path = cli_args[ToInt(CommandLineArgId::Events)].Value();
-        auto const sample_rate_str = cli_args[ToInt(CommandLineArgId::SampleRate)].Value();
+        auto const sample_rate =
+            TRY(FloatArgValue(cli_args[ToInt(CommandLineArgId::SampleRate)], 8000, 384000));
         auto const gain_str = cli_args[ToInt(CommandLineArgId::RenderGain)].Value();
         if (out_path) {
             if (!events_path) {
@@ -1684,7 +1681,7 @@ static int Main(ArgsCstr args) {
             result = OfflineRenderOptions {
                 .out_flac_path = *out_path,
                 .events_path = *events_path,
-                .sample_rate = 48000,
+                .sample_rate = sample_rate.ValueOr(48000),
                 .gain_db = 0,
             };
             if (gain_str) {
@@ -1697,17 +1694,7 @@ static int Main(ArgsCstr args) {
                 }
                 result->gain_db = *gain_db;
             }
-            if (sample_rate_str) {
-                auto const sample_rate = ParseWholeFloat(*sample_rate_str);
-                if (!sample_rate || !(*sample_rate >= 8000 && *sample_rate <= 384000)) {
-                    StdPrintF(StdStream::Err,
-                              "Error: invalid --sample-rate '{}': must be in [8000, 384000]\n",
-                              *sample_rate_str);
-                    return 1;
-                }
-                result->sample_rate = *sample_rate;
-            }
-        } else if (events_path || sample_rate_str || gain_str) {
+        } else if (events_path || sample_rate || gain_str) {
             StdPrintF(StdStream::Err, "Error: --events, --sample-rate and --render-gain require --render\n");
             return 1;
         }
@@ -1735,18 +1722,7 @@ static int Main(ArgsCstr args) {
         result;
     });
 
-    auto const tempo_bpm = ({
-        f64 result = 120;
-        if (auto const tempo_str = cli_args[ToInt(CommandLineArgId::Tempo)].Value()) {
-            auto const parsed = ParseWholeFloat(*tempo_str);
-            if (!parsed || !(*parsed >= 20 && *parsed <= 999)) {
-                StdPrintF(StdStream::Err, "Error: invalid --tempo '{}': must be in [20, 999]\n", *tempo_str);
-                return 1;
-            }
-            result = *parsed;
-        }
-        result;
-    });
+    auto const tempo_bpm = TRY(FloatArgValue(cli_args[ToInt(CommandLineArgId::Tempo)], 20, 999)).ValueOr(120);
 
     auto const o = Run(
         {

@@ -53,16 +53,9 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
         return error;
     });
 
-    auto out_format = ld::Format::Json;
-    if (cli_args[ToInt(CliArgId::Format)].was_provided) {
-        auto const v = cli_args[ToInt(CliArgId::Format)].values[0];
-        if (v == "lua"_s)
-            out_format = ld::Format::Lua;
-        else if (v != "json"_s) {
-            StdPrintF(StdStream::Err, "Error: --format must be 'json' or 'lua'\n");
-            return ErrorCode {CommonError::InvalidFileFormat};
-        }
-    }
+    constexpr auto k_formats = Array {"json"_s, "lua"};
+    auto const format_index = TRY(ChoiceArgValue(cli_args[ToInt(CliArgId::Format)], k_formats)).ValueOr(0);
+    auto const out_format = format_index == 0 ? ld::Format::Json : ld::Format::Lua;
 
     auto const format = sample_lib::DetermineFileFormat(library_file);
     if (!format) {
