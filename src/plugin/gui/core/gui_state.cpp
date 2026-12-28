@@ -202,6 +202,12 @@ GuiState::GuiState(Engine& engine)
     : engine(engine)
     , shared_engine_systems(engine.shared_engine_systems)
     , prefs(engine.shared_engine_systems.prefs)
+    , floe_logo_decode {
+          .policy = AsyncOperationPolicy::NewestWins,
+          .work = DecodeLogoImage,
+          .wake = [instance_index = engine.instance_index]() { RequestGuiUpdate(instance_index); },
+          .priority = JobPriority::High,
+      }
     , sample_lib_server_async_channel(sample_lib_server::OpenAsyncCommsChannel(
           engine.shared_engine_systems.sample_library_server,
           {
@@ -260,8 +266,7 @@ GuiState::~GuiState() {
     Shutdown(section_menu_state.jobs, shared_engine_systems.thread_pool);
     Shutdown(rename_preset_dialog_state.renames, shared_engine_systems.thread_pool);
     WriteFilesInBackgroundIfNeeded(shared_engine_systems);
-    if (auto const pixels = loading_floe_logo.ShutdownAndRelease(60000u))
-        pixels->Free(ImagePixelsAllocator::Instance());
+    Shutdown(floe_logo_decode, shared_engine_systems.thread_pool);
     Shutdown(library_images);
     Shutdown(waveform_images);
 

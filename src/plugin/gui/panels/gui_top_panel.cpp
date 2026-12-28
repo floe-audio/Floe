@@ -32,11 +32,17 @@ struct LogoImageResult {
     UiSize size;
 };
 
+OwnedImageBytes DecodeLogoImage(LogoImageDecode const&) {
+    auto const data = EmbeddedLogoImage();
+    return MUST(DecodeImage({data.data, data.size}));
+}
+
 static Optional<LogoImageResult> LogoImage(GuiState& g) {
     auto& renderer = g.imgui.draw_list->renderer;
+    auto& thread_pool = g.shared_engine_systems.thread_pool;
 
-    if (auto const pixels = g.loading_floe_logo.TryReleaseResult())
-        g.floe_logo_image = CreateImageIdChecked(renderer, *pixels);
+    if (auto decoded = TryCollect(g.floe_logo_decode, thread_pool))
+        g.floe_logo_image = CreateImageIdChecked(renderer, decoded->result.Take());
 
     if (renderer.ImageIdIsValid(g.floe_logo_image))
         return LogoImageResult {.id = g.floe_logo_image, .size = g.floe_logo_image->size};
@@ -44,18 +50,8 @@ static Optional<LogoImageResult> LogoImage(GuiState& g) {
     auto const data = EmbeddedLogoImage();
     if (!data.size) return k_nullopt;
 
-    if (g.loading_floe_logo.IsInactive())
-        g.shared_engine_systems.thread_pool.Async(
-            g.loading_floe_logo,
-            ThreadPool::AsyncJob {
-                .work = []() -> ImageBytes {
-                    auto const data = EmbeddedLogoImage();
-                    return MUST(DecodeImage({data.data, data.size}));
-                },
-                .on_result_set = [instance_index =
-                                      g.engine.instance_index]() { RequestGuiUpdate(instance_index); },
-                .priority = JobPriority::High,
-            });
+    if (!PendingRequest(g.floe_logo_decode))
+        Submit(g.floe_logo_decode, thread_pool, NewRequest(g.floe_logo_decode));
 
     return LogoImageResult {.id = k_nullopt, .size = MUST(ReadImageSize({data.data, data.size}))};
 }

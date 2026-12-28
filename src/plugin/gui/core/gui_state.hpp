@@ -49,6 +49,7 @@
 #include "gui/panels/gui_preset_browser.hpp"
 #include "gui/panels/gui_save_preset_panel.hpp"
 #include "gui/panels/gui_section_menu.hpp"
+#include "gui/panels/gui_top_panel.hpp"
 
 struct GuiFrameInput;
 
@@ -142,7 +143,7 @@ struct GuiState : EngineListener {
     WaveformImagesTable waveform_images {};
     Array<WaveformHashDebounce, k_num_layers> waveform_hash_debounce {};
     Optional<ImageID> floe_logo_image {};
-    Future<ImageBytes> loading_floe_logo {};
+    AsyncOperation<LogoImageDecode, OwnedImageBytes> floe_logo_decode;
 
     LibraryImagesTable library_images {};
 

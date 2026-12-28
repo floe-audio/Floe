@@ -40,6 +40,28 @@ struct ImageBytes {
     UiSize size {};
 };
 
+// Frees its pixels unless they've been taken: for pixels that might be dropped without anyone looking at
+// them, such as the result of work that's no longer wanted. Allocated with ImagePixelsAllocator.
+struct OwnedImageBytes {
+    NON_COPYABLE(OwnedImageBytes);
+    OwnedImageBytes() = default;
+    OwnedImageBytes(ImageBytes bytes) : bytes(bytes) {}
+    OwnedImageBytes(OwnedImageBytes&& other) : bytes(other.Take()) {}
+    OwnedImageBytes& operator=(OwnedImageBytes&& other) {
+        if (this != &other) {
+            bytes.Free(ImagePixelsAllocator::Instance());
+            bytes = other.Take();
+        }
+        return *this;
+    }
+    ~OwnedImageBytes() { bytes.Free(ImagePixelsAllocator::Instance()); }
+
+    explicit operator bool() const { return bytes.rgba != nullptr; }
+    ImageBytes Take() { return Exchange(bytes, {}); }
+
+    ImageBytes bytes {};
+};
+
 struct ImageF32 {
     usize NumPixels() const { return (usize)(size.width * size.height); }
     usize NumBytes() const { return NumPixels() * sizeof(f32x4); }

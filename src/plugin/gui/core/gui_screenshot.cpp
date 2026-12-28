@@ -111,7 +111,7 @@ static String AsyncLoadInProgress(GuiState& g) {
         return "the preset folders to be scanned"_s;
     for (auto& pct : g.engine.sample_lib_server_async_channel.instrument_loading_percents)
         if (pct.Load(LoadMemoryOrder::Relaxed) != -1) return "an instrument to load"_s;
-    if (g.loading_floe_logo.IsInProgress()) return "the Floe logo to load"_s;
+    if (PendingRequest(g.floe_logo_decode)) return "the Floe logo to load"_s;
     for (auto const& [_, imgs, _] : g.library_images.table)
         if (!IsSettled(imgs)) return "library images to load"_s;
     for (auto const& [_, w, _] : g.waveform_images.table)
