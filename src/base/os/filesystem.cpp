@@ -477,7 +477,17 @@ ErrorCodeOr<void> WriteFileAtomically(String path, Span<u8 const> data, WriteFil
         // Close before renaming: an open handle blocks rename on Windows.
     }
 
-    TRY(Rename(temp_path, path));
+    // On Windows, replacing a file fails while another process has it open without allowing renames:
+    // typically a scanner or indexer that lets go within moments.
+    constexpr u8 k_rename_attempts = IS_WINDOWS ? 5 : 1;
+    for (auto const attempt_index : Range(k_rename_attempts)) {
+        auto const outcome = Rename(temp_path, path);
+        if (outcome.Succeeded()) break;
+        auto const holder_may_let_go = outcome.Error() == FilesystemError::AccessDenied ||
+                                       outcome.Error() == FilesystemError::UsedByAnotherProcess;
+        if (!holder_may_let_go || attempt_index == k_rename_attempts - 1) return outcome.Error();
+        SleepThisThread(20);
+    }
     success = true;
 
     return k_success;
