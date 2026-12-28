@@ -13,6 +13,7 @@
 #include "gui/elements/gui_param_elements.hpp"
 #include "gui/elements/gui_popup_menu.hpp"
 #include "gui/framework/gui_builder.hpp"
+#include "processor/param_activity.hpp"
 
 static void DrawLinkLine(GuiState& g, f32x2 p1, f32x2 p2) {
     auto const padding_radius_p1 = g.fonts.atlas[ToInt(FontType::Icons)]->font_size * 0.5f;
@@ -324,6 +325,8 @@ static void DoMacrosEditContents(GuiState& g) {
         result;
     });
 
+    auto const activity_context = CreateParamActivityContext(g.engine.processor);
+
     auto const initial_active_destination_knob = g.macros_gui_state.active_destination_knob;
     if (g.builder.IsInputAndRenderPass()) g.macros_gui_state.active_destination_knob = {};
     DEFER {
@@ -457,6 +460,7 @@ static void DoMacrosEditContents(GuiState& g) {
                 builder.imgui.PushId(dest_knob_index);
                 DEFER { builder.imgui.PopId(); };
                 auto const imgui_id = builder.imgui.MakeId("destination-knob"_s);
+                auto const dest_inactive_reason = ParamInactiveReason(activity_context, *dest.param_index);
 
                 if (builder.imgui.WasJustActivated(imgui_id, MouseButton::Left))
                     BeginUndoableStep(g.engine, "Macro destination amount"_s);
@@ -685,7 +689,9 @@ static void DoMacrosEditContents(GuiState& g) {
                          MapTo01(dest.value, -1, 1),
                          {
                              .highlight_col = ToU32({.c = Col::Blue}),
-                             .line_col = ToU32({.c = Col::Blue}),
+                             .line_col = ToU32(
+                                 {.c = Col::Blue, .alpha = (u8)(dest_inactive_reason.size ? 105 : 255)}),
+                             .greyed_out = dest_inactive_reason.size != 0,
                              .bidirectional = true,
                          });
 
@@ -718,7 +724,7 @@ static void DoMacrosEditContents(GuiState& g) {
                             };
 
                             return Format(builder.arena,
-                                          "{} ({})\n{.0}%\n{} to {} (now {}){}",
+                                          "{} ({})\n{.0}%\n{} to {} (now {}){}{}{}",
                                           descriptor.gui_label,
                                           descriptor.ModuleString(" › "_s),
                                           dest.ProjectedValue() * 100,
@@ -728,7 +734,9 @@ static void DoMacrosEditContents(GuiState& g) {
                                                                         macro_dests,
                                                                         base_value,
                                                                         dest_param_index)),
-                                          descriptor.flags.legacy ? "\n(legacy parameter)"_s : ""_s);
+                                          descriptor.flags.legacy ? "\n(legacy parameter)"_s : ""_s,
+                                          dest_inactive_reason.size ? "\nInactive: "_s : ""_s,
+                                          dest_inactive_reason);
                         }},
                         .tooltip =
                             "This sets how far the macro moves the parameter it's linked to. At 100% the parameter sweeps up by its whole range as you turn the macro up, and negative amounts sweep it down instead.\n\nRest the cursor here for a moment to find the parameter itself: Floe draws a line to it and scrolls it into view."_s,

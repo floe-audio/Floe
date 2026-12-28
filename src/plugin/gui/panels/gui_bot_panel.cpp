@@ -12,6 +12,7 @@
 #include "gui/elements/gui_modal.hpp"
 #include "gui/elements/gui_param_elements.hpp"
 #include "gui/panels/gui_section_menu.hpp"
+#include "processor/param_activity.hpp"
 #include "processor/processor.hpp"
 
 static bool IconButton(GuiBuilder& builder,
@@ -275,18 +276,21 @@ static void DoBotPanel(GuiState& g) {
                                              .name = "bot-panel.play-macros"_s,
                                          });
 
+            auto const activity_context = CreateParamActivityContext(g.engine.processor);
             auto const do_macro_knob = [&](Box parent, u8 macro_index) {
-                DoKnobParameter(
-                    g,
-                    parent,
-                    g.engine.processor.main_params.DescribedValue(k_macro_params[macro_index]),
-                    {
-                        .width = two_rows ? 20.0f : k_small_knob_width,
-                        .greyed_out = g.engine.processor.main_macro_destinations[macro_index].Size() == 0,
-                        .small_label = two_rows,
-                        .inactive_reason = "nothing assigned"_s,
-                        .override_label = g.engine.macro_names[macro_index],
-                    });
+                auto const inactive_reason = MacroInactiveReason(activity_context,
+                                                                 g.engine.processor.main_macro_destinations,
+                                                                 macro_index);
+                DoKnobParameter(g,
+                                parent,
+                                g.engine.processor.main_params.DescribedValue(k_macro_params[macro_index]),
+                                {
+                                    .width = two_rows ? 20.0f : k_small_knob_width,
+                                    .greyed_out = inactive_reason.size != 0,
+                                    .small_label = two_rows,
+                                    .inactive_reason = inactive_reason,
+                                    .override_label = g.engine.macro_names[macro_index],
+                                });
             };
 
             if (!two_rows) {

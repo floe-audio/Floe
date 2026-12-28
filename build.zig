@@ -1947,6 +1947,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "processor/effect_compressor.cpp",
             "processor/layer_processor.cpp",
             "processor/param.cpp",
+            "processor/param_activity.cpp",
             "processor/processor.cpp",
             "processor/sample_processing.cpp",
             "processor/voices.cpp",

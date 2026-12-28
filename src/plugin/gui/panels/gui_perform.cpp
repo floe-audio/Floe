@@ -29,6 +29,7 @@
 #include "gui/panels/gui_preset_browser.hpp"
 #include "gui/panels/gui_section_menu.hpp"
 #include "processor/layer_processor.hpp"
+#include "processor/param_activity.hpp"
 #include "processor/processor.hpp"
 #include "servers/preset_server.hpp"
 
@@ -734,13 +735,16 @@ static void DoMacrosHeading(GuiBuilder& builder, GuiState& g, Box parent) {
 }
 
 static void DoMacroKnob(GuiState& g, Box parent, u8 macro_index) {
+    auto const inactive_reason = MacroInactiveReason(CreateParamActivityContext(g.engine.processor),
+                                                     g.engine.processor.main_macro_destinations,
+                                                     macro_index);
     DoKnobParameter(g,
                     parent,
                     g.engine.processor.main_params.DescribedValue(k_macro_params[macro_index]),
                     {
                         .width = 32,
-                        .greyed_out = g.engine.processor.main_macro_destinations[macro_index].Size() == 0,
-                        .inactive_reason = "nothing assigned"_s,
+                        .greyed_out = inactive_reason.size != 0,
+                        .inactive_reason = inactive_reason,
                         .override_label = g.engine.macro_names[macro_index],
                     });
 }
