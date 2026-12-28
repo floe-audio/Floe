@@ -290,6 +290,12 @@ fn applyUniversalSettings(
     // Dwarf parser (InvalidDebugInfo). We've previously had issues on macOS too. So we disable it for now.
     step.lto = .none;
     step.rdynamic = true;
+    // Without LTO, the linker can only discard unreferenced code if each function and global has its own section.
+    if (ctx.build_mode != .development) {
+        step.link_function_sections = true;
+        step.link_data_sections = true;
+        step.link_gc_sections = true;
+    }
     // We define our own UBSan runtime functions; Zig's would be duplicate symbols.
     step.bundle_ubsan_rt = false;
     // When targeting an old glibc, system libraries such as libasound reference newer glibc symbol versions than

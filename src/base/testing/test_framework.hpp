@@ -430,6 +430,7 @@ Type& CreateOrFetchFixtureObject(Tester& tester) {
     template <typename Unused>                                                                               \
     void name(tests::Tester&)
 
-#define TEST_CASE(func) __attribute__((unused)) tests::Result func([[maybe_unused]] tests::Tester& tester)
+#define TEST_CASE(func)                                                                                      \
+    __attribute__((unused)) static tests::Result func([[maybe_unused]] tests::Tester& tester)
 
 #endif
