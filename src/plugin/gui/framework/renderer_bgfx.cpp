@@ -99,8 +99,9 @@ struct Callback : public bgfx::CallbackI {
 constexpr u32 k_reset_flags = BGFX_RESET_VSYNC;
 
 struct SharedRendererState {
-    ErrorCodeOr<void> Acquire() {
+    ErrorCodeOr<void> Acquire(bool offscreen) {
         if (num_users) {
+            if (windowless && !offscreen) return Error("bgfx was started without a display");
             ++num_users;
             return k_success;
         }
@@ -134,8 +135,13 @@ struct SharedRendererState {
                 });
 
             platform_handles = CreateBgfxPlatformHandles();
-            if constexpr (IS_LINUX)
-                if (!platform_handles.display) return Error("failed to open X11 display for bgfx");
+            // Offscreen rendering only draws into textures, so it can do without a display: given no window,
+            // bgfx starts without swap chain support.
+            if constexpr (IS_LINUX) {
+                if (!platform_handles.display && !offscreen)
+                    return Error("failed to open X11 display for bgfx");
+                windowless = !platform_handles.display;
+            }
 
             bgfx::Init cfg {};
 
@@ -237,7 +243,7 @@ struct SharedRendererState {
         bgfx::destroy(fs);
         bgfx::destroy(fs_atlas);
 
-        ASSERT(bgfx::getCaps()->supported & BGFX_CAPS_SWAP_CHAIN);
+        ASSERT(windowless || (bgfx::getCaps()->supported & BGFX_CAPS_SWAP_CHAIN));
         ASSERT(bgfx::getCaps()->supported & BGFX_CAPS_INDEX32);
 
         num_users = 1;
@@ -269,6 +275,7 @@ struct SharedRendererState {
     }
 
     u32 num_users {};
+    bool windowless {};
     BgfxPlatformHandles platform_handles {};
     Callback callbacks {};
 
@@ -304,10 +311,11 @@ struct BgfxRenderer : public Renderer {
         ZoneScoped;
         Trace(ModuleName::Bgfx);
 
-        TRY(g_shared_renderer.Acquire());
+        offscreen = native_window == nullptr;
+
+        TRY(g_shared_renderer.Acquire(offscreen));
         acquired_shared_renderer = true;
 
-        offscreen = native_window == nullptr;
         if (!offscreen) SyncWindowDisplayForBgfx(native_display);
 
         ASSERT(!bgfx::isValid(window_framebuffer));
