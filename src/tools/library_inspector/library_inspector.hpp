@@ -12,7 +12,7 @@ auto constexpr k_library_inspector_command_line_args_defs = MakeCommandLineArgDe
     {
         .id = (u32)LibraryInspectorCliArgId::Format,
         .key = "format",
-        .description = "Output format: 'json' (default) or 'lua'. Lua output is a single `return { ... }`\n"
+        .description = "Output format: 'json' (default) or 'lua'. Lua output is a single `return { ... }` "
                        "chunk loadable with Lua's load()/dofile().",
         .value_type = "json|lua",
         .required = false,

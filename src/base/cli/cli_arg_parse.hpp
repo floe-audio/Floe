@@ -56,9 +56,38 @@ struct ParsedCommandLine {
     Span<String> positionals; // in the order given; every required one is present
 };
 
-PUBLIC ErrorCodeOr<void> CountBytesSink(void* count, Span<u8 const> bytes) {
-    *(usize*)count += bytes.size;
-    return k_success;
+constexpr usize k_help_width = 100;
+
+// Breaks lines at spaces to fit k_help_width, indenting all but the first line; the caller has already
+// written up to the indent on that one. Ends with a newline.
+PUBLIC ErrorCodeOr<void> PrintWrapped(Writer& writer, String text, usize indent) {
+    ASSERT(indent < k_help_width);
+    auto const max_width = k_help_width - indent;
+
+    auto const line_size = [max_width](String line) {
+        if (line.size <= max_width) return line.size;
+        auto const leading_spaces = line.size - WhitespaceStrippedStart(line).size;
+        for (usize pos = max_width; pos > leading_spaces; --pos)
+            if (line[pos] == ' ') return pos;
+        return Find(line, ' ', Max(max_width, leading_spaces)).ValueOr(line.size);
+    };
+
+    bool is_first_line = true;
+    usize cursor = 0;
+    while (auto const source_line = SplitWithIterator(text, cursor, '\n')) {
+        auto remaining = *source_line;
+        do {
+            if (!is_first_line) {
+                TRY(writer.WriteChar('\n'));
+                if (remaining.size) TRY(writer.WriteCharRepeated(' ', indent));
+            }
+            is_first_line = false;
+            auto const size = line_size(remaining);
+            TRY(writer.WriteChars(remaining.SubSpan(0, size)));
+            remaining = WhitespaceStrippedStart(remaining.SubSpan(size));
+        } while (remaining.size);
+    }
+    return writer.WriteChar('\n');
 }
 
 PUBLIC ErrorCodeOr<void>
@@ -83,92 +112,82 @@ PUBLIC ErrorCodeOr<void> PrintHelpHint(Writer& writer, String exe_name) {
     return FormatToWriter(writer, "Try '{} --help' for more information.\n", exe_name);
 }
 
+PUBLIC ErrorCodeOr<void> CountBytesSink(void* count, Span<u8 const> bytes) {
+    *(usize*)count += bytes.size;
+    return k_success;
+}
+
+PUBLIC ErrorCodeOr<void> PrintArgKeyAndValues(Writer& writer, CommandLineArgDefinition const& arg) {
+    if (arg.short_key)
+        TRY(FormatToWriter(writer, "  -{}, --{}", arg.short_key, arg.key));
+    else
+        TRY(FormatToWriter(writer, "      --{}", arg.key));
+
+    if (arg.num_values == -1) return FormatToWriter(writer, " <{}>...", arg.value_type);
+    for (auto const _ : Range(arg.num_values))
+        TRY(FormatToWriter(writer, " <{}>", arg.value_type));
+    return k_success;
+}
+
+PUBLIC usize ArgKeyAndValuesSize(CommandLineArgDefinition const& arg) {
+    usize size = 0;
+    auto writer = WriterForSink<&CountBytesSink>(&size);
+    auto _ = PrintArgKeyAndValues(writer, arg);
+    return size;
+}
+
+PUBLIC ErrorCodeOr<void>
+PrintArgDefinition(Writer& writer, CommandLineArgDefinition const& arg, usize description_column) {
+    TRY(PrintArgKeyAndValues(writer, arg));
+    TRY(writer.WriteCharRepeated(' ', description_column - ArgKeyAndValuesSize(arg)));
+    return PrintWrapped(writer, arg.description, description_column);
+}
+
 PUBLIC ErrorCodeOr<void> PrintUsage(Writer& writer,
                                     String exe_name,
                                     String description,
                                     Span<CommandLineArgDefinition const> args,
                                     Span<CommandLineArgDefinition const> implicit_args = {},
                                     Span<PositionalArgDefinition const> positionals = {}) {
-    if (description.size) TRY(FormatToWriter(writer, "{}\n\n", description));
+    if (description.size) {
+        TRY(PrintWrapped(writer, description, 0));
+        TRY(writer.WriteChar('\n'));
+    }
 
     TRY(PrintUsageLine(writer, exe_name, positionals));
-    TRY(writer.WriteChar('\n'));
-
-    static auto print_arg_key_val = [](Writer& writer,
-                                       CommandLineArgDefinition const& arg) -> ErrorCodeOr<void> {
-        if (arg.short_key)
-            TRY(FormatToWriter(writer, "  -{}, --{}", arg.short_key, arg.key));
-        else
-            TRY(FormatToWriter(writer, "      --{}", arg.key));
-
-        switch (arg.num_values) {
-            case 0: break;
-            case 1: TRY(FormatToWriter(writer, " <{}>", arg.value_type)); break;
-            case -1: TRY(FormatToWriter(writer, " <{}>...", arg.value_type)); break;
-            default: {
-                for (auto const _ : Range(arg.num_values))
-                    TRY(FormatToWriter(writer, " <{}>", arg.value_type));
-                break;
-            }
-        }
-        return k_success;
-    };
-
-    usize max_key_val_size = 0;
-    auto const measure_arg = [&](CommandLineArgDefinition const& arg) -> ErrorCodeOr<void> {
-        usize key_val_size = 0;
-        auto key_val_size_writer = WriterForSink<&CountBytesSink>(&key_val_size);
-        TRY(print_arg_key_val(key_val_size_writer, arg));
-        max_key_val_size = Max(max_key_val_size, key_val_size);
-        return k_success;
-    };
-    for (auto const& arg : args)
-        TRY(measure_arg(arg));
-    for (auto const& arg : implicit_args)
-        TRY(measure_arg(arg));
-
-    auto const print_arg = [max_key_val_size](Writer& writer,
-                                              CommandLineArgDefinition const& arg) -> ErrorCodeOr<void> {
-        usize key_val_size = 0;
-        {
-            auto key_val_size_writer = WriterForSink<&CountBytesSink>(&key_val_size);
-            TRY(print_arg_key_val(key_val_size_writer, arg));
-        }
-        TRY(print_arg_key_val(writer, arg));
-        TRY(writer.WriteCharRepeated(' ', max_key_val_size - key_val_size));
-        TRY(FormatToWriter(writer, "  {}", arg.description));
-        TRY(writer.WriteChar('\n'));
-        return k_success;
-    };
 
     if (positionals.size) {
         usize max_name_size = 0;
         for (auto const& positional : positionals)
             max_name_size = Max(max_name_size, positional.name.size);
 
-        TRY(FormatToWriter(writer, "Positional arguments:\n"));
+        TRY(FormatToWriter(writer, "\nPositional arguments:\n"));
         for (auto const& positional : positionals) {
             TRY(FormatToWriter(writer, "  <{}>", positional.name));
-            TRY(writer.WriteCharRepeated(' ', max_name_size - positional.name.size));
-            TRY(FormatToWriter(writer, "  {}\n", positional.description));
+            TRY(writer.WriteCharRepeated(' ', max_name_size - positional.name.size + 2));
+            TRY(PrintWrapped(writer, positional.description, max_name_size + 6));
         }
     }
 
+    usize description_column = 0;
+    for (auto const& arg : args)
+        description_column = Max(description_column, ArgKeyAndValuesSize(arg) + 2);
+    for (auto const& arg : implicit_args)
+        description_column = Max(description_column, ArgKeyAndValuesSize(arg) + 2);
+
     if (FindIf(args, [](auto const& arg) { return arg.required; })) {
-        TRY(FormatToWriter(writer, "Required arguments:\n"));
+        TRY(FormatToWriter(writer, "\nRequired arguments:\n"));
         for (auto const& arg : args)
-            if (arg.required) TRY(print_arg(writer, arg));
+            if (arg.required) TRY(PrintArgDefinition(writer, arg, description_column));
     }
 
     if (implicit_args.size || FindIf(args, [](auto const& arg) { return !arg.required; })) {
-        TRY(FormatToWriter(writer, "Optional arguments:\n"));
+        TRY(FormatToWriter(writer, "\nOptional arguments:\n"));
         for (auto const& arg : args)
-            if (!arg.required) TRY(print_arg(writer, arg));
+            if (!arg.required) TRY(PrintArgDefinition(writer, arg, description_column));
         for (auto const& arg : implicit_args)
-            TRY(print_arg(writer, arg));
+            TRY(PrintArgDefinition(writer, arg, description_column));
     }
-
-    TRY(writer.WriteChar('\n'));
 
     return k_success;
 }
@@ -546,7 +565,10 @@ PUBLIC ErrorCodeOr<void> PrintSubcommandsUsage(Writer& writer,
                                                String exe_name,
                                                String description,
                                                Span<CommandLineSubcommand const> subs) {
-    if (description.size) TRY(FormatToWriter(writer, "{}\n\n", description));
+    if (description.size) {
+        TRY(PrintWrapped(writer, description, 0));
+        TRY(writer.WriteChar('\n'));
+    }
     TRY(PrintSubcommandsUsageLine(writer, exe_name));
     TRY(writer.WriteChar('\n'));
     TRY(FormatToWriter(writer, "Commands:\n"));
@@ -558,7 +580,7 @@ PUBLIC ErrorCodeOr<void> PrintSubcommandsUsage(Writer& writer,
     for (auto const& s : subs) {
         TRY(FormatToWriter(writer, "  {}", s.name));
         TRY(writer.WriteCharRepeated(' ', (max_name - s.name.size) + 2));
-        TRY(FormatToWriter(writer, "{}\n", s.description));
+        TRY(PrintWrapped(writer, s.description, max_name + 4));
     }
     TRY(FormatToWriter(writer, "\nRun '{} <command> --help' for more information on a command.\n", exe_name));
     return k_success;

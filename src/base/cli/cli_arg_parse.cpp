@@ -869,9 +869,78 @@ TEST_CASE(TestParseCommandLineMessages) {
     return k_success;
 }
 
+TEST_CASE(TestPrintCommandLineUsage) {
+    auto& a = tester.scratch_arena;
+
+    SUBCASE("wrapping") {
+        auto const wrapped = [&](String text, usize indent) {
+            AllocatingWriter output {a};
+            MUST(PrintWrapped(output.writer, text, indent));
+            return (String)a.Clone(output.WrittenString());
+        };
+        auto const two_lines = [&](String first, usize indent, String second) {
+            AllocatingWriter expected {a};
+            MUST(FormatToWriter(expected.writer, "{}\n", first));
+            MUST(expected.writer.WriteCharRepeated(' ', indent));
+            MUST(FormatToWriter(expected.writer, "{}\n", second));
+            return (String)a.Clone(expected.WrittenString());
+        };
+        CHECK_EQ(wrapped("short", 4), "short\n"_s);
+        CHECK_EQ(wrapped("a\n\n  b", 2), "a\n\n    b\n"_s);
+        CHECK_EQ(wrapped("trailing newline\n", 0), "trailing newline\n"_s);
+        CHECK_EQ(wrapped("aaaa bbb cccc dd", k_help_width - 8),
+                 two_lines("aaaa bbb", k_help_width - 8, "cccc dd"));
+        CHECK_EQ(wrapped("overlongword b", k_help_width - 4),
+                 two_lines("overlongword", k_help_width - 4, "b"));
+    }
+
+    SUBCASE("layout") {
+        constexpr auto k_args = Array {
+            CommandLineArgDefinition {
+                .key = "output",
+                .description = "Where to write the result. This description is long enough that it needs to "
+                               "wrap onto a second line.",
+                .value_type = "path",
+                .required = true,
+                .num_values = 1,
+                .short_key = 'o',
+            },
+            CommandLineArgDefinition {.key = "dry-run", .description = "First line.\nSecond line."},
+        };
+        constexpr auto k_positionals = Array {
+            PositionalArgDefinition {.name = "in", .description = "Input."},
+            PositionalArgDefinition {.name = "more",
+                                     .description = "More.",
+                                     .required = false,
+                                     .repeats = true},
+        };
+        AllocatingWriter output {a};
+        TRY(PrintUsage(output.writer, "tool", "A tool.", k_args, {}, k_positionals));
+        CHECK_EQ(output.WrittenString(), R"(A tool.
+
+Usage: tool <in> [<more>...] [OPTIONS]
+
+Positional arguments:
+  <in>    Input.
+  <more>  More.
+
+Required arguments:
+  -o, --output <path>  Where to write the result. This description is long enough that it needs to
+                       wrap onto a second line.
+
+Optional arguments:
+      --dry-run        First line.
+                       Second line.
+)"_s);
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterCliArgParseTests) {
 
     REGISTER_TEST(TestParseCommandLineArgs);
     REGISTER_TEST(TestParseCommandLineSubcommands);
     REGISTER_TEST(TestParseCommandLineMessages);
+    REGISTER_TEST(TestPrintCommandLineUsage);
 }

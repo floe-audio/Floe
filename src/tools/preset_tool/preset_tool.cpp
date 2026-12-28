@@ -29,7 +29,7 @@ constexpr auto k_inspect_arg_defs = MakeCommandLineArgDefs<InspectArg>({
     {
         .id = (u32)InspectArg::Format,
         .key = "format",
-        .description = "Output format: 'lua' (default) or 'json'.\n",
+        .description = "Output format: 'lua' (default) or 'json'.",
         .value_type = "format",
         .required = false,
         .num_values = 1,
@@ -37,8 +37,8 @@ constexpr auto k_inspect_arg_defs = MakeCommandLineArgDefs<InspectArg>({
     {
         .id = (u32)InspectArg::Raw,
         .key = "raw",
-        .description = "Load the preset without applying legacy→modern parameter adaptation. The printed\n"
-                       "values reflect what is actually stored in the file.\n",
+        .description = "Load the preset without applying legacy→modern parameter adaptation. The printed "
+                       "values reflect what is actually stored in the file.",
         .value_type = "",
         .required = false,
         .num_values = 0,
@@ -50,8 +50,8 @@ constexpr auto k_run_arg_defs = MakeCommandLineArgDefs<RunArg>({
     {
         .id = (u32)RunArg::ReadOnly,
         .key = "read-only",
-        .description = "Never write the preset file, even if the script modifies the 'preset' global.\n"
-                       "Useful for inspection scripts that print or assert.\n",
+        .description = "Never write the preset file, even if the script modifies the 'preset' global. "
+                       "Useful for inspection scripts that print or assert.",
         .value_type = "",
         .required = false,
         .num_values = 0,
