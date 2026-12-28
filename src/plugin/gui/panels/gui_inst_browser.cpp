@@ -615,7 +615,6 @@ void DoInstBrowserPopup(GuiBuilder& builder, InstBrowserContext& context, InstBr
                 .library_id = sample_lib::k_waveform_library_id,
                 .library_images = context.library_images,
                 .sample_library_server = context.sample_library_server,
-                .instance_index = context.engine.instance_index,
             },
         .collection_noun = "library"_s,
         .default_collapsed = true,
@@ -735,7 +734,6 @@ void DoInstBrowserPopup(GuiBuilder& builder, InstBrowserContext& context, InstBr
             .preferences = context.prefs,
             .store = context.persistent_store,
             .state = state.common_state,
-            .instance_index = context.engine.instance_index,
         },
         BrowserPopupOptions {
             .height = ({
@@ -766,7 +764,6 @@ void DoInstBrowserPopup(GuiBuilder& builder, InstBrowserContext& context, InstBr
                 Optional<LibraryFilters> f = LibraryFilters {
                     .libraries_table = context.frame_context.lib_table,
                     .library_images = context.library_images,
-                    .instance_index = context.engine.instance_index,
                     .libraries = libraries,
                     .library_authors = library_authors,
                     .collection_view = true,

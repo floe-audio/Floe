@@ -450,7 +450,6 @@ void DoIrBrowserPopup(GuiBuilder& builder, IrBrowserContext& context, IrBrowserS
             .preferences = context.prefs,
             .store = context.persistent_store,
             .state = state.common_state,
-            .instance_index = context.engine.instance_index,
         },
         BrowserPopupOptions {
             .height = ({
@@ -480,7 +479,6 @@ void DoIrBrowserPopup(GuiBuilder& builder, IrBrowserContext& context, IrBrowserS
                 LibraryFilters {
                     .libraries_table = context.frame_context.lib_table,
                     .library_images = context.library_images,
-                    .instance_index = context.engine.instance_index,
                     .libraries = libraries,
                     .library_authors = library_authors,
                     .collection_view = true,

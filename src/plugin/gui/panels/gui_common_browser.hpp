@@ -524,7 +524,6 @@ struct BrowserPopupContext {
     prefs::Preferences& preferences;
     persistent_store::Store& store;
     CommonBrowserState& state;
-    FloeInstanceIndex instance_index;
 };
 
 struct FilterItemInfo {
@@ -616,7 +615,6 @@ struct CollectionIconSource {
     Optional<sample_lib::LibraryId> library_id;
     LibraryImagesTable& library_images;
     sample_lib_server::Server& sample_library_server;
-    FloeInstanceIndex instance_index;
 };
 
 struct FilterCollectionOptions {
@@ -643,7 +641,6 @@ bool LibraryIdLessThanFilterInfo(sample_lib::LibraryId const& a,
 struct LibraryFilters {
     sample_lib_server::LibrariesTable const& libraries_table;
     LibraryImagesTable& library_images;
-    FloeInstanceIndex instance_index;
     OrderedHashTable<sample_lib::LibraryId, FilterItemInfo, NoHash, LibraryIdLessThanFilterInfo> libraries;
     OrderedHashTable<String, FilterItemInfo> library_authors;
     bool collection_view {};
