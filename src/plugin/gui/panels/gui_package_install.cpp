@@ -1,0 +1,1030 @@
+// Copyright 2018-2026 Sam Windell
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "gui_package_install.hpp"
+
+#include <IconsFontAwesome6.h>
+
+#include "base/os/filesystem.hpp"
+
+#include "shared/app/persistent_store.hpp"
+
+#include "engine/default_preset.hpp"
+#include "engine/engine.hpp"
+#include "engine/package_installation.hpp"
+#include "gui/core/gui_actions.hpp"
+#include "gui/core/gui_file_picker.hpp"
+#include "gui/elements/gui_constants.hpp"
+#include "gui/elements/gui_modal.hpp"
+#include "gui/framework/gui_builder.hpp"
+#include "gui/overlays/gui_notifications.hpp"
+#include "gui/panels/gui_prefs_panel.hpp"
+
+static ComponentDisplayNameString ComponentDisplayName(package::InstallJob::Component const& component) {
+    ComponentDisplayNameString result;
+    switch (component.component.type) {
+        case package::ComponentType::Library:
+            FormatAdvanceTruncating(result, "{} - Sample Library", component.component.library->name);
+            break;
+        case package::ComponentType::Presets:
+            AssignTruncating(result, path::FilenameWithoutExtension(component.component.path));
+            break;
+        case package::ComponentType::Count: PanicIfReached();
+    }
+    return result;
+}
+
+static String ExistingInstallationSentence(package::ExistingInstalledComponent status, Arena& arena) {
+    ASSERT(package::UserInputIsRequired(status));
+
+    String version {};
+    switch (status.version_difference) {
+        case package::VersionDifference::InstalledIsNewer: version = "A newer version"; break;
+        case package::VersionDifference::InstalledIsOlder: version = "An older version"; break;
+        case package::VersionDifference::Equal: version = "The same version"; break;
+        case package::VersionDifference::Count: PanicIfReached();
+    }
+
+    String changes {};
+    switch (status.modified_since_installed) {
+        case package::ModifiedSinceInstalled::Modified: changes = ", and its files have been changed"; break;
+        case package::ModifiedSinceInstalled::UnmodifiedButFilesAdded:
+            changes = ", and files have been added to its folder";
+            break;
+        // We can't tell whether it has been changed.
+        case package::ModifiedSinceInstalled::MaybeModified: break;
+        case package::ModifiedSinceInstalled::Unmodified:
+        case package::ModifiedSinceInstalled::Count: PanicIfReached();
+    }
+
+    return Format(arena, "{} is installed{}.", version, changes);
+}
+
+// Small underlined text that acts as a secondary action. Returns true when clicked.
+static bool LicenseDialogLink(GuiBuilder& builder, Box parent, String label) {
+    auto const link = DoBox(builder,
+                            parent,
+                            {
+                                .button = true,
+                            });
+    DoBox(builder,
+          link,
+          {
+              .text = label,
+              .font = FontType::Body,
+              .text_colour = Colours {ColSet {
+                  .base = Col {.c = Col::Subtext1},
+                  .hot = Col {.c = Col::Text},
+              }},
+              .border = Colours {ColSet {
+                  .base = Col {.c = Col::Overlay1},
+                  .hot = Col {.c = Col::Subtext1},
+              }},
+              .border_edges = 0b0010,
+          });
+    return link.button_fired;
+}
+
+static bool IsAwaitingLicenseKey(package::ManagedInstallJob const& job) {
+    return job.job->state.Load(LoadMemoryOrder::Acquire) == package::InstallJob::State::AwaitingLicenseKey;
+}
+
+static void CancelJobsAwaitingLicenseKey(package::InstallJobs& package_install_jobs) {
+    for (auto& job : package_install_jobs)
+        if (IsAwaitingLicenseKey(job))
+            job.job->state.Store(package::InstallJob::State::DoneCancelled, StoreMemoryOrder::Release);
+}
+
+static Box LicenseDialogRow(GuiBuilder& builder, Box parent, Align align, u64 id_extra = 0) {
+    return DoBox(builder,
+                 parent,
+                 {
+                     .id_extra = id_extra,
+                     .size = {k_fill, k_hug},
+                     .gap = k_medium_gap,
+                     .direction = Direction::Row,
+                     .align = align,
+                     .cross_align = CrossAlign::Middle,
+                 });
+}
+
+static void LicenseDialogErrorText(GuiBuilder& builder, Box parent, String text) {
+    DoBox(builder,
+          parent,
+          {
+              .text = text,
+              .font = FontType::Body,
+              .text_colour = Col {.c = Col::Red},
+              .text_overflow = TextOverflow::Wrap,
+              .size = {k_fill, k_hug},
+          });
+}
+
+// Renders the per-package "paste a key" blocks. Used by the manual key entry method.
+static void PackageLicensePerProductInputs(GuiBuilder& builder,
+                                           Box root,
+                                           package::InstallJobs& package_install_jobs,
+                                           bool show_package_names) {
+    for (auto& job : package_install_jobs) {
+        if (!IsAwaitingLicenseKey(job)) continue;
+
+        builder.imgui.PushId((uintptr)(void*)job.job);
+        DEFER { builder.imgui.PopId(); };
+
+        auto const container = DoBox(builder,
+                                     root,
+                                     {
+                                         .size = {k_fill, k_hug},
+                                         .gap = k_medium_gap,
+                                         .direction = Direction::Column,
+                                         .cross_align = CrossAlign::Start,
+                                     });
+
+        if (show_package_names)
+            DoBox(builder,
+                  container,
+                  {
+                      .text = path::FilenameWithoutExtension(job.job->path),
+                      .font = FontType::Body,
+                      .text_colour = Col {.c = Col::Text},
+                      .text_overflow = TextOverflow::Wrap,
+                      .size = {k_fill, k_hug},
+                  });
+
+        auto const text_input = TextInput(builder,
+                                          container,
+                                          {
+                                              .text = job.job->pasted_license_text,
+                                              .size = {k_fill, show_package_names ? 70.0f : 140.0f},
+                                              .border = true,
+                                              .background = true,
+                                              .multiline = true,
+                                          });
+        if (text_input.result && text_input.result->buffer_changed)
+            AssignTruncating(job.job->pasted_license_text, text_input.result->text);
+
+        if (job.job->error_buffer.size) LicenseDialogErrorText(builder, container, job.job->error_buffer);
+
+        auto const button_row = LicenseDialogRow(builder, container, Align::End);
+        if (TextButton(builder, button_row, {.text = "Paste"})) {
+            builder.imgui.SetTextInputFocus(text_input.box.imgui_id, job.job->pasted_license_text, true);
+            GuiIo().out.wants.clipboard_text_paste = true;
+        }
+        if (TextButton(builder,
+                       button_row,
+                       {
+                           .text = "Unlock",
+                           .disabled = job.job->pasted_license_text.size == 0,
+                           .is_default = true,
+                       })) {
+            Clear(job.job->error_buffer);
+            // On failure the reason is in error_buffer, shown next frame.
+            package::OnLicenseKeyReceived(*job.job);
+        }
+    }
+}
+
+static void PackageLicenseInputPanel(GuiBuilder& builder,
+                                     package::InstallJobs& package_install_jobs,
+                                     PackageInstallPanelState& panel_state,
+                                     FilePickerState& file_picker_state,
+                                     persistent_store::Store& persistent_store) {
+    using Mode = PackageInstallPanelState::LicenseInputMode;
+
+    auto const awaiting_jobs = ({
+        ArrayList<package::InstallJob*> jobs {};
+        for (auto& job : package_install_jobs)
+            if (IsAwaitingLicenseKey(job)) Append(jobs, builder.arena, job.job);
+        ToOwnedSpan(jobs, builder.arena);
+    });
+    if (!awaiting_jobs.size) return;
+    auto const single_package_name = path::FilenameWithoutExtension(awaiting_jobs[0]->path);
+    auto const several = awaiting_jobs.size > 1;
+
+    // A failure from one method means nothing in the other.
+    auto const switch_mode = [&](Mode mode) {
+        panel_state.license_input_mode = mode;
+        for (auto job : awaiting_jobs)
+            Clear(job->error_buffer);
+    };
+
+    auto const root = DoBox(builder,
+                            {
+                                .size = {500, k_hug},
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_default_spacing,
+                                .direction = Direction::Column,
+                            });
+
+    // Heading: lock icon, title, then a subtitle.
+    {
+        auto const heading = DoBox(builder,
+                                   root,
+                                   {
+                                       .size = {k_fill, k_hug},
+                                       .gap = k_medium_gap,
+                                       .direction = Direction::Row,
+                                       .cross_align = CrossAlign::Start,
+                                   });
+        DoBox(builder,
+              heading,
+              {
+                  .text = ICON_FA_LOCK,
+                  .font = FontType::Icons,
+                  .text_colour = Col {.c = Col::Highlight600},
+              });
+        auto const heading_text = DoBox(builder,
+                                        heading,
+                                        {
+                                            .size = {k_fill, k_hug},
+                                            .gap = k_small_gap,
+                                            .direction = Direction::Column,
+                                            .cross_align = CrossAlign::Start,
+                                        });
+
+        auto const subject =
+            several ? String {Format(builder.arena, "{} packages", awaiting_jobs.size)} : single_package_name;
+        DoBox(builder,
+              heading_text,
+              {
+                  .text = ({
+                      String title {};
+                      switch (panel_state.license_input_mode) {
+                          case Mode::AllKeysAtOnce:
+                              title = Format(builder.arena, "Load your license file to install {}", subject);
+                              break;
+                          case Mode::PerProduct:
+                              title = Format(builder.arena,
+                                             "Paste {} to install {}",
+                                             several ? "your license keys"_s : "your license key"_s,
+                                             subject);
+                              break;
+                      }
+                      title;
+                  }),
+                  .text_overflow = TextOverflow::Wrap,
+                  .size = {k_fill, k_hug},
+              });
+
+        switch (panel_state.license_input_mode) {
+            case Mode::AllKeysAtOnce:
+                if (several)
+                    DoBox(builder,
+                          heading_text,
+                          {
+                              .text = "One license file unlocks them all."_s,
+                              .font = FontType::Body,
+                              .text_overflow = TextOverflow::Wrap,
+                              .size = {k_fill, k_hug},
+                          });
+                break;
+            case Mode::PerProduct: break;
+        }
+    }
+
+    switch (panel_state.license_input_mode) {
+        case Mode::AllKeysAtOnce: {
+            if (several) {
+                auto const list = DoBox(builder,
+                                        root,
+                                        {
+                                            .size = {k_fill, k_hug},
+                                            .gap = k_small_gap,
+                                            .direction = Direction::Column,
+                                            .cross_align = CrossAlign::Start,
+                                        });
+                constexpr usize k_max_listed = 8;
+                for (auto [index, job] : Enumerate<u64>(awaiting_jobs)) {
+                    if (index == k_max_listed) {
+                        DoBox(builder,
+                              list,
+                              {
+                                  .text = Format(builder.arena,
+                                                 "... and {} more",
+                                                 awaiting_jobs.size - k_max_listed),
+                                  .font = FontType::Body,
+                                  .text_colour = Col {.c = Col::Subtext0},
+                              });
+                        break;
+                    }
+                    auto const row = LicenseDialogRow(builder, list, Align::Start, index);
+                    DoBox(builder,
+                          row,
+                          {
+                              .text = ICON_FA_CIRCLE,
+                              .font = FontType::Icons,
+                              .font_size = k_font_body_size * 0.3f,
+                              .text_colour = Col {.c = Col::Subtext0},
+                              .text_justify = TextJustification::Centred,
+                              .size = k_icon_button_size,
+                          });
+                    DoBox(builder,
+                          row,
+                          {
+                              .text = path::FilenameWithoutExtension(job->path),
+                              .font = FontType::Body,
+                              .text_overflow = TextOverflow::Wrap,
+                              .size = {k_fill, k_hug},
+                          });
+                }
+            }
+
+            // Usually every package fails for the same reason, so only name packages when they differ.
+            auto const any_error = ({
+                bool result = false;
+                for (auto const job : awaiting_jobs)
+                    if (job->error_buffer.size) result = true;
+                result;
+            });
+            if (any_error) {
+                auto const all_errors_same = ({
+                    bool result = true;
+                    for (auto const job : awaiting_jobs)
+                        if (job->error_buffer != awaiting_jobs[0]->error_buffer) result = false;
+                    result;
+                });
+                if (all_errors_same)
+                    LicenseDialogErrorText(builder, root, awaiting_jobs[0]->error_buffer);
+                else
+                    for (auto const job : awaiting_jobs)
+                        if (job->error_buffer.size)
+                            LicenseDialogErrorText(builder,
+                                                   root,
+                                                   Format(builder.arena,
+                                                          "{}: {}",
+                                                          path::FilenameWithoutExtension(job->path),
+                                                          job->error_buffer));
+            }
+
+            DoModalDivider(builder, root, {.horizontal = true, .subtle = true});
+
+            auto const button_row = LicenseDialogRow(builder, root, Align::Start);
+            if (LicenseDialogLink(builder,
+                                  button_row,
+                                  several ? "Paste keys instead"_s : "Paste a key instead"_s))
+                switch_mode(Mode::PerProduct);
+            DoBox(builder,
+                  button_row,
+                  {
+                      .size = {k_fill, 1},
+                  });
+            if (TextButton(builder, button_row, {.text = "Cancel"}))
+                CancelJobsAwaitingLicenseKey(package_install_jobs);
+            if (TextButton(builder,
+                           button_row,
+                           {
+                               .text = any_error ? "Choose another file…"_s : "Load license file…"_s,
+                               .is_default = true,
+                           }))
+                OpenFilePickerLoadLicenseFile(file_picker_state, persistent_store);
+            break;
+        }
+        case Mode::PerProduct: {
+            PackageLicensePerProductInputs(builder, root, package_install_jobs, several);
+
+            DoModalDivider(builder, root, {.horizontal = true, .subtle = true});
+
+            auto const button_row = LicenseDialogRow(builder, root, Align::Start);
+            if (LicenseDialogLink(builder, button_row, "Use a license file instead"_s))
+                switch_mode(Mode::AllKeysAtOnce);
+            DoBox(builder,
+                  button_row,
+                  {
+                      .size = {k_fill, 1},
+                  });
+            if (TextButton(builder, button_row, {.text = "Cancel"}))
+                CancelJobsAwaitingLicenseKey(package_install_jobs);
+            break;
+        }
+    }
+}
+
+// One choice per segment, the selected one raised. Sets the component's decision when a segment is clicked.
+static void
+UserDecisionSegmentedControl(GuiBuilder& builder, Box parent, package::InstallJob::Component& component) {
+    using Decision = package::InstallJob::UserDecision;
+
+    struct Segment {
+        String label;
+        Decision decision;
+    };
+    BoundedArray<Segment, 3> segments {};
+    if (component.install_config.allow_overwrite)
+        Append(segments,
+               Segment {
+                   .label = component.existing_installation_status.version_difference ==
+                                    package::VersionDifference::InstalledIsOlder
+                                ? "Update"_s
+                                : "Replace"_s,
+                   .decision = Decision::Overwrite,
+               });
+    Append(segments, Segment {.label = "Skip", .decision = Decision::Skip});
+    if (component.component.type == package::ComponentType::Presets)
+        Append(segments, Segment {.label = "Keep both", .decision = Decision::InstallCopy});
+
+    auto const trough = DoBox(builder,
+                              parent,
+                              {
+                                  .padding = {.lrtb = 2},
+                                  .gap = 2,
+                                  .direction = Direction::Row,
+                                  .fill = Col {.c = Col::Background2},
+                                  .radius = k_corner_rounding,
+                              });
+
+    for (auto [segment_index, segment] : Enumerate<u64>(segments)) {
+        auto const is_selected = component.user_decision == segment.decision;
+        auto const button = DoBox(builder,
+                                  trough,
+                                  {
+                                      .id_extra = segment_index,
+                                      .padding = {.lr = 10, .tb = 3},
+                                      .fill = Col {.c = is_selected ? Col::Background0 : Col::None},
+                                      .radius = k_corner_rounding,
+                                      .button = true,
+                                      .highlight = !is_selected,
+                                  });
+        DoBox(builder,
+              button,
+              {
+                  .text = segment.label,
+                  .font = FontType::Body,
+                  .text_colour = Col {.c = is_selected ? Col::Text : Col::Subtext1},
+              });
+        if (button.button_fired) component.user_decision = segment.decision;
+    }
+
+    DoBox(builder,
+          parent,
+          {
+              .text = ({
+                  String consequence {};
+                  switch (component.user_decision) {
+                      case Decision::Overwrite: consequence = "Yours moves to the " TRASH_NAME "."; break;
+                      case Decision::Skip: consequence = "Yours stays as it is."; break;
+                      case Decision::InstallCopy: consequence = "Installs a copy next to yours."; break;
+                      case Decision::Unknown: PanicIfReached();
+                  }
+                  consequence;
+              }),
+              .font = FontType::Body,
+              .text_colour = Col {.c = Col::Subtext1},
+              .text_overflow = TextOverflow::Wrap,
+              .size = {k_fill, k_hug},
+          });
+}
+
+// Asks what to do with the already-installed parts of one package.
+static void PackageInstallConflictPanel(GuiBuilder& builder, package::InstallJob& job) {
+    auto const components_to_decide = ({
+        ArrayList<package::InstallJob::Component*> components {};
+        for (auto& component : job.components)
+            if (package::UserInputIsRequired(component.existing_installation_status))
+                Append(components, builder.arena, &component);
+        ToOwnedSpan(components, builder.arena);
+    });
+    ASSERT(components_to_decide.size);
+    auto const several = components_to_decide.size > 1;
+
+    auto const root = DoBox(builder,
+                            {
+                                .size = {500, k_hug},
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_default_spacing,
+                                .direction = Direction::Column,
+                            });
+
+    {
+        auto const heading = DoBox(builder,
+                                   root,
+                                   {
+                                       .size = {k_fill, k_hug},
+                                       .gap = k_medium_gap,
+                                       .direction = Direction::Row,
+                                       .cross_align = CrossAlign::Start,
+                                   });
+        DoBox(builder,
+              heading,
+              {
+                  .text = ICON_FA_CIRCLE_INFO,
+                  .font = FontType::Icons,
+                  .text_colour = Col {.c = Col::Highlight600},
+              });
+        auto const heading_text = DoBox(builder,
+                                        heading,
+                                        {
+                                            .size = {k_fill, k_hug},
+                                            .gap = k_small_gap,
+                                            .direction = Direction::Column,
+                                            .cross_align = CrossAlign::Start,
+                                        });
+        DoBox(builder,
+              heading_text,
+              {
+                  .text = several ? Format(builder.arena,
+                                           "Parts of {} are already installed",
+                                           path::FilenameWithoutExtension(job.path))
+                                  : Format(builder.arena,
+                                           "{} is already installed",
+                                           ComponentDisplayName(*components_to_decide[0]).Items()),
+                  .text_overflow = TextOverflow::Wrap,
+                  .size = {k_fill, k_hug},
+              });
+        DoBox(builder,
+              heading_text,
+              {
+                  .text = several ? "Choose what to do with each."_s
+                                  : String {Format(builder.arena,
+                                                   "{} Choose what to do.",
+                                                   ExistingInstallationSentence(
+                                                       components_to_decide[0]->existing_installation_status,
+                                                       builder.arena))},
+                  .font = FontType::Body,
+                  .text_overflow = TextOverflow::Wrap,
+                  .size = {k_fill, k_hug},
+              });
+    }
+
+    for (auto [component_index, component] : Enumerate<u64>(components_to_decide)) {
+        auto const item = DoBox(builder,
+                                root,
+                                {
+                                    .id_extra = component_index,
+                                    .size = {k_fill, k_hug},
+                                    .gap = 8,
+                                    .direction = Direction::Column,
+                                    .cross_align = CrossAlign::Start,
+                                });
+
+        if (several) {
+            auto const description = DoBox(builder,
+                                           item,
+                                           {
+                                               .size = {k_fill, k_hug},
+                                               .gap = k_small_gap,
+                                               .direction = Direction::Column,
+                                               .cross_align = CrossAlign::Start,
+                                           });
+            auto const display_name = ComponentDisplayName(*component);
+            DoBox(builder,
+                  description,
+                  {
+                      .text = display_name,
+                      .font = FontType::Body,
+                      .text_colour = Col {.c = Col::Text},
+                      .text_overflow = TextOverflow::Wrap,
+                      .size = {k_fill, k_hug},
+                  });
+            DoBox(builder,
+                  description,
+                  {
+                      .text = ExistingInstallationSentence(component->existing_installation_status,
+                                                           builder.arena),
+                      .font = FontType::Body,
+                      .text_colour = Col {.c = Col::Subtext1},
+                      .text_overflow = TextOverflow::Wrap,
+                      .size = {k_fill, k_hug},
+                  });
+        }
+
+        UserDecisionSegmentedControl(builder, item, *component);
+    }
+
+    DoModalDivider(builder, root, {.horizontal = true, .subtle = true});
+
+    auto const button_row = DoBox(builder,
+                                  root,
+                                  {
+                                      .size = {k_fill, k_hug},
+                                      .gap = k_medium_gap,
+                                      .direction = Direction::Row,
+                                      .align = Align::End,
+                                  });
+    if (TextButton(builder, button_row, {.text = "Cancel"}))
+        job.state.Store(package::InstallJob::State::DoneCancelled, StoreMemoryOrder::Release);
+    else if (TextButton(builder, button_row, {.text = "Continue", .is_default = true}))
+        package::OnAllUserInputReceived(job);
+}
+
+static void PackageInstallSuccessPanel(GuiBuilder& builder,
+                                       Engine& engine,
+                                       PackageInstallPanelState& panel_state,
+                                       FileTrasher& file_trasher) {
+    auto& record = panel_state.successful_installs[0];
+
+    auto const anything_installed = ({
+        bool result = false;
+        for (auto const& c : record.components)
+            if (c.installed) result = true;
+        result;
+    });
+
+    auto const root = DoBox(builder,
+                            {
+                                .size = {500, k_hug},
+                                .padding = {.lrtb = k_default_spacing},
+                                .gap = k_default_spacing,
+                                .direction = Direction::Column,
+                            });
+
+    // Heading: title, then the licence as a subtitle.
+    {
+        auto const heading = DoBox(builder,
+                                   root,
+                                   {
+                                       .size = {k_fill, k_hug},
+                                       .gap = k_medium_gap,
+                                       .direction = Direction::Row,
+                                       .cross_align = CrossAlign::Start,
+                                   });
+        DoBox(builder,
+              heading,
+              {
+                  .text = anything_installed ? ICON_FA_CHECK : ICON_FA_CIRCLE_INFO,
+                  .font = FontType::Icons,
+                  .text_colour = Col {.c = anything_installed ? Col::Green : Col::Subtext0},
+              });
+        auto const heading_text = DoBox(builder,
+                                        heading,
+                                        {
+                                            .size = {k_fill, k_hug},
+                                            .gap = k_small_gap,
+                                            .direction = Direction::Column,
+                                            .cross_align = CrossAlign::Start,
+                                        });
+        DoBox(builder,
+              heading_text,
+              {
+                  .text = anything_installed ? "Installation complete"_s : "Nothing new to install"_s,
+              });
+        if (record.license_email.size)
+            DoBox(builder,
+                  heading_text,
+                  {
+                      .text = Format(builder.arena, "Licensed to {}", record.license_email),
+                      .font = FontType::Body,
+                      .text_overflow = TextOverflow::Wrap,
+                      .size = {k_fill, k_hug},
+                  });
+    }
+
+    // What was installed: one row per component.
+    {
+        auto const list = DoBox(builder,
+                                root,
+                                {
+                                    .size = {k_fill, k_hug},
+                                    .gap = k_medium_gap,
+                                    .direction = Direction::Column,
+                                    .cross_align = CrossAlign::Start,
+                                });
+        for (auto [index, component] : Enumerate<u64>(record.components)) {
+            auto const row = DoBox(builder,
+                                   list,
+                                   {
+                                       .id_extra = index,
+                                       .size = {k_fill, k_hug},
+                                       .gap = k_medium_gap,
+                                       .direction = Direction::Row,
+                                       .cross_align = CrossAlign::Middle,
+                                   });
+            DoBox(builder,
+                  row,
+                  {
+                      .text = ICON_FA_CIRCLE,
+                      .font = FontType::Icons,
+                      .font_size = k_font_body_size * 0.3f,
+                      .text_colour = Col {.c = Col::Subtext0},
+                      .text_justify = TextJustification::Centred,
+                      .size = k_icon_button_size,
+                  });
+            // Fills the row's leftover width so the result stays on the right.
+            DoBox(builder,
+                  row,
+                  {
+                      .text = component.name,
+                      .font = FontType::Body,
+                      .text_overflow = TextOverflow::Wrap,
+                      .size = {k_fill, k_hug},
+                  });
+            DoBox(builder,
+                  row,
+                  {
+                      .text = ({
+                          auto action = builder.arena.Clone(component.action_taken);
+                          if (action.size) action[0] = ToUppercaseAscii(action[0]);
+                          String {action};
+                      }),
+                      .font = FontType::Body,
+                      .text_colour = Col {.c = component.installed ? Col::Green : Col::Subtext0},
+                  });
+        }
+        if (record.num_truncated)
+            DoBox(builder,
+                  list,
+                  {
+                      .text = Format(builder.arena, "... and {} more", record.num_truncated),
+                      .font = FontType::Body,
+                      .text_colour = Col {.c = Col::Subtext0},
+                  });
+    }
+
+    DoModalDivider(builder, root, {.horizontal = true, .subtle = true});
+
+    // Actions, applied on Done.
+    {
+        auto const options = DoBox(builder,
+                                   root,
+                                   {
+                                       .size = {k_fill, k_hug},
+                                       .gap = k_medium_gap,
+                                       .direction = Direction::Column,
+                                       .cross_align = CrossAlign::Start,
+                                   });
+        if (record.default_preset_path.size && !record.default_preset_auto_loaded) {
+            if (CheckboxButton(builder,
+                               options,
+                               Format(builder.arena,
+                                      "Load preset {}",
+                                      path::FilenameWithoutExtension(record.default_preset_path)),
+                               record.load_default_preset,
+                               "Replaces your current sound (undoable)."_s))
+                record.load_default_preset = !record.load_default_preset;
+        }
+        if (CheckboxButton(builder,
+                           options,
+                           "Send package file to " TRASH_NAME ""_s,
+                           record.trash_package_file,
+                           TooltipString {String {path::Filename(record.package_path)}}))
+            record.trash_package_file = !record.trash_package_file;
+    }
+
+    auto const button_row = DoBox(builder,
+                                  root,
+                                  {
+                                      .size = {k_fill, k_hug},
+                                      .gap = k_medium_gap,
+                                      .direction = Direction::Row,
+                                      .align = Align::End,
+                                  });
+
+    if (TextButton(builder, button_row, {.text = "Done", .is_default = true})) {
+        if (record.load_default_preset) LoadPresetFromFile(engine, record.default_preset_path);
+        if (record.trash_package_file)
+            RequestTrash(file_trasher, TrashItemType::PackageFile, record.package_path);
+        Remove(panel_state.successful_installs, 0);
+        if (!panel_state.successful_installs.size) panel_state.paths_arena.Reset();
+        builder.imgui.CloseModal(PreferencesPanelState::k_panel_id);
+    }
+}
+
+void DoPackageInstallNotifications(GuiBuilder& builder,
+                                   Engine& engine,
+                                   Notifications& notifications,
+                                   PackageInstallPanelState& panel_state,
+                                   FilePickerState& file_picker_state,
+                                   persistent_store::Store& persistent_store,
+                                   prefs::Preferences& prefs,
+                                   FileTrasher& file_trasher) {
+    auto& package_install_jobs = engine.package_install_jobs;
+    auto& error_notifs = engine.error_notifications;
+
+    constexpr u64 k_installing_packages_notif_id = HashFnv1a("installing packages notification");
+    package::InstallJob* job_awaiting_user_input = nullptr;
+    bool license_key_needed = false;
+    if (!package_install_jobs.Empty()) {
+        if (!notifications.Find(k_installing_packages_notif_id))
+            GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
+        {
+            auto& notification = notifications.AddOrUpdate(k_installing_packages_notif_id);
+            notification.icon = Notification::IconType::Busy;
+            notification.dismissable = false;
+            auto const others_suffix = package_install_jobs.ContainsMoreThanOne() ? " and others"_s : ""_s;
+            AssignTruncating(notification.title, "Installing "_s);
+            auto package_name = path::FilenameWithoutExtension(package_install_jobs.First().job->path);
+            auto const max_name_size =
+                notification.title.data.size - notification.title.size - others_suffix.size;
+            if (package_name.size > max_name_size)
+                package_name.size = FindUtf8TruncationPoint(package_name, max_name_size);
+            WriteAdvanceTruncating(notification.title, package_name);
+            WriteAdvanceTruncating(notification.title, others_suffix);
+        }
+
+        for (auto it = package_install_jobs.begin(); it != package_install_jobs.end();) {
+            auto& job = *it;
+            auto next = it;
+            ++next;
+            DEFER { it = next; };
+
+            auto const job_id = HashMultiple(Array {"package-install"_s, job.job->path});
+
+            auto const state = job.job->state.Load(LoadMemoryOrder::Acquire);
+            switch (state) {
+                case package::InstallJob::State::Installing: break;
+
+                case package::InstallJob::State::AwaitingLicenseKey: {
+                    license_key_needed = true;
+                    break;
+                }
+
+                case package::InstallJob::State::DoneError: {
+                    if (auto err = error_notifs.BeginWriteError(job_id)) {
+                        DEFER { error_notifs.EndWriteError(*err); };
+                        WriteAdvanceTruncating(err->title, "Failed to install package"_s);
+                        FormatAdvanceTruncating(err->message,
+                                                "\"{}\": {}",
+                                                path::FilenameWithoutExtension(job.job->path),
+                                                job.job->error_buffer);
+                    }
+
+                    next = package::RemoveJob(package_install_jobs, it);
+                    break;
+                }
+
+                case package::InstallJob::State::DoneCancelled: {
+                    error_notifs.RemoveError(job_id);
+                    next = package::RemoveJob(package_install_jobs, it);
+                    break;
+                }
+
+                case package::InstallJob::State::DoneSuccess: {
+                    error_notifs.RemoveError(job_id);
+
+                    String const license_email = job.job->license_email;
+                    decltype(Notification::message) notification_message {};
+                    u8 num_truncated = 0;
+                    auto const append_line_leaving_room_for_footer = [&](String line) {
+                        auto const footer_size =
+                            "... and 255 more\n"_s.size +
+                            (license_email.size ? "Licensed to: "_s.size + license_email.size : 0);
+                        auto const remaining = notification_message.data.size - notification_message.size;
+                        if (line.size + footer_size > remaining) return false;
+                        WriteAdvanceTruncating(notification_message, line);
+                        return true;
+                    };
+                    auto const user_has_own_default = ({
+                        auto const d = ResolveDefaultPreset(prefs);
+                        d && d->is_user_set;
+                    });
+                    String suggested_default_preset {};
+                    for (auto [index, component] : Enumerate(job.job->components)) {
+                        // Latest install wins, so later components overwrite earlier ones.
+                        if (component.suggested_default_preset_path.size)
+                            suggested_default_preset = component.suggested_default_preset_path;
+                        if (!num_truncated) {
+                            if (!append_line_leaving_room_for_footer(
+                                    Format(builder.arena,
+                                           "{} {} {}\n",
+                                           path::FilenameWithoutExtension(component.component.path),
+                                           package::ComponentTypeString(component.component.type),
+                                           package::TypeOfActionTaken(component))))
+                                num_truncated = 1;
+                        } else if (num_truncated != LargestRepresentableValue<decltype(num_truncated)>())
+                            ++num_truncated;
+                    }
+
+                    if (suggested_default_preset.size) {
+                        SetSuggestedDefaultPreset(prefs, suggested_default_preset);
+                        if (!user_has_own_default && !num_truncated) {
+                            if (!append_line_leaving_room_for_footer(
+                                    Format(builder.arena,
+                                           "Default preset set to {}\n",
+                                           path::FilenameWithoutExtension(suggested_default_preset))))
+                                num_truncated = 1;
+                        }
+                    }
+
+                    // A blank instance is effectively still fresh, so open it on the bank's default preset
+                    // right away rather than only affecting the next new instance.
+                    bool auto_loaded = false;
+                    if (suggested_default_preset.size && !user_has_own_default && IsBlankState(engine)) {
+                        LoadPresetFromFile(engine, suggested_default_preset);
+                        auto_loaded = true;
+                    }
+
+                    if (panel_state.successful_installs.size != panel_state.successful_installs.Capacity()) {
+                        PackageInstallPanelState::SuccessfulInstall record {};
+                        record.package_path = panel_state.paths_arena.Clone(job.job->path);
+                        for (auto const& component : job.job->components) {
+                            if (record.components.size == record.components.Capacity()) {
+                                if (record.num_truncated !=
+                                    LargestRepresentableValue<decltype(record.num_truncated)>())
+                                    ++record.num_truncated;
+                                continue;
+                            }
+                            Append(record.components,
+                                   {
+                                       .name = ComponentDisplayName(component),
+                                       .action_taken = package::TypeOfActionTaken(component),
+                                       .installed = component.installed_path.size != 0,
+                                   });
+                        }
+                        AssignTruncating(record.license_email, job.job->license_email);
+                        record.default_preset_path = panel_state.paths_arena.Clone(suggested_default_preset);
+                        record.default_preset_auto_loaded = auto_loaded;
+                        Append(panel_state.successful_installs, record);
+                    } else {
+                        if (num_truncated)
+                            FormatAdvanceTruncating(notification_message, "... and {} more\n", num_truncated);
+                        if (license_email.size)
+                            FormatAdvanceTruncating(notification_message, "Licensed to: {}", license_email);
+
+                        auto& notification = notifications.AddOrUpdate(job_id);
+                        notification.icon = Notification::IconType::Success;
+                        AssignTruncating(notification.title, "Installation Complete"_s);
+                        notification.message = notification_message;
+                    }
+                    GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::ImmediatelyUpdate);
+
+                    next = package::RemoveJob(package_install_jobs, it);
+                    break;
+                }
+
+                case package::InstallJob::State::AwaitingUserInput: {
+                    if (!job_awaiting_user_input) job_awaiting_user_input = job.job;
+                    break;
+                }
+            }
+        }
+
+        if (!license_key_needed)
+            panel_state.license_input_mode = PackageInstallPanelState::LicenseInputMode::AllKeysAtOnce;
+
+        if (license_key_needed) {
+            DoBoxViewport(
+                builder,
+                {
+                    .run =
+                        [&package_install_jobs, &panel_state, &file_picker_state, &persistent_store](
+                            GuiBuilder& b) {
+                            PackageLicenseInputPanel(b,
+                                                     package_install_jobs,
+                                                     panel_state,
+                                                     file_picker_state,
+                                                     persistent_store);
+                        },
+                    .bounds = Rect {},
+                    .imgui_id = builder.imgui.MakeId("license input"),
+                    .viewport_config = ({
+                        auto cfg = k_default_modal_viewport;
+                        cfg.mode = imgui::ViewportMode::Floating;
+                        cfg.positioning = imgui::ViewportPositioning::WindowCentred;
+                        cfg.auto_size = true;
+                        cfg.exclusive_focus = true;
+                        cfg.z_order = ToInt(ViewportLayer::PackageInstallDialogs);
+                        cfg;
+                    }),
+                    .debug_name = "pkg-license-input-dialog",
+                });
+        }
+
+        if (job_awaiting_user_input && !license_key_needed) {
+            DoBoxViewport(
+                builder,
+                {
+                    .run = [job_awaiting_user_input](
+                               GuiBuilder& b) { PackageInstallConflictPanel(b, *job_awaiting_user_input); },
+                    .bounds = Rect {},
+                    .imgui_id = builder.imgui.MakeId("install conflict"),
+                    .viewport_config = ({
+                        auto cfg = k_default_modal_viewport;
+                        cfg.mode = imgui::ViewportMode::Floating;
+                        cfg.positioning = imgui::ViewportPositioning::WindowCentred;
+                        cfg.auto_size = true;
+                        cfg.exclusive_focus = true;
+                        cfg.z_order = ToInt(ViewportLayer::PackageInstallDialogs);
+                        cfg;
+                    }),
+                    .debug_name = "pkg-user-input-dialog",
+                });
+        }
+    } else {
+        notifications.Remove(k_installing_packages_notif_id);
+        panel_state.license_input_mode = PackageInstallPanelState::LicenseInputMode::AllKeysAtOnce;
+    }
+
+    // Never show this at the same time as the license or file-conflict dialogs: they're all
+    // exclusive-focus viewports at the same z-order, so two at once fight over focus and can
+    // deadlock the whole GUI.
+    if (panel_state.successful_installs.size && !license_key_needed && !job_awaiting_user_input) {
+        DoBoxViewport(builder,
+                      {
+                          .run =
+                              [&engine, &panel_state, &file_trasher](GuiBuilder& b) {
+                                  PackageInstallSuccessPanel(b, engine, panel_state, file_trasher);
+                              },
+                          .bounds = Rect {},
+                          .imgui_id = builder.imgui.MakeId("install success"),
+                          .viewport_config = ({
+                              auto cfg = k_default_modal_viewport;
+                              cfg.mode = imgui::ViewportMode::Floating;
+                              cfg.positioning = imgui::ViewportPositioning::WindowCentred;
+                              cfg.auto_size = true;
+                              cfg.exclusive_focus = true;
+                              cfg.z_order = ToInt(ViewportLayer::PackageInstallDialogs);
+                              cfg;
+                          }),
+                          .debug_name = "pkg-install-success-dialog",
+                      });
+    }
+}

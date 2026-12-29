@@ -1952,6 +1952,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "gui/panels/gui_macros.cpp",
             "gui/panels/gui_mid_panel.cpp",
             "gui/panels/gui_mid_panel_layers.cpp",
+            "gui/panels/gui_package_install.cpp",
             "gui/panels/gui_perform.cpp",
             "gui/panels/gui_performance_controls_panel.cpp",
             "gui/panels/gui_prefs_panel.cpp",
