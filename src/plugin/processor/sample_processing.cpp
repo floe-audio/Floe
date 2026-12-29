@@ -39,6 +39,78 @@ static f32 PeakAmplitude(AudioData const& audio_data) {
     PanicIfReached();
 }
 
+constexpr s32 k_waveform_supersample_scale = 10;
+
+static u8 WaveformPixelAlpha(Span<IntRange const> supersampled_columns, s32 pixel_x, s32 pixel_y) {
+    constexpr auto k_scale = k_waveform_supersample_scale;
+    IntRange const rows {pixel_y * k_scale, (pixel_y * k_scale) + k_scale - 1};
+    int num_filled = 0;
+    for (auto const& column : supersampled_columns.SubSpan((usize)(pixel_x * k_scale), (usize)k_scale))
+        num_filled += Overlap(rows, column);
+    return (u8)((((f32)num_filled * 255.0f) / (k_scale * k_scale)) + 0.5f);
+}
+
+// Each supersampled column has the range of supersampled rows that are filled. The image must be zeroed. Rows
+// that are far enough from the waveform are left untouched; the others are white with varying alpha.
+NO_UBSAN static void
+FillWaveformPixels(Span<IntRange const> supersampled_columns, UiSize size, Span<u8> rgba, Arena& arena) {
+    constexpr auto k_scale = k_waveform_supersample_scale;
+    ASSERT_EQ(supersampled_columns.size, (usize)size.width * k_scale);
+    ASSERT_EQ(rgba.size, (usize)size.width * size.height * 4);
+
+    // Most pixels are either untouched by the waveform or completely covered by it. Only the few that are
+    // neither need their coverage calculating.
+    auto const first_touched_rows = arena.Alloc<s32>(size.width);
+    auto const last_touched_rows = arena.Alloc<s32>(size.width);
+    auto const first_covered_rows = arena.Alloc<s32>(size.width);
+    auto const last_covered_rows = arena.Alloc<s32>(size.width);
+    s32 min_y = size.height - 1;
+    s32 max_y = 0;
+    for (auto const x : Range<usize>(size.width)) {
+        IntRange touched {LargestRepresentableValue<int>(), 0};
+        IntRange covered {0, LargestRepresentableValue<int>()};
+        for (auto const& column : supersampled_columns.SubSpan(x * k_scale, k_scale)) {
+            ASSERT_HOT(column.lo >= 0 && column.lo <= column.hi && column.hi < size.height * k_scale);
+            touched = {Min(touched.lo, column.lo), Max(touched.hi, column.hi)};
+            covered = {Max(covered.lo, column.lo), Min(covered.hi, column.hi)};
+        }
+        first_touched_rows[x] = touched.lo / k_scale;
+        last_touched_rows[x] = touched.hi / k_scale;
+        first_covered_rows[x] = (covered.lo + k_scale - 1) / k_scale;
+        last_covered_rows[x] = ((covered.hi + 1) / k_scale) - 1;
+        min_y = Min(min_y, first_touched_rows[x]);
+        max_y = Max(max_y, last_touched_rows[x]);
+    }
+    min_y = Max(0, min_y - 1);
+    max_y = Min(size.height - 1, max_y + 1);
+
+    for (s32 y = min_y; y <= max_y; ++y) {
+        auto const row = rgba.data + ((usize)y * size.width * 4);
+        for (auto const x : Range<usize>(size.width)) {
+            constexpr u32 k_opaque_white = 0xffffffff;
+            constexpr u32 k_transparent_white = 0x00ffffff; // Little-endian, so alpha is the top byte.
+            auto const untouched = (s32)(y < first_touched_rows[x]) | (s32)(y > last_touched_rows[x]);
+            auto const pixel = untouched ? k_transparent_white : k_opaque_white;
+            __builtin_memcpy_inline(row + (x * 4), &pixel, sizeof(pixel));
+        }
+    }
+
+    for (auto const x : Range<s32>(size.width)) {
+        auto const fill_partial_rows = [&](s32 first, s32 last) {
+            for (s32 y = first; y <= last; ++y)
+                rgba[((((usize)y * size.width) + (usize)x) * 4) + 3] =
+                    WaveformPixelAlpha(supersampled_columns, x, y);
+        };
+        auto const column = (usize)x;
+        if (first_covered_rows[column] > last_covered_rows[column]) {
+            fill_partial_rows(first_touched_rows[column], last_touched_rows[column]);
+        } else {
+            fill_partial_rows(first_touched_rows[column], first_covered_rows[column] - 1);
+            fill_partial_rows(last_covered_rows[column] + 1, last_touched_rows[column]);
+        }
+    }
+}
+
 Span<u8>
 CreateWaveformImage(WaveformAudioSource source, UiSize size, Allocator& a, Arena& scratch_allocator) {
     f32x2 normalise_scale = 1.0f;
@@ -52,15 +124,12 @@ CreateWaveformImage(WaveformAudioSource source, UiSize size, Allocator& a, Arena
     auto px = a.Alloc<u8>((usize)px_size);
     ZeroMemory(px);
 
-    constexpr s32 k_supersample_scale = 10;
-    auto const scaled_width = size.width * k_supersample_scale;
-    auto const scaled_height = size.height * k_supersample_scale;
+    auto const scaled_width = size.width * k_waveform_supersample_scale;
+    auto const scaled_height = size.height * k_waveform_supersample_scale;
 
     auto const ranges = scratch_allocator.Alloc<IntRange>((usize)scaled_width);
 
     auto const mid_y = scaled_height / 2;
-    s32 min_y = scaled_height - 1;
-    s32 max_y = 0;
 
     {
         // Audio data helpers
@@ -157,34 +226,10 @@ CreateWaveformImage(WaveformAudioSource source, UiSize size, Allocator& a, Arena
             if (end >= scaled_height) end = scaled_height - 1;
 
             ranges[(usize)x] = IntRange {start, end};
-            min_y = Min(min_y, start / k_supersample_scale);
-            max_y = Max(max_y, end / k_supersample_scale);
         }
     }
 
-    {
-        min_y = Max(0, min_y - 1);
-        max_y = Min(size.height - 1, max_y + 1);
-        FillMemory({px.data + (min_y * size.width * 4), (usize)((max_y - min_y + 1) * size.width * 4)}, 0xff);
-
-        int alpha_chan_px_index = (min_y * size.width * 4) + 3;
-        for (int y = min_y; y <= max_y; ++y) {
-            auto const ss_y = y * k_supersample_scale;
-            IntRange const ss_range = {ss_y, ss_y + k_supersample_scale - 1};
-
-            for (auto const x : Range(size.width)) {
-                int num_filled_pixels = 0;
-                auto const ss_x = x * k_supersample_scale;
-                for (int i_x = ss_x; i_x < ss_x + k_supersample_scale; ++i_x)
-                    num_filled_pixels += Overlap(ss_range, ranges[(usize)i_x]);
-
-                auto const avg =
-                    ((f32)num_filled_pixels * 255.0f) / (k_supersample_scale * k_supersample_scale);
-                px[(usize)alpha_chan_px_index] = (u8)(avg + 0.5f);
-                alpha_chan_px_index += 4;
-            }
-        }
-    }
+    FillWaveformPixels(ranges, size, px, scratch_allocator);
 
     return px;
 }
@@ -797,6 +842,85 @@ TEST_CASE(TestIntegerFormatsMatchFloat) {
     return k_success;
 }
 
+TEST_CASE(TestWaveformPixels) {
+    u64 seed = SourceLocationHash();
+    constexpr auto k_scale = k_waveform_supersample_scale;
+
+    // Only the pixels that are partially covered get calculated individually, so check that every pixel is
+    // what it would be if it had been.
+    for (auto const _ : Range(300)) {
+        UiSize const size {RandomIntInRange<u16>(seed, 1, 40), RandomIntInRange<u16>(seed, 1, 30)};
+        CAPTURE(size.width);
+        CAPTURE(size.height);
+        auto const max_row = (size.height * k_scale) - 1;
+        auto const max_jump = RandomIntInRange<s32>(seed, 0, max_row);
+
+        auto const columns = tester.scratch_arena.Alloc<IntRange>((usize)size.width * k_scale);
+        IntRange column {max_row / 2, max_row / 2};
+        for (auto& c : columns) {
+            column.lo = Clamp(column.lo + RandomIntInRange<s32>(seed, -max_jump, max_jump), 0, max_row);
+            column.hi =
+                Clamp(column.hi + RandomIntInRange<s32>(seed, -max_jump, max_jump), column.lo, max_row);
+            c = column;
+        }
+
+        auto const rgba = tester.scratch_arena.Alloc<u8>((usize)size.width * size.height * 4);
+        ZeroMemory(rgba);
+        FillWaveformPixels(columns, size, rgba, tester.scratch_arena);
+
+        for (auto const y : Range<s32>(size.height)) {
+            for (auto const x : Range<s32>(size.width)) {
+                auto const pixel = rgba.SubSpan((((usize)y * size.width) + (usize)x) * 4, 4);
+                REQUIRE_EQ(pixel[3], WaveformPixelAlpha(columns, x, y));
+                auto const rgb = pixel[0];
+                REQUIRE(rgb == 0xff || (rgb == 0 && pixel[3] == 0));
+                REQUIRE(pixel[1] == rgb && pixel[2] == rgb);
+            }
+        }
+    }
+
+    return k_success;
+}
+
+TEST_CASE(TestWaveformImageOfAudio) {
+    constexpr UiSize k_size {16, 8};
+    constexpr usize k_centre_row = k_size.height / 2;
+    Array<f32x2, 512> frames {};
+    AudioData const audio {
+        .hash = SourceLocationHash(),
+        .channels = 2,
+        .sample_rate = 44100,
+        .num_frames = (u32)frames.size,
+        .format = AudioSampleFormat::Float32,
+        .interleaved_samples = {(u8 const*)frames.data, sizeof(frames)},
+    };
+    auto const alpha_at = [&](Span<u8 const> rgba, usize x, usize y) {
+        return rgba[(((y * k_size.width) + x) * 4) + 3];
+    };
+
+    SUBCASE("silence is a thin line across the centre") {
+        auto const rgba = CreateWaveformImage(&audio, k_size, tester.scratch_arena, tester.scratch_arena);
+        for (auto const y : Range<usize>(k_size.height))
+            for (auto const x : Range<usize>(k_size.width))
+                CHECK_EQ(alpha_at(rgba, x, y), y == k_centre_row ? 51 : 0); // 2 of 10 supersampled rows.
+    }
+
+    SUBCASE("the left channel is above the centre and the right is below") {
+        for (auto const [frame_index, frame] : Enumerate(frames))
+            frame = {0.0f, (frame_index % 2) ? 0.25f : -0.25f};
+        auto const rgba = CreateWaveformImage(&audio, k_size, tester.scratch_arena, tester.scratch_arena);
+        for (auto const x : Range<usize>(k_size.width)) {
+            for (auto const y : Range(k_centre_row))
+                CHECK_EQ(alpha_at(rgba, x, y), 0);
+            // Normalised, so it's tall despite being quiet.
+            CHECK_EQ(alpha_at(rgba, x, k_centre_row), 255);
+            CHECK_EQ(alpha_at(rgba, x, k_centre_row + 1), 255);
+        }
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterSamplePlayheadTests) {
     REGISTER_TEST(TestSamplePlayhead);
     REGISTER_TEST(TestContiguousFrames);
@@ -805,6 +929,8 @@ TEST_REGISTRATION(RegisterSamplePlayheadTests) {
     REGISTER_TEST(TestInterpolation);
     REGISTER_TEST(TestStandardLoopSmoothness);
     REGISTER_TEST(TestPlayheadSetupCases);
+    REGISTER_TEST(TestWaveformPixels);
+    REGISTER_TEST(TestWaveformImageOfAudio);
 }
 
 // ======================================================================================
