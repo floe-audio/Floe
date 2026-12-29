@@ -249,6 +249,7 @@ ErrorCodeOr<int> Main(ArgsCstr args) {
 
     if (cli_args[ToInt(CommandLineArgId::List)].was_provided) {
         auto const filter_patterns = cli_args[ToInt(CommandLineArgId::Filter)].values;
+        if (!tests::CheckFiltersMatchTests(tester, filter_patterns)) return 1;
         for (auto const& test_case : tester.test_cases)
             if (tests::TestMatchesFilters(test_case, filter_patterns))
                 StdPrintF(StdStream::Out, "{}\n", test_case.title);

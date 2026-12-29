@@ -31,6 +31,52 @@ bool TestMatchesFilters(TestCase const& test_case, Span<String const> filter_pat
     return false;
 }
 
+static usize LongestCommonSubstringSize(String a, String b) {
+    usize longest = 0;
+    for (auto const a_start : Range(a.size)) {
+        for (auto const b_start : Range(b.size)) {
+            usize size = 0;
+            while (a_start + size < a.size && b_start + size < b.size &&
+                   ToLowercaseAscii(a[a_start + size]) == ToLowercaseAscii(b[b_start + size]))
+                ++size;
+            longest = Max(longest, size);
+        }
+    }
+    return longest;
+}
+
+// Names sharing a long run of characters with the filter, which catches most typos.
+static void PrintSimilarTestNames(Tester const& tester, String pattern) {
+    constexpr usize k_min_shared_chars = 5;
+    constexpr usize k_max_names = 5;
+
+    usize most_shared_chars = 0;
+    for (auto const& test_case : tester.test_cases)
+        most_shared_chars = Max(most_shared_chars, LongestCommonSubstringSize(pattern, test_case.title));
+    if (most_shared_chars < k_min_shared_chars || most_shared_chars * 2 < pattern.size) return;
+
+    usize num_printed = 0;
+    for (auto const& test_case : tester.test_cases) {
+        if (LongestCommonSubstringSize(pattern, test_case.title) != most_shared_chars) continue;
+        StdPrintF(StdStream::Err, "{}{}", num_printed ? ", "_s : "Similar: "_s, test_case.title);
+        if (++num_printed == k_max_names) break;
+    }
+    StdPrintF(StdStream::Err, "\n");
+}
+
+bool CheckFiltersMatchTests(Tester const& tester, Span<String const> filter_patterns) {
+    for (auto const& pattern : filter_patterns) {
+        auto const matches = [&](TestCase const& test_case) { return TestMatchesFilter(test_case, pattern); };
+        if (FindIf(tester.test_cases, matches)) continue;
+
+        StdPrintF(StdStream::Err, "Error: no tests match --filter '{}'\n", pattern);
+        PrintSimilarTestNames(tester, pattern);
+        StdPrintF(StdStream::Err, "Use --list to see the names of all the tests.\n");
+        return false;
+    }
+    return true;
+}
+
 String TempFolder(Tester& tester) {
     if (!tester.temp_folder) {
         Array<u8, Kb(4)> buffer;
@@ -353,6 +399,8 @@ static ErrorCodeOr<void> WriteThisBinaryConfigName(Writer& writer) {
 }
 
 int RunAllTests(Tester& tester, RunTestConfig const& config) {
+    if (!CheckFiltersMatchTests(tester, config.filter_patterns)) return 1;
+
     DEFER {
         if (tester.temp_folder)
             auto _ = Delete(*tester.temp_folder, {.type = DeleteOptions::Type::DirectoryRecursively});
@@ -526,7 +574,13 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
                             total += s.num_assertions;
                         total;
                     }));
-    tester.log.Info("Tests: {}", tester.test_cases.size);
+    auto const num_tests_run = CountIf(tester.test_cases, [&](TestCase const& t) {
+        return TestMatchesFilters(t, config.filter_patterns);
+    });
+    if (num_tests_run == tester.test_cases.size)
+        tester.log.Info("Tests: {}", num_tests_run);
+    else
+        tester.log.Info("Tests: {} of {}", num_tests_run, tester.test_cases.size);
     tester.log.Info("Time taken: {.2}s", overall_stopwatch.SecondsElapsed());
 
     if (tester.num_warnings == 0)

@@ -242,6 +242,9 @@ void RegisterTest(Tester& tester,
 // means every test.
 bool TestMatchesFilters(TestCase const& test_case, Span<String const> filter_patterns);
 
+// Prints an error and returns false if any filter matches no test, since that's most likely a typo.
+bool CheckFiltersMatchTests(Tester const& tester, Span<String const> filter_patterns);
+
 struct RunTestConfig {
     Span<String> filter_patterns;
     Optional<String> junit_xml_output_path;
