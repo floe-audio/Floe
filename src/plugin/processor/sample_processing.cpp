@@ -397,10 +397,11 @@ TEST_CASE(TestSamplePlayhead) {
             }
             case sample_lib::LoopMode::PingPong: {
                 // Ping-pong loops do not wrap around; values very near the end should not interpolate with
-                // the start values.
+                // the start values. The neighbours are mirrored instead, so this is a cubic through 8, 9,
+                // 9, 8.
                 ResetPlayhead(playhead, 0.0, loop, false, audio.num_frames);
                 IncrementPlaybackPos(playhead, 9.5, audio.num_frames);
-                CHECK_APPROX_EQ(GetSampleFrame(audio, playhead).x, 9.5f, 0.1f);
+                CHECK_APPROX_EQ(GetSampleFrame(audio, playhead).x, 9.125f, 0.0001f);
                 break;
             }
             case sample_lib::LoopMode::Count: PanicIfReached();

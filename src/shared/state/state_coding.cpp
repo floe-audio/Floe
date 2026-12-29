@@ -1207,6 +1207,8 @@ ErrorCodeOr<void> DecodeMirageJsonState(StateSnapshot& state,
         }
 
         state.LinearParam(ParamIndex::DelayFilterSpread) = 1;
+        // This is a mistake: it's a 0 to 1 position but the param is in semitones, so the cutoff is always
+        // very low. Don't fix it: that would change the sound of Mirage presets already in use in Floe.
         state.LinearParam(ParamIndex::DelayFilterCutoffSemitones) =
             0.5f + ((-old_settings_bidirectional_filter_01) / 2);
 
@@ -2943,7 +2945,8 @@ TEST_CASE(TestLoadingOldFiles) {
         CHECK_EQ(state.param_values[ToInt(ParamIndex::DelayTimeSyncedR)],
                  (f32)param_values::DelaySyncedTime::_1_8);
         CHECK_APPROX_EQ(state.param_values[ToInt(ParamIndex::DelayFeedback)], 0.5f, 0.01f);
-        CHECK_APPROX_EQ(state.param_values[ToInt(ParamIndex::DelayFilterCutoffSemitones)], 60.0f, 3.0f);
+        // Not a sensible cutoff, but it's what we've always done: see the conversion code.
+        CHECK_APPROX_EQ(ProjectedValue(state, ParamIndex::DelayFilterCutoffSemitones), 0.41667f, 0.001f);
 
         // Reverb
         CHECK_EQ(state.param_values[ToInt(ParamIndex::ReverbOn)], 1.0f);
@@ -3125,7 +3128,8 @@ TEST_CASE(TestLoadingOldFiles) {
         CHECK_EQ(state.param_values[ToInt(ParamIndex::DelayTimeSyncedR)],
                  (f32)param_values::DelaySyncedTime::_1_8);
         CHECK_APPROX_EQ(state.param_values[ToInt(ParamIndex::DelayFeedback)], 0.8f, 0.2f);
-        CHECK_APPROX_EQ(state.param_values[ToInt(ParamIndex::DelayFilterCutoffSemitones)], 60.0f, 3.0f);
+        // Not a sensible cutoff, but it's what we've always done: see the conversion code.
+        CHECK_APPROX_EQ(ProjectedValue(state, ParamIndex::DelayFilterCutoffSemitones), 0.25f, 0.001f);
         CHECK_APPROX_EQ(state.param_values[ToInt(ParamIndex::DelayMix)], 0.15f, 0.1f);
 
         // The on-disk JSON contains:

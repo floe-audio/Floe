@@ -29,7 +29,8 @@ TEST_CASE(TestTrigLookupTable) {
         constexpr f32 k_arbitrary_value = 42.3432798f;
         REQUIRE(ApproxEqual(trig_table_lookup::Sin(phase), Sin(phase), 0.01f));
         REQUIRE(ApproxEqual(trig_table_lookup::Cos(phase), Cos(phase), 0.01f));
-        REQUIRE(ApproxEqual(trig_table_lookup::Tan(phase), Tan(phase), 0.01f));
+        auto const expected_tan = Tan(phase);
+        REQUIRE(ApproxEqual(trig_table_lookup::Tan(phase), expected_tan, 0.01f * (1 + Abs(expected_tan))));
         phase += k_arbitrary_value;
     }
     return k_success;

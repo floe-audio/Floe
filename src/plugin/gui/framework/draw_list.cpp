@@ -1828,6 +1828,9 @@ static DrawnGeometry MeasureGeometry(tests::Tester& tester, FunctionRef<void(Dra
 
 constexpr u32 k_test_col = 0xffffffff;
 
+// Circles are drawn as chords, which cut inside the true edge by up to the curve tolerance.
+static f32 MaxCircleAreaError(f32 radius) { return k_tau<> * radius * k_curve_tolerance_px; }
+
 TEST_CASE(TestDrawListStrokes) {
     auto const stroke_coverage = [&](Span<f32x2 const> points, bool closed, f32 thickness) {
         return MeasureGeometry(tester,
@@ -1877,7 +1880,9 @@ TEST_CASE(TestDrawListStrokes) {
                 d.AddLine(f32x2 {20, 30}, f32x2 {70, 30}, k_test_col, thickness, LineCap::Round);
             });
             auto const radius = thickness * 0.5f;
-            CHECK_APPROX_EQ(geometry.coverage, (50 * thickness) + (k_pi<> * radius * radius), 0.5f);
+            CHECK_APPROX_EQ(geometry.coverage,
+                            (50 * thickness) + (k_pi<> * radius * radius),
+                            MaxCircleAreaError(radius));
             CHECK_APPROX_EQ(geometry.min.x, 20 - radius - k_half_fringe, 0.01f);
             CHECK_APPROX_EQ(geometry.max.x, 70 + radius + k_half_fringe, 0.01f);
         }
@@ -1993,17 +1998,18 @@ TEST_CASE(TestDrawListRects) {
                             (r.w * r.h) - ((r.w - (width * 2)) * (r.h - (width * 2))),
                             0.01f);
 
-            // The transparent side of the fringe is half a pixel outside.
+            // The transparent side of the fringe is half a pixel outside, and slightly more where the
+            // straight edge meets the first chord of a corner.
             auto const rounded =
                 MeasureGeometry(tester, [&](DrawList& d) { d.AddRect(r, k_test_col, 7, 0b1111, thickness); });
-            CHECK_APPROX_EQ(rounded.min.x, r.x - 0.5f, 0.01f);
-            CHECK_APPROX_EQ(rounded.max.y, r.Bottom() + 0.5f, 0.01f);
+            CHECK_APPROX_EQ(rounded.min.x, r.x - 0.5f, 0.02f);
+            CHECK_APPROX_EQ(rounded.max.y, r.Bottom() + 0.5f, 0.02f);
         }
     }
 
     SUBCASE("pill") {
         auto const pill = MeasureGeometry(tester, [&](DrawList& d) { d.AddRectFilled(r, k_test_col, 100); });
-        CHECK_APPROX_EQ(pill.coverage, ((r.w - r.h) * r.h) + (k_pi<> * 7 * 7), 2.0f);
+        CHECK_APPROX_EQ(pill.coverage, ((r.w - r.h) * r.h) + (k_pi<> * 7 * 7), MaxCircleAreaError(7));
     }
 
     SUBCASE("gridlines are whole pixels") {

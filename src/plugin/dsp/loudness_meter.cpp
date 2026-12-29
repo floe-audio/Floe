@@ -120,9 +120,6 @@ void LufsMeter::AddBuffer(Span<f32x2> frames) {
 
 #include "base/testing/test_framework.hpp"
 
-// CHECK_APPROX_EQ scales its tolerance by the size of the values, which is far too loose for decibels.
-#define CHECK_LUFS(measured, expected, tolerance) CHECK_LT(Abs((measured) - (expected)), tolerance)
-
 constexpr f32 k_test_sample_rates[] = {22050, 44100, 48000, 88200, 96000, 192000, 384000};
 
 // The short-term window plus time for the filters to settle.
@@ -191,8 +188,8 @@ TEST_CASE(TestLufsMeterReadsStandardReferenceLevels) {
                                          .right_peak_db = point.right_peak_db,
                                          .seconds = k_fill_short_term_window_seconds,
                                      }));
-        CHECK_LUFS(meter.GetSnapshot().momentary_lufs, point.expected_lufs, 0.05f);
-        CHECK_LUFS(meter.GetSnapshot().short_term_lufs, point.expected_lufs, 0.05f);
+        CHECK_APPROX_EQ(meter.GetSnapshot().momentary_lufs, point.expected_lufs, 0.05f);
+        CHECK_APPROX_EQ(meter.GetSnapshot().short_term_lufs, point.expected_lufs, 0.05f);
     };
 
     // The filters and block length depend on the sample rate.
@@ -240,7 +237,7 @@ TEST_CASE(TestLufsMeterAppliesKWeighting) {
                                              .seconds = 0.6f,
                                          }));
             // Both windows sum the same filtered blocks, so the shorter one is enough to measure the filters.
-            CHECK_LUFS(meter.GetSnapshot().momentary_lufs, point.expected_lufs, 0.05f);
+            CHECK_APPROX_EQ(meter.GetSnapshot().momentary_lufs, point.expected_lufs, 0.05f);
         }
     }
     return k_success;
@@ -265,27 +262,27 @@ TEST_CASE(TestLufsMeterWindowLengths) {
 
     SUBCASE("a window that isn't full yet reads as if preceded by silence") {
         meter.AddBuffer(sine(0.2f));
-        CHECK_LUFS(meter.GetSnapshot().momentary_lufs, -23.0f + k_halved_energy_lu, 0.1f);
-        CHECK_LUFS(meter.GetSnapshot().short_term_lufs, -23.0f - 11.76f, 0.1f);
+        CHECK_APPROX_EQ(meter.GetSnapshot().momentary_lufs, -23.0f + k_halved_energy_lu, 0.1f);
+        CHECK_APPROX_EQ(meter.GetSnapshot().short_term_lufs, -23.0f - 11.76f, 0.1f);
 
         meter.AddBuffer(sine(1.3f));
-        CHECK_LUFS(meter.GetSnapshot().momentary_lufs, -23.0f, 0.05f);
-        CHECK_LUFS(meter.GetSnapshot().short_term_lufs, -23.0f + k_halved_energy_lu, 0.05f);
+        CHECK_APPROX_EQ(meter.GetSnapshot().momentary_lufs, -23.0f, 0.05f);
+        CHECK_APPROX_EQ(meter.GetSnapshot().short_term_lufs, -23.0f + k_halved_energy_lu, 0.05f);
     }
 
     SUBCASE("momentary falls faster than short-term") {
         meter.AddBuffer(sine(4));
 
         meter.AddBuffer(MakeTestSilence(tester.scratch_arena, k_sample_rate, 0.2f));
-        CHECK_LUFS(meter.GetSnapshot().momentary_lufs, -23.0f + k_halved_energy_lu, 0.05f);
-        CHECK_LUFS(meter.GetSnapshot().short_term_lufs, -23.0f - 0.2996f, 0.05f);
+        CHECK_APPROX_EQ(meter.GetSnapshot().momentary_lufs, -23.0f + k_halved_energy_lu, 0.05f);
+        CHECK_APPROX_EQ(meter.GetSnapshot().short_term_lufs, -23.0f - 0.2996f, 0.05f);
 
         meter.AddBuffer(MakeTestSilence(tester.scratch_arena, k_sample_rate, 0.8f));
-        CHECK_LUFS(meter.GetSnapshot().momentary_lufs, LufsMeter::k_silence_floor_lufs, 0.001f);
-        CHECK_LUFS(meter.GetSnapshot().short_term_lufs, -23.0f - 1.7609f, 0.05f);
+        CHECK_APPROX_EQ(meter.GetSnapshot().momentary_lufs, LufsMeter::k_silence_floor_lufs, 0.001f);
+        CHECK_APPROX_EQ(meter.GetSnapshot().short_term_lufs, -23.0f - 1.7609f, 0.05f);
 
         meter.AddBuffer(MakeTestSilence(tester.scratch_arena, k_sample_rate, 2.5f));
-        CHECK_LUFS(meter.GetSnapshot().short_term_lufs, LufsMeter::k_silence_floor_lufs, 0.001f);
+        CHECK_APPROX_EQ(meter.GetSnapshot().short_term_lufs, LufsMeter::k_silence_floor_lufs, 0.001f);
     }
     return k_success;
 }
@@ -313,8 +310,8 @@ TEST_CASE(TestLufsMeterResetDiscardsHistory) {
     meter.PrepareToPlay(k_sample_rate);
     meter.AddBuffer(loud);
     meter.Reset();
-    CHECK_LUFS(meter.GetSnapshot().momentary_lufs, LufsMeter::k_silence_floor_lufs, 0.001f);
-    CHECK_LUFS(meter.GetSnapshot().short_term_lufs, LufsMeter::k_silence_floor_lufs, 0.001f);
+    CHECK_APPROX_EQ(meter.GetSnapshot().momentary_lufs, LufsMeter::k_silence_floor_lufs, 0.001f);
+    CHECK_APPROX_EQ(meter.GetSnapshot().short_term_lufs, LufsMeter::k_silence_floor_lufs, 0.001f);
 
     // Had any of the loud audio survived, 1s later it would still dominate the short-term window.
     meter.AddBuffer(quiet.SubSpan(0, (usize)k_sample_rate));
@@ -329,9 +326,9 @@ TEST_CASE(TestLufsMeterResetDiscardsHistory) {
     SUBCASE("PrepareToPlay with a new sample rate also discards it") {
         meter.AddBuffer(loud);
         meter.PrepareToPlay(48000.0f);
-        CHECK_LUFS(meter.GetSnapshot().short_term_lufs, LufsMeter::k_silence_floor_lufs, 0.001f);
+        CHECK_APPROX_EQ(meter.GetSnapshot().short_term_lufs, LufsMeter::k_silence_floor_lufs, 0.001f);
         meter.AddBuffer(MakeTestSilence(tester.scratch_arena, 48000.0f, 0.5f));
-        CHECK_LUFS(meter.GetSnapshot().short_term_lufs, LufsMeter::k_silence_floor_lufs, 0.001f);
+        CHECK_APPROX_EQ(meter.GetSnapshot().short_term_lufs, LufsMeter::k_silence_floor_lufs, 0.001f);
     }
     return k_success;
 }
@@ -400,8 +397,8 @@ TEST_CASE(TestLufsMeterRecoversFromNonFiniteInput) {
                                      .right_peak_db = -23,
                                      .seconds = 4,
                                  }));
-    CHECK_LUFS(meter.GetSnapshot().momentary_lufs, -23.0f, 0.05f);
-    CHECK_LUFS(meter.GetSnapshot().short_term_lufs, -23.0f, 0.05f);
+    CHECK_APPROX_EQ(meter.GetSnapshot().momentary_lufs, -23.0f, 0.05f);
+    CHECK_APPROX_EQ(meter.GetSnapshot().short_term_lufs, -23.0f, 0.05f);
     return k_success;
 }
 

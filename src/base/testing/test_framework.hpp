@@ -61,7 +61,7 @@
 
 template <typename FloatType>
 constexpr bool ApproxEqual(FloatType a, FloatType b, FloatType epsilon) {
-    return Abs(a - b) < epsilon * (1 + Max<FloatType>(Abs(a), Abs(b)));
+    return Abs(a - b) < epsilon;
 }
 
 namespace tests {
