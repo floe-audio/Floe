@@ -398,16 +398,28 @@ TEST_CASE(TestOctaveLevelTracksInputUnlikeLegacyRectifier) {
     return k_success;
 }
 
-// Energy in the non-harmonic bins relative to the fundamental, for a 5 kHz sine at 44.1 kHz.
+// Energy that is neither DC nor a harmonic relative to the fundamental, for a 5 kHz sine at 44.1 kHz.
 static f64 AliasEnergyDb(Span<f32 const> signal) {
-    auto const fundamental = DftMagnitude(signal, 500);
-    f64 alias = 0;
-    for (u32 bin = 10; bin < RenderedSine::k_window / 2; bin += 10) {
-        if (bin % 500 == 0) continue;
-        auto const magnitude = DftMagnitude(signal, bin);
-        alias += magnitude * magnitude;
+    f64 sum = 0;
+    f64 sum_of_squares = 0;
+    for (auto const value : signal) {
+        sum += (f64)value;
+        sum_of_squares += (f64)value * (f64)value;
     }
-    return 10 * Log10(alias / (fundamental * fundamental));
+    auto const mean = sum / (f64)signal.size;
+
+    // By Parseval's theorem the signal's power is the sum of its bins' power, so subtracting the few
+    // harmonics leaves the aliases without needing a DFT for each of them.
+    constexpr u32 k_fundamental_bin = 500;
+    auto alias_power = (sum_of_squares / (f64)signal.size) - (mean * mean);
+    f64 fundamental_power = 0;
+    for (u32 bin = k_fundamental_bin; bin < RenderedSine::k_window / 2; bin += k_fundamental_bin) {
+        auto const magnitude = DftMagnitude(signal, bin);
+        auto const power = magnitude * magnitude / 2;
+        if (bin == k_fundamental_bin) fundamental_power = power;
+        alias_power -= power;
+    }
+    return 10 * Log10(alias_power / fundamental_power);
 }
 
 TEST_CASE(TestWavefolderAdaaAliasesLessAndMatchesInsideFirstSegment) {
