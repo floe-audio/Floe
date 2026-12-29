@@ -3128,7 +3128,9 @@ TEST_CASE(TestSineVoiceStaysCleanOverLongNote) {
         turns_per_frame = v.sound_sources[0].pitch_ratio;
     REQUIRE(turns_per_frame > 0);
 
-    for (auto _ : Range((u32)(fix.context.sample_rate * 10) / k_block_size_max))
+    // Lost phase precision doubles its noise each time the note's length doubles. The threshold below is far
+    // enough under the audible range to catch that after a couple of seconds.
+    for (auto _ : Range((u32)(fix.context.sample_rate * 2) / k_block_size_max))
         ProcessVoices(*fix.pool, k_block_size_max, fix.context, true);
 
     // Least-squares fit of an ideal sine of the known frequency to the next stretch of output; whatever is
@@ -3173,7 +3175,7 @@ TEST_CASE(TestSineVoiceStaysCleanOverLongNote) {
     REQUIRE(signal_power > 0);
     auto const residual_db = 10 * __builtin_log10(residual_power / signal_power);
     tester.log.Debug("Sine residual: {} dB", residual_db);
-    CHECK(residual_db < -100);
+    CHECK(residual_db < -120);
 
     return k_success;
 }
