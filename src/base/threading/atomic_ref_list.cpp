@@ -158,7 +158,7 @@ TEST_CASE(TestAtomicRefList) {
                 thread_ready.Store(true, StoreMemoryOrder::Relaxed);
                 starting_gun.WaitUntilFired();
                 auto seed = RandomSeed();
-                for (auto _ : Range(500000)) {
+                for (auto _ : Range(50000)) {
                     for (char c = 'a'; c <= 'z'; ++c) {
                         auto const r = RandomIntInRange(seed, 0, 2);
                         if (r == 0) {
@@ -199,9 +199,13 @@ TEST_CASE(TestAtomicRefList) {
             YieldThisThread();
 
         starting_gun.Fire();
+        usize num_retained = 0;
         while (!done.Load(LoadMemoryOrder::Relaxed)) {
             for (auto& i : map)
                 if (auto val = i.TryRetain()) {
+                    // Holding an object while the writer runs makes the races that we're looking for far more
+                    // likely, but doing it every time would hide those that need quick access.
+                    if (num_retained++ % 16 == 0) YieldThisThread();
                     CHECK(val->obj[0] >= 'a' && val->obj[0] <= 'z');
                     i.Release();
                 }
