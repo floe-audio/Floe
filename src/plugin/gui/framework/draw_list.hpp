@@ -5,6 +5,8 @@
 // Copyright (c) 2014-2024 Omar Cornut
 // SPDX-License-Identifier: MIT
 
+#pragma once
+
 #include "fonts.hpp"
 #include "renderer.hpp"
 
