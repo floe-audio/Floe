@@ -130,6 +130,58 @@ FillWaveformPixels(Span<IntRange const> supersampled_columns, UiSize size, Span<
     }
 }
 
+// The average level of a few frames spread across each column.
+ALWAYS_INLINE NO_UBSAN static void AverageColumnLevels(AudioData const& audio_data,
+                                                       Span<f32x2> column_levels,
+                                                       u8 channels,
+                                                       AudioSampleFormat format) {
+    auto const bytes_per_frame = channels * BytesPerSample(format);
+    auto const num_frames = audio_data.num_frames;
+    auto const frames_per_column = (f32)num_frames / (f32)column_levels.size;
+    f32 first_frame_pos = 0;
+
+    for (auto& column_level : column_levels) {
+        f32 const end_frame_pos = first_frame_pos + frames_per_column;
+        int const first_frame = RoundPositiveFloat(first_frame_pos);
+        int const end_frame = Min((int)num_frames - 1, RoundPositiveFloat(end_frame_pos));
+        first_frame_pos = end_frame_pos;
+        int const window_size = (end_frame + 1) - first_frame;
+
+        constexpr f32 k_max_frames_per_column = 8;
+        int const step = Max(1, (int)((f32)window_size / k_max_frames_per_column));
+
+        f32x2 sum {};
+        int num_sampled = 0;
+        for (int frame = first_frame; frame <= end_frame; frame += step) {
+            sum +=
+                Abs(LoadUnscaledFrame(audio_data.interleaved_samples.data + ((usize)frame * bytes_per_frame),
+                                      channels,
+                                      format));
+            ++num_sampled;
+        }
+        column_level = sum * SampleScale(format) / (f32)Max(1, num_sampled);
+    }
+}
+
+static void AverageColumnLevels(AudioData const& audio_data, Span<f32x2> column_levels) {
+    // The format and channels are passed as constants so that each case gets its own specialised loop.
+    switch (audio_data.format) {
+#define SPECIALISE_FOR_CHANNELS(format)                                                                      \
+    case format:                                                                                             \
+        if (audio_data.channels == 1)                                                                        \
+            AverageColumnLevels(audio_data, column_levels, 1, format);                                       \
+        else                                                                                                 \
+            AverageColumnLevels(audio_data, column_levels, 2, format);                                       \
+        return;
+        SPECIALISE_FOR_CHANNELS(AudioSampleFormat::Int16)
+        SPECIALISE_FOR_CHANNELS(AudioSampleFormat::Int24)
+        SPECIALISE_FOR_CHANNELS(AudioSampleFormat::Float32)
+#undef SPECIALISE_FOR_CHANNELS
+        case AudioSampleFormat::Count: break;
+    }
+    PanicIfReached();
+}
+
 Span<u8>
 CreateWaveformImage(WaveformAudioSource source, UiSize size, Allocator& a, Arena& scratch_allocator) {
     f32x2 normalise_scale = 1.0f;
@@ -155,10 +207,11 @@ CreateWaveformImage(WaveformAudioSource source, UiSize size, Allocator& a, Arena
         sv_filter::CachedHelpers filter_cache {};
         sv_filter::Data<f32x2> filter_data {};
         filter_cache.Update(44100, 2000, 0.5f);
-        auto const num_frames =
-            source.Is<AudioData const*>() ? source.Get<AudioData const*>()->num_frames : 0;
-        auto const samples_per_pixel = (f32)num_frames / ((f32)scaled_width);
-        f32 first_sample = 0;
+        Span<f32x2> column_levels {};
+        if (source.Is<AudioData const*>()) {
+            column_levels = scratch_allocator.Alloc<f32x2>((usize)scaled_width);
+            AverageColumnLevels(*source.Get<AudioData const*>(), column_levels);
+        }
 
         // Other helpers
         u64 random_seed = 1124;
@@ -167,31 +220,7 @@ CreateWaveformImage(WaveformAudioSource source, UiSize size, Allocator& a, Arena
             f32x2 levels {};
             switch (source.tag) {
                 case WaveformAudioSourceType::AudioData: {
-                    f32 const end_sample = first_sample + samples_per_pixel;
-                    int const first_sample_x = RoundPositiveFloat(first_sample);
-                    int const end_sample_x = Min((int)num_frames - 1, RoundPositiveFloat(end_sample));
-                    first_sample = end_sample;
-                    int const window_size = (end_sample_x + 1) - first_sample_x;
-
-                    f32 const max_samples_per_px = 8;
-                    int const step = Max(1, (int)((f32)window_size / max_samples_per_px));
-                    int num_sampled = 0;
-
-                    for (int i = first_sample_x; i <= end_sample_x; i += step) {
-                        auto const& audio_data = *source.Get<AudioData const*>();
-                        auto const frame_ptr =
-                            audio_data.interleaved_samples.data +
-                            ((usize)i * audio_data.channels * BytesPerSample(audio_data.format));
-                        auto const audio =
-                            LoadUnscaledFrame(frame_ptr, audio_data.channels, audio_data.format) *
-                            SampleScale(audio_data.format);
-                        levels += Abs(audio);
-
-                        num_sampled++;
-                    }
-
-                    levels /= (f32)Max(1, num_sampled);
-                    levels *= normalise_scale;
+                    levels = column_levels[(usize)x] * normalise_scale;
 
                     if (x == 0) {
                         // Hard-set the history so that the filter doesn't have to ramp up and therefore
