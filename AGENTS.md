@@ -18,6 +18,7 @@ C++ style:
 - No C++ STL/standard library.
 - Minimal comments. Use them for section markers or notes not-evident from reading code. Prefer renaming variables/functions to be clearer/longer over comments.
 - Write in a Zig-like style: closer to modern C than C++.
+- Headers are for declarations; bodies go in the .cpp unless templated, constexpr, tiny or hot.
 - Liberally use ASSERT macros (or ASSERT_HOT if the codepath is known to be hot).
 - Prefer plain structs; only use RAII when the win is big
 - Naming convention: `.clang-tidy` readability-identifier-naming.
