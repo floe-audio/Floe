@@ -703,33 +703,25 @@ TEST_CASE(TestBlurPowerOfTwo) {
 }
 
 TEST_CASE(TestBlurRealisticSizes) {
-    // One period of the test pattern. Copying it is much faster than generating every byte of a large image.
-    Array<u8, 256> pattern;
-    for (auto const [i, byte] : Enumerate(pattern))
-        byte = (u8)(((i * 13) + 7) % 256);
-
-    struct TestSize {
-        u16 w, h;
-    };
+    // The narrow sizes cover 4K widths and heights without the cost of 4K images.
     for (auto const size : Array {
-             TestSize {800, 600},
-             TestSize {1920, 1080},
-             TestSize {1024, 1024},
-             TestSize {640, 480},
-             TestSize {3840, 2160},
-             TestSize {1280, 720},
+             UiSize {640, 480},
+             UiSize {1024, 1024},
+             UiSize {1920, 1080},
+             UiSize {3840, 64},
+             UiSize {64, 2160},
          }) {
+        CAPTURE(size.width);
+        CAPTURE(size.height);
         Arena result_arena {PageAllocator::Instance()};
 
-        auto const num_pixels = (usize)size.w * size.h;
-        auto rgba_data = tester.scratch_arena.Alloc<u8>(num_pixels * k_rgba_channels);
-
-        for (usize pos = 0; pos < rgba_data.size; pos += pattern.size) {
-            auto const destination = rgba_data.SubSpan(pos, pattern.size);
-            CopyMemory(destination.data, pattern.data, destination.size);
-        }
-
-        ImageBytes const original {.rgba = rgba_data.data, .size = {size.w, size.h}};
+        // Dark on the left, light on the right.
+        auto const row_bytes = (usize)size.width * k_rgba_channels;
+        auto rgba_data = tester.scratch_arena.Alloc<u8>(row_bytes * size.height);
+        for (auto const byte_index : Range(row_bytes))
+            rgba_data[byte_index] = byte_index < row_bytes / 2 ? 50 : 200;
+        for (auto const row : Range<usize>(1, size.height))
+            CopyMemory(rgba_data.data + (row * row_bytes), rgba_data.data, row_bytes);
 
         BlurredImageBackgroundOptions const options {
             .downscale_factor = 0.3f,
@@ -741,10 +733,30 @@ TEST_CASE(TestBlurRealisticSizes) {
             .blur2_alpha = 0.4f,
         };
 
-        auto const blurred =
-            CreateBlurredLibraryBackground(original, result_arena, tester.scratch_arena, options);
-        CHECK(blurred.size.width > 0);
-        CHECK(blurred.size.height > 0);
+        auto const blurred = CreateBlurredLibraryBackground({.rgba = rgba_data.data, .size = size},
+                                                            result_arena,
+                                                            tester.scratch_arena,
+                                                            options);
+        CHECK_EQ(blurred.size.width, (u16)(size.width * options.downscale_factor));
+        auto const unrounded_height = (f32)blurred.size.width * size.height / size.width;
+        CHECK_LTE(Abs((f32)blurred.size.height - unrounded_height), 1.0f);
+
+        // Dithering moves values by up to 1.
+        constexpr int k_tolerance = 1;
+        auto const value_at = [&](usize x, usize y) {
+            return (int)blurred.rgba[((y * blurred.size.width) + x) * k_rgba_channels];
+        };
+        bool rows_match = true;
+        bool brightens_rightwards = true;
+        for (auto const y : Range<usize>(blurred.size.height)) {
+            for (auto const x : Range<usize>(blurred.size.width)) {
+                if (Abs(value_at(x, y) - value_at(x, 0)) > k_tolerance) rows_match = false;
+                if (x && value_at(x, y) < value_at(x - 1, y) - k_tolerance) brightens_rightwards = false;
+            }
+        }
+        CHECK(rows_match);
+        CHECK(brightens_rightwards);
+        CHECK_GT(value_at(blurred.size.width - 1uz, 0), value_at(0, 0) + 10);
     }
 
     return k_success;
