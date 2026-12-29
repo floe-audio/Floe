@@ -15,14 +15,33 @@ struct IntRange {
 
 inline int Overlap(IntRange a, IntRange b) { return Max(0, Min(a.hi, b.hi) - Max(a.lo, b.lo) + 1); }
 
-ALWAYS_INLINE static f32 UnscaledPeak(AudioData const& audio_data, AudioSampleFormat format) {
+ALWAYS_INLINE NO_UBSAN static f32 UnscaledPeak(AudioData const& audio_data, AudioSampleFormat format) {
     auto const bytes_per_sample = BytesPerSample(format);
-    f32 peak = 0;
-    for (auto const sample_index : Range(audio_data.NumSamples()))
-        peak = Max(
-            peak,
-            Abs(LoadUnscaledSample(audio_data.interleaved_samples.data + (sample_index * bytes_per_sample),
-                                   format)));
+    auto const num_samples = audio_data.NumSamples();
+    auto const samples = audio_data.interleaved_samples.data;
+
+    // Several independent peaks, so that each step doesn't have to wait for the result of the one before.
+    constexpr usize k_num_quads = 4;
+    constexpr usize k_samples_per_step = k_num_quads * 4;
+    f32x4 quad_peaks[k_num_quads] {};
+
+    usize sample_index = 0;
+    for (; sample_index + k_samples_per_step <= num_samples; sample_index += k_samples_per_step) {
+        for (auto const quad_index : Range(k_num_quads)) {
+            auto const quad = samples + ((sample_index + (quad_index * 4)) * bytes_per_sample);
+            quad_peaks[quad_index] = Max(quad_peaks[quad_index],
+                                         Abs(LoadUnscaledSampleQuad(quad,
+                                                                    quad + bytes_per_sample,
+                                                                    quad + (2 * bytes_per_sample),
+                                                                    quad + (3 * bytes_per_sample),
+                                                                    format)));
+        }
+    }
+
+    auto const quad_peak = Max(quad_peaks[0], quad_peaks[1], quad_peaks[2], quad_peaks[3]);
+    auto peak = Max(quad_peak[0], quad_peak[1], quad_peak[2], quad_peak[3]);
+    for (; sample_index < num_samples; ++sample_index)
+        peak = Max(peak, Abs(LoadUnscaledSample(samples + (sample_index * bytes_per_sample), format)));
     return peak;
 }
 
@@ -921,6 +940,42 @@ TEST_CASE(TestWaveformImageOfAudio) {
     return k_success;
 }
 
+TEST_CASE(TestPeakAmplitude) {
+    for (auto const format :
+         Array {AudioSampleFormat::Int16, AudioSampleFormat::Int24, AudioSampleFormat::Float32}) {
+        CAPTURE((u32)format);
+        for (auto const num_samples : Range<usize>(0, 50)) {
+            CAPTURE(num_samples);
+            auto const storage = tester.scratch_arena.Alloc<u8>((num_samples * BytesPerSample(format)) +
+                                                                k_audio_data_padding_bytes);
+            // Whatever follows the final sample must not affect the peak.
+            FillMemory(storage, 0x7f);
+            for (auto const sample_index : Range(num_samples))
+                WriteSampleInFormat(storage.data + (sample_index * BytesPerSample(format)), 0.1f, format);
+            AudioData const audio {
+                .hash = SourceLocationHash(),
+                .channels = 1,
+                .sample_rate = 44100,
+                .num_frames = (u32)num_samples,
+                .format = format,
+                .interleaved_samples = storage,
+            };
+
+            if (!num_samples) CHECK_EQ(PeakAmplitude(audio), 0.0f);
+
+            for (auto const peak_index : Range(num_samples)) {
+                CAPTURE(peak_index);
+                auto const peak_sample = storage.data + (peak_index * BytesPerSample(format));
+                WriteSampleInFormat(peak_sample, -0.75f, format);
+                CHECK_EQ(PeakAmplitude(audio), -SampleAsFloat(audio, peak_index));
+                WriteSampleInFormat(peak_sample, 0.1f, format);
+            }
+        }
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterSamplePlayheadTests) {
     REGISTER_TEST(TestSamplePlayhead);
     REGISTER_TEST(TestContiguousFrames);
@@ -931,6 +986,7 @@ TEST_REGISTRATION(RegisterSamplePlayheadTests) {
     REGISTER_TEST(TestPlayheadSetupCases);
     REGISTER_TEST(TestWaveformPixels);
     REGISTER_TEST(TestWaveformImageOfAudio);
+    REGISTER_TEST(TestPeakAmplitude);
 }
 
 // ======================================================================================
