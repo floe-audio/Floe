@@ -25,7 +25,7 @@ TEST_CASE(TestScopedFloatingPointEnvironment) {
         ScopedFloatingPointEnvironment const fp_environment {{.mask_exceptions = true}};
         mxcsr_when_masking = _mm_getcsr();
         f32 volatile zero = 0;
-        f32 volatile result = zero / zero;
+        f32 volatile result = zero / zero; // NOLINT(misc-redundant-expression)
         result_is_nan = result != result;
     }
     auto const mxcsr_after_masking = _mm_getcsr();

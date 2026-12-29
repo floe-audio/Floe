@@ -53,9 +53,9 @@ struct RandomNormalDistribution {
             f64 v;
             f64 s;
             do {
-                u = RandomFloat01<f64>(seed) * 2.0 - 1.0;
-                v = RandomFloat01<f64>(seed) * 2.0 - 1.0;
-                s = u * u + v * v;
+                u = (RandomFloat01<f64>(seed) * 2.0) - 1.0;
+                v = (RandomFloat01<f64>(seed) * 2.0) - 1.0;
+                s = (u * u) + (v * v);
             } while (s >= 1.0 || s == 0.0);
             s = __builtin_sqrt(-2.0 * __builtin_log(s) / s);
             spare = v * s;
@@ -111,7 +111,7 @@ struct RandomFloatGenerator {
 PUBLIC auto& Shuffle(ContiguousContainer auto& data, u64& seed) {
     if (data.size <= 1) return data;
     for (usize i = 0; i < data.size - 1; i++) {
-        u64 const j = i + (RandomU64(seed) / (k_rand_max / (data.size - i) + 1));
+        u64 const j = i + (RandomU64(seed) / ((k_rand_max / (data.size - i)) + 1));
         ASSERT(j < data.size);
         Swap(data[i], data[j]);
     }

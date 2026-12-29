@@ -40,7 +40,7 @@ constexpr u32 Hsla(u32 hue_degrees, u32 saturation_percent, u32 lightness_percen
         if (t > 1) t -= 1;
         if (t < 1.0f / 6) return p + ((q - p) * 6 * t);
         if (t < 1.0f / 2) return q;
-        if (t < 2.0f / 3) return p + ((q - p) * (2.0f / 3 - t) * 6);
+        if (t < 2.0f / 3) return p + ((q - p) * ((2.0f / 3) - t) * 6);
         return p;
     };
 
@@ -138,7 +138,7 @@ constexpr u32 ChangeBrightness(u32 abgr, f32 brightness_factor) {
 
 constexpr u32 ChangeAlpha(u32 abgr, f32 scaling) {
     auto const new_val = (u8)Min((f32)((abgr >> k_alpha_shift) & 0xFF) * scaling, 255.0f);
-    return (abgr & k_alpha_mask_inv) | ((u32)(new_val) << k_alpha_shift);
+    return (abgr & k_alpha_mask_inv) | ((u32)new_val << k_alpha_shift);
 }
 
 union ColValues {
@@ -164,12 +164,12 @@ constexpr ColValues ConvertRgbtoHsv(ColValues rgb) {
     }
     if (rgb.r < rgb.g) {
         Swap(rgb.r, rgb.g);
-        k = -2.f / 6.f - k;
+        k = (-2.f / 6.f) - k;
     }
 
     f32 const chroma = rgb.r - (rgb.g < rgb.b ? rgb.g : rgb.b);
     return {
-        .h = Fabs(k + ((rgb.g - rgb.b) / (6.f * chroma + 1e-20f))),
+        .h = Fabs(k + ((rgb.g - rgb.b) / ((6.f * chroma) + 1e-20f))),
         .s = chroma / (rgb.r + 1e-20f),
         .v = rgb.r,
     };
@@ -187,8 +187,8 @@ constexpr ColValues ConvertHsvtoRgb(ColValues hsv) {
     auto const i = (int)hsv.h;
     f32 const f = hsv.h - (f32)i;
     f32 const p = hsv.v * (1.0f - hsv.s);
-    f32 const q = hsv.v * (1.0f - hsv.s * f);
-    f32 const t = hsv.v * (1.0f - hsv.s * (1.0f - f));
+    f32 const q = hsv.v * (1.0f - (hsv.s * f));
+    f32 const t = hsv.v * (1.0f - (hsv.s * (1.0f - f)));
 
     switch (i) {
         case 0: return {.r = hsv.v, .g = t, .b = p};

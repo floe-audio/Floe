@@ -103,11 +103,11 @@ struct StillwellMajorTom {
 
     void Process(f32 srate, f32 spl0, f32 spl1, f32& out_spl0, f32& out_spl1) {
         if constexpr (k_slider_detection_source) {
-            ospl = ospl0 * ospl0 + ospl1 * ospl1;
+            ospl = (ospl0 * ospl0) + (ospl1 * ospl1);
             if (ospl > runospl)
-                runospl = ospl + atcoef * (runospl - ospl);
+                runospl = ospl + (atcoef * (runospl - ospl));
             else
-                runospl = ospl + relcoef * (runospl - ospl);
+                runospl = ospl + (relcoef * (runospl - ospl));
             ospl = Sqrt(Max(0.0f, runospl));
             ospl *= 0.5f;
 
@@ -122,12 +122,12 @@ struct StillwellMajorTom {
         f32 det;
         if constexpr (k_slider_detection_mode) {
             ave = (aspl0 * aspl0) + (aspl1 * aspl1);
-            runave = ave + rmscoef * (runave - ave);
+            runave = ave + (rmscoef * (runave - ave));
             det = Sqrt(Max(0.0f, runave));
         } else {
             auto maxspl = Max(aspl0, aspl1);
             maxspl = maxspl * maxspl;
-            runave = maxspl + rmscoef * (runave - maxspl);
+            runave = maxspl + (rmscoef * (runave - maxspl));
             det = Sqrt(Max(0.0f, runave));
         }
         auto overdb = 2.08136898f * Log(det / cthreshv) * k_log2db;
@@ -142,9 +142,9 @@ struct StillwellMajorTom {
         overdb = Max(0.0f, overdb);
 
         if (overdb > rundb)
-            rundb = overdb + atcoef * (rundb - overdb);
+            rundb = overdb + (atcoef * (rundb - overdb));
         else
-            rundb = overdb + relcoef * (rundb - overdb);
+            rundb = overdb + (relcoef * (rundb - overdb));
         overdb = rundb;
 
         cratio = (k_slider_knee_type ? (1 + ((slider_ratio - 1) * Min(overdb, 6.0f) / 6)) : slider_ratio);
@@ -153,7 +153,8 @@ struct StillwellMajorTom {
         auto grv = Exp(gr * k_db2log);
         gain_reduction_db = -gr;
 
-        runmax = maxover + relcoef * (runmax - maxover); // highest peak for setting att/rel decays in reltime
+        runmax =
+            maxover + (relcoef * (runmax - maxover)); // highest peak for setting att/rel decays in reltime
         maxover = runmax;
 
         spl0 *= grv * makeupv;

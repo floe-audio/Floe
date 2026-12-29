@@ -33,7 +33,7 @@ constexpr double Abs(double const x) {
 constexpr double Square(double const x) { return x * x; }
 
 constexpr double SqrtHelper(double const x, double const g) {
-    return Abs(g - (x / g)) < k_tol ? g : SqrtHelper(x, (g + x / g) / 2.0);
+    return Abs(g - (x / g)) < k_tol ? g : SqrtHelper(x, (g + (x / g)) / 2.0);
 }
 
 constexpr double Sqrt(double const x) { return SqrtHelper(x, 1.0); }
@@ -63,7 +63,8 @@ constexpr double AtanPoly(double const x) {
 
 // Define an M_PI_6? Define a root 3?
 constexpr double AtanIdentity(double const x) {
-    return x <= (2. - Sqrt(3.)) ? AtanPoly(x) : (k_pi_2 / 3.) + AtanPoly((Sqrt(3.) * x - 1) / (Sqrt(3.) + x));
+    return x <= (2. - Sqrt(3.)) ? AtanPoly(x)
+                                : (k_pi_2 / 3.) + AtanPoly(((Sqrt(3.) * x) - 1) / (Sqrt(3.) + x));
 }
 
 constexpr double AtanCmplmntry(double const x) {
@@ -97,7 +98,7 @@ constexpr double Trunc(double const x) {
 constexpr double Nearest(double x) { return (x - 0.5) > Trunc(x) ? Trunc(x + 0.5) : Trunc(x); }
 
 constexpr double Fraction(double x) {
-    return (x - 0.5) > (int)x ? -(((double)(int)(x + 0.5)) - x) : x - ((double)(int)(x));
+    return (x - 0.5) > (int)x ? -(((double)(int)(x + 0.5)) - x) : x - ((double)(int)x);
 }
 
 constexpr double ExpHelper(double const r) {
@@ -132,8 +133,8 @@ constexpr int ExponentHelper(double const x, int const exp) {
 constexpr int Exponent(double const x) { return ExponentHelper(x, 0); }
 
 constexpr double LogHelper2(double const y) {
-    return 2.0 *
-           (y + Pow(y, 3) / 3.0 + Pow(y, 5) / 5.0 + Pow(y, 7) / 7.0 + Pow(y, 9) / 9.0 + Pow(y, 11) / 11.0);
+    return 2.0 * (y + (Pow(y, 3) / 3.0) + (Pow(y, 5) / 5.0) + (Pow(y, 7) / 7.0) + (Pow(y, 9) / 9.0) +
+                  (Pow(y, 11) / 11.0));
 }
 
 // log in the range 1-sqrt(10)
@@ -199,11 +200,11 @@ constexpr double Sin(double x) {
     // with a polynomial of degree 6.
     // p(x)=(((((1.9780807228056624e-23*x-5.4653984455204592e-3)*x+8.5850278026940752e-2)*x-3.8595063473619359e-1)*x+2.4826590880887231e-1)*x+8.9753139917518325e-1)*x+6.8497712357808586e-3
     double u = 1.9780807228056624e-23;
-    u = u * x + -5.4653984455204592e-3;
-    u = u * x + 8.5850278026940752e-2;
-    u = u * x + -3.8595063473619359e-1;
-    u = u * x + 2.4826590880887231e-1;
-    u = u * x + 8.9753139917518325e-1;
+    u = (u * x) + -5.4653984455204592e-3;
+    u = (u * x) + 8.5850278026940752e-2;
+    u = (u * x) + -3.8595063473619359e-1;
+    u = (u * x) + 2.4826590880887231e-1;
+    u = (u * x) + 8.9753139917518325e-1;
     return (u * x) + 6.8497712357808586e-3;
 }
 

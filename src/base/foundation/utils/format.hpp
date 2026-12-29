@@ -276,6 +276,7 @@ PUBLIC ErrorCodeOr<void> WriteCustom(Writer& writer, void const* erased_value, F
 
     else if constexpr (IsSpecializationOf<Type, DumpStructWrapper>) {
         DumpStructContext ctx {.writer = writer};
+        // NOLINTNEXTLINE(readability-redundant-parentheses): false positive
         __builtin_dump_struct(&value.value, DumpStructSprintf, ctx);
         if (ctx.pos != ArraySize(ctx.buffer)) --ctx.pos;
         TRY(writer.WriteChars(String {ctx.buffer, ctx.pos}));

@@ -29,7 +29,7 @@ inline f32x2 DoStereoWiden(f32 width, f32x2 in) {
 
 ALWAYS_INLINE auto QuadraticPowerFade(ScalarOrVectorFloat auto x) {
     using T = UnderlyingTypeOfVecOrScalar<decltype(x)>;
-    return x * (T(1.8284271f) - T(0.8284271f) * x);
+    return x * (T(1.8284271f) - (T(0.8284271f) * x));
 }
 
 inline f32x2 DoStereoWidenConstantPower(f32 width, f32x2 in) {

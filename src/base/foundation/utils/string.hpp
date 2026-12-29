@@ -56,7 +56,7 @@ PUBLIC constexpr Optional<usize> WidenToBuffer(wchar_t* out, String utf8_str) {
             if (c >= 0x10000) {
                 c -= 0x10000;
                 out[out_size++] = (wchar_t)(0xD800 | (0x3ff & (c >> 10)));
-                out[out_size++] = (wchar_t)(0xDC00 | (0x3ff & (c)));
+                out[out_size++] = (wchar_t)(0xDC00 | (0x3ff & c));
             }
         } else {
             return text_encoding_error;
@@ -87,7 +87,7 @@ PUBLIC constexpr Optional<usize> NarrowToBuffer(char* out, WString wstr) {
             out[out_size++] = (char)(0xf0 + (c >> 18));
             out[out_size++] = (char)(0x80 + ((c >> 12) & 0x3f));
             out[out_size++] = (char)(0x80 + ((c >> 6) & 0x3f));
-            out[out_size++] = (char)(0x80 + ((c) & 0x3f));
+            out[out_size++] = (char)(0x80 + (c & 0x3f));
             str += 2;
         } else if (*str >= 0xdc00 && *str < 0xe000) {
             return text_encoding_error;

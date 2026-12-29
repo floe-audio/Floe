@@ -69,7 +69,7 @@ struct Processor {
         switch (state) {
             case State::Idle: break;
             case State::Attack: {
-                output = params.attack_base + output * params.attack_coef;
+                output = params.attack_base + (output * params.attack_coef);
                 if (output >= 1.0f) {
                     output = 1.0f;
                     state = State::Decay;
@@ -77,7 +77,7 @@ struct Processor {
                 break;
             }
             case State::Decay: {
-                output = params.decay_base + output * params.decay_coef;
+                output = params.decay_base + (output * params.decay_coef);
                 if (output <= params.sustain_amount) {
                     output = params.sustain_amount;
                     state = State::Sustain;
@@ -89,7 +89,7 @@ struct Processor {
                 break;
             }
             case State::Release: {
-                output = params.release_base + output * params.release_coef;
+                output = params.release_base + (output * params.release_coef);
                 if (output <= 0.0f) Reset();
                 break;
             }

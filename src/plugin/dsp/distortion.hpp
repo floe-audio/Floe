@@ -77,7 +77,7 @@ struct DiodeCurve {
         auto const log_u = LogFast(u_high);
 
         // Polynomial approximation for middle inputs
-        auto const cubic = ((((0.0026677352f * u) - 0.061137704f) * u + 0.61860213f) * u) - 0.58201244f;
+        auto const cubic = (((((0.0026677352f * u) - 0.061137704f) * u) + 0.61860213f) * u) - 0.58201244f;
 
         // Select initial guess by range
         auto v = u < -3.5f ? u : (u < 8 ? cubic : log_u - (log_u / u_high));
@@ -273,10 +273,10 @@ struct DistortionShaper {
                 // DC is removed before saturating, as an octave fuzz's coupling cap does.
                 auto const mix = drive01;
                 auto const rectified = Fabs(input);
-                output = input * (1 - mix) + rectified * mix;
+                output = (input * (1 - mix)) + (rectified * mix);
                 octave_dc += (output - octave_dc) * octave_dc_cutoff;
                 output -= octave_dc;
-                output = Tanh(output * (1 + drive01 * 2));
+                output = Tanh(output * (1 + (drive01 * 2)));
                 break;
             }
             case DistortionType::Bitcrush: {
@@ -301,7 +301,7 @@ struct DistortionShaper {
 
                 auto const modulator = Sin(ring_phase);
                 auto const ring_amount = drive01;
-                output = input * (1 - ring_amount + ring_amount * modulator);
+                output = input * (1 - ring_amount + (ring_amount * modulator));
                 output = Tanh(output * (1 + drive01));
                 break;
             }
@@ -344,7 +344,7 @@ struct DistortionShaper {
                 break;
             }
             case DistortionType::LegacyAtan: {
-                auto const amount = (drive01 * (k_legacy_drive_max_gain - 1) + 1) / 4;
+                auto const amount = ((drive01 * (k_legacy_drive_max_gain - 1)) + 1) / 4;
                 output = (1.0f / Atan(amount)) * Atan(input * amount);
                 break;
             }
@@ -366,8 +366,8 @@ struct DistortionShaper {
                 // Buggy legacy version - saturates with the DC still in, so a hot signal flattens out.
                 auto const mix = drive01;
                 auto const rectified = Fabs(input);
-                output = input * (1 - mix) + rectified * mix;
-                output = Tanh(output * (1 + drive01 * 2));
+                output = (input * (1 - mix)) + (rectified * mix);
+                output = Tanh(output * (1 + (drive01 * 2)));
                 break;
             }
             case DistortionType::LegacyRingMod: {
@@ -379,7 +379,7 @@ struct DistortionShaper {
 
                 auto const modulator = Sin(ring_phase);
                 auto const ring_amount = drive01;
-                output = input * (1 - ring_amount + ring_amount * modulator);
+                output = input * (1 - ring_amount + (ring_amount * modulator));
                 output = Tanh(output * (1 + drive01));
                 break;
             }

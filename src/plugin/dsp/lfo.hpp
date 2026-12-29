@@ -102,7 +102,7 @@ struct LFO {
             }
             case Waveform::Sawtooth: {
                 for (u32 i = 0; i < 256; i++)
-                    table[i] = 2.0f * ((f32)i / 255.0f) - 1.0f;
+                    table[i] = (2.0f * ((f32)i / 255.0f)) - 1.0f;
                 table[256] = -1.0f;
                 break;
             }

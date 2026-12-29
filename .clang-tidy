@@ -25,6 +25,7 @@ Checks: '-*,
   clang-analyzer-optin.cplusplus.VirtualCall
   concurrency-mt-unsafe,
   cppcoreguidelines-interfaces-global-init,
+  misc-redundant-expression,
   misc-unused-using-decls,
   modernize-use-auto,
   modernize-use-nullptr,
@@ -44,8 +45,8 @@ Checks: '-*,
 
 # IMPROVE: use readibility-identifier-length
 
-# NOTE: bit of a hack - it requires that this folder is called floe
-HeaderFilterRegex: '.*floe/src.*' # only check our code
+# Only check our code. Header paths are relative to the repo root, as they are in compile_commands.json.
+HeaderFilterRegex: '^(\./)?src/.*'
 WarningsAsErrors: '*'
 
 CheckOptions:

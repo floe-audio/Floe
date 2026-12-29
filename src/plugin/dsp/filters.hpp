@@ -180,30 +180,30 @@ static Coeffs Coefficients(Params const& p) {
 
         switch (type) {
             case Type::Peaking: {
-                b0 = 1.0 + alpha * a;
+                b0 = 1.0 + (alpha * a);
                 b1 = -2.0 * tcos;
-                b2 = 1.0 - alpha * a;
-                a0 = 1.0 + alpha / a;
+                b2 = 1.0 - (alpha * a);
+                a0 = 1.0 + (alpha / a);
                 a1 = -2.0 * tcos;
-                a2 = 1.0 - alpha / a;
+                a2 = 1.0 - (alpha / a);
                 break;
             }
             case Type::LowShelf: {
-                b0 = a * ((a + 1.0) - (a - 1.0) * tcos + beta * tsin);
-                b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * tcos);
-                b2 = a * ((a + 1.0) - (a - 1.0) * tcos - beta * tsin);
-                a0 = (a + 1.0) + (a - 1.0) * tcos + beta * tsin;
-                a1 = -2.0 * ((a - 1.0) + (a + 1.0) * tcos);
-                a2 = (a + 1.0) + (a - 1.0) * tcos - beta * tsin;
+                b0 = a * ((a + 1.0) - ((a - 1.0) * tcos) + (beta * tsin));
+                b1 = 2.0 * a * ((a - 1.0) - ((a + 1.0) * tcos));
+                b2 = a * ((a + 1.0) - ((a - 1.0) * tcos) - (beta * tsin));
+                a0 = (a + 1.0) + ((a - 1.0) * tcos) + (beta * tsin);
+                a1 = -2.0 * ((a - 1.0) + ((a + 1.0) * tcos));
+                a2 = (a + 1.0) + ((a - 1.0) * tcos) - (beta * tsin);
                 break;
             }
             case Type::HighShelf: {
-                b0 = a * ((a + 1.0) + (a - 1.0) * tcos + beta * tsin);
-                b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * tcos);
-                b2 = a * ((a + 1.0) + (a - 1.0) * tcos - beta * tsin);
-                a0 = (a + 1.0) - (a - 1.0) * tcos + beta * tsin;
-                a1 = 2.0 * ((a - 1.0) - (a + 1.0) * tcos);
-                a2 = (a + 1.0) - (a - 1.0) * tcos - beta * tsin;
+                b0 = a * ((a + 1.0) + ((a - 1.0) * tcos) + (beta * tsin));
+                b1 = -2.0 * a * ((a - 1.0) + ((a + 1.0) * tcos));
+                b2 = a * ((a + 1.0) + ((a - 1.0) * tcos) - (beta * tsin));
+                a0 = (a + 1.0) - ((a - 1.0) * tcos) + (beta * tsin);
+                a1 = 2.0 * ((a - 1.0) - ((a + 1.0) * tcos));
+                a2 = (a + 1.0) - ((a - 1.0) * tcos) - (beta * tsin);
                 break;
             }
             default: PanicIfReached();
@@ -570,7 +570,7 @@ struct CachedHelpers {
         h_2r = 2.0f * r_coeff;
         h_4r = 4.0f * r_coeff;
         h_2rag = h_2r + g_coeff;
-        divisor = 1.0f + (h_2r * g_coeff) + g_coeff * g_coeff;
+        divisor = 1.0f + (h_2r * g_coeff) + (g_coeff * g_coeff);
     }
 
     f32 g_coeff, r_coeff, k_coeff;
@@ -579,13 +579,13 @@ struct CachedHelpers {
 
 template <ScalarOrVector<f32> FloatType>
 inline void Process(FloatType in, FloatType& out, Data<FloatType>& d, Type type, CachedHelpers const& c) {
-    auto hp = (in - c.h_2rag * d.z1_a - d.z2_a) / c.divisor;
+    auto hp = (in - (c.h_2rag * d.z1_a) - d.z2_a) / c.divisor;
     auto g = c.g_coeff;
     auto bp = (hp * g) + d.z1_a;
     auto lp = (bp * g) + d.z2_a;
 
-    d.z1_a = g * hp + bp;
-    d.z2_a = g * bp + lp;
+    d.z1_a = (g * hp) + bp;
+    d.z2_a = (g * bp) + lp;
 
     switch (type) {
         case Type::Lowpass: {
