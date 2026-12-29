@@ -55,8 +55,14 @@ TEST_CASE(TestHashTable) {
             CHECK(v && *v == 113);
         }
 
-        for (auto const i : Range(10000uz))
+        constexpr usize k_num_keys = 2000;
+        for (auto const i : Range(k_num_keys))
             CHECK(tab.Insert(Format(a, "key{}", i), i));
+        for (auto const i : Range(k_num_keys)) {
+            auto const v = tab.Find(Format(a, "key{}", i));
+            REQUIRE(v);
+            CHECK_EQ(*v, i);
+        }
 
         // test Assign()
         DynamicHashTable<String, usize, nullptr, k_ordering> other {a, 16u};
