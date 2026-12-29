@@ -243,7 +243,8 @@ static bool EventWheel(AppWindow& window, PuglScrollEvent const& scroll_event) {
     window.frame_state.modifiers = CreateModifierFlags(scroll_event.state);
 
     // IMPROVE: support horizontal scrolling
-    if (scroll_event.direction != PUGL_SCROLL_UP && scroll_event.direction != PUGL_SCROLL_DOWN) return false;
+    // Don't check the direction: a trackpad swipe that's not perfectly vertical is PUGL_SCROLL_SMOOTH.
+    if (scroll_event.dy == 0) return false;
 
     auto const delta_lines = (f32)scroll_event.dy;
     window.frame_state.mouse_scroll_delta_in_lines += delta_lines;
