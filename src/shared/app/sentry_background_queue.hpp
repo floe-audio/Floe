@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "base/diagnostics/logger.hpp"
 #include "base/os/threading.hpp"
 #include "base/threading/thread_extra.hpp"
 
