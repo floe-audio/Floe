@@ -495,7 +495,7 @@ TEST_CASE(TestFormat) {
 
     SUBCASE("other scalar types") {
         enum class CountedEnum : u8 { Aye, Bee, Count };
-        enum class UncountedEnum : s16 { Negative = -5 };
+        enum class UncountedEnum : s8 { Negative = -5 };
         CHECK_EQ(Format(a, "{} {5}", CountedEnum::Bee, CountedEnum::Aye), "Bee   Aye"_s);
         CHECK_EQ(Format(a, "{}", UncountedEnum::Negative), "-5"_s);
         CHECK_EQ(Format(a, "{} {6} {} {3}", true, false, 'c', 'd'), "true  false c   d"_s);
