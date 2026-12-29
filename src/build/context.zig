@@ -31,6 +31,9 @@ pub const Options = struct {
     targets: ?[]const u8,
     screenshot_presets: ?[]const u8,
     doc_screenshots: bool,
+    screenshot_id: ?[]const u8,
+    screenshot_preset: ?[]const u8,
+    screenshot_out: ?[]const u8,
 };
 
 pub const BuildContext = struct {

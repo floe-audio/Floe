@@ -571,6 +571,21 @@ pub fn build(b: *std.Build) void {
         .targets = b.option([]const u8, "targets", "Target operating system"),
         .screenshot_presets = screenshot_presets,
         .doc_screenshots = rendering_doc_screenshots,
+        .screenshot_id = b.option(
+            []const u8,
+            "screenshot-id",
+            "The screenshot to take: for the screenshot step, a name for floe-standalone's screenshot command (default: the whole window as it is); for " ++ gen_doc_screenshots_step_name ++ ", the output PNG stem of the only one to generate (default: all)",
+        ),
+        .screenshot_preset = b.option(
+            []const u8,
+            "screenshot-preset",
+            "Preset for the screenshot step to load (default: test_files/presets/sine.floe-preset)",
+        ),
+        .screenshot_out = b.option(
+            []const u8,
+            "screenshot-out",
+            "Where the screenshot step writes its PNG (default: " ++ dev_screenshots_dir ++ "/<screenshot-id or 'window'>.png)",
+        ),
     };
 
     const floe_version_string = blk: {
@@ -3401,25 +3416,13 @@ fn doTarget(
         const installed = configure_binaries.installProcessedExecutable(exe, null, false, cfg.install_subdir);
         top_level_steps.install_bin.dependOn(installed.step);
 
-        const screenshot_id = ctx.b.option(
-            []const u8,
-            "screenshot-id",
-            "The screenshot to take: for the screenshot step, a name for floe-standalone's screenshot command (default: the whole window as it is); for " ++ gen_doc_screenshots_step_name ++ ", the output PNG stem of the only one to generate (default: all)",
-        );
+        const screenshot_id = options.screenshot_id;
 
         // Sees the test libraries and the real library and preset folders, but none of the real preferences, and
         // loads a preset that needs nothing installed unless another is given.
         if (targetCanRunNatively(cfg.target)) {
-            const preset = ctx.b.option(
-                []const u8,
-                "screenshot-preset",
-                "Preset for the screenshot step to load (default: test_files/presets/sine.floe-preset)",
-            ) orelse "test_files/presets/sine.floe-preset";
-            const out_path = ctx.b.option(
-                []const u8,
-                "screenshot-out",
-                "Where the screenshot step writes its PNG (default: " ++ dev_screenshots_dir ++ "/<screenshot-id or 'window'>.png)",
-            ) orelse blk: {
+            const preset = options.screenshot_preset orelse "test_files/presets/sine.floe-preset";
+            const out_path = options.screenshot_out orelse blk: {
                 const stem = ctx.b.allocator.dupe(u8, screenshot_id orelse "window") catch @panic("OOM");
                 std.mem.replaceScalar(u8, stem, ':', '-');
                 ctx.b.root.root_dir.handle.createDirPath(ctx.b.graph.io, dev_screenshots_dir) catch |err|
