@@ -347,7 +347,8 @@ static LevelTracking MeasureLevelTracking(DistortionType type, f32 drive) {
 }
 
 TEST_CASE(TestWavefolderLevelTracksInputUnlikeLegacyFoldback) {
-    for (auto const drive : Array {0.1f, 0.5f, 1.0f}) {
+    constexpr f32 k_low_drive = 0.1f;
+    for (auto const drive : Array {k_low_drive, 0.5f, 1.0f}) {
         CAPTURE(drive);
         auto const legacy = MeasureLevelTracking(DistortionType::LegacyFoldback, drive);
         auto const wavefolder = MeasureLevelTracking(DistortionType::Wavefolder, drive);
@@ -364,13 +365,13 @@ TEST_CASE(TestWavefolderLevelTracksInputUnlikeLegacyFoldback) {
         CHECK_GT(legacy.inversion_db, 4.0f);
         CHECK_LT(wavefolder.inversion_db, 2.0f);
         CHECK_LT(wavefolder.worst_boost_db, hard_clip.worst_boost_db + 3);
-    }
 
-    // The legacy curve is worst at low drive, where its pre-gain moves fastest.
-    auto const legacy_low = MeasureLevelTracking(DistortionType::LegacyFoldback, 0.1f);
-    auto const wavefolder_low = MeasureLevelTracking(DistortionType::Wavefolder, 0.1f);
-    CHECK_GT(legacy_low.worst_boost_db, 5.0f);
-    CHECK_LT(wavefolder_low.worst_boost_db, 3.0f);
+        // The legacy curve is worst at low drive, where its pre-gain moves fastest.
+        if (drive == k_low_drive) {
+            CHECK_GT(legacy.worst_boost_db, 5.0f);
+            CHECK_LT(wavefolder.worst_boost_db, 3.0f);
+        }
+    }
     return k_success;
 }
 
