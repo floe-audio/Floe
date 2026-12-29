@@ -35,11 +35,37 @@
 #include "plugin/gui/framework/app_window_sizes.hpp"
 #include "standalone_device_manager.hpp"
 
+#if IS_LINUX
+#include <poll.h>
+
+#define KeyCode XKeyCode
+#define Font    XFont
+#include <X11/Xlib.h>
+#undef KeyCode
+#undef Font
+#endif
+
 // A very simple 'standalone' host for development purposes.
 // The wrapper (window, event loop, audio/MIDI devices) persists while the plugin (DSO, CLAP entry,
 // plugin instance, GUI) can be loaded and unloaded multiple times to support hot-reloading.
 
 constexpr UiSize32 k_invalid_ui_size = {0, 0};
+
+static PuglStatus UpdateGuiWorld(PuglWorld* world) {
+    constexpr f64 k_max_wait_seconds = 1.0 / 60.0;
+#if IS_LINUX
+    // On X11, puglUpdate only draws once its whole timeout has passed, which would delay the response to
+    // every input. So we wait for the first event ourselves.
+    auto display = (Display*)puglGetNativeWorld(world);
+    if (!XPending(display)) {
+        pollfd fd {.fd = ConnectionNumber(display), .events = POLLIN, .revents = 0};
+        poll(&fd, 1, (int)(k_max_wait_seconds * 1000));
+    }
+    return puglUpdate(world, 0);
+#else
+    return puglUpdate(world, k_max_wait_seconds);
+#endif
+}
 
 struct ClapEntrySource {
     clap_plugin_entry const* entry; // always valid after construction
@@ -1443,7 +1469,7 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
         if (!standalone.gui_world) {
             SleepThisThread(16);
         } else {
-            auto const st = puglUpdate(standalone.gui_world, 1.0 / 60.0);
+            auto const st = UpdateGuiWorld(standalone.gui_world);
             if (st != PUGL_SUCCESS && st != PUGL_FAILURE) return ErrorCode {st};
         }
 
