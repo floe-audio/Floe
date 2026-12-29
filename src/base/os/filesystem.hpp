@@ -35,11 +35,12 @@ ErrorCode FilesystemErrnoErrorCode(s64 error_code,
 // File API
 // =======================================================================================================
 struct FileMode {
-    // Open for reading if it exists.
+    // Open for reading if it exists. Others can still rename, replace or delete the file, as they can on
+    // Unix.
     static constexpr FileMode Read() {
         return {
             .capability = Capability::Read,
-            .win32_share = Share::Read,
+            .win32_share = Share::Read | Share::DeleteRename,
             .creation = Creation::OpenExisting,
             .everyone_read_write = false,
         };
@@ -126,7 +127,7 @@ struct FileMode {
     };
 
     Capability capability = Capability::Read;
-    Share win32_share = Share::Read;
+    Share win32_share = Share::Read | Share::DeleteRename;
     Creation creation = Creation::OpenExisting;
 
     // Add extra permissions to the file so that any user on the system can read and write to it.

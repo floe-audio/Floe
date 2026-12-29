@@ -1277,6 +1277,15 @@ TEST_CASE(TestFileApi) {
         CHECK_EQ(TRY(ReadEntireFile(filename1, scratch_arena)), "newer"_s);
         CHECK(TRY(folder_has_only_this_file()));
 
+        // The same goes for a reader that opened it in the default way.
+        {
+            auto reader = TRY(OpenFile(filename1, FileMode::Read()));
+            TRY(WriteFileAtomically(filename1, "newest"_s));
+            CHECK_EQ(TRY(reader.ReadWholeFile(scratch_arena)), "newer"_s);
+        }
+        CHECK_EQ(TRY(ReadEntireFile(filename1, scratch_arena)), "newest"_s);
+        CHECK(TRY(folder_has_only_this_file()));
+
         // Nothing is left behind on failure.
         auto const missing_folder_file = path::Join(scratch_arena, Array {dir, "missing-folder", "file"});
         CHECK(WriteFileAtomically(missing_folder_file, k_data).HasError());
