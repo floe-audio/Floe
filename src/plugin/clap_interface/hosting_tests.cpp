@@ -597,11 +597,14 @@ TEST_CASE(TestHostingClap) {
 
     struct Fixture {
         [[maybe_unused]] Fixture(tests::Tester&) {}
-        [[maybe_unused]] ~Fixture() {}
+        ~Fixture() {
+            if (entry_to_deinit) entry_to_deinit->deinit();
+        }
         BoundedString<path::k_max> clap_binary_path {};
         BoundedString<path::k_max> clap_dso_or_bundle_path {}; // null terminated
         bool initialised = false;
         Optional<LibraryHandle> handle = {}; // there is no need to unload the library
+        clap_plugin_entry const* entry_to_deinit = nullptr;
     };
 
     auto& fixture = CreateOrFetchFixtureObject<Fixture>(tester);
@@ -687,372 +690,374 @@ TEST_CASE(TestHostingClap) {
             for (auto const plugin : all_plugins)
                 plugin->destroy(plugin);
         }
+    }
 
-        SUBCASE("plugin") {
-            TestHost test_host {};
+    SUBCASE("plugin") {
+        // As in a real host, one init serves many plugin instances. It's slow: it parses our debug info.
+        REQUIRE(entry->init(fixture.clap_dso_or_bundle_path.data.data));
+        fixture.entry_to_deinit = entry;
 
-            auto factory = (clap_plugin_factory const*)entry->get_factory(CLAP_PLUGIN_FACTORY_ID);
-            REQUIRE(factory);
-            CHECK_EQ(factory->get_plugin_count(factory), 1u);
-            auto const plugin_id = factory->get_plugin_descriptor(factory, 0)->id;
+        TestHost test_host {};
 
-            auto const plugin = factory->create_plugin(factory, &test_host.host, plugin_id);
-            REQUIRE(plugin);
-            test_host.plugin_created = true;
+        auto factory = (clap_plugin_factory const*)entry->get_factory(CLAP_PLUGIN_FACTORY_ID);
+        REQUIRE(factory);
+        CHECK_EQ(factory->get_plugin_count(factory), 1u);
+        auto const plugin_id = factory->get_plugin_descriptor(factory, 0)->id;
 
-            DEFER { plugin->destroy(plugin); };
+        auto const plugin = factory->create_plugin(factory, &test_host.host, plugin_id);
+        REQUIRE(plugin);
+        test_host.plugin_created = true;
 
-            SUBCASE("no init") {}
+        DEFER { plugin->destroy(plugin); };
 
-            SUBCASE("init") {
-                REQUIRE(plugin->init(plugin));
+        SUBCASE("no init") {}
 
-                SUBCASE("empty") {
-                    ProcessWithState(tester,
-                                     plugin,
-                                     test_host,
-                                     {},
-                                     {
-                                         .seed = 0xca7,
-                                         .num_frames = 132,
-                                         .num_channels = 2,
-                                         .sample_rate = 44100,
-                                         .min_block_size = 1,
-                                         .max_block_size = 32,
-                                         .constant_block_size = 0,
-                                         .events = {},
-                                         .capture_output = false,
-                                     });
+        SUBCASE("init") {
+            REQUIRE(plugin->init(plugin));
+
+            SUBCASE("empty") {
+                ProcessWithState(tester,
+                                 plugin,
+                                 test_host,
+                                 {},
+                                 {
+                                     .seed = 0xca7,
+                                     .num_frames = 132,
+                                     .num_channels = 2,
+                                     .sample_rate = 44100,
+                                     .min_block_size = 1,
+                                     .max_block_size = 32,
+                                     .constant_block_size = 0,
+                                     .events = {},
+                                     .capture_output = false,
+                                 });
+            }
+
+            SUBCASE("swapped min and max block size") {
+                REQUIRE(plugin->activate(plugin, 44100, 1024, 1));
+                DEFER { plugin->deactivate(plugin); };
+
+                Thread audio_thread {};
+                audio_thread.Start(
+                    [&] {
+                        test_host.audio_thread_id.Store(CurrentThreadId(), StoreMemoryOrder::Relaxed);
+                        REQUIRE(plugin->start_processing(plugin));
+                        DEFER { plugin->stop_processing(plugin); };
+                        Process(tester,
+                                plugin,
+                                tester.scratch_arena,
+                                {
+                                    .seed = 0xca7,
+                                    .num_frames = 2048,
+                                    .num_channels = 2,
+                                    .sample_rate = 44100,
+                                    .min_block_size = 1,
+                                    .max_block_size = 1024,
+                                    .constant_block_size = 1024,
+                                    .events = {},
+                                    .capture_output = false,
+                                });
+                    },
+                    "audio");
+                audio_thread.Join();
+            }
+
+            SUBCASE("render does not depend on block size") {
+                // Notes are staggered like a hand-played chord so they land at different points within
+                // the internal sub-blocks. Layer 1 plays them directly; layer 0 arpeggiates them with
+                // random note order and humanise. White noise voices take their seed from the master
+                // random seed, so any change in the order of random draws makes the noise different.
+                auto const make_events = [&]() {
+                    EventQueue events {};
+                    auto const on = [&](u32 time, u7 note) {
+                        events.AppendMidiMessage(tester.scratch_arena, time, MidiMessage::NoteOn(note, 90));
+                    };
+                    auto const off = [&](u32 time, u7 note) {
+                        events.AppendMidiMessage(tester.scratch_arena, time, MidiMessage::NoteOff(note));
+                    };
+                    on(1000, 60);
+                    on(1003, 64);
+                    on(1011, 67);
+                    on(1030, 71);
+                    off(9000, 60);
+                    off(9005, 64);
+                    on(9013, 62);
+                    off(9020, 67);
+                    off(9021, 71);
+                    on(14000, 65);
+                    on(14002, 69);
+                    on(14019, 72);
+                    off(22000, 62);
+                    off(22010, 65);
+                    off(22011, 69);
+                    off(22030, 72);
+                    return events;
+                };
+
+                auto const render = [&](u32 constant_block_size, u64 seed) {
+                    return ProcessWithState(tester,
+                                            plugin,
+                                            test_host,
+                                            StateProperties::Sine | StateProperties::WhiteNoise |
+                                                StateProperties::ArpWithRandomness,
+                                            {
+                                                .seed = seed,
+                                                .num_frames = 30000,
+                                                .num_channels = 2,
+                                                .sample_rate = 44100,
+                                                .min_block_size = 1,
+                                                .max_block_size = 1024,
+                                                .constant_block_size = constant_block_size,
+                                                .events = make_events(),
+                                                .transport_playing = true,
+                                                .capture_output = true,
+                                            });
+                };
+
+                auto const reference = render(512, 0);
+                REQUIRE(reference.size == 2);
+                {
+                    f32 peak = 0;
+                    for (auto const channel : reference)
+                        for (auto const sample : channel)
+                            peak = Max(peak, Abs(sample));
+                    CHECK_GT(peak, 0.01f);
                 }
 
-                SUBCASE("swapped min and max block size") {
-                    REQUIRE(plugin->activate(plugin, 44100, 1024, 1));
-                    DEFER { plugin->deactivate(plugin); };
+                struct BlockSizes {
+                    u32 constant_block_size;
+                    u64 seed;
+                };
+                for (auto const block_sizes :
+                     ArrayT<BlockSizes>({{512, 0}, {441, 0}, {0, 0xf00d}, {0, 0xbead}})) {
+                    auto const other = render(block_sizes.constant_block_size, block_sizes.seed);
+                    REQUIRE(other.size == 2);
+                    f32 max_difference = 0;
+                    for (auto const channel_index : Range(2u))
+                        for (auto const frame : Range(30000u))
+                            max_difference =
+                                Max(max_difference,
+                                    Abs(reference[channel_index][frame] - other[channel_index][frame]));
+                    tester.log.Info("block size {} (seed {}): max difference {}",
+                                    block_sizes.constant_block_size,
+                                    block_sizes.seed,
+                                    max_difference);
+                    CHECK_LT(max_difference, 0.01f);
+                }
+            }
 
+            SUBCASE("reset keeps state loaded while active") {
+                // Hosts may call reset() after we've loaded state but before the audio thread has picked
+                // it up. The new state must still reach the audio thread.
+                LoadState(
+                    tester,
+                    plugin,
+                    REQUIRE_UNWRAP(MakeState(tester.scratch_arena,
+                                             StateProperties::Sine | StateProperties::FirstLayerMuted)));
+                REQUIRE(plugin->activate(plugin, 44100, 1, 1024));
+                DEFER { plugin->deactivate(plugin); };
+
+                auto const run_on_audio_thread = [&](auto&& function) {
                     Thread audio_thread {};
                     audio_thread.Start(
                         [&] {
                             test_host.audio_thread_id.Store(CurrentThreadId(), StoreMemoryOrder::Relaxed);
                             REQUIRE(plugin->start_processing(plugin));
                             DEFER { plugin->stop_processing(plugin); };
-                            Process(tester,
-                                    plugin,
-                                    tester.scratch_arena,
-                                    {
-                                        .seed = 0xca7,
-                                        .num_frames = 2048,
-                                        .num_channels = 2,
-                                        .sample_rate = 44100,
-                                        .min_block_size = 1,
-                                        .max_block_size = 1024,
-                                        .constant_block_size = 1024,
-                                        .events = {},
-                                        .capture_output = false,
-                                    });
+                            function();
                         },
                         "audio");
                     audio_thread.Join();
-                }
+                };
 
-                SUBCASE("render does not depend on block size") {
-                    // Notes are staggered like a hand-played chord so they land at different points within
-                    // the internal sub-blocks. Layer 1 plays them directly; layer 0 arpeggiates them with
-                    // random note order and humanise. White noise voices take their seed from the master
-                    // random seed, so any change in the order of random draws makes the noise different.
-                    auto const make_events = [&]() {
-                        EventQueue events {};
-                        auto const on = [&](u32 time, u7 note) {
-                            events.AppendMidiMessage(tester.scratch_arena,
-                                                     time,
-                                                     MidiMessage::NoteOn(note, 90));
-                        };
-                        auto const off = [&](u32 time, u7 note) {
-                            events.AppendMidiMessage(tester.scratch_arena, time, MidiMessage::NoteOff(note));
-                        };
-                        on(1000, 60);
-                        on(1003, 64);
-                        on(1011, 67);
-                        on(1030, 71);
-                        off(9000, 60);
-                        off(9005, 64);
-                        on(9013, 62);
-                        off(9020, 67);
-                        off(9021, 71);
-                        on(14000, 65);
-                        on(14002, 69);
-                        on(14019, 72);
-                        off(22000, 62);
-                        off(22010, 65);
-                        off(22011, 69);
-                        off(22030, 72);
-                        return events;
+                auto const process_options = [&](EventQueue events) {
+                    return ProcessTestOptions {
+                        .seed = 0x5e7,
+                        .num_frames = 8820,
+                        .num_channels = 2,
+                        .sample_rate = 44100,
+                        .min_block_size = 1,
+                        .max_block_size = 1024,
+                        .constant_block_size = 0,
+                        .events = events,
+                        .capture_output = true,
                     };
+                };
 
-                    auto const render = [&](u32 constant_block_size, u64 seed) {
-                        return ProcessWithState(tester,
-                                                plugin,
-                                                test_host,
-                                                StateProperties::Sine | StateProperties::WhiteNoise |
-                                                    StateProperties::ArpWithRandomness,
-                                                {
-                                                    .seed = seed,
-                                                    .num_frames = 30000,
-                                                    .num_channels = 2,
-                                                    .sample_rate = 44100,
-                                                    .min_block_size = 1,
-                                                    .max_block_size = 1024,
-                                                    .constant_block_size = constant_block_size,
-                                                    .events = make_events(),
-                                                    .transport_playing = true,
-                                                    .capture_output = true,
-                                                });
-                    };
+                run_on_audio_thread(
+                    [&] { Process(tester, plugin, tester.scratch_arena, process_options({})); });
 
-                    auto const reference = render(512, 0);
-                    REQUIRE(reference.size == 2);
-                    {
-                        f32 peak = 0;
-                        for (auto const channel : reference)
-                            for (auto const sample : channel)
-                                peak = Max(peak, Abs(sample));
-                        CHECK_GT(peak, 0.01f);
-                    }
+                LoadState(tester,
+                          plugin,
+                          REQUIRE_UNWRAP(MakeState(tester.scratch_arena, StateProperties::Sine)));
 
-                    struct BlockSizes {
-                        u32 constant_block_size;
-                        u64 seed;
-                    };
-                    for (auto const block_sizes :
-                         ArrayT<BlockSizes>({{512, 0}, {441, 0}, {0, 0xf00d}, {0, 0xbead}})) {
-                        auto const other = render(block_sizes.constant_block_size, block_sizes.seed);
-                        REQUIRE(other.size == 2);
-                        f32 max_difference = 0;
-                        for (auto const channel_index : Range(2u))
-                            for (auto const frame : Range(30000u))
-                                max_difference =
-                                    Max(max_difference,
-                                        Abs(reference[channel_index][frame] - other[channel_index][frame]));
-                        tester.log.Info("block size {} (seed {}): max difference {}",
-                                        block_sizes.constant_block_size,
-                                        block_sizes.seed,
-                                        max_difference);
-                        CHECK_LT(max_difference, 0.01f);
-                    }
-                }
+                EventQueue events {};
+                events.AppendMidiMessage(tester.scratch_arena, 0, MidiMessage::NoteOn(60, 100, 0));
+                Span<Span<f32>> output {};
+                run_on_audio_thread([&] {
+                    plugin->reset(plugin);
+                    output = Process(tester, plugin, tester.scratch_arena, process_options(events));
+                });
 
-                SUBCASE("reset keeps state loaded while active") {
-                    // Hosts may call reset() after we've loaded state but before the audio thread has picked
-                    // it up. The new state must still reach the audio thread.
-                    LoadState(
-                        tester,
-                        plugin,
-                        REQUIRE_UNWRAP(MakeState(tester.scratch_arena,
-                                                 StateProperties::Sine | StateProperties::FirstLayerMuted)));
-                    REQUIRE(plugin->activate(plugin, 44100, 1, 1024));
-                    DEFER { plugin->deactivate(plugin); };
+                f32 peak = 0;
+                for (auto const channel : output)
+                    for (auto const sample : channel)
+                        peak = Max(peak, Abs(sample));
+                CHECK_GT(peak, 0.01f);
+            }
 
-                    auto const run_on_audio_thread = [&](auto&& function) {
-                        Thread audio_thread {};
-                        audio_thread.Start(
-                            [&] {
-                                test_host.audio_thread_id.Store(CurrentThreadId(), StoreMemoryOrder::Relaxed);
-                                REQUIRE(plugin->start_processing(plugin));
-                                DEFER { plugin->stop_processing(plugin); };
-                                function();
-                            },
-                            "audio");
-                        audio_thread.Join();
-                    };
-
-                    auto const process_options = [&](EventQueue events) {
-                        return ProcessTestOptions {
-                            .seed = 0x5e7,
-                            .num_frames = 8820,
-                            .num_channels = 2,
-                            .sample_rate = 44100,
-                            .min_block_size = 1,
-                            .max_block_size = 1024,
-                            .constant_block_size = 0,
-                            .events = events,
-                            .capture_output = true,
-                        };
-                    };
-
-                    run_on_audio_thread(
-                        [&] { Process(tester, plugin, tester.scratch_arena, process_options({})); });
-
-                    LoadState(tester,
-                              plugin,
-                              REQUIRE_UNWRAP(MakeState(tester.scratch_arena, StateProperties::Sine)));
-
+            SUBCASE("all notes off and all sound off") {
+                auto const tail_peak = [&](Optional<u7> cc_num) {
                     EventQueue events {};
-                    events.AppendMidiMessage(tester.scratch_arena, 0, MidiMessage::NoteOn(60, 100, 0));
-                    Span<Span<f32>> output {};
-                    run_on_audio_thread([&] {
-                        plugin->reset(plugin);
-                        output = Process(tester, plugin, tester.scratch_arena, process_options(events));
-                    });
-
+                    events.AppendMidiMessage(tester.scratch_arena, 0, MidiMessage::NoteOn(60, 100, 3));
+                    if (cc_num) {
+                        MidiMessage cc {};
+                        cc.SetTypeAndChannelNum(MidiMessageType::ControlChange, 3);
+                        cc.SetCCNum(*cc_num);
+                        events.AppendMidiMessage(tester.scratch_arena, 4410, cc);
+                    }
+                    auto const output = ProcessWithState(tester,
+                                                         plugin,
+                                                         test_host,
+                                                         StateProperties::Sine,
+                                                         {
+                                                             .seed = 0x5107,
+                                                             .num_frames = 88200,
+                                                             .num_channels = 2,
+                                                             .sample_rate = 44100,
+                                                             .min_block_size = 1,
+                                                             .max_block_size = 1024,
+                                                             .constant_block_size = 0,
+                                                             .events = events,
+                                                             .capture_output = true,
+                                                         });
                     f32 peak = 0;
                     for (auto const channel : output)
-                        for (auto const sample : channel)
+                        for (auto const sample : channel.SubSpan(77175))
                             peak = Max(peak, Abs(sample));
-                    CHECK_GT(peak, 0.01f);
+                    return peak;
+                };
+
+                CHECK_GT(tail_peak(k_nullopt), 0.01f);
+                CHECK_LT(tail_peak((u7)123), 0.0001f);
+                CHECK_LT(tail_peak((u7)120), 0.0001f);
+            }
+
+            SUBCASE("note on") {
+                EventQueue events {};
+                events.AppendMidiMessage(tester.scratch_arena, 0, MidiMessage::NoteOn(60, 100, 0));
+
+                SUBCASE("sine") {
+                    ProcessWithState(tester,
+                                     plugin,
+                                     test_host,
+                                     StateProperties::Sine,
+                                     {
+                                         .seed = 0xbee,
+                                         .num_frames = 44100,
+                                         .num_channels = 2,
+                                         .sample_rate = 20000,
+                                         .min_block_size = 1,
+                                         .max_block_size = 1024,
+                                         .constant_block_size = 0,
+                                         .events = events,
+                                         .capture_output = true,
+                                     });
                 }
 
-                SUBCASE("all notes off and all sound off") {
-                    auto const tail_peak = [&](Optional<u7> cc_num) {
-                        EventQueue events {};
-                        events.AppendMidiMessage(tester.scratch_arena, 0, MidiMessage::NoteOn(60, 100, 3));
-                        if (cc_num) {
-                            MidiMessage cc {};
-                            cc.SetTypeAndChannelNum(MidiMessageType::ControlChange, 3);
-                            cc.SetCCNum(*cc_num);
-                            events.AppendMidiMessage(tester.scratch_arena, 4410, cc);
-                        }
-                        auto const output = ProcessWithState(tester,
-                                                             plugin,
-                                                             test_host,
-                                                             StateProperties::Sine,
-                                                             {
-                                                                 .seed = 0x5107,
-                                                                 .num_frames = 88200,
-                                                                 .num_channels = 2,
-                                                                 .sample_rate = 44100,
-                                                                 .min_block_size = 1,
-                                                                 .max_block_size = 1024,
-                                                                 .constant_block_size = 0,
-                                                                 .events = events,
-                                                                 .capture_output = true,
-                                                             });
-                        f32 peak = 0;
-                        for (auto const channel : output)
-                            for (auto const sample : channel.SubSpan(77175))
-                                peak = Max(peak, Abs(sample));
-                        return peak;
-                    };
-
-                    CHECK_GT(tail_peak(k_nullopt), 0.01f);
-                    CHECK_LT(tail_peak((u7)123), 0.0001f);
-                    CHECK_LT(tail_peak((u7)120), 0.0001f);
+                SUBCASE("white noise") {
+                    ProcessWithState(tester,
+                                     plugin,
+                                     test_host,
+                                     StateProperties::WhiteNoise,
+                                     {
+                                         .seed = 0xd09,
+                                         .num_frames = 44100,
+                                         .num_channels = 2,
+                                         .sample_rate = 96000,
+                                         .min_block_size = 1,
+                                         .max_block_size = 1024,
+                                         .constant_block_size = 0,
+                                         .events = events,
+                                         .capture_output = true,
+                                     });
                 }
 
-                SUBCASE("note on") {
-                    EventQueue events {};
-                    events.AppendMidiMessage(tester.scratch_arena, 0, MidiMessage::NoteOn(60, 100, 0));
+                SUBCASE("sample inst") {
+                    ProcessWithState(tester,
+                                     plugin,
+                                     test_host,
+                                     StateProperties::SampleInst,
+                                     {
+                                         .seed = 0x1ce,
+                                         .num_frames = 44100,
+                                         .num_channels = 2,
+                                         .sample_rate = 44100,
+                                         .min_block_size = 1,
+                                         .max_block_size = 1024,
+                                         .constant_block_size = 0,
+                                         .events = events,
+                                         .capture_output = true,
+                                     });
+                }
 
-                    SUBCASE("sine") {
-                        ProcessWithState(tester,
-                                         plugin,
-                                         test_host,
-                                         StateProperties::Sine,
-                                         {
-                                             .seed = 0xbee,
-                                             .num_frames = 44100,
-                                             .num_channels = 2,
-                                             .sample_rate = 20000,
-                                             .min_block_size = 1,
-                                             .max_block_size = 1024,
-                                             .constant_block_size = 0,
-                                             .events = events,
-                                             .capture_output = true,
-                                         });
-                    }
+                SUBCASE("everything on") {
+                    ProcessWithState(tester,
+                                     plugin,
+                                     test_host,
+                                     StateProperties::Ir | StateProperties::Sine |
+                                         StateProperties::WhiteNoise | StateProperties::SampleInst |
+                                         StateProperties::SoundShapersOn,
+                                     {
+                                         .seed = 0xba7,
+                                         .num_frames = 44100,
+                                         .num_channels = 2,
+                                         .sample_rate = 44100,
+                                         .min_block_size = 1,
+                                         .max_block_size = 1024,
+                                         .constant_block_size = 0,
+                                         .events = events,
+                                         .capture_output = true,
+                                     });
+                }
 
-                    SUBCASE("white noise") {
-                        ProcessWithState(tester,
-                                         plugin,
-                                         test_host,
-                                         StateProperties::WhiteNoise,
-                                         {
-                                             .seed = 0xd09,
-                                             .num_frames = 44100,
-                                             .num_channels = 2,
-                                             .sample_rate = 96000,
-                                             .min_block_size = 1,
-                                             .max_block_size = 1024,
-                                             .constant_block_size = 0,
-                                             .events = events,
-                                             .capture_output = true,
-                                         });
-                    }
+                SUBCASE("gui basic") {
+                    // On CI machines, X11 is rarely available and so creating a GUI will fail. We got
+                    // quite far using xvfb and Mesa software renderer setups but never sucessfully got it
+                    // working reliably.
+                    auto const gui = (clap_plugin_gui const*)plugin->get_extension(plugin, CLAP_EXT_GUI);
+                    REQUIRE(gui);
+                    if (!(IS_LINUX && !GetEnvironmentVariable("DISPLAY", tester.scratch_arena)) &&
+                        gui->is_api_supported(plugin, k_floe_offscreen_gui_api, false)) {
+                        // Offscreen so that running the tests doesn't flash a window up.
+                        REQUIRE(gui->create(plugin, k_floe_offscreen_gui_api, false));
+                        DEFER { gui->destroy(plugin); };
 
-                    SUBCASE("sample inst") {
-                        ProcessWithState(tester,
-                                         plugin,
-                                         test_host,
-                                         StateProperties::SampleInst,
-                                         {
-                                             .seed = 0x1ce,
-                                             .num_frames = 44100,
-                                             .num_channels = 2,
-                                             .sample_rate = 44100,
-                                             .min_block_size = 1,
-                                             .max_block_size = 1024,
-                                             .constant_block_size = 0,
-                                             .events = events,
-                                             .capture_output = true,
-                                         });
-                    }
+                        u32 clap_width;
+                        u32 clap_height;
+                        REQUIRE(gui->get_size(plugin, &clap_width, &clap_height));
+                        REQUIRE(gui->set_size(plugin, clap_width, clap_height));
 
-                    SUBCASE("everything on") {
-                        ProcessWithState(tester,
-                                         plugin,
-                                         test_host,
-                                         StateProperties::Ir | StateProperties::Sine |
-                                             StateProperties::WhiteNoise | StateProperties::SampleInst |
-                                             StateProperties::SoundShapersOn,
-                                         {
-                                             .seed = 0xba7,
-                                             .num_frames = 44100,
-                                             .num_channels = 2,
-                                             .sample_rate = 44100,
-                                             .min_block_size = 1,
-                                             .max_block_size = 1024,
-                                             .constant_block_size = 0,
-                                             .events = events,
-                                             .capture_output = true,
-                                         });
-                    }
+                        REQUIRE(gui->show(plugin));
+                        REQUIRE(test_host.timer_ids.size);
 
-                    SUBCASE("gui basic") {
-                        // On CI machines, X11 is rarely available and so creating a GUI will fail. We got
-                        // quite far using xvfb and Mesa software renderer setups but never sucessfully got it
-                        // working reliably.
-                        auto const gui = (clap_plugin_gui const*)plugin->get_extension(plugin, CLAP_EXT_GUI);
-                        REQUIRE(gui);
-                        if (!(IS_LINUX && !GetEnvironmentVariable("DISPLAY", tester.scratch_arena)) &&
-                            gui->is_api_supported(plugin, k_floe_offscreen_gui_api, false)) {
-                            // Offscreen so that running the tests doesn't flash a window up.
-                            REQUIRE(gui->create(plugin, k_floe_offscreen_gui_api, false));
-                            DEFER { gui->destroy(plugin); };
+                        auto const timer_ext =
+                            (clap_plugin_timer_support const*)plugin->get_extension(plugin,
+                                                                                    CLAP_EXT_TIMER_SUPPORT);
+                        REQUIRE(timer_ext);
 
-                            u32 clap_width;
-                            u32 clap_height;
-                            REQUIRE(gui->get_size(plugin, &clap_width, &clap_height));
-                            REQUIRE(gui->set_size(plugin, clap_width, clap_height));
+                        for (auto _ : Range(5)) {
+                            if (test_host.callback_requested.Exchange(false, RmwMemoryOrder::Relaxed))
+                                plugin->on_main_thread(plugin);
 
-                            REQUIRE(gui->show(plugin));
-                            REQUIRE(test_host.timer_ids.size);
-
-                            auto const timer_ext = (clap_plugin_timer_support const*)plugin->get_extension(
-                                plugin,
-                                CLAP_EXT_TIMER_SUPPORT);
-                            REQUIRE(timer_ext);
-
-                            for (auto _ : Range(5)) {
-                                if (test_host.callback_requested.Exchange(false, RmwMemoryOrder::Relaxed))
-                                    plugin->on_main_thread(plugin);
-
-                                // Copy: the plugin may unregister timers from inside on_timer.
-                                auto const timer_ids = test_host.timer_ids;
-                                for (auto const timer_id : timer_ids)
-                                    timer_ext->on_timer(plugin, timer_id);
-                                SleepThisThread(10);
-                            }
-
-                            REQUIRE(gui->hide(plugin));
+                            // Copy: the plugin may unregister timers from inside on_timer.
+                            auto const timer_ids = test_host.timer_ids;
+                            for (auto const timer_id : timer_ids)
+                                timer_ext->on_timer(plugin, timer_id);
+                            SleepThisThread(10);
                         }
+
+                        REQUIRE(gui->hide(plugin));
                     }
                 }
             }
