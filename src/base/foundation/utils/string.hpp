@@ -744,6 +744,13 @@ PUBLIC constexpr bool ContainsCaseInsensitiveAscii(String str, String other) {
     return false;
 }
 
+// For picking things by name on a command line. A pattern with a wildcard (* or ?) must match the whole name
+// exactly. One without matches any part of the name, ignoring case.
+PUBLIC constexpr bool MatchNameFilter(String pattern, String name) {
+    if (Contains(pattern, '*') || Contains(pattern, '?')) return MatchWildcard(pattern, name);
+    return ContainsCaseInsensitiveAscii(name, pattern);
+}
+
 PUBLIC constexpr bool IsEqualToCaseInsensitiveAscii(String str, String other) {
     if (str.size != other.size) return false;
     for (auto const i : Range(str.size))

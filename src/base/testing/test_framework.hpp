@@ -89,6 +89,7 @@ using DeleteFixturePointer = void (*)(void*, Allocator&);
 struct TestCase {
     TestFunction f;
     String title;
+    String file;
     bool failed = false;
 };
 
@@ -232,7 +233,14 @@ struct CaptureScope {
     CaptureScope* previous;
 };
 
-void RegisterTest(Tester& tester, TestFunction f, String title);
+void RegisterTest(Tester& tester,
+                  TestFunction f,
+                  String title,
+                  String file = FromNullTerminated(__builtin_FILE()));
+
+// A filter is matched with MatchNameFilter against the test's name and its source file's name. No filters
+// means every test.
+bool TestMatchesFilters(TestCase const& test_case, Span<String const> filter_patterns);
 
 struct RunTestConfig {
     Span<String> filter_patterns;

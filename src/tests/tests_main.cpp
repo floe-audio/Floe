@@ -116,6 +116,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterStateCodingTests)                                                                              \
     X(RegisterStringTests)                                                                                   \
     X(RegisterTaggedUnionTests)                                                                              \
+    X(RegisterTestFrameworkTests)                                                                            \
     X(RegisterThreadPoolTests)                                                                               \
     X(RegisterAsyncOperationTests)                                                                           \
     X(RegisterThreadingTests)                                                                                \
@@ -164,7 +165,8 @@ ErrorCodeOr<int> Main(ArgsCstr args) {
         {
             .id = (u32)CommandLineArgId::Filter,
             .key = "filter",
-            .description = "Wildcard pattern to filter tests by name",
+            .description =
+                "Only run the tests whose name, or source file name, contains this text, ignoring case: '--filter=json' or '--filter=string.cpp'. With a '*' or '?' wildcard it must instead match the whole name exactly: '--filter=TestJson*'. Repeat the option to run more tests.",
             .value_type = "pattern",
             .required = false,
             .num_values = -1,
@@ -247,18 +249,9 @@ ErrorCodeOr<int> Main(ArgsCstr args) {
 
     if (cli_args[ToInt(CommandLineArgId::List)].was_provided) {
         auto const filter_patterns = cli_args[ToInt(CommandLineArgId::Filter)].values;
-        for (auto const& test_case : tester.test_cases) {
-            if (filter_patterns.size) {
-                bool matches_any_pattern = false;
-                for (auto const& pattern : filter_patterns)
-                    if (MatchWildcard(pattern, test_case.title)) {
-                        matches_any_pattern = true;
-                        break;
-                    }
-                if (!matches_any_pattern) continue;
-            }
-            StdPrintF(StdStream::Out, "{}\n", test_case.title);
-        }
+        for (auto const& test_case : tester.test_cases)
+            if (tests::TestMatchesFilters(test_case, filter_patterns))
+                StdPrintF(StdStream::Out, "{}\n", test_case.title);
         return 0;
     }
 

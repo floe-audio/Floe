@@ -45,7 +45,8 @@ ErrorCodeOr<int> Main(ArgsCstr args) {
         {
             .id = (u32)CommandLineArgId::Filter,
             .key = "filter",
-            .description = "Wildcard pattern to filter benchmarks by name",
+            .description =
+                "Only run the benchmarks whose name contains this text, ignoring case. With a '*' or '?' wildcard it must instead match the whole name exactly. Repeat the option to run more benchmarks.",
             .value_type = "pattern",
             .required = false,
             .num_values = -1,

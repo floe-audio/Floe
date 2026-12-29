@@ -229,6 +229,20 @@ TEST_CASE(TestMatchWildcard) {
     return k_success;
 }
 
+TEST_CASE(TestMatchNameFilter) {
+    CHECK(MatchNameFilter("TestSort", "TestSort"));
+    CHECK(MatchNameFilter("sort", "TestSort"));
+    CHECK(MatchNameFilter("SORT", "TestSortStable"));
+    CHECK(MatchNameFilter("", "TestSort"));
+    CHECK(!MatchNameFilter("sorted", "TestSort"));
+
+    CHECK(MatchNameFilter("*Sort", "TestSort"));
+    CHECK(MatchNameFilter("Test?ort", "TestSort"));
+    CHECK(!MatchNameFilter("Sort*", "TestSort"));
+    CHECK(!MatchNameFilter("*sort", "TestSort"));
+    return k_success;
+}
+
 TEST_CASE(TestStringAlgorithms) {
     SUBCASE("ContainsCaseInsensitiveAscii") {
         String const str = "abcde";
@@ -399,6 +413,7 @@ TEST_REGISTRATION(RegisterStringTests) {
     REGISTER_TEST(TestAsciiToUppercase);
     REGISTER_TEST(TestCopyStringIntoBuffer);
     REGISTER_TEST(TestMatchWildcard);
+    REGISTER_TEST(TestMatchNameFilter);
     REGISTER_TEST(TestStringAlgorithms);
     REGISTER_TEST(TestAsciiToLowercase);
     REGISTER_TEST(TestNullTermStringsEqual);

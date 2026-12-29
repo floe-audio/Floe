@@ -16,7 +16,7 @@ void RegisterBenchmark(Benchmarker& benchmarker, ContextualBenchmarkFunction f, 
 static bool MatchesFilter(Span<String> filter_patterns, String name) {
     if (!filter_patterns.size) return true;
     for (auto const& pattern : filter_patterns)
-        if (MatchWildcard(pattern, name)) return true;
+        if (MatchNameFilter(pattern, name)) return true;
     return false;
 }
 

@@ -15,8 +15,20 @@ namespace tests {
 
 struct TestFailed {};
 
-void RegisterTest(Tester& tester, TestFunction f, String title) {
-    Append(tester.test_cases, tester.arena, TestCase {f, title});
+void RegisterTest(Tester& tester, TestFunction f, String title, String file) {
+    Append(tester.test_cases, tester.arena, TestCase {.f = f, .title = title, .file = file});
+}
+
+static bool TestMatchesFilter(TestCase const& test_case, String pattern) {
+    return MatchNameFilter(pattern, test_case.title) ||
+           MatchNameFilter(pattern, path::Filename(test_case.file));
+}
+
+bool TestMatchesFilters(TestCase const& test_case, Span<String const> filter_patterns) {
+    if (!filter_patterns.size) return true;
+    for (auto const& pattern : filter_patterns)
+        if (TestMatchesFilter(test_case, pattern)) return true;
+    return false;
 }
 
 String TempFolder(Tester& tester) {
@@ -418,18 +430,9 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
         DEFER { suite->time_seconds = run_stopwatch.SecondsElapsed(); };
 
         for (auto& test_case : tester.test_cases) {
-            if (config.filter_patterns.size) {
-                bool matches_any_pattern = false;
-                for (auto const& pattern : config.filter_patterns) {
-                    if (MatchWildcard(pattern, test_case.title)) {
-                        matches_any_pattern = true;
-                        break;
-                    }
-                }
-                if (!matches_any_pattern) {
-                    ++suite->num_skipped;
-                    continue;
-                }
+            if (!TestMatchesFilters(test_case, config.filter_patterns)) {
+                ++suite->num_skipped;
+                continue;
             }
 
             tester.current_test_case = &test_case;
@@ -669,3 +672,21 @@ Subcase::~Subcase() {
 }
 
 } // namespace tests
+
+TEST_CASE(TestFilteringTests) {
+    tests::TestCase const test_case {.title = "TestParseJson", .file = "src/base/json/json_reader.cpp"};
+
+    CHECK(tests::TestMatchesFilters(test_case, {}));
+    CHECK(tests::TestMatchesFilters(test_case, Array {"json"_s}));
+    CHECK(tests::TestMatchesFilters(test_case, Array {"TestParse*"_s}));
+    CHECK(tests::TestMatchesFilters(test_case, Array {"json_reader"_s}));
+    CHECK(tests::TestMatchesFilters(test_case, Array {"json_*.cpp"_s}));
+    CHECK(tests::TestMatchesFilters(test_case, Array {"nothing"_s, "PARSE"_s}));
+
+    CHECK(!tests::TestMatchesFilters(test_case, Array {"Parse*"_s}));
+    CHECK(!tests::TestMatchesFilters(test_case, Array {"src/base"_s}));
+    CHECK(!tests::TestMatchesFilters(test_case, Array {"nothing"_s}));
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterTestFrameworkTests) { REGISTER_TEST(TestFilteringTests); }
