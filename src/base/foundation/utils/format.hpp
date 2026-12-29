@@ -186,115 +186,58 @@ static constexpr void DumpStructSprintf(DumpStructContext& ctx, char const* form
     ctx.pos += (usize)num_written;
 }
 
+enum class FormatArgKind : u8 { SignedInt, UnsignedInt, Float, String, Char, Nullopt, Custom };
+
+struct FormatArg;
+
+namespace details {
+
+using WriteCustomFunction = ErrorCodeOr<void> (*)(Writer& writer,
+                                                  void const* value,
+                                                  FormatOptions const& options);
+
+struct CustomFormatArg {
+    void const* value;
+    WriteCustomFunction write;
+};
+struct StringFormatArg {
+    char const* data;
+    usize size;
+};
+
+} // namespace details
+
+// A type-erased argument. It doesn't own anything: it must not outlive the value it was made from.
+struct FormatArg {
+    FormatArgKind kind;
+    union {
+        s64 signed_int;
+        u64 unsigned_int;
+        f64 floating_point;
+        char character;
+        details::StringFormatArg string;
+        details::CustomFormatArg custom;
+    };
+};
+
+ErrorCodeOr<void> WriteFormatArg(Writer& writer, FormatArg const& arg, FormatOptions const& options);
+ErrorCodeOr<void> FormatArgsToWriter(Writer& writer, String format, Span<FormatArg const> args);
+
 template <typename T>
-PUBLIC ErrorCodeOr<void> ValueToString(Writer& writer, T const& value, FormatOptions options) {
-    using Type = RemoveCV<T>;
+PUBLIC ErrorCodeOr<void> ValueToString(Writer& writer, T const& value, FormatOptions const& options);
+
+namespace details {
+
+ErrorCodeOr<void> WriteErrorCode(Writer& writer, void const* value, FormatOptions const& options);
+ErrorCodeOr<void> WriteDateAndTime(Writer& writer, void const* value, FormatOptions const& options);
+ErrorCodeOr<void> WriteSourceLocation(Writer& writer, void const* value, FormatOptions const& options);
+
+template <typename Type>
+PUBLIC ErrorCodeOr<void> WriteCustom(Writer& writer, void const* erased_value, FormatOptions const& options) {
+    auto const& value = *(Type const*)erased_value;
 
     if constexpr (TypeWithCustomValueToString<Type>) {
         return CustomValueToString(writer, value, options);
-    }
-
-    else if constexpr (IsSpecializationOf<Type, Optional>) {
-        if (value.HasValue())
-            return ValueToString(writer, *value, options);
-        else
-            TRY(writer.WriteChars("k_nullopt"_s));
-        return k_success;
-    }
-
-    else if constexpr (FloatingPoint<Type>) {
-        u32 format_buf_size = 0;
-        char format_buf[8];
-        ASSERT(options.float_precision.size <= ArraySize(format_buf) - 3);
-        format_buf[format_buf_size++] = '%';
-        for (auto c : options.float_precision)
-            format_buf[format_buf_size++] = c;
-        format_buf[format_buf_size++] = options.auto_float_format ? 'g' : 'f';
-        format_buf[format_buf_size++] = '\0';
-
-        // %f of DBL_MAX is 309 integer digits, plus sign, point and precision
-        char buffer[400];
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdouble-promotion"
-        auto const num_written = stbsp_snprintf(buffer, (int)ArraySize(buffer), format_buf, value);
-#pragma clang diagnostic pop
-        if (num_written < 0) Panic("invalid snprintf format");
-        ASSERT((usize)num_written < ArraySize(buffer));
-        TRY(PadToRequiredWidthIfNeeded(writer, options, (usize)num_written));
-        TRY(writer.WriteChars(String {buffer, (usize)num_written}));
-        return k_success;
-    }
-
-    else if constexpr (Same<Type, char>) {
-        TRY(PadToRequiredWidthIfNeeded(writer, options, 1));
-        TRY(writer.WriteChar(value));
-        return k_success;
-    }
-
-    else if constexpr (Same<Type, bool>) {
-        String const str = value ? "true"_s : "false"_s;
-        TRY(PadToRequiredWidthIfNeeded(writer, options, str.size));
-        TRY(writer.WriteChars(str));
-        return k_success;
-    }
-
-    else if constexpr (Same<Type, SourceLocation>) {
-        auto const file = FromNullTerminated(value.file);
-        auto const file_line_separator = ":"_s;
-        auto const line = IntToString(value.line);
-        auto const function = FromNullTerminated(value.function);
-        auto const line_function_separator = ": "_s;
-        auto const size =
-            file.size + file_line_separator.size + line.size + line_function_separator.size + function.size;
-        TRY(PadToRequiredWidthIfNeeded(writer, options, size));
-        for (auto const str : Array {file, file_line_separator, line, line_function_separator, function})
-            TRY(writer.WriteChars(str));
-        return k_success;
-    }
-
-    else if constexpr (Same<Type, DateAndTime>) {
-        auto size = k_rfc3339_utc_size;
-        if (!options.rfc3339_utc) size -= 1; // we don't need the Z
-
-        TRY(PadToRequiredWidthIfNeeded(writer, options, size));
-        TRY(ValueToString(writer, value.year, {.required_width = 4, .padding_character = '0'}));
-        TRY(writer.WriteChar('-'));
-        TRY(ValueToString(writer,
-                          value.months_since_jan + 1,
-                          {.required_width = 2, .padding_character = '0'}));
-        TRY(writer.WriteChar('-'));
-        TRY(ValueToString(writer, value.day_of_month, {.required_width = 2, .padding_character = '0'}));
-        TRY(writer.WriteChar(options.rfc3339_utc ? 'T' : ' '));
-        TRY(ValueToString(writer, value.hour, {.required_width = 2, .padding_character = '0'}));
-        TRY(writer.WriteChar(':'));
-        TRY(ValueToString(writer, value.minute, {.required_width = 2, .padding_character = '0'}));
-        TRY(writer.WriteChar(':'));
-        TRY(ValueToString(writer, value.second, {.required_width = 2, .padding_character = '0'}));
-        TRY(writer.WriteChar('.'));
-        TRY(ValueToString(writer, value.millisecond, {.required_width = 3, .padding_character = '0'}));
-        if (options.rfc3339_utc) TRY(writer.WriteChar('Z'));
-        return k_success;
-    }
-
-    else if constexpr (Convertible<Type, String> || ConstructibleWithArgs<String, Type>) {
-        String const str {value};
-        TRY(PadToRequiredWidthIfNeeded(writer, options, str.size));
-        TRY(writer.WriteChars(str));
-        return k_success;
-    }
-
-    else if constexpr (Convertible<Type, char const*>) {
-        auto const str = FromNullTerminated(value);
-        TRY(PadToRequiredWidthIfNeeded(writer, options, str.size));
-        TRY(writer.WriteChars(str));
-        return k_success;
-    }
-
-    else if constexpr (EnumWithCount<Type>) {
-        auto const str = EnumToString(value);
-        TRY(PadToRequiredWidthIfNeeded(writer, options, str.size));
-        TRY(writer.WriteChars(str));
-        return k_success;
     }
 
     else if constexpr (IsSpecializationOf<Type, TaggedUnion>) {
@@ -303,9 +246,9 @@ PUBLIC ErrorCodeOr<void> ValueToString(Writer& writer, T const& value, FormatOpt
         return result;
     }
 
-    else if constexpr (Integral<Type> || Enum<Type> || Convertible<AddConst<Type>, void const*>) {
-        char buffer[32] {};
-        auto const size = IntToString(ScalarToInt(value),
+    else if constexpr (Integral<Type> && sizeof(Type) > sizeof(u64)) {
+        char buffer[64];
+        auto const size = IntToString(value,
                                       buffer,
                                       {
                                           .base = (options.lowercase_hex || options.uppercase_hex)
@@ -322,39 +265,12 @@ PUBLIC ErrorCodeOr<void> ValueToString(Writer& writer, T const& value, FormatOpt
     else if constexpr (IsSpecializationOf<Type, Span>) {
         // IMPROVE: support width option
         ASSERT(options.required_width == 0);
-        options.required_width = 0;
         TRY(writer.WriteChar('{'));
         for (auto const& i : value) {
             TRY(ValueToString(writer, i, options));
             if (&i != &Last(value)) TRY(writer.WriteChars(", "_s));
         }
         TRY(writer.WriteChar('}'));
-        return k_success;
-    }
-
-    else if constexpr (Same<Type, ErrorCode>) {
-        // IMPROVE: support width option
-        ASSERT(options.required_width == 0);
-        if (value.category == nullptr) return writer.WriteChars("success");
-        if (value.category->message) TRY(value.category->message(writer, value));
-        TRY(writer.WriteChars(" (error "));
-        TRY(writer.WriteChars(FromNullTerminated(value.category->category_id)));
-        TRY(ValueToString(writer, value.code, FormatOptions {}));
-        TRY(writer.WriteChar(')'));
-        if (options.error_debug_info) {
-            TRY(writer.WriteChar('\n'));
-
-            TRY(writer.WriteChars(FromNullTerminated(value.source_location.file)));
-            TRY(writer.WriteChar(':'));
-            TRY(ValueToString(writer, value.source_location.line, FormatOptions {}));
-
-            TRY(writer.WriteChars(": "));
-            TRY(writer.WriteChars(FromNullTerminated(value.source_location.function)));
-            if (value.extra_debug_info) {
-                TRY(writer.WriteChars(", "));
-                TRY(writer.WriteChars(FromNullTerminated(value.extra_debug_info)));
-            }
-        }
         return k_success;
     }
 
@@ -409,165 +325,125 @@ PUBLIC ErrorCodeOr<void> ValueToString(Writer& writer, T const& value, FormatOpt
     return k_success;
 }
 
-namespace details {
+template <typename T>
+PUBLIC_INLINE FormatArg MakeFormatArg(T const& value) {
+    using Type = RemoveCV<T>;
 
-struct BraceSectionResult {
-    char const* new_p;
-    bool should_format_type;
-    FormatOptions options;
+    auto const from_string = [](String str) {
+        return FormatArg {.kind = FormatArgKind::String, .string = {str.data, str.size}};
+    };
+    auto const from_custom = [&](WriteCustomFunction write) {
+        return FormatArg {.kind = FormatArgKind::Custom, .custom = {&value, write}};
+    };
+
+    if constexpr (TypeWithCustomValueToString<Type>)
+        return from_custom(WriteCustom<Type>);
+    else if constexpr (IsSpecializationOf<Type, Optional>) {
+        if (value.HasValue()) return MakeFormatArg(*value);
+        return {.kind = FormatArgKind::Nullopt, .unsigned_int = 0};
+    } else if constexpr (FloatingPoint<Type>) {
+        static_assert(sizeof(Type) <= sizeof(f64));
+        return {.kind = FormatArgKind::Float, .floating_point = (f64)value};
+    } else if constexpr (Same<Type, char>)
+        return {.kind = FormatArgKind::Char, .character = value};
+    else if constexpr (Same<Type, bool>)
+        return from_string(value ? "true"_s : "false"_s);
+    else if constexpr (Same<Type, SourceLocation>)
+        return from_custom(WriteSourceLocation);
+    else if constexpr (Same<Type, DateAndTime>)
+        return from_custom(WriteDateAndTime);
+    else if constexpr (Convertible<Type, String> || ConstructibleWithArgs<String, Type>)
+        return from_string(String {value});
+    else if constexpr (Convertible<Type, char const*>)
+        return from_string(FromNullTerminated(value));
+    else if constexpr (EnumWithCount<Type>)
+        return from_string(EnumToString(value));
+    else if constexpr (IsSpecializationOf<Type, TaggedUnion>)
+        return from_custom(WriteCustom<Type>);
+    else if constexpr (Integral<Type> || Enum<Type> || Convertible<AddConst<Type>, void const*>) {
+        auto const integer = ScalarToInt(value);
+        using IntType = RemoveCV<decltype(integer)>;
+        if constexpr (sizeof(IntType) > sizeof(u64))
+            return from_custom(WriteCustom<Type>);
+        else if constexpr (SignedInt<IntType>)
+            return {.kind = FormatArgKind::SignedInt, .signed_int = (s64)integer};
+        else
+            return {.kind = FormatArgKind::UnsignedInt, .unsigned_int = (u64)integer};
+    } else if constexpr (Same<Type, ErrorCode>)
+        return from_custom(WriteErrorCode);
+    else
+        return from_custom(WriteCustom<Type>);
+}
+
+template <usize k_num_args>
+struct FormatArgArray {
+    operator Span<FormatArg const>() const { return {items, k_num_args}; }
+    FormatArg items[k_num_args ? k_num_args : 1];
 };
 
-// This is primarily done in a separate function in order to reduce the size of the template function
-[[maybe_unused]] static ErrorCodeOr<BraceSectionResult>
-ParseBraceSection(Writer& writer, char const* p, char const* end) {
-    ASSERT(*p == '{');
-    for (; p < end; ++p) {
-        ++p;
-        if (p == end) Panic("mismatched {}");
-        if (*p == '{') {
-            TRY(writer.WriteChar('{'));
-            return BraceSectionResult {.new_p = p, .should_format_type = false};
-        }
-
-        auto const start = p;
-        while (*p != '}') {
-            if (p == end) Panic("mismatched {}");
-            ++p;
-        }
-        String brace_contents {start, (usize)(p - start)};
-        FormatOptions options {};
-        options.padding_character = ' ';
-
-        if (brace_contents.size) {
-            if (StartsWith(brace_contents, '0')) options.padding_character = '0';
-
-            usize num_chars_read = 0;
-            if (auto o = ParseInt(brace_contents, ParseIntBase::Decimal, &num_chars_read); o.HasValue()) {
-                options.required_width = (u64)Max<s64>(o.Value(), 0);
-                brace_contents.RemovePrefix(num_chars_read);
-            }
-
-            for (usize i = 0; i < brace_contents.size; ++i) {
-                switch (brace_contents[i]) {
-                    case 'g': options.auto_float_format = true; break;
-                    case 'x': options.lowercase_hex = true; break;
-                    case 'X': options.uppercase_hex = true; break;
-                    case '+': options.show_plus = true; break;
-                    case '.': {
-                        usize num_numbers = 1;
-                        for (auto c : brace_contents.SubSpan(i + 1))
-                            if (c >= '0' && c <= '9')
-                                ++num_numbers;
-                            else
-                                break;
-                        if (num_numbers == 1) Panic("expected numbers after . in format string");
-
-                        options.float_precision = brace_contents.SubSpan(i, num_numbers);
-                        i += num_numbers;
-                        break;
-                    }
-                    case 'u': options.error_debug_info = false; break;
-                    case 't': options.rfc3339_utc = true; break;
-                    default: Panic("unknown options inside {}");
-                }
-            }
-        }
-
-        BraceSectionResult result {};
-        result.new_p = p;
-        result.should_format_type = true;
-        result.options = options;
-        return result;
-    }
-    PanicIfReached();
-    return {};
-}
-
-// 'format' is advanced to after the next brace-section
-[[maybe_unused]] static ErrorCodeOr<void>
-FindAndWriteNextValue(Writer& writer, String& format, auto const& arg) {
-    auto const starting_size = format.size;
-    auto const end = format.end();
-    for (auto p = format.begin(); p != end; ++p) {
-        if (*p == '{') {
-            auto brace_result = TRY(ParseBraceSection(writer, p, end));
-            p = brace_result.new_p;
-            if (!brace_result.should_format_type) continue;
-
-            TRY(ValueToString(writer, arg, brace_result.options));
-
-            ASSERT(p >= format.begin());
-            format.RemovePrefix((usize)(p - format.begin() + 1));
-            break;
-        } else if (*p == '}') {
-            ++p;
-            if (p == end || *p != '}') Panic("mismatched }");
-            TRY(writer.WriteChar('}'));
-        } else {
-            TRY(writer.WriteChar(*p));
-        }
-    }
-
-    if (starting_size == format.size) Panic("more args than {}");
-
-    return k_success;
-}
-
-static constexpr ErrorCodeOr<void> WriteRemaining(Writer& writer, String format) {
-    auto const end = format.end();
-    for (auto p = format.begin(); p != end; ++p) {
-        if (*p == '{') {
-            ++p;
-            if (p == end || *p != '{') Panic("more {} than args");
-        } else if (*p == '}') {
-            ++p;
-            if (p == end || *p != '}') Panic("mismatched {}");
-        }
-        TRY(writer.WriteChar(*p));
-    }
-
-    return k_success;
-}
+MutableString FormatArgsToOwnedString(Allocator& allocator, String format, Span<FormatArg const> args);
+struct FormatToFixedResult {
+    usize size;
+    bool truncated;
+};
+FormatToFixedResult FormatArgsToFixed(Span<char> dest, String format, Span<FormatArg const> args);
+AllocatingWriter::OwnedAllocation FormatArgsToAllocation(Allocator& allocator,
+                                                         Span<u8> allocation,
+                                                         usize used,
+                                                         String format,
+                                                         Span<FormatArg const> args);
+void FormatArgsToMemoryWriter(MemoryWriter& writer, String format, Span<FormatArg const> args);
 
 } // namespace details
+
+template <typename T>
+PUBLIC ErrorCodeOr<void> ValueToString(Writer& writer, T const& value, FormatOptions const& options) {
+    return WriteFormatArg(writer, details::MakeFormatArg(value), options);
+}
+
+// Converts a parameter pack to something that can be passed as a Span<FormatArg const>. It refers to the
+// args, so only use it directly in a function call. A macro rather than a function so that there isn't
+// another template instantiation for every combination of argument types.
+#define ERASED_FORMAT_ARGS(args)                                                                             \
+    details::FormatArgArray<sizeof...(args)> {                                                               \
+        {                                                                                                    \
+            details::MakeFormatArg(args)...                                                                  \
+        }                                                                                                    \
+    }
 
 // Writer
 //=================================================
 template <typename... Args>
 PUBLIC ErrorCodeOr<void> FormatToWriter(Writer& writer, String format, Args const&... args) {
-    ErrorCodeOr<void> result = k_success;
-    bool const succeeded =
-        ((result = details::FindAndWriteNextValue(writer, format, args), result.Succeeded()) && ...);
-    if (!succeeded) return result;
-    return details::WriteRemaining(writer, format);
+    return FormatArgsToWriter(writer, format, ERASED_FORMAT_ARGS(args));
 }
 
 // Whatever doesn't fit in dest is dropped.
 template <UnsignedInt PosType, typename... Args>
 PUBLIC void FormatAdvanceTruncating(PosType& pos, Span<char> dest, String format, Args const&... args) {
     ASSERT(pos <= dest.size);
-    FixedWriter writer {dest.SubSpan(pos)};
-    MUST_HOT(FormatToWriter(writer.writer, format, args...));
-    pos += (PosType)writer.writer.buffer_used;
+    pos += (PosType)details::FormatArgsToFixed(dest.SubSpan(pos), format, ERASED_FORMAT_ARGS(args)).size;
 }
 
 // Whatever doesn't fit in dest is dropped.
 template <usize k_capacity, typename... Args>
 PUBLIC void FormatAdvanceTruncating(BoundedString<k_capacity>& dest, String format, Args const&... args) {
-    FixedWriter writer {Span<char> {dest.data}.SubSpan(dest.size)};
-    MUST_HOT(FormatToWriter(writer.writer, format, args...));
-    dest.size += writer.writer.buffer_used;
-    if (writer.truncated) DropPartialUtf8CharacterAtEnd(dest);
+    auto const result = details::FormatArgsToFixed(Span<char> {dest.data}.SubSpan(dest.size),
+                                                   format,
+                                                   ERASED_FORMAT_ARGS(args));
+    dest.size += result.size;
+    if (result.truncated) DropPartialUtf8CharacterAtEnd(dest);
 }
 
 // Returns false, leaving dest as it was, if the formatted text doesn't fit.
 template <usize k_capacity, typename... Args>
 [[nodiscard]] PUBLIC bool
 TryFormatAdvance(BoundedString<k_capacity>& dest, String format, Args const&... args) {
-    FixedWriter writer {Span<char> {dest.data}.SubSpan(dest.size)};
-    MUST_HOT(FormatToWriter(writer.writer, format, args...));
-    if (writer.truncated) return false;
-    dest.size += writer.writer.buffer_used;
+    auto const result = details::FormatArgsToFixed(Span<char> {dest.data}.SubSpan(dest.size),
+                                                   format,
+                                                   ERASED_FORMAT_ARGS(args));
+    if (result.truncated) return false;
+    dest.size += result.size;
     return true;
 }
 
@@ -609,9 +485,8 @@ AppendFormatted(ListType& output, Allocator& allocator, String format, Args cons
     auto const lent_used = output.size;
     output.items = {};
     output.capacity_bytes = 0;
-    AllocatingWriter writer {allocator, lent_allocation, lent_used};
-    MUST_HOT(FormatToWriter(writer.writer, format, args...));
-    auto const returned = writer.ToOwnedAllocation();
+    auto const returned =
+        FormatArgsToAllocation(allocator, lent_allocation, lent_used, format, ERASED_FORMAT_ARGS(args));
     output.items = {(char*)returned.allocation.data, returned.used};
     output.capacity_bytes = returned.allocation.size;
 }
@@ -650,7 +525,7 @@ FormatAssign(OwningArrayList<char, AllocatorSource>& output, String format, Args
 
 template <typename... Args>
 PUBLIC inline void FormatAppend(MemoryWriter& output, String format, Args const&... args) {
-    MUST_HOT(FormatToWriter(output.writer, format, args...));
+    details::FormatArgsToMemoryWriter(output, format, ERASED_FORMAT_ARGS(args));
 }
 
 // The formatted text must fit.
@@ -671,10 +546,7 @@ PUBLIC_INLINE BoundedString<k_size> FormatInlineTruncating(String format, Args c
 
 template <typename... Args>
 PUBLIC inline MutableString Format(Allocator& a, String format, Args const&... args) {
-    AllocatingWriter writer {a};
-    writer.Reserve(format.size * 2);
-    MUST_HOT(FormatToWriter(writer.writer, format, args...));
-    return writer.ToOwnedString();
+    return details::FormatArgsToOwnedString(a, format, ERASED_FORMAT_ARGS(args));
 }
 
 //=================================================

@@ -187,22 +187,16 @@ Writer StdWriter(StdStream stream, Span<u8> buffer = {});
 
 Mutex& StdStreamMutex(StdStream stream);
 
+void StdPrintErased(StdStream stream, String format, Span<FormatArg const> args);
+void StdPrintErasedLocked(StdStream stream, String format, Span<FormatArg const> args);
+
 template <typename... Args>
 void StdPrintF(StdStream stream, String format, Args const&... args) {
-    Array<u8, 1024> buffer;
-    auto writer = StdWriter(stream, buffer);
-    auto _ = FormatToWriter(writer, format, args...);
-    writer.FlushOrDiscard();
+    StdPrintErased(stream, format, ERASED_FORMAT_ARGS(args));
 }
 template <typename... Args>
 void StdPrintFLocked(StdStream stream, String format, Args const&... args) {
-    auto& mutex = StdStreamMutex(stream);
-    mutex.Lock();
-    Array<u8, 1024> buffer;
-    auto writer = StdWriter(stream, buffer);
-    auto _ = FormatToWriter(writer, format, args...);
-    writer.FlushOrDiscard();
-    mutex.Unlock();
+    StdPrintErasedLocked(stream, format, ERASED_FORMAT_ARGS(args));
 }
 
 ErrorCodeOr<String> ReadAllStdin(Allocator& allocator);

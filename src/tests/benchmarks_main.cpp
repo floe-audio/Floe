@@ -13,6 +13,7 @@
     X(RegisterAllocatorBenchmarks)                                                                           \
     X(RegisterAudioFileBenchmarks)                                                                           \
     X(RegisterBandlimitedOscillatorBenchmarks)                                                               \
+    X(RegisterFormatBenchmarks)                                                                              \
     X(RegisterSampleProcessingBenchmarks)                                                                    \
     X(RegisterLayoutBenchmarks)                                                                              \
     X(RegisterDrawListBenchmarks) X(RegisterDistortionBenchmarks) X(RegisterPluginProcessingBenchmarks)

@@ -41,6 +41,20 @@ static constexpr ErrorCodeCategory k_errno_category {
     },
 };
 
+void StdPrintErased(StdStream stream, String format, Span<FormatArg const> args) {
+    Array<u8, 1024> buffer;
+    auto writer = StdWriter(stream, buffer);
+    auto _ = FormatArgsToWriter(writer, format, args);
+    writer.FlushOrDiscard();
+}
+
+void StdPrintErasedLocked(StdStream stream, String format, Span<FormatArg const> args) {
+    auto& mutex = StdStreamMutex(stream);
+    mutex.Lock();
+    StdPrintErased(stream, format, args);
+    mutex.Unlock();
+}
+
 ErrorCode ErrnoErrorCode(s64 error_code, char const* extra_debug_info, SourceLocation loc) {
     return ErrorCode {k_errno_category, error_code, extra_debug_info, loc};
 }

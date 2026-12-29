@@ -101,9 +101,11 @@ ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(Arena& scratch_arena);
 
 void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer&)> write_message);
 
+void LogErased(ModuleName module_name, LogLevel level, String format, Span<FormatArg const> args);
+
 template <typename... Args>
 void Log(ModuleName module_name, LogLevel level, String format, Args const&... args) {
-    Log(module_name, level, [&](Writer& writer) { return FormatToWriter(writer, format, args...); });
+    LogErased(module_name, level, format, ERASED_FORMAT_ARGS(args));
 }
 
 // thread-safe, not signal-safe
@@ -135,9 +137,7 @@ void Trace(ModuleName module_name, String message = {}, SourceLocation loc = Sou
         if constexpr (sizeof...(args) == 0) {                                                                \
             Log(module_name, LogLevel::level, [&](Writer& writer) { return writer.WriteChars(format); });    \
         } else {                                                                                             \
-            Log(module_name, LogLevel::level, [&](Writer& writer) {                                          \
-                return FormatToWriter(writer, format, args...);                                              \
-            });                                                                                              \
+            LogErased(module_name, LogLevel::level, format, ERASED_FORMAT_ARGS(args));                       \
         }                                                                                                    \
     }
 

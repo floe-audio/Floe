@@ -388,6 +388,10 @@ LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(
     return true;
 }
 
+void LogErased(ModuleName module_name, LogLevel level, String format, Span<FormatArg const> args) {
+    Log(module_name, level, [&](Writer& writer) { return FormatArgsToWriter(writer, format, args); });
+}
+
 void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer&)> write_message) {
     if (level < g_config.min_level_allowed) return;
 
