@@ -1266,7 +1266,7 @@ TEST_CASE(TestArpRandomDrawsAreStable) {
         .type = param_values::ArpMode::Played,
         .on = true,
         .note_order = param_values::ArpNoteOrder::Random,
-        .rate = SyncedTimes::_1_16,
+        .rate = SyncedTimes::_1_64,
         .humanise = 0.5f,
     }};
 
@@ -1279,6 +1279,10 @@ TEST_CASE(TestArpRandomDrawsAreStable) {
     for (auto const note : Array {60, 64, 67, 71})
         context.midi_note_state.NoteOn({.note = (u7)note, .channel = 0}, 0.8f);
 
+    // Steps must be a realistic length: very short ones leave no room for a humanise delay, so it's not
+    // drawn.
+    arp.audio.playhead.frames_per_step = ArpFramesPerStep(arp.audio.rate, context);
+
     u64 random_seed = 1234;
     BoundedArray<u32, 64> note_on_values {};
     for (auto _ : Range(128)) {
@@ -1286,12 +1290,13 @@ TEST_CASE(TestArpRandomDrawsAreStable) {
         ArpProcessBlock(arp, context, no_sliced_region, random_seed, 512, commands);
         for (auto const& c : commands)
             if (c.type == NoteEvent::Type::On)
-                AppendOrDrop(note_on_values, (u32)c.note.note | (c.offset << 7));
+                Append(note_on_values,
+                       (u32)c.note.note | ((u32)Round(c.velocity * 127) << 7) | (c.offset << 14));
     }
     REQUIRE(note_on_values.size > 8);
 
-    CHECK_EQ(random_seed, 17542363414333621458ull);
-    CHECK_EQ(HashFnv1a(note_on_values.Items()), 11679987476709050566ull);
+    CHECK_EQ(random_seed, 18389455496100040866ull);
+    CHECK_EQ(HashFnv1a(note_on_values.Items()), 7349321217762391758ull);
 
     return k_success;
 }
