@@ -202,7 +202,7 @@ struct OpenGLRenderer : public Renderer {
         glClear(GL_COLOR_BUFFER_BIT);
 
         for (auto const& draw_list : draw_lists) {
-            if (draw_list->idx_buffer.size == 0 || draw_list->idx_buffer.size == 0) continue;
+            if (draw_list->vtx_buffer.size == 0 || draw_list->idx_buffer.size == 0) continue;
             auto const* vtx_buffer = draw_list->vtx_buffer.data;
             auto const* idx_buffer = draw_list->idx_buffer.data;
             glVertexPointer(2,
