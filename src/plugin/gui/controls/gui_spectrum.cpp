@@ -168,7 +168,7 @@ static void DoSpectrum(GuiState& g,
                        SpectrumStyle const& style) {
     auto const now = GuiIo().in.current_time;
     if (!UpdateSpectrum(g.spectrum_analyser, state, tap, freq_param_info, now)) return;
-    GuiIo().out.SetTimedWakeup(SourceLocationHash(), now + (1.0 / k_gui_refresh_rate_hz));
+    GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
 
     auto& imgui = g.imgui;
     auto const window_r = imgui.ViewportRectToWindowRect(viewport_r);
