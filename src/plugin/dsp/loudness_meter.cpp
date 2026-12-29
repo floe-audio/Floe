@@ -17,13 +17,13 @@ LufsMeter::KWeightingCoefficients(f64 sample_rate) {
         auto const k = Tan(k_pi<f64> * k_centre_hz / sample_rate);
         auto const vh = Pow(10.0, k_gain_db / 20.0);
         auto const vb = Pow(vh, 0.4996667741545416);
-        auto const a0 = 1.0 + k / k_q + k * k;
+        auto const a0 = 1.0 + (k / k_q) + (k * k);
         BiquadCoefficients {
-            .b0 = (vh + vb * k / k_q + k * k) / a0,
-            .b1 = 2.0 * (k * k - vh) / a0,
-            .b2 = (vh - vb * k / k_q + k * k) / a0,
-            .a1 = 2.0 * (k * k - 1.0) / a0,
-            .a2 = (1.0 - k / k_q + k * k) / a0,
+            .b0 = (vh + (vb * k / k_q) + (k * k)) / a0,
+            .b1 = 2.0 * ((k * k) - vh) / a0,
+            .b2 = (vh - (vb * k / k_q) + (k * k)) / a0,
+            .a1 = 2.0 * ((k * k) - 1.0) / a0,
+            .a2 = (1.0 - (k / k_q) + (k * k)) / a0,
         };
     });
 
@@ -31,13 +31,13 @@ LufsMeter::KWeightingCoefficients(f64 sample_rate) {
         constexpr f64 k_cutoff_hz = 38.13547087602444;
         constexpr f64 k_q = 0.5003270373238773;
         auto const k = Tan(k_pi<f64> * k_cutoff_hz / sample_rate);
-        auto const a0 = 1.0 + k / k_q + k * k;
+        auto const a0 = 1.0 + (k / k_q) + (k * k);
         BiquadCoefficients {
             .b0 = 1.0,
             .b1 = -2.0,
             .b2 = 1.0,
-            .a1 = 2.0 * (k * k - 1.0) / a0,
-            .a2 = (1.0 - k / k_q + k * k) / a0,
+            .a1 = 2.0 * ((k * k) - 1.0) / a0,
+            .a2 = (1.0 - (k / k_q) + (k * k)) / a0,
         };
     });
 
@@ -46,7 +46,7 @@ LufsMeter::KWeightingCoefficients(f64 sample_rate) {
 
 static f32 LoudnessLufs(f64 mean_square) {
     if (mean_square <= 0) return LufsMeter::k_silence_floor_lufs;
-    return Max((f32)(-0.691 + 10.0 * Log10(mean_square)), LufsMeter::k_silence_floor_lufs);
+    return Max((f32)(-0.691 + (10.0 * Log10(mean_square))), LufsMeter::k_silence_floor_lufs);
 }
 
 void LufsMeter::PrepareToPlay(f32 sample_rate) {
@@ -102,13 +102,13 @@ void LufsMeter::AddBuffer(Span<f32x2> frames) {
 
     for (auto const& frame : frames) {
         for (auto const channel : Range(k_num_channels)) {
-            f64 sample = (f64)frame[channel];
+            auto sample = (f64)frame[channel];
             for (auto const stage : Range(k_num_weighting_stages)) {
                 auto const& coefficients = m_weighting_coefficients[stage];
                 auto& state = m_weighting_states[channel][stage];
-                auto const filtered = coefficients.b0 * sample + state.z1;
-                state.z1 = coefficients.b1 * sample - coefficients.a1 * filtered + state.z2;
-                state.z2 = coefficients.b2 * sample - coefficients.a2 * filtered;
+                auto const filtered = (coefficients.b0 * sample) + state.z1;
+                state.z1 = (coefficients.b1 * sample) - (coefficients.a1 * filtered) + state.z2;
+                state.z2 = (coefficients.b2 * sample) - (coefficients.a2 * filtered);
                 sample = filtered;
             }
             m_block_energy += sample * sample;
