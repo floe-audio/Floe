@@ -24,72 +24,16 @@ struct ChorusProcessor {
     // rate_hz sounds good from 0.001 to 10
     void SetRate(f32 sample_rate, f32 rate_hz) { chorus_lfo.SetRate(sample_rate, rate_hz); }
 
-    void SetDelayTime(f32 sample_rate, f32 new_delay_time_ms) {
-        ASSERT_HOT(new_delay_time_ms > 0.0f);
-        ASSERT_HOT(sample_rate > 0.0f);
-
-        if (delay_line.buffer.size) PageAllocator::Instance().Free(delay_line.buffer.ToByteSpan());
-        delay_line.size_float = (new_delay_time_ms / 1000) * sample_rate;
-        delay_line.buffer = PageAllocator::Instance().Alloc<f32x2>(Max((u32)delay_line.size_float, 1u));
-        Reset();
-    }
+    void SetDelayTime(f32 sample_rate, f32 new_delay_time_ms);
 
     f32x2 Process(f32x2 in,
                   f32 depth01,
                   rbj_filter::Coeffs const& lowpass_coeffs,
-                  rbj_filter::Coeffs const& highpass_coeffs) {
-        ASSERT_HOT(depth01 >= 0.0f && depth01 <= 1.0f);
-
-        constexpr auto k_min_time_multiplier = 0.04f;
-        auto const depth = (-(0.5f - (k_min_time_multiplier / 2)) * depth01) + 1.0f;
-        auto const time_multiplier =
-            (chorus_lfo.Tick() * (1.f - depth)) + depth; // range: [k_min_time_multiplier, 1]
-
-        auto const dl_offset = time_multiplier * delay_line.size_float;
-        ASSERT_HOT(dl_offset >= 0.0f);
-        auto const dl_offset_int = (u32)dl_offset;
-
-        ASSERT_HOT(delay_line.current >= delay_line.buffer.data);
-        ASSERT_HOT(delay_line.current < End(delay_line.buffer));
-        ASSERT_HOT(dl_offset_int <= delay_line.buffer.size);
-
-        auto ptr1 = delay_line.current - dl_offset_int;
-        if (ptr1 < delay_line.buffer.data) ptr1 += delay_line.buffer.size;
-        auto ptr2 = ptr1 - 1;
-        if (ptr2 < delay_line.buffer.data) ptr2 += delay_line.buffer.size;
-
-        ASSERT_HOT(ptr1 >= delay_line.buffer.data);
-        ASSERT_HOT(ptr2 >= delay_line.buffer.data);
-        ASSERT_HOT(ptr1 < End(delay_line.buffer));
-        ASSERT_HOT(ptr2 < End(delay_line.buffer));
-
-        auto const frac = dl_offset - (f32)dl_offset_int;
-        ASSERT_HOT(frac >= 0.0f);
-        ASSERT_HOT(frac <= 1.0f);
-        auto out = LinearInterpolate(frac, *ptr1, *ptr2) - (z1 * 0.1f);
-        z1 = out;
-
-        f32x2 out_frame {out[0], out[1]};
-
-        out_frame = rbj_filter::Process(lowpass, lowpass_coeffs, out_frame);
-        out_frame = rbj_filter::Process(highpass, highpass_coeffs, out_frame);
-
-        *delay_line.current = in;
-        if (++delay_line.current >= End(delay_line.buffer)) delay_line.current = delay_line.buffer.data;
-
-        return out_frame;
-    }
+                  rbj_filter::Coeffs const& highpass_coeffs);
 
     void SetPhase(u32 val) { chorus_lfo.phase = val; }
 
-    void Reset() {
-        highpass = {};
-        lowpass = {};
-        for (auto& x : delay_line.buffer)
-            x = {};
-        delay_line.current = delay_line.buffer.data;
-        z1 = {};
-    }
+    void Reset();
 
     f32x2 z1 {};
     LFO chorus_lfo {};
@@ -107,70 +51,15 @@ class Chorus final : public Effect {
     Chorus() : Effect(EffectType::Chorus) {}
 
   private:
-    void PrepareToPlay(AudioProcessingContext const& context) override {
-        m_c[ToInt(ChorusIndexes::First)].SetDelayTime(context.sample_rate, 2);
-        m_c[ToInt(ChorusIndexes::First)].SetPhase(0);
-
-        m_c[ToInt(ChorusIndexes::Second)].SetDelayTime(context.sample_rate, 5);
-        m_c[ToInt(ChorusIndexes::Second)].SetPhase(1);
-
-        m_lowpass_filter_coeffs = rbj_filter::Coefficients({.type = rbj_filter::Type::LowPass,
-                                                            .fs = context.sample_rate,
-                                                            .fc = 14000,
-                                                            .q = 1,
-                                                            .peak_gain = 0});
-    }
+    void PrepareToPlay(AudioProcessingContext const& context) override;
 
     void ProcessChangesInternal(ProcessBlockChanges const& changes,
-                                AudioProcessingContext const& context) override {
-        if (auto p = changes.changed_params.ProjectedValue(ParamIndex::ChorusRate)) {
-            auto const val = *p;
-            for (auto const i : Range(ToInt(ChorusIndexes::Count)))
-                m_c[i].SetRate(context.sample_rate, val);
-        }
-        if (auto p = changes.changed_params.ProjectedValueLegacyAware(ParamIndex::ChorusHighpass))
-            m_highpass_filter_coeffs.Set(rbj_filter::Type::HighPass, context.sample_rate, *p, 1, 0);
-        if (auto p = changes.changed_params.ProjectedValue(ParamIndex::ChorusDepth)) m_depth_01 = *p;
-        if (AnyChanged(changes.changed_params, k_chorus_wet_dry_mapping)) {
-            auto const e =
-                EffectiveWetDryFromMixOutputOrLegacy(changes.changed_params.params, k_chorus_wet_dry_mapping);
-            m_wet_dry.SetWet(e.wet_amp);
-            m_wet_dry.SetDry(e.dry_amp);
-        }
-    }
+                                AudioProcessingContext const& context) override;
 
     EffectProcessResult
-    ProcessBlock(Span<f32x2> frames, AudioProcessingContext const& context, void*) override {
-        return ProcessBlockByFrame(
-            frames,
-            [&](f32x2 in) {
-                auto const depth =
-                    m_depth_01_smoother.LowPass(m_depth_01, context.one_pole_smoothing_cutoff_10ms);
-                auto const [highpass_coeffs, filter_mix] = m_highpass_filter_coeffs.Value();
-                auto chorus_in = in * filter_mix;
+    ProcessBlock(Span<f32x2> frames, AudioProcessingContext const& context, void*) override;
 
-                auto out = chorus_in;
-                out = m_c[ToInt(ChorusIndexes::First)].Process(chorus_in,
-                                                               depth,
-                                                               m_lowpass_filter_coeffs,
-                                                               highpass_coeffs);
-                out += m_c[ToInt(ChorusIndexes::Second)].Process(chorus_in,
-                                                                 depth,
-                                                                 m_lowpass_filter_coeffs,
-                                                                 highpass_coeffs) /
-                       2;
-                return m_wet_dry.MixStereo(context, out, in);
-            },
-            context);
-    }
-
-    void ResetInternal() override {
-        for (auto const i : Range(ToInt(ChorusIndexes::Count)))
-            m_c[i].Reset();
-        m_highpass_filter_coeffs.ResetSmoothing();
-        m_depth_01_smoother.Reset();
-        m_wet_dry.Reset();
-    }
+    void ResetInternal() override;
 
     enum class ChorusIndexes : u8 { First, Second, Count };
 

@@ -7,6 +7,101 @@
 
 #include "shared/state/legacy_param_logic.hpp"
 
+void BitCrushProcessor::SetBitDepth(f32 bit_depth) {
+    ASSERT_HOT(bit_depth >= 1.0f);
+    ASSERT_HOT(bit_depth <= 32.0f);
+    m_bit_depth = bit_depth;
+    m_half_levels = Pow(2.0f, bit_depth - 1.0f);
+    m_legacy_resolution = 0.0f;
+}
+
+void BitCrushProcessor::SetLegacyBitDepth(f32 bit_depth) {
+    ASSERT_HOT(bit_depth >= 1.0f);
+    ASSERT_HOT(bit_depth <= 32.0f);
+    m_bit_depth = bit_depth;
+    m_legacy_resolution = Pow(2.0f, bit_depth) - 1.0f;
+}
+
+void BitCrushProcessor::SetSampleRate(f32 rate_hz, f32 host_sample_rate) {
+    ASSERT_HOT(rate_hz > 0.0f);
+    ASSERT_HOT(host_sample_rate > 0.0f);
+    m_legacy_rate = 0;
+    m_phase_increment = Min(rate_hz / host_sample_rate, 1.0f);
+}
+
+void BitCrushProcessor::SetLegacySampleRate(f32 rate_hz, f32 host_sample_rate) {
+    ASSERT_HOT(rate_hz >= 1.0f);
+    ASSERT_HOT(host_sample_rate > 0.0f);
+    m_legacy_rate = (s32)(rate_hz + 0.5f);
+    m_legacy_step = (s32)(host_sample_rate / (f32)m_legacy_rate);
+}
+
+f32x2 BitCrushProcessor::Quantise(f32x2 input) const {
+    if (m_bit_depth >= 32.0f) return input;
+    if (m_legacy_resolution != 0.0f)
+        return (Round((input + 1.0f) * m_legacy_resolution) / m_legacy_resolution) - 1.0f;
+    return Round(input * m_half_levels) / m_half_levels;
+}
+
+bool BitCrushProcessor::ShouldResample() {
+    if (m_legacy_rate) {
+        auto const resample = m_legacy_step > 0 && m_legacy_pos % m_legacy_step == 0;
+        m_legacy_pos++;
+        if (m_legacy_pos >= m_legacy_rate) m_legacy_pos -= m_legacy_rate;
+        m_legacy_pos = Clamp(m_legacy_pos, 0, m_legacy_rate - 1);
+        return resample;
+    }
+
+    // A fractional phase accumulator rather than an integer sample counter, so any rate is reachable
+    // rather than only integer divisions of the host rate, and the result is the same at every host rate.
+    m_phase += m_phase_increment;
+    if (m_phase < 1.0f) return false;
+    m_phase -= 1.0f;
+    return true;
+}
+
+void BitCrush::ProcessChangesInternal(ProcessBlockChanges const& changes,
+                                      AudioProcessingContext const& context) {
+    if (auto p = changes.changed_params.ProjectedValueLegacyAware(ParamIndex::BitCrushBits)) {
+        if (IsAnyLegacyOverriding(ParamIndex::BitCrushBits, changes.changed_params.params.values))
+            m_bit_crusher.SetLegacyBitDepth(
+                changes.changed_params.params.ProjectedValue(ParamIndex::LegacyBitCrushBits));
+        else
+            m_bit_crusher.SetBitDepth(*p);
+    }
+    auto const rate_hz = changes.changed_params.ProjectedValueLegacyAware(ParamIndex::BitCrushBitRate);
+    if (rate_hz) {
+        ASSERT_HOT(*rate_hz >= 1.0f && *rate_hz <= 1000000.0f);
+        m_rate_hz = *rate_hz;
+        m_legacy_rate_overriding =
+            IsAnyLegacyOverriding(ParamIndex::BitCrushBitRate, changes.changed_params.params.values);
+    }
+    if (rate_hz || m_host_sample_rate_at_timing != context.sample_rate) {
+        m_host_sample_rate_at_timing = context.sample_rate;
+        if (m_legacy_rate_overriding)
+            m_bit_crusher.SetLegacySampleRate(m_rate_hz, context.sample_rate);
+        else
+            m_bit_crusher.SetSampleRate(m_rate_hz, context.sample_rate);
+    }
+    if (AnyChanged(changes.changed_params, k_bitcrush_wet_dry_mapping)) {
+        auto const e =
+            EffectiveWetDryFromMixOutputOrLegacy(changes.changed_params.params, k_bitcrush_wet_dry_mapping);
+        m_wet_dry.SetWet(e.wet_amp);
+        m_wet_dry.SetDry(e.dry_amp);
+    }
+}
+
+EffectProcessResult BitCrush::ProcessBlock(Span<f32x2> frames, AudioProcessingContext const& context, void*) {
+    return ProcessBlockByFrame(
+        frames,
+        [&](f32x2 in) {
+            auto const v = m_bit_crusher.BitCrush(in);
+            f32x2 const wet {v[0], v[1]};
+            return m_wet_dry.MixStereo(context, wet, in);
+        },
+        context);
+}
+
 // Feeds a ramp (each sample equals its index) through the crusher and counts how many distinct held values
 // appear, which is the number of times the crusher resampled.
 static u32 NumResamples(f32 rate_hz, f32 host_sample_rate, u32 num_frames) {
