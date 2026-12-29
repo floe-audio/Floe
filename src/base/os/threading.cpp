@@ -291,8 +291,13 @@ TEST_CASE(TestFuture) {
         producer.Start(
             [&]() {
                 for (auto const round : Range(k_num_rounds)) {
-                    while (round_ready.Load(LoadMemoryOrder::Acquire) != round)
-                        SpinLoopPause();
+                    // Spinning makes for a close race, but where threads take turns to run, such as under
+                    // Valgrind, it only delays the other thread.
+                    for (u32 num_spins = 0; round_ready.Load(LoadMemoryOrder::Acquire) != round; ++num_spins)
+                        if (num_spins < 1000)
+                            SpinLoopPause();
+                        else
+                            YieldThisThread();
                     if (future.TrySetRunning()) future.SetResult(round);
                     future.SetProducerDone();
                 }
