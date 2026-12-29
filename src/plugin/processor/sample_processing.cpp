@@ -889,6 +889,57 @@ BENCHMARK_FN void BenchmarkFetchSampleFrames(u8 channels, AudioSampleFormat form
     }
 }
 
+struct WaveformImageBenchmarkOptions {
+    f32 seconds;
+    u8 channels;
+    AudioSampleFormat format;
+    UiSize size;
+    u32 num_renders;
+};
+
+// Noise that swells and decays a few times, so that the outline has slopes like those of real samples. Free
+// interleaved_samples with the PageAllocator.
+[[maybe_unused]] static AudioData
+AllocateWaveformBenchmarkAudio(WaveformImageBenchmarkOptions const& options) {
+    auto const num_frames = (u32)(options.seconds * 44100);
+    auto const num_samples = (usize)num_frames * options.channels;
+    auto const bytes_per_sample = BytesPerSample(options.format);
+    auto const storage =
+        PageAllocator::Instance().Alloc<u8>((num_samples * bytes_per_sample) + k_audio_data_padding_bytes);
+
+    constexpr u32 k_num_swells = 5;
+    auto const samples_per_swell = (num_samples / k_num_swells) + 1;
+    u64 seed = 1;
+    for (auto const sample_index : Range(num_samples)) {
+        auto const swell_pos = (f32)(sample_index % samples_per_swell) / (f32)samples_per_swell;
+        auto const envelope = (1 - swell_pos) * Min(swell_pos * 20, 1.0f);
+        WriteSampleInFormat(storage.data + (sample_index * bytes_per_sample),
+                            RandomFloatInRange<f32>(seed, -0.8f, 0.8f) * envelope,
+                            options.format);
+    }
+
+    return {
+        .hash = 0,
+        .channels = options.channels,
+        .sample_rate = 44100,
+        .num_frames = num_frames,
+        .format = options.format,
+        .interleaved_samples = storage,
+    };
+}
+
+BENCHMARK_FN void BenchmarkCreateWaveformImage(WaveformImageBenchmarkOptions options) {
+    auto const audio = AllocateWaveformBenchmarkAudio(options);
+    DEFER { PageAllocator::Instance().Free(audio.interleaved_samples.ToByteSpan()); };
+
+    for (auto const _ : Range(options.num_renders)) {
+        Arena scratch_arena {PageAllocator::Instance()};
+        auto pixels = CreateWaveformImage(&audio, options.size, Malloc::Instance(), scratch_arena);
+        benchmarks::DoNotOptimise(pixels);
+        Malloc::Instance().Free(pixels);
+    }
+}
+
 BENCHMARK_REGISTRATION(RegisterSampleProcessingBenchmarks) {
 #define REGISTER_FORMAT_BENCHMARKS(format_name)                                                              \
     REGISTER_BENCHMARK_NAMED([]() { BenchmarkFetchSampleFrames(1, AudioSampleFormat::format_name); },        \
@@ -925,4 +976,53 @@ BENCHMARK_REGISTRATION(RegisterSampleProcessingBenchmarks) {
     REGISTER_FORMAT_BENCHMARKS(Float32);
 
 #undef REGISTER_FORMAT_BENCHMARKS
+
+    // The sizes are those of a layer's waveform when the window is 960, 1800 and 3840 pixels wide. Samples
+    // are stored as floats unless k_store_samples_at_native_bit_depth is on.
+#define REGISTER_WAVEFORM_IMAGE_BENCHMARK(name, ...)                                                         \
+    REGISTER_BENCHMARK_NAMED([]() { BenchmarkCreateWaveformImage({__VA_ARGS__}); },                          \
+                             "CreateWaveformImage/" name)
+#define REGISTER_WAVEFORM_IMAGE_BENCHMARKS(length_name, length_seconds, renders)                             \
+    REGISTER_WAVEFORM_IMAGE_BENCHMARK(length_name "/Mono/Float32/281x75",                                    \
+                                      .seconds = length_seconds,                                             \
+                                      .channels = 1,                                                         \
+                                      .format = AudioSampleFormat::Float32,                                  \
+                                      .size = {281, 75},                                                     \
+                                      .num_renders = renders);                                               \
+    REGISTER_WAVEFORM_IMAGE_BENCHMARK(length_name "/Stereo/Float32/281x75",                                  \
+                                      .seconds = length_seconds,                                             \
+                                      .channels = 2,                                                         \
+                                      .format = AudioSampleFormat::Float32,                                  \
+                                      .size = {281, 75},                                                     \
+                                      .num_renders = renders);                                               \
+    REGISTER_WAVEFORM_IMAGE_BENCHMARK(length_name "/Stereo/Int16/281x75",                                    \
+                                      .seconds = length_seconds,                                             \
+                                      .channels = 2,                                                         \
+                                      .format = AudioSampleFormat::Int16,                                    \
+                                      .size = {281, 75},                                                     \
+                                      .num_renders = renders);                                               \
+    REGISTER_WAVEFORM_IMAGE_BENCHMARK(length_name "/Stereo/Int24/281x75",                                    \
+                                      .seconds = length_seconds,                                             \
+                                      .channels = 2,                                                         \
+                                      .format = AudioSampleFormat::Int24,                                    \
+                                      .size = {281, 75},                                                     \
+                                      .num_renders = renders);                                               \
+    REGISTER_WAVEFORM_IMAGE_BENCHMARK(length_name "/Stereo/Float32/526x141",                                 \
+                                      .seconds = length_seconds,                                             \
+                                      .channels = 2,                                                         \
+                                      .format = AudioSampleFormat::Float32,                                  \
+                                      .size = {526, 141},                                                    \
+                                      .num_renders = renders);                                               \
+    REGISTER_WAVEFORM_IMAGE_BENCHMARK(length_name "/Stereo/Float32/1123x299",                                \
+                                      .seconds = length_seconds,                                             \
+                                      .channels = 2,                                                         \
+                                      .format = AudioSampleFormat::Float32,                                  \
+                                      .size = {1123, 299},                                                   \
+                                      .num_renders = (renders) / 2)
+
+    REGISTER_WAVEFORM_IMAGE_BENCHMARKS("1s", 1, 2500);
+    REGISTER_WAVEFORM_IMAGE_BENCHMARKS("4min", 240, 100);
+
+#undef REGISTER_WAVEFORM_IMAGE_BENCHMARKS
+#undef REGISTER_WAVEFORM_IMAGE_BENCHMARK
 }
