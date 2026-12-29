@@ -62,13 +62,7 @@ struct Renderer {
     // k_nullopt if the backend doesn't support screenshots or if the capture failed (errors are logged
     // internally).
     virtual Optional<ScreenshotPixels>
-    Screenshot(Span<DrawList*> draw_lists, Optional<Rect> region, UiSize window_size, Allocator& arena) {
-        (void)draw_lists;
-        (void)region;
-        (void)window_size;
-        (void)arena;
-        return k_nullopt;
-    }
+    Screenshot(Span<DrawList*> draw_lists, Optional<Rect> region, UiSize window_size, Allocator& arena);
 
     // Texture handles can be invalidated between frames, the application should use this method to check if
     // the ID still has a corresponding texture.
@@ -88,29 +82,11 @@ struct Renderer {
         return GetTextureFromImage(*id);
     }
 
-    ErrorCodeOr<ImageID> CreateImageID(TexturePixels pixels) {
-        auto tex = TRY(CreateTexture(pixels));
-        ASSERT(tex != invalid_texture);
-        auto const id = ImageID {image_id_counter++, pixels.size};
-        Append(textures, IdAndTexture {id, tex});
-        return id;
-    }
+    ErrorCodeOr<ImageID> CreateImageID(TexturePixels pixels);
 
-    void DestroyImageID(ImageID& id) {
-        auto const index = FindIf(textures, [id](IdAndTexture const& i) { return i.id == id; });
-        if (!index) return;
-        auto item = textures[*index];
-        DestroyTexture(item.texture);
-        RemoveSwapLast(textures, *index);
-    }
+    void DestroyImageID(ImageID& id);
 
-    void DestroyAllTextures() {
-        for (auto& i : textures) {
-            ASSERT(i.texture != invalid_texture);
-            DestroyTexture(i.texture);
-        }
-        Clear(textures);
-    }
+    void DestroyAllTextures();
 
     TextureHandle const invalid_texture;
 
@@ -133,13 +109,4 @@ Renderer* CreateNewRendererBgfx();
 Renderer* CreateNewRendererOpenGl();
 Renderer* CreateNewRendererDirect3D9();
 enum class RendererBackend : u8 { Bgfx, OpenGl, Direct3D9, Count };
-inline Renderer* CreateNewRenderer(RendererBackend backend) {
-    switch (backend) {
-        case RendererBackend::Bgfx: return CreateNewRendererBgfx();
-        case RendererBackend::OpenGl: return CreateNewRendererOpenGl();
-        case RendererBackend::Direct3D9: return CreateNewRendererDirect3D9();
-        case RendererBackend::Count: PanicIfReached();
-    }
-    PanicIfReached();
-    return nullptr;
-}
+Renderer* CreateNewRenderer(RendererBackend backend);

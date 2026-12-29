@@ -1932,6 +1932,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "gui/core/gui_file_picker.cpp",
             "gui/core/gui_library_images.cpp",
             "gui/core/gui_prefs.cpp",
+            "gui/core/gui_preset_description.cpp",
             "gui/core/gui_screenshot.cpp",
             "gui/core/gui_state.cpp",
             "gui/core/gui_waveform_images.cpp",

@@ -9,6 +9,16 @@
 #include "gui/elements/gui_modal.hpp"
 #include "gui/framework/gui_builder.hpp"
 
+Notification& Notifications::AddOrUpdate(u64 id) {
+    auto const existing = Find(id);
+    auto& notification = existing ? *existing : *Super::AppendUninitalisedOverwrite();
+    notification = {
+        .id = id,
+        .time_added = existing ? existing->time_added : GuiIo().in.current_time,
+    };
+    return notification;
+}
+
 void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
     constexpr f64 k_dismiss_seconds = 10;
 

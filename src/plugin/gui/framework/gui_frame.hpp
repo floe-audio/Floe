@@ -127,17 +127,7 @@ struct GuiFrameInput {
     auto const& Mouse(MouseButton n) const { return mouse_buttons[ToInt(n)]; }
     auto const& Key(KeyCode n) const { return keys[ToInt(n)]; }
 
-    void Reset() {
-        cursor_pos = {-1, -1};
-        cursor_pos_prev = {};
-        cursor_delta = {};
-        mouse_scroll_delta_in_lines = {};
-        mouse_buttons = {};
-        modifiers = {};
-        keys = {};
-        Clear(clipboard_text);
-        Clear(input_utf32_chars);
-    }
+    void Reset();
 
     Renderer* renderer {};
 
@@ -202,27 +192,12 @@ struct FilePickerDialogOptions {
     enum class Type : u8 { SaveFile, OpenFile, SelectFolder };
 
     struct FileFilter {
-        FileFilter Clone(Allocator& a) const {
-            return {
-                .description = description.Clone(a),
-                .wildcard_filters = a.CloneEach(wildcard_filters),
-            };
-        }
+        FileFilter Clone(Allocator& a) const;
         String description;
         Span<String const> wildcard_filters;
     };
 
-    FilePickerDialogOptions Clone(Allocator& a) const {
-        return {
-            .type = type,
-            .title = title.Clone(a),
-            .default_folder = default_folder.Clone(a),
-            .default_filename = default_filename.Clone(a),
-            .filters = a.CloneEach(filters),
-            .allow_multiple_selection = allow_multiple_selection,
-            .force_default_folder = force_default_folder,
-        };
-    }
+    FilePickerDialogOptions Clone(Allocator& a) const;
 
     Type type {Type::OpenFile};
     String title {"Select File"};
@@ -251,22 +226,12 @@ struct GuiFrameOutput {
     };
 
     // Only elevates, never decreases importance.
-    void IncreaseUpdateInterval(UpdateInterval r, SourceLocation loc = SourceLocation::Current()) {
-        if (ToInt(r) > ToInt(wants.update_interval)) {
-            wants.update_interval = r;
-            TracyMessageEx({.colour = 0xffffffff}, "{} {}", __FUNCTION__, loc);
-        }
-    }
+    void IncreaseUpdateInterval(UpdateInterval r, SourceLocation loc = SourceLocation::Current());
 
     // Set or update a timed wakeup. If this ID already has a wakeup, its time is replaced. The caller
     // is responsible for creating a unique ID by whatever means they want: SourceLocationHash(),
     // Hash("my name"), or an existing ID they have.
-    void SetTimedWakeup(u64 id, TimePoint time) {
-        if (auto* existing = timed_wakeups.Find(id))
-            *existing = time;
-        else
-            timed_wakeups.Insert(id, time);
-    }
+    void SetTimedWakeup(u64 id, TimePoint time);
 
     // Remove a timed wakeup by ID. No-op if the ID doesn't exist.
     void RemoveTimedWakeup(u64 id) { timed_wakeups.Delete(id); }
@@ -333,15 +298,7 @@ struct GuiFrameOutput {
 
 struct GuiFrameIo {
     // Returns true when it ticks
-    bool WakeupAtTimedInterval(TimePoint& counter, f64 interval_seconds, u64 id) {
-        bool triggered = false;
-        if (in.current_time >= counter) {
-            counter = in.current_time + interval_seconds;
-            triggered = true;
-        }
-        out.SetTimedWakeup(id, counter);
-        return triggered;
-    }
+    bool WakeupAtTimedInterval(TimePoint& counter, f64 interval_seconds, u64 id);
 
     GuiFrameInput const& in;
     GuiFrameOutput& out;
@@ -356,11 +313,7 @@ bool GuiIoValid();
 inline auto WwToPixels(auto ww) { return ww * GuiIo().in.pixels_per_ww; }
 inline auto PixelsToWw(auto pixels) { return pixels / GuiIo().in.pixels_per_ww; }
 
-inline Rect CentredModalRect(f32x2 size_ww) {
-    auto const window_size = GuiIo().in.window_size.ToFloat2();
-    auto const size = Min(WwToPixels(size_ww), window_size);
-    return {.pos = (window_size - size) / 2, .size = size};
-}
+Rect CentredModalRect(f32x2 size_ww);
 
 // Internal.
 void SetGuiIo(GuiFrameInput* in, GuiFrameOutput* out);

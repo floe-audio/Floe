@@ -16,6 +16,16 @@
 #include "gui/panels/gui_common_browser.hpp"
 #include "servers/preset_server.hpp"
 
+void PresetBrowserContext::Init(Arena& arena) {
+    if (init++) return;
+    StartScanningIfNeeded(preset_server);
+    folders_scanning = AreFoldersScanning(preset_server);
+    auto const [snapshot, handle] = BeginReadFolders(preset_server, arena);
+    presets_snapshot = snapshot;
+    preset_read_handle = handle;
+    cached_current_loaded = k_nullopt; // It holds indices into the previous snapshot.
+}
+
 constexpr String k_no_preset_author = "<no author>"_s;
 constexpr u64 k_no_preset_author_hash = HashFnv1a(k_no_preset_author);
 

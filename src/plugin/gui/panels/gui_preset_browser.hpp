@@ -16,15 +16,7 @@ struct PresetServer;
 
 // Ephemeral
 struct PresetBrowserContext {
-    void Init(Arena& arena) {
-        if (init++) return;
-        StartScanningIfNeeded(preset_server);
-        folders_scanning = AreFoldersScanning(preset_server);
-        auto const [snapshot, handle] = BeginReadFolders(preset_server, arena);
-        presets_snapshot = snapshot;
-        preset_read_handle = handle;
-        cached_current_loaded = k_nullopt; // It holds indices into the previous snapshot.
-    }
+    void Init(Arena& arena);
     void Deinit() {
         if (--init != 0) return;
         EndReadFolders(preset_server, preset_read_handle);

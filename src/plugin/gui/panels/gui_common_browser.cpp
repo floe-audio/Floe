@@ -20,6 +20,85 @@
 #include "gui/framework/gui_imgui.hpp"
 #include "servers/preset_server.hpp"
 
+BrowserWidthTier BrowserWidthTierForWidth(f32 filters_col_width) {
+    return filters_col_width < 120 ? BrowserWidthTier::Compact : BrowserWidthTier::Full;
+}
+
+void CommonBrowserState::ClearToOne() {
+    bool found_one = false;
+    for (auto& f : filters) {
+        if (f.HasSelected()) {
+            if (found_one)
+                f.Clear();
+            else {
+                found_one = true;
+                f.ClearToOne();
+            }
+        }
+    }
+}
+
+bool IsSingleFolderFilterSelected(CommonBrowserState const& state, u64 section_folder_hash) {
+    auto const& folder_filter = state.Filter(BrowserFilter::Folder);
+    if (folder_filter.data.tag != FilterSelection::Type::Hashes) return false;
+    auto const& items = folder_filter.data.Get<FilterSelection::HashesData>().items;
+    if (items.size != 1) return false;
+
+    // The section folder must be the one selected; descendant sections (e.g. when the filter matches
+    // ancestors) still need their heading to disambiguate.
+    if (items[0].hash != section_folder_hash) return false;
+
+    // In OR mode with other active filters, items may match those filters but live outside the folder,
+    // so the folder heading is still informative.
+    if (state.filter_mode == FilterMode::MultipleOr) {
+        for (auto const [index, filter] : Enumerate(state.filters))
+            if (index != (usize)BrowserFilter::Folder && filter.HasSelected()) return false;
+    }
+    return true;
+}
+
+bool IsBrowserSectionCollapsed(CommonBrowserState const& state, u64 section_id, u64 folder_hash) {
+    if (IsSingleFolderFilterSelected(state, folder_hash)) return false;
+    return Contains(state.collapsed_filter_headers, section_id);
+}
+
+bool WaitForScanBeforeStep(CommonBrowserState& state, bool items_scanning, BrowserStep step) {
+    if (!items_scanning) return false;
+    state.step_waiting_for_scan = step;
+    return true;
+}
+
+BrowserStep StepForDirection(SearchDirection direction) {
+    switch (direction) {
+        case SearchDirection::Forward: return BrowserStep::Next;
+        case SearchDirection::Backward: return BrowserStep::Previous;
+    }
+    PanicIfReached();
+}
+
+void InitCommonFilters(CommonBrowserState& state) {
+    Append(state.filters, FilterSelection::Hashes("Library"_s));
+    Append(state.filters, FilterSelection::Hashes("Library Author"_s));
+    Append(state.filters, FilterSelection::Hashes("Folder"_s));
+    Append(state.filters, FilterSelection::Tags("Tag"_s));
+}
+
+void LoadCollapseStateFromStore(persistent_store::Store& store,
+                                MallocArrayList<u64>& toggled_ids,
+                                u64 section_id) {
+    if (persistent_store::GetFlag(store, k_browser_collapse_store_id ^ section_id)) {
+        if (!Contains(toggled_ids, section_id)) Append(toggled_ids, section_id);
+    }
+}
+
+void SaveCollapseStateToStore(persistent_store::Store& store,
+                              MallocArrayList<u64> const& toggled_ids,
+                              u64 section_id) {
+    persistent_store::SetFlag(store,
+                              k_browser_collapse_store_id ^ section_id,
+                              Contains(toggled_ids, section_id));
+}
+
 bool LibraryIdLessThanFilterInfo(sample_lib::LibraryId const& a,
                                  FilterItemInfo const&,
                                  sample_lib::LibraryId const& b,

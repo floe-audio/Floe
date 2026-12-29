@@ -33,15 +33,7 @@ struct Notifications : BoundedList<Notification, 10> {
 
     // Returns a blank notification for the caller to fill in. If one with this ID already exists it is
     // reused, keeping its age and position. Text that changes over time is done by calling this again.
-    Notification& AddOrUpdate(u64 id) {
-        auto const existing = Find(id);
-        auto& notification = existing ? *existing : *Super::AppendUninitalisedOverwrite();
-        notification = {
-            .id = id,
-            .time_added = existing ? existing->time_added : GuiIo().in.current_time,
-        };
-        return notification;
-    }
+    Notification& AddOrUpdate(u64 id);
 
     void Remove(u64 id) { Super::Remove(Find(id)); }
     Super::Iterator Remove(Super::Iterator it) { return Super::Remove(it); }
