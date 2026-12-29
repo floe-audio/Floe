@@ -232,9 +232,7 @@ ErrorCodeOr<s128> LastModifiedTimeNsSinceEpoch(String filename);
 ErrorCodeOr<void> SetLastModifiedTimeNsSinceEpoch(String filename, s128 time);
 
 ErrorCodeOr<usize> WriteFile(String filename, Span<u8 const> data);
-inline ErrorCodeOr<usize> WriteFile(String filename, Span<char const> data) {
-    return WriteFile(filename, data.ToByteSpan());
-}
+ErrorCodeOr<usize> WriteFile(String filename, Span<char const> data);
 
 struct WriteFileAtomicallyOptions {
     Optional<s128> set_last_modified_ns {};
@@ -245,15 +243,11 @@ struct WriteFileAtomicallyOptions {
 // the same folder, then renames it over the destination.
 ErrorCodeOr<void>
 WriteFileAtomically(String path, Span<u8 const> data, WriteFileAtomicallyOptions options = {});
-inline ErrorCodeOr<void>
-WriteFileAtomically(String path, Span<char const> data, WriteFileAtomicallyOptions options = {}) {
-    return WriteFileAtomically(path, data.ToByteSpan(), options);
-}
+ErrorCodeOr<void>
+WriteFileAtomically(String path, Span<char const> data, WriteFileAtomicallyOptions options = {});
 
 ErrorCodeOr<usize> AppendFile(String filename, Span<u8 const> data);
-inline ErrorCodeOr<usize> AppendFile(String filename, Span<char const> data) {
-    return AppendFile(filename, data.ToByteSpan());
-}
+ErrorCodeOr<usize> AppendFile(String filename, Span<char const> data);
 
 ErrorCodeOr<void> ReadSectionOfFileAndWriteToOtherFile(File& file_to_read_from,
                                                        usize section_start,
@@ -363,18 +357,7 @@ String PreferencesFilepath(String* error_log = nullptr);
 void InitLogFolderIfNeeded(); // thread-safe
 Optional<String> LogFolder(); // thread-safe, signal-safe, guaranteed valid after InitLogFolder()
 
-inline BoundedString<48> UniqueFilename(String prefix, String suffix, u64& seed) {
-    ASSERT(prefix.size <= 16);
-    ASSERT(suffix.size <= 16);
-    BoundedString<48> name;
-    WriteAdvance(name, prefix);
-    auto const chars_added =
-        IntToString(RandomU64(seed), name.data.data + name.size, {.base = IntToStringOptions::Base::Base32});
-    ASSERT(chars_added <= 16);
-    name.size += chars_added;
-    WriteAdvance(name, suffix);
-    return name;
-}
+BoundedString<48> UniqueFilename(String prefix, String suffix, u64& seed);
 
 constexpr String k_temporary_directory_prefix = ".floe-temp-";
 
@@ -482,13 +465,7 @@ ErrorCodeOr<void> WindowsSetFileAttributes(String path, Optional<WindowsFileAttr
 namespace dir_iterator {
 
 struct Options {
-    Options Clone(Allocator& a) const {
-        return {
-            .wildcard = a.Clone(wildcard),
-            .get_file_size = get_file_size,
-            .skip_dot_files = skip_dot_files,
-        };
-    }
+    Options Clone(Allocator& a) const;
     String wildcard = "*";
     bool get_file_size = false;
     bool skip_dot_files = true;
@@ -502,17 +479,7 @@ struct Entry {
 
 struct Iterator {
     // private
-    static ErrorCodeOr<Iterator> InternalCreate(Arena& arena, String path, Options options) {
-        if constexpr (!IS_LINUX) ASSERT(IsValidUtf8(path));
-        ASSERT(path::IsAbsolute(path));
-        ASSERT(options.wildcard.size);
-        ASSERT(IsValidUtf8(options.wildcard));
-        Iterator result {
-            .options = options.Clone(arena),
-            .base_path = arena.Clone(path),
-        };
-        return result;
-    }
+    static ErrorCodeOr<Iterator> InternalCreate(Arena& arena, String path, Options options);
 
     Options options;
     void* handle;
@@ -682,27 +649,7 @@ struct DirectoryWatcher {
         };
 
         // private
-        void Add(Change change, Arena& a) {
-            if constexpr (!IS_LINUX) ASSERT(IsValidUtf8(change.subpath));
-            if (ContainsSpan(change.subpath, k_temporary_directory_prefix)) return;
-            // try finding the subpath+file_type and add the change to it
-            for (auto& subpath_changeset : subpath_changesets)
-                // We check both subpath and file_type because a file can be deleted and then created as a
-                // different type. We shouldn't coalesce in this case.
-                if (path::Equal(subpath_changeset.subpath, change.subpath) &&
-                    subpath_changeset.file_type == change.file_type) {
-                    subpath_changeset.changes |= change.changes;
-                    return;
-                }
-
-            // else, we create a new one
-            subpath_changesets.Append(a,
-                                      {
-                                          .changes = change.changes,
-                                          .subpath = change.subpath,
-                                          .file_type = change.file_type,
-                                      });
-        }
+        void Add(Change change, Arena& a);
 
         // A pointer to the directory that you requested watching for. Allows you to more easily associate the
         // changes with a directory.
@@ -745,67 +692,10 @@ struct DirectoryWatcher {
     }
 
     // private
-    Span<DirectoryChanges const> AllDirectoryChanges(Arena& result_arena) const {
-        ArrayList<DirectoryChanges> result {};
-        for (auto const& dir : watched_dirs)
-            if (dir.directory_changes.HasContent()) Append(result, result_arena, dir.directory_changes);
-        return ToOwnedSpan(result, result_arena);
-    }
+    Span<DirectoryChanges const> AllDirectoryChanges(Arena& result_arena) const;
 
     // private
-    bool HandleWatchedDirChanges(Span<DirectoryToWatch const> dirs_to_watch, bool retry_failed_directories) {
-        for (auto& dir : watched_dirs)
-            dir.is_desired = false;
-
-        bool any_states_changed = false;
-
-        for (auto& dir_to_watch : dirs_to_watch) {
-            if (auto dir_ptr = ({
-                    DirectoryWatcher::WatchedDirectory* d = nullptr;
-                    for (auto& dir : watched_dirs) {
-                        if (path::Equal(dir.path, dir_to_watch.path) &&
-                            dir.recursive == dir_to_watch.recursive) {
-                            d = &dir;
-                            break;
-                        }
-                    }
-                    d;
-                })) {
-                dir_ptr->is_desired = true;
-                dir_ptr->directory_changes.linked_dir_to_watch = &dir_to_watch;
-                if (retry_failed_directories && dir_ptr->state == WatchedDirectory::State::WatchingFailed) {
-                    dir_ptr->state = WatchedDirectory::State::NeedsWatching;
-                    any_states_changed = true;
-                }
-                continue;
-            }
-
-            any_states_changed = true;
-
-            auto new_dir = watched_dirs.PrependUninitialised(arena);
-            PLACEMENT_NEW(new_dir)
-            DirectoryWatcher::WatchedDirectory {
-                .arena = {Malloc::Instance(), 0, 256},
-                .state = DirectoryWatcher::WatchedDirectory::State::NeedsWatching,
-                .recursive = dir_to_watch.recursive,
-                .is_desired = true,
-            };
-            auto const path = new_dir->arena.Clone(dir_to_watch.path);
-            new_dir->path = path;
-            // Some backends (FSEvents) give us events containing paths with resolved symlinks, so we need
-            // to resolve it ourselves to be able to correctly compare paths.
-            new_dir->resolved_path = CanonicalizePath(new_dir->arena, dir_to_watch.path).ValueOr(path);
-            new_dir->directory_changes.linked_dir_to_watch = &dir_to_watch;
-        }
-
-        for (auto& dir : watched_dirs)
-            if (!dir.is_desired) {
-                dir.state = DirectoryWatcher::WatchedDirectory::State::NeedsUnwatching;
-                any_states_changed = true;
-            }
-
-        return any_states_changed;
-    }
+    bool HandleWatchedDirChanges(Span<DirectoryToWatch const> dirs_to_watch, bool retry_failed_directories);
 
     Allocator& allocator;
     Arena arena {allocator};

@@ -6,6 +6,75 @@
 #include "base/testing/test_framework.hpp"
 #include "base/threading/starting_gun.hpp"
 
+void ThreadPool::Init(String pool_name, Optional<u32> num_threads) {
+    ZoneScoped;
+    ASSERT_EQ(m_num_workers, 0u);
+    ASSERT(pool_name.size < k_max_thread_name_size - 4u);
+    if (!num_threads) {
+        auto const cpus = (s16)CachedSystemStats().num_logical_cpus;
+        s16 t = (cpus / 4) * 3; // 75% of CPUs.
+        if (t + 2 > cpus) t = cpus - 2; // Leave at least 2 CPUs free.
+        if (t < 1) t = 1; // At least 1 thread.
+        num_threads = (u32)t;
+    }
+    m_num_workers = Min(*num_threads, (u32)m_workers.size);
+
+    LogInfo(ModuleName::Main, "Starting thread pool with {} threads", m_num_workers);
+
+    for (auto const worker_index : Range(m_num_workers)) {
+        auto const name = FormatInline<k_max_thread_name_size>("{}:{}", pool_name, worker_index);
+        m_workers[worker_index].Start([this]() { WorkerProc(this); }, name, {});
+    }
+}
+
+void ThreadPool::StopAllThreads() {
+    ZoneScoped;
+    {
+        ScopedMutexLock const lock(m_mutex);
+        m_thread_stop_requested.Store(true, StoreMemoryOrder::Release);
+    }
+    m_cond_var.WakeAll();
+    for (auto const worker_index : Range(m_num_workers))
+        if (m_workers[worker_index].Joinable()) m_workers[worker_index].Join();
+    m_num_workers = 0;
+    m_thread_stop_requested.Store(false, StoreMemoryOrder::Release);
+}
+
+void ThreadPool::AddJob(FunctionType f, JobPriority priority) {
+    ZoneScoped;
+    ASSERT(f);
+    ASSERT(m_num_workers > 0);
+    {
+        ScopedMutexLock const lock(m_mutex);
+        m_job_queues[ToInt(priority)].Push(f);
+    }
+    m_cond_var.WakeOne();
+}
+
+void ThreadPool::WorkerProc(ThreadPool* thread_pool) {
+    ZoneScoped;
+    ArenaStartingFixed<4000> scratch_arena {Malloc::Instance()};
+    while (true) {
+        Optional<FunctionQueue<>::Function> f {};
+        {
+            ScopedMutexLock lock(thread_pool->m_mutex);
+            while (AllQueuesEmpty(thread_pool->m_job_queues) &&
+                   !thread_pool->m_thread_stop_requested.Load(LoadMemoryOrder::Acquire))
+                thread_pool->m_cond_var.Wait(lock);
+
+            // Check queues in priority order: High, Normal, Low
+            for (auto& queue : thread_pool->m_job_queues) {
+                f = queue.TryPop(scratch_arena);
+                if (f) break;
+            }
+        }
+        if (f) (*f)();
+
+        if (thread_pool->m_thread_stop_requested.Load(LoadMemoryOrder::Acquire)) return;
+        scratch_arena.Reset();
+    }
+}
+
 TEST_CASE(TestAsync) {
     ThreadPool pool;
     pool.Init("test", 2u);

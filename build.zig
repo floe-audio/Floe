@@ -1269,10 +1269,13 @@ fn buildBase(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
         "src/base/diagnostics/logger.cpp",
         "src/base/foundation/utils/string.cpp",
         "src/base/json/json_reader.cpp",
+        "src/base/json/json_writer.cpp",
         "src/base/os/filesystem.cpp",
         "src/base/os/misc.cpp",
         "src/base/os/web.cpp",
         "src/base/os/threading.cpp",
+        "src/base/threading/error_notifications.cpp",
+        "src/base/threading/thread_pool.cpp",
     };
 
     const unix_source_files = .{
@@ -3207,13 +3210,10 @@ fn buildTests(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
             "src/base/foundation/utils/writer.cpp",
             "src/plugin/clap_interface/plugin_entry.cpp",
             "src/tests/tests_main.cpp",
-            "src/base/threading/error_notifications.cpp",
-            "src/base/json/json_writer.cpp",
             "src/base/threading/async_operation.cpp",
             "src/base/threading/atomic_queue.cpp",
             "src/base/threading/atomic_ref_list.cpp",
             "src/base/threading/atomic_swap_buffer.cpp",
-            "src/base/threading/thread_pool.cpp",
         },
         .flags = FlagsBuilder.init(ctx, cfg, .{
             .all_warnings = true,

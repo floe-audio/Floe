@@ -55,50 +55,7 @@ struct ThreadsafeErrorNotifications {
     // Finds or creates an item with the given id.
     // Must NOT be called with the same id whilst already 'begun'. You must call EndWriteError unless it
     // returns null.
-    Item* BeginWriteError(u64 id) {
-        mutex.Lock();
-        DEFER { mutex.Unlock(); };
-
-        ASSERT(id);
-        id = ClearSpecialBits(id);
-        auto const id_with_modified_bit = id | k_being_modified_bit;
-
-        // Check for existing.
-        for (auto& item : items) {
-            auto const item_id = item.id.Load(LoadMemoryOrder::Acquire);
-            if (item_id == k_empty_id) continue;
-
-            u64 expected = id;
-            if (item.id.CompareExchangeStrong(expected,
-                                              id_with_modified_bit,
-                                              RmwMemoryOrder::AcquireRelease,
-                                              LoadMemoryOrder::Acquire)) {
-                item.title.size = 0;
-                item.message.size = 0;
-                return &item;
-            }
-
-            if (ClearSpecialBits(expected) == id)
-                ASSERT(!(expected & k_being_modified_bit)); // 'begin' already called on this item.
-        }
-
-        // Claim new slot.
-        for (auto& item : items) {
-            u64 expected = k_empty_id;
-            if (item.id.CompareExchangeStrong(expected,
-                                              id_with_modified_bit,
-                                              RmwMemoryOrder::AcquireRelease,
-                                              LoadMemoryOrder::Acquire)) {
-                item.title.size = 0;
-                item.message.size = 0;
-                item.error_code = k_nullopt;
-                return &item;
-            }
-        }
-
-        // No free slots.
-        return nullptr;
-    }
+    Item* BeginWriteError(u64 id);
 
     // Writer thread.
     // Commits the error item.
@@ -108,28 +65,7 @@ struct ThreadsafeErrorNotifications {
     }
 
     // Writer thread.
-    bool RemoveError(u64 id) {
-        ASSERT(id);
-        id = ClearSpecialBits(id);
-
-        for (auto& item : items) {
-            usize count = 0;
-            u64 item_id = item.id.Load(LoadMemoryOrder::Acquire);
-            while (ClearSpecialBits(item_id) == id) {
-                // Clear the id, but keep the being-modified bit if it was set.
-                if (item.id.CompareExchangeWeak(item_id,
-                                                k_empty_id | (item_id & k_being_modified_bit),
-                                                RmwMemoryOrder::AcquireRelease,
-                                                LoadMemoryOrder::Acquire)) {
-                    return true;
-                }
-                ++count;
-                ASSERT(count < 10000);
-            }
-        }
-
-        return false;
-    }
+    bool RemoveError(u64 id);
 
     static bool ItemReadable(u64 id) {
         if (id == k_empty_id) return false;
@@ -144,30 +80,9 @@ struct ThreadsafeErrorNotifications {
     };
 
     // Reader thread.
-    void ForEach(FunctionRef<ItemIterationResult(Item const&)> func) {
-        mutex.Lock();
-        DEFER { mutex.Unlock(); };
+    void ForEach(FunctionRef<ItemIterationResult(Item const&)> func);
 
-        for (auto& item : items) {
-            if (!ItemReadable(item.id.Load(LoadMemoryOrder::Acquire))) continue;
-            auto result = func(item);
-            if (result == ItemIterationResult::Stop) break;
-            if (result == ItemIterationResult::Remove) {
-                // Clear the id, but keep the being-modified bit if it was set.
-                item.id.FetchAnd(k_being_modified_bit, RmwMemoryOrder::AcquireRelease);
-            }
-        }
-    }
-
-    bool HasErrors() {
-        mutex.Lock();
-        DEFER { mutex.Unlock(); };
-        for (auto& item : items) {
-            if (!ItemReadable(item.id.Load(LoadMemoryOrder::Acquire))) continue;
-            return true;
-        }
-        return false;
-    }
+    bool HasErrors();
 
     Mutex mutex {};
     Array<Item, 20> items {};
