@@ -972,6 +972,48 @@ ErrorCodeOr<void> CopyFile(String from, String to, ExistingDestinationHandling e
     return k_success;
 }
 
+// MoveFileExW can't replace a file that anyone has open, whatever sharing they allow. A POSIX-semantics
+// rename can, so long as they allow deleting: they keep reading the old contents. It needs Windows 10 1607
+// and a filesystem that supports it, such as NTFS.
+static bool ReplaceFileWithPosixSemantics(WString from, WString to) {
+    struct RenameInfo {
+        DWORD flags;
+        HANDLE root_directory;
+        DWORD file_name_num_bytes;
+        wchar_t file_name[1];
+    };
+    constexpr DWORD k_replace_if_exists = 0x1;
+    constexpr DWORD k_posix_semantics = 0x2;
+    constexpr auto k_file_rename_info_ex = (FILE_INFO_BY_HANDLE_CLASS)22;
+
+    auto const from_handle = CreateFileW(from.data,
+                                         DELETE | SYNCHRONIZE,
+                                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                         nullptr,
+                                         OPEN_EXISTING,
+                                         FILE_ATTRIBUTE_NORMAL,
+                                         nullptr);
+    if (from_handle == INVALID_HANDLE_VALUE) return false;
+    DEFER { CloseHandle(from_handle); };
+
+    auto const file_name_num_bytes = to.size * sizeof(wchar_t);
+    auto const info_buffer = PageAllocator::Instance().Alloc<u8>(offsetof(RenameInfo, file_name) +
+                                                                 file_name_num_bytes + sizeof(wchar_t));
+    DEFER { PageAllocator::Instance().Free(info_buffer); };
+
+    auto& info = *(RenameInfo*)(void*)info_buffer.data;
+    info.flags = k_replace_if_exists | k_posix_semantics;
+    info.root_directory = nullptr;
+    info.file_name_num_bytes = (DWORD)file_name_num_bytes;
+    CopyMemory(info.file_name, to.data, file_name_num_bytes);
+    info.file_name[to.size] = L'\0';
+
+    return SetFileInformationByHandle(from_handle,
+                                      k_file_rename_info_ex,
+                                      info_buffer.data,
+                                      (DWORD)info_buffer.size) != 0;
+}
+
 ErrorCodeOr<void> Rename(String from, String to) {
     ASSERT(IsValidUtf8(from));
     ASSERT(IsValidUtf8(to));
@@ -1022,6 +1064,11 @@ ErrorCodeOr<void> Rename(String from, String to) {
 
             // File to file, allowed: retry in replacing mode.
             if (!from_is_dir && !to_is_dir && !(flags & MOVEFILE_REPLACE_EXISTING)) continue;
+
+            auto const destination_may_be_open = err == ERROR_ACCESS_DENIED || err == ERROR_SHARING_VIOLATION;
+            if (!from_is_dir && !to_is_dir && destination_may_be_open &&
+                ReplaceFileWithPosixSemantics(from_wide, to_wide))
+                break;
         }
 
         return FilesystemWin32ErrorCode(err, "MoveFileExW");
