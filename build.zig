@@ -1215,6 +1215,9 @@ fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
 
 fn buildDebugInfo(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
     var opts = cfg.module_options;
+    // Loading the debug info parses every DWARF unit in the binary. That takes seconds unoptimised, or minutes
+    // under Valgrind, and it happens each time a Floe binary or plugin is loaded.
+    if (opts.optimize == .debug) opts.optimize = .safe;
     opts.root_source_file = ctx.b.path("src/base/diagnostics/debug_info.zig");
     const lib = ctx.b.addObject(.{
         .name = "debug_info_lib",
