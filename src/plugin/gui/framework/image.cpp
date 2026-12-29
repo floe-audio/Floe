@@ -703,6 +703,11 @@ TEST_CASE(TestBlurPowerOfTwo) {
 }
 
 TEST_CASE(TestBlurRealisticSizes) {
+    // One period of the test pattern. Copying it is much faster than generating every byte of a large image.
+    Array<u8, 256> pattern;
+    for (auto const [i, byte] : Enumerate(pattern))
+        byte = (u8)(((i * 13) + 7) % 256);
+
     struct TestSize {
         u16 w, h;
     };
@@ -719,8 +724,10 @@ TEST_CASE(TestBlurRealisticSizes) {
         auto const num_pixels = (usize)size.w * size.h;
         auto rgba_data = tester.scratch_arena.Alloc<u8>(num_pixels * k_rgba_channels);
 
-        for (auto const [i, byte] : Enumerate(rgba_data))
-            byte = (u8)(((i * 13) + 7) % 256);
+        for (usize pos = 0; pos < rgba_data.size; pos += pattern.size) {
+            auto const destination = rgba_data.SubSpan(pos, pattern.size);
+            CopyMemory(destination.data, pattern.data, destination.size);
+        }
 
         ImageBytes const original {.rgba = rgba_data.data, .size = {size.w, size.h}};
 
