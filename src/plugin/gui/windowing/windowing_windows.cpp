@@ -440,10 +440,10 @@ static void InitKeyEvent(KeyEvent* event, View* view, bool press, WPARAM w_param
     event->type = press ? EventType::KeyPress : EventType::KeyRelease;
     event->time = MessageTimeSeconds();
     event->state = CurrentMods();
-    event->x_root = client_position.x;
-    event->y_root = client_position.y;
-    event->x = screen_position.x;
-    event->y = screen_position.y;
+    event->x = client_position.x;
+    event->y = client_position.y;
+    event->x_root = screen_position.x;
+    event->y_root = screen_position.y;
     event->keycode = (u32)((l_param & 0xFF0000) >> 16);
     event->key = 0;
 
