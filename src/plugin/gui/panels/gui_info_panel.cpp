@@ -370,7 +370,8 @@ static void LegalInfoPanel(GuiBuilder& builder, InfoPanelContext&, InfoPanelStat
         },
         {
             .name = "Pugl",
-            .copyright = "Copyright 2012-2023 David Robillard",
+            .copyright =
+                "Copyright 2012-2023 David Robillard, 2011-2012 Ben Loftis (Harrison Consoles), 2013 Robin Gareus, 2017 Hanspeter Portner",
             .licence = {isc_license, isc_license_size},
         },
         {
