@@ -1285,6 +1285,8 @@ static Status HandleSelectionNotify(World const* world, View* view, XSelectionEv
     auto const board = SelectionClipboard(view, selection);
     Event event {.any = {.type = EventType::Nothing, .flags = 0}};
 
+    if (!board) return Status::Success;
+
     if (selection_event->target == atoms->targets) {
         // Notification of the available datatypes.
         unsigned long num_formats = 0;
