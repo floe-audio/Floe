@@ -930,7 +930,7 @@ Status windowing::SetClipboard(View* view, char const* type, void const* data, u
 
     // Measure the string and allocate global memory for the clipboard.
     auto const string = (char const*)data;
-    auto const wide_len = MultiByteToWideChar(CP_UTF8, 0, string, -1, nullptr, 0);
+    auto const wide_len = MultiByteToWideChar(CP_UTF8, 0, string, (int)len, nullptr, 0);
     auto const global_memory = GlobalAlloc(GMEM_MOVEABLE, (usize)(wide_len + 1) * sizeof(wchar_t));
     if (!global_memory) {
         CloseClipboard();
