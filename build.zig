@@ -1572,6 +1572,7 @@ fn bgfxFlags(ctx: *const BuildContext, cfg: *const TargetConfig) []const []const
         "-fno-rtti",
         "-Wno-tautological-constant-compare",
         "-DBGFX_CONFIG_MULTITHREADED=1",
+        "-DBGFX_CONFIG_PROFILER=1", // the profiler callbacks tell us when a frame is finished
         "-DBIMG_DECODE_ASTC=0", // we don't use ASTC textures and astc-encoder is slow to compile
         switch (cfg.bgfx_api) {
             .vulkan => "-DBGFX_CONFIG_RENDERER_VULKAN=1",

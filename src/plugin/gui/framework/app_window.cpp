@@ -702,7 +702,7 @@ static void UpdateAndRender(AppWindow& window) {
         return;
     }
 
-    // The timer tries again shortly.
+    // The timer tries again shortly, or the renderer asks for a redraw sooner.
     if (!window.renderer->ReadyForFrame()) {
         window.frame_skipped = true;
         return;

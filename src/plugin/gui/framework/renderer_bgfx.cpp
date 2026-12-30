@@ -7,6 +7,7 @@
 
 #include <bgfx/bgfx.h>
 #include <bgfx/embedded_shader.h>
+#include <bgfx/platform.h>
 
 #include "gui/framework/fonts.hpp"
 
@@ -19,6 +20,10 @@
 #include "base/diagnostics/logger.hpp"
 #include "base/diagnostics/tracy_wrapped.hpp"
 #include "base/foundation/foundation.hpp"
+#include "base/os/threading.hpp"
+#include "base/testing/test_framework.hpp"
+
+#include "shared/descriptors/constants.hpp"
 
 #include "draw_list.hpp"
 #include "gui/shaders/fs_draw_list.bin.h"
@@ -42,6 +47,75 @@ static constexpr ErrorCodeCategory k_bgfx_error_category = {
 };
 
 static ErrorCode Error(char const* debug_msg) { return ErrorCode(k_bgfx_error_category, 0, debug_msg); }
+
+// Normally, bgfx::frame() blocks until bgfx's render thread is done with the previous frame, which can
+// include waiting for the display. That would stall the host's main thread, and by the time the wait is over
+// the frame we're submitting was drawn from old input. Instead, we track when the render thread finishes so
+// that we can skip drawing until then, and we ask for a redraw as soon as it's possible.
+struct FrameTracker {
+    // [main-thread]
+    u32 SubmitFrame() {
+        auto const frame_number = bgfx::frame();
+        num_submitted = frame_number + 1; // bgfx numbers frames from 0, including the ones it submits itself.
+        return frame_number;
+    }
+
+    // [main-thread]
+    bool AllFramesFinished() const {
+        return (s32)(num_finished.Load(LoadMemoryOrder::Acquire) - num_submitted) >= 0;
+    }
+
+    // [main-thread] Returns false if there's nothing to wait for.
+    bool RequestRedrawWhenFinished(void* native_window) {
+        return redraw_requests.Use([&](auto& windows) {
+            if (AllFramesFinished()) return false;
+            // If it's full, the window's timer still triggers a redraw.
+            if (!Contains(windows, native_window)) auto _ = TryAppend(windows, native_window);
+            return true;
+        });
+    }
+
+    // [main-thread]
+    void RemoveRedrawRequest(void* native_window) {
+        redraw_requests.Use([&](auto& windows) {
+            RemoveValue(windows, native_window);
+            FinishRedrawRequests(*platform_handles);
+        });
+    }
+
+    // [render-thread] For each frame, the render thread waits for it to be submitted, draws it, and then
+    // flips. The wait can also time out and begin again without there having been a frame.
+    void OnRenderThreadScope(char const* name) {
+        if (NullTermStringsEqual(name, "bgfx/flip")) {
+            ++num_flipped;
+        } else if (NullTermStringsEqual(name, "bgfx/API thread wait")) {
+            if (num_finished.Load(LoadMemoryOrder::Relaxed) == num_flipped) return;
+            num_finished.Store(num_flipped, StoreMemoryOrder::Release);
+            redraw_requests.Use([&](auto& windows) {
+                for (auto* window : windows)
+                    RequestWindowRedraw(*platform_handles, window);
+                Clear(windows);
+            });
+        }
+    }
+
+    // Call when there's no render thread.
+    void Reset(BgfxPlatformHandles const& handles) {
+        platform_handles = &handles;
+        num_submitted = 0;
+        num_flipped = 0;
+        num_finished.Store(0, StoreMemoryOrder::Release);
+        redraw_requests.Use([](auto& windows) { Clear(windows); });
+    }
+
+    BgfxPlatformHandles const* platform_handles {};
+    u32 num_submitted {}; // Main thread.
+    u32 num_flipped {}; // Render thread.
+    Atomic<u32> num_finished {};
+    MutexProtected<BoundedArray<void*, k_max_num_floe_instances>> redraw_requests {};
+};
+
+[[clang::no_destroy]] static FrameTracker g_frame_tracker {};
 
 struct Callback : public bgfx::CallbackI {
     virtual ~Callback() = default;
@@ -72,7 +146,9 @@ struct Callback : public bgfx::CallbackI {
     }
 
     virtual void profilerBegin(char const*, u32, char const*, u16) override {}
-    virtual void profilerBeginLiteral(char const*, u32, char const*, u16) override {}
+    virtual void profilerBeginLiteral(char const* name, u32, char const*, u16) override {
+        g_frame_tracker.OnRenderThreadScope(name);
+    }
     virtual void profilerEnd() override {}
 
     virtual u32 cacheReadSize(u64) override { return 0; }
@@ -96,7 +172,8 @@ struct Callback : public bgfx::CallbackI {
     virtual void captureFrame(void const*, u32) override {}
 };
 
-constexpr u32 k_reset_flags = BGFX_RESET_VSYNC;
+// Without FLIP_AFTER_RENDER, a frame is only presented once the render thread starts on the next one.
+constexpr u32 k_reset_flags = BGFX_RESET_VSYNC | BGFX_RESET_FLIP_AFTER_RENDER;
 
 struct SharedRendererState {
     ErrorCodeOr<void> Acquire(bool offscreen) {
@@ -155,12 +232,14 @@ struct SharedRendererState {
             if (cfg.type == bgfx::RendererType::Count) PanicIfReached();
 
             cfg.resolution.numBackBuffers = 1;
+            cfg.resolution.maxFrameLatency = 1;
             cfg.resolution.width = FLOE_BGFX_API_METAL ? 1 : 0;
             cfg.resolution.height = FLOE_BGFX_API_METAL ? 1 : 0;
             cfg.resolution.reset = k_reset_flags;
             cfg.callback = &callbacks;
             cfg.limits.maxTransientIbSize = 4 << 20;
 
+            g_frame_tracker.Reset(platform_handles);
             if (!bgfx::init(cfg)) {
                 DestroyBgfxPlatformHandles(platform_handles);
                 return Error("bgfx::init failed");
@@ -287,6 +366,10 @@ struct SharedRendererState {
 
 [[clang::no_destroy]] SharedRendererState g_shared_renderer {};
 
+struct BgfxRenderer;
+// [main-thread] The renderers that have a window.
+[[clang::no_destroy]] static BoundedArray<BgfxRenderer*, k_max_num_floe_instances> g_window_renderers {};
+
 struct BgfxRenderer : public Renderer {
     BgfxRenderer() : Renderer((TextureHandle)BGFX_INVALID_HANDLE) {}
 
@@ -318,6 +401,11 @@ struct BgfxRenderer : public Renderer {
 
         last_window_size = size;
 
+        if (!offscreen) {
+            window = native_window;
+            Append(g_window_renderers, this);
+        }
+
         {
             auto const caps = bgfx::getCaps();
             graphics_device_info.size = 0;
@@ -336,6 +424,12 @@ struct BgfxRenderer : public Renderer {
 
         if (!acquired_shared_renderer) return;
 
+        if (window) {
+            RemoveValue(g_window_renderers, this);
+            g_frame_tracker.RemoveRedrawRequest(window);
+            window = nullptr;
+        }
+
         DestroyAllTextures();
         DestroyFontTexture();
 
@@ -345,14 +439,51 @@ struct BgfxRenderer : public Renderer {
             bgfx::destroy(window_framebuffer);
             window_framebuffer.idx = bgfx::kInvalidHandle;
 
-            bgfx::frame();
-            bgfx::frame();
+            g_frame_tracker.SubmitFrame();
+            g_frame_tracker.SubmitFrame();
 
             LogDebug(ModuleName::Bgfx, "Framebuffer destroyed and flushed");
         }
 
         g_shared_renderer.Release();
         acquired_shared_renderer = false;
+    }
+
+    bool ReadyForFrame() override {
+        // Offscreen, nobody is waiting to see the result: it's better to not skip frames.
+        if (offscreen) return true;
+
+        if (g_frame_tracker.RequestRedrawWhenFinished(window) || AnotherWindowIsNext()) {
+            if (!waiting_since) waiting_since = TimePoint::Now();
+            return false;
+        }
+        waiting_since = k_nullopt;
+        return true;
+    }
+
+    // All windows share the one render thread. They take turns, otherwise a busy window could keep the others
+    // from ever drawing.
+    bool AnotherWindowIsNext() const {
+        // A window can stop wanting to draw, if it's hidden for example.
+        constexpr f64 k_max_turn_wait_seconds = 0.05;
+        auto const now = TimePoint::Now();
+        for (auto const* other : g_window_renderers) {
+            if (other == this || !other->waiting_since) continue;
+            if (waiting_since && *waiting_since <= *other->waiting_since) continue;
+            if (now - *other->waiting_since < k_max_turn_wait_seconds) return true;
+        }
+        return false;
+    }
+
+    // Each display refresh takes one queued frame from each window. So with a limit lower than this, windows
+    // that are animating at the same time would share the refresh rate between them.
+    static u32 NumWindowsRenderingRecently() {
+        constexpr f64 k_recent_seconds = 0.1;
+        auto const now = TimePoint::Now();
+        u32 result = 0;
+        for (auto const* renderer : g_window_renderers)
+            if (renderer->last_render_time && now - *renderer->last_render_time < k_recent_seconds) ++result;
+        return Max(result, 1u);
     }
 
     // Elsewhere the backbuffer is the hidden 1x1 init window; the real window's framebuffer is recreated in
@@ -478,7 +609,7 @@ struct BgfxRenderer : public Renderer {
                 window_framebuffer.idx = bgfx::kInvalidHandle;
             }
 
-            bgfx::frame();
+            g_frame_tracker.SubmitFrame();
 
             window_framebuffer = CreateFramebuffer(native_window, window_size);
             if (!bgfx::isValid(window_framebuffer)) return Error("failed to create window framebuffer");
@@ -489,8 +620,12 @@ struct BgfxRenderer : public Renderer {
         bgfx::setViewName(k_view_id, "Floe GUI");
         SubmitDrawLists(k_view_id, window_framebuffer, draw_lists, window_size);
 
+        last_render_time = TimePoint::Now();
+        if (!offscreen)
+            SetBgfxQueuedFrameLimit(bgfx::getInternalData()->context, NumWindowsRenderingRecently());
+
         // Present frame
-        bgfx::frame();
+        g_frame_tracker.SubmitFrame();
 
         return k_success;
     }
@@ -568,7 +703,7 @@ struct BgfxRenderer : public Renderer {
 
         auto const rgba = arena.Alloc<u8>((usize)w * (usize)h * 4);
         auto const ready_frame = bgfx::readTexture(read_back_texture, rgba.data);
-        while (bgfx::frame() < ready_frame) {
+        while (g_frame_tracker.SubmitFrame() < ready_frame) {
         }
 
         auto const rgb = arena.Alloc<u8>((usize)w * (usize)h * 3);
@@ -689,9 +824,185 @@ struct BgfxRenderer : public Renderer {
     static inline u16 const k_blit_view_id = k_view_id + 2;
 
     bool offscreen {};
+    void* window {};
+    Optional<TimePoint> waiting_since {}; // Set if the last ReadyForFrame returned false.
+    Optional<TimePoint> last_render_time {};
     bool acquired_shared_renderer {};
     bgfx::FrameBufferHandle window_framebuffer = BGFX_INVALID_HANDLE;
     UiSize last_window_size {0, 0};
 };
 
 Renderer* CreateNewRendererBgfx() { return new BgfxRenderer(); }
+
+// Tests
+// ============================================================
+
+#include <pugl/pugl.h>
+#include <pugl/stub.h>
+
+#include "build_resources/embedded_files.h"
+
+// We rely on the names of bgfx's profiler scopes, which could change when updating it.
+TEST_CASE(TestBgfxFrameTracking) {
+    // More than once because bgfx's state is global, and starts again when the last renderer is gone.
+    for (auto const _ : Range(2)) {
+        BgfxRenderer renderer {};
+        if (auto const outcome = renderer.Init({64, 64}, nullptr, nullptr); outcome.HasError()) {
+            LOG_WARNING("Skipping bgfx test: {}", outcome.Error());
+            return k_success;
+        }
+
+        for (auto const _ : Range(10)) {
+            auto const num_finished_before = g_frame_tracker.num_finished.Load(LoadMemoryOrder::Acquire);
+            g_frame_tracker.SubmitFrame();
+            Stopwatch const stopwatch {};
+            while (!g_frame_tracker.AllFramesFinished() && stopwatch.SecondsElapsed() < 10)
+                SleepThisThread(1);
+            REQUIRE(g_frame_tracker.AllFramesFinished());
+            CHECK_NEQ(g_frame_tracker.num_finished.Load(LoadMemoryOrder::Acquire), num_finished_before);
+            CHECK_EQ(g_frame_tracker.num_finished.Load(LoadMemoryOrder::Acquire),
+                     g_frame_tracker.num_submitted);
+        }
+    }
+    return k_success;
+}
+
+struct BgfxTestWindow {
+    PuglView* view {};
+    BgfxRenderer* renderer {};
+    Fonts fonts {};
+    u32 num_frames {};
+    u32 num_skips {};
+    u32 num_redraw_requests {};
+};
+
+static ErrorCodeOr<void> OpenTestWindow(BgfxTestWindow& window, PuglWorld* world, UiSize size) {
+    window.view = puglNewView(world);
+    puglSetHandle(window.view, &window);
+    puglSetBackend(window.view, puglStubBackend());
+    puglSetEventFunc(window.view, [](PuglView* view, PuglEvent const* event) {
+        if (event->type == PUGL_EXPOSE) ++((BgfxTestWindow*)puglGetHandle(view))->num_redraw_requests;
+        return PUGL_SUCCESS;
+    });
+    puglSetViewHint(window.view, PUGL_RESIZABLE, true);
+    puglSetSizeHint(window.view, PUGL_DEFAULT_SIZE, size.width, size.height);
+    if (puglRealize(window.view) != PUGL_SUCCESS) return Error("failed to realize test window");
+    if (puglShow(window.view, PUGL_SHOW_RAISE) != PUGL_SUCCESS) return Error("failed to show test window");
+
+    window.renderer = new BgfxRenderer();
+    TRY(window.renderer->Init(size, (void*)puglGetNativeView(window.view), puglGetNativeWorld(world)));
+
+    auto const ttf = EmbeddedRoboto();
+    window.fonts.atlas.Clear();
+    window.fonts.atlas.AddFontFromMemoryTTF((void*)ttf.data,
+                                            ttf.size,
+                                            17,
+                                            {.font_data_reference_only = true},
+                                            window.fonts.atlas.GetGlyphRangesDefaultAudioPlugin());
+    return window.renderer->CreateFontTexture(window.fonts.atlas);
+}
+
+static void CloseTestWindow(BgfxTestWindow& window) {
+    delete window.renderer;
+    window.renderer = nullptr;
+    puglUnrealize(window.view);
+    puglFreeView(window.view);
+    window.view = nullptr;
+}
+
+static ErrorCodeOr<void> DrawTestWindowIfReady(BgfxTestWindow& window, Arena& arena) {
+    if (!window.renderer->ReadyForFrame()) {
+        ++window.num_skips;
+        return k_success;
+    }
+    auto const hint = puglGetSizeHint(window.view, PUGL_CURRENT_SIZE);
+    UiSize const size {hint.width, hint.height};
+    if (size != window.renderer->last_window_size) window.renderer->OnResize(size, nullptr);
+
+    DrawList draw_list {*window.renderer, window.fonts, arena};
+    draw_list.BeginDraw();
+    window.fonts.Push(0u);
+    draw_list.AddRectFilled({.pos = {20, 20}, .size = {(f32)(window.num_frames % 300), 200}}, 0xff2040ff);
+    draw_list.AddText(f32x2 {30, 40}, 0xffffffff, "Floe renderer test");
+    window.fonts.Pop();
+    draw_list.EndDraw();
+    DrawList* draw_lists[] = {&draw_list};
+    TRY(window.renderer->Render(draw_lists, size, (void*)puglGetNativeView(window.view)));
+    ++window.num_frames;
+    return k_success;
+}
+
+// Off by default because the windows are in the way of whoever is using the computer.
+TEST_CASE(TestBgfxWindows) {
+    auto& arena = tester.scratch_arena;
+    if (!GetEnvironmentVariable("FLOE_TEST_WINDOWS"_s, arena)) {
+        tester.log.Info("Skipping: FLOE_TEST_WINDOWS isn't set");
+        return k_success;
+    }
+
+    constexpr UiSize k_size {640, 400};
+    auto* world = puglNewWorld(PUGL_PROGRAM, 0);
+    REQUIRE(world);
+    DEFER { puglFreeWorld(world); };
+    puglSetWorldString(world, PUGL_CLASS_NAME, "FloeRendererTest");
+
+    BgfxTestWindow windows[2] {};
+    DEFER {
+        for (auto& window : windows)
+            if (window.view) CloseTestWindow(window);
+    };
+    for (auto& window : windows)
+        TRY(OpenTestWindow(window, world, k_size));
+
+    enum class Phase : u8 { Steady, Resizing, Count };
+    for (auto const phase : EnumIterator<Phase>()) {
+        for (auto& window : windows)
+            window.num_frames = window.num_skips = window.num_redraw_requests = 0;
+
+        Stopwatch const stopwatch {};
+        for (u32 step = 0; stopwatch.SecondsElapsed() < 1; ++step) {
+            puglUpdate(world, 0.002);
+            for (auto& window : windows) {
+                if (phase == Phase::Resizing && step % 8 == 0)
+                    puglSetSizeHint(window.view,
+                                    PUGL_CURRENT_SIZE,
+                                    k_size.width + ((step * 3) % 300),
+                                    k_size.height + ((step * 2) % 200));
+                TRY(DrawTestWindowIfReady(window, arena));
+            }
+        }
+
+        for (auto const& window : windows) {
+            tester.log.Info("{}: {} frames, {} skips, {} redraw requests",
+                            EnumToString(phase),
+                            window.num_frames,
+                            window.num_skips,
+                            window.num_redraw_requests);
+            CHECK_GTE(window.num_frames, 10u);
+            CHECK_GT(window.num_redraw_requests, 0u);
+        }
+        if (phase == Phase::Steady) {
+            // Neither window is starved by the other.
+            auto const a = windows[0].num_frames;
+            auto const b = windows[1].num_frames;
+            CHECK_GTE(Min(a, b) * 2, Max(a, b));
+        }
+    }
+
+    // Closing a window that's still waiting for a redraw.
+    for (auto const _ : Range(15)) {
+        for (auto const _ : Range(3))
+            for (auto& window : windows)
+                TRY(DrawTestWindowIfReady(window, arena));
+        CloseTestWindow(windows[0]);
+        puglUpdate(world, 0);
+        TRY(OpenTestWindow(windows[0], world, k_size));
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterBgfxRendererTests) {
+    REGISTER_TEST(TestBgfxFrameTracking);
+    REGISTER_TEST(TestBgfxWindows);
+}

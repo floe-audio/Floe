@@ -21,15 +21,28 @@ BgfxPlatformHandles CreateBgfxPlatformHandles() {
     auto colour_space = CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3);
     metal_layer.colorspace = colour_space;
     CGColorSpaceRelease(colour_space);
-    return {.init_window = (__bridge_retained void*)metal_layer, .display = nullptr};
+    return {.init_window = (__bridge_retained void*)metal_layer};
 }
 
 void DestroyBgfxPlatformHandles(BgfxPlatformHandles& handles) {
     if (handles.init_window) CFRelease(handles.init_window);
-    handles = {.init_window = nullptr, .display = nullptr};
+    handles = {};
 }
 
 void SyncWindowDisplayForBgfx(void*) {}
+
+void RequestWindowRedraw(BgfxPlatformHandles const&, void* native_window) {
+    auto view = (__bridge NSView*)native_window;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      // Pugl draws from a subview that covers the native view.
+      for (NSView* subview in view.subviews)
+          [subview setNeedsDisplay:YES];
+    });
+}
+
+void FinishRedrawRequests(BgfxPlatformHandles const&) {}
+
+void SetBgfxQueuedFrameLimit(void*, u32) {}
 
 // Given an NSView, bgfx's render thread installs a CAMetalLayer on it by queueing a block onto the main
 // run loop and blocking until it runs. If our main thread is meanwhile waiting in bgfx::frame() for the
