@@ -59,9 +59,19 @@ void DoLimiterDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
         });
 
     auto const window_r = g.imgui.ViewportRectToWindowRect(viewport_r);
-    auto const pixels_per_db = window_r.size / (k_max_db - k_min_db);
+    auto const ceiling_handle_pos = [&](f32 handle_ceiling_db) {
+        return LevelCurveDisplayPos(window_r, k_min_db, k_max_db, k_max_db, handle_ceiling_db);
+    };
+    // The gain handle sits at the input level that Gain lifts up to the ceiling.
+    auto const gain_handle_pos = [&](f32 handle_ceiling_db, f32 handle_gain_db) {
+        return LevelCurveDisplayPos(window_r,
+                                    k_min_db,
+                                    k_max_db,
+                                    handle_ceiling_db - handle_gain_db,
+                                    handle_ceiling_db);
+    };
 
-    // Two handles, each moving in one direction only: one where the curve meets the ceiling, which slides
+    // Two handles: one where the curve meets the ceiling, which slides
     // along it for the gain, and one at the end of the ceiling line that raises and lowers it. They can sit
     // close together, so each is only grabbed close to.
     constexpr f32 k_grab_radius = 8.0f;
@@ -74,12 +84,14 @@ void DoLimiterDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
             .grab_radius = k_grab_radius,
             .handle_pos =
                 [&](GraphHandleValues values) {
-                    auto const handle_ceiling_db = projected_value(ceiling_param, values);
-                    return LevelCurveDisplayPos(window_r, k_min_db, k_max_db, k_max_db, handle_ceiling_db);
+                    return ceiling_handle_pos(projected_value(ceiling_param, values));
                 },
             .visibility = GraphHandleVisibility::Always,
             .params = Array {ceiling_param},
-            .vertical_name = ceiling_param.info.name,
+            .path_pos_for_linear_value =
+                [&](f32 ceiling_linear) {
+                    return ceiling_handle_pos(ceiling_param.info.ProjectValue(ceiling_linear));
+                },
             .double_click_param = ParamIndex::LimiterCeiling,
             .on_param = ParamIndex::LimiterOn,
             .drag_name = "Limiter ceiling handle"_s,
@@ -87,19 +99,6 @@ void DoLimiterDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
                 "The ceiling that nothing gets above. Movement here is just another way to move the Ceiling knob."_s,
             .greyed_out = greyed_out,
             .cursor = CursorType::VerticalArrows,
-            .on_drag =
-                [&](GraphHandleDrag const& drag) {
-                    auto const ceiling_range = ceiling_param.info.ProjectionRange();
-                    auto const new_ceiling_db =
-                        Clamp(ceiling_param.info.ProjectValue(drag.linear_values_at_click[0]) -
-                                  (drag.movement.y / pixels_per_db.y),
-                              ceiling_range.min,
-                              ceiling_range.max);
-                    SetParameterValue(processor,
-                                      ParamIndex::LimiterCeiling,
-                                      *ceiling_param.info.LineariseValue(new_ceiling_db, true),
-                                      {});
-                },
         });
 
     DoGraphHandle(
@@ -110,18 +109,18 @@ void DoLimiterDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
             .grab_radius = k_grab_radius,
             .handle_pos =
                 [&](GraphHandleValues values) {
-                    auto const handle_ceiling_db = projected_value(ceiling_param, values);
-                    auto const pos =
-                        LevelCurveDisplayPos(window_r,
-                                             k_min_db,
-                                             k_max_db,
-                                             handle_ceiling_db - projected_value(gain_param, values),
-                                             handle_ceiling_db);
-                    return Clamp(pos, window_r.Min(), window_r.Max());
+                    return Clamp(gain_handle_pos(projected_value(ceiling_param, values),
+                                                 projected_value(gain_param, values)),
+                                 window_r.Min(),
+                                 window_r.Max());
                 },
             .visibility = GraphHandleVisibility::Always,
             .params = Array {gain_param},
-            .horizontal_name = gain_param.info.name,
+            .path_pos_for_linear_value =
+                [&](f32 gain_linear) {
+                    return gain_handle_pos(ceiling_param.ProjectedValue(),
+                                           gain_param.info.ProjectValue(gain_linear));
+                },
             .double_click_param = ParamIndex::LimiterGain,
             .on_param = ParamIndex::LimiterOn,
             .drag_name = "Limiter gain handle"_s,
@@ -129,18 +128,5 @@ void DoLimiterDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
                 "The level where limiting starts: more Gain pushes quieter sound up to the ceiling. Movement here is just another way to move the Gain knob."_s,
             .greyed_out = greyed_out,
             .cursor = CursorType::HorizontalArrows,
-            .on_drag =
-                [&](GraphHandleDrag const& drag) {
-                    // The handle sits at the input level that Gain lifts up to the ceiling.
-                    auto const current_ceiling_db = ceiling_param.ProjectedValue();
-                    auto const input_db_at_click =
-                        current_ceiling_db - gain_param.info.ProjectValue(drag.linear_values_at_click[0]);
-                    auto const new_input_db = input_db_at_click + (drag.movement.x / pixels_per_db.x);
-                    SetParameterValue(
-                        processor,
-                        ParamIndex::LimiterGain,
-                        *gain_param.info.LineariseValue(current_ceiling_db - new_input_db, true),
-                        {});
-                },
         });
 }

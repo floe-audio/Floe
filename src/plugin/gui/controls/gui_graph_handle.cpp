@@ -37,19 +37,54 @@ f32 DraggedLinearValue(ParamDescriptor const& info,
                  info.linear_range.max);
 }
 
+static f32 NearestLinearValueOnPath(ParamDescriptor const& info,
+                                    f32x2 target_pos,
+                                    TrivialFunctionRef<f32x2(f32)> path_pos_for_linear_value) {
+    auto const distance_squared = [&](f32 linear_value) {
+        auto const delta = path_pos_for_linear_value(linear_value) - target_pos;
+        return (delta.x * delta.x) + (delta.y * delta.y);
+    };
+
+    // A coarse pass over the whole range, then a fine one either side of the nearest coarse step.
+    auto const nearest_in = [&](f32 min, f32 max, u32 num_steps) {
+        auto nearest_value = min;
+        auto nearest_distance = distance_squared(min);
+        for (auto const step_index : Range(1u, num_steps + 1)) {
+            auto const value = min + ((max - min) * ((f32)step_index / (f32)num_steps));
+            auto const distance = distance_squared(value);
+            if (distance < nearest_distance) {
+                nearest_distance = distance;
+                nearest_value = value;
+            }
+        }
+        return nearest_value;
+    };
+
+    constexpr u32 k_coarse_steps = 64;
+    auto const range = info.linear_range;
+    auto const coarse_step = range.Delta() / k_coarse_steps;
+    auto const coarse_value = nearest_in(range.min, range.max, k_coarse_steps);
+    return nearest_in(Max(coarse_value - coarse_step, range.min),
+                      Min(coarse_value + coarse_step, range.max),
+                      32);
+}
+
 static String GraphHandleTooltipFooter(Arena& arena, GraphHandleOptions const& options) {
     AllocatingWriter buf {arena};
 
-    ASSERT(options.horizontal_name.size || options.vertical_name.size);
-    if (options.horizontal_name.size && options.vertical_name.size)
+    if (options.path_pos_for_linear_value)
+        FormatAppend(buf, "Drag to change {}. ", options.params[0].info.name);
+    else if (options.horizontal_name.size && options.vertical_name.size)
         FormatAppend(buf,
                      "Drag left/right for {}, up/down for {}. ",
                      options.horizontal_name,
                      options.vertical_name);
     else if (options.horizontal_name.size)
         FormatAppend(buf, "Drag left/right for {}. ", options.horizontal_name);
-    else
+    else if (options.vertical_name.size)
         FormatAppend(buf, "Drag up/down for {}. ", options.vertical_name);
+    else
+        PanicIfReached();
 
     if (options.scroll_param) FormatAppend(buf, "Scroll for {}. ", options.scroll_param->info.name);
 
@@ -68,6 +103,7 @@ static String GraphHandleTooltipFooter(Arena& arena, GraphHandleOptions const& o
 void DoGraphHandle(GuiState& g, GraphHandleOptions const& options) {
     ASSERT(options.params.size != 0);
     ASSERT(options.params.size <= k_max_graph_handle_params);
+    ASSERT(options.path_pos_for_linear_value ? options.params.size == 1 : (bool)options.on_drag);
 
     auto& imgui = g.imgui;
     auto& processor = g.engine.processor;
@@ -132,11 +168,25 @@ void DoGraphHandle(GuiState& g, GraphHandleOptions const& options) {
 
         // A click alone leaves the values exactly as they were.
         if (drag.movement.x != 0 || drag.movement.y != 0) drag.has_moved = true;
-        if (drag.has_moved)
-            options.on_drag({
-                .movement = drag.movement,
-                .linear_values_at_click = {drag.linear_values_at_click.data, options.params.size},
-            });
+        if (drag.has_moved) {
+            if (options.path_pos_for_linear_value) {
+                auto const& info = options.params[0].info;
+                auto const linear_value_at_click = drag.linear_values_at_click[0];
+                SetParameterValue(
+                    processor,
+                    info.index,
+                    NearestLinearValueOnPath(info,
+                                             options.path_pos_for_linear_value(linear_value_at_click) +
+                                                 drag.movement,
+                                             options.path_pos_for_linear_value),
+                    {});
+            } else {
+                options.on_drag({
+                    .movement = drag.movement,
+                    .linear_values_at_click = {drag.linear_values_at_click.data, options.params.size},
+                });
+            }
+        }
 
         if (options.on_param) TurnOnWhenDragged(g, options.id, *options.on_param);
     }

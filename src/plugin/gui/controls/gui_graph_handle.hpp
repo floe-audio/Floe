@@ -38,7 +38,11 @@ struct GraphHandleOptions {
     TrivialFunctionRef<f32x2(GraphHandleValues)> handle_pos; // Window coords.
     GraphHandleVisibility visibility;
     Span<DescribedParamValue const> params; // Everything a drag can change.
-    // What dragging in each direction changes. One of them can be empty.
+    // For a handle with one parameter, that moves along a path as the parameter changes: where the handle
+    // sits for a linear value, with everything else as it's set. A drag sets the value whose position is
+    // nearest the cursor, so the handle follows the cursor as closely as its path allows. on_drag is unused.
+    TrivialFunctionRef<f32x2(f32)> path_pos_for_linear_value {};
+    // What dragging in each direction changes, for a handle without a path. One of them can be empty.
     String horizontal_name {};
     String vertical_name {};
     DescribedParamValue const* scroll_param = nullptr; // Nullptr if the wheel does nothing.
@@ -49,7 +53,7 @@ struct GraphHandleOptions {
     String value_popup_note {};
     bool greyed_out;
     CursorType cursor = CursorType::AllArrows;
-    TrivialFunctionRef<void(GraphHandleDrag const&)> on_drag;
+    TrivialFunctionRef<void(GraphHandleDrag const&)> on_drag {};
 };
 
 // Call after drawing the display. Does nothing if a legacy parameter is overriding any of the parameters.

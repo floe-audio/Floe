@@ -143,48 +143,41 @@ void DoCompressorDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
         f32 offset_db;
         f32 slope_above_knee;
     };
-    auto const curve_for = [&](GraphHandleValues values) {
-        auto const projected_value = [&](ParamIndex index) {
-            auto linear = params.LinearValueLegacyAware(index);
-            switch (values) {
-                case GraphHandleValues::Set: break;
-                case GraphHandleValues::MacroAdjusted:
-                    linear = AdjustedLinearValue(params.values, macro_dests, linear, index);
-                    break;
-            }
-            return k_param_descriptors[ToInt(index)].ProjectValue(linear);
-        };
-
-        auto const threshold_db = projected_value(ParamIndex::CompressorThreshold);
-        auto const ratio = Max(projected_value(ParamIndex::CompressorRatio), 1.0f);
-        auto const reduction_per_db_over = 1.0f - (1.0f / ratio);
-
-        Curve curve {
-            .knee_input_db = threshold_db,
-            .offset_db = projected_value(ParamIndex::CompressorGain),
-            .slope_above_knee = 1,
-        };
+    // Auto gain isn't pictured: it would make the curve, and the ratio handle with it, shift around.
+    auto const curve_from = [&](f32 threshold_db, f32 ratio, f32 gain_db) {
+        auto const reduction_per_db_over = 1.0f - (1.0f / Max(ratio, 1.0f));
+        Curve curve {.knee_input_db = threshold_db, .offset_db = gain_db, .slope_above_knee = 1};
         switch (params.IntValue<param_values::CompressorType>(ParamIndex::CompressorType)) {
-            case param_values::CompressorType::Vintage: {
+            case param_values::CompressorType::Vintage:
                 // The vintage engine scales the level over the threshold by this factor before applying the
                 // ratio, so it reduces by about twice what the ratio alone would.
                 curve.slope_above_knee = 1.0f - (2.08136898f * reduction_per_db_over);
-
-                StillwellMajorTom makeup {};
-                makeup.slider_threshold = threshold_db;
-                makeup.slider_ratio = ratio;
-                makeup.slider_auto_gain = params.BoolValue(ParamIndex::CompressorAutoGain);
-                makeup.Update(48000);
-                curve.offset_db += makeup.autogain_db;
                 break;
-            }
-            case param_values::CompressorType::Modern: {
+            case param_values::CompressorType::Modern:
                 curve.slope_above_knee = 1.0f - reduction_per_db_over;
                 break;
-            }
             case param_values::CompressorType::Count: PanicIfReached();
         }
         return curve;
+    };
+    auto const projected_value = [&](ParamIndex index, GraphHandleValues values) {
+        auto linear = params.LinearValueLegacyAware(index);
+        switch (values) {
+            case GraphHandleValues::Set: break;
+            case GraphHandleValues::MacroAdjusted:
+                linear = AdjustedLinearValue(params.values, macro_dests, linear, index);
+                break;
+        }
+        return k_param_descriptors[ToInt(index)].ProjectValue(linear);
+    };
+    auto const curve_for = [&](GraphHandleValues values) {
+        return curve_from(projected_value(ParamIndex::CompressorThreshold, values),
+                          projected_value(ParamIndex::CompressorRatio, values),
+                          projected_value(ParamIndex::CompressorGain, values));
+    };
+    auto const output_db_at_max_input = [](Curve const& curve) {
+        return curve.knee_input_db + curve.offset_db +
+               (curve.slope_above_knee * (k_max_db - curve.knee_input_db));
     };
 
     auto const audible_curve = curve_for(GraphHandleValues::MacroAdjusted);
@@ -212,9 +205,19 @@ void DoCompressorDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
     auto const threshold_param = params.DescribedValue(ParamIndex::CompressorThreshold);
     auto const ratio_param = params.DescribedValue(ParamIndex::CompressorRatio);
 
-    // Two handles, each moving in one direction only: one at the threshold that slides along the curve, and
-    // one at the top end of the curve that raises and lowers it for the ratio. They can sit close together,
-    // so each is only grabbed close to.
+    auto const ratio_handle_pos = [&](Curve const& curve) {
+        return LevelCurveDisplayPos(window_r, k_min_db, k_max_db, k_max_db, output_db_at_max_input(curve));
+    };
+    auto const threshold_handle_pos = [&](Curve const& curve) {
+        return LevelCurveDisplayPos(window_r,
+                                    k_min_db,
+                                    k_max_db,
+                                    curve.knee_input_db,
+                                    curve.knee_input_db + curve.offset_db);
+    };
+
+    // One handle at the threshold that slides along the curve, and one at the top end of the curve that
+    // raises and lowers it for the ratio. They can sit close together, so each is only grabbed close to.
     constexpr f32 k_grab_radius = 8.0f;
 
     DoGraphHandle(
@@ -225,15 +228,17 @@ void DoCompressorDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
             .grab_radius = k_grab_radius,
             .handle_pos =
                 [&](GraphHandleValues values) {
-                    auto const curve = curve_for(values);
-                    auto const output_db = curve.knee_input_db + curve.offset_db +
-                                           (curve.slope_above_knee * (k_max_db - curve.knee_input_db));
-                    auto const pos = LevelCurveDisplayPos(window_r, k_min_db, k_max_db, k_max_db, output_db);
-                    return Clamp(pos, window_r.Min(), window_r.Max());
+                    return Clamp(ratio_handle_pos(curve_for(values)), window_r.Min(), window_r.Max());
                 },
             .visibility = GraphHandleVisibility::Always,
             .params = Array {ratio_param},
-            .vertical_name = ratio_param.info.name,
+            .path_pos_for_linear_value =
+                [&](f32 ratio_linear) {
+                    return ratio_handle_pos(
+                        curve_from(projected_value(ParamIndex::CompressorThreshold, GraphHandleValues::Set),
+                                   ratio_param.info.ProjectValue(ratio_linear),
+                                   projected_value(ParamIndex::CompressorGain, GraphHandleValues::Set)));
+                },
             .double_click_param = ParamIndex::CompressorRatio,
             .on_param = ParamIndex::CompressorOn,
             .drag_name = "Compressor ratio handle"_s,
@@ -241,16 +246,6 @@ void DoCompressorDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
                 "How hard the level is squeezed above the threshold. Movement here is just another way to move the Ratio knob."_s,
             .greyed_out = greyed_out,
             .cursor = CursorType::VerticalArrows,
-            .on_drag =
-                [&](GraphHandleDrag const& drag) {
-                    SetParameterValue(processor,
-                                      ParamIndex::CompressorRatio,
-                                      DraggedLinearValue(ratio_param.info,
-                                                         drag.linear_values_at_click[0],
-                                                         drag.movement.y,
-                                                         window_r.h),
-                                      {});
-                },
         });
 
     DoGraphHandle(
@@ -261,35 +256,23 @@ void DoCompressorDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
             .grab_radius = k_grab_radius,
             .handle_pos =
                 [&](GraphHandleValues values) {
-                    auto const curve = curve_for(values);
-                    auto const pos = LevelCurveDisplayPos(window_r,
-                                                          k_min_db,
-                                                          k_max_db,
-                                                          curve.knee_input_db,
-                                                          curve.knee_input_db + curve.offset_db);
-                    return Clamp(pos, window_r.Min(), window_r.Max());
+                    return Clamp(threshold_handle_pos(curve_for(values)), window_r.Min(), window_r.Max());
                 },
             .visibility = GraphHandleVisibility::Always,
             .params = Array {threshold_param},
-            .horizontal_name = threshold_param.info.name,
+            .path_pos_for_linear_value =
+                [&](f32 threshold_linear) {
+                    return threshold_handle_pos(
+                        curve_from(threshold_param.info.ProjectValue(threshold_linear),
+                                   projected_value(ParamIndex::CompressorRatio, GraphHandleValues::Set),
+                                   projected_value(ParamIndex::CompressorGain, GraphHandleValues::Set)));
+                },
             .double_click_param = ParamIndex::CompressorThreshold,
             .on_param = ParamIndex::CompressorOn,
             .drag_name = "Compressor threshold handle"_s,
             .tooltip =
                 "The threshold, where compression starts. Movement here is just another way to move the Threshold knob."_s,
             .greyed_out = greyed_out,
-            .cursor = CursorType::HorizontalArrows,
-            .on_drag =
-                [&](GraphHandleDrag const& drag) {
-                    auto const threshold_pixels =
-                        window_r.w * (threshold_param.info.linear_range.Delta() / (k_max_db - k_min_db));
-                    SetParameterValue(processor,
-                                      ParamIndex::CompressorThreshold,
-                                      DraggedLinearValue(threshold_param.info,
-                                                         drag.linear_values_at_click[0],
-                                                         drag.movement.x,
-                                                         threshold_pixels),
-                                      {});
-                },
+            .cursor = CursorType::AllArrows,
         });
 }

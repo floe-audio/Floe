@@ -133,6 +133,10 @@ void DoStereoWidenDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
 
     // The handle sits on the right-hand tip of the fan.
     auto const width_param = params.DescribedValue(ParamIndex::StereoWidenWidth);
+    auto const width_handle_pos = [&](f32 width_linear) {
+        return fan_point(
+            FanHalfAngleRadians(mode, Clamp(width_param.info.ProjectValue(width_linear), -1.0f, 1.0f)));
+    };
 
     DoGraphHandle(
         g,
@@ -151,28 +155,17 @@ void DoStereoWidenDisplay(GuiState& g, Rect viewport_r, bool greyed_out) {
                                                          ParamIndex::StereoWidenWidth);
                             break;
                     }
-                    return fan_point(
-                        FanHalfAngleRadians(mode, Clamp(width_param.info.ProjectValue(linear), -1.0f, 1.0f)));
+                    return width_handle_pos(linear);
                 },
             .visibility = GraphHandleVisibility::Always,
             .params = Array {width_param},
-            .horizontal_name = width_param.info.name,
+            .path_pos_for_linear_value = width_handle_pos,
             .double_click_param = ParamIndex::StereoWidenWidth,
             .on_param = ParamIndex::StereoWidenOn,
             .drag_name = "Stereo Widen handle"_s,
             .tooltip =
                 "The edge of the stereo image. Movement here is just another way to move the Width knob."_s,
             .greyed_out = greyed_out,
-            .cursor = CursorType::HorizontalArrows,
-            .on_drag =
-                [&](GraphHandleDrag const& drag) {
-                    SetParameterValue(processor,
-                                      ParamIndex::StereoWidenWidth,
-                                      DraggedLinearValue(width_param.info,
-                                                         drag.linear_values_at_click[0],
-                                                         drag.movement.x,
-                                                         radii.x * 2),
-                                      {});
-                },
+            .cursor = CursorType::AllArrows,
         });
 }
