@@ -120,6 +120,8 @@ struct GuiState : EngineListener {
     PresetDescriptionDisplay preset_description_display {};
     // Last frame's resolved width of the top panel description region (0 on first frame).
     f32 top_panel_description_width {};
+    // The perform panel's description scrolls back to the top when its text changes.
+    u64 perform_description_scroll_text_hash {};
 
     Engine& engine;
     SharedEngineSystems& shared_engine_systems;

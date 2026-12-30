@@ -848,9 +848,7 @@ static void DoMacrosStrip(GuiBuilder& builder, GuiState& g, Box parent, ShownMac
     }
 }
 
-static void DoDescriptionColumn(GuiBuilder& builder, GuiState& g, Box parent) {
-    constexpr f32 k_desc_column_width = 160;
-
+static String DescriptionColumnTooltip(GuiState const& g) {
     auto const& display = g.preset_description_display;
     bool const has_user_description = g.engine.pinned_snapshot.state.metadata.description.size != 0;
 
@@ -858,65 +856,118 @@ static void DoDescriptionColumn(GuiBuilder& builder, GuiState& g, Box parent) {
     "When saving a preset, you can write a description of your own: a headline that goes next to the "       \
     "preset name at the top of Floe, and details that appear here."
 
-    auto const column = DoBox(
-        builder,
-        parent,
-        {
-            .size = {k_desc_column_width, k_fill},
-            .padding = {.lr = 10, .tb = 10},
-            .gap = 6,
-            .direction = Direction::Column,
-            .cross_align = CrossAlign::Start,
-            .border = Col {.c = Col::White, .alpha = 20},
-            .border_edges = 0b0001, // left
-            .tooltip = [&]() -> String {
-                switch (display.kind) {
-                    case LongDescriptionKind::User:
-                    case LongDescriptionKind::UserContinued:
-                        return "The rest of this preset's description, written by whoever made it. The first part is shown next to the preset name at the top of Floe.\n\n" WRITE_DESCRIPTION_TOOLTIP_NOTE
-                               ""_s;
-                    case LongDescriptionKind::Auto:
-                        if (has_user_description)
-                            return "An automatic summary of what's in this preset: its Instruments, how they loop, the character of the sound and so on. The preset's own description is short enough to fit next to the preset name at the top of Floe, so Floe fills this space with a summary instead.\n\n" WRITE_DESCRIPTION_TOOLTIP_NOTE
-                                   ""_s;
-                        if (display.bottom_text.size)
-                            return "This preset has no description of its own, so Floe has written one automatically from what's in it: its Instruments, how they loop, the character of the sound and so on. The opening line is next to the preset name at the top of Floe, and the rest is here.\n\n" WRITE_DESCRIPTION_TOOLTIP_NOTE
-                                   ""_s;
-                        return "This preset has no description of its own, so Floe has written a short one automatically next to the preset name at the top of Floe. It's a simple enough preset that there's nothing more to add here.\n\n" WRITE_DESCRIPTION_TOOLTIP_NOTE
-                               ""_s;
-                }
-                return ""_s;
-            }(),
-            .name = "perform.description"_s,
-        });
+    switch (display.kind) {
+        case LongDescriptionKind::User:
+        case LongDescriptionKind::UserContinued:
+            return "The rest of this preset's description, written by whoever made it. The first part is shown next to the preset name at the top of Floe.\n\n" WRITE_DESCRIPTION_TOOLTIP_NOTE
+                   ""_s;
+        case LongDescriptionKind::Auto:
+            if (has_user_description)
+                return "An automatic summary of what's in this preset: its Instruments, how they loop, the character of the sound and so on. The preset's own description is short enough to fit next to the preset name at the top of Floe, so Floe fills this space with a summary instead.\n\n" WRITE_DESCRIPTION_TOOLTIP_NOTE
+                       ""_s;
+            if (display.bottom_text.size)
+                return "This preset has no description of its own, so Floe has written one automatically from what's in it: its Instruments, how they loop, the character of the sound and so on. The opening line is next to the preset name at the top of Floe, and the rest is here.\n\n" WRITE_DESCRIPTION_TOOLTIP_NOTE
+                       ""_s;
+            return "This preset has no description of its own, so Floe has written a short one automatically next to the preset name at the top of Floe. It's a simple enough preset that there's nothing more to add here.\n\n" WRITE_DESCRIPTION_TOOLTIP_NOTE
+                   ""_s;
+    }
 
 #undef WRITE_DESCRIPTION_TOOLTIP_NOTE
 
+    return ""_s;
+}
+
+// The contents of the description column's scrolling viewport.
+static void DoDescriptionText(GuiBuilder& builder, GuiState& g) {
+    auto const& display = g.preset_description_display;
     bool const empty = !display.bottom_text.size;
 
-    DoSectionLabel(builder, column, [&]() {
-        switch (display.kind) {
-            case LongDescriptionKind::UserContinued: return "DESCRIPTION (CONTINUED)"_s;
-            case LongDescriptionKind::User: return "DESCRIPTION"_s;
-            case LongDescriptionKind::Auto: return empty ? "DESCRIPTION"_s : "DESCRIPTION (AUTO)"_s;
-        }
-        return ""_s;
-    }());
+    auto const text = empty ? "–"_s
+                      : display.kind == LongDescriptionKind::UserContinued
+                          ? (String)Format(g.scratch_arena, "…{}", display.bottom_text)
+                          : display.bottom_text;
 
-    auto const bottom_text = empty ? "–"_s
-                             : display.kind == LongDescriptionKind::UserContinued
-                                 ? (String)Format(g.scratch_arena, "…{}", display.bottom_text)
-                                 : display.bottom_text;
+    if (auto const text_hash = Hash(text); text_hash != g.perform_description_scroll_text_hash) {
+        g.perform_description_scroll_text_hash = text_hash;
+        imgui::Context::SetYScroll(builder.imgui.curr_viewport, 0);
+    }
+
+    auto const root = DoBox(builder,
+                            {
+                                .size = {k_fill, k_hug},
+                                .direction = Direction::Column,
+                            });
 
     DoBox(builder,
-          column,
+          root,
           {
-              .text = bottom_text,
+              .text = text,
               .font = FontType::BodyItalic,
               .text_colour = Col {.c = Col::White, .alpha = (u8)(empty ? 90 : 170)},
               .text_overflow = TextOverflow::Wrap,
               .size = {k_fill, k_hug},
           });
+
+    // The viewport covers the column beneath it, so the column's tooltip is repeated for the whole viewport
+    // rather than only where there's text.
+    if (builder.IsInputAndRenderPass())
+        Tooltip(builder,
+                builder.imgui.MakeId("description-text"),
+                builder.imgui.curr_viewport->visible_bounds,
+                {.tooltip = DescriptionColumnTooltip(g)});
+}
+
+static void DoDescriptionColumn(GuiBuilder& builder, GuiState& g, Box parent) {
+    constexpr f32 k_desc_column_width = 160;
+
+    auto const& display = g.preset_description_display;
+
+    // The right-hand padding is inside the text's viewport, where it holds the scrollbar.
+    auto const column = DoBox(builder,
+                              parent,
+                              {
+                                  .size = {k_desc_column_width, k_fill},
+                                  .padding = {.l = 10, .tb = 10},
+                                  .gap = 6,
+                                  .direction = Direction::Column,
+                                  .cross_align = CrossAlign::Start,
+                                  .border = Col {.c = Col::White, .alpha = 20},
+                                  .border_edges = 0b0001, // left
+                                  .tooltip = DescriptionColumnTooltip(g),
+                                  .name = "perform.description"_s,
+                              });
+
+    DoSectionLabel(builder, column, [&]() {
+        switch (display.kind) {
+            case LongDescriptionKind::UserContinued: return "DESCRIPTION (CONTINUED)"_s;
+            case LongDescriptionKind::User: return "DESCRIPTION"_s;
+            case LongDescriptionKind::Auto:
+                return display.bottom_text.size ? "DESCRIPTION (AUTO)"_s : "DESCRIPTION"_s;
+        }
+        return ""_s;
+    }());
+
+    // The column's height is fixed, so text with too many lines to fit scrolls.
+    DoBoxViewport(builder,
+                  {
+                      .run = [&g](GuiBuilder& builder) { DoDescriptionText(builder, g); },
+                      .bounds = DoBox(builder,
+                                      column,
+                                      {
+                                          .size = k_fill,
+                                      }),
+                      .imgui_id = SourceLocationHash(),
+                      .viewport_config =
+                          {
+                              .draw_scrollbars = DrawGlassScrollbars,
+                              .padding = {.r = k_scrollbar_width},
+                              .scrollbar_padding = k_scrollbar_rhs_space,
+                              .scrollbar_visibility = {imgui::ViewportScrollbarVisibility::Never,
+                                                       imgui::ViewportScrollbarVisibility::Auto},
+                              .scrollbar_inside_padding = true,
+                          },
+                      .debug_name = "PerformDescription",
+                  });
 }
 
 constexpr u64 k_perform_collapsed_id = HashFnv1a("perform-panel-collapsed");
