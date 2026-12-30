@@ -662,9 +662,12 @@ TEST_CASE(TestItemPreviewsTable) {
     };
     DEFER { Shutdown(table); };
 
+    // Only reached if something hangs. Rendering a preset takes over 10 seconds under Valgrind on CI.
+    constexpr u32 k_hang_timeout_seconds = 120;
+
     auto const wait_for_analyses = [&]() {
         for (auto node = table.analyses.in_flight; node; node = node->next)
-            CHECK(node->future.WaitUntilProducerDone(10000u));
+            CHECK(node->future.WaitUntilProducerDone(k_hang_timeout_seconds * 1000));
         StartFrame(table);
     };
 
@@ -780,7 +783,7 @@ TEST_CASE(TestItemPreviewsTable) {
 
             auto const start_time = TimePoint::Now();
             while (GetItemAudition(table, source).state == ItemAuditionState::Loading &&
-                   (TimePoint::Now() - start_time) < 20.0) {
+                   (TimePoint::Now() - start_time) < (f64)k_hang_timeout_seconds) {
                 SleepThisThread(1);
                 do_frame();
             }
