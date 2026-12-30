@@ -36,7 +36,6 @@ struct windowing::ViewInternals {
     HDC hdc;
     PAINTSTRUCT paint;
     Blob clipboard;
-    Surface* surface;
     f64 scale_factor;
     bool mapped;
     bool mouse_tracked;
