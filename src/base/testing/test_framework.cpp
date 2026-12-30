@@ -8,6 +8,7 @@
 #include "base/diagnostics/debug.hpp"
 #include "base/foundation/memory/allocators.hpp"
 #include "base/foundation/utils/format.hpp"
+#include "base/json/json_writer.hpp"
 #include "base/os/filesystem.hpp"
 #include "base/os/misc.hpp"
 
@@ -460,6 +461,90 @@ WriteJUnitXmlTestResults(Tester& tester, Writer& writer, TestResults const& resu
     return k_success;
 }
 
+static String ResultName(TestResults::Case::Result result) {
+    switch (result) {
+        case TestResults::Case::Result::Passed: return "passed"_s;
+        case TestResults::Case::Result::Failed: return "failed"_s;
+        case TestResults::Case::Result::Error: return "error"_s;
+    }
+}
+
+enum class FailureSeverity : u8 { Failure, Warning };
+
+static ErrorCodeOr<void> WriteJsonFailures(json::WriteContext& ctx,
+                                           String key,
+                                           Span<TestFailure const> failures,
+                                           FailureSeverity severity) {
+    TRY(json::WriteKeyArrayBegin(ctx, key));
+    for (auto const& failure : failures) {
+        auto const failure_severity =
+            failure.kind == TestFailure::Kind::Warning ? FailureSeverity::Warning : FailureSeverity::Failure;
+        if (failure_severity != severity) continue;
+
+        TRY(json::WriteObjectBegin(ctx));
+        TRY(json::WriteKeyValue(ctx, "kind", FailureKindName(failure.kind)));
+        TRY(json::WriteKeyValue(ctx, "message", failure.message));
+        TRY(json::WriteKeyValue(ctx, "file", failure.file));
+        if (failure.line) TRY(json::WriteKeyValue(ctx, "line", failure.line));
+        TRY(json::WriteKeyValue(ctx, "subcases", failure.subcases));
+        TRY(json::WriteKeyValue(ctx, "captures", failure.captures));
+        TRY(json::WriteObjectEnd(ctx));
+    }
+    return json::WriteArrayEnd(ctx);
+}
+
+// The JSON output is a line for each test as it finishes, then a summary line. A crash loses neither the
+// tests that already finished nor the name of the last one that did.
+static ErrorCodeOr<void> WriteJsonTestCaseLine(Arena& scratch_arena,
+                                               Writer& writer,
+                                               TestResults::Case const& test_case,
+                                               usize run_number) {
+    json::WriteContext ctx {.out = writer, .add_whitespace = false};
+    TRY(json::WriteObjectBegin(ctx));
+    TRY(json::WriteKeyValue(ctx, "type", "test"));
+    TRY(json::WriteKeyValue(ctx, "name", test_case.name));
+    TRY(json::WriteKeyValue(ctx, "file", test_case.file));
+    TRY(json::WriteKeyValue(ctx, "run", run_number));
+    TRY(json::WriteKeyValue(ctx, "status", ResultName(test_case.result)));
+    TRY(json::WriteKeyValue(ctx, "duration_seconds", test_case.time_seconds));
+    TRY(json::WriteKeyValue(ctx, "assertions", test_case.num_assertions));
+    TRY(WriteJsonFailures(ctx, "failures", test_case.failures, FailureSeverity::Failure));
+    TRY(WriteJsonFailures(ctx, "warnings", test_case.failures, FailureSeverity::Warning));
+    switch (test_case.result) {
+        case TestResults::Case::Result::Passed: break;
+        case TestResults::Case::Result::Failed:
+        case TestResults::Case::Result::Error:
+            TRY(json::WriteKeyValue(ctx, "log", StripAnsiCodes(scratch_arena, test_case.log_content)));
+            break;
+    }
+    TRY(json::WriteObjectEnd(ctx));
+    return writer.WriteChar('\n');
+}
+
+struct TestRunSummary {
+    usize num_tests_run;
+    usize num_tests_total;
+    usize num_failed;
+    usize num_warnings;
+    usize num_assertions;
+    f64 time_seconds;
+};
+
+static ErrorCodeOr<void> WriteJsonSummaryLine(Writer& writer, TestRunSummary const& summary) {
+    json::WriteContext ctx {.out = writer, .add_whitespace = false};
+    TRY(json::WriteObjectBegin(ctx));
+    TRY(json::WriteKeyValue(ctx, "type", "summary"));
+    TRY(json::WriteKeyValue(ctx, "status", summary.num_failed ? "failed"_s : "passed"_s));
+    TRY(json::WriteKeyValue(ctx, "tests_run", summary.num_tests_run));
+    TRY(json::WriteKeyValue(ctx, "tests_total", summary.num_tests_total));
+    TRY(json::WriteKeyValue(ctx, "failed", summary.num_failed));
+    TRY(json::WriteKeyValue(ctx, "warnings", summary.num_warnings));
+    TRY(json::WriteKeyValue(ctx, "assertions", summary.num_assertions));
+    TRY(json::WriteKeyValue(ctx, "duration_seconds", summary.time_seconds));
+    TRY(json::WriteObjectEnd(ctx));
+    return writer.WriteChar('\n');
+}
+
 static void RecordFailure(Tester& tester, TestFailure const& failure) {
     Append(tester.current_test_failures, tester.arena, failure);
     switch (failure.kind) {
@@ -543,6 +628,32 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
         }
     }
 
+    Optional<File> json_file {};
+    Optional<Writer> json_out {};
+    if (config.json_output_path.HasValue()) {
+        auto const path = config.json_output_path.Value();
+        if (path == "-"_s) {
+            json_out = StdWriter(StdStream::Out);
+        } else {
+            json_file = TRY_OR(OpenFile(path, FileMode::Write()), {
+                tester.log.Error("failed to open JSON output file {}: {}", path, error);
+                return 1;
+            });
+            json_out = json_file->Writer();
+        }
+    }
+    bool json_write_failed = false;
+    auto const write_json_line = [&](auto const& write_line) {
+        if (!json_out) return;
+        AllocatingWriter line {tester.scratch_arena};
+        auto outcome = write_line(line.writer);
+        if (outcome.Succeeded()) outcome = json_out->WriteChars(line.WrittenString());
+        if (outcome.HasError() && !json_write_failed) {
+            json_write_failed = true;
+            tester.log.Error("failed to write JSON output: {}", outcome.Error());
+        }
+    };
+
     TestResults test_results {.suites = tester.arena.NewMultiple<TestResults::Suite>(tester.repeat_tests)};
 
     tester.log.Info("Running tests ...");
@@ -557,6 +668,8 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
                                              : "not found (searched upwards from the executable)"_s);
     tester.log.Info("JUnitXML output path: {}",
                     config.junit_xml_output_path.HasValue() ? *config.junit_xml_output_path : "none"_s);
+    tester.log.Info("JSON output path: {}",
+                    config.json_output_path.HasValue() ? *config.json_output_path : "none"_s);
     tester.log.Info("GitHub Actions annotations output path: {}",
                     config.gha_annotations_output_path.HasValue() ? *config.gha_annotations_output_path
                                                                   : "none"_s);
@@ -657,6 +770,13 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
                 case TestResults::Case::Result::Error: ++suite->num_errors; break;
             }
 
+            write_json_line([&](Writer& writer) {
+                return WriteJsonTestCaseLine(tester.scratch_arena,
+                                             writer,
+                                             Last(suite->test_cases),
+                                             run_index + 1);
+            });
+
             if (tester.delete_fixture) tester.delete_fixture(tester.fixture_pointer, tester.fixture_arena);
 
             if (!test_case.failed)
@@ -671,27 +791,36 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
 
     tester.log.Info("Summary");
     tester.log.Info("--------");
-    tester.log.Info("Assertions: {}", ({
-                        usize total = 0;
-                        for (auto const& s : test_results.suites)
-                            total += s.num_assertions;
-                        total;
-                    }));
-    auto const num_tests_run = CountIf(tester.test_cases, [&](TestCase const& t) {
-        return TestMatchesFilters(t, config.filter_patterns);
-    });
-    if (num_tests_run == tester.test_cases.size)
-        tester.log.Info("Tests: {}", num_tests_run);
+    TestRunSummary const summary {
+        .num_tests_run =
+            CountIf(tester.test_cases,
+                    [&](TestCase const& t) { return TestMatchesFilters(t, config.filter_patterns); }),
+        .num_tests_total = tester.test_cases.size,
+        .num_failed = CountIf(tester.test_cases, [](TestCase const& t) { return t.failed; }),
+        .num_warnings = tester.num_warnings,
+        .num_assertions = ({
+            usize total = 0;
+            for (auto const& s : test_results.suites)
+                total += s.num_assertions;
+            total;
+        }),
+        .time_seconds = overall_stopwatch.SecondsElapsed(),
+    };
+    auto const num_failed = summary.num_failed;
+    write_json_line([&](Writer& writer) { return WriteJsonSummaryLine(writer, summary); });
+
+    tester.log.Info("Assertions: {}", summary.num_assertions);
+    if (summary.num_tests_run == summary.num_tests_total)
+        tester.log.Info("Tests: {}", summary.num_tests_run);
     else
-        tester.log.Info("Tests: {} of {}", num_tests_run, tester.test_cases.size);
-    tester.log.Info("Time taken: {.2}s", overall_stopwatch.SecondsElapsed());
+        tester.log.Info("Tests: {} of {}", summary.num_tests_run, summary.num_tests_total);
+    tester.log.Info("Time taken: {.2}s", summary.time_seconds);
 
     if (tester.num_warnings == 0)
         tester.log.Info("Warnings: " ANSI_COLOUR_FOREGROUND_GREEN("0"));
     else
         tester.log.Info("Warnings: " ANSI_COLOUR_FOREGROUND_RED("{}"), tester.num_warnings);
 
-    auto const num_failed = CountIf(tester.test_cases, [](TestCase const& t) { return t.failed; });
     if (num_failed == 0) {
         tester.log.Info("Failed: " ANSI_COLOUR_FOREGROUND_GREEN("0"));
         tester.log.Info("Result: " ANSI_COLOUR_FOREGROUND_GREEN("Success"));
@@ -731,7 +860,7 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
         });
     }
 
-    return num_failed ? 1 : 0;
+    return (num_failed || json_write_failed) ? 1 : 0;
 }
 
 static void LogCapturesOldestFirst(Tester& tester, CaptureScope const* capture) {
@@ -940,6 +1069,65 @@ TEST_CASE(TestJUnitXmlTestCase) {
             "]]></failure>\n"
             "      <system-err><![CDATA[log]]></system-err>\n"
             "    </testcase>\n"_s);
+    }
+
+    SUBCASE("JSON lines") {
+        Array const subcases {"outer"_s};
+        Array const failures {
+            tests::TestFailure {.kind = tests::TestFailure::Kind::Warning,
+                                .message = "slow",
+                                .file = "a.cpp"},
+            tests::TestFailure {
+                .kind = tests::TestFailure::Kind::Require,
+                .message = "a == \"b\"",
+                .file = "src/foo.cpp",
+                .line = 12,
+                .subcases = subcases,
+            },
+        };
+
+        AllocatingWriter output {tester.scratch_arena};
+        REQUIRE(tests::WriteJsonTestCaseLine(tester.scratch_arena,
+                                             output.writer,
+                                             {
+                                                 .name = "TestFoo",
+                                                 .file = "src/foo.cpp",
+                                                 .num_assertions = 3,
+                                                 .time_seconds = 0.5,
+                                                 .log_content = "\x1b[31mred\x1b[0m\n",
+                                                 .failures = failures,
+                                                 .result = Case::Result::Failed,
+                                             },
+                                             2)
+                    .Succeeded());
+        REQUIRE(tests::WriteJsonTestCaseLine(tester.scratch_arena,
+                                             output.writer,
+                                             {.name = "TestBar", .file = "src/bar.cpp", .log_content = "log"},
+                                             1)
+                    .Succeeded());
+        REQUIRE(tests::WriteJsonSummaryLine(output.writer,
+                                            {
+                                                .num_tests_run = 2,
+                                                .num_tests_total = 10,
+                                                .num_failed = 1,
+                                                .num_warnings = 1,
+                                                .num_assertions = 3,
+                                                .time_seconds = 0.5,
+                                            })
+                    .Succeeded());
+
+        CHECK_EQ(
+            output.WrittenString(),
+            "{\"type\":\"test\",\"name\":\"TestFoo\",\"file\":\"src/foo.cpp\",\"run\":2,\"status\":\"failed\","
+            "\"duration_seconds\":0.5,\"assertions\":3,"
+            "\"failures\":[{\"kind\":\"require\",\"message\":\"a == \\\"b\\\"\",\"file\":\"src/foo.cpp\","
+            "\"line\":12,\"subcases\":[\"outer\"],\"captures\":[]}],"
+            "\"warnings\":[{\"kind\":\"warning\",\"message\":\"slow\",\"file\":\"a.cpp\","
+            "\"subcases\":[],\"captures\":[]}],\"log\":\"red\\n\"}\n"
+            "{\"type\":\"test\",\"name\":\"TestBar\",\"file\":\"src/bar.cpp\",\"run\":1,\"status\":\"passed\","
+            "\"duration_seconds\":0,\"assertions\":0,\"failures\":[],\"warnings\":[]}\n"
+            "{\"type\":\"summary\",\"status\":\"failed\",\"tests_run\":2,\"tests_total\":10,\"failed\":1,"
+            "\"warnings\":1,\"assertions\":3,\"duration_seconds\":0.5}\n"_s);
     }
 
     SUBCASE("results") {

@@ -258,6 +258,7 @@ bool CheckFiltersMatchTests(Tester const& tester, Span<String const> filter_patt
 struct RunTestConfig {
     Span<String> filter_patterns;
     Optional<String> junit_xml_output_path;
+    Optional<String> json_output_path; // "-" for stdout
     Optional<String> gha_annotations_output_path;
     Optional<String> test_files_folder;
     Optional<String> clap_plugin_path;
