@@ -14,6 +14,7 @@
     X(RegisterAudioFileBenchmarks)                                                                           \
     X(RegisterBandlimitedOscillatorBenchmarks)                                                               \
     X(RegisterFormatBenchmarks)                                                                              \
+    X(RegisterResonatorBenchmarks)                                                                           \
     X(RegisterSampleProcessingBenchmarks)                                                                    \
     X(RegisterLayoutBenchmarks)                                                                              \
     X(RegisterDrawListBenchmarks)                                                                            \

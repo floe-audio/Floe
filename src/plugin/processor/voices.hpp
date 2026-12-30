@@ -16,6 +16,7 @@
 #include "dsp/filters.hpp"
 #include "dsp/lfo.hpp"
 #include "dsp/midi.hpp"
+#include "dsp/resonator.hpp"
 #include "dsp/volume_fade.hpp"
 #include "granular.hpp"
 #include "sample_processing.hpp"
@@ -104,8 +105,12 @@ struct Voice {
     OnePoleLowPassFilter<f32> filter_linear_cutoff_smoother = {};
     OnePoleLowPassFilter<f32> filter_resonance_smoother = {};
 
+    resonator::State resonator = {};
+
     //
     u7 note_num = 0;
+    // Layer tune and every kind of pitch bend: how far the voice is from note_num.
+    f32 pitch_semitones_from_note = 0;
     MidiChannelNote midi_key_trigger = {};
 
     LFO lfo = {};

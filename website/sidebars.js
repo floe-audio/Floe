@@ -25,6 +25,7 @@ const sidebars = {
                 'usage/main-tab',
                 'usage/lfo-tab',
                 'usage/eq-tab',
+                'usage/resonator-tab',
                 'usage/arp-tab',
                 'usage/config-tab',
             ],

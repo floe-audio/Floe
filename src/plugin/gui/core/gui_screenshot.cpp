@@ -40,6 +40,7 @@ constexpr auto k_screenshot_names = Array {
     "layer-playback-granular-fixed"_s,
     "layer-lfo"_s,
     "layer-eq"_s,
+    "layer-resonator"_s,
     "layer-arp"_s,
     "layer-config"_s,
     "layer-tab-menu"_s,
@@ -371,6 +372,20 @@ static Optional<CaptureSpec> ResolveCapture(GuiState& g, CaptureBlocker& blocker
         AppendOverlay(*spec, "on"_s, *on);
         AppendOverlay(*spec, "graph"_s, *graph);
         AppendOverlay(*spec, "bands"_s, *bands);
+        return spec;
+    }
+    if (IsScreenshotRequest("layer-resonator"_s)) {
+        auto spec = layer_tab();
+        auto const on = named("resonator.on"_s);
+        auto const graph = named("resonator.graph"_s);
+        auto const knobs = named("resonator.knobs"_s);
+        auto const interval = named("resonator.interval"_s);
+        if (!(spec && on && graph && knobs && interval)) return k_nullopt;
+        AppendOverlay(*spec, "on"_s, *on);
+        AppendOverlay(*spec, "graph"_s, *graph);
+        // Labels overhang their layout rects.
+        AppendOverlay(*spec, "knobs"_s, knobs->Expanded(WwToPixels(6.0f)));
+        AppendOverlay(*spec, "interval"_s, interval->Expanded(WwToPixels(6.0f)));
         return spec;
     }
     if (IsScreenshotRequest("layer-arp"_s)) {

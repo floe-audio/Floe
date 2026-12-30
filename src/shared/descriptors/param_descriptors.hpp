@@ -124,6 +124,13 @@ enum class LayerParamIndex : u8 {
     MonophonicMode,
     LegatoTime,
 
+    ResonatorOn,
+    ResonatorMix,
+    ResonatorFocus,
+    ResonatorHarmonics,
+    ResonatorDetune,
+    ResonatorInterval,
+
     Count,
 };
 
@@ -341,6 +348,7 @@ enum class ParameterModule : u8 {
     Eq,
     Config,
     Arp,
+    Resonator,
 
     VolEnv,
     Filter,
@@ -387,6 +395,7 @@ constexpr ModuleNames k_parameter_module_strings[] = {
     {"EQ", "Eq"},
     {"Config", ""},
     {"Arp", "Arp"},
+    {"Resonator", "Res"},
 
     {"Volume Envelope", "Vol"},
     {"Filter", "Filt"},

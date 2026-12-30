@@ -165,6 +165,7 @@ static int RootKey(Voice const& v, VoiceSoundSource const& s) {
 }
 
 void SetVoicePitch(Voice& v, f32 pitch_semitones, f32 sample_rate) {
+    v.pitch_semitones_from_note = pitch_semitones;
     for (auto& s : v.sound_sources) {
         if (!s.is_active) continue;
 
@@ -650,6 +651,12 @@ void StartVoice(VoicePool& pool,
     // params.initial_pitch is the layer tune; add the current pitch bend so notes start in tune with a
     // wheel that's already displaced.
     auto const initial_pitch = params.initial_pitch + TotalBendSemitones(voice, audio_processing_context);
+    voice.pitch_semitones_from_note = initial_pitch;
+
+    // Seeded by the note alone, so a note sounds the same every time it's played.
+    resonator::Start(voice.resonator,
+                     voice_controller.resonator,
+                     Hash(Array {(u8)voice.note_num, voice_controller.layer_index}.Items()));
 
     switch (params.params.tag) {
         case InstrumentType::None: {
@@ -971,6 +978,8 @@ struct VoiceProcessor {
 
         FillBufferWithSampleData(voice, output, lfo_amounts, audio_context);
 
+        ApplyResonator(voice, output, lfo_amounts, audio_context);
+
         auto const block_result = ApplyGain(voice, output, lfo_amounts, audio_context);
         ApplyFilter(voice, output, lfo_amounts, audio_context);
 
@@ -1075,7 +1084,8 @@ struct VoiceProcessor {
         }
 
         if (block_result == VoiceBlockResult::End ||
-            (!voice.num_active_voice_samples && FilterIsSilent(voice)))
+            (!voice.num_active_voice_samples && FilterIsSilent(voice) &&
+             resonator::IsSilent(voice.resonator)))
             EndVoiceInstantly(voice);
 
         voice.produced_audio_this_block = true;
@@ -1861,6 +1871,25 @@ struct VoiceProcessor {
 
         voice.current_gain = final_gain1;
         return VoiceBlockResult::Continue;
+    }
+
+    static void ApplyResonator(Voice& voice,
+                               Span<f32x2> buffer,
+                               Span<f32 const> lfo_amounts,
+                               AudioProcessingContext const& context) {
+        if (!buffer.size) return;
+        ZoneScoped;
+
+        auto const& controller = *voice.controller;
+        auto const lfo_semitones = HasPitchLfo(voice) ? lfo_amounts[0] : 0.0f;
+        resonator::Process(voice.resonator,
+                           {
+                               .frames = buffer,
+                               .params = controller.resonator,
+                               .sample_rate = context.sample_rate,
+                               .midi_note = (f32)voice.note_num + voice.pitch_semitones_from_note +
+                                            controller.resonator_interval_semitones + lfo_semitones,
+                           });
     }
 
     static void ApplyFilter(Voice& voice,

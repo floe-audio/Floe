@@ -33,6 +33,9 @@ void DoChorusHighpassGraph(GuiState& g, Rect viewport_r, bool greyed_out);
 // Y = spread (handle Y position tracks spread, top of viewport = max spread).
 void DoDelayFilterGraph(GuiState& g, Rect viewport_r, bool greyed_out);
 
+// What a layer's Resonator lets through for one example note. Display only.
+void DoResonatorGraph(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out);
+
 // Per-layer 3-band EQ graph. One handle per band (drag X = freq, drag Y = gain when the band uses
 // gain, wheel = resonance, right-click for band type).
 void DoEqGraph(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out);

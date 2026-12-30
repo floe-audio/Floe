@@ -15,6 +15,9 @@ constexpr f32 k_min_db = -24.0f;
 constexpr f32 k_max_db = 24.0f;
 constexpr f32 k_sample_rate = 48000.0f;
 
+// Responses are drawn from this many samples, evenly spaced along the X axis.
+constexpr usize k_curve_points = 160;
+
 f32 DbToY(f32 db, Rect viewport_r);
 
 // `freq_param_info` defines the visualiser's X-axis: its projection (now log) maps linear [0,1]

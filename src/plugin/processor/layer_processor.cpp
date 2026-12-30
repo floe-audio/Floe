@@ -984,6 +984,21 @@ void ProcessLayerChanges(LayerProcessor& layer,
                                                                        LayerParamIndex::FilterType))
         controller.filter_type = SvFilterType(*p);
 
+    // Resonator
+    // =======================================================================================================
+    if (auto const p = changed.BoolValue(layer_index, LayerParamIndex::ResonatorOn))
+        controller.resonator.on = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::ResonatorMix))
+        controller.resonator.mix_01 = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::ResonatorFocus))
+        controller.resonator.focus_01 = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::ResonatorHarmonics))
+        controller.resonator.harmonics_01 = *p;
+    if (auto const p = changed.ProjectedValue(layer_index, LayerParamIndex::ResonatorDetune))
+        controller.resonator.detune_01 = *p;
+    if (auto const p = changed.IntValue<int>(layer_index, LayerParamIndex::ResonatorInterval))
+        controller.resonator_interval_semitones = (f32)*p;
+
     // Midi
     // =======================================================================================================
     if (auto const p = changed.IntValue<int>(layer_index, LayerParamIndex::MidiTranspose))

@@ -1,0 +1,33 @@
+---
+id: resonator-tab
+title: Resonator Tab
+hide_table_of_contents: true
+description: Bring a musical pitch out of any sound with filters that follow the keys you play
+---
+
+{/*
+SPDX-FileCopyrightText: 2026 Sam Windell
+SPDX-License-Identifier: CC-BY-SA-4.0
+*/}
+
+The _RESO_ tab has the layer's Resonator. It passes every note through narrow filters tuned to the key you play, so the layer rings at that pitch. Noise, a field recording or a drum hit can be played as a melody, and a sound that already has a pitch gains a glassy, sustained quality.
+
+:::warning[Experimental]
+The Resonator is experimental: it may change or be removed, and presets or DAW projects that use it may not sound the same in future versions of Floe. To try it, turn on _Experimental parameters_ in Floe's preferences.
+:::
+
+Each note gets its own set of filters, so chords work as you'd expect. The Resonator comes before the [volume envelope and filter](./main-tab), and it follows the layer's _Pitch_ and _Detune_, pitch bend, MPE pitch and an [LFO](./lfo-tab) that targets pitch.
+
+- **On/off** — switch the Resonator on or off. A dot on the _RESO_ tab shows that it's on.
+- **Graph** — what the Resonator lets through, shown for the A below middle C. The peaks follow the keys you play.
+- **Mix** — the balance between the resonating notes and the layer's original sound. Low settings add a hint of pitch to the original. At 100% only the resonating notes are left.
+- **Focus** — how narrow the filters are. Low settings are breathy, with the pitch only suggested. High settings ring like a whistle or a wine glass. The most focused settings take a moment to speak and to die away, most of all on low notes.
+- **Harmonics** — adds filters at the overtones above each note. At 0% only the note itself rings, for a pure, flute-like tone. Higher settings add up to seven overtones for a brighter, more string-like sound.
+- **Detune** — tunes the left and right filters slightly apart and lets each one drift slowly, for a wider sound with some movement in it.
+- **Interval** — moves the resonating notes up or down from the keys you play, in semitones.
+
+The volume stays about the same however you set these controls. Floe matches the level of the resonating notes to the sound going in, so a sound with little energy at the note you play is made louder to compensate.
+
+:::tip
+Turn off _Keytrack_ on the [CONFIG tab](./config-tab) and the sound itself stays the same on every key, leaving the Resonator to carry the tune. Try it with the built-in White Noise, or with a texture or a spoken phrase.
+:::

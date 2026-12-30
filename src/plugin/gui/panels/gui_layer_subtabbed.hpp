@@ -14,6 +14,7 @@ enum class LayerPageType : u8 {
     Eq,
     Arp,
     Config,
+    Resonator, // Saved by value, so new pages go at the end; k_page_display_order places them.
     Count,
 };
 

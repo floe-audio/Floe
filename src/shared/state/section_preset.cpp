@@ -55,6 +55,8 @@ Optional<SectionPresetType> SectionPresetTypeForSection(StateSnapshotSection con
                 case ParameterModule::Eq: return SectionPresetType {"layer-eq"_s, "Layer EQ"_s};
                 case ParameterModule::Config: return SectionPresetType {"layer-config"_s, "Layer Config"_s};
                 case ParameterModule::Arp: return SectionPresetType {"layer-arp"_s, "Layer Arp"_s};
+                case ParameterModule::Resonator:
+                    return SectionPresetType {"layer-resonator"_s, "Layer Resonator"_s};
                 default: return k_nullopt;
             }
         }

@@ -2329,6 +2329,83 @@ static consteval auto CreateParams() {
         };
 
         // =================================================================================================
+        lp(ResonatorOn) = Args {
+            .id = id(region, 110), // never change
+            .id_string = LAYER_ID("resonator.on"),
+            .added_in_generation = 10,
+            .value_config = val_config_helpers::Bool({.default_state = false}),
+            .modules = {layer_module, ParameterModule::Resonator},
+            .name = "On"_s,
+            .gui_label = "Resonator"_s,
+            .tooltip =
+                "Switch on the Resonator to bring a musical pitch out of this layer's sound. Every note passes through narrow filters tuned to the key you play, so even noise or a recording with no pitch of its own can be played as a melody.\n\n"
+                "It comes before the volume envelope and the filter, and it follows the layer's Pitch and Detune as well as pitch bend.\n\n"
+                "Tip: turn off Keytrack on the CONFIG tab and the sound itself stays the same on every key, leaving the Resonator to carry the tune."_s,
+            .flags = {.experimental = true},
+        };
+        lp(ResonatorMix) = Args {
+            .id = id(region, 111), // never change
+            .id_string = LAYER_ID("resonator.mix"),
+            .added_in_generation = 10,
+            .value_config = val_config_helpers::Percent({.default_percent = 70}),
+            .modules = {layer_module, ParameterModule::Resonator},
+            .name = "Mix"_s,
+            .gui_label = "Mix"_s,
+            .tooltip =
+                "Mix blends the resonating notes with the layer's original sound. Low settings add a hint of pitch to the original; at 100% only the resonating notes are left."_s,
+            .flags = {.experimental = true},
+        };
+        lp(ResonatorFocus) = Args {
+            .id = id(region, 112), // never change
+            .id_string = LAYER_ID("resonator.focus"),
+            .added_in_generation = 10,
+            .value_config = val_config_helpers::Percent({.default_percent = 50}),
+            .modules = {layer_module, ParameterModule::Resonator},
+            .name = "Focus"_s,
+            .gui_label = "Focus"_s,
+            .tooltip =
+                "Focus sets how narrow the Resonator's filters are. Low settings are breathy and airy, with the pitch only suggested; high settings ring like a whistle or a wine glass.\n\n"
+                "The volume is kept steady as you turn it. The most focused settings take a moment to speak and to die away, most of all on low notes."_s,
+            .flags = {.experimental = true},
+        };
+        lp(ResonatorHarmonics) = Args {
+            .id = id(region, 113), // never change
+            .id_string = LAYER_ID("resonator.harmonics"),
+            .added_in_generation = 10,
+            .value_config = val_config_helpers::Percent({.default_percent = 30}),
+            .modules = {layer_module, ParameterModule::Resonator},
+            .name = "Harmonics"_s,
+            .gui_label = "Harmonics"_s,
+            .tooltip =
+                "Harmonics brings in filters at the overtones above each note. At 0% only the note itself rings, which gives a pure, flute-like tone; turning it up adds up to seven overtones for a brighter, more string-like sound."_s,
+            .flags = {.experimental = true},
+        };
+        lp(ResonatorDetune) = Args {
+            .id = id(region, 114), // never change
+            .id_string = LAYER_ID("resonator.detune"),
+            .added_in_generation = 10,
+            .value_config = val_config_helpers::Percent({.default_percent = 20}),
+            .modules = {layer_module, ParameterModule::Resonator},
+            .name = "Detune"_s,
+            .gui_label = "Detune"_s,
+            .tooltip =
+                "Detune tunes the Resonator's left and right filters slightly apart and lets each one drift slowly, for a wider sound with some movement in it. At 0% every filter is exactly in tune."_s,
+            .flags = {.experimental = true},
+        };
+        lp(ResonatorInterval) = Args {
+            .id = id(region, 115), // never change
+            .id_string = LAYER_ID("resonator.interval"),
+            .added_in_generation = 10,
+            .value_config = val_config_helpers::Int({.range = {-24, 24}, .default_val = 0}),
+            .modules = {layer_module, ParameterModule::Resonator},
+            .name = "Interval"_s,
+            .gui_label = "Interval"_s,
+            .tooltip =
+                "Interval moves the Resonator's notes up or down from the keys you play, in semitones. Try 12 for an octave above, or 7 to ring a fifth above the layer's own pitch."_s,
+            .flags = {.experimental = true},
+        };
+
+        // =================================================================================================
         lp(EqOn) = Args {
             .id = id(region, 35), // never change
             .id_string = LAYER_ID("eq.on"),
@@ -3701,6 +3778,7 @@ bool IsParamCurrentlyRelevant(ParamIndex index, StaticSpan<f32 const, k_num_para
             case LayerParamIndex::KeyRangeHigh:
             case LayerParamIndex::KeyRangeLowFade:
             case LayerParamIndex::KeyRangeHighFade:
+            case LayerParamIndex::ResonatorOn:
             case LayerParamIndex::PlayMode:
             case LayerParamIndex::ArpOn: return true;
 
@@ -3801,6 +3879,12 @@ bool IsParamCurrentlyRelevant(ParamIndex index, StaticSpan<f32 const, k_num_para
             case LayerParamIndex::ArpHumanise:
             case LayerParamIndex::ArpOctavePolyrate:
             case LayerParamIndex::ArpOneShot: return layer_is_on(ln, LayerParamIndex::ArpOn);
+
+            case LayerParamIndex::ResonatorMix:
+            case LayerParamIndex::ResonatorFocus:
+            case LayerParamIndex::ResonatorHarmonics:
+            case LayerParamIndex::ResonatorDetune:
+            case LayerParamIndex::ResonatorInterval: return layer_is_on(ln, LayerParamIndex::ResonatorOn);
 
             case LayerParamIndex::LegatoTime:
                 return ParamToInt<param_values::MonophonicMode>(
@@ -4396,7 +4480,7 @@ TEST_CASE(TestParamGenerationsMatchSnapshot) {
     static constexpr u8 k_gen8_layer[] = {103, 104, 105, 106};
     static constexpr u8 k_gen9_layer[] = {107};
     static constexpr u8 k_gen10_master[] = {155, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51};
-    static constexpr u8 k_gen10_layer[] = {108, 109};
+    static constexpr u8 k_gen10_layer[] = {108, 109, 110, 111, 112, 113, 114, 115};
 
     static constexpr GenerationIds k_generations[] = {
         {.master = k_gen0_master, .layer = k_gen0_layer},

@@ -11,8 +11,6 @@
 
 namespace filter_graph_draw {
 
-constexpr usize k_curve_points = 160;
-
 f32 DbToY(f32 db, Rect viewport_r) {
     auto const t = MapTo01(db, k_min_db, k_max_db);
     return viewport_r.Bottom() - (t * viewport_r.h);

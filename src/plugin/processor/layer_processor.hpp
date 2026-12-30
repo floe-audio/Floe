@@ -18,6 +18,7 @@
 #include "dsp/filters.hpp"
 #include "dsp/midi.hpp"
 #include "dsp/peak_meter.hpp"
+#include "dsp/resonator.hpp"
 #include "dsp/spectrum_tap.hpp"
 #include "dsp/synced_timings.hpp"
 #include "dsp/volume_fade.hpp"
@@ -70,6 +71,9 @@ struct VoiceProcessingController {
     f32 sv_filter_resonance = 0;
     sv_filter::Type filter_type = {};
     bool filter_on = false;
+
+    resonator::Params resonator {};
+    f32 resonator_interval_semitones = 0;
 
     bool vol_env_on = true;
     adsr::Params vol_env = {};

@@ -43,7 +43,7 @@ graph LR
 <GeneratedScreenshot name="layers" alt="Floe's Layers page with the parts of a layer numbered" />
 
 1. **Layer header** — the layer's Instrument and its mixing controls, always visible.
-1. **Tabs** — switch between the layer's groups of controls: _PLAYBACK_, _MAIN_, _LFO_, _EQ_, _ARP_ and _CONFIG_. A dot on the _EQ_, _LFO_ or _ARP_ tab shows that it's switched on.
+1. **Tabs** — switch between the layer's groups of controls: _PLAYBACK_, _MAIN_, _LFO_, _EQ_, _RESO_, _ARP_ and _CONFIG_. A dot on the _LFO_, _EQ_, _RESO_ or _ARP_ tab shows that it's switched on.
 1. **Tab controls** — the controls for the selected tab. Each tab has its own chapter. You can right-click these to copy, paste or reset all of its settings at once. It's a quick way to give two layers the same configuration.
 1. **All-layer buttons** — these act on all three layers together. <FAIcon icon="fa-solid fa-shuffle" /> loads a random Instrument into every layer, with each layer following its own Instrument browser filters (see [Randomisation](./randomisation)). <FAIcon icon="fa-solid fa-xmark" /> clears every layer.
 
@@ -68,6 +68,7 @@ Below the header, each layer's controls are grouped into six tabs. Each has its 
 - [**MAIN**](./main-tab) — the [volume envelope](./main-tab#volume-envelope) and [filter](./main-tab#filter).
 - [**LFO**](./lfo-tab) — add movement to various aspects.
 - [**EQ**](./eq-tab) — a three-band equaliser to shape the layer's tone.
+- [**RESO**](./resonator-tab) — experimental, and only shown when _Experimental parameters_ is on in the preferences. The Resonator brings a musical pitch out of the layer's sound with filters that follow the keys you play.
 - [**ARP**](./arp-tab) — the arpeggiator, which turns held notes into rhythmic patterns.
 - [**CONFIG**](./config-tab) — how the layer responds to your playing: transpose, pitch bend, keytracking, monophonic, MPE, [key ranges](./config-tab#key-ranges) and the velocity curve.
 

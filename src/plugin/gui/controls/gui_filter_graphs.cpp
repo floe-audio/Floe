@@ -7,6 +7,7 @@
 #include "shared/descriptors/param_descriptors.hpp"
 
 #include "dsp/filters.hpp"
+#include "dsp/resonator.hpp"
 #include "engine/engine.hpp"
 #include "gui/controls/gui_filter_graph_draw.hpp"
 #include "gui/controls/gui_spectrum.hpp"
@@ -554,6 +555,91 @@ void DoFilterGraph(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out
         ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::FilterType),
     };
     DoParamTextEditorOverlay(g, viewport_r, editor_indices);
+}
+
+void DoResonatorGraph(GuiState& g, u8 layer_index, Rect viewport_r, bool greyed_out) {
+    auto& imgui = g.imgui;
+    auto& params = g.engine.processor.main_params;
+    auto const& macro_dests = g.engine.processor.main_macro_destinations;
+
+    auto push_id = HashInit();
+    HashUpdate(push_id, SourceLocationHash());
+    HashUpdate(push_id, layer_index);
+    imgui.PushId(push_id);
+    DEFER { imgui.PopId(); };
+
+    // Any frequency parameter defines the same X axis.
+    auto const& x_axis_info =
+        ParamDescriptorAt(ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::FilterCutoff));
+
+    filter_graph_draw::DrawBackground(imgui, viewport_r, x_axis_info);
+    DoFilterGraphAreaTooltip(
+        g,
+        viewport_r,
+        "What the Resonator lets through, shown for the A below middle C. The peaks follow the keys you play."_s);
+
+    enum class Values : u8 { Set, MacroAdjusted };
+    auto const resonator_params = [&](Values values) {
+        auto const value_01 = [&](LayerParamIndex index) {
+            auto const param = params.DescribedValue(layer_index, index);
+            switch (values) {
+                case Values::Set: return param.ProjectedValue();
+                case Values::MacroAdjusted:
+                    return param.info.ProjectValue(AdjustedLinearValue(params.values,
+                                                                       macro_dests,
+                                                                       param.LinearValue(),
+                                                                       param.info.index));
+            }
+            return 0.0f;
+        };
+        return resonator::Params {
+            .on = true,
+            .mix_01 = value_01(LayerParamIndex::ResonatorMix),
+            .focus_01 = value_01(LayerParamIndex::ResonatorFocus),
+            .harmonics_01 = value_01(LayerParamIndex::ResonatorHarmonics),
+        };
+    };
+
+    constexpr f32 k_example_midi_note = 57;
+    auto const midi_note =
+        k_example_midi_note + (f32)params.IntValue<int>(layer_index, LayerParamIndex::ResonatorInterval);
+    auto const set_params = resonator_params(Values::Set);
+    auto const adjusted_params = resonator_params(Values::MacroAdjusted);
+
+    auto const response_db = [&](resonator::Params const& resonator_params, f32 hz) {
+        // The real gain depends on the sound: next to nothing for a note that's already at the pitch, far
+        // more than this for noise.
+        constexpr f32 k_typical_makeup_gain_db = 18;
+        resonator::ResponseArgs const args {
+            .params = resonator_params,
+            .midi_note = midi_note,
+            .sample_rate = filter_graph_draw::k_sample_rate,
+            .makeup_gain_db = k_typical_makeup_gain_db,
+        };
+        auto db = resonator::ResponseDb(args, hz);
+
+        // The peaks can be far narrower than the gap between the points the curve is drawn from, so each
+        // point also takes in any peak that falls within its share of the X axis.
+        auto const x_01 = x_axis_info.LineariseValue(hz, true);
+        if (!x_01) return db;
+        constexpr f32 k_half_point_gap = 0.5f / (f32)(filter_graph_draw::k_curve_points - 1);
+        auto const low_hz = x_axis_info.ProjectValue(Max(*x_01 - k_half_point_gap, 0.0f));
+        auto const high_hz = x_axis_info.ProjectValue(Min(*x_01 + k_half_point_gap, 1.0f));
+        auto const fundamental_hz = SemitonesToHz(midi_note);
+        for (auto const harmonic_number : Range(1u, resonator::k_num_harmonics + 1)) {
+            auto const peak_hz = fundamental_hz * (f32)harmonic_number;
+            if (peak_hz >= low_hz && peak_hz < high_hz) db = Max(db, resonator::ResponseDb(args, peak_hz));
+        }
+        return db;
+    };
+
+    filter_graph_draw::DrawResponseCurve(
+        imgui,
+        viewport_r,
+        [&](f32 hz) { return response_db(adjusted_params, hz); },
+        [&](f32 hz) { return response_db(set_params, hz); },
+        x_axis_info,
+        greyed_out);
 }
 
 // =============================================================================

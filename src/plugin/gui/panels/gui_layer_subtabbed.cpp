@@ -68,6 +68,7 @@ static ParameterModule ModuleForPage(LayerPageType page) {
         case LayerPageType::Eq: return ParameterModule::Eq;
         case LayerPageType::Config: return ParameterModule::Config;
         case LayerPageType::Arp: return ParameterModule::Arp;
+        case LayerPageType::Resonator: return ParameterModule::Resonator;
         case LayerPageType::Count: break;
     }
     PanicIfReached();
@@ -81,6 +82,7 @@ static String PageName(LayerPageType page) {
         case LayerPageType::Config: return "CONFIG"_s;
         case LayerPageType::Lfo: return "LFO"_s;
         case LayerPageType::Arp: return "ARP"_s;
+        case LayerPageType::Resonator: return "RESO"_s;
         case LayerPageType::Count: break;
     }
     PanicIfReached();
@@ -94,6 +96,7 @@ static String PageMenuName(LayerPageType page) {
         case LayerPageType::Config: return "Config"_s;
         case LayerPageType::Lfo: return "LFO"_s;
         case LayerPageType::Arp: return "Arp"_s;
+        case LayerPageType::Resonator: return "Resonator"_s;
         case LayerPageType::Count: break;
     }
     PanicIfReached();
@@ -822,8 +825,22 @@ static void DoPageTabs(GuiState& g, u8 layer_index, Box parent) {
                                     .name = layer_index == 0 ? "layer.page-tabs"_s : String {},
                                 });
 
-    for (auto const i : Range(ToInt(LayerPageType::Count))) {
-        auto const page_type = (LayerPageType)i;
+    constexpr Array k_page_display_order {
+        LayerPageType::Playback,
+        LayerPageType::Main,
+        LayerPageType::Lfo,
+        LayerPageType::Eq,
+        LayerPageType::Resonator,
+        LayerPageType::Arp,
+        LayerPageType::Config,
+    };
+    static_assert(k_page_display_order.size == ToInt(LayerPageType::Count));
+
+    auto const experimental_params = prefs::GetBool(g.prefs, ExperimentalParamsPreferenceDescriptor());
+
+    for (auto const page_type : k_page_display_order) {
+        if (page_type == LayerPageType::Resonator && !experimental_params) continue;
+        auto const i = ToInt(page_type);
         bool const is_selected = page_type == layer_state.selected_page;
         bool const tab_has_active_content = ({
             bool result = false;
@@ -832,6 +849,9 @@ static void DoPageTabs(GuiState& g, u8 layer_index, Box parent) {
                     result = params.BoolValue(layer_index, LayerParamIndex::LfoOn);
                     break;
                 case LayerPageType::Eq: result = params.BoolValue(layer_index, LayerParamIndex::EqOn); break;
+                case LayerPageType::Resonator:
+                    result = params.BoolValue(layer_index, LayerParamIndex::ResonatorOn);
+                    break;
                 case LayerPageType::Arp:
                     result = g.engine.processor.layer_processors[layer_index].arp_state.on_for_gui.Load(
                         LoadMemoryOrder::Relaxed);
@@ -852,6 +872,8 @@ static void DoPageTabs(GuiState& g, u8 layer_index, Box parent) {
                 case LayerPageType::Playback:
                     return "Choose how the Instrument plays: play mode, looping, reverse and granular settings."_s;
                 case LayerPageType::Eq: return "Equalise this layer's tone; the dot shows the EQ is on."_s;
+                case LayerPageType::Resonator:
+                    return "Bring a musical pitch out of this layer's sound with filters that follow the keys you play; the dot shows the Resonator is on."_s;
                 case LayerPageType::Config:
                     return "Set how this layer responds to your keyboard: key range, transpose, velocity curve, pitch bend and MPE."_s;
                 case LayerPageType::Lfo:
@@ -903,6 +925,9 @@ static void DoPageTabs(GuiState& g, u8 layer_index, Box parent) {
                     case ParameterModule::Eq: new_page = LayerPageType::Eq; break;
                     case ParameterModule::Config: new_page = LayerPageType::Config; break;
                     case ParameterModule::Arp: new_page = LayerPageType::Arp; break;
+                    case ParameterModule::Resonator:
+                        if (experimental_params) new_page = LayerPageType::Resonator;
+                        break;
                     default: break;
                 }
             }
@@ -1182,6 +1207,85 @@ static void DoEqPage(GuiState& g, u8 layer_index, Box parent) {
                    LayerParamIndex::EqResonance3,
                    LayerParamIndex::EqGain3,
                    3);
+}
+
+static void DoResonatorPage(GuiState& g, u8 layer_index, Box parent) {
+    auto& params = g.engine.processor.main_params;
+    bool const greyed_out = !params.BoolValue(layer_index, LayerParamIndex::ResonatorOn);
+
+    auto const page = DoBox(g.builder,
+                            parent,
+                            {
+                                .size = k_fill,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
+                            });
+
+    RegisterLayerNamedRect(
+        g,
+        layer_index,
+        "resonator.on"_s,
+        DoButtonParameter(g,
+                          page,
+                          params.DescribedValue(layer_index, LayerParamIndex::ResonatorOn),
+                          {.extra_clickable_width = k_section_toggle_extra_clickable_width}));
+
+    DoWhitespace(g.builder, page, 8);
+
+    {
+        auto const graph_box = DoBox(g.builder,
+                                     page,
+                                     {
+                                         .size = {k_fill, 110},
+                                         .name = layer_index == 0 ? "resonator.graph"_s : String {},
+                                     });
+        if (auto const r = BoxRect(g.builder, graph_box)) DoResonatorGraph(g, layer_index, *r, greyed_out);
+    }
+
+    DoWhitespace(g.builder, page, 20);
+
+    auto const knobs_row = DoBox(g.builder,
+                                 page,
+                                 {
+                                     .size = {k_fill, k_hug},
+                                     .gap = 30,
+                                     .direction = Direction::Row,
+                                     .align = Align::Middle,
+                                     .name = layer_index == 0 ? "resonator.knobs"_s : String {},
+                                 });
+    for (auto const param_index : Array {LayerParamIndex::ResonatorMix,
+                                         LayerParamIndex::ResonatorFocus,
+                                         LayerParamIndex::ResonatorHarmonics,
+                                         LayerParamIndex::ResonatorDetune}) {
+        DoKnobParameter(g,
+                        knobs_row,
+                        params.DescribedValue(layer_index, param_index),
+                        {
+                            .width = k_knob_width,
+                            .greyed_out = greyed_out,
+                            .inactive_reason = "Resonator is off"_s,
+                        });
+    }
+
+    DoWhitespace(g.builder, page, 16);
+
+    auto const interval_row = DoBox(g.builder,
+                                    page,
+                                    {
+                                        .size = {k_fill, k_hug},
+                                        .direction = Direction::Row,
+                                        .align = Align::Middle,
+                                        .name = layer_index == 0 ? "resonator.interval"_s : String {},
+                                    });
+    DoIntParameter(g,
+                   interval_row,
+                   params.DescribedValue(layer_index, LayerParamIndex::ResonatorInterval),
+                   {
+                       .width = 76,
+                       .greyed_out = greyed_out,
+                       .always_show_plus = true,
+                       .unit = "st"_s,
+                   });
 }
 
 struct VariationButtonOptions {
@@ -3207,6 +3311,22 @@ void DoLayerPanel(GuiState& g, GuiFrameContext const& frame_context, u8 layer_in
     if (IsScreenshotRequest("key-range-controls"_s) || IsScreenshotRequest("velocity-curve"_s))
         g.layer_panel_states[layer_index].selected_page = LayerPageType::Config;
 
+    if (IsScreenshotRequest("layer-resonator"_s)) {
+        // Experimental parameters aren't saved in the screenshot presets.
+        if (!prefs::GetBool(g.prefs, ExperimentalParamsPreferenceDescriptor()))
+            prefs::SetValue(g.prefs, ExperimentalParamsPreferenceDescriptor(), true);
+        if (layer_index == 0 &&
+            !g.engine.processor.main_params.BoolValue(layer_index, LayerParamIndex::ResonatorOn))
+            SetParameterValue(g.engine.processor,
+                              ParamIndexFromLayerParamIndex(layer_index, LayerParamIndex::ResonatorOn),
+                              1.0f,
+                              {});
+    }
+
+    if (g.layer_panel_states[layer_index].selected_page == LayerPageType::Resonator &&
+        !prefs::GetBool(g.prefs, ExperimentalParamsPreferenceDescriptor()))
+        g.layer_panel_states[layer_index].selected_page = LayerPageType::Main;
+
     auto const root = DoBox(g.builder,
                             parent,
                             {
@@ -3255,6 +3375,7 @@ void DoLayerPanel(GuiState& g, GuiFrameContext const& frame_context, u8 layer_in
         case LayerPageType::Lfo: DoLfoPage(g, layer_index, page_container); break;
         case LayerPageType::Eq: DoEqPage(g, layer_index, page_container); break;
         case LayerPageType::Arp: DoArpPage(g, layer_index, page_container); break;
+        case LayerPageType::Resonator: DoResonatorPage(g, layer_index, page_container); break;
         case LayerPageType::Config: DoConfigPage(g, layer_index, page_container); break;
         case LayerPageType::Count: PanicIfReached();
     }

@@ -47,6 +47,7 @@ static String LayerParamInactiveReason(ParamActivityContext const& context,
         case LayerParamIndex::FilterOn:
         case LayerParamIndex::EqOn:
         case LayerParamIndex::LfoOn:
+        case LayerParamIndex::ResonatorOn:
         case LayerParamIndex::ArpOn: return {};
 
         case LayerParamIndex::VolEnvOn:
@@ -94,6 +95,10 @@ static String LayerParamInactiveReason(ParamActivityContext const& context,
 
         case ParameterModule::Lfo:
             if (!params.BoolValue(layer_index, LayerParamIndex::LfoOn)) return "LFO is off"_s;
+            break;
+
+        case ParameterModule::Resonator:
+            if (!params.BoolValue(layer_index, LayerParamIndex::ResonatorOn)) return "Resonator is off"_s;
             break;
 
         case ParameterModule::Arp:
