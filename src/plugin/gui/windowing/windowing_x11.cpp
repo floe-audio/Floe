@@ -447,7 +447,14 @@ Status windowing::Realize(View* view) {
                                  &attributes);
 
     // Create the backend drawing context/surface.
-    if ((status = view->backend->create(view)) != Status::Success) return status;
+    if ((status = view->backend->create(view)) != Status::Success) {
+        view->backend->destroy(view);
+        XDestroyWindow(display, impl->window);
+        impl->window = k_x11_none;
+        XFree(impl->visual_info);
+        impl->visual_info = nullptr;
+        return status;
+    }
 
     auto const window_type = atoms->net_wm_window_type_normal;
     XChangeProperty(display,
