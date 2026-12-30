@@ -63,7 +63,7 @@ struct NativeRenderer : public Renderer {
     virtual ErrorCodeOr<Span<u8 const>>
     ReadBack(Span<DrawList*> draw_lists, PixelRegion region, Allocator& arena) = 0;
 
-    virtual u32 MaxTextureSize() const = 0;
+    virtual u32 MaxTextureSize() const = 0; // 0 if there's no device.
 
     enum class PixelFormat : u8 { R8, Rgba8 };
     // Copies the pixels before returning.

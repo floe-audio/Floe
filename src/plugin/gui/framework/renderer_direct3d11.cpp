@@ -367,7 +367,9 @@ struct D3d11Renderer : public NativeRenderer {
     }
 
     bool DeviceIsLost() const override { return !device || device->lost; }
-    void MarkDeviceLost() override { device->lost = true; }
+    void MarkDeviceLost() override {
+        if (device) device->lost = true;
+    }
     u32 MaxTextureSize() const override { return D3D10_REQ_TEXTURE2D_U_OR_V_DIMENSION; }
 
     // Failures are reported by Present(), so there's nothing to find out afterwards.

@@ -327,7 +327,9 @@ struct MetalRenderer : public NativeRenderer {
     }
 
     bool DeviceIsLost() const override { return !device || device->lost; }
-    void MarkDeviceLost() override { device->lost = true; }
+    void MarkDeviceLost() override {
+        if (device) device->lost = true;
+    }
 
     // Every GPU that macOS 11 supports has at least this.
     u32 MaxTextureSize() const override { return 16384; }

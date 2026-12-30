@@ -3,8 +3,12 @@
 
 // The Linux part of our own GPU renderer, see renderer_native.hpp.
 //
-// Submitting and presenting can block inside the driver, so the device has a worker thread for them. Render()
-// only records commands.
+// Submitting, presenting and getting the next swapchain image can block inside the driver, so each window has
+// a thread for them. Render() only records commands. Once the thread has an image for the next frame, it asks
+// the window to draw again.
+//
+// We talk to the X server with xcb rather than Xlib, since an Xlib connection isn't safe to use from more
+// than one thread unless the process called XInitThreads first, which a plugin can't ensure.
 
 #include "base/diagnostics/logger.hpp"
 #include "base/diagnostics/tracy_wrapped.hpp"
@@ -17,15 +21,13 @@
 #pragma clang diagnostic ignored "-Weverything"
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan_core.h>
+#include <xcb/xcb.h>
+//
+#include <vulkan/vulkan_xcb.h>
 
-// X11's headers define lots of common names, and these are all that vulkan_xlib.h needs.
+// The windowing library's connection, which created the window. X11's headers define lots of common names.
 using Display = struct _XDisplay; // NOLINT(bugprone-reserved-identifier)
-using Window = unsigned long;
-using VisualID = unsigned long;
-extern "C" Display* XOpenDisplay(char const*);
-extern "C" int XCloseDisplay(Display*);
 extern "C" int XSync(Display*, int discard);
-#include <vulkan/vulkan_xlib.h>
 
 alignas(u32) static constexpr u8 k_vertex_spirv[] = {
 #embed "../shaders/generated/VertexMain.spv"
@@ -112,7 +114,8 @@ constexpr u64 k_max_wait_ns = (u64)k_max_renderer_wait_ms * 1'000'000;
 
 // Missing when there's no display support, in which case we can only render offscreen.
 #define VULKAN_WINDOW_FUNCTIONS(X)                                                                           \
-    X(CreateXlibSurfaceKHR)                                                                                  \
+    X(CreateXcbSurfaceKHR)                                                                                   \
+    X(GetPhysicalDeviceXcbPresentationSupportKHR)                                                            \
     X(DestroySurfaceKHR)                                                                                     \
     X(GetPhysicalDeviceSurfaceSupportKHR)                                                                    \
     X(GetPhysicalDeviceSurfaceCapabilitiesKHR)                                                               \
@@ -131,6 +134,24 @@ struct VulkanFunctions {
 #undef X
 };
 
+#define XCB_FUNCTIONS(X)                                                                                     \
+    X(connect)                                                                                               \
+    X(disconnect)                                                                                            \
+    X(connection_has_error)                                                                                  \
+    X(get_setup)                                                                                             \
+    X(setup_roots_iterator)                                                                                  \
+    X(screen_next)                                                                                           \
+    X(send_event_checked)                                                                                    \
+    X(discard_reply)                                                                                         \
+    X(flush)
+
+// Loaded at runtime rather than linked, like libvulkan. Every system with libX11 has it.
+struct XcbFunctions {
+#define X(name) decltype(&xcb_##name) name;
+    XCB_FUNCTIONS(X)
+#undef X
+};
+
 // Shared device
 // ============================================================
 
@@ -142,28 +163,17 @@ struct TargetFormat {
     VkPipeline atlas_pipeline;
 };
 
-// One frame's submission. Written by its window, then owned by the worker until it's no longer pending.
-struct FrameJob {
-    VkCommandBuffer commands;
-    VkFence done;
-    VkSwapchainKHR swapchain; // Null if there's nothing to present.
-    u32 image_index;
-    VkSemaphore image_acquired;
-    VkSemaphore rendered;
-
-    VkResult submit_result;
-    VkResult present_result;
-    FrameJob* next;
-    Atomic<u32> pending;
-};
-
 struct VulkanDevice {
     u32 num_users;
     bool lost; // Users should release this and acquire a new device.
     bool can_present;
     LibraryHandle library;
     VulkanFunctions vk;
-    Display* display; // Our own, since windows can close first and the worker presents from another thread.
+    Optional<LibraryHandle> xcb_library;
+    XcbFunctions xcb;
+    // Our own, since windows can close first and the window threads use it too. Null if there's no display.
+    xcb_connection_t* connection;
+    xcb_visualid_t visual;
     VkInstance instance;
     VkPhysicalDevice physical_device;
     VkPhysicalDeviceProperties properties;
@@ -176,11 +186,7 @@ struct VulkanDevice {
     VkPipelineLayout pipeline_layout;
     Array<TargetFormat, 2> target_formats;
 
-    Mutex queue_mutex; // For 'queue'. The worker holds it for as long as the driver blocks.
-    Mutex jobs_mutex; // For 'jobs'.
-    FrameJob* jobs;
-    Semaphore num_jobs;
-    Thread worker;
+    Mutex queue_mutex; // For 'queue'. Held for as long as the driver blocks in submitting or presenting.
 };
 
 // Only touched by the main thread, as are all GUIs.
@@ -192,71 +198,129 @@ static ErrorCodeOr<void> Check(VulkanDevice& device, VkResult result, char const
     return k_success;
 }
 
-static void RunVulkanWorker(VulkanDevice& device) {
-    while (true) {
-        device.num_jobs.Wait();
-        auto* job = ({
-            ScopedMutexLock const lock {device.jobs_mutex};
-            auto* first = device.jobs;
-            if (first) device.jobs = first->next;
-            first;
-        });
-        if (!job) return;
+// Can be called from any thread.
+static void RequestWindowRedraw(VulkanDevice& device, xcb_window_t window) {
+    // The windowing library draws when it gets an Expose event. Events are always sent as 32 bytes.
+    alignas(xcb_expose_event_t) Array<u8, 32> event {};
+    static_assert(sizeof(xcb_expose_event_t) <= sizeof(event));
+    *(xcb_expose_event_t*)(void*)event.data = {
+        .response_type = XCB_EXPOSE,
+        .window = window,
+        .width = 1,
+        .height = 1,
+    };
+    auto const cookie = device.xcb.send_event_checked(device.connection,
+                                                      0,
+                                                      window,
+                                                      XCB_EVENT_MASK_NO_EVENT,
+                                                      (char const*)event.data);
+    // The window might have closed, which isn't a problem.
+    device.xcb.discard_reply(device.connection, cookie.sequence);
+    device.xcb.flush(device.connection);
+}
 
-        ZoneScopedN("Submit and present");
+// A frame for a window's thread to submit. Written by the window, then owned by the thread until it's no
+// longer pending.
+struct FrameJob {
+    VkCommandBuffer commands;
+    VkFence done;
+    VkSwapchainKHR swapchain; // Null if there's nothing to present.
+    u32 image_index;
+    VkSemaphore image_acquired;
+    VkSemaphore rendered;
+    VkSemaphore next_image_acquired; // For getting the next frame's image.
+
+    VkResult submit_result;
+    VkResult present_result;
+    VkResult next_image_result;
+    u32 next_image_index;
+};
+
+struct WindowThread {
+    VulkanDevice* device;
+    xcb_window_t window; // 0 if offscreen.
+    Thread thread;
+    Semaphore has_job;
+    FrameJob job;
+    Atomic<u32> job_pending;
+    Atomic<u32> redraw_wanted; // The window skipped a frame because the job was pending.
+    Atomic<u32> hurry; // The window is closing.
+    Atomic<u32> quit;
+};
+
+static void RunWindowThread(WindowThread& thread) {
+    auto& device = *thread.device;
+    auto const& vk = device.vk;
+    // A window that can't be seen might not get an image for a long time. The window tries again itself.
+    constexpr u64 k_max_image_wait_ns = 10'000'000;
+    constexpr u32 k_max_image_waits = 10;
+
+    while (true) {
+        thread.has_job.Wait();
+        if (thread.quit.Load(LoadMemoryOrder::Acquire)) return;
+        auto& job = thread.job;
+
         {
+            ZoneScopedN("Submit and present");
             ScopedMutexLock const lock {device.queue_mutex};
             constexpr VkPipelineStageFlags k_wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-            auto const num_semaphores = job->swapchain ? 1u : 0u;
+            auto const num_semaphores = job.swapchain ? 1u : 0u;
             VkSubmitInfo const submit_info {
                 .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
                 .waitSemaphoreCount = num_semaphores,
-                .pWaitSemaphores = &job->image_acquired,
+                .pWaitSemaphores = &job.image_acquired,
                 .pWaitDstStageMask = &k_wait_stage,
                 .commandBufferCount = 1,
-                .pCommandBuffers = &job->commands,
+                .pCommandBuffers = &job.commands,
                 .signalSemaphoreCount = num_semaphores,
-                .pSignalSemaphores = &job->rendered,
+                .pSignalSemaphores = &job.rendered,
             };
-            job->submit_result = device.vk.QueueSubmit(device.queue, 1, &submit_info, job->done);
-            job->present_result = VK_SUCCESS;
-            if (job->swapchain && job->submit_result == VK_SUCCESS) {
+            job.submit_result = vk.QueueSubmit(device.queue, 1, &submit_info, job.done);
+            job.present_result = VK_SUCCESS;
+            if (job.swapchain && job.submit_result == VK_SUCCESS) {
                 VkPresentInfoKHR const present_info {
                     .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
                     .waitSemaphoreCount = 1,
-                    .pWaitSemaphores = &job->rendered,
+                    .pWaitSemaphores = &job.rendered,
                     .swapchainCount = 1,
-                    .pSwapchains = &job->swapchain,
-                    .pImageIndices = &job->image_index,
+                    .pSwapchains = &job.swapchain,
+                    .pImageIndices = &job.image_index,
                 };
-                job->present_result = device.vk.QueuePresentKHR(device.queue, &present_info);
+                job.present_result = vk.QueuePresentKHR(device.queue, &present_info);
             }
         }
-        job->pending.Store(0, StoreMemoryOrder::Release);
-        WakeWaitingThreads(job->pending, NumWaitingThreads::All);
-    }
-}
 
-static void AddFrameJob(VulkanDevice& device, FrameJob& job) {
-    job.next = nullptr;
-    job.pending.Store(1, StoreMemoryOrder::Relaxed);
-    {
-        ScopedMutexLock const lock {device.jobs_mutex};
-        auto** end = &device.jobs;
-        while (*end)
-            end = &(*end)->next;
-        *end = &job;
+        // The window checks the fence itself, so the result doesn't matter.
+        if (job.submit_result == VK_SUCCESS) {
+            ZoneScopedN("Wait for GPU");
+            vk.WaitForFences(device.device, 1, &job.done, VK_TRUE, k_max_image_wait_ns * k_max_image_waits);
+        }
+
+        job.next_image_result = VK_NOT_READY;
+        if (job.swapchain && (job.present_result == VK_SUCCESS || job.present_result == VK_SUBOPTIMAL_KHR)) {
+            ZoneScopedN("Wait for next image");
+            for (auto const _ : Range(k_max_image_waits)) {
+                if (thread.hurry.Load(LoadMemoryOrder::Relaxed)) break;
+                job.next_image_result = vk.AcquireNextImageKHR(device.device,
+                                                               job.swapchain,
+                                                               k_max_image_wait_ns,
+                                                               job.next_image_acquired,
+                                                               nullptr,
+                                                               &job.next_image_index);
+                if (job.next_image_result != VK_TIMEOUT && job.next_image_result != VK_NOT_READY) break;
+            }
+        }
+
+        // Sequentially consistent, paired with the window's check: either it sees that the job is finished,
+        // or we see that it wants a redraw.
+        thread.job_pending.Store(0, StoreMemoryOrder::SequentiallyConsistent);
+        WakeWaitingThreads(thread.job_pending, NumWaitingThreads::All);
+        if (thread.redraw_wanted.Exchange(0, RmwMemoryOrder::SequentiallyConsistent) && thread.window)
+            RequestWindowRedraw(device, thread.window);
     }
-    device.num_jobs.Signal();
 }
 
 static void DestroyVulkanDevice(VulkanDevice* device) {
-    if (device->worker.Joinable()) {
-        ASSERT(!device->jobs);
-        device->num_jobs.Signal(); // With no job, this tells it to stop.
-        device->worker.Join();
-    }
-
     auto const& vk = device->vk;
     if (device->device) {
         for (auto const& target : device->target_formats) {
@@ -271,9 +335,42 @@ static void DestroyVulkanDevice(VulkanDevice* device) {
         vk.DestroyDevice(device->device, nullptr);
     }
     if (device->instance) vk.DestroyInstance(device->instance, nullptr);
-    if (device->display) XCloseDisplay(device->display);
+    if (device->connection) device->xcb.disconnect(device->connection);
+    if (device->xcb_library) UnloadLibrary(*device->xcb_library);
     UnloadLibrary(device->library);
     delete device;
+}
+
+// False if there's no X server, or no libxcb.
+static bool ConnectToDisplay(VulkanDevice& device) {
+    auto const library = LoadLibrary("libxcb.so.1");
+    if (library.HasError()) return false;
+    device.xcb_library = library.Value();
+#define X(name)                                                                                              \
+    {                                                                                                        \
+        auto const symbol = SymbolFromLibrary(library.Value(), "xcb_" #name);                                \
+        if (symbol.HasError()) return false;                                                                 \
+        device.xcb.name = (decltype(&xcb_##name))symbol.Value();                                             \
+    }
+    XCB_FUNCTIONS(X)
+#undef X
+
+    auto const& xcb = device.xcb;
+    int screen_index = 0;
+    auto* connection = xcb.connect(nullptr, &screen_index);
+    // It always returns a connection, which has to be disconnected even if it failed.
+    if (xcb.connection_has_error(connection)) {
+        xcb.disconnect(connection);
+        return false;
+    }
+    device.connection = connection;
+
+    auto screens = xcb.setup_roots_iterator(xcb.get_setup(connection));
+    for (auto const _ : Range(screen_index))
+        xcb.screen_next(&screens);
+    if (screens.rem <= 0) return false;
+    device.visual = screens.data->root_visual;
+    return true;
 }
 
 static bool HasExtension(Span<VkExtensionProperties const> extensions, String name) {
@@ -284,6 +381,14 @@ static bool HasExtension(Span<VkExtensionProperties const> extensions, String na
         .HasValue();
 }
 
+static bool CanPresentToDisplay(VulkanDevice const& device, VkPhysicalDevice candidate, u32 queue_family) {
+    if (!device.can_present) return false;
+    return device.vk.GetPhysicalDeviceXcbPresentationSupportKHR(candidate,
+                                                                queue_family,
+                                                                device.connection,
+                                                                device.visual);
+}
+
 static ErrorCodeOr<void> PickPhysicalDevice(VulkanDevice& device) {
     auto const& vk = device.vk;
     Array<VkPhysicalDevice, 16> candidates;
@@ -292,23 +397,29 @@ static ErrorCodeOr<void> PickPhysicalDevice(VulkanDevice& device) {
               vk.EnumeratePhysicalDevices(device.instance, &num_candidates, candidates.data),
               "enumerate devices"));
 
-    // The driver's order puts the preferred GPU first. Software renderers are a last resort.
+    // The driver's order puts the preferred GPU first. Software renderers are a last resort. With more than
+    // one GPU, only some might be able to draw to the display's windows.
     for (auto const allow_software : Array {false, true}) {
-        for (auto const candidate : candidates.Items().SubSpan(0, num_candidates)) {
-            VkPhysicalDeviceProperties properties;
-            vk.GetPhysicalDeviceProperties(candidate, &properties);
-            if ((properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) != allow_software) continue;
+        for (auto const needs_presentation : Array {true, false}) {
+            if (needs_presentation && !device.can_present) continue;
+            for (auto const candidate : candidates.Items().SubSpan(0, num_candidates)) {
+                VkPhysicalDeviceProperties properties;
+                vk.GetPhysicalDeviceProperties(candidate, &properties);
+                if ((properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) != allow_software) continue;
 
-            Array<VkQueueFamilyProperties, 16> families;
-            auto num_families = (u32)families.size;
-            vk.GetPhysicalDeviceQueueFamilyProperties(candidate, &num_families, families.data);
-            for (auto const family_index : Range(num_families)) {
-                if (!(families[family_index].queueFlags & VK_QUEUE_GRAPHICS_BIT)) continue;
-                device.physical_device = candidate;
-                device.properties = properties;
-                device.queue_family = family_index;
-                vk.GetPhysicalDeviceMemoryProperties(candidate, &device.memory_properties);
-                return k_success;
+                Array<VkQueueFamilyProperties, 16> families;
+                auto num_families = (u32)families.size;
+                vk.GetPhysicalDeviceQueueFamilyProperties(candidate, &num_families, families.data);
+                for (auto const family_index : Range(num_families)) {
+                    if (!(families[family_index].queueFlags & VK_QUEUE_GRAPHICS_BIT)) continue;
+                    if (needs_presentation && !CanPresentToDisplay(device, candidate, family_index)) continue;
+                    device.physical_device = candidate;
+                    device.properties = properties;
+                    device.queue_family = family_index;
+                    if (!needs_presentation) device.can_present = false;
+                    vk.GetPhysicalDeviceMemoryProperties(candidate, &device.memory_properties);
+                    return k_success;
+                }
             }
         }
     }
@@ -342,9 +453,9 @@ static ErrorCodeOr<VulkanDevice*> CreateVulkanDevice() {
         enumerate_instance_extensions(nullptr, &num_extensions, nullptr);
         auto const extensions = scratch.Alloc<VkExtensionProperties>(num_extensions);
         enumerate_instance_extensions(nullptr, &num_extensions, extensions.data);
-        device.display = XOpenDisplay(nullptr);
-        device.can_present = device.display && HasExtension(extensions, VK_KHR_SURFACE_EXTENSION_NAME) &&
-                             HasExtension(extensions, VK_KHR_XLIB_SURFACE_EXTENSION_NAME);
+        device.can_present = HasExtension(extensions, VK_KHR_SURFACE_EXTENSION_NAME) &&
+                             HasExtension(extensions, VK_KHR_XCB_SURFACE_EXTENSION_NAME) &&
+                             ConnectToDisplay(device);
     }
 
     VkApplicationInfo const app_info {
@@ -354,7 +465,7 @@ static ErrorCodeOr<VulkanDevice*> CreateVulkanDevice() {
     };
     constexpr char const* k_surface_extensions[] = {
         VK_KHR_SURFACE_EXTENSION_NAME,
-        VK_KHR_XLIB_SURFACE_EXTENSION_NAME,
+        VK_KHR_XCB_SURFACE_EXTENSION_NAME,
     };
     VkInstanceCreateInfo const instance_info {
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
@@ -369,6 +480,14 @@ static ErrorCodeOr<VulkanDevice*> CreateVulkanDevice() {
     if (!vk.name) return GraphicsError("missing vk" #name);
     VULKAN_INSTANCE_FUNCTIONS(X)
 #undef X
+
+    if (device.can_present) {
+#define X(name)                                                                                              \
+    vk.name = (PFN_vk##name)get_proc(device.instance, "vk" #name);                                           \
+    if (!vk.name) return GraphicsError("missing vk" #name);
+        VULKAN_WINDOW_FUNCTIONS(X)
+#undef X
+    }
 
     TRY(PickPhysicalDevice(device));
 
@@ -402,14 +521,6 @@ static ErrorCodeOr<VulkanDevice*> CreateVulkanDevice() {
               vk.CreateDevice(device.physical_device, &device_info, nullptr, &device.device),
               "create device"));
     vk.GetDeviceQueue(device.device, device.queue_family, 0, &device.queue);
-
-    if (device.can_present) {
-#define X(name)                                                                                              \
-    vk.name = (PFN_vk##name)get_proc(device.instance, "vk" #name);                                           \
-    if (!vk.name) return GraphicsError("missing vk" #name);
-        VULKAN_WINDOW_FUNCTIONS(X)
-#undef X
-    }
 
     VkSamplerCreateInfo const sampler_info {
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
@@ -463,8 +574,6 @@ static ErrorCodeOr<VulkanDevice*> CreateVulkanDevice() {
     TRY(Check(device,
               vk.CreatePipelineLayout(device.device, &pipeline_layout_info, nullptr, &device.pipeline_layout),
               "create pipeline layout"));
-
-    device.worker.Start([device_ptr]() { RunVulkanWorker(*device_ptr); }, "vulkan");
 
     success = true;
     return device_ptr;
@@ -676,20 +785,29 @@ struct GpuResource {
     VkFramebuffer framebuffer;
     VkDescriptorPool descriptor_pool;
     VkDeviceMemory memory;
+    VkSemaphore semaphore;
+    VkSwapchainKHR swapchain; // Destroyed after the rest, which can be views of its images.
     u8* mapped;
     usize size;
 };
 
 static void DestroyResource(VulkanDevice& device, GpuResource& resource) {
     auto const& vk = device.vk;
+    vk.DestroySemaphore(device.device, resource.semaphore, nullptr);
     vk.DestroyFramebuffer(device.device, resource.framebuffer, nullptr);
     vk.DestroyDescriptorPool(device.device, resource.descriptor_pool, nullptr);
     vk.DestroyImageView(device.device, resource.view, nullptr);
     vk.DestroyImage(device.device, resource.image, nullptr);
     vk.DestroyBuffer(device.device, resource.buffer, nullptr);
     vk.FreeMemory(device.device, resource.memory, nullptr);
+    if (resource.swapchain) vk.DestroySwapchainKHR(device.device, resource.swapchain, nullptr);
     resource = {};
 }
+
+struct UnusedResource {
+    GpuResource resource;
+    u32 num_frames_to_wait; // How many more of the window's frames must finish after the next one.
+};
 
 static ErrorCodeOr<VkDeviceMemory>
 AllocateGpuMemory(VulkanDevice& device, VkMemoryRequirements const& needs, VkMemoryPropertyFlags wanted) {
@@ -731,10 +849,19 @@ CreateMappedBuffer(VulkanDevice& device, usize size, VkBufferUsageFlags usage) {
     TRY(Check(device, vk.CreateBuffer(device.device, &info, nullptr, &result.buffer), "create buffer"));
     VkMemoryRequirements needs;
     vk.GetBufferMemoryRequirements(device.device, result.buffer, &needs);
-    result.memory =
-        TRY(AllocateGpuMemory(device,
-                              needs,
-                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT));
+    constexpr VkMemoryPropertyFlags k_mappable =
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    result.memory = ({
+        Optional<VkDeviceMemory> memory {};
+        // The CPU reads what the GPU writes, and reading uncached memory is very slow.
+        if (usage & VK_BUFFER_USAGE_TRANSFER_DST_BIT)
+            if (auto const cached =
+                    AllocateGpuMemory(device, needs, k_mappable | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+                cached.HasValue())
+                memory = cached.Value();
+        if (!memory) memory = TRY(AllocateGpuMemory(device, needs, k_mappable));
+        *memory;
+    });
     TRY(Check(device, vk.BindBufferMemory(device.device, result.buffer, result.memory, 0), "bind buffer"));
     void* mapped {};
     TRY(Check(device,
@@ -863,22 +990,72 @@ struct VulkanRenderer : public NativeRenderer {
 
         DestroyAllTextures();
         DestroyFontTexture();
-        while (!WaitForPreviousFrame())
-            LogWarning(ModuleName::Gui, "Still waiting for the GPU to finish");
-        DestroySwapchain();
+        if (window_thread) window_thread->hurry.Store(1, StoreMemoryOrder::Relaxed);
+        if (!WaitForPreviousFrame()) {
+            AbandonDevice();
+            return;
+        }
+        StopWindowThread();
+        if (swapchain || unused_resources.size) {
+            // Presentation gives no sign of when it has finished with the semaphores.
+            ScopedMutexLock const lock {device->queue_mutex};
+            vk.QueueWaitIdle(device->queue);
+        }
+        RetireSwapchain();
+        for (auto& unused : unused_resources)
+            DestroyResource(*device, unused.resource);
+        Clear(unused_resources);
         if (surface) vk.DestroySurfaceKHR(device->instance, surface, nullptr);
         surface = {};
         DestroyResource(*device, offscreen_target);
         DestroyResource(*device, geometry);
-        DestroyUnusedResources();
-        vk.DestroySemaphore(device->device, image_acquired, nullptr);
+        for (auto& semaphore : acquire_semaphores) {
+            vk.DestroySemaphore(device->device, semaphore, nullptr);
+            semaphore = {};
+        }
         vk.DestroyFence(device->device, frame_done, nullptr);
         vk.DestroyCommandPool(device->device, command_pool, nullptr);
-        image_acquired = {};
         frame_done = {};
         command_pool = {};
 
         ReleaseVulkanDevice(device);
+        device = nullptr;
+    }
+
+    void StopWindowThread() {
+        if (!window_thread) return;
+        ASSERT(!job_added);
+        window_thread->quit.Store(1, StoreMemoryOrder::Release);
+        window_thread->has_job.Signal();
+        window_thread->thread.Join();
+        delete window_thread;
+        window_thread = nullptr;
+    }
+
+    // The GPU or its driver is stuck. We leave alone everything that it, or the window's thread, might still
+    // be using. That includes the device, which the other windows replace.
+    void AbandonDevice() {
+        LogError(ModuleName::Gui, "Gave up waiting for the GPU, leaving its resources");
+        device->lost = true;
+        if (window_thread) {
+            window_thread->quit.Store(1, StoreMemoryOrder::Release);
+            window_thread->has_job.Signal();
+            window_thread->thread.Detach();
+            window_thread = nullptr;
+        }
+        job_added = false;
+        frame_submitted = false;
+        Clear(textures_to_upload);
+        Clear(unused_resources);
+        Clear(swapchain_images);
+        swapchain = {};
+        acquired_image = k_nullopt;
+        surface = {};
+        offscreen_target = {};
+        geometry = {};
+        acquire_semaphores = {};
+        frame_done = {};
+        command_pool = {};
         device = nullptr;
     }
 
@@ -888,8 +1065,8 @@ struct VulkanRenderer : public NativeRenderer {
         auto* texture = (VulkanTexture*)(uintptr)handle;
         if (auto const index = Find(textures_to_upload, texture)) RemoveSwapLast(textures_to_upload, *index);
         // The previous frame might still be using these.
-        Append(unused_resources, texture->image);
-        if (texture->upload.buffer) Append(unused_resources, texture->upload);
+        Append(unused_resources, {.resource = texture->image});
+        if (texture->upload.buffer) Append(unused_resources, {.resource = texture->upload});
         delete texture;
         handle = invalid_texture;
     }
@@ -902,8 +1079,10 @@ struct VulkanRenderer : public NativeRenderer {
     }
 
     bool DeviceIsLost() const override { return !device || device->lost; }
-    void MarkDeviceLost() override { device->lost = true; }
-    u32 MaxTextureSize() const override { return device->properties.limits.maxImageDimension2D; }
+    void MarkDeviceLost() override {
+        if (device) device->lost = true;
+    }
+    u32 MaxTextureSize() const override { return device ? device->properties.limits.maxImageDimension2D : 0; }
 
     bool CollectPreviousFrame() override {
         if (!CollectFrameJob(0)) return false;
@@ -920,7 +1099,8 @@ struct VulkanRenderer : public NativeRenderer {
 
     bool CanStartFrame() override {
         if (!swapchain || swapchain_outdated || acquired_image) return true;
-        return TryAcquireImage(0);
+        // RenderFrame() recreates an outdated swapchain.
+        return TryAcquireImage(0) || swapchain_outdated;
     }
 
     ErrorCodeOr<void> RenderFrame(Span<DrawList*> draw_lists, UiSize new_window_size) override {
@@ -988,6 +1168,9 @@ struct VulkanRenderer : public NativeRenderer {
                   vk.CreateFence(device->device, &fence_info, nullptr, &frame_done),
                   "create fence"));
 
+        window_thread = new WindowThread {.device = device};
+        window_thread->thread.Start([thread = window_thread]() { RunWindowThread(*thread); }, "vulkan");
+
         if (IsOffscreen()) {
             target_format = TRY(FindOrCreateTargetFormat(*device, VK_FORMAT_R8G8B8A8_UNORM));
             return k_success;
@@ -996,13 +1179,14 @@ struct VulkanRenderer : public NativeRenderer {
         if (!device->can_present) return GraphicsError("Vulkan can't draw to windows here");
         // Make sure that the X server knows about the window, which was created on another connection.
         XSync((Display*)native_display, 0);
-        VkXlibSurfaceCreateInfoKHR const surface_info {
-            .sType = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR,
-            .dpy = device->display,
-            .window = (Window)native_window,
+        window_thread->window = (xcb_window_t)(uintptr)native_window;
+        VkXcbSurfaceCreateInfoKHR const surface_info {
+            .sType = VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR,
+            .connection = device->connection,
+            .window = window_thread->window,
         };
         TRY(Check(*device,
-                  vk.CreateXlibSurfaceKHR(device->instance, &surface_info, nullptr, &surface),
+                  vk.CreateXcbSurfaceKHR(device->instance, &surface_info, nullptr, &surface),
                   "create surface"));
         VkBool32 supported {};
         TRY(Check(*device,
@@ -1018,15 +1202,24 @@ struct VulkanRenderer : public NativeRenderer {
     // Commands
     // ========================================================
 
-    // Takes the frame back from the worker. False if the worker isn't finished with it.
+    // Takes the frame back from the window's thread. False if the thread isn't finished with it, in which
+    // case a timeout of 0 means the thread asks for a redraw when it is.
     bool CollectFrameJob(u32 timeout_ms) {
-        if (!frame_job_added) return true;
-        if (frame_job.pending.Load(LoadMemoryOrder::Acquire) &&
-            (!timeout_ms || !WaitIfValueIsExpectedStrong(frame_job.pending, 1, timeout_ms)))
-            return false;
-        frame_job_added = false;
+        if (!job_added) return true;
+        auto& job_pending = window_thread->job_pending;
+        if (job_pending.Load(LoadMemoryOrder::Acquire)) {
+            if (timeout_ms) {
+                if (!WaitIfValueIsExpectedStrong(job_pending, 1, timeout_ms)) return false;
+            } else {
+                window_thread->redraw_wanted.Store(1, StoreMemoryOrder::SequentiallyConsistent);
+                if (job_pending.Load(LoadMemoryOrder::SequentiallyConsistent)) return false;
+                window_thread->redraw_wanted.Store(0, StoreMemoryOrder::Relaxed);
+            }
+        }
+        job_added = false;
 
-        for (auto const result : Array {frame_job.submit_result, frame_job.present_result}) {
+        auto const& job = window_thread->job;
+        for (auto const result : Array {job.submit_result, job.present_result}) {
             if (result == VK_SUCCESS) continue;
             if (result == VK_SUBOPTIMAL_KHR) {
                 // It was shown, and some drivers always say this. It only matters to us if the window has
@@ -1040,8 +1233,36 @@ struct VulkanRenderer : public NativeRenderer {
             frame_lost = true;
             if (result == VK_ERROR_DEVICE_LOST) device->lost = true;
         }
-        frame_submitted = frame_job.submit_result == VK_SUCCESS;
+        frame_submitted = job.submit_result == VK_SUCCESS;
+        if (job.swapchain) OnImageAcquired(job.next_image_result, job.next_image_index);
         return true;
+    }
+
+    // False if there isn't an image yet, or if the swapchain needs recreating.
+    bool OnImageAcquired(VkResult result, u32 image_index) {
+        if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
+            acquired_image = image_index;
+            acquired_image_semaphore = next_acquire_semaphore;
+            next_acquire_semaphore ^= 1;
+            return true;
+        }
+        if (result == VK_TIMEOUT || result == VK_NOT_READY) return false;
+        if (result == VK_ERROR_DEVICE_LOST) device->lost = true;
+        swapchain_outdated = true;
+        return false;
+    }
+
+    // Alternates between two, since the previous frame might still be waiting on the other. The one before
+    // that has finished.
+    ErrorCodeOr<VkSemaphore> AcquireSemaphore() {
+        auto& semaphore = acquire_semaphores[next_acquire_semaphore];
+        if (!semaphore) {
+            VkSemaphoreCreateInfo const info {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+            TRY(Check(*device,
+                      device->vk.CreateSemaphore(device->device, &info, nullptr, &semaphore),
+                      "create semaphore"));
+        }
+        return semaphore;
     }
 
     bool WaitForPreviousFrame() {
@@ -1061,14 +1282,21 @@ struct VulkanRenderer : public NativeRenderer {
     }
 
     void DestroyUnusedResources() {
-        ASSERT(!frame_job_added && !frame_submitted);
-        for (auto& resource : unused_resources)
-            DestroyResource(*device, resource);
-        Clear(unused_resources);
+        ASSERT(!job_added && !frame_submitted);
+        for (usize index = 0; index < unused_resources.size;) {
+            auto& unused = unused_resources[index];
+            if (unused.num_frames_to_wait) {
+                --unused.num_frames_to_wait;
+                ++index;
+                continue;
+            }
+            DestroyResource(*device, unused.resource);
+            Remove(unused_resources, index);
+        }
     }
 
     ErrorCodeOr<VkCommandBuffer> BeginCommands() {
-        ASSERT(!frame_job_added && !frame_submitted);
+        ASSERT(!job_added && !frame_submitted);
         auto const& vk = device->vk;
         TRY(Check(*device, vk.ResetCommandPool(device->device, command_pool, 0), "reset command pool"));
         VkCommandBufferBeginInfo const info {
@@ -1083,19 +1311,22 @@ struct VulkanRenderer : public NativeRenderer {
         ZoneScoped;
         auto const& vk = device->vk;
         TRY(Check(*device, vk.EndCommandBuffer(commands), "end command buffer"));
-        TRY(Check(*device, vk.ResetFences(device->device, 1, &frame_done), "reset fence"));
-        frame_job.commands = commands;
-        frame_job.done = frame_done;
-        frame_job.swapchain = nullptr;
+        auto& job = window_thread->job;
+        job.commands = commands;
+        job.done = frame_done;
+        job.swapchain = nullptr;
         if (presents) {
-            frame_job.swapchain = swapchain;
-            frame_job.image_index = *acquired_image;
-            frame_job.image_acquired = image_acquired;
-            frame_job.rendered = swapchain_images[*acquired_image].rendered;
-            acquired_image = k_nullopt;
+            job.swapchain = swapchain;
+            job.image_index = *acquired_image;
+            job.image_acquired = acquire_semaphores[acquired_image_semaphore];
+            job.rendered = swapchain_images[*acquired_image].rendered;
+            job.next_image_acquired = TRY(AcquireSemaphore());
         }
-        AddFrameJob(*device, frame_job);
-        frame_job_added = true;
+        TRY(Check(*device, vk.ResetFences(device->device, 1, &frame_done), "reset fence"));
+        if (presents) acquired_image = k_nullopt;
+        window_thread->job_pending.Store(1, StoreMemoryOrder::Relaxed);
+        window_thread->has_job.Signal();
+        job_added = true;
         return k_success;
     }
 
@@ -1215,7 +1446,7 @@ struct VulkanRenderer : public NativeRenderer {
                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             // Destroyed once this frame is finished.
-            Append(unused_resources, texture->upload);
+            Append(unused_resources, {.resource = texture->upload});
             texture->upload = {};
         }
         Clear(textures_to_upload);
@@ -1330,23 +1561,31 @@ struct VulkanRenderer : public NativeRenderer {
         return target;
     }
 
-    void DestroySwapchain() {
+    // Fences cover our own rendering but not presentation, which might still be using the semaphores. Without
+    // waiting for the whole queue, the only sign that it has finished is that later frames have.
+    void RetireSwapchain() {
         if (!swapchain) return;
-        auto const& vk = device->vk;
-        // Fences cover our own rendering but not presentation, which might still be using the semaphores.
-        {
-            ScopedMutexLock const lock {device->queue_mutex};
-            vk.QueueWaitIdle(device->queue);
-        }
-        for (auto const& image : swapchain_images) {
-            vk.DestroyFramebuffer(device->device, image.framebuffer, nullptr);
-            vk.DestroyImageView(device->device, image.view, nullptr);
-            vk.DestroySemaphore(device->device, image.rendered, nullptr);
-        }
+        constexpr u32 k_frames_to_wait = 2;
+        for (auto const& image : swapchain_images)
+            Append(unused_resources,
+                   {
+                       .resource = {.view = image.view,
+                                    .framebuffer = image.framebuffer,
+                                    .semaphore = image.rendered},
+                       .num_frames_to_wait = k_frames_to_wait,
+                   });
         Clear(swapchain_images);
-        vk.DestroySwapchainKHR(device->device, swapchain, nullptr);
+        // An acquired image that won't be presented leaves its semaphore signalled, with no way to reset it.
+        if (acquired_image) {
+            auto& semaphore = acquire_semaphores[acquired_image_semaphore];
+            Append(unused_resources,
+                   {.resource = {.semaphore = semaphore}, .num_frames_to_wait = k_frames_to_wait});
+            semaphore = {};
+            acquired_image = k_nullopt;
+        }
+        Append(unused_resources,
+               {.resource = {.swapchain = swapchain}, .num_frames_to_wait = k_frames_to_wait});
         swapchain = {};
-        acquired_image = k_nullopt;
     }
 
     bool SwapchainMatchesWindow() {
@@ -1362,15 +1601,6 @@ struct VulkanRenderer : public NativeRenderer {
     ErrorCodeOr<void> RecreateSwapchain() {
         ZoneScoped;
         auto const& vk = device->vk;
-        DestroySwapchain();
-
-        // An acquired but unused image leaves this signalled, and there's no way to reset it.
-        vk.DestroySemaphore(device->device, image_acquired, nullptr);
-        image_acquired = {};
-        VkSemaphoreCreateInfo const semaphore_info {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-        TRY(Check(*device,
-                  vk.CreateSemaphore(device->device, &semaphore_info, nullptr, &image_acquired),
-                  "create semaphore"));
 
         VkSurfaceCapabilitiesKHR capabilities;
         TRY(Check(*device,
@@ -1438,10 +1668,17 @@ struct VulkanRenderer : public NativeRenderer {
                                   : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
             .presentMode = present_mode,
             .clipped = VK_TRUE,
+            // The old one keeps showing until the new one has something to show.
+            .oldSwapchain = swapchain,
         };
-        TRY(Check(*device,
-                  vk.CreateSwapchainKHR(device->device, &info, nullptr, &swapchain),
-                  "create swapchain"));
+        VkSwapchainKHR new_swapchain {};
+        auto const result = vk.CreateSwapchainKHR(device->device, &info, nullptr, &new_swapchain);
+        // The old one is retired even if that failed.
+        RetireSwapchain();
+        TRY(Check(*device, result, "create swapchain"));
+        swapchain = new_swapchain;
+
+        VkSemaphoreCreateInfo const semaphore_info {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
 
         Array<VkImage, 16> images;
         auto num_images = (u32)images.size;
@@ -1449,7 +1686,7 @@ struct VulkanRenderer : public NativeRenderer {
                   vk.GetSwapchainImagesKHR(device->device, swapchain, &num_images, images.data),
                   "get swapchain images"));
         for (auto const image : images.Items().SubSpan(0, num_images)) {
-            // Appended first so that DestroySwapchain() cleans up if one of these fails.
+            // Appended first so that RetireSwapchain() cleans up if one of these fails.
             Append(swapchain_images, SwapchainImage {});
             auto& item = Last(swapchain_images);
             item.view = TRY(CreateImageView(*device, image, format.format));
@@ -1476,21 +1713,16 @@ struct VulkanRenderer : public NativeRenderer {
     bool TryAcquireImage(u64 timeout_ns) {
         ZoneScoped;
         ASSERT(!acquired_image);
+        auto const semaphore = AcquireSemaphore();
+        if (semaphore.HasError()) return false;
         u32 image_index {};
         auto const result = device->vk.AcquireNextImageKHR(device->device,
                                                            swapchain,
                                                            timeout_ns,
-                                                           image_acquired,
+                                                           semaphore.Value(),
                                                            nullptr,
                                                            &image_index);
-        if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
-            acquired_image = image_index;
-            return true;
-        }
-        if (result == VK_TIMEOUT || result == VK_NOT_READY) return false;
-        if (result == VK_ERROR_DEVICE_LOST) device->lost = true;
-        swapchain_outdated = true;
-        return timeout_ns == 0; // Render() recreates it.
+        return OnImageAcquired(result, image_index);
     }
 
     ErrorCodeOr<Span<u8 const>>
@@ -1501,12 +1733,12 @@ struct VulkanRenderer : public NativeRenderer {
         // Windows aren't rendered in a way that can be read back, so we render them again.
         auto target = IsOffscreen() ? offscreen_target : TRY(CreateOffscreenTarget());
         DEFER {
-            if (!IsOffscreen()) Append(unused_resources, target);
+            if (!IsOffscreen()) Append(unused_resources, {.resource = target});
         };
         auto const num_pixels = (usize)region.w * region.h;
         auto const buffer =
             TRY(CreateMappedBuffer(*device, num_pixels * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT));
-        DEFER { Append(unused_resources, buffer); };
+        DEFER { Append(unused_resources, {.resource = buffer}); };
 
         auto const commands = TRY(BeginCommands());
         if (!IsOffscreen())
@@ -1558,19 +1790,21 @@ struct VulkanRenderer : public NativeRenderer {
     VkCommandPool command_pool {};
     VkCommandBuffer command_buffer {};
     VkFence frame_done {};
-    FrameJob frame_job {};
-    bool frame_job_added {}; // The worker might still be using frame_job.
+    WindowThread* window_thread {}; // Allocated so that it can be abandoned along with a stuck GPU.
+    bool job_added {}; // The window's thread might still be using its job.
     bool frame_submitted {}; // The GPU might still be using anything that the previous frame needed.
 
     GpuResource geometry {};
     MallocArrayList<VulkanTexture*> textures_to_upload {};
-    MallocArrayList<GpuResource> unused_resources {}; // Destroyed once the previous frame is finished.
+    MallocArrayList<UnusedResource> unused_resources {};
 
     VkSurfaceKHR surface {};
     VkSwapchainKHR swapchain {};
     VkExtent2D swapchain_extent {};
     bool swapchain_outdated {};
-    VkSemaphore image_acquired {};
+    Array<VkSemaphore, 2> acquire_semaphores {};
+    u8 next_acquire_semaphore {}; // Index into acquire_semaphores.
+    u8 acquired_image_semaphore {}; // Index into acquire_semaphores, signalled once acquired_image is ready.
     MallocArrayList<SwapchainImage> swapchain_images {};
     Optional<u32> acquired_image {};
 

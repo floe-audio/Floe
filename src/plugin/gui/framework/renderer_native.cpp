@@ -64,7 +64,8 @@ Optional<Renderer::ScreenshotPixels> NativeRenderer::Screenshot(Span<DrawList*> 
                                                                 UiSize window_size,
                                                                 Allocator& arena) {
     ZoneScoped;
-    if (DeviceIsLost()) return k_nullopt;
+    // A failed or recovering Render() leaves draw lists that can refer to textures that no longer exist.
+    if (DeviceIsLost() || frame_lost) return k_nullopt;
 
     auto const left = region ? Max(0, (int)region->x) : 0;
     auto const top = region ? Max(0, (int)region->y) : 0;
@@ -98,7 +99,9 @@ ErrorCodeOr<void> NativeRenderer::CreateFontTexture(FontAtlas& atlas) {
     int height = 0;
     atlas.GetTexDataAsAlpha8(&pixels, &width, &height);
     ASSERT(pixels != nullptr);
-    if (width > (int)MaxTextureSize() || height > (int)MaxTextureSize())
+    auto const max_size = MaxTextureSize();
+    if (!max_size) return GraphicsError("no graphics device");
+    if (width > (int)max_size || height > (int)max_size)
         return GraphicsError("font texture is larger than the GPU supports");
 
     font_texture = TRY(CreateGpuTexture(pixels, {(u16)width, (u16)height}, PixelFormat::R8));
@@ -382,6 +385,14 @@ TEST_CASE(TestNativeRenderer) {
             CHECK(!window->FrameWasLost());
             CHECK(after.rgb == before.rgb);
         }
+    }
+
+    SUBCASE("no device, as after a failed recovery") {
+        renderer->Deinit();
+        renderer->MarkDeviceLost();
+        CHECK(renderer->DeviceIsLost());
+        TestScene scene {*renderer, arena};
+        CHECK(DrawTestScene(scene, *renderer, arena).HasError());
     }
 
     renderer->Deinit();
