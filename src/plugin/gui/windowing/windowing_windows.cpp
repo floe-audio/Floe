@@ -1060,7 +1060,7 @@ Point windowing::GetAncestorCenter(View const*) {
                            title_arg,
                            window_flags,
                            window_rect.left,
-                           window_rect.right,
+                           window_rect.top,
                            window_rect.right - window_rect.left,
                            window_rect.bottom - window_rect.top,
                            (HWND)parent,
