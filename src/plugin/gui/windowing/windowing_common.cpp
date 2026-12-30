@@ -229,6 +229,7 @@ Status SetBlob(Blob* dest, void const* data, usize len) {
     auto const new_data = realloc(dest->data, len + 1);
     if (!new_data) {
         free(dest->data);
+        dest->data = nullptr;
         dest->len = 0;
         return Status::NoMemory;
     }
