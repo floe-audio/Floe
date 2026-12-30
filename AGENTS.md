@@ -7,6 +7,7 @@ This is the Floe repo, a open source sample library platform (audio plugin) writ
 Commands - run via `nix develop --command`:
 - Quick compile check: `zb`. (friendly wrapper around zig build)
 - Build + run tests: `zig build test`. To run only some, add `-- --filter=json` after it: this matches part of a test's name or source file name, ignoring case, and can be repeated
+- Test results as JSON lines: `zig build test -- --json-output-path=out.jsonl`
 - Compile for hot-reload: `zig build install:clap`. (when developing, Floe runs as a standalone that hot-reloads the CLAP plugin for instant user testing)
 - Format: `zig build script:format`
 - Add `-Dtargets=linux` for cross-compilation. (or `windows`, `mac_arm`, `mac_x86` - omit for native OS)
