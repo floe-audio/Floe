@@ -338,6 +338,8 @@ Status Configure(View* view, Event const* event) {
     return status;
 }
 
+// The stage checks are for development only: this is called from OS callbacks, which a panic mustn't
+// unwind through.
 Status DispatchEvent(View* view, Event const* event) {
     auto event_status = Status::Success;
     auto leave_status = Status::Success;
@@ -346,7 +348,7 @@ Status DispatchEvent(View* view, Event const* event) {
         case EventType::Nothing: break;
 
         case EventType::Realize:
-            ASSERT(view->stage == ViewStage::Allocated);
+            ASSERT_HOT(view->stage == ViewStage::Allocated);
             if ((event_status = view->backend->enter(view, nullptr)) == Status::Success) {
                 event_status = view->event_func(view, event);
                 leave_status = view->backend->leave(view, nullptr);
@@ -355,7 +357,7 @@ Status DispatchEvent(View* view, Event const* event) {
             break;
 
         case EventType::Unrealize:
-            ASSERT(view->stage >= ViewStage::Realized);
+            ASSERT_HOT(view->stage >= ViewStage::Realized);
             if ((event_status = view->backend->enter(view, nullptr)) == Status::Success) {
                 event_status = view->event_func(view, event);
                 leave_status = view->backend->leave(view, nullptr);
@@ -374,7 +376,7 @@ Status DispatchEvent(View* view, Event const* event) {
             break;
 
         case EventType::Expose:
-            ASSERT(view->stage == ViewStage::Configured);
+            ASSERT_HOT(view->stage == ViewStage::Configured);
             if ((event_status = view->backend->enter(view, &event->expose)) == Status::Success) {
                 event_status = view->event_func(view, event);
                 leave_status = view->backend->leave(view, &event->expose);
