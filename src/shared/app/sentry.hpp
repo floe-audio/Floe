@@ -278,8 +278,16 @@ ErrorCodeOr<void> WriteErrorToFile(Sentry& sentry, ErrorEvent const& event);
 
 ErrorCodeOr<void> WriteFeedbackToFile(Sentry& sentry, FeedbackEvent const& feedback);
 
-ErrorCodeOr<void> ConsumeAndSubmitDisasterFiles(Sentry& sentry, String folder, Arena& scratch_arena);
+// These submit one file at a time, each blocking on the network. They stop before the next file once
+// stop_requested is set.
+ErrorCodeOr<void> ConsumeAndSubmitDisasterFiles(Sentry& sentry,
+                                                String folder,
+                                                Arena& scratch_arena,
+                                                Atomic<bool> const& stop_requested);
 
-ErrorCodeOr<void> ConsumeAndSubmitErrorFiles(Sentry& sentry, String folder, Arena& scratch_arena);
+ErrorCodeOr<void> ConsumeAndSubmitErrorFiles(Sentry& sentry,
+                                             String folder,
+                                             Arena& scratch_arena,
+                                             Atomic<bool> const& stop_requested);
 
 } // namespace sentry

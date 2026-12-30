@@ -10,6 +10,7 @@
 
 #include "shared/app/error_reporting.hpp"
 #include "shared/app/preferences.hpp"
+#include "shared/app/sentry_background_queue.hpp"
 
 namespace sentry {
 
@@ -60,6 +61,7 @@ static ErrorCodeOr<void> ConsumeAndSubmitFiles(Sentry& sentry,
                                                String folder,
                                                String wildcard,
                                                Arena& scratch_arena,
+                                               Atomic<bool> const& stop_requested,
                                                FunctionRef<SubmitFileResult(String file_data)> submit_file) {
     if constexpr (!k_online_reporting) return k_success;
     if (sentry.online_reporting_disabled.Load(LoadMemoryOrder::Relaxed)) return k_success;
@@ -93,6 +95,8 @@ static ErrorCodeOr<void> ConsumeAndSubmitFiles(Sentry& sentry,
         Reserve(temp_full_path, scratch_arena, temp_full_path.size + 40);
 
         for (auto const entry : entries) {
+            if (stop_requested.Load(LoadMemoryOrder::Acquire)) break;
+
             // construct the full path
             Resize(full_path, scratch_arena, full_path_len);
             AppendSpan(full_path, scratch_arena, entry.subpath);
@@ -759,13 +763,17 @@ ErrorCodeOr<void> WriteFeedbackToFile(Sentry& sentry, FeedbackEvent const& feedb
     return file_writer.Flush();
 }
 
-ErrorCodeOr<void> ConsumeAndSubmitDisasterFiles(Sentry& sentry, String folder, Arena& scratch_arena) {
+ErrorCodeOr<void> ConsumeAndSubmitDisasterFiles(Sentry& sentry,
+                                                String folder,
+                                                Arena& scratch_arena,
+                                                Atomic<bool> const& stop_requested) {
     constexpr auto k_wildcard = ConcatArrays("*."_ca, k_floe_disaster_file_extension);
     return detail::ConsumeAndSubmitFiles(
         sentry,
         folder,
         k_wildcard,
         scratch_arena,
+        stop_requested,
         [&scratch_arena, &sentry](String file_data) -> detail::SubmitFileResult {
             // We have a message to send to Sentry - the file_data.
 
@@ -806,12 +814,16 @@ ErrorCodeOr<void> ConsumeAndSubmitDisasterFiles(Sentry& sentry, String folder, A
         });
 }
 
-ErrorCodeOr<void> ConsumeAndSubmitErrorFiles(Sentry& sentry, String folder, Arena& scratch_arena) {
+ErrorCodeOr<void> ConsumeAndSubmitErrorFiles(Sentry& sentry,
+                                             String folder,
+                                             Arena& scratch_arena,
+                                             Atomic<bool> const& stop_requested) {
     return detail::ConsumeAndSubmitFiles(
         sentry,
         folder,
         ConcatArrays("*."_ca, detail::k_report_file_extension),
         scratch_arena,
+        stop_requested,
         [&scratch_arena, &sentry](String envelope_without_header) -> detail::SubmitFileResult {
             // Remove the envelope header, SendSentryEnvelope will add another one with correct sent_at.
             // This is done by removing everything up to and including the first newline.
@@ -1104,6 +1116,12 @@ TEST_CASE(TestSentry) {
         MUST(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::EndedNormally));
 
         CHECK(envelope.Written().size > 0);
+    }
+
+    SUBCASE("Background thread stays off the network if it's ended straight away") {
+        BackgroundQueue queue {};
+        RequestThreadEnd(queue);
+        CHECK(detail::EndRequestedDuringStartupDelay(queue));
     }
 
     SUBCASE("Global tags") {

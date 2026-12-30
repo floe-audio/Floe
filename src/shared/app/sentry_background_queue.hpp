@@ -47,6 +47,20 @@ Submit(Arena& scratch_arena, Sentry& sentry, String envelope, EnvelopeWriter& wr
     }
 }
 
+// Shutdown has to wait for any request that's in flight, and hosts that scan or validate plugins create and
+// destroy us within moments. So we stay off the network until we've been running for a little while.
+constexpr f64 k_seconds_before_using_network = 1.0;
+
+static bool EndRequestedDuringStartupDelay(BackgroundQueue& queue) {
+    auto const start = TimePoint::Now();
+    while (true) {
+        if (queue.end_thread.Load(LoadMemoryOrder::Acquire)) return true;
+        auto const remaining_seconds = k_seconds_before_using_network - (TimePoint::Now() - start);
+        if (remaining_seconds <= 0) return false;
+        queue.signaller.WaitUntilSignalledOrSpurious((u32)(remaining_seconds * 1000) + 1);
+    }
+}
+
 static void BackgroundThread(BackgroundQueue& queue) {
     auto& sentry = InitGlobalSentry(ParseDsnOrThrow(k_dsn));
 
@@ -54,18 +68,27 @@ static void BackgroundThread(BackgroundQueue& queue) {
 
     InitLogFolderIfNeeded();
 
-    if (auto const o = ConsumeAndSubmitDisasterFiles(sentry, *LogFolder(), scratch_arena); o.HasError())
+    if (EndRequestedDuringStartupDelay(queue)) return;
+
+    if (auto const o = ConsumeAndSubmitDisasterFiles(sentry, *LogFolder(), scratch_arena, queue.end_thread);
+        o.HasError())
         LogError(ModuleName::ErrorReporting, "Failed to consume disaster files: {}", o.Error());
 
-    if (auto const o = ConsumeAndSubmitErrorFiles(sentry, *LogFolder(), scratch_arena); o.HasError())
+    if (auto const o = ConsumeAndSubmitErrorFiles(sentry, *LogFolder(), scratch_arena, queue.end_thread);
+        o.HasError())
         LogError(ModuleName::ErrorReporting, "Failed to consume error files: {}", o.Error());
 
-    // start session
-    if (!sentry.online_reporting_disabled.Load(LoadMemoryOrder::Relaxed) && k_online_reporting) {
+    auto const online_reporting = [&sentry]() {
+        return k_online_reporting && !sentry.online_reporting_disabled.Load(LoadMemoryOrder::Relaxed);
+    };
+
+    bool session_started = false;
+    if (online_reporting() && !queue.end_thread.Load(LoadMemoryOrder::Acquire)) {
         AllocatingWriter envelope {scratch_arena};
         EnvelopeWriter writer = {.writer = &envelope.writer};
         MUST(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::Ok));
         if (envelope.Written().size) auto _ = Submit(scratch_arena, sentry, envelope.WrittenString(), writer);
+        session_started = true;
     }
 
     while (true) {
@@ -118,7 +141,7 @@ static void BackgroundThread(BackgroundQueue& queue) {
         if (repeat) queue.signaller.Signal();
 
         auto const end = queue.end_thread.Load(LoadMemoryOrder::Acquire);
-        if (end && !sentry.online_reporting_disabled.Load(LoadMemoryOrder::Relaxed) && k_online_reporting) {
+        if (end && session_started && online_reporting()) {
             AllocatingWriter envelope {scratch_arena};
             EnvelopeWriter writer = {.writer = &envelope.writer};
             MUST(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::EndedNormally));
