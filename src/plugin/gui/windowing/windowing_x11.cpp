@@ -110,6 +110,7 @@ struct windowing::WorldInternals {
 struct windowing::ViewInternals {
     XVisualInfo* visual_info;
     Window window;
+    Colormap colormap;
     XIC xic;
     Surface* surface;
     Event pending_configure;
@@ -420,7 +421,8 @@ Status windowing::Realize(View* view) {
         return status != Status::Success ? status : Status::BackendFailed;
     }
 
-    attributes.colormap = XCreateColormap(display, parent, impl->visual_info->visual, AllocNone);
+    impl->colormap = XCreateColormap(display, parent, impl->visual_info->visual, AllocNone);
+    attributes.colormap = impl->colormap;
 
     attributes.event_mask |= ButtonPressMask;
     attributes.event_mask |= ButtonReleaseMask;
@@ -456,6 +458,8 @@ Status windowing::Realize(View* view) {
         view->backend->destroy(view);
         XDestroyWindow(display, impl->window);
         impl->window = k_x11_none;
+        XFreeColormap(display, impl->colormap);
+        impl->colormap = k_x11_none;
         XFree(impl->visual_info);
         impl->visual_info = nullptr;
         return status;
@@ -563,6 +567,8 @@ Status windowing::Unrealize(View* view) {
     if (view->world->impl->display && impl->window) {
         XDestroyWindow(view->world->impl->display, impl->window);
         impl->window = k_x11_none;
+        XFreeColormap(view->world->impl->display, impl->colormap);
+        impl->colormap = k_x11_none;
     }
 
     XFree(impl->visual_info);
