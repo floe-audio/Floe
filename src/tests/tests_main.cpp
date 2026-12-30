@@ -208,7 +208,7 @@ ErrorCodeOr<int> Main(ArgsCstr args) {
             .id = (u32)CommandLineArgId::TestFilesFolderPath,
             .key = "test-files-folder-path",
             .description =
-                "Path to the test_files folder. Alternatively set FLOE_TEST_FILES_FOLDER_PATH env var or let it be auto-detected upwards from the exe.",
+                "Path to the test_files folder. Alternatively set FLOE_TEST_FILES_FOLDER_PATH env var or let it be found by searching upwards from the exe.",
             .value_type = "path",
             .required = false,
             .num_values = 1,

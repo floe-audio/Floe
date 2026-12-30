@@ -115,30 +115,37 @@ String TempFilename(Tester& tester) {
     return path::Join(tester.scratch_arena, Array {folder, filename});
 }
 
-static Optional<String> SearchUpwardsFromExeForFolder(Tester& tester, String folder_name) {
-    auto const path_outcome = CurrentBinaryPath(tester.scratch_arena);
-    if (path_outcome.HasError()) {
-        tester.log.Error("failed to get the current exe path: {}", path_outcome.Error());
+// A folder only counts as the test files folder if it has this subfolder, so an unrelated folder that happens
+// to have the same name is never used.
+constexpr auto k_test_files_marker_subdir = k_preset_test_files_subdir;
+
+static bool IsTestFilesFolder(Tester& tester, String folder) {
+    auto const marker = path::Join(tester.scratch_arena, Array {folder, k_test_files_marker_subdir});
+    auto const type = GetFileType(marker);
+    return type.HasValue() && type.Value() == FileType::Directory;
+}
+
+static Optional<String> SearchUpwardsFromExeForTestFilesFolder(Tester& tester) {
+    auto const exe_path = CurrentBinaryPath(tester.scratch_arena);
+    if (exe_path.HasError()) {
+        tester.log.Error("failed to get the current exe path: {}", exe_path.Error());
         return k_nullopt;
     }
 
-    auto result = SearchForExistingFolderUpwards(path_outcome.Value(), folder_name, tester.arena);
-    if (!result) {
-        tester.log.Error("failed to find {} folder", folder_name);
-        return k_nullopt;
-    }
-    return result;
+    auto const marker_subpath =
+        path::Join(tester.scratch_arena, Array {"test_files"_s, k_test_files_marker_subdir});
+    auto const marker = SearchForExistingFolderUpwards(exe_path.Value(), marker_subpath, tester.arena);
+    if (!marker) return k_nullopt;
+    return path::Directory(*marker);
 }
 
 String TestFilesFolder(Tester& tester) {
     if (!tester.test_files_folder) {
-        auto const opt_folder = SearchUpwardsFromExeForFolder(tester, "test_files");
-        if (!opt_folder) {
-            Check(tester, false, "failed to find test_files folder", FailureAction::FailAndExitTest);
-            tester.test_files_folder = "ERROR";
-        } else {
-            tester.test_files_folder = *opt_folder;
-        }
+        Check(tester,
+              false,
+              "no test_files folder: pass --test-files-folder-path or set FLOE_TEST_FILES_FOLDER_PATH",
+              FailureAction::FailAndExitTest);
+        return "ERROR"_s;
     }
     return *tester.test_files_folder;
 }
@@ -414,13 +421,22 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
                    path.HasValue()) {
             tester.test_files_folder = path.Value();
         }
-        if (tester.test_files_folder)
+        if (tester.test_files_folder) {
             tester.test_files_folder = TRY_OR(AbsolutePath(tester.arena, *tester.test_files_folder), {
                 tester.log.Error("failed to get absolute path of test files folder {}: {}",
                                  *tester.test_files_folder,
                                  error);
                 return 1;
             });
+            if (!IsTestFilesFolder(tester, *tester.test_files_folder)) {
+                tester.log.Error("{} is not the test files folder: it has no '{}' subfolder",
+                                 *tester.test_files_folder,
+                                 k_test_files_marker_subdir);
+                return 1;
+            }
+        } else {
+            tester.test_files_folder = SearchUpwardsFromExeForTestFilesFolder(tester);
+        }
 
         if (config.clap_plugin_path.HasValue()) {
             tester.clap_plugin_path = *config.clap_plugin_path;
@@ -457,7 +473,8 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
     tester.log.Info("Filter patterns: {}", config.filter_patterns);
     tester.log.Info("CLAP plugin path: {}", tester.clap_plugin_path);
     tester.log.Info("Test files folder: {}",
-                    tester.test_files_folder ? *tester.test_files_folder : "auto-detected"_s);
+                    tester.test_files_folder ? *tester.test_files_folder
+                                             : "not found (searched upwards from the executable)"_s);
     tester.log.Info("JUnitXML output path: {}",
                     config.junit_xml_output_path.HasValue() ? *config.junit_xml_output_path : "none"_s);
     tester.log.Info("GitHub Actions annotations output path: {}",

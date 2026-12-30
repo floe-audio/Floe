@@ -214,7 +214,6 @@ struct Tester {
     Optional<String> temp_folder {};
     Optional<String> test_files_folder {};
     Optional<String> human_checkable_output_files_folder {};
-    Optional<Optional<String>> build_resources_folder {};
     Arena fixture_arena {PageAllocator::Instance()};
     void* fixture_pointer {};
     DeleteFixturePointer delete_fixture {};
