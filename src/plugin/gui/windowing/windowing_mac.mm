@@ -362,6 +362,13 @@ static bool FlagDiffers(u32 lhs, u32 rhs, u32 mask) { return (lhs & mask) != (rh
     bool reshaped;
 }
 
+- (void)dealloc {
+    [tracking_area release];
+    [marked_text release];
+    [user_timers release];
+    [super dealloc];
+}
+
 - (void)dispatchExpose:(NSRect)rect {
     f64 const scale_factor = [[NSScreen mainScreen] backingScaleFactor];
 
@@ -1200,6 +1207,14 @@ Status windowing::Realize(View* view) {
     return DispatchSimpleEvent(view, EventType::Realize);
 }
 
+// A timer retains its target, so a wrapper view with a running timer would never be freed and would keep
+// sending Timer events.
+static void StopAllTimers(WRAPPER_VIEW_CLASS* wrapper_view) {
+    for (NSTimer* timer in [wrapper_view->user_timers objectEnumerator])
+        [timer invalidate];
+    [wrapper_view->user_timers removeAllObjects];
+}
+
 static void ReleaseWindow(WINDOW_CLASS* window) {
     // A window doesn't retain its delegate, so the one that Realize() made is ours to release.
     auto const window_delegate = [window delegate];
@@ -1222,6 +1237,7 @@ Status windowing::Unrealize(View* view) {
     if (impl->window) [impl->window close];
 
     if (impl->wrapper_view) {
+        StopAllTimers(impl->wrapper_view);
         [impl->wrapper_view release];
         impl->wrapper_view = nullptr;
     }
@@ -1278,7 +1294,10 @@ void windowing::FreeViewInternals(View* view) {
 
     if (view->impl->window) [view->impl->window close];
 
-    if (view->impl->wrapper_view) [view->impl->wrapper_view release];
+    if (view->impl->wrapper_view) {
+        StopAllTimers(view->impl->wrapper_view);
+        [view->impl->wrapper_view release];
+    }
 
     if (view->impl->window) ReleaseWindow(view->impl->window);
 
