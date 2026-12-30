@@ -14,30 +14,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char*
-puglStrerror(const PuglStatus status)
-{
-  // clang-format off
-  switch (status) {
-  case PUGL_SUCCESS:               return "Success";
-  case PUGL_FAILURE:               return "Non-fatal failure";
-  case PUGL_UNKNOWN_ERROR:         return "Unknown system error";
-  case PUGL_BAD_BACKEND:           return "Invalid or missing backend";
-  case PUGL_BAD_CONFIGURATION:     return "Invalid view configuration";
-  case PUGL_BAD_PARAMETER:         return "Invalid parameter";
-  case PUGL_BACKEND_FAILED:        return "Backend initialisation failed";
-  case PUGL_REGISTRATION_FAILED:   return "Class registration failed";
-  case PUGL_REALIZE_FAILED:        return "View creation failed";
-  case PUGL_SET_FORMAT_FAILED:     return "Failed to set pixel format";
-  case PUGL_CREATE_CONTEXT_FAILED: return "Failed to create drawing context";
-  case PUGL_UNSUPPORTED:           return "Unsupported operation";
-  case PUGL_NO_MEMORY:             return "Failed to allocate memory";
-  }
-  // clang-format on
-
-  return "Unknown error";
-}
-
 PuglWorld*
 puglNewWorld(PuglWorldType type, PuglWorldFlags flags)
 {
@@ -68,18 +44,6 @@ puglFreeWorld(PuglWorld* const world)
   free(world);
 }
 
-void
-puglSetWorldHandle(PuglWorld* world, PuglWorldHandle handle)
-{
-  world->handle = handle;
-}
-
-PuglWorldHandle
-puglGetWorldHandle(PuglWorld* world)
-{
-  return world->handle;
-}
-
 PuglStatus
 puglSetWorldString(PuglWorld* const     world,
                    const PuglStringHint key,
@@ -91,16 +55,6 @@ puglSetWorldString(PuglWorld* const     world,
 
   puglSetString(&world->strings[key], value);
   return PUGL_SUCCESS;
-}
-
-const char*
-puglGetWorldString(const PuglWorld* const world, const PuglStringHint key)
-{
-  if ((unsigned)key >= PUGL_NUM_STRING_HINTS) {
-    return NULL;
-  }
-
-  return world->strings[key];
 }
 
 static void
@@ -122,9 +76,6 @@ puglSetDefaultHints(PuglView* const view)
   view->hints[PUGL_DOUBLE_BUFFER]         = PUGL_TRUE;
   view->hints[PUGL_SWAP_INTERVAL]         = PUGL_DONT_CARE;
   view->hints[PUGL_RESIZABLE]             = PUGL_FALSE;
-  view->hints[PUGL_IGNORE_KEY_REPEAT]     = PUGL_FALSE;
-  view->hints[PUGL_REFRESH_RATE]          = PUGL_DONT_CARE;
-  view->hints[PUGL_VIEW_TYPE]             = PUGL_DONT_CARE;
 
   for (unsigned i = 0U; i < PUGL_NUM_POSITION_HINTS; ++i) {
     view->positionHints[i].x = INT16_MIN;
@@ -219,12 +170,6 @@ puglSetBackend(PuglView* view, const PuglBackend* backend)
   return PUGL_SUCCESS;
 }
 
-const PuglBackend*
-puglGetBackend(const PuglView* view)
-{
-  return view->backend;
-}
-
 PuglStatus
 puglSetEventFunc(PuglView* view, PuglEventFunc eventFunc)
 {
@@ -257,16 +202,6 @@ puglSetViewHint(PuglView* view, PuglViewHint hint, int value)
   return PUGL_BAD_PARAMETER;
 }
 
-int
-puglGetViewHint(const PuglView* view, PuglViewHint hint)
-{
-  if ((unsigned)hint < PUGL_NUM_VIEW_HINTS) {
-    return view->hints[hint];
-  }
-
-  return PUGL_DONT_CARE;
-}
-
 PuglStatus
 puglSetViewString(PuglView* const      view,
                   const PuglStringHint key,
@@ -278,49 +213,6 @@ puglSetViewString(PuglView* const      view,
 
   puglSetString(&view->strings[key], value);
   return puglViewStringChanged(view, key, view->strings[key]);
-}
-
-const char*
-puglGetViewString(const PuglView* const view, const PuglStringHint key)
-{
-  if ((unsigned)key >= PUGL_NUM_STRING_HINTS) {
-    return NULL;
-  }
-
-  return view->strings[key];
-}
-
-PuglPoint
-puglGetPositionHint(const PuglView* const view, const PuglPositionHint hint)
-{
-  if (hint == PUGL_CURRENT_POSITION) {
-    PuglPoint pos = {0, 0};
-    if (view->lastConfigure.type == PUGL_CONFIGURE) {
-      pos.x = view->lastConfigure.x;
-      pos.y = view->lastConfigure.y;
-    } else {
-      const PuglPoint defaultPos = view->positionHints[PUGL_DEFAULT_POSITION];
-      if (puglIsValidPosition(defaultPos.x, defaultPos.y)) {
-        pos.x = defaultPos.x;
-        pos.y = defaultPos.y;
-      }
-    }
-    return pos;
-  }
-
-  return view->positionHints[hint];
-}
-
-PuglArea
-puglGetSizeHint(const PuglView* const view, const PuglSizeHint hint)
-{
-  if (hint == PUGL_CURRENT_SIZE && view->lastConfigure.type == PUGL_CONFIGURE) {
-    const PuglArea area = {view->lastConfigure.width,
-                           view->lastConfigure.height};
-    return area;
-  }
-
-  return view->sizeHints[hint];
 }
 
 PuglStatus
@@ -336,27 +228,9 @@ puglGetParent(const PuglView* const view)
   return view->parent;
 }
 
-PuglNativeView
-puglGetTransientParent(const PuglView* const view)
-{
-  return view->transientParent;
-}
-
 bool
 puglGetVisible(const PuglView* view)
 {
   return (view->lastConfigure.style & PUGL_VIEW_STYLE_MAPPED) &&
          !(view->lastConfigure.style & PUGL_VIEW_STYLE_HIDDEN);
-}
-
-void*
-puglGetContext(PuglView* const view)
-{
-  return view->backend->getContext(view);
-}
-
-PuglViewStyleFlags
-puglGetViewStyle(const PuglView* const view)
-{
-  return view->lastConfigure.style;
 }

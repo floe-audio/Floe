@@ -74,8 +74,7 @@ puglStubBackend(void)
                                       puglMacStubCreate,
                                       puglMacStubDestroy,
                                       puglStubEnter,
-                                      puglStubLeave,
-                                      puglStubGetContext};
+                                      puglStubLeave};
 
   return &backend;
 }

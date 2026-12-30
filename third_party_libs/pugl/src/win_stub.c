@@ -32,8 +32,7 @@ puglStubBackend(void)
                                       puglStubCreate,
                                       puglStubDestroy,
                                       puglWinStubEnter,
-                                      puglWinStubLeave,
-                                      puglStubGetContext};
+                                      puglWinStubLeave};
 
   return &backend;
 }

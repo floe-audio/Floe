@@ -28,6 +28,10 @@ puglInitViewInternals(PuglWorld* world);
 void
 puglFreeViewInternals(PuglView* view);
 
+/// Return the time in seconds (implemented once per platform)
+double
+puglGetTime(const PuglWorld* world);
+
 PUGL_END_DECLS
 
 #endif // PUGL_PLATFORM_H

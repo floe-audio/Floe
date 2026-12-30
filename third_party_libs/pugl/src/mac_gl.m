@@ -158,35 +158,6 @@ puglMacGlLeave(PuglView* view, const PuglExposeEvent* expose)
   return PUGL_SUCCESS;
 }
 
-PuglGlFunc
-puglGetProcAddress(const char* name)
-{
-  CFBundleRef framework =
-    CFBundleGetBundleWithIdentifier(CFSTR("com.apple.opengl"));
-
-  CFStringRef symbol = CFStringCreateWithCString(
-    kCFAllocatorDefault, name, kCFStringEncodingASCII);
-
-  PuglGlFunc func =
-    (PuglGlFunc)CFBundleGetFunctionPointerForName(framework, symbol);
-
-  CFRelease(symbol);
-
-  return func;
-}
-
-PuglStatus
-puglEnterContext(PuglView* view)
-{
-  return view->backend->enter(view, NULL);
-}
-
-PuglStatus
-puglLeaveContext(PuglView* view)
-{
-  return view->backend->leave(view, NULL);
-}
-
 const PuglBackend*
 puglGlBackend(void)
 {
@@ -194,8 +165,7 @@ puglGlBackend(void)
                                       puglMacGlCreate,
                                       puglMacGlDestroy,
                                       puglMacGlEnter,
-                                      puglMacGlLeave,
-                                      puglStubGetContext};
+                                      puglMacGlLeave};
 
   return &backend;
 }

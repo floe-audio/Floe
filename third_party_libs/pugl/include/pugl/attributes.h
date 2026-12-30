@@ -13,19 +13,6 @@
 #  define PUGL_END_DECLS   ///< End public API definitions
 #endif
 
-// Symbol exposed in the public API
-#ifndef PUGL_API
-#  if defined(_WIN32) && !defined(PUGL_STATIC) && defined(PUGL_INTERNAL)
-#    define PUGL_API __declspec(dllexport)
-#  elif defined(_WIN32) && !defined(PUGL_STATIC)
-#    define PUGL_API __declspec(dllimport)
-#  elif defined(__GNUC__)
-#    define PUGL_API __attribute__((visibility("default")))
-#  else
-#    define PUGL_API
-#  endif
-#endif
-
 // GCC function attributes
 #if defined(__GNUC__)
 #  define PUGL_CONST_FUNC __attribute__((const))
@@ -34,11 +21,5 @@
 #  define PUGL_CONST_FUNC  ///< Only reads its parameters
 #  define PUGL_MALLOC_FUNC ///< Allocates memory
 #endif
-
-/// A const function in the public API that only reads parameters
-#define PUGL_CONST_API PUGL_API PUGL_CONST_FUNC
-
-/// A malloc function in the public API that returns allocated memory
-#define PUGL_MALLOC_API PUGL_API PUGL_MALLOC_FUNC
 
 #endif // PUGL_ATTRIBUTES_H

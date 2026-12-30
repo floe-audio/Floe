@@ -193,9 +193,6 @@ typedef enum {
   PUGL_VIEW_STYLE_DEMANDING = 1U << 9U,
 } PuglViewStyleFlag;
 
-/// The maximum #PuglViewStyleFlag value
-#define PUGL_MAX_VIEW_STYLE_FLAG PUGL_VIEW_STYLE_DEMANDING
-
 /// Bitwise OR of #PuglViewStyleFlag values
 typedef uint32_t PuglViewStyleFlags;
 
@@ -293,7 +290,7 @@ typedef PuglAnyEvent PuglCloseEvent;
 
    This event is sent to every view near the end of a main loop iteration when
    any pending exposures are about to be redrawn.  It is typically used to mark
-   regions to expose with puglObscureView() or puglObscureRegion().  For
+   regions to expose with puglObscureView().  For
    example, to continuously animate, obscure the view when an update event is
    received, and it will receive an expose event shortly afterwards.
 */
@@ -728,10 +725,6 @@ typedef enum {
   PUGL_NO_MEMORY,             ///< Failed to allocate memory
 } PuglStatus;
 
-/// Return a string describing a status code
-PUGL_CONST_API const char*
-puglStrerror(PuglStatus status);
-
 /**
    @}
    @defgroup pugl_world World
@@ -755,9 +748,6 @@ puglStrerror(PuglStatus status);
    strongly associated with the world they were created in.
 */
 typedef struct PuglWorldImpl PuglWorld;
-
-/// Handle for the world's opaque user data
-typedef void* PuglWorldHandle;
 
 /// The type of a World
 typedef enum {
@@ -785,27 +775,12 @@ typedef uint32_t PuglWorldFlags;
    @param flags Flags to control world features.
    @return A new world, which must be later freed with puglFreeWorld().
 */
-PUGL_MALLOC_API PuglWorld*
+PUGL_MALLOC_FUNC PuglWorld*
 puglNewWorld(PuglWorldType type, PuglWorldFlags flags);
 
 /// Free a world allocated with puglNewWorld()
-PUGL_API void
+void
 puglFreeWorld(PuglWorld* world);
-
-/**
-   Set the user data for the world.
-
-   This is usually a pointer to a struct that contains all the state which must
-   be accessed by several views.
-
-   The handle is opaque to Pugl and is not interpreted in any way.
-*/
-PUGL_API void
-puglSetWorldHandle(PuglWorld* world, PuglWorldHandle handle);
-
-/// Get the user data for the world
-PUGL_API PuglWorldHandle
-puglGetWorldHandle(PuglWorld* world);
 
 /**
    Return a pointer to the native handle of the world.
@@ -816,7 +791,7 @@ puglGetWorldHandle(PuglWorld* world);
 
    Windows: Returns the `HMODULE` of the calling process.
 */
-PUGL_API void*
+void*
 puglGetNativeWorld(PuglWorld* world);
 
 /**
@@ -825,27 +800,8 @@ puglGetNativeWorld(PuglWorld* world);
    The string value only needs to be valid for the duration of this call, it
    will be copied if necessary.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglSetWorldString(PuglWorld* world, PuglStringHint key, const char* value);
-
-/**
-   Get a world or application string property.
-
-   The returned string should be accessed immediately, or copied.  It may
-   become invalid upon any call to any function that manipulates the same view.
-*/
-PUGL_API const char*
-puglGetWorldString(const PuglWorld* world, PuglStringHint key);
-
-/**
-   Return the time in seconds.
-
-   This is a monotonically increasing clock with high resolution.  The returned
-   time is only useful to compare against other times returned by this
-   function, its absolute value has no meaning.
-*/
-PUGL_API double
-puglGetTime(const PuglWorld* world);
 
 /**
    Update by processing events from the window system.
@@ -869,7 +825,7 @@ puglGetTime(const PuglWorld* world);
    @return #PUGL_SUCCESS if events are read, #PUGL_FAILURE if no events are
    read, or an error.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglUpdate(PuglWorld* world, double timeout);
 
 /**
@@ -934,14 +890,10 @@ typedef enum {
   PUGL_DOUBLE_BUFFER,         ///< True if double buffering should be used
   PUGL_SWAP_INTERVAL,         ///< Number of frames between buffer swaps
   PUGL_RESIZABLE,             ///< True if view should be resizable
-  PUGL_IGNORE_KEY_REPEAT,     ///< True if key repeat events are ignored
-  PUGL_REFRESH_RATE,          ///< Refresh rate in Hz
-  PUGL_VIEW_TYPE,             ///< View type (a #PuglViewType)
-  PUGL_DARK_FRAME,            ///< True if window frame should be dark
 } PuglViewHint;
 
 /// The number of #PuglViewHint values
-#define PUGL_NUM_VIEW_HINTS ((unsigned)PUGL_DARK_FRAME + 1U)
+#define PUGL_NUM_VIEW_HINTS ((unsigned)PUGL_RESIZABLE + 1U)
 
 /// A special view hint value
 typedef enum {
@@ -953,13 +905,6 @@ typedef enum {
   PUGL_OPENGL_CORE_PROFILE          = 4,  ///< For #PUGL_CONTEXT_PROFILE
   PUGL_OPENGL_COMPATIBILITY_PROFILE = 5,  ///< For #PUGL_CONTEXT_PROFILE
 } PuglViewHintValue;
-
-/// View type
-typedef enum {
-  PUGL_VIEW_TYPE_NORMAL,  ///< A normal top-level window
-  PUGL_VIEW_TYPE_UTILITY, ///< A utility window like a palette or toolbox
-  PUGL_VIEW_TYPE_DIALOG,  ///< A dialog window
-} PuglViewType;
 
 /**
    A hint for configuring/constraining the position of a view.
@@ -989,20 +934,10 @@ typedef enum {
      must set the default to a specific valid one, such as `{0, 0}`.
   */
   PUGL_DEFAULT_POSITION,
-
-  /**
-     Current position.
-
-     This reflects the current position of the view, which may be different from
-     the default position if the view has been moved by the user, window
-     manager, or for any other reason.  Typically, it overrides the
-     default position.
-  */
-  PUGL_CURRENT_POSITION,
 } PuglPositionHint;
 
 /// The number of #PuglPositionHint values
-#define PUGL_NUM_POSITION_HINTS ((unsigned)PUGL_CURRENT_POSITION + 1U)
+#define PUGL_NUM_POSITION_HINTS ((unsigned)PUGL_DEFAULT_POSITION + 1U)
 
 /**
    A hint for configuring/constraining the size of a view.
@@ -1047,29 +982,12 @@ typedef enum {
      Fixed aspect ratio.
 
      If set, the view's size should be constrained to this aspect ratio.
-     Mutually exclusive with #PUGL_MIN_ASPECT and #PUGL_MAX_ASPECT.
   */
   PUGL_FIXED_ASPECT,
-
-  /**
-     Minimum aspect ratio.
-
-     If set, the view's size should be constrained to an aspect ratio no lower
-     than this.  Mutually exclusive with #PUGL_FIXED_ASPECT.
-  */
-  PUGL_MIN_ASPECT,
-
-  /**
-     Maximum aspect ratio.
-
-     If set, the view's size should be constrained to an aspect ratio no higher
-     than this.  Mutually exclusive with #PUGL_FIXED_ASPECT.
-  */
-  PUGL_MAX_ASPECT,
 } PuglSizeHint;
 
 /// The number of #PuglSizeHint values
-#define PUGL_NUM_SIZE_HINTS ((unsigned)PUGL_MAX_ASPECT + 1U)
+#define PUGL_NUM_SIZE_HINTS ((unsigned)PUGL_FIXED_ASPECT + 1U)
 
 /// A function called when an event occurs
 typedef PuglStatus (*PuglEventFunc)(PuglView* view, const PuglEvent* event);
@@ -1087,15 +1005,15 @@ typedef PuglStatus (*PuglEventFunc)(PuglView* view, const PuglEvent* event);
    It must first be configured, then the system view can be created with
    puglRealize().
 */
-PUGL_MALLOC_API PuglView*
+PUGL_MALLOC_FUNC PuglView*
 puglNewView(PuglWorld* world);
 
 /// Free a view created with puglNewView()
-PUGL_API void
+void
 puglFreeView(PuglView* view);
 
 /// Return the world that `view` is a part of
-PUGL_API PuglWorld*
+PuglWorld*
 puglGetWorld(PuglView* view);
 
 /**
@@ -1107,11 +1025,11 @@ puglGetWorld(PuglView* view);
 
    The handle is opaque to Pugl and is not interpreted in any way.
 */
-PUGL_API void
+void
 puglSetHandle(PuglView* view, PuglHandle handle);
 
 /// Get the user data for a view
-PUGL_API PuglHandle
+PuglHandle
 puglGetHandle(PuglView* view);
 
 /**
@@ -1131,15 +1049,11 @@ puglGetHandle(PuglView* view);
    applications must link against the appropriate backend library, or be sure
    to compile in the appropriate code if using a local copy of Pugl.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglSetBackend(PuglView* view, const PuglBackend* backend);
 
-/// Return the graphics backend used by a view
-PUGL_API const PuglBackend*
-puglGetBackend(const PuglView* view);
-
 /// Set the function to call when an event occurs
-PUGL_API PuglStatus
+PuglStatus
 puglSetEventFunc(PuglView* view, PuglEventFunc eventFunc);
 
 /**
@@ -1147,18 +1061,8 @@ puglSetEventFunc(PuglView* view, PuglEventFunc eventFunc);
 
    This only has an effect when called before puglRealize().
 */
-PUGL_API PuglStatus
+PuglStatus
 puglSetViewHint(PuglView* view, PuglViewHint hint, int value);
-
-/**
-   Get the value for a view hint.
-
-   If the view has been realized, this can be used to get the actual value of a
-   hint which was initially set to PUGL_DONT_CARE, or has been adjusted from
-   the suggested value.
-*/
-PUGL_API int
-puglGetViewHint(const PuglView* view, PuglViewHint hint);
 
 /**
    Set a string property to configure view properties.
@@ -1167,17 +1071,8 @@ puglGetViewHint(const PuglView* view, PuglViewHint hint);
    string value only needs to be valid for the duration of this call, it will
    be copied if necessary.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglSetViewString(PuglView* view, PuglStringHint key, const char* value);
-
-/**
-   Get a view string property.
-
-   The returned string should be accessed immediately, or copied.  It may
-   become invalid upon any call to any function that manipulates the same view.
-*/
-PUGL_API const char*
-puglGetViewString(const PuglView* view, PuglStringHint key);
 
 /**
    Return the scale factor of the view.
@@ -1191,7 +1086,7 @@ puglGetViewString(const PuglView* view, PuglStringHint key);
    that is reasonably sized on a 96 DPI display, and the scale 2.0 should have
    text twice that large.
 */
-PUGL_API double
+double
 puglGetScaleFactor(const PuglView* view);
 
 /**
@@ -1200,15 +1095,6 @@ puglGetScaleFactor(const PuglView* view);
    Functions for working with the position and size of a view.
    @{
 */
-
-/**
-   Get a position hint for the view.
-
-   This can be used to get the default or current position of a view, in screen
-   coordinates with an upper left origin.
-*/
-PUGL_API PuglPoint
-puglGetPositionHint(const PuglView* view, PuglPositionHint hint);
 
 /**
    Set a position hint for the view.
@@ -1222,17 +1108,8 @@ puglGetPositionHint(const PuglView* view, PuglPositionHint hint);
    @return An error code on failure, but always succeeds if the view is not yet
    realized.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglSetPositionHint(PuglView* view, PuglPositionHint hint, int x, int y);
-
-/**
-   Get a size hint for the view.
-
-   This can be used to get the default, current, minimum, and maximum size of a
-   view, as well as the supported range of aspect ratios.
-*/
-PUGL_API PuglArea
-puglGetSizeHint(const PuglView* view, PuglSizeHint hint);
 
 /**
    Set a size hint for the view.
@@ -1247,7 +1124,7 @@ puglGetSizeHint(const PuglView* view, PuglSizeHint hint);
    @return An error code on failure, but always succeeds if the view is not yet
    realized.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglSetSizeHint(PuglView*    view,
                 PuglSizeHint hint,
                 unsigned     width,
@@ -1265,34 +1142,12 @@ puglSetSizeHint(PuglView*    view,
 
    This must be called before puglRealize(), reparenting is not supported.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglSetParent(PuglView* view, PuglNativeView parent);
 
 /// Return the parent window this view is embedded in, or null
-PUGL_API PuglNativeView
+PuglNativeView
 puglGetParent(const PuglView* view);
-
-/**
-   Set the transient parent of the window.
-
-   Set this for transient children like dialogs, to have them properly
-   associated with their parent window.  This should be called before
-   puglRealize().
-
-   A view can either have a parent (for embedding) or a transient parent (for
-   top-level windows like dialogs), but not both.
-*/
-PUGL_API PuglStatus
-puglSetTransientParent(PuglView* view, PuglNativeView parent);
-
-/**
-   Return the transient parent of the window.
-
-   @return The native handle to the window this view is a transient child of,
-   or null.
-*/
-PUGL_API PuglNativeView
-puglGetTransientParent(const PuglView* view);
 
 /**
    Realize a view by creating a corresponding system view or window.
@@ -1303,7 +1158,7 @@ puglGetTransientParent(const PuglView* view);
    The view should be fully configured using the above functions before this is
    called.  This function may only be called once per view.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglRealize(PuglView* view);
 
 /**
@@ -1312,7 +1167,7 @@ puglRealize(PuglView* view);
    This is the inverse of puglRealize().  After this call, the view no longer
    corresponds to a real system view, and can be realized again later.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglUnrealize(PuglView* view);
 
 /// A command to control the behaviour of puglShow()
@@ -1333,18 +1188,6 @@ typedef enum {
      should be used in most cases.
   */
   PUGL_SHOW_RAISE,
-
-  /**
-     Aggressively force the window to be raised to the top.
-
-     This will attempt to raise the window to the top, even if this isn't the
-     active application, or if doing so would otherwise go against the
-     platform's guidelines.  This generally shouldn't be used, and isn't
-     guaranteed to work.  On modern Windows systems, the active application
-     must explicitly grant permission for others to steal the foreground from
-     it.
-  */
-  PUGL_SHOW_FORCE_RAISE,
 } PuglShowCommand;
 
 /**
@@ -1356,41 +1199,19 @@ typedef enum {
    If the view is currently hidden, it will be shown and possibly raised to the
    top depending on the platform.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglShow(PuglView* view, PuglShowCommand command);
 
 /// Hide the current window
-PUGL_API PuglStatus
+PuglStatus
 puglHide(PuglView* view);
 
-/**
-   Set a view state, if supported by the system.
-
-   This can be used to manipulate the window into various special states, but
-   note that not all states are supported on all systems.  This function may
-   return failure or an error if the platform implementation doesn't
-   "understand" how to set the given style, but the return value here can't be
-   used to determine if the state has actually been set.  Any changes to the
-   actual state of the view will arrive in later configure events.
-*/
-PUGL_API PuglStatus
-puglSetViewStyle(PuglView* view, PuglViewStyleFlags flags);
-
-/**
-   Return true if the view currently has a state flag set.
-
-   The result is determined based on the state announced in the last configure
-   event.
-*/
-PUGL_API PuglViewStyleFlags
-puglGetViewStyle(const PuglView* view);
-
 /// Return true iff the view is currently visible
-PUGL_API bool
+bool
 puglGetVisible(const PuglView* view);
 
 /// Return the native window handle
-PUGL_API PuglNativeView
+PuglNativeView
 puglGetNativeView(PuglView* view);
 
 /**
@@ -1401,20 +1222,6 @@ puglGetNativeView(PuglView* view);
 */
 
 /**
-   Get the graphics context.
-
-   This is a backend-specific context used for drawing if the backend graphics
-   API requires one.  It is only available during an expose.
-
-   Cairo: Returns a pointer to a
-   [cairo_t](http://www.cairographics.org/manual/cairo-cairo-t.html).
-
-   All other backends: returns null.
-*/
-PUGL_API void*
-puglGetContext(PuglView* view);
-
-/**
    Request a redisplay for the entire view.
 
    This will cause an expose event to be dispatched later.  If called from
@@ -1423,32 +1230,8 @@ puglGetContext(PuglView* view);
    platforms.  If called elsewhere, an expose will be enqueued to be processed
    in the next event loop iteration.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglObscureView(PuglView* view);
-
-/**
-   "Obscure" a region so it will be exposed in the next render.
-
-   This will cause an expose event to be dispatched later.  If called from
-   within the event handler, the expose should arrive at the end of the current
-   event loop iteration, though this is not strictly guaranteed on all
-   platforms.  If called elsewhere, an expose will be enqueued to be processed
-   in the next event loop iteration.
-
-   The region is clamped to the size of the view if necessary.
-
-   @param view The view to expose later.
-   @param x The top-left X coordinate of the rectangle to obscure.
-   @param y The top-left Y coordinate of the rectangle to obscure.
-   @param width The width of the rectangle to obscure.
-   @param height The height coordinate of the rectangle to obscure.
-*/
-PUGL_API PuglStatus
-puglObscureRegion(PuglView* view,
-                  int       x,
-                  int       y,
-                  unsigned  width,
-                  unsigned  height);
 
 /**
    @}
@@ -1480,21 +1263,6 @@ typedef enum {
 #define PUGL_NUM_CURSORS ((unsigned)PUGL_CURSOR_ALL_SCROLL + 1U)
 
 /**
-   Grab the keyboard input focus.
-
-   Note that this will fail if the view is not mapped and so should not, for
-   example, be called immediately after puglShow().
-
-   @return #PUGL_SUCCESS if the focus was successfully grabbed, or an error.
-*/
-PUGL_API PuglStatus
-puglGrabFocus(PuglView* view);
-
-/// Return whether `view` has the keyboard input focus
-PUGL_API bool
-puglHasFocus(const PuglView* view);
-
-/**
    Return true if the event is wanted. Will either be a PUGL_TEXT or PUGL_KEY_*.
 */
 typedef bool (*PuglKeyboardEventFilter)(PuglView* view, const PuglEvent* event);
@@ -1507,8 +1275,6 @@ typedef bool (*PuglKeyboardEventFilter)(PuglView* view, const PuglEvent* event);
    This is particularly useful for audio plugins when the host blocks key
    events from reaching the plugin.
 
-   If you use this, you do not need to use puglGrabFocus.
-
    Use the filter function to allow the exact events that you directly need,
    allowing other handlers on the system to consume them if not.
 
@@ -1517,7 +1283,7 @@ typedef bool (*PuglKeyboardEventFilter)(PuglView* view, const PuglEvent* event);
 
    @return #PUGL_SUCCESS if the focus was successfully grabbed, or an error.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglSetWantsAllKeyboardEvents(PuglView*               view,
                               bool                    wantsEvents,
                               PuglKeyboardEventFilter filterFunction);
@@ -1527,7 +1293,7 @@ puglSetWantsAllKeyboardEvents(PuglView*               view,
 
    A #PUGL_DATA_OFFER event will be sent if data is available.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglPaste(PuglView* view);
 
 /**
@@ -1535,7 +1301,7 @@ puglPaste(PuglView* view);
 
    Returns zero if the clipboard is empty.
 */
-PUGL_API uint32_t
+uint32_t
 puglGetNumClipboardTypes(const PuglView* view);
 
 /**
@@ -1547,7 +1313,7 @@ puglGetNumClipboardTypes(const PuglView* view);
    Returns null if `typeIndex` is out of bounds according to
    puglGetNumClipboardTypes().
 */
-PUGL_API const char*
+const char*
 puglGetClipboardType(const PuglView* view, uint32_t typeIndex);
 
 /**
@@ -1566,7 +1332,7 @@ puglGetClipboardType(const PuglView* view, uint32_t typeIndex);
    the `typeIndex` argument to the call of puglGetClipboardType() that returned
    the accepted type.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglAcceptOffer(PuglView*                 view,
                 const PuglDataOfferEvent* offer,
                 uint32_t                  typeIndex);
@@ -1582,7 +1348,7 @@ puglAcceptOffer(PuglView*                 view,
    @param data The data to copy to the clipboard.
    @param len The length of data in bytes (including terminator if necessary).
 */
-PUGL_API PuglStatus
+PuglStatus
 puglSetClipboard(PuglView*   view,
                  const char* type,
                  const void* data,
@@ -1599,7 +1365,7 @@ puglSetClipboard(PuglView*   view,
    @param[out] len Set to the length of the data in bytes.
    @return The clipboard contents, or null.
 */
-PUGL_API const void*
+const void*
 puglGetClipboard(PuglView* view, uint32_t typeIndex, size_t* len);
 
 /**
@@ -1613,7 +1379,7 @@ puglGetClipboard(PuglView* view, uint32_t typeIndex, size_t* len);
    #PUGL_UNSUPPORTED if setting the cursor is not supported on this system, or
    another error if the cursor is known but loading it fails.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglSetCursor(PuglView* view, PuglCursor cursor);
 
 /**
@@ -1642,7 +1408,7 @@ puglSetCursor(PuglView* view, PuglCursor cursor);
    @return #PUGL_FAILURE if timers are not supported by the system,
    #PUGL_UNKNOWN_ERROR if setting the timer failed.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglStartTimer(PuglView* view, uintptr_t id, double timeout);
 
 /**
@@ -1654,7 +1420,7 @@ puglStartTimer(PuglView* view, uintptr_t id, double timeout);
    @return #PUGL_FAILURE if timers are not supported by this system,
    #PUGL_UNKNOWN_ERROR if stopping the timer failed.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglStopTimer(PuglView* view, uintptr_t id);
 
 /**
@@ -1667,13 +1433,13 @@ puglStopTimer(PuglView* view, uintptr_t id);
    Currently, only #PUGL_CLIENT events are supported on all platforms.
 
    X11: A #PUGL_EXPOSE event can be sent, which is similar to calling
-   puglObscureRegion(), but will always send a message to the X server, even
+   puglObscureView(), but will always send a message to the X server, even
    when called in an event handler.
 
    @return #PUGL_UNSUPPORTED if sending events of this type is not supported,
    #PUGL_UNKNOWN_ERROR if sending the event failed.
 */
-PUGL_API PuglStatus
+PuglStatus
 puglSendEvent(PuglView* view, const PuglEvent* event);
 
 /**

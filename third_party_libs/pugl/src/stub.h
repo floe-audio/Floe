@@ -46,13 +46,6 @@ puglStubLeave(PuglView* const view, const PuglExposeEvent* const expose)
   return PUGL_SUCCESS;
 }
 
-static inline void*
-puglStubGetContext(PuglView* const view)
-{
-  (void)view;
-  return NULL;
-}
-
 PUGL_END_DECLS
 
 #endif // PUGL_SRC_STUB_H

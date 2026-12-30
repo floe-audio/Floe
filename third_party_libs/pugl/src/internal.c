@@ -79,14 +79,6 @@ puglGetInitialPosition(const PuglView* const view, const PuglArea size)
   return pos;
 }
 
-void
-puglEnsureHint(PuglView* const view, const PuglViewHint hint, const int value)
-{
-  if (view->hints[hint] == PUGL_DONT_CARE) {
-    view->hints[hint] = value;
-  }
-}
-
 PuglStatus
 puglSetBlob(PuglBlob* const dest, const void* const data, const size_t len)
 {

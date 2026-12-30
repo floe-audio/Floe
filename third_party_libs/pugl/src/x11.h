@@ -26,7 +26,6 @@ typedef struct {
   Atom WM_DELETE_WINDOW;
   Atom PUGL_CLIENT_MSG;
   Atom NET_CLOSE_WINDOW;
-  Atom NET_FRAME_EXTENTS;
   Atom NET_WM_NAME;
   Atom NET_WM_PID;
   Atom NET_WM_PING;
@@ -40,9 +39,7 @@ typedef struct {
   Atom NET_WM_STATE_MAXIMIZED_VERT;
   Atom NET_WM_STATE_MODAL;
   Atom NET_WM_WINDOW_TYPE;
-  Atom NET_WM_WINDOW_TYPE_DIALOG;
   Atom NET_WM_WINDOW_TYPE_NORMAL;
-  Atom NET_WM_WINDOW_TYPE_UTILITY;
   Atom TARGETS;
   Atom text_uri_list;
 } PuglX11Atoms;
@@ -86,14 +83,12 @@ struct PuglInternalsImpl {
   PuglEvent        pendingConfigure;
   PuglEvent        pendingExpose;
   PuglX11Clipboard clipboard;
-  long             frameExtentLeft;
-  long             frameExtentTop;
   int              screen;
   const char*      cursorName;
   bool             mapped;
 };
 
-PUGL_WARN_UNUSED_RESULT PUGL_API PuglStatus
+PUGL_WARN_UNUSED_RESULT PuglStatus
 puglX11Configure(PuglView* view);
 
 #endif // PUGL_SRC_X11_H

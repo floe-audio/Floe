@@ -4,12 +4,10 @@
 #include "win.h"
 
 #include "internal.h"
-#include "macros.h"
 #include "platform.h"
 
 #include <pugl/pugl.h>
 
-#include <dwmapi.h>
 #include <windows.h>
 #include <windowsx.h>
 
@@ -30,11 +28,6 @@
 #endif
 #ifndef GWLP_USERDATA
 #  define GWLP_USERDATA (-21)
-#endif
-
-#define PRE_20H1_DWMWA_USE_IMMERSIVE_DARK_MODE 19
-#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
-#  define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
 #define PUGL_LOCAL_CLOSE_MSG (WM_USER + 50)
@@ -166,14 +159,7 @@ puglWinGetWindowFlags(const PuglView* const view)
     return commonFlags | WS_CHILD;
   }
 
-  if (view->impl->fullscreen) {
-    return commonFlags | WS_POPUPWINDOW;
-  }
-
-  const unsigned typeFlags =
-    (view->hints[PUGL_VIEW_TYPE] == PUGL_VIEW_TYPE_DIALOG)
-      ? (WS_DLGFRAME | WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU)
-      : (WS_POPUPWINDOW | WS_CAPTION | WS_MINIMIZEBOX);
+  const unsigned typeFlags = WS_POPUPWINDOW | WS_CAPTION | WS_MINIMIZEBOX;
 
   const bool     resizable = !!view->hints[PUGL_RESIZABLE];
   const unsigned sizeFlags = resizable ? (WS_SIZEBOX | WS_MAXIMIZEBOX) : 0U;
@@ -190,10 +176,9 @@ puglWinGetWindowExFlags(const PuglView* const view)
 static HWND
 puglWinGetWindow(const PuglView* const view)
 {
-  return view->impl->hwnd        ? view->impl->hwnd
-         : view->parent          ? (HWND)view->parent
-         : view->transientParent ? (HWND)view->transientParent
-                                 : NULL;
+  return view->impl->hwnd ? view->impl->hwnd
+         : view->parent   ? (HWND)view->parent
+                          : NULL;
 }
 
 static HMONITOR
@@ -295,18 +280,6 @@ puglRealize(PuglView* view)
     return st;
   }
 
-  // Set default depth hints if the user hasn't specified any
-  puglEnsureHint(view, PUGL_RED_BITS, 8);
-  puglEnsureHint(view, PUGL_GREEN_BITS, 8);
-  puglEnsureHint(view, PUGL_BLUE_BITS, 8);
-  puglEnsureHint(view, PUGL_ALPHA_BITS, 8);
-
-  // Get refresh rate for resize draw timer
-  DEVMODE devMode;
-  memset(&devMode, 0, sizeof(devMode));
-  EnumDisplaySettings(NULL, ENUM_CURRENT_SETTINGS, &devMode);
-  view->hints[PUGL_REFRESH_RATE] = (int)devMode.dmDisplayFrequency;
-
   // Register window class if necessary
   if (!puglRegisterWindowClass(view->world->strings[PUGL_CLASS_NAME])) {
     return PUGL_REGISTRATION_FAILED;
@@ -321,23 +294,9 @@ puglRealize(PuglView* view)
   // Set basic window hints and attributes
 
   puglSetViewString(view, PUGL_WINDOW_TITLE, view->strings[PUGL_WINDOW_TITLE]);
-  puglSetTransientParent(view, view->transientParent);
 
   impl->scaleFactor = puglWinGetViewScaleFactor(view);
   impl->cursor      = LoadCursor(NULL, IDC_ARROW);
-
-  if (view->hints[PUGL_DARK_FRAME]) {
-    const BOOL useDarkMode = TRUE;
-    if ((DwmSetWindowAttribute(impl->hwnd,
-                               DWMWA_USE_IMMERSIVE_DARK_MODE,
-                               &useDarkMode,
-                               sizeof(useDarkMode)) != S_OK)) {
-      DwmSetWindowAttribute(impl->hwnd,
-                            PRE_20H1_DWMWA_USE_IMMERSIVE_DARK_MODE,
-                            &useDarkMode,
-                            sizeof(useDarkMode));
-    }
-  }
 
   SetWindowLongPtr(impl->hwnd, GWLP_USERDATA, (LONG_PTR)view);
   SetWindowLongPtr(impl->hwnd, PUGL_WINDOW_MAGIC_OFFSET, PUGL_WINDOW_MAGIC);
@@ -391,10 +350,6 @@ puglShow(PuglView* view, const PuglShowCommand command)
   case PUGL_SHOW_RAISE:
     ShowWindow(impl->hwnd, SW_SHOWNORMAL);
     SetActiveWindow(impl->hwnd);
-    break;
-  case PUGL_SHOW_FORCE_RAISE:
-    ShowWindow(impl->hwnd, SW_SHOWNORMAL);
-    SetForegroundWindow(impl->hwnd);
     break;
   }
 
@@ -645,12 +600,6 @@ initCharEvent(PuglEvent* event, PuglView* view, WPARAM wParam, LPARAM lParam)
   }
 }
 
-static bool
-ignoreKeyEvent(PuglView* view, LPARAM lParam)
-{
-  return view->hints[PUGL_IGNORE_KEY_REPEAT] && (lParam & (1 << 30));
-}
-
 static RECT
 handleConfigure(PuglView* view, PuglEvent* event)
 {
@@ -673,7 +622,6 @@ handleConfigure(PuglView* view, PuglEvent* event)
   event->configure.style =
     ((view->impl->mapped ? (unsigned)PUGL_VIEW_STYLE_MAPPED : 0U) |
      (view->resizing ? (unsigned)PUGL_VIEW_STYLE_RESIZING : 0U) |
-     (view->impl->fullscreen ? (unsigned)PUGL_VIEW_STYLE_FULLSCREEN : 0U) |
      (view->impl->minimized ? (unsigned)PUGL_VIEW_STYLE_HIDDEN : 0U) |
      (view->impl->maximized
         ? (unsigned)(PUGL_VIEW_STYLE_TALL | PUGL_VIEW_STYLE_WIDE)
@@ -703,48 +651,6 @@ handleCrossing(PuglView* view, const PuglEventType type, POINT pos)
   PuglEvent crossingEvent = {{type, 0U}};
   crossingEvent.crossing  = ev;
   puglDispatchEvent(view, &crossingEvent);
-}
-
-static void
-constrainAspect(const PuglView* const view,
-                RECT* const           size,
-                const WPARAM          wParam)
-{
-  const PuglArea minAspect = view->sizeHints[PUGL_MIN_ASPECT];
-  const PuglArea maxAspect = view->sizeHints[PUGL_MAX_ASPECT];
-
-  const float minA = (float)minAspect.width / (float)minAspect.height;
-  const float maxA = (float)maxAspect.width / (float)maxAspect.height;
-  const float w    = (float)(size->right - size->left);
-  const float h    = (float)(size->bottom - size->top);
-  const float a    = w / h;
-
-  switch (wParam) {
-  case WMSZ_TOP:
-    size->top = (a < minA   ? (LONG)((float)size->bottom - w * minA)
-                 : a > maxA ? (LONG)((float)size->bottom - w * maxA)
-                            : size->top);
-    break;
-  case WMSZ_TOPRIGHT:
-  case WMSZ_RIGHT:
-  case WMSZ_BOTTOMRIGHT:
-    size->right = (a < minA   ? (LONG)((float)size->left + h * minA)
-                   : a > maxA ? (LONG)((float)size->left + h * maxA)
-                              : size->right);
-    break;
-  case WMSZ_BOTTOM:
-    size->bottom = (a < minA   ? (LONG)((float)size->top + w * minA)
-                    : a > maxA ? (LONG)((float)size->top + w * maxA)
-                               : size->bottom);
-    break;
-  case WMSZ_BOTTOMLEFT:
-  case WMSZ_LEFT:
-  case WMSZ_TOPLEFT:
-    size->left = (a < minA   ? (LONG)((float)size->right - h * minA)
-                  : a > maxA ? (LONG)((float)size->right - h * maxA)
-                             : size->left);
-    break;
-  }
 }
 
 static LRESULT
@@ -796,11 +702,6 @@ handleMessage(PuglView* view, UINT message, WPARAM wParam, LPARAM lParam)
     handleConfigure(view, &event);
     break;
   case WM_SIZING:
-    if (puglIsValidArea(view->sizeHints[PUGL_MIN_ASPECT]) &&
-        puglIsValidArea(view->sizeHints[PUGL_MAX_ASPECT])) {
-      constrainAspect(view, (RECT*)lParam, wParam);
-      return TRUE;
-    }
     break;
   case WM_ENTERSIZEMOVE:
     view->resizing = true;
@@ -920,9 +821,7 @@ handleMessage(PuglView* view, UINT message, WPARAM wParam, LPARAM lParam)
       (event.scroll.dx > 0 ? PUGL_SCROLL_RIGHT : PUGL_SCROLL_LEFT);
     break;
   case WM_KEYDOWN:
-    if (!ignoreKeyEvent(view, lParam)) {
-      initKeyEvent(&event.key, view, true, wParam, lParam);
-    }
+    initKeyEvent(&event.key, view, true, wParam, lParam);
     break;
   case WM_KEYUP:
     initKeyEvent(&event.key, view, false, wParam, lParam);
@@ -963,89 +862,6 @@ handleMessage(PuglView* view, UINT message, WPARAM wParam, LPARAM lParam)
   puglDispatchEvent(view, &event);
 
   return 0;
-}
-
-PuglStatus
-puglGrabFocus(PuglView* view)
-{
-  return puglWinStatus(!!SetFocus(view->impl->hwnd));
-}
-
-bool
-puglHasFocus(const PuglView* view)
-{
-  return GetFocus() == view->impl->hwnd;
-}
-
-static bool
-styleIsMaximized(const PuglViewStyleFlags flags)
-{
-  return (flags & PUGL_VIEW_STYLE_TALL) && (flags & PUGL_VIEW_STYLE_WIDE);
-}
-
-PuglStatus
-puglSetViewStyle(PuglView* const view, const PuglViewStyleFlags flags)
-{
-  PuglInternals* const     impl     = view->impl;
-  const PuglViewStyleFlags oldFlags = puglGetViewStyle(view);
-
-  for (uint32_t mask = 1U; mask <= PUGL_MAX_VIEW_STYLE_FLAG; mask <<= 1U) {
-    const bool oldValue = oldFlags & mask;
-    const bool newValue = flags & mask;
-    if (oldValue == newValue) {
-      continue;
-    }
-
-    switch (mask) {
-    case PUGL_VIEW_STYLE_MODAL:
-    case PUGL_VIEW_STYLE_TALL:
-    case PUGL_VIEW_STYLE_WIDE:
-      break;
-
-    case PUGL_VIEW_STYLE_HIDDEN:
-      ShowWindow(impl->hwnd, newValue ? SW_SHOWMINIMIZED : SW_RESTORE);
-      break;
-
-    case PUGL_VIEW_STYLE_FULLSCREEN:
-      impl->fullscreen = newValue;
-      SetWindowLong(impl->hwnd, GWL_STYLE, (LONG)puglWinGetWindowFlags(view));
-      SetWindowLong(
-        impl->hwnd, GWL_EXSTYLE, (LONG)puglWinGetWindowExFlags(view));
-      if (newValue) {
-        GetWindowPlacement(impl->hwnd, &impl->oldPlacement);
-        ShowWindow(impl->hwnd, SW_SHOWMAXIMIZED);
-      } else {
-        impl->oldPlacement.showCmd = SW_RESTORE;
-        SetWindowPlacement(impl->hwnd, &impl->oldPlacement);
-      }
-      break;
-
-    case PUGL_VIEW_STYLE_ABOVE:
-    case PUGL_VIEW_STYLE_BELOW:
-      break;
-
-    case PUGL_VIEW_STYLE_DEMANDING: {
-      FLASHWINFO info = {
-        sizeof(FLASHWINFO), impl->hwnd, FLASHW_ALL | FLASHW_TIMERNOFG, 1, 0};
-
-      FlashWindowEx(&info);
-      break;
-    }
-
-    case PUGL_VIEW_STYLE_RESIZING:
-      break;
-    }
-  }
-
-  // Handle maximization (Windows doesn't have tall/wide styles)
-  const bool oldMaximized = styleIsMaximized(oldFlags);
-  const bool newMaximized = styleIsMaximized(flags);
-  if (oldMaximized != newMaximized) {
-    ShowWindow(impl->hwnd, newMaximized ? SW_SHOWMAXIMIZED : SW_RESTORE);
-    puglObscureView(view);
-  }
-
-  return PUGL_SUCCESS;
 }
 
 PuglStatus
@@ -1194,26 +1010,6 @@ puglObscureView(PuglView* view)
   return puglWinStatus(InvalidateRect(view->impl->hwnd, NULL, false));
 }
 
-PuglStatus
-puglObscureRegion(PuglView* const view,
-                  const int       x,
-                  const int       y,
-                  const unsigned  width,
-                  const unsigned  height)
-{
-  if (!puglIsValidPosition(x, y) || !puglIsValidSize(width, height)) {
-    return PUGL_BAD_PARAMETER;
-  }
-
-  const int      cx = MAX(0, x);
-  const int      cy = MAX(0, y);
-  const unsigned cw = MIN(view->lastConfigure.width, width);
-  const unsigned ch = MIN(view->lastConfigure.height, height);
-
-  const RECT r = {cx, cy, cx + (long)cw, cy + (long)ch};
-  return puglWinStatus(InvalidateRect(view->impl->hwnd, &r, false));
-}
-
 PuglNativeView
 puglGetNativeView(PuglView* view)
 {
@@ -1262,19 +1058,6 @@ puglGetScaleFactor(const PuglView* const view)
 }
 
 static PuglStatus
-puglSetWindowPosition(PuglView* const view, const int x, const int y)
-{
-  const RECT rect = adjustedWindowRect(
-    view, x, y, view->lastConfigure.width, view->lastConfigure.height);
-
-  const UINT flags =
-    SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER | SWP_NOSIZE;
-
-  return puglWinStatus(
-    SetWindowPos(view->impl->hwnd, HWND_TOP, rect.left, rect.top, 0, 0, flags));
-}
-
-static PuglStatus
 puglSetWindowSize(PuglView* const view,
                   const unsigned  width,
                   const unsigned  height)
@@ -1310,8 +1093,7 @@ puglSetPositionHint(PuglView* const        view,
   view->positionHints[hint].x = (PuglCoord)x;
   view->positionHints[hint].y = (PuglCoord)y;
 
-  return (hint == PUGL_CURRENT_POSITION) ? puglSetWindowPosition(view, x, y)
-                                         : PUGL_SUCCESS;
+  return PUGL_SUCCESS;
 }
 
 PuglStatus
@@ -1325,23 +1107,6 @@ puglSetSizeHint(PuglView* const    view,
   return (!st && hint == PUGL_CURRENT_SIZE)
            ? puglSetWindowSize(view, width, height)
            : st;
-}
-
-PuglStatus
-puglSetTransientParent(PuglView* view, PuglNativeView parent)
-{
-  if (view->parent) {
-    return PUGL_FAILURE;
-  }
-
-  view->transientParent = parent;
-
-  if (view->impl->hwnd) {
-    SetWindowLongPtr(view->impl->hwnd, GWLP_HWNDPARENT, (LONG_PTR)parent);
-    return GetLastError() == NO_ERROR ? PUGL_SUCCESS : PUGL_FAILURE;
-  }
-
-  return PUGL_SUCCESS;
 }
 
 uint32_t
@@ -1550,12 +1315,10 @@ puglWinGetPixelFormatDescriptor(const PuglHints hints)
 }
 
 PuglPoint
-puglGetAncestorCenter(const PuglView* const view)
+puglGetAncestorCenter(const PuglView* const PUGL_UNUSED(view))
 {
   RECT rect = {0, 0, 0, 0};
-  GetWindowRect(view->transientParent ? (HWND)view->transientParent
-                                      : GetDesktopWindow(),
-                &rect);
+  GetWindowRect(GetDesktopWindow(), &rect);
 
   const PuglPoint center = {
     (PuglCoord)(rect.left + ((rect.right - rect.left) / 2)),
@@ -1572,7 +1335,7 @@ puglWinCreateWindow(PuglView* const   view,
   const char* className = (const char*)view->world->strings[PUGL_CLASS_NAME];
 
   // The meaning of "parent" depends on the window type (WS_CHILD)
-  PuglNativeView parent = view->parent ? view->parent : view->transientParent;
+  PuglNativeView parent = view->parent;
 
   // Calculate initial window rectangle
   const unsigned  winFlags   = puglWinGetWindowFlags(view);

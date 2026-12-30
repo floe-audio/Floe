@@ -7,7 +7,6 @@
 #include "mac.h"
 
 #include "internal.h"
-#include "macros.h"
 #include "platform.h"
 
 #include <pugl/pugl.h>
@@ -675,10 +674,6 @@ handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
     return;
   }
 
-  if (puglview->hints[PUGL_IGNORE_KEY_REPEAT] && [event isARepeat]) {
-    return;
-  }
-
   const NSPoint   wloc  = [self eventLocation:event];
   const NSPoint   rloc  = [NSEvent mouseLocation];
   const PuglKey   spec  = keySymToSpecial(event);
@@ -1147,10 +1142,6 @@ updateSizeHint(PuglView* const view, const PuglSizeHint hint)
   case PUGL_FIXED_ASPECT:
     [view->impl->window setContentAspectRatio:sizePoints(view, width, height)];
     break;
-
-  case PUGL_MIN_ASPECT:
-  case PUGL_MAX_ASPECT:
-    break;
   }
 
   return PUGL_SUCCESS;
@@ -1169,10 +1160,7 @@ puglGetAncestorCenter(const PuglView* const view)
 {
   const NSScreen* const screen = viewScreen(view);
   const NSRect          boundsPt =
-    rectFromScreen(screen,
-                   view->transientParent
-                     ? [[(const NSView*)view->transientParent window] frame]
-                     : [screen frame]);
+    rectFromScreen(screen, [screen frame]);
 
   const NSRect    boundsPx = nsRectFromPoints(view, boundsPt);
   const PuglPoint center   = {
@@ -1199,32 +1187,6 @@ puglRealize(PuglView* view)
 
   const NSScreen* const screen      = [NSScreen mainScreen];
   const double          scaleFactor = [screen backingScaleFactor];
-
-  // Getting depth from the display mode seems tedious, just set usual values
-  puglEnsureHint(view, PUGL_RED_BITS, 8);
-  puglEnsureHint(view, PUGL_GREEN_BITS, 8);
-  puglEnsureHint(view, PUGL_BLUE_BITS, 8);
-  puglEnsureHint(view, PUGL_ALPHA_BITS, 8);
-
-  CGDirectDisplayID displayId = CGMainDisplayID();
-  CGDisplayModeRef  mode      = CGDisplayCopyDisplayMode(displayId);
-
-  // Try to get refresh rate from mode (usually fails)
-  view->hints[PUGL_REFRESH_RATE] = (int)CGDisplayModeGetRefreshRate(mode);
-
-  CGDisplayModeRelease(mode);
-  if (view->hints[PUGL_REFRESH_RATE] == 0) {
-    // Get refresh rate from a display link
-    // TODO: Keep and actually use the display link for something?
-    CVDisplayLinkRef link;
-    CVDisplayLinkCreateWithCGDisplay(displayId, &link);
-
-    const CVTime p = CVDisplayLinkGetNominalOutputVideoRefreshPeriod(link);
-    const double r = p.timeScale / (double)p.timeValue;
-    view->hints[PUGL_REFRESH_RATE] = (int)lrint(r);
-
-    CVDisplayLinkRelease(link);
-  }
 
   // Get the initial size and position from the defaults or last configuration
   const PuglArea  size = puglGetInitialSize(view);
@@ -1328,7 +1290,6 @@ puglRealize(PuglView* view)
     [impl->wrapperView setFrame:sizePt];
     [impl->drawView setFrame:sizePt];
 
-    puglSetTransientParent(view, view->transientParent);
     updateSizeHints(view);
 
     [window setContentView:impl->wrapperView];
@@ -1401,9 +1362,6 @@ puglShow(PuglView* view, const PuglShowCommand command)
   case PUGL_SHOW_RAISE:
     [window orderFront:view->impl->wrapperView];
     break;
-  case PUGL_SHOW_FORCE_RAISE:
-    [window orderFrontRegardless];
-    break;
   }
 
   return PUGL_SUCCESS;
@@ -1451,25 +1409,6 @@ puglFreeViewInternals(PuglView* view)
       free(view->impl);
     }
   }
-}
-
-PuglStatus
-puglGrabFocus(PuglView* view)
-{
-  NSWindow* window = [view->impl->wrapperView window];
-
-  [window makeKeyWindow];
-  [window makeFirstResponder:view->impl->wrapperView];
-  return PUGL_SUCCESS;
-}
-
-bool
-puglHasFocus(const PuglView* view)
-{
-  PuglInternals* const impl = view->impl;
-
-  return ([[impl->wrapperView window] isKeyWindow] &&
-          [[impl->wrapperView window] firstResponder] == impl->wrapperView);
 }
 
 // Synthesise PUGL_TEXT events directly from an NSEvent's characters. AppKit's
@@ -1575,10 +1514,6 @@ handleMonitoredKeyEvent(PuglView* const view, NSEvent* const event)
     return event;
   }
 
-  if (view->hints[PUGL_IGNORE_KEY_REPEAT] && isDown && [event isARepeat]) {
-    return nil;
-  }
-
   puglDispatchEvent(view, &keyEvent);
 
   // Only generate text while our window is key, i.e. the user is typing into us
@@ -1649,74 +1584,6 @@ puglSetWantsAllKeyboardEvents(PuglView*               view,
                                  }];
 
   impl->keyEventMonitor = [monitor retain];
-  return PUGL_SUCCESS;
-}
-
-static bool
-styleIsMaximized(const PuglViewStyleFlags flags)
-{
-  return (flags & PUGL_VIEW_STYLE_TALL) && (flags & PUGL_VIEW_STYLE_WIDE);
-}
-
-PuglStatus
-puglSetViewStyle(PuglView* const view, const PuglViewStyleFlags flags)
-{
-  NSWindow* const          window   = view->impl->window;
-  const PuglViewStyleFlags oldFlags = puglGetViewStyle(view);
-  if (!window) {
-    return PUGL_FAILURE;
-  }
-
-  for (uint32_t mask = 1U; mask <= PUGL_MAX_VIEW_STYLE_FLAG; mask <<= 1U) {
-    const bool oldValue = oldFlags & mask;
-    const bool newValue = flags & mask;
-    if (oldValue == newValue) {
-      continue;
-    }
-
-    switch (mask) {
-    case PUGL_VIEW_STYLE_MODAL:
-    case PUGL_VIEW_STYLE_TALL:
-    case PUGL_VIEW_STYLE_WIDE:
-      break;
-
-    case PUGL_VIEW_STYLE_HIDDEN:
-      if (newValue) {
-        [window miniaturize:window];
-      } else {
-        [window deminiaturize:window];
-      }
-      break;
-
-    case PUGL_VIEW_STYLE_FULLSCREEN:
-      if (newValue != ([window styleMask] & NSFullScreenWindowMask)) {
-        [window toggleFullScreen:nil];
-      }
-      break;
-
-    case PUGL_VIEW_STYLE_ABOVE:
-    case PUGL_VIEW_STYLE_BELOW:
-      break;
-
-    case PUGL_VIEW_STYLE_DEMANDING:
-      if (![window isKeyWindow]) {
-        [view->world->impl->app requestUserAttention:NSInformationalRequest];
-      }
-      break;
-
-    case PUGL_VIEW_STYLE_RESIZING:
-    case PUGL_VIEW_STYLE_MAPPED:
-      break;
-    }
-  }
-
-  // Handle maximization (MacOS doesn't have tall/wide styles)
-  const bool oldMaximized = styleIsMaximized(oldFlags);
-  const bool newMaximized = styleIsMaximized(flags);
-  if (oldMaximized != newMaximized) {
-    [window zoom:window];
-  }
-
   return PUGL_SUCCESS;
 }
 
@@ -1839,35 +1706,6 @@ puglObscureView(PuglView* view)
   return PUGL_SUCCESS;
 }
 
-PuglStatus
-puglObscureRegion(PuglView*      view,
-                  const int      x,
-                  const int      y,
-                  const unsigned width,
-                  const unsigned height)
-{
-  if (!puglIsValidPosition(x, y) || !puglIsValidSize(width, height)) {
-    return PUGL_BAD_PARAMETER;
-  }
-
-  const PuglSpan viewHeight = view->lastConfigure.height;
-
-  const int      cx = MAX(0, x);
-  const int      cy = MAX(0, viewHeight - y - (int)height);
-  const unsigned cw = MIN(view->lastConfigure.width, width);
-  const unsigned ch = MIN(view->lastConfigure.height, height);
-
-  if (cw == view->lastConfigure.width && ch == view->lastConfigure.height) {
-    [view->impl->drawView setNeedsDisplay:YES];
-  } else {
-    const NSRect rectPx = NSMakeRect(cx, cy, cw, ch);
-
-    [view->impl->drawView setNeedsDisplayInRect:nsRectToPoints(view, rectPx)];
-  }
-
-  return PUGL_SUCCESS;
-}
-
 PuglNativeView
 puglGetNativeView(PuglView* view)
 {
@@ -1906,30 +1744,6 @@ double
 puglGetScaleFactor(const PuglView* const view)
 {
   return [viewScreen(view) backingScaleFactor];
-}
-
-static PuglStatus
-puglSetWindowPosition(PuglView* const view, const int x, const int y)
-{
-  PuglInternals* const impl = view->impl;
-
-  const NSRect framePx =
-    NSMakeRect(x, y, view->lastConfigure.width, view->lastConfigure.height);
-
-  const NSRect framePt = nsRectToPoints(view, framePx);
-
-  if (impl->window) {
-    // Adjust top-level window frame
-    const NSRect screenPt = rectToScreen(viewScreen(view), framePt);
-    [impl->window setFrameOrigin:screenPt.origin];
-    return PUGL_SUCCESS;
-  }
-
-  // Set wrapper view origin
-  [impl->wrapperView setFrameOrigin:framePt.origin];
-
-  // Dispatch new configuration
-  return dispatchCurrentChildViewConfiguration(view);
 }
 
 static PuglStatus
@@ -1978,8 +1792,7 @@ puglSetPositionHint(PuglView* const        view,
   view->positionHints[hint].x = (PuglCoord)x;
   view->positionHints[hint].y = (PuglCoord)y;
 
-  return (hint == PUGL_CURRENT_POSITION) ? puglSetWindowPosition(view, x, y)
-                                         : PUGL_SUCCESS;
+  return PUGL_SUCCESS;
 }
 
 PuglStatus
@@ -1993,26 +1806,6 @@ puglSetSizeHint(PuglView* const    view,
   return st                            ? st
          : (hint == PUGL_CURRENT_SIZE) ? puglSetWindowSize(view, width, height)
                                        : updateSizeHint(view, hint);
-}
-
-PuglStatus
-puglSetTransientParent(PuglView* view, PuglNativeView parent)
-{
-  if (view->parent) {
-    return PUGL_FAILURE;
-  }
-
-  view->transientParent = parent;
-
-  if (parent && view->impl->window) {
-    NSWindow* parentWindow = [(NSView*)parent window];
-    if (parentWindow) {
-      [parentWindow addChildWindow:view->impl->window ordered:NSWindowAbove];
-      return PUGL_SUCCESS;
-    }
-  }
-
-  return PUGL_FAILURE;
 }
 
 PuglStatus

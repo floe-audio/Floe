@@ -18,7 +18,6 @@ puglStubBackend(void)
     puglStubDestroy,
     puglStubEnter,
     puglStubLeave,
-    puglStubGetContext,
   };
 
   return &backend;

@@ -221,24 +221,6 @@ puglX11GlDestroy(PuglView* view)
   }
 }
 
-PuglGlFunc
-puglGetProcAddress(const char* name)
-{
-  return glXGetProcAddress((const uint8_t*)name);
-}
-
-PuglStatus
-puglEnterContext(PuglView* view)
-{
-  return view->backend->enter(view, NULL);
-}
-
-PuglStatus
-puglLeaveContext(PuglView* view)
-{
-  return view->backend->leave(view, NULL);
-}
-
 const PuglBackend*
 puglGlBackend(void)
 {
@@ -246,8 +228,7 @@ puglGlBackend(void)
                                       puglX11GlCreate,
                                       puglX11GlDestroy,
                                       puglX11GlEnter,
-                                      puglX11GlLeave,
-                                      puglStubGetContext};
+                                      puglX11GlLeave};
 
   return &backend;
 }

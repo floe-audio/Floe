@@ -42,7 +42,6 @@ struct PuglViewImpl {
   PuglHandle         handle;
   PuglEventFunc      eventFunc;
   PuglNativeView     parent;
-  uintptr_t          transientParent;
   PuglConfigureEvent lastConfigure;
   PuglHints          hints;
   PuglPoint          positionHints[PUGL_NUM_POSITION_HINTS];
@@ -55,7 +54,6 @@ struct PuglViewImpl {
 /// Cross-platform world definition
 struct PuglWorldImpl {
   PuglWorldInternals* impl;
-  PuglWorldHandle     handle;
   double              startTime;
   size_t              numViews;
   PuglView**          views;
@@ -84,9 +82,6 @@ struct PuglBackendImpl {
   /// Leave drawing context, after drawing if expose is non-null
   PUGL_WARN_UNUSED_RESULT PuglStatus (*leave)(PuglView*,
                                               const PuglExposeEvent*);
-
-  /// Return the puglGetContext() handle for the application, if any
-  void* (*getContext)(PuglView*);
 };
 
 #endif // PUGL_SRC_TYPES_H

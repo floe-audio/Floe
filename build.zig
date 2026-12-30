@@ -249,11 +249,6 @@ const FlagsBuilder = struct {
             "-DFLAC__NO_DLL",
         });
 
-        try self.flags.appendSlice(self.allocator, &.{
-            "-DPUGL_DISABLE_DEPRECATED",
-            "-DPUGL_STATIC",
-        });
-
         try self.flags.append(self.allocator, ctx.b.fmt("-DBX_CONFIG_DEBUG={}", .{@intFromBool(ctx.build_mode == .development)}));
 
         try self.flags.appendSlice(self.allocator, &.{
@@ -1159,7 +1154,6 @@ fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
             });
             lib.root_module.linkSystemLibrary("opengl32", .{});
             lib.root_module.linkSystemLibrary("gdi32", .{});
-            lib.root_module.linkSystemLibrary("dwmapi", .{});
         },
         .macos => {
             lib.root_module.addCSourceFiles(.{
@@ -1189,10 +1183,6 @@ fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
                 },
                 .flags = pugl_flags,
             });
-            lib.root_module.addCMacro("USE_XRANDR", "0");
-            lib.root_module.addCMacro("USE_XSYNC", "1");
-            lib.root_module.addCMacro("USE_XCURSOR", "1");
-
             lib.root_module.linkSystemLibrary("gl", .{ .use_pkg_config = linux_use_pkg_config });
             lib.root_module.linkSystemLibrary("glx", .{ .use_pkg_config = linux_use_pkg_config });
             lib.root_module.linkSystemLibrary("x11", .{ .use_pkg_config = linux_use_pkg_config });
@@ -1201,9 +1191,6 @@ fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
         },
         else => {},
     }
-
-    lib.root_module.addCMacro("PUGL_DISABLE_DEPRECATED", "1");
-    lib.root_module.addCMacro("PUGL_STATIC", "1");
 
     applyUniversalSettings(ctx, lib);
 
