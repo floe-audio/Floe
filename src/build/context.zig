@@ -67,7 +67,6 @@ pub const BuildContext = struct {
     dep_miniz: *std.Build.Dependency,
     dep_pdfgen: *std.Build.Dependency,
     dep_lua: *std.Build.Dependency,
-    dep_pugl: *std.Build.Dependency,
     dep_pffft: *std.Build.Dependency,
     dep_valgrind_h: *std.Build.Dependency,
     dep_portmidi: *std.Build.Dependency,

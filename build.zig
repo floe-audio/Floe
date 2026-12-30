@@ -331,8 +331,8 @@ fn applyUniversalSettings(
     step.root_module.addIncludePath(ctx.dep_dr_libs.path(""));
     step.root_module.addIncludePath(ctx.dep_flac.path("include"));
     step.root_module.addIncludePath(ctx.dep_lua.path(""));
-    step.root_module.addIncludePath(ctx.dep_pugl.path("include"));
-    step.root_module.addIncludePath(ctx.dep_pugl.path("src"));
+    step.root_module.addIncludePath(b.path("third_party_libs/pugl/include"));
+    step.root_module.addIncludePath(b.path("third_party_libs/pugl/src"));
     step.root_module.addIncludePath(ctx.dep_clap_wrapper.path("include"));
     step.root_module.addIncludePath(ctx.dep_tracy.path("public"));
     step.root_module.addIncludePath(ctx.dep_valgrind_h.path(""));
@@ -642,7 +642,6 @@ pub fn build(b: *std.Build) void {
         .dep_miniz = b.dependency("miniz", .{}),
         .dep_pdfgen = b.dependency("pdfgen", .{}),
         .dep_lua = b.dependency("lua", .{}),
-        .dep_pugl = b.dependency("pugl", .{}),
         .dep_pffft = b.dependency("pffft", .{}),
         .dep_valgrind_h = b.dependency("valgrind_h", .{}),
         .dep_portmidi = b.dependency("portmidi", .{}),
@@ -1132,8 +1131,7 @@ fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
         .name = "pugl",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    const src_path = ctx.dep_pugl.path("src");
-    const pugl_ver_hash = std.hash.Fnv1a_32.hash(ctx.dep_pugl.builder.pkg_hash);
+    const src_path = ctx.b.path("third_party_libs/pugl/src");
 
     const pugl_flags = FlagsBuilder.init(ctx, cfg, .{
         .gen_cdb_fragments = true,
@@ -1144,7 +1142,6 @@ fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
         .root = src_path,
         .files = &.{
             "common.c",
-            "internal.c",
             "internal.c",
         },
         .flags = pugl_flags,
@@ -1174,10 +1171,10 @@ fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
                 },
                 .flags = pugl_flags,
             });
-            lib.root_module.addCMacro("PuglWindow", ctx.b.fmt("PuglWindow{d}", .{pugl_ver_hash}));
-            lib.root_module.addCMacro("PuglWindowDelegate", ctx.b.fmt("PuglWindowDelegate{d}", .{pugl_ver_hash}));
-            lib.root_module.addCMacro("PuglWrapperView", ctx.b.fmt("PuglWrapperView{d}", .{pugl_ver_hash}));
-            lib.root_module.addCMacro("PuglOpenGLView", ctx.b.fmt("PuglOpenGLView{d}", .{pugl_ver_hash}));
+            lib.root_module.addCMacro("PuglWindow", ctx.b.fmt("PuglWindow{d}", .{ctx.floe_version_hash}));
+            lib.root_module.addCMacro("PuglWindowDelegate", ctx.b.fmt("PuglWindowDelegate{d}", .{ctx.floe_version_hash}));
+            lib.root_module.addCMacro("PuglWrapperView", ctx.b.fmt("PuglWrapperView{d}", .{ctx.floe_version_hash}));
+            lib.root_module.addCMacro("PuglOpenGLView", ctx.b.fmt("PuglOpenGLView{d}", .{ctx.floe_version_hash}));
 
             lib.root_module.linkFramework("OpenGL", .{});
             lib.root_module.linkFramework("CoreVideo", .{});

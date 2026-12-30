@@ -162,12 +162,6 @@ let
       rev = "8efac0cfe6c245aeb2ce5122aa2b82fb79e91463";
       hash = "sha256-xLZEG1j+KwAVJ4EfMhedUXjKikuQ49t01kmEs/QuvMI=";
     };
-    "N-V-__8AAJ0iEADgszeCrqWIn1G3YBgY8b6ZhxgsZ820iRvS" = fetchZigGit {
-      name = "pugl";
-      url = "https://github.com/SamWindell/pugl";
-      rev = "9dfde06aa546cf29d37cba287c46a906a8231733";
-      hash = "sha256-XiOsDi9NywTtumBKP6ArlMoJpqKS2EMpEmx88ll+S/c=";
-    };
     "N-V-__8AABpnVQAfc-_Z1Ukln4Ggju_W0TQP6avvfWaPvOBa" = fetchZigGit {
       name = "stb";
       url = "https://github.com/nothings/stb";
