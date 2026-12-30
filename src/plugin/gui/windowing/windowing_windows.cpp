@@ -54,7 +54,8 @@ constexpr UINT k_local_client_message = WM_USER + 52;
 constexpr UINT_PTR k_user_timer_min = 9470;
 
 // Stored in the extra window bytes so that the keyboard hook can tell which windows are ours.
-constexpr LONG_PTR k_window_magic = 0x5055474C; // "PUGL" in ASCII
+// The version is mixed in because another version of Floe in the same process has a different View.
+constexpr LONG_PTR k_window_magic = (LONG_PTR)(0x464C4F45u ^ (u32)FLOE_VERSION_HASH); // "FLOE" in ASCII
 constexpr int k_window_magic_offset = 0;
 constexpr int k_window_extra_size = (int)sizeof(LONG_PTR);
 
