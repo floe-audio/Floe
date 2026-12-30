@@ -850,6 +850,8 @@ static ViewStyleFlags CurrentViewStyleFlags(View* view) {
         }
     }
 
+    XFree(hints);
+
     if (view->impl->mapped) state |= k_view_style_mapped;
 
     return state;
@@ -892,21 +894,13 @@ static Event MakeConfigureEvent(View* view) {
 }
 
 static Event TranslatePropertyNotify(View* view, XPropertyEvent message) {
-    auto const impl = view->impl;
     auto const atoms = &view->world->impl->atoms;
     Event event {.any = {.type = EventType::Nothing, .flags = 0}};
 
     if (message.atom == atoms->net_wm_state) {
-        unsigned long num_hints = 0;
-        Atom* hints = nullptr;
-        if (GetAtomProperty(view, impl->window, message.atom, &num_hints, &hints) != Status::Success)
-            return event;
-
         // Make a configure event based on the current configuration to update.
         event = MakeConfigureEvent(view);
         event.configure.style = CurrentViewStyleFlags(view); // FIXME: necessary?
-
-        XFree(hints);
     }
 
     return event;
