@@ -1038,7 +1038,7 @@ Status windowing::Update(World* world, f64 timeout) {
 ViewInternals* windowing::InitViewInternals(World*) {
     auto const impl = (ViewInternals*)calloc(1, sizeof(ViewInternals));
 
-    impl->cursor = [NSCursor arrowCursor];
+    impl->cursor = [[NSCursor arrowCursor] retain];
 
     return impl;
 }
@@ -1300,6 +1300,8 @@ void windowing::FreeViewInternals(View* view) {
     }
 
     if (view->impl->window) ReleaseWindow(view->impl->window);
+
+    [view->impl->cursor release];
 
     free(view->impl);
 }
@@ -1632,6 +1634,8 @@ Status windowing::SetCursor(View* view, CursorType cursor) {
     auto const ns_cursor = NsCursorForType(cursor);
     if (!ns_cursor) return Status::Failure;
 
+    [ns_cursor retain];
+    [impl->cursor release];
     impl->cursor = ns_cursor;
 
     if (impl->mouse_tracked) [ns_cursor set];
