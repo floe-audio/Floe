@@ -113,6 +113,16 @@ struct Subcase {
 
 enum class FailureAction : u8 { FailAndExitTest, FailAndContinue, LogWarningAndContinue };
 
+struct TestFailure {
+    enum class Kind : u8 { Check, Require, Warning, ReturnedError, Panic, Exception };
+    Kind kind;
+    String message;
+    String file;
+    int line; // 0 if unknown
+    Span<String const> subcases; // outermost first
+    Span<String const> captures; // oldest first
+};
+
 class PassedSubcaseStacks {
   public:
     PassedSubcaseStacks(Allocator& a) : m_allocator(a) {}
@@ -210,6 +220,7 @@ struct Tester {
     bool should_reenter {};
     TestCase* current_test_case {};
     usize current_test_num_assertions = 0;
+    ArrayList<TestFailure> current_test_failures {};
     usize num_warnings = 0;
     Optional<String> temp_folder {};
     Optional<String> test_files_folder {};

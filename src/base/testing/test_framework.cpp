@@ -186,9 +186,11 @@ struct TestResults {
         enum class Result : u8 { Passed, Failed, Error };
         String name;
         String classname;
+        String file;
         usize num_assertions;
         f64 time_seconds;
         String log_content;
+        Span<TestFailure const> failures;
         Result result;
     };
 
@@ -253,6 +255,100 @@ static ErrorCodeOr<void> WriteXmlCData(Writer& writer, String text) {
     TRY(writer.WriteChars(text));
     TRY(writer.WriteChars("]]>"));
     return k_success;
+}
+
+static String FailureKindName(TestFailure::Kind kind) {
+    switch (kind) {
+        case TestFailure::Kind::Check: return "check"_s;
+        case TestFailure::Kind::Require: return "require"_s;
+        case TestFailure::Kind::Warning: return "warning"_s;
+        case TestFailure::Kind::ReturnedError: return "returned-error"_s;
+        case TestFailure::Kind::Panic: return "panic"_s;
+        case TestFailure::Kind::Exception: return "exception"_s;
+    }
+}
+
+static TestResults::Case::Result ResultFromFailures(Span<TestFailure const> failures) {
+    auto result = TestResults::Case::Result::Passed;
+    for (auto const& failure : failures) {
+        switch (failure.kind) {
+            case TestFailure::Kind::Warning: break;
+            case TestFailure::Kind::Check:
+            case TestFailure::Kind::Require:
+            case TestFailure::Kind::ReturnedError: result = TestResults::Case::Result::Failed; break;
+            case TestFailure::Kind::Panic:
+            case TestFailure::Kind::Exception: return TestResults::Case::Result::Error;
+        }
+    }
+    return result;
+}
+
+static ErrorCodeOr<void> WriteFailureAsText(Writer& writer, TestFailure const& failure) {
+    TRY(FormatToWriter(writer, "{}: {}\n", FailureKindName(failure.kind), failure.message));
+    if (failure.line)
+        TRY(FormatToWriter(writer, "  File      {}:{}\n", failure.file, failure.line));
+    else
+        TRY(FormatToWriter(writer, "  File      {}\n", failure.file));
+    for (auto const& subcase : failure.subcases)
+        TRY(FormatToWriter(writer, "  SUBCASE   {}\n", subcase));
+    for (auto const& capture : failure.captures)
+        TRY(FormatToWriter(writer, "  With {}\n", capture));
+    return k_success;
+}
+
+static ErrorCodeOr<void>
+WriteJUnitXmlTestCase(Arena& scratch_arena, Writer& writer, TestResults::Case const& test_case) {
+    TRY(FormatToWriter(writer,
+                       "    <testcase name=\"{}\" classname=\"{}\" file=\"{}\" "
+                       "assertions=\"{}\" time=\"{.6}\"",
+                       EscapeXmlAttribute(scratch_arena, test_case.name),
+                       EscapeXmlAttribute(scratch_arena, test_case.classname),
+                       EscapeXmlAttribute(scratch_arena, test_case.file),
+                       test_case.num_assertions,
+                       test_case.time_seconds));
+
+    if (test_case.result == TestResults::Case::Result::Passed && !test_case.log_content.size)
+        return writer.WriteChars(" />\n");
+
+    TRY(writer.WriteChars(">\n"));
+
+    // JUnit allows one failure or error per test case, so its attributes describe the first failure and its
+    // text lists them all.
+    auto const element_name = ({
+        Optional<String> n {};
+        switch (test_case.result) {
+            case TestResults::Case::Result::Passed: break;
+            case TestResults::Case::Result::Failed: n = "failure"_s; break;
+            case TestResults::Case::Result::Error: n = "error"_s; break;
+        }
+        n;
+    });
+    if (element_name) {
+        AllocatingWriter text {scratch_arena};
+        TestFailure const* first_failure = nullptr;
+        for (auto const& failure : test_case.failures) {
+            if (failure.kind == TestFailure::Kind::Warning) continue;
+            if (!first_failure) first_failure = &failure;
+            TRY(WriteFailureAsText(text.writer, failure));
+        }
+        ASSERT(first_failure);
+
+        TRY(FormatToWriter(writer,
+                           "      <{} type=\"{}\" message=\"{}\">",
+                           *element_name,
+                           FailureKindName(first_failure->kind),
+                           EscapeXmlAttribute(scratch_arena, first_failure->message)));
+        TRY(WriteXmlCData(writer, text.WrittenString()));
+        TRY(FormatToWriter(writer, "</{}>\n", *element_name));
+    }
+
+    if (test_case.log_content.size) {
+        TRY(writer.WriteChars("      <system-err>"));
+        TRY(WriteXmlCData(writer, StripAnsiCodes(scratch_arena, test_case.log_content)));
+        TRY(writer.WriteChars("</system-err>\n"));
+    }
+
+    return writer.WriteChars("    </testcase>\n");
 }
 
 static ErrorCodeOr<void>
@@ -357,51 +453,26 @@ WriteJUnitXmlTestResults(Tester& tester, Writer& writer, TestResults const& resu
 
         TRY(writer.WriteChars("    </properties>\n"));
 
-        // Write test cases
-        for (auto const& test_case : suite.test_cases) {
-            // IMPROVE: Add file="" and line="" attributes when we track source locations
-            auto escaped_name = EscapeXmlAttribute(tester.scratch_arena, test_case.name);
-            auto escaped_classname = EscapeXmlAttribute(tester.scratch_arena, test_case.classname);
-
-            TRY(writer.WriteChars(Format(tester.scratch_arena,
-                                         "    <testcase name=\"{}\" classname=\"{}\" "
-                                         "assertions=\"{}\" time=\"{.6}\"",
-                                         escaped_name,
-                                         escaped_classname,
-                                         test_case.num_assertions,
-                                         test_case.time_seconds)));
-
-            bool has_content =
-                (test_case.result != TestResults::Case::Result::Passed) || test_case.log_content.size;
-
-            if (has_content) {
-                TRY(writer.WriteChars(">\n"));
-
-                // Handle failure/error results
-                if (test_case.result == TestResults::Case::Result::Failed) {
-                    // IMPROVE: Use more specific failure type instead of placeholder "Check"
-                    TRY(writer.WriteChars("      <failure type=\"Check\" message=\"Test failed\" />\n"));
-                } else if (test_case.result == TestResults::Case::Result::Error) {
-                    // IMPROVE: Use more specific error type instead of placeholder "Check"
-                    TRY(writer.WriteChars("      <error type=\"Check\" message=\"Test error\" />\n"));
-                }
-
-                // Add log content as system-err if present
-                if (test_case.log_content.size) {
-                    auto cleaned_log = StripAnsiCodes(tester.scratch_arena, test_case.log_content);
-                    TRY(writer.WriteChars("      <system-err>"));
-                    TRY(WriteXmlCData(writer, cleaned_log));
-                    TRY(writer.WriteChars("</system-err>\n"));
-                }
-
-                TRY(writer.WriteChars("    </testcase>\n"));
-            } else {
-                TRY(writer.WriteChars(" />\n"));
-            }
-        }
+        for (auto const& test_case : suite.test_cases)
+            TRY(WriteJUnitXmlTestCase(tester.scratch_arena, writer, test_case));
     }
 
     return k_success;
+}
+
+static void RecordFailure(Tester& tester, TestFailure const& failure) {
+    Append(tester.current_test_failures, tester.arena, failure);
+    switch (failure.kind) {
+        case TestFailure::Kind::Warning: ++tester.num_warnings; break;
+        case TestFailure::Kind::Check:
+        case TestFailure::Kind::Require:
+        case TestFailure::Kind::ReturnedError:
+        case TestFailure::Kind::Panic:
+        case TestFailure::Kind::Exception:
+            tester.should_reenter = false;
+            tester.current_test_case->failed = true;
+            break;
+    }
 }
 
 static ErrorCodeOr<void> WriteThisBinaryConfigName(Writer& writer) {
@@ -510,23 +581,12 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
             tester.fixture_pointer = nullptr;
             tester.delete_fixture = nullptr;
             tester.current_test_num_assertions = 0;
+            Clear(tester.current_test_failures);
             tester.fixture_arena.Reset();
 
             Stopwatch const stopwatch;
             AllocatingWriter output_writer {tester.arena};
             tester.log.output_writer = &output_writer.writer;
-
-            Append(suite->test_cases,
-                   tester.arena,
-                   TestResults::Case {
-                       .name = test_case.title,
-                       .classname = "Tests"_s,
-                   });
-            auto const case_entry = &Last(suite->test_cases);
-            DEFER {
-                case_entry->num_assertions = tester.current_test_num_assertions;
-                case_entry->time_seconds = stopwatch.SecondsElapsed();
-            };
 
             bool run_test = true;
             do {
@@ -540,10 +600,12 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
                 try {
                     auto const result = test_case.f(tester);
                     if (result.outcome.HasError()) {
-                        ++suite->num_failures;
-                        case_entry->result = TestResults::Case::Result::Failed;
-                        tester.should_reenter = false;
-                        tester.current_test_case->failed = true;
+                        RecordFailure(tester,
+                                      {
+                                          .kind = TestFailure::Kind::ReturnedError,
+                                          .message = Format(tester.arena, "{}", result.outcome.Error()),
+                                          .file = test_case.file,
+                                      });
                         tester.log.Error("Failed: test returned an error:\n{}", result.outcome.Error());
                         if (result.stacktrace.HasValue()) {
                             ASSERT(result.stacktrace.Value().size);
@@ -553,27 +615,47 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
                         }
                     }
                 } catch (TestFailed const& _) {
-                    ++suite->num_failures;
-                    case_entry->result = TestResults::Case::Result::Failed;
                 } catch (PanicException) {
-                    ++suite->num_errors;
-                    case_entry->result = TestResults::Case::Result::Error;
-                    tester.should_reenter = false;
-                    tester.current_test_case->failed = true;
+                    RecordFailure(tester,
+                                  {
+                                      .kind = TestFailure::Kind::Panic,
+                                      .message = "test panicked"_s,
+                                      .file = test_case.file,
+                                  });
                     tester.log.Error("Failed: test panicked");
                 } catch (...) {
-                    ++suite->num_errors;
-                    case_entry->result = TestResults::Case::Result::Error;
-                    tester.should_reenter = false;
-                    tester.current_test_case->failed = true;
+                    RecordFailure(tester,
+                                  {
+                                      .kind = TestFailure::Kind::Exception,
+                                      .message = "an exception was thrown"_s,
+                                      .file = test_case.file,
+                                  });
                     tester.log.Error("Failed: an exception was thrown");
                 }
 
                 if (!tester.should_reenter) run_test = false;
             } while (run_test);
 
-            case_entry->log_content = output_writer.ToOwnedString();
             tester.log.output_writer = nullptr;
+
+            auto const failures = tester.arena.Clone(tester.current_test_failures);
+            Append(suite->test_cases,
+                   tester.arena,
+                   TestResults::Case {
+                       .name = test_case.title,
+                       .classname = "Tests"_s,
+                       .file = test_case.file,
+                       .num_assertions = tester.current_test_num_assertions,
+                       .time_seconds = stopwatch.SecondsElapsed(),
+                       .log_content = output_writer.ToOwnedString(),
+                       .failures = failures,
+                       .result = ResultFromFailures(failures),
+                   });
+            switch (Last(suite->test_cases).result) {
+                case TestResults::Case::Result::Passed: break;
+                case TestResults::Case::Result::Failed: ++suite->num_failures; break;
+                case TestResults::Case::Result::Error: ++suite->num_errors; break;
+            }
 
             if (tester.delete_fixture) tester.delete_fixture(tester.fixture_pointer, tester.fixture_arena);
 
@@ -701,12 +783,36 @@ Check(Tester& tester, bool expression, String message, FailureAction failure_act
             auto _ = writer.WriteChar('\n');
         }
 
-        if (failure_action != FailureAction::LogWarningAndContinue) {
-            tester.should_reenter = false;
-            tester.current_test_case->failed = true;
-        } else {
-            ++tester.num_warnings;
-        }
+        auto const subcases = tester.arena.Alloc<String>(tester.subcases_stack.size);
+        for (auto const subcase_index : Range(subcases.size))
+            subcases[subcase_index] = tester.arena.Clone(tester.subcases_stack[subcase_index].name.Items());
+
+        usize num_captures = 0;
+        for (auto capture = tester.last_capture; capture; capture = capture->previous)
+            ++num_captures;
+        auto const captures = tester.arena.Alloc<String>(num_captures);
+        for (auto capture = tester.last_capture; capture; capture = capture->previous)
+            captures[--num_captures] = tester.arena.Clone(capture->text);
+
+        RecordFailure(tester,
+                      {
+                          .kind = ({
+                              TestFailure::Kind k {};
+                              switch (failure_action) {
+                                  case FailureAction::FailAndExitTest: k = TestFailure::Kind::Require; break;
+                                  case FailureAction::FailAndContinue: k = TestFailure::Kind::Check; break;
+                                  case FailureAction::LogWarningAndContinue:
+                                      k = TestFailure::Kind::Warning;
+                                      break;
+                              }
+                              k;
+                          }),
+                          .message = tester.arena.Clone(message),
+                          .file = file,
+                          .line = line,
+                          .subcases = subcases,
+                          .captures = captures,
+                      });
         if (failure_action == FailureAction::FailAndExitTest) throw TestFailed();
     }
 }
@@ -778,7 +884,79 @@ TEST_CASE(TestXmlCData) {
     return k_success;
 }
 
+TEST_CASE(TestJUnitXmlTestCase) {
+    using Case = tests::TestResults::Case;
+
+    auto const xml = [&](Case const& test_case) {
+        AllocatingWriter output {tester.scratch_arena};
+        REQUIRE(tests::WriteJUnitXmlTestCase(tester.scratch_arena, output.writer, test_case).Succeeded());
+        return output.ToOwnedString();
+    };
+
+    SUBCASE("passed") {
+        CHECK_EQ(
+            xml({.name = "TestFoo", .classname = "Tests", .file = "src/foo.cpp", .num_assertions = 2}),
+            "    <testcase name=\"TestFoo\" classname=\"Tests\" file=\"src/foo.cpp\" assertions=\"2\" time=\"0.000000\" />\n"_s);
+    }
+
+    SUBCASE("failed") {
+        Array const subcases {"outer"_s, "inner"_s};
+        Array const captures {"index := 3"_s};
+        Array const failures {
+            tests::TestFailure {.kind = tests::TestFailure::Kind::Warning, .message = "slow"},
+            tests::TestFailure {
+                .kind = tests::TestFailure::Kind::Check,
+                .message = "a < \"b\"",
+                .file = "src/foo.cpp",
+                .line = 12,
+                .subcases = subcases,
+                .captures = captures,
+            },
+            tests::TestFailure {
+                .kind = tests::TestFailure::Kind::ReturnedError,
+                .message = "file not found",
+                .file = "src/foo.cpp",
+            },
+        };
+        REQUIRE(tests::ResultFromFailures(failures) == Case::Result::Failed);
+
+        CHECK_EQ(
+            xml({
+                .name = "TestFoo",
+                .classname = "Tests",
+                .file = "src/foo.cpp",
+                .log_content = "log",
+                .failures = failures,
+                .result = Case::Result::Failed,
+            }),
+            "    <testcase name=\"TestFoo\" classname=\"Tests\" file=\"src/foo.cpp\" assertions=\"0\" time=\"0.000000\">\n"
+            "      <failure type=\"check\" message=\"a &lt; &quot;b&quot;\"><![CDATA[check: a < \"b\"\n"
+            "  File      src/foo.cpp:12\n"
+            "  SUBCASE   outer\n"
+            "  SUBCASE   inner\n"
+            "  With index := 3\n"
+            "returned-error: file not found\n"
+            "  File      src/foo.cpp\n"
+            "]]></failure>\n"
+            "      <system-err><![CDATA[log]]></system-err>\n"
+            "    </testcase>\n"_s);
+    }
+
+    SUBCASE("results") {
+        CHECK(tests::ResultFromFailures({}) == Case::Result::Passed);
+        CHECK(tests::ResultFromFailures(Array {
+                  tests::TestFailure {.kind = tests::TestFailure::Kind::Warning}}) == Case::Result::Passed);
+        CHECK(tests::ResultFromFailures(Array {
+                  tests::TestFailure {.kind = tests::TestFailure::Kind::Panic},
+                  tests::TestFailure {.kind = tests::TestFailure::Kind::Check},
+              }) == Case::Result::Error);
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterTestFrameworkTests) {
     REGISTER_TEST(TestFilteringTests);
+    REGISTER_TEST(TestJUnitXmlTestCase);
     REGISTER_TEST(TestXmlCData);
 }
