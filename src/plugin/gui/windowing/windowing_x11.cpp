@@ -55,6 +55,7 @@ struct X11Atoms {
     Atom wm_client_machine;
     Atom wm_protocols;
     Atom wm_delete_window;
+    Atom xembed_info;
     Atom client_msg;
     Atom net_close_window;
     Atom net_wm_name;
@@ -210,6 +211,7 @@ WorldInternals* windowing::InitWorldInternals(WorldType type, WorldFlags flags) 
     impl->atoms.wm_client_machine = XInternAtom(display, "WM_CLIENT_MACHINE", False);
     impl->atoms.wm_protocols = XInternAtom(display, "WM_PROTOCOLS", False);
     impl->atoms.wm_delete_window = XInternAtom(display, "WM_DELETE_WINDOW", False);
+    impl->atoms.xembed_info = XInternAtom(display, "_XEMBED_INFO", False);
     impl->atoms.client_msg = XInternAtom(display, "_PUGL_CLIENT_MSG", False);
     impl->atoms.net_close_window = XInternAtom(display, "_NET_CLOSE_WINDOW", False);
     impl->atoms.net_wm_name = XInternAtom(display, "_NET_WM_NAME", False);
@@ -504,6 +506,24 @@ Status windowing::Realize(View* view) {
     }
 
     status = DispatchSimpleEvent(view, EventType::Realize);
+
+    // Arrow is the recorded cursor from creation, but it has to be applied to the new window.
+    DefineCursorName(view, impl->cursor_name);
+
+    // CLAP hosts embed us using the XEMBED protocol.
+    if (view->parent) {
+        constexpr long k_xembed_protocol_version = 0;
+        constexpr long k_xembed_flags = 0;
+        long const embed_info[] = {k_xembed_protocol_version, k_xembed_flags};
+        XChangeProperty(display,
+                        impl->window,
+                        atoms->xembed_info,
+                        atoms->xembed_info,
+                        32,
+                        PropModeReplace,
+                        (u8 const*)embed_info,
+                        2);
+    }
 
     // Flush before returning for two reasons: so that hints are available to the view's parent via the X
     // server during embedding, and so that the X server has a chance to create the window (and make its

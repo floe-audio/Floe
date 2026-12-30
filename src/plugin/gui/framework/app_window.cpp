@@ -1467,13 +1467,6 @@ ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine) {
                     return ErrorCode {AppWindowErrorCode::UnknownError};
             }
             window.double_click_time_ms = native::DoubleClickTimeMs(window);
-            if constexpr (IS_LINUX) {
-                native::X11SetParent(window.view, windowing::GetParent(window.view));
-                // Force the cursor to actually be applied to the window: arrow is recorded at creation
-                // without applying it, and requests that match the recorded cursor are skipped.
-                windowing::SetCursor(window.view, windowing::CursorType::Caret);
-                windowing::SetCursor(window.view, windowing::CursorType::Arrow);
-            }
         }
 
         // Start timers if needed.

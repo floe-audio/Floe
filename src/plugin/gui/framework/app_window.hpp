@@ -158,7 +158,6 @@ Optional<UiSize> ScreenSizeClapPixels(windowing::World* world, void* native_wind
 
 // Linux only
 int FdFromWorld(windowing::World* world);
-void X11SetParent(windowing::View* view, uintptr parent);
 
 } // namespace native
 
