@@ -288,6 +288,7 @@ void windowing::FreeViewInternals(View* view) {
         RemoveKeyboardHook(view);
         ReleaseDC(view->impl->hwnd, view->impl->hdc);
         DestroyWindow(view->impl->hwnd);
+        free(view->impl->clipboard.data);
         free(view->impl);
     }
 }
