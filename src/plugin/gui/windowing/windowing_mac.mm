@@ -969,10 +969,14 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
 
 WorldInternals* windowing::InitWorldInternals(WorldType type, WorldFlags) {
     auto const impl = (WorldInternals*)calloc(1, sizeof(WorldInternals));
+    if (!impl) return nullptr;
 
     impl->app = [NSApplication sharedApplication];
 
-    if (mach_timebase_info(&impl->timebase_info)) return nullptr;
+    if (mach_timebase_info(&impl->timebase_info)) {
+        free(impl);
+        return nullptr;
+    }
 
     switch (type) {
         case WorldType::Program:
@@ -1037,6 +1041,7 @@ Status windowing::Update(World* world, f64 timeout) {
 
 ViewInternals* windowing::InitViewInternals(World*) {
     auto const impl = (ViewInternals*)calloc(1, sizeof(ViewInternals));
+    if (!impl) return nullptr;
 
     impl->cursor = [[NSCursor arrowCursor] retain];
 
