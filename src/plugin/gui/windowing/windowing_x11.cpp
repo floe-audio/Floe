@@ -1638,13 +1638,12 @@ void const* windowing::GetClipboard(View* view, u32 type_index, usize* len) {
     auto const display = view->world->impl->display;
     auto const board = &view->impl->clipboard;
 
+    *len = 0;
+
     if (type_index != board->accepted_format_index) return nullptr;
 
     auto const owner = XGetSelectionOwner(display, board->selection);
-    if (!owner || owner != board->source) {
-        *len = 0;
-        return nullptr;
-    }
+    if (!owner || owner != board->source) return nullptr;
 
     *len = board->data.len;
     return board->data.data;
