@@ -1655,6 +1655,8 @@ Status windowing::AcceptOffer(View* view, DataOfferEvent const*, u32 type_index)
     auto const display = view->world->impl->display;
     auto const board = &view->impl->clipboard;
 
+    if (type_index >= board->num_formats) return Status::BadParameter;
+
     board->accepted_format_index = type_index;
     board->accepted_format = board->formats[type_index];
 
