@@ -410,6 +410,8 @@ struct TestWindow {
     u32 num_failed;
     f64 max_render_ms;
     f64 total_render_ms;
+    bool exposed;
+    bool waiting_for_redraw;
 };
 
 static UiSize TestWindowSize(TestWindow const& window) {
@@ -434,8 +436,12 @@ TEST_CASE(TestNativeRendererWindows) {
     Array<TestWindow, 2> windows {};
     for (auto& window : windows) {
         window.view = puglNewView(world);
+        puglSetHandle(window.view, &window);
         puglSetBackend(window.view, puglStubBackend());
-        puglSetEventFunc(window.view, [](PuglView*, PuglEvent const*) { return PUGL_SUCCESS; });
+        puglSetEventFunc(window.view, [](PuglView* view, PuglEvent const* event) {
+            if (event->type == PUGL_EXPOSE) ((TestWindow*)puglGetHandle(view))->exposed = true;
+            return PUGL_SUCCESS;
+        });
         puglSetViewHint(window.view, PUGL_RESIZABLE, true);
         puglSetSizeHint(window.view, PUGL_DEFAULT_SIZE, k_test_window_size.width, k_test_window_size.height);
         REQUIRE_EQ(puglRealize(window.view), PUGL_SUCCESS);
@@ -456,10 +462,15 @@ TEST_CASE(TestNativeRendererWindows) {
         }
     };
 
-    enum class Phase : u8 { Steady, Resizing, LostDevice, Count };
+    // In the Redraws phase, a window that skips a frame doesn't try again until the renderer asks it to draw.
+    enum class Phase : u8 { Steady, Redraws, Resizing, LostDevice, Count };
     for (auto const phase : EnumIterator<Phase>()) {
+        // Metal frames don't wait for the display, so it doesn't ask for redraws.
+        if (IS_MACOS && phase == Phase::Redraws) continue;
         constexpr f64 k_phase_seconds = 1.5;
         for (auto& window : windows) {
+            window.exposed = false;
+            window.waiting_for_redraw = false;
             window.num_frames = 0;
             window.num_skipped = 0;
             window.num_failed = 0;
@@ -479,10 +490,14 @@ TEST_CASE(TestNativeRendererWindows) {
                                     PUGL_CURRENT_SIZE,
                                     640 + ((step * 3) % 300),
                                     400 + ((step * 2) % 200));
+                if (phase == Phase::Redraws && window.waiting_for_redraw && !window.exposed) continue;
+                window.exposed = false;
                 if (!window.renderer->ReadyForFrame()) {
                     ++window.num_skipped;
+                    window.waiting_for_redraw = true;
                     continue;
                 }
+                window.waiting_for_redraw = false;
                 auto const size = TestWindowSize(window);
                 if (phase == Phase::Resizing) window.renderer->DestroyAllTextures();
                 if (!window.renderer->DeviceIsLost())

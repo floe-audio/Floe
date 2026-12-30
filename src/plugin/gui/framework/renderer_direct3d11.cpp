@@ -20,6 +20,7 @@
 #include "base/diagnostics/logger.hpp"
 #include "base/diagnostics/tracy_wrapped.hpp"
 #include "base/foundation/foundation.hpp"
+#include "base/os/threading.hpp"
 
 #include "renderer_native.hpp"
 
@@ -336,6 +337,12 @@ struct D3d11Renderer : public NativeRenderer {
         DestroyAllTextures();
         DestroyFontTexture();
         ReleaseRenderTarget(target);
+        if (frame_latency_wait) {
+            SetThreadpoolWait(frame_latency_wait, nullptr, nullptr);
+            WaitForThreadpoolWaitCallbacks(frame_latency_wait, TRUE);
+            CloseThreadpoolWait(frame_latency_wait);
+            frame_latency_wait = {};
+        }
         if (frame_latency_object) CloseHandle(frame_latency_object);
         frame_latency_object = {};
         ReleaseAndClear(swap_chain);
@@ -375,14 +382,15 @@ struct D3d11Renderer : public NativeRenderer {
     // Failures are reported by Present(), so there's nothing to find out afterwards.
     bool CollectPreviousFrame() override { return true; }
 
+    // If it can't, the frame latency wait asks for a redraw when it can.
     bool CanStartFrame() override {
-        if (!window || frame_latency_wait_done) return true;
-        if (WaitForSingleObjectEx(frame_latency_object, 0, FALSE) == WAIT_OBJECT_0)
-            frame_latency_wait_done = true;
-        // In case a frame never gets shown, for instance if the display was disconnected.
-        else if (last_present_time.SecondsFromNow() > (k_max_renderer_wait_ms / 1000.0))
-            frame_latency_wait_done = true;
-        return frame_latency_wait_done;
+        if (!frame_latency_wait || can_start_frame.Load(LoadMemoryOrder::Acquire)) return true;
+        // Sequentially consistent, paired with the wait's callback: either we see that a frame can start, or
+        // it sees that we want a redraw.
+        redraw_wanted.Store(1, StoreMemoryOrder::SequentiallyConsistent);
+        if (!can_start_frame.Load(LoadMemoryOrder::SequentiallyConsistent)) return false;
+        redraw_wanted.Store(0, StoreMemoryOrder::Relaxed);
+        return true;
     }
 
     ErrorCodeOr<void> RenderFrame(Span<DrawList*> draw_lists, UiSize new_window_size) override {
@@ -391,9 +399,11 @@ struct D3d11Renderer : public NativeRenderer {
             ReleaseRenderTarget(target);
         }
         if (!target.view) TRY(CreateTarget());
-        // Normally CanStartFrame() has already done this.
-        if (window && !frame_latency_wait_done)
-            WaitForSingleObjectEx(frame_latency_object, k_max_renderer_wait_ms, FALSE);
+        // Normally CanStartFrame() has already made sure that there's nothing to wait for.
+        if (frame_latency_wait && !WaitIfValueIsExpectedStrong(can_start_frame, 0, k_max_renderer_wait_ms)) {
+            frame_lost = true;
+            return k_success;
+        }
 
         TRY(DrawTo(target, draw_lists));
 
@@ -404,15 +414,23 @@ struct D3d11Renderer : public NativeRenderer {
         }
 
         ZoneScopedN("Present");
-        last_present_time = TimePoint::Now();
         // There shouldn't be anything to wait for, but if there is then we'd rather draw it again later.
-        auto const result = swap_chain->Present(1, DXGI_PRESENT_DO_NOT_WAIT);
+        // Without a frame latency wait, waiting for the display could block, so we don't.
+        auto const result = swap_chain->Present(frame_latency_wait ? 1 : 0, DXGI_PRESENT_DO_NOT_WAIT);
+        if (result == DXGI_ERROR_WAS_STILL_DRAWING) {
+            frame_lost = true;
+            LogD3d11Messages(*device);
+            return k_success;
+        }
         auto const outcome = Check(*device, result, "present");
-        frame_latency_wait_done = outcome.HasError();
+        if (outcome.HasError() || !frame_latency_wait)
+            can_start_frame.Store(1, StoreMemoryOrder::Relaxed);
+        else
+            StartFrameLatencyWait();
         if (result == DXGI_STATUS_OCCLUDED) {
             // It wasn't shown, for instance because the computer is locked.
             frame_lost = true;
-            retry_time = last_present_time + k_retry_delay_seconds;
+            retry_time = TimePoint::Now() + k_retry_delay_seconds;
         }
         LogD3d11Messages(*device);
         return outcome;
@@ -541,13 +559,39 @@ struct D3d11Renderer : public NativeRenderer {
         // Otherwise DXGI takes Alt+Enter for itself.
         device->factory->MakeWindowAssociation(window, DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER);
 
-        TRY(Check(*device, swap_chain->SetMaximumFrameLatency(1), "set frame latency"));
-        frame_latency_object = swap_chain->GetFrameLatencyWaitableObject();
-        if (!frame_latency_object) return GraphicsError("no frame latency object");
-        frame_latency_wait_done = false;
-        last_present_time = TimePoint::Now();
+        // Wine's built-in Direct3D doesn't support this, in which case frames don't wait for the display.
+        if (SUCCEEDED(swap_chain->SetMaximumFrameLatency(1)))
+            frame_latency_object = swap_chain->GetFrameLatencyWaitableObject();
+        if (frame_latency_object) {
+            frame_latency_wait = CreateThreadpoolWait(OnFrameLatencyWaitDone, this, nullptr);
+            if (!frame_latency_wait) return GraphicsError("create frame latency wait", (s64)GetLastError());
+            StartFrameLatencyWait();
+        } else {
+            can_start_frame.Store(1, StoreMemoryOrder::Relaxed);
+        }
         swap_chain_size = window_size;
         return k_success;
+    }
+
+    // Each frame that starts must be followed by a present, which starts the next wait. There's no timeout:
+    // a window that can't be seen might not finish its frames until it can, and with DXVK (Direct3D on
+    // Vulkan, used with Wine), presenting before then blocks.
+    void StartFrameLatencyWait() {
+        can_start_frame.Store(0, StoreMemoryOrder::Relaxed);
+        SetThreadpoolWait(frame_latency_wait, frame_latency_object, nullptr);
+    }
+
+    // Runs on a thread pool thread.
+    static void CALLBACK OnFrameLatencyWaitDone(PTP_CALLBACK_INSTANCE,
+                                                void* context,
+                                                PTP_WAIT,
+                                                TP_WAIT_RESULT) {
+        auto& renderer = *(D3d11Renderer*)context;
+        renderer.can_start_frame.Store(1, StoreMemoryOrder::SequentiallyConsistent);
+        WakeWaitingThreads(renderer.can_start_frame, NumWaitingThreads::All);
+        // The windowing library draws when Windows asks it to paint.
+        if (renderer.redraw_wanted.Exchange(0, RmwMemoryOrder::SequentiallyConsistent))
+            InvalidateRect(renderer.window, nullptr, FALSE);
     }
 
     ErrorCodeOr<D3d11RenderTarget> CreateOffscreenTarget() {
@@ -708,8 +752,9 @@ struct D3d11Renderer : public NativeRenderer {
     IDXGISwapChain2* swap_chain {};
     UiSize swap_chain_size {};
     HANDLE frame_latency_object {};
-    bool frame_latency_wait_done {}; // Each successful wait must be followed by one present.
-    TimePoint last_present_time {};
+    PTP_WAIT frame_latency_wait {};
+    Atomic<u32> can_start_frame {}; // Set by the frame latency wait.
+    Atomic<u32> redraw_wanted {}; // The window skipped a frame because it couldn't start.
 
     D3d11RenderTarget target {}; // The swap chain's buffer, or our own texture when offscreen.
     D3d11Buffer vertices {};
