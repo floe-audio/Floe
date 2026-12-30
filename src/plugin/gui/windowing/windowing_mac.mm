@@ -269,6 +269,12 @@ static Key KeySymToSpecial(NSEvent* event) {
     return k_key_none;
 }
 
+static u32 UnmodifiedKeyCodePoint(NSEvent* event) {
+    // Null if the event has no characters.
+    auto const chars_utf8 = [[[event charactersIgnoringModifiers] lowercaseString] UTF8String];
+    return chars_utf8 ? DecodeUtf8((u8 const*)chars_utf8) : 0u;
+}
+
 static bool FlagDiffers(u32 lhs, u32 rhs, u32 mask) { return (lhs & mask) != (rhs & mask); }
 
 // =========================================================================================================
@@ -619,9 +625,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
     auto const window_location = [self eventLocation:event];
     auto const root_location = [NSEvent mouseLocation];
     auto const special = KeySymToSpecial(event);
-    auto const chars = [event charactersIgnoringModifiers];
-    auto const chars_utf8 = [[chars lowercaseString] UTF8String];
-    u32 const code = special ? special : DecodeUtf8((u8 const*)chars_utf8);
+    u32 const code = special ? special : UnmodifiedKeyCodePoint(event);
 
     Event const press_event {
         .key =
@@ -654,9 +658,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
     auto const window_location = [self eventLocation:event];
     auto const root_location = [NSEvent mouseLocation];
     auto const special = KeySymToSpecial(event);
-    auto const chars = [event charactersIgnoringModifiers];
-    auto const chars_utf8 = [[chars lowercaseString] UTF8String];
-    u32 const code = special ? special : DecodeUtf8((u8 const*)chars_utf8);
+    u32 const code = special ? special : UnmodifiedKeyCodePoint(event);
 
     Event const release_event {
         .key =
@@ -1344,9 +1346,7 @@ static NSEvent* HandleMonitoredKeyEvent(View* view, NSEvent* event) {
 
     bool const is_down = [event type] == NSEventTypeKeyDown;
     auto const special = KeySymToSpecial(event);
-    auto const chars = [event charactersIgnoringModifiers];
-    auto const chars_utf8 = [[chars lowercaseString] UTF8String];
-    u32 const code = special ? special : DecodeUtf8((u8 const*)chars_utf8);
+    u32 const code = special ? special : UnmodifiedKeyCodePoint(event);
 
     auto const window_location = [wrapper_view eventLocation:event];
     auto const root_location = [NSEvent mouseLocation];
