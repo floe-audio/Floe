@@ -1357,10 +1357,12 @@ static Status HandleSelectionRequest(World const* world, View* view, XSelectionR
     auto const atoms = &world->impl->atoms;
 
     auto const board = SelectionClipboard(view, request->selection);
+    auto property = request->property;
 
-    if (!board) return Status::UnknownError;
-
-    if (request->target == atoms->targets) {
+    if (!board) {
+        // A property of None tells the requestor that the request was refused.
+        property = k_x11_none;
+    } else if (request->target == atoms->targets) {
         XChangeProperty(world->impl->display,
                         request->requestor,
                         request->property,
@@ -1388,7 +1390,7 @@ static Status HandleSelectionRequest(World const* world, View* view, XSelectionR
         .requestor = request->requestor,
         .selection = request->selection,
         .target = request->target,
-        .property = request->property,
+        .property = property,
         .time = request->time,
     };
 
