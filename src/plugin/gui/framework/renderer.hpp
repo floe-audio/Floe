@@ -124,8 +124,7 @@ struct ScissorRect {
 ScissorRect ScissorForClipRect(f32x4 clip_rect, UiSize framebuffer_size);
 
 // Call delete on the result.
-Renderer* CreateNewRendererBgfx();
 Renderer* CreateNewRendererOpenGl();
 Renderer* CreateNewRendererDirect3D9();
-enum class RendererBackend : u8 { Bgfx, OpenGl, Direct3D9, Native, Count };
+enum class RendererBackend : u8 { OpenGl, Direct3D9, Native, Count };
 Renderer* CreateNewRenderer(RendererBackend backend);

@@ -44,24 +44,6 @@ let
       url = "https://github.com/floe-audio/AudioUnitSDK/archive/refs/tags/v1.1.0.tar.gz";
       hash = "sha256-365zSS/a0hFkaAzjfRI62bP+uOJFYXgHb4nS/ElS6d4=";
     };
-    "N-V-__8AAGWdHwpFLhcKRmman91iiYjX9G4gIlvwSFEnzz6N" = fetchZigGit {
-      name = "bgfx";
-      url = "https://github.com/bkaradzic/bgfx";
-      rev = "fbff26d5e5943ce20e4e67b2247100bbfb216ad1";
-      hash = "sha256-2HwXibbeh/pvYyEsmQyNj/hTSuAfppcPmZsQkMsp3zo=";
-    };
-    "N-V-__8AAFpnOQB6_cqjml8VTQsqI9pWa7OWoIL3geoldRHy" = fetchZigGit {
-      name = "bimg";
-      url = "https://github.com/bkaradzic/bimg";
-      rev = "4f1916fca2a0ae1ed9d6e0424323cd45fe2d6ed5";
-      hash = "sha256-H0zSVdxGU8d4pxJXI8AJj/Ly2Js/L5MSGYzfspGfArA=";
-    };
-    "N-V-__8AAEf5TQCNdZyN4RGDyeTw-jnJskEC9uHwZi0qXX9n" = fetchZigGit {
-      name = "bx";
-      url = "https://github.com/bkaradzic/bx";
-      rev = "a5ce3bed947ab1c9e386f1c98f0ed66cf4eb410f";
-      hash = "sha256-DtF+4OLmBxMxy9sj9YWZNOArmQBLYhbfc35nNAS1I5o=";
-    };
     "N-V-__8AAB-JOwBFtOGup87WSc2jjAlPh8eIMTZnpkjysvO1" = fetchzip {
       name = "clap";
       url = "https://github.com/free-audio/clap/archive/refs/tags/1.2.10.tar.gz";

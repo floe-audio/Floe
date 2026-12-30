@@ -10,7 +10,6 @@ const cdb = @import("src/build/combine_cdb_fragments.zig");
 const check_steps = @import("src/build/check_steps.zig");
 const configure_binaries = @import("src/build/configure_binaries.zig");
 const release_artifacts = @import("src/build/release_artifacts.zig");
-const bgfx_shaderc = @import("src/build/bgfx_shaderc.zig");
 const gpu_shaders = @import("src/build/gpu_shaders.zig");
 const build_context = @import("src/build/context.zig");
 
@@ -255,8 +254,6 @@ const FlagsBuilder = struct {
             "-DPUGL_STATIC",
         });
 
-        try self.flags.append(self.allocator, ctx.b.fmt("-DBX_CONFIG_DEBUG={}", .{@intFromBool(ctx.build_mode == .development)}));
-
         try self.flags.appendSlice(self.allocator, &.{
             "-DMINIZ_USE_UNALIGNED_LOADS_AND_STORES=0",
             "-DMINIZ_NO_STDIO",
@@ -463,6 +460,17 @@ fn resolveTargets(b: *std.Build, user_given_target_presets: ?[]const u8) !std.Ar
 
 const linux_use_pkg_config = std.Build.Module.SystemLib.UsePkgConfig.yes;
 
+fn addPkgConfigIncludePaths(b: *std.Build, module: *std.Build.Module, packages: []const []const u8) void {
+    var argv: std.ArrayList([]const u8) = .empty;
+    argv.appendSlice(b.allocator, &.{ "pkg-config", "--cflags-only-I" }) catch @panic("OOM");
+    argv.appendSlice(b.allocator, packages) catch @panic("OOM");
+    var flags = std.mem.tokenizeAny(u8, b.run(argv.items), " \r\n\t");
+    while (flags.next()) |flag| {
+        if (!std.mem.startsWith(u8, flag, "-I")) continue;
+        module.addSystemIncludePath(.{ .cwd_relative = flag[2..] });
+    }
+}
+
 const gen_doc_screenshots_step_name = "script:gen-doc-screenshots";
 const dev_screenshots_dir = constants.floe_cache_relative ++ "/screenshots";
 const generate_manual_step_name = "script:generate-manual";
@@ -562,7 +570,7 @@ pub fn build(b: *std.Build) void {
         .renderer = b.option(
             build_context.GuiRenderer,
             "renderer",
-            "The GUI renderer. legacy: OpenGL/Direct3D 9, which is what we release. bgfx: Vulkan/Metal/Direct3D 11 through bgfx. native: our own Vulkan/Metal/Direct3D 11 renderer. Default is legacy for production builds, native otherwise.",
+            "The GUI renderer. legacy: OpenGL/Direct3D 9, which is what we release. native: our own Vulkan/Metal/Direct3D 11 renderer. Default is legacy for production builds, native otherwise.",
         ) orelse switch (build_mode) {
             .production => .legacy,
             .development, .performance_profiling => .native,
@@ -652,9 +660,6 @@ pub fn build(b: *std.Build) void {
         .dep_portmidi = b.dependency("portmidi", .{}),
         .dep_tracy = b.dependency("tracy", .{}),
         .dep_vst3_sdk = b.dependency("vst3_sdk", .{}),
-        .dep_bx = b.dependency("bx", .{}),
-        .dep_bimg = b.dependency("bimg", .{}),
-        .dep_bgfx = b.dependency("bgfx", .{}),
 
         // Steps are normally on TopLevelSteps, but compile-all is a special case.
         .compile_all = b.step("compile", "Compile all"),
@@ -686,7 +691,6 @@ pub fn build(b: *std.Build) void {
         .create_gh_release = b.step("script:create-gh-release", "Create a GitHub release"),
         .close_released_issues = b.step("script:close-released-issues", "After a release: comment on, unlabel and close GitHub issues labelled awaiting-release"),
         .upload_errors = b.step("script:upload-errors", "Upload error reports to Sentry"),
-        .shaderc = b.step("script:shaderc", "Compile shaders in src/plugin/gui/shaders into .bin.h"),
         .gpu_shaders = b.step("script:gpu-shaders", "Compile the shaders of our own GPU renderer (needs slangc and vkd3d-compiler)"),
         .website_gen = b.step("script:website-generate", "Generate the static JSON for the website"),
         .website_build = b.step("script:website-build", "Build the website"),
@@ -794,25 +798,6 @@ pub fn build(b: *std.Build) void {
         top_level_steps.test_step.dependOn(&b.addRunArtifact(build_code_tests).step);
     }
 
-    // Shader compiler.
-    {
-        const target = if (builtin.target.os.tag == .linux)
-            // It's only possible to compile DX11 shaders on Windows, so we try to use wine if we can.
-            b.resolveTargetQuery(std.Target.Query.parse(.{
-                .arch_os_abi = "x86_64-windows.win10",
-                .cpu_features = "x86_64",
-            }) catch unreachable)
-        else
-            b.graph.host;
-
-        const cfg = TargetConfig.create(&ctx, target, &options);
-
-        const shaderc = bgfx_shaderc.buildShaderC(&ctx, &cfg, .{
-            .bx = buildBx(&ctx, &cfg),
-        });
-        const run = bgfx_shaderc.shaderCRunSteps(&ctx, target.result, shaderc);
-        top_level_steps.shaderc.dependOn(run);
-    }
     gpu_shaders.addCompileStep(b, top_level_steps.gpu_shaders);
 
     // Make release artifacts
@@ -1560,145 +1545,6 @@ fn buildFlac(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
     return lib;
 }
 
-fn bgfxFlags(ctx: *const BuildContext, cfg: *const TargetConfig) []const []const u8 {
-    var flags_builder: FlagsBuilder = FlagsBuilder.init(ctx, cfg, .{
-        .ubsan = false,
-        .gen_cdb_fragments = true,
-    });
-    flags_builder.addFlags(&[_][]const u8{
-        ctx.b.fmt("-DBX_CONFIG_DEBUG={}", .{@intFromBool(ctx.build_mode == .development)}),
-        "-std=c++20",
-        "-fno-sanitize=all",
-        "-Wno-date-time",
-        "-fno-strict-aliasing",
-        "-fno-exceptions",
-        "-fno-rtti",
-        "-Wno-tautological-constant-compare",
-        "-DBGFX_CONFIG_MULTITHREADED=1",
-        "-DBGFX_CONFIG_PROFILER=1", // the profiler callbacks tell us when a frame is finished
-        "-DBIMG_DECODE_ASTC=0", // we don't use ASTC textures and astc-encoder is slow to compile
-        switch (cfg.bgfx_api) {
-            .vulkan => "-DBGFX_CONFIG_RENDERER_VULKAN=1",
-            .metal => "-DBGFX_CONFIG_RENDERER_METAL=1",
-            .direct3d11 => "-DBGFX_CONFIG_RENDERER_DIRECT3D11=1",
-        },
-    });
-    return flags_builder.flags.items;
-}
-
-fn buildBx(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addLibrary(.{
-        .linkage = .static,
-        .name = "bx",
-        .root_module = ctx.b.createModule(cfg.module_options),
-    });
-    lib.root_module.addCSourceFile(.{
-        .file = ctx.dep_bx.path("src/amalgamated.cpp"),
-        .flags = bgfxFlags(ctx, cfg),
-    });
-    lib.root_module.addIncludePath(ctx.dep_bx.path("include"));
-    lib.root_module.addIncludePath(ctx.dep_bx.path("3rdparty"));
-    switch (cfg.target.os.tag) {
-        .macos => {
-            lib.root_module.linkFramework("CoreFoundation", .{});
-            lib.root_module.linkFramework("Foundation", .{});
-            lib.root_module.addIncludePath(ctx.dep_bx.path("include/compat/osx"));
-        },
-        .windows => {
-            lib.root_module.linkSystemLibrary("gdi32", .{});
-            lib.root_module.addIncludePath(ctx.dep_bx.path("include/compat/mingw"));
-        },
-        .linux => {
-            lib.root_module.addIncludePath(ctx.dep_bx.path("include/compat/linux"));
-        },
-        else => {},
-    }
-    lib.root_module.link_libcpp = true;
-    applyUniversalSettings(ctx, lib);
-    return lib;
-}
-
-fn buildBimg(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
-    bx: *std.Build.Step.Compile,
-}) *std.Build.Step.Compile {
-    const lib = ctx.b.addLibrary(.{
-        .linkage = .static,
-        .name = "bimg",
-        .root_module = ctx.b.createModule(cfg.module_options),
-    });
-
-    const flags = bgfxFlags(ctx, cfg);
-
-    lib.root_module.addCSourceFiles(.{
-        .root = ctx.dep_bimg.path("src"),
-        .files = &.{
-            "image.cpp",
-            "image_gnf.cpp",
-        },
-        .flags = flags,
-    });
-
-    lib.root_module.linkLibrary(deps.bx);
-    lib.root_module.addIncludePath(ctx.dep_bx.path("include"));
-    lib.root_module.addIncludePath(ctx.dep_bx.path("3rdparty"));
-    lib.root_module.addIncludePath(ctx.dep_bimg.path("include"));
-    lib.root_module.addIncludePath(ctx.dep_bimg.path("3rdparty"));
-    lib.root_module.addIncludePath(ctx.dep_bimg.path("3rdparty/astc-encoder/include"));
-    lib.root_module.link_libcpp = true;
-    applyUniversalSettings(ctx, lib);
-
-    return lib;
-}
-
-fn buildBgfx(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
-    bx: *std.Build.Step.Compile,
-    bimg: *std.Build.Step.Compile,
-}) *std.Build.Step.Compile {
-    const flags = bgfxFlags(ctx, cfg);
-
-    const lib = ctx.b.addLibrary(.{
-        .linkage = .static,
-        .name = "bgfx",
-        .root_module = ctx.b.createModule(cfg.module_options),
-    });
-
-    lib.root_module.addCSourceFile(.{
-        .file = ctx.dep_bgfx.path(
-            if (cfg.target.os.tag == .macos) "src/amalgamated.mm" else "src/amalgamated.cpp",
-        ),
-        .flags = flags,
-    });
-
-    switch (cfg.target.os.tag) {
-        .linux => {
-            lib.root_module.linkSystemLibrary("x11", .{ .use_pkg_config = linux_use_pkg_config });
-            lib.root_module.linkSystemLibrary("xcb", .{ .use_pkg_config = linux_use_pkg_config });
-            lib.root_module.linkSystemLibrary("vulkan", .{ .use_pkg_config = linux_use_pkg_config });
-        },
-        .windows => {
-            lib.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/directx-headers/include/directx"));
-        },
-        .macos => {
-            lib.root_module.linkFramework("QuartzCore", .{});
-            lib.root_module.linkFramework("IOKit", .{});
-            lib.root_module.linkFramework("Metal", .{});
-            lib.root_module.linkFramework("OpenGL", .{});
-            lib.root_module.linkFramework("Cocoa", .{});
-        },
-        else => {},
-    }
-
-    lib.root_module.linkLibrary(deps.bx);
-    lib.root_module.linkLibrary(deps.bimg);
-    lib.root_module.addIncludePath(ctx.dep_bx.path("include"));
-    lib.root_module.addIncludePath(ctx.dep_bimg.path("include"));
-    lib.root_module.addIncludePath(ctx.dep_bgfx.path("include"));
-    lib.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty"));
-    lib.root_module.addIncludePath(ctx.dep_bgfx.path("3rdparty/khronos"));
-    applyUniversalSettings(ctx, lib);
-    return lib;
-}
-
 fn buildFftConvolver(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
     const lib = ctx.b.addLibrary(.{
         .linkage = .static,
@@ -1889,7 +1735,6 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
     pugl: *std.Build.Step.Compile,
     stb_image: *std.Build.Step.Compile,
     vitfx: *std.Build.Step.Compile,
-    bgfx: *std.Build.Step.Compile,
     foundation_pch: ?PrecompiledHeader = null,
 }) *std.Build.Step.Compile {
     const lib = ctx.b.addLibrary(.{
@@ -1991,7 +1836,6 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "gui/framework/layout.cpp",
             "gui/framework/renderer.cpp",
             "gui/framework/renderer_native.cpp",
-            "gui/framework/renderer_bgfx.cpp",
             "clap_interface/hosting_tests.cpp",
             "clap_interface/plugin.cpp",
             "clap_interface/plugin_benchmarks.cpp",
@@ -2045,7 +1889,6 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                     "gui/framework/app_window_windows.cpp",
                     "gui/framework/renderer_direct3d9.cpp",
                     "gui/framework/renderer_direct3d11.cpp",
-                    "gui/framework/renderer_bgfx_init_window_windows.cpp",
                 },
                 .flags = flags,
             });
@@ -2058,11 +1901,12 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                 .files = &[_][]const u8{
                     "gui/framework/app_window_linux.cpp",
                     "gui/framework/renderer_opengl.cpp",
-                    "gui/framework/renderer_bgfx_init_window_linux.cpp",
                     "gui/framework/renderer_vulkan.cpp",
                 },
                 .flags = flags,
             });
+            // Headers only: the renderer loads these libraries at runtime rather than linking them.
+            addPkgConfigIncludePaths(ctx.b, lib.root_module, &.{ "vulkan", "xcb" });
         },
         .macos => {
             lib.root_module.addCSourceFiles(.{
@@ -2070,7 +1914,6 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                 .files = &[_][]const u8{
                     "gui/framework/app_window_mac.mm",
                     "gui/framework/renderer_opengl.cpp",
-                    "gui/framework/renderer_bgfx_init_window_macos.mm",
                     "gui/framework/renderer_metal.mm",
                 },
                 .flags = FlagsBuilder.init(ctx, cfg, .{
@@ -2143,10 +1986,6 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
     lib.root_module.addObject(deps.embedded_files);
     lib.root_module.linkLibrary(deps.tracy);
     lib.root_module.linkLibrary(deps.pugl);
-    lib.root_module.linkLibrary(deps.bgfx);
-    lib.root_module.addIncludePath(ctx.dep_bx.path("include"));
-    lib.root_module.addIncludePath(ctx.dep_bimg.path("include"));
-    lib.root_module.addIncludePath(ctx.dep_bgfx.path("include"));
     lib.root_module.addObject(deps.stb_image);
     lib.root_module.linkLibrary(deps.vitfx);
     applyUniversalSettings(ctx, lib);
@@ -3329,9 +3168,6 @@ fn doTarget(
         ctx.native_archiver = buildArchiver(ctx, cfg, .{ .miniz = miniz });
     }
 
-    const bx = buildBx(ctx, cfg);
-    const bimg = buildBimg(ctx, cfg, .{ .bx = bx });
-    const bgfx = buildBgfx(ctx, cfg, .{ .bx = bx, .bimg = bimg });
 
     const shared = buildShared(ctx, cfg, .{
         .dr_wav = dr_wav,
@@ -3351,7 +3187,6 @@ fn doTarget(
         .pugl = pugl,
         .stb_image = stb_image,
         .vitfx = vitfx,
-        .bgfx = bgfx,
         .foundation_pch = foundation_pch,
     });
 

@@ -32,7 +32,6 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterAudioUtilsTests)                                                                               \
     X(RegisterAutosaveTests)                                                                                 \
     X(RegisterBandlimitedOscillatorTests)                                                                    \
-    X(RegisterBgfxRendererTests)                                                                             \
     X(RegisterBitCrushTests)                                                                                 \
     X(RegisterBitsetTests)                                                                                   \
     X(RegisterBoundedListTests)                                                                              \

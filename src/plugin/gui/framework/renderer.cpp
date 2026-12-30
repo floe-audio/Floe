@@ -58,7 +58,6 @@ ScissorRect ScissorForClipRect(f32x4 clip_rect, UiSize framebuffer_size) {
 
 Renderer* CreateNewRenderer(RendererBackend backend) {
     switch (backend) {
-        case RendererBackend::Bgfx: return CreateNewRendererBgfx();
         case RendererBackend::OpenGl: return CreateNewRendererOpenGl();
         case RendererBackend::Direct3D9: return CreateNewRendererDirect3D9();
         case RendererBackend::Native: return CreateNativeRenderer();

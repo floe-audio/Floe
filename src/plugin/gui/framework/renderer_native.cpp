@@ -308,27 +308,15 @@ TEST_CASE(TestNativeRenderer) {
                         renderer->graphics_device_info);
     }
 
-    SUBCASE("matches bgfx") {
-        auto const ours = TRY(RenderTestScene(*renderer, arena));
-
-        auto* bgfx_renderer = CreateNewRendererBgfx();
-        DEFER { delete bgfx_renderer; };
-        TRY(bgfx_renderer->Init(k_test_window_size, nullptr, nullptr));
-        auto const theirs = TRY(RenderTestScene(*bgfx_renderer, arena));
-
-        REQUIRE(ours.size == theirs.size);
-        usize num_different = 0;
-        int max_difference = 0;
-        for (auto const index : Range(ours.rgb.size)) {
-            auto const difference = Abs((int)ours.rgb[index] - (int)theirs.rgb[index]);
-            if (difference) ++num_different;
-            max_difference = Max(max_difference, difference);
-        }
-        tester.log.Info("{} of {} channel values differ from bgfx, by at most {}",
-                        num_different,
-                        ours.rgb.size,
-                        max_difference);
-        CHECK_LTE(max_difference, 1);
+    SUBCASE("draws the scene") {
+        auto const pixels = TRY(RenderTestScene(*renderer, arena));
+        REQUIRE(pixels.size == k_test_window_size);
+        REQUIRE_EQ(pixels.rgb.size, (usize)k_test_window_size.width * k_test_window_size.height * 3);
+        // Nothing but the background covers the bottom-right corner.
+        auto const corner = pixels.rgb.SubSpan(pixels.rgb.size - 3);
+        CHECK_EQ(corner[0], 0x20);
+        CHECK_EQ(corner[1], 0x30);
+        CHECK_EQ(corner[2], 0x50);
     }
 
     SUBCASE("screenshot of a region") {

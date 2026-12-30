@@ -12,9 +12,7 @@ pub const BuildMode = enum {
     production, // a.k.a.: release, end-user, for-distribution
 };
 
-pub const BgfxApi = enum { vulkan, direct3d11, metal };
-
-pub const GuiRenderer = enum { legacy, bgfx, native };
+pub const GuiRenderer = enum { legacy, native };
 
 pub const Options = struct {
     build_mode: BuildMode,
@@ -75,9 +73,6 @@ pub const BuildContext = struct {
     dep_portmidi: *std.Build.Dependency,
     dep_tracy: *std.Build.Dependency,
     dep_vst3_sdk: *std.Build.Dependency,
-    dep_bx: *std.Build.Dependency,
-    dep_bimg: *std.Build.Dependency,
-    dep_bgfx: *std.Build.Dependency,
 
     // The compile-all top-level step is special in that it lives on the context.
     compile_all: *std.Build.Step,
@@ -112,7 +107,6 @@ pub const TopLevelSteps = struct {
     create_gh_release: *std.Build.Step,
     close_released_issues: *std.Build.Step,
     upload_errors: *std.Build.Step,
-    shaderc: *std.Build.Step,
     gpu_shaders: *std.Build.Step,
     website_gen: *std.Build.Step,
     website_build: *std.Build.Step,
@@ -168,12 +162,6 @@ pub const TargetConfig = struct {
             break :blk std_extras.pathFromRoot(ctx.b, path);
         };
 
-        const bgfx_api: BgfxApi = switch (resolved_target.result.os.tag) {
-            .windows => .direct3d11,
-            .macos => .metal,
-            .linux => .vulkan,
-            else => .vulkan,
-        };
         const result: TargetConfig = .{
             .floe_config_h = ctx.b.addConfigHeader(.{
                 .style = .blank,
@@ -194,11 +182,7 @@ pub const TargetConfig = struct {
                 .FLOE_PROJECT_CACHE_PATH = std_extras.pathFromRoot(ctx.b, constants.floe_cache_relative),
                 .FLOE_VENDOR = constants.floe_vendor,
                 .FLOE_CLAP_ID = constants.floe_clap_id,
-                .FLOE_RENDERER_BGFX = options.renderer == .bgfx,
                 .FLOE_RENDERER_NATIVE = options.renderer == .native,
-                .FLOE_BGFX_API_METAL = bgfx_api == .metal,
-                .FLOE_BGFX_API_VULKAN = bgfx_api == .vulkan,
-                .FLOE_BGFX_API_DIRECT3D11 = bgfx_api == .direct3d11,
                 .IS_WINDOWS = target.os.tag == .windows,
                 .IS_MACOS = target.os.tag == .macos,
                 .IS_LINUX = target.os.tag == .linux,
@@ -225,7 +209,6 @@ pub const TargetConfig = struct {
             },
             .resolved_target = resolved_target,
             .target = resolved_target.result,
-            .bgfx_api = bgfx_api,
             .cdb_fragments_dir = cdb_fragments_dir,
             .cdb_dir = cdb.cdbDirPath(ctx.b, target, config_hash),
             .precompiled_headers_dir = ctx.b.pathJoin(&.{
@@ -242,7 +225,6 @@ pub const TargetConfig = struct {
     module_options: std.Build.Module.CreateOptions,
     resolved_target: std.Build.ResolvedTarget,
     target: std.Target,
-    bgfx_api: BgfxApi,
     // Absolute.
     cdb_fragments_dir: []const u8,
     // Relative to the build root.

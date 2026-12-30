@@ -1196,18 +1196,6 @@ static RendererBackend ChooseRendererBackend(bool offscreen) {
     if constexpr (FLOE_RENDERER_NATIVE)
         return NativeRendererSupported(offscreen) ? RendererBackend::Native : k_legacy_renderer_backend;
 
-    if constexpr (FLOE_RENDERER_BGFX) {
-        if constexpr (IS_MACOS) {
-            // bgfx only supports macOS 13 (Darwin version 22) and above. We use our old OpenGL backend
-            // for older systems. We've only ever seen kernel_version in the format x.x.x, so we can
-            // reasonably assume that this simple parsing will work. If it doesn't, it's likely something
-            // newer.
-            auto const darwin_version = ParseInt(GetOsInfo().kernel_version, ParseIntBase::Decimal);
-            if (darwin_version && darwin_version.Value() < 22) return k_legacy_renderer_backend;
-        }
-        return RendererBackend::Bgfx;
-    }
-
     return k_legacy_renderer_backend;
 }
 
@@ -1270,7 +1258,6 @@ ErrorCodeOr<void> Init(AppWindow& window) {
             }
             break;
         }
-        case RendererBackend::Bgfx:
         case RendererBackend::Native:
         case RendererBackend::Direct3D9: {
             TRY(Required(puglSetBackend(window.view, puglStubBackend())));
@@ -1335,7 +1322,6 @@ void Deinit(AppWindow& window) {
 
 bool OffscreenSupported() {
     switch (ChooseRendererBackend(true)) {
-        case RendererBackend::Bgfx:
         case RendererBackend::Native: return true;
         case RendererBackend::OpenGl:
         case RendererBackend::Direct3D9: return false;
@@ -1426,11 +1412,11 @@ ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine) {
             TRY(Required(puglRealize(window.view)));
             if constexpr (IS_MACOS) {
                 // Pugl's macOS child views only dispatch PUGL_CONFIGURE once the draw view is reshaped.
-                // NSOpenGLView reshapes on init, but the stub view (used by bgfx) doesn't, so the first
-                // drawRect would dispatch PUGL_EXPOSE before any configure and trip pugl's stage assertion.
-                // Setting the current size dispatches the configure.
-                // It also sizes the view for the display it's actually on: Pugl realises it using the scale
-                // factor of whichever screen has keyboard focus.
+                // NSOpenGLView reshapes on init, but the stub view (used by the native renderer) doesn't, so
+                // the first drawRect would dispatch PUGL_EXPOSE before any configure and trip pugl's stage
+                // assertion. Setting the current size dispatches the configure. It also sizes the view for
+                // the display it's actually on: Pugl realises it using the scale factor of whichever screen
+                // has keyboard focus.
                 if (!ApplyClapSizeToView(window, GetClapSize(window)))
                     return ErrorCode {AppWindowErrorCode::UnknownError};
             }
