@@ -647,6 +647,7 @@ void GuiUpdate(GuiState& g) {
             .sample_library_server = g.shared_engine_systems.sample_library_server,
             .preset_server = g.shared_engine_systems.preset_server,
             .library_images = g.library_images,
+            .item_previews = g.item_previews,
             .prefs = g.prefs,
             .engine = g.engine,
             .notifications = g.notifications,

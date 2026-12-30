@@ -25,6 +25,7 @@ struct PresetBrowserContext {
     sample_lib_server::Server& sample_library_server;
     PresetServer& preset_server;
     LibraryImagesTable& library_images;
+    ItemPreviewsTable& item_previews;
     prefs::Preferences& prefs;
     Engine& engine;
     Notifications& notifications;

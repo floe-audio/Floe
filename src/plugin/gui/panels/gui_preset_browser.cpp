@@ -421,6 +421,23 @@ void PresetFolderRightClickMenu(GuiBuilder& builder,
     }
 }
 
+static ItemPreviewSource PreviewSource(PresetBrowserContext const& context,
+                                       PresetFolder const& folder,
+                                       PresetFolder::Preset const& preset,
+                                       Arena& arena) {
+    // Without all of its libraries it wouldn't sound as it should. It can be previewed once they're
+    // installed.
+    for (auto const [library, _] : preset.used_libraries) {
+        auto const lib = context.frame_context.lib_table.Find(library);
+        if (!lib || !*lib) return {};
+    }
+    return {
+        .type = ItemPreviewSourceType::Preset,
+        .path = folder.FullPathForPreset(preset, arena),
+        .content_hash = preset.file_hash,
+    };
+}
+
 void PresetBrowserItems(GuiBuilder& builder, PresetBrowserContext& context, PresetBrowserState& state) {
     auto const root = DoBrowserItemsRoot(builder);
 
@@ -568,6 +585,10 @@ void PresetBrowserItems(GuiBuilder& builder, PresetBrowserContext& context, Pres
                             AppendOrDrop(icons, ItemIcon {String(ICON_FA_TRIANGLE_EXCLAMATION)});
 
                         icons;
+                    }),
+                    .previews = &context.item_previews,
+                    .preview_source = FunctionRef<ItemPreviewSource()>([&]() -> ItemPreviewSource {
+                        return PreviewSource(context, *preset_folder->folder, preset, builder.arena);
                     }),
                 });
 
@@ -1153,6 +1174,7 @@ void DoPresetBrowser(GuiBuilder& builder, PresetBrowserContext& context, PresetB
                        .preferences = context.prefs,
                        .store = context.persistent_store,
                        .state = state.common_state,
+                       .item_previews = &context.item_previews,
                    },
                    BrowserPopupOptions {
                        .height = ({
