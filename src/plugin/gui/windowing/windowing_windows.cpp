@@ -66,8 +66,6 @@ static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPAR
 
 static void RemoveKeyboardHook(View* view);
 
-#ifdef UNICODE
-
 using ArgStringChar = wchar_t;
 
 static ArgStringChar* NewArgString(char const* utf8) {
@@ -82,16 +80,6 @@ static ArgStringChar* NewArgString(char const* utf8) {
 }
 
 static void FreeArgString(ArgStringChar* arg_string) { free(arg_string); }
-
-#else
-
-using ArgStringChar = char const;
-
-static ArgStringChar* NewArgString(char const* utf8) { return utf8; }
-
-static void FreeArgString(ArgStringChar*) {}
-
-#endif
 
 static char* WideCharToUtf8(wchar_t const* wide_string, usize* len) {
     auto const num_bytes = WideCharToMultiByte(CP_UTF8, 0, wide_string, -1, nullptr, 0, nullptr, nullptr);
