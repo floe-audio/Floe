@@ -309,13 +309,12 @@ TEST_CASE(TestIntToString) {
           "FEDCBA"_s);
     CHECK(to_string(-255, {.base = IntToStringOptions::Base::Hexadecimal}) == "-ff"_s);
 
-    CHECK_EQ(String(IntToString((s8)-128)), "-128"_s);
-    CHECK_EQ(String(IntToString((s32)(-2147483647 - 1))), "-2147483648"_s);
-    CHECK_EQ(String(IntToString((s64)(-9223372036854775807LL - 1))), "-9223372036854775808"_s);
-    CHECK_EQ(String(IntToString((s64)(-9223372036854775807LL - 1),
-                                {.base = IntToStringOptions::Base::Hexadecimal})),
+    CHECK_EQ(IntToString((s8)-128), "-128"_s);
+    CHECK_EQ(IntToString((s32)(-2147483647 - 1)), "-2147483648"_s);
+    CHECK_EQ(IntToString((s64)(-9223372036854775807LL - 1)), "-9223372036854775808"_s);
+    CHECK_EQ(IntToString((s64)(-9223372036854775807LL - 1), {.base = IntToStringOptions::Base::Hexadecimal}),
              "-8000000000000000"_s);
-    CHECK_EQ(String(IntToString(~(u64)0)), "18446744073709551615"_s);
+    CHECK_EQ(IntToString(~(u64)0), "18446744073709551615"_s);
     return k_success;
 }
 
