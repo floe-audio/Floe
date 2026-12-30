@@ -32,6 +32,11 @@ struct TexturePixels {
     ReleaseFunction release;
 };
 
+// Draws a window's draw lists with the GPU. Floe is a plugin, so a renderer runs on the host's main thread,
+// which also runs the host's own GUI and other plugins: it must never wait on the GPU or the display, and
+// skips a frame instead. A process can have several Floe windows open at once, and the host can hide any of
+// them, so one window must never slow down another. Textures can disappear between frames, for example when
+// the window is resized or the graphics device is lost, and the GUI recreates them when it needs them.
 struct Renderer {
     Renderer(TextureHandle invalid_texture) : invalid_texture(invalid_texture) {}
     virtual ~Renderer() {}
