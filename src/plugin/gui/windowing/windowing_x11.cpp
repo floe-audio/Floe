@@ -541,12 +541,11 @@ Status windowing::Realize(View* view) {
                         2);
     }
 
-    // Flush before returning for two reasons: so that hints are available to the view's parent via the X
-    // server during embedding, and so that the X server has a chance to create the window (and make its
-    // actual position and size known) before any children are created. Potential bugs aside, this increases
-    // the chances that an application will be cleanly configured once on startup with the correct position
-    // and size.
-    XFlush(display);
+    // Sync before returning for two reasons: so that hints are available to the view's parent via the X
+    // server during embedding, and so that the X server has created the window (and made its actual position
+    // and size known) before any children are created. A flush isn't enough: children can be created from
+    // another connection, and the server doesn't order requests between connections.
+    XSync(display, False);
     return status;
 }
 

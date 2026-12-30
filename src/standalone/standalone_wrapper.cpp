@@ -6,6 +6,7 @@
 #include <clap/events.h>
 #include <clap/ext/gui.h>
 #include <clap/ext/params.h>
+#include <clap/ext/posix-fd-support.h>
 #include <clap/ext/state.h>
 #include <clap/ext/thread-check.h>
 #include <clap/ext/timer-support.h>
@@ -51,22 +52,6 @@
 // plugin instance, GUI) can be loaded and unloaded multiple times to support hot-reloading.
 
 constexpr UiSize32 k_invalid_ui_size = {0, 0};
-
-static windowing::Status UpdateGuiWorld(windowing::World* world) {
-    constexpr f64 k_max_wait_seconds = 1.0 / 60.0;
-#if IS_LINUX
-    // On X11, Update only draws once its whole timeout has passed, which would delay the response to
-    // every input. So we wait for the first event ourselves.
-    auto display = (Display*)windowing::GetNativeWorld(world);
-    if (!XPending(display)) {
-        pollfd fd {.fd = ConnectionNumber(display), .events = POLLIN, .revents = 0};
-        poll(&fd, 1, (int)(k_max_wait_seconds * 1000));
-    }
-    return windowing::Update(world, 0);
-#else
-    return windowing::Update(world, k_max_wait_seconds);
-#endif
-}
 
 struct ClapEntrySource {
     clap_plugin_entry const* entry; // always valid after construction
@@ -155,6 +140,25 @@ struct PluginInstance {
             },
     };
 
+    BoundedArray<int, 4> posix_fds {};
+
+    clap_host_posix_fd_support const host_posix_fd_support {
+        .register_fd =
+            [](clap_host_t const* h, int fd, clap_posix_fd_flags_t flags) {
+                auto& inst = *(PluginInstance*)h->host_data;
+                ASSERT(inst.plugin_created);
+                ASSERT_EQ(flags, (clap_posix_fd_flags_t)CLAP_POSIX_FD_READ);
+                return TryAppend(inst.posix_fds, fd);
+            },
+        .modify_fd = [](clap_host_t const*, int, clap_posix_fd_flags_t) { return false; },
+        .unregister_fd =
+            [](clap_host_t const* h, int fd) {
+                auto& inst = *(PluginInstance*)h->host_data;
+                ASSERT(inst.plugin_created);
+                return RemoveValueIf(inst.posix_fds, [&](int other) { return other == fd; }) != 0;
+            },
+    };
+
     clap_host_t host {
         .clap_version = CLAP_VERSION,
         .host_data = this,
@@ -173,9 +177,10 @@ struct PluginInstance {
                 return &inst.host_gui;
             else if (NullTermStringsEqual(extension_id, CLAP_EXT_THREAD_CHECK))
                 return &inst.host_thread_check;
-            // A windowed GUI is driven by our shared windowing world, so timers would double-update it.
-            else if (NullTermStringsEqual(extension_id, CLAP_EXT_TIMER_SUPPORT) && inst.offscreen_gui)
+            else if (NullTermStringsEqual(extension_id, CLAP_EXT_TIMER_SUPPORT))
                 return &inst.host_timer_support;
+            else if (IS_LINUX && NullTermStringsEqual(extension_id, CLAP_EXT_POSIX_FD_SUPPORT))
+                return &inst.host_posix_fd_support;
             else if (NullTermStringsEqual(extension_id, k_floe_clap_extension_id))
                 return &inst.floe_host_ext;
 
@@ -706,7 +711,6 @@ static ErrorCodeOr<void> LoadPluginInstance(Standalone& standalone, Optional<Str
     }
 
     TRY(CreateGuiWorldAndView(standalone));
-    inst->floe_host_ext.windowing_world = standalone.gui_world;
     inst->floe_host_ext.fixed_window_size = standalone.fixed_window_size.HasValue();
 
     TRY_CLAP(inst->gui->create(inst->plugin, k_supported_gui_api, false));
@@ -832,6 +836,39 @@ static void UnloadPluginInstance(Standalone& standalone) {
 
     inst->entry_source.entry->deinit();
     if (inst->entry_source.library_handle) UnloadLibrary(*inst->entry_source.library_handle);
+}
+
+// Waits a short time for events, then handles them.
+static windowing::Status UpdateGui(Standalone& standalone) {
+    constexpr f64 k_max_wait_seconds = 1.0 / 60.0;
+#if IS_LINUX
+    // On X11, Update only draws once its whole timeout has passed, which would delay the response to
+    // every input. It also doesn't know about the plugin's own connection. So we do the waiting ourselves.
+    auto* const inst = standalone.plugin_instance;
+    auto const display = (Display*)windowing::GetNativeWorld(standalone.gui_world);
+
+    BoundedArray<pollfd, 5> poll_fds {};
+    Append(poll_fds, {.fd = ConnectionNumber(display), .events = POLLIN, .revents = 0});
+    if (inst)
+        for (auto const fd : inst->posix_fds)
+            Append(poll_fds, {.fd = fd, .events = POLLIN, .revents = 0});
+
+    // Xlib may have already read events from the socket.
+    auto const timeout_ms = XPending(display) ? 0 : (int)(k_max_wait_seconds * 1000);
+    if (poll(poll_fds.data, poll_fds.size, timeout_ms) > 0 && inst) {
+        auto const fd_ext =
+            (clap_plugin_posix_fd_support const*)inst->plugin->get_extension(inst->plugin,
+                                                                             CLAP_EXT_POSIX_FD_SUPPORT);
+        for (auto const& poll_fd : poll_fds.Items().SubSpan(1)) {
+            // The plugin may unregister its descriptors from inside on_fd.
+            if (poll_fd.revents && Contains(inst->posix_fds, poll_fd.fd) && fd_ext && fd_ext->on_fd)
+                fd_ext->on_fd(inst->plugin, poll_fd.fd, CLAP_POSIX_FD_READ);
+        }
+    }
+    return windowing::Update(standalone.gui_world, 0);
+#else
+    return windowing::Update(standalone.gui_world, k_max_wait_seconds);
+#endif
 }
 
 static void HotReloadPlugin(Standalone& standalone, Optional<String> dso_path, Arena& arena) {
@@ -1480,7 +1517,7 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
         if (!standalone.gui_world) {
             SleepThisThread(16);
         } else {
-            auto const st = UpdateGuiWorld(standalone.gui_world);
+            auto const st = UpdateGui(standalone);
             if (st != windowing::Status::Success && st != windowing::Status::Failure) return ErrorCode {st};
         }
 

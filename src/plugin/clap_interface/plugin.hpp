@@ -73,8 +73,6 @@ struct HostDeviceInfo {
 };
 
 struct FloeClapExtensionHost {
-    // Optional. If null, the plugin creates its own.
-    void* windowing_world;
     void* context;
 
     // The host has fixed the window size: don't shrink it to fit the screen or resize it from preferences.

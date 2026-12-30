@@ -1024,11 +1024,6 @@ static windowing::Status EventHandler(windowing::View* view, windowing::Event co
     }
 }
 
-static bool HostProvidesWorld(AppWindow const& window) {
-    auto const floe_host = CustomFloeHost(window.host);
-    return floe_host && floe_host->windowing_world;
-}
-
 // Always from the OS, for the display the window is on. A host can tell us a scale factor through CLAP's
 // set_scale, but not every host or plugin-format wrapper does, and we can't check those that do.
 f64 ScaleFactor(AppWindow& window, void* native_parent_hint) {
@@ -1235,17 +1230,9 @@ ErrorCodeOr<void> Init(AppWindow& window) {
     ASSERT(!window.clap_timer_id);
     ASSERT(!window.clap_posix_fd);
 
-    if (HostProvidesWorld(window)) {
-        window.world = (windowing::World*)CustomFloeHost(window.host)->windowing_world;
-    } else {
-        window.world = windowing::NewWorld(windowing::WorldType::Module, 0);
-        if (window.world == nullptr) return ErrorCode {AppWindowErrorCode::UnknownError};
-        windowing::SetWorldString(window.world,
-                                  windowing::StringHint::ClassName,
-                                  AppWindow::k_window_class_name);
-        window.world = window.world;
-        LogInfo(ModuleName::Gui, "creating new world");
-    }
+    window.world = windowing::NewWorld(windowing::WorldType::Module, 0);
+    if (window.world == nullptr) return ErrorCode {AppWindowErrorCode::UnknownError};
+    windowing::SetWorldString(window.world, windowing::StringHint::ClassName, AppWindow::k_window_class_name);
 
     window.view = windowing::NewView(window.world);
     if (window.view == nullptr) Panic("out of memory");
@@ -1352,8 +1339,7 @@ void Deinit(AppWindow& window) {
         return;
     }
 
-    if (!HostProvidesWorld(window)) {
-        LogInfo(ModuleName::Gui, "freeing world");
+    if (window.world) {
         windowing::FreeWorld(window.world);
         window.world = nullptr;
     }
