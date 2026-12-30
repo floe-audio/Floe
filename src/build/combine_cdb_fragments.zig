@@ -47,7 +47,7 @@ pub fn combineCdbFragments(io: std.Io, root: std.Io.Dir, options: CombineOptions
     var cdb_dir = try root.openDir(io, options.cdb_dir, .{});
     defer cdb_dir.close(io);
 
-    var lock_file = try cdb_dir.createFile(io, "lock", .{ .lock = .exclusive, .truncate = false });
+    var lock_file = try openLockFile(io, cdb_dir);
     defer lock_file.close(io);
 
     const fragments = try readFragments(io, arena, root, options.fragments_dir);
@@ -78,6 +78,19 @@ pub fn combineCdbFragments(io: std.Io, root: std.Io.Dir, options: CombineOptions
     if (options.active_cdb_file) |active| {
         _ = cdb_dir.updateFile(io, cdb_filename, root, active, .{}) catch |err| switch (err) {
             error.FileNotFound => {},
+            else => return err,
+        };
+    }
+}
+
+// On macOS, creating a file fails with ENOENT if another thread or process is creating it at the same time.
+// std.Build.Cache has a workaround for the same race.
+fn openLockFile(io: std.Io, cdb_dir: std.Io.Dir) !std.Io.File {
+    const max_attempts = 100;
+    var attempt: usize = 1;
+    while (true) : (attempt += 1) {
+        return cdb_dir.createFile(io, "lock", .{ .lock = .exclusive, .truncate = false }) catch |err| switch (err) {
+            error.FileNotFound => if (attempt < max_attempts) continue else return err,
             else => return err,
         };
     }
@@ -556,7 +569,10 @@ test "combining from several threads while fragments are being written loses not
     const Combiner = struct {
         fn run(f: *TestFixture, compiling: *std.atomic.Value(bool), failed: *std.atomic.Value(bool)) void {
             while (compiling.load(.acquire))
-                combineCdbFragments(TestFixture.io, f.tmp.dir, TestFixture.options) catch failed.store(true, .release);
+                combineCdbFragments(TestFixture.io, f.tmp.dir, TestFixture.options) catch |err| {
+                    std.debug.print("combining failed: {any}\n", .{err});
+                    failed.store(true, .release);
+                };
         }
     };
 
