@@ -150,9 +150,6 @@ f64 ScaleFactor(AppWindow const& window, void* native_parent_hint);
 // CLAP pixels. native_window is a best-effort hint for which monitor; may be null.
 UiSize DefaultClapSize(void* native_window);
 
-// Called after a size has been given to the windowing layer for a realised view.
-void OnSizeApplied(AppWindow& window);
-
 // CLAP pixels. native_window is a best-effort hint for which monitor; may be null.
 Optional<UiSize> ScreenSizeClapPixels(windowing::World* world, void* native_window);
 

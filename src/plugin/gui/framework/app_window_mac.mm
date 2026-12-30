@@ -320,19 +320,6 @@ f64 ScaleFactor(AppWindow const& window, void* native_parent_hint) {
     return screen ? [screen backingScaleFactor] : 1.0;
 }
 
-void OnSizeApplied(AppWindow& window) {
-    auto const wrapper_view = (__bridge NSView*)(void*)windowing::GetNativeView(window.view);
-    if (!wrapper_view) return;
-
-    // The windowing layer sizes its wrapper view using the screen's scale factor, but the draw view inside it
-    // using the view's own backing scale. When those disagree (the view isn't in a window yet, or its window
-    // is between displays) the draw view ends up a different size to the wrapper: the GUI is drawn zoomed-in
-    // and cropped, or shrunk into a corner. Autoresizing then preserves the difference. The draw view should
-    // always exactly fill the wrapper.
-    for (NSView* draw_view in wrapper_view.subviews)
-        if (!NSEqualRects(draw_view.frame, wrapper_view.bounds)) [draw_view setFrame:wrapper_view.bounds];
-}
-
 void InitNativeState(AppWindow& window) { window.native_state = new NativeAppWindowState {}; }
 
 void DeinitNativeState(AppWindow& window) { delete window.native_state; }

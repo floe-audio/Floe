@@ -1551,7 +1551,17 @@ static Status SetWindowSize(View* view, u32 width, u32 height) {
         [impl->window dispatchCurrentConfiguration];
     }
 
-    return DispatchCurrentChildViewConfiguration(view);
+    auto const status = DispatchCurrentChildViewConfiguration(view);
+
+    // The wrapper is sized using the screen's scale factor but the draw view using its own backing scale.
+    // When those disagree (the view isn't in a window yet, or its window is between displays) the draw view
+    // would be a different size to the wrapper: the GUI is drawn zoomed-in and cropped, or shrunk into a
+    // corner, and autoresizing then preserves the difference. The draw view should always fill the wrapper.
+    if (impl->wrapper_view && impl->draw_view &&
+        !NSEqualRects([impl->draw_view frame], [impl->wrapper_view bounds]))
+        [impl->draw_view setFrame:[impl->wrapper_view bounds]];
+
+    return status;
 }
 
 Status windowing::SetPositionHint(View* view, PositionHint hint, int x, int y) {

@@ -1109,7 +1109,6 @@ static bool ApplyClapSizeToView(AppWindow& window, UiSize clap_size) {
                                                windowing::SizeHint::Current,
                                                physical_size.width,
                                                physical_size.height);
-    native::OnSizeApplied(window);
     return status == windowing::Status::Success;
 }
 

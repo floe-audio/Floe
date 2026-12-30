@@ -33,8 +33,6 @@ f64 ScaleFactor(AppWindow const& window, void*) {
     return window.view ? windowing::GetScaleFactor(window.view) : 1.0;
 }
 
-void OnSizeApplied(AppWindow&) {}
-
 UiSize DefaultClapSize(void*) {
     return SizeWithAspectRatio(CheckedCast<u16>(k_default_gui_width_inches * k_default_dpi),
                                k_gui_aspect_ratio);
