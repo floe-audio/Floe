@@ -42,7 +42,7 @@ static void RegisterLayerNamedRect(GuiState& g, u8 layer_index, String name, Box
         g.imgui.RegisterNamedRect(name, g.imgui.ViewportRectToWindowRect(*r));
 }
 
-// Screenshots of layer 0's PLAYBACK tab in Granular Fixed mode.
+// Screenshots of layer 0's PLAY tab in Granular Fixed mode.
 static bool IsGranularScreenshotRequest() {
     for (auto const region : Array {"layer-playback-granular-fixed"_s,
                                     "granular-controls"_s,
@@ -77,12 +77,12 @@ static ParameterModule ModuleForPage(LayerPageType page) {
 static String PageName(LayerPageType page) {
     switch (page) {
         case LayerPageType::Main: return "MAIN"_s;
-        case LayerPageType::Playback: return "PLAYBACK"_s;
+        case LayerPageType::Playback: return "PLAY"_s;
         case LayerPageType::Eq: return "EQ"_s;
-        case LayerPageType::Config: return "CONFIG"_s;
+        case LayerPageType::Config: return "CFG"_s;
         case LayerPageType::Lfo: return "LFO"_s;
         case LayerPageType::Arp: return "ARP"_s;
-        case LayerPageType::Resonator: return "RESO"_s;
+        case LayerPageType::Resonator: return "RES"_s;
         case LayerPageType::Count: break;
     }
     PanicIfReached();
@@ -1529,7 +1529,7 @@ static void DoLfoPage(GuiState& g, u8 layer_index, Box parent) {
                 case param_values::LfoDestination::GranularPosition:
                     if (params.IntValue<param_values::PlayMode>(layer_index, LayerParamIndex::PlayMode) !=
                         param_values::PlayMode::GranularFixed)
-                        s = "Grain Position only has an effect in Granular Fixed play mode, so the LFO isn't doing anything right now. Choose that mode from the PLAYBACK tab to hear it."_s;
+                        s = "Grain Position only has an effect in Granular Fixed play mode, so the LFO isn't doing anything right now. Choose that mode from the PLAY tab to hear it."_s;
                     break;
 
                 case param_values::LfoDestination::Volume:

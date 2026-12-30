@@ -533,7 +533,7 @@ static void MpeTab(GuiBuilder& builder, PerformanceControlsPanelContext& context
     DoBox(builder,
           controls,
           {
-              .text = "Configure what press and slide control on each layer's CONFIG page."_s,
+              .text = "Configure what press and slide control on each layer's CFG page."_s,
               .font = FontType::BodyItalic,
               .text_colour = Col {.c = Col::Subtext0},
               .text_overflow = TextOverflow::Wrap,

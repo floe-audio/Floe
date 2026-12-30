@@ -1786,7 +1786,7 @@ static consteval auto CreateParams() {
             .tooltip =
                 "The Layer Volume sets the level of this layer.\n\n"
                 "The marks on the slider show the level of each sounding voice: its velocity, key range fade and any MPE volume expression.\n\n"
-                "Tip: to change how velocity relates to volume, edit the velocity to volume curve on the CONFIG tab."_s,
+                "Tip: to change how velocity relates to volume, edit the velocity to volume curve on the CFG tab."_s,
         };
         lp(Mute) = Args {
             .id = id(region, 1), // never change
@@ -1879,7 +1879,7 @@ static consteval auto CreateParams() {
             .gui_label = "Pitch"_s,
             .tooltip =
                 "Pitch moves this layer up or down in semitones. This works by speeding up or slowing down the audio.\n\n"
-                "Tip: for a multisampled Instrument, you might get better results from Transpose on the CONFIG tab. It changes which samples are played rather than processing them, which can sound more natural."_s,
+                "Tip: for a multisampled Instrument, you might get better results from Transpose on the CFG tab. It changes which samples are played rather than processing them, which can sound more natural."_s,
         };
 
         // =================================================================================================
@@ -2340,7 +2340,7 @@ static consteval auto CreateParams() {
             .tooltip =
                 "Switch on the Resonator to bring a musical pitch out of this layer's sound. Every note passes through narrow filters tuned to the key you play, so even noise or a recording with no pitch of its own can be played as a melody.\n\n"
                 "It comes before the volume envelope and the filter, and it follows the layer's Pitch and Detune as well as pitch bend.\n\n"
-                "Tip: turn off Keytrack on the CONFIG tab and the sound itself stays the same on every key, leaving the Resonator to carry the tune."_s,
+                "Tip: turn off Keytrack on the CFG tab and the sound itself stays the same on every key, leaving the Resonator to carry the tune."_s,
             .flags = {.experimental = true},
         };
         lp(ResonatorMix) = Args {

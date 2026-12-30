@@ -646,7 +646,7 @@ constexpr String LfoDestinationDescription(LfoDestination dest) {
         case LfoDestination::Pitch:
             return "Bends the pitch up and down for vibrato. At full Amount it moves up to a semitone either way."_s;
         case LfoDestination::GranularPosition:
-            return "Moves the point in the sample that grains are taken from, scanning up to half the sample either side of the Position setting. Only has an effect in Granular Fixed play mode, chosen on the PLAYBACK tab."_s;
+            return "Moves the point in the sample that grains are taken from, scanning up to half the sample either side of the Position setting. Only has an effect in Granular Fixed play mode, chosen on the PLAY tab."_s;
         case LfoDestination::Count: break;
     }
     return {};
