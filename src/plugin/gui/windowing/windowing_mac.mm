@@ -119,6 +119,18 @@ static NSString* UtiForMimeType(NSString* mime_type) {
     return uti ? (NSString*)CFBridgingRelease(uti) : nullptr;
 }
 
+// Casting a float that's out of the integer's range, or NaN, is undefined behaviour.
+static s16 ClampToS16(f64 value) {
+    constexpr f64 k_min = SmallestRepresentableValue<s16>();
+    constexpr f64 k_max = LargestRepresentableValue<s16>();
+    return !(value > k_min) ? (s16)k_min : !(value < k_max) ? (s16)k_max : (s16)value;
+}
+
+static u16 ClampToU16(f64 value) {
+    constexpr f64 k_max = LargestRepresentableValue<u16>();
+    return !(value > 0) ? (u16)0 : !(value < k_max) ? (u16)k_max : (u16)value;
+}
+
 // Global coordinates have their origin at the bottom-left of the primary screen, which is always the first
 // one. The main screen is something else: the one with the key window.
 static f64 PrimaryScreenHeight() { return [[[NSScreen screens] firstObject] frame].size.height; }
@@ -197,10 +209,10 @@ static Status DispatchCurrentChildViewConfiguration(View* view) {
             {
                 .type = EventType::Configure,
                 .flags = 0,
-                .x = (s16)frame_px.origin.x,
-                .y = (s16)frame_px.origin.y,
-                .width = (u16)frame_px.size.width,
-                .height = (u16)frame_px.size.height,
+                .x = ClampToS16(frame_px.origin.x),
+                .y = ClampToS16(frame_px.origin.y),
+                .width = ClampToU16(frame_px.size.width),
+                .height = ClampToU16(frame_px.size.height),
                 .style = CurrentViewStyleFlags(view),
             },
     };
@@ -313,10 +325,10 @@ static bool FlagDiffers(u32 lhs, u32 rhs, u32 mask) { return (lhs & mask) != (rh
             {
                 .type = EventType::Configure,
                 .flags = 0,
-                .x = (s16)content_px.origin.x,
-                .y = (s16)content_px.origin.y,
-                .width = (u16)content_px.size.width,
-                .height = (u16)content_px.size.height,
+                .x = ClampToS16(content_px.origin.x),
+                .y = ClampToS16(content_px.origin.y),
+                .width = ClampToU16(content_px.size.width),
+                .height = ClampToU16(content_px.size.height),
                 .style = CurrentViewStyleFlags(windowing_view),
             },
     };
@@ -391,10 +403,10 @@ static bool FlagDiffers(u32 lhs, u32 rhs, u32 mask) { return (lhs & mask) != (rh
             {
                 .type = EventType::Expose,
                 .flags = 0,
-                .x = (s16)(rect.origin.x * scale_factor),
-                .y = (s16)view_y,
-                .width = (u16)(rect.size.width * scale_factor),
-                .height = (u16)(rect.size.height * scale_factor),
+                .x = ClampToS16(rect.origin.x * scale_factor),
+                .y = ClampToS16(view_y),
+                .width = ClampToU16(rect.size.width * scale_factor),
+                .height = ClampToU16(rect.size.height * scale_factor),
             },
     };
 
@@ -1100,8 +1112,8 @@ windowing::Point windowing::GetAncestorCenter(View const* view) {
 
     auto const bounds_px = NsRectFromPoints(view, bounds_pt);
     return {
-        .x = (s16)(bounds_px.origin.x + (bounds_px.size.width / 2.0)),
-        .y = (s16)(bounds_px.origin.y + (bounds_px.size.height / 2.0)),
+        .x = ClampToS16(bounds_px.origin.x + (bounds_px.size.width / 2.0)),
+        .y = ClampToS16(bounds_px.origin.y + (bounds_px.size.height / 2.0)),
     };
 }
 
