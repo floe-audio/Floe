@@ -371,7 +371,7 @@ static bool FlagDiffers(u32 lhs, u32 rhs, u32 mask) { return (lhs & mask) != (rh
 }
 
 - (void)dispatchExpose:(NSRect)rect {
-    f64 const scale_factor = [[NSScreen mainScreen] backingScaleFactor];
+    f64 const scale_factor = [ViewScreen(windowing_view) backingScaleFactor];
 
     if (reshaped) {
         if (windowing_view->impl->window)
