@@ -218,9 +218,12 @@ static Key KeySymToSpecial(NSEvent* event) {
     auto const chars = [event charactersIgnoringModifiers];
     if ([chars length] == 1) {
         auto const sym = [chars characterAtIndex:0];
-        if (sym >= NSF1FunctionKey && sym <= NSF12FunctionKey) return k_key_f1 + (u32)(sym - NSF1FunctionKey);
+        // k_key_f11 and k_key_f12 don't follow on from k_key_f10.
+        if (sym >= NSF1FunctionKey && sym <= NSF10FunctionKey) return k_key_f1 + (u32)(sym - NSF1FunctionKey);
 
         switch (sym) {
+            case NSF11FunctionKey: return k_key_f11;
+            case NSF12FunctionKey: return k_key_f12;
             case NSDeleteCharacter: return k_key_backspace;
             case NSDeleteFunctionKey: return k_key_delete;
             case NSLeftArrowFunctionKey: return k_key_left;
