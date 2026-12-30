@@ -1957,17 +1957,10 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                 },
                 .flags = flags,
             });
-
-            // Not yet up to the standard of our usual warnings.
-            const windowing_windows_flags = FlagsBuilder.init(ctx, cfg, .{
-                .cpp = true,
-                .gen_cdb_fragments = true,
-                .minimise_windows = false,
-            }).flags.items;
             lib.root_module.addCSourceFiles(.{
                 .root = src_root,
                 .files = &.{"gui/windowing/windowing_windows.cpp"},
-                .flags = windowing_windows_flags,
+                .flags = windowing_flags,
             });
             lib.root_module.linkSystemLibrary("gdi32", .{});
             lib.root_module.linkSystemLibrary("d3d9", .{});

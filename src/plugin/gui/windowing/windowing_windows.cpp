@@ -1,1675 +1,1272 @@
+// Copyright 2012-2021 David Robillard <d@drobilla.net>
 // Copyright 2012-2022 David Robillard <d@drobilla.net>
+// Copyright 2012-2023 David Robillard <d@drobilla.net>
 // Copyright 2026 Sam Windell
 // SPDX-License-Identifier: ISC
 
 // Derived from pugl (https://github.com/lv2/pugl).
 
+// Our build trims windows.h, but we need the clipboard API and the GMEM_ flags.
+#undef NOCLIPBOARD
+#undef NOMEMMGR
+
+#include <windows.h>
+//
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <windowsx.h>
+
+#include "base/os/undef_windows_macros.h"
+//
+
 #include "windowing_internal.hpp"
 
 using namespace windowing;
 
-
-
-
-#include <windows.h>
-
-#include <stdbool.h>
-#include <stdint.h>
-
-typedef PIXELFORMATDESCRIPTOR PuglWinPFD;
-
 struct windowing::WorldInternals {
-  double timerFrequency;
+    f64 timer_frequency;
 };
 
 struct windowing::ViewInternals {
-  PuglWinPFD              pfd;
-  int                     pfId;
-  HWND                    hwnd;
-  HCURSOR                 cursor;
-  HDC                     hdc;
-  PAINTSTRUCT             paint;
-  Blob                clipboard;
-  Surface*            surface;
-  double                  scaleFactor;
-  bool                    mapped;
-  bool                    mouseTracked;
-  bool                    minimized;
-  bool                    maximized;
-  HWND                    lastFocus;
-  HHOOK                   keyboardHook;
-  bool                    wantsAllKeyboardEvents;
-  KeyboardEventFilter keyboardEventFilter;
+    PIXELFORMATDESCRIPTOR pixel_format_descriptor;
+    int pixel_format_id;
+    HWND hwnd;
+    HCURSOR cursor;
+    HDC hdc;
+    PAINTSTRUCT paint;
+    Blob clipboard;
+    Surface* surface;
+    f64 scale_factor;
+    bool mapped;
+    bool mouse_tracked;
+    bool minimized;
+    bool maximized;
+    HWND last_focus;
+    HHOOK keyboard_hook;
+    bool wants_all_keyboard_events;
+    KeyboardEventFilter keyboard_event_filter;
 };
 
-PuglWinPFD
-puglWinGetPixelFormatDescriptor(const Hints hints);
+constexpr UINT k_local_close_message = WM_USER + 50;
+constexpr UINT k_local_mark_message = WM_USER + 51;
+constexpr UINT k_local_client_message = WM_USER + 52;
+constexpr UINT_PTR k_user_timer_min = 9470;
 
-[[nodiscard]] Status
-puglWinCreateWindow(View* view, const char* title, HWND* hwnd, HDC* hdc);
+// Stored in the extra window bytes so that the keyboard hook can tell which windows are ours.
+constexpr LONG_PTR k_window_magic = 0x5055474C; // "PUGL" in ASCII
+constexpr int k_window_magic_offset = 0;
+constexpr int k_window_extra_size = (int)sizeof(LONG_PTR);
 
-[[nodiscard]] Status
-puglWinConfigure(View* view);
+using SetProcessDpiAwareFunction = BOOL(WINAPI*)(void);
+using GetProcessDpiAwarenessFunction = HRESULT(WINAPI*)(HANDLE, DWORD*);
+using GetScaleFactorForMonitorFunction = HRESULT(WINAPI*)(HMONITOR, DWORD*);
 
-[[nodiscard]] Status
-puglWinEnter(View* view, const ExposeEvent* expose);
+static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param);
 
-[[nodiscard]] Status
-puglWinLeave(View* view, const ExposeEvent* expose);
-
-
-// ===== from pugl win.c =====
-
-// Copyright 2012-2023 David Robillard <d@drobilla.net>
-// SPDX-License-Identifier: ISC
-
-
-
-
-#include <windows.h>
-#include <windowsx.h>
-
-#include <math.h>
-#include <stdbool.h>
-#include <stdlib.h>
-#include <string.h>
-#include <wctype.h>
-
-#ifndef WM_MOUSEWHEEL
-#  define WM_MOUSEWHEEL 0x020A
-#endif
-#ifndef WM_MOUSEHWHEEL
-#  define WM_MOUSEHWHEEL 0x020E
-#endif
-#ifndef WHEEL_DELTA
-#  define WHEEL_DELTA 120
-#endif
-#ifndef GWLP_USERDATA
-#  define GWLP_USERDATA (-21)
-#endif
-
-#define PUGL_LOCAL_CLOSE_MSG (WM_USER + 50)
-#define PUGL_LOCAL_MARK_MSG (WM_USER + 51)
-#define PUGL_LOCAL_CLIENT_MSG (WM_USER + 52)
-#define PUGL_USER_TIMER_MIN 9470
-
-#define PUGL_WINDOW_MAGIC 0x5055474C // "PUGL" in ASCII
-#define PUGL_WINDOW_MAGIC_OFFSET 0
-#define PUGL_WINDOW_EXTRA_SIZE sizeof(LONG_PTR)
-
-#ifdef __cplusplus
-#  define PUGL_INIT_STRUCT \
-    {                      \
-    }
-#else
-#  define PUGL_INIT_STRUCT {0}
-#endif
-
-typedef BOOL(WINAPI* PFN_SetProcessDPIAware)(void);
-typedef HRESULT(WINAPI* PFN_GetProcessDpiAwareness)(HANDLE, DWORD*);
-typedef HRESULT(WINAPI* PFN_GetScaleFactorForMonitor)(HMONITOR, DWORD*);
-
-LRESULT CALLBACK
-wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
-
-static void
-removeKeyboardHook(View* view);
+static void RemoveKeyboardHook(View* view);
 
 #ifdef UNICODE
 
-typedef wchar_t ArgStringChar;
+using ArgStringChar = wchar_t;
 
-static ArgStringChar*
-puglArgStringNew(const char* const utf8)
-{
-  const int len = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0);
-  if (len > 0) {
-    wchar_t* result = (wchar_t*)calloc((size_t)len, sizeof(wchar_t));
-    MultiByteToWideChar(CP_UTF8, 0, utf8, -1, result, len);
-    return result;
-  }
+static ArgStringChar* NewArgString(char const* utf8) {
+    auto const len = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, nullptr, 0);
+    if (len > 0) {
+        auto const result = (wchar_t*)calloc((usize)len, sizeof(wchar_t));
+        MultiByteToWideChar(CP_UTF8, 0, utf8, -1, result, len);
+        return result;
+    }
 
-  return NULL;
+    return nullptr;
 }
 
-static void
-puglArgStringFree(ArgStringChar* const utf8)
-{
-  free(utf8);
-}
+static void FreeArgString(ArgStringChar* arg_string) { free(arg_string); }
 
-#else // !defined(UNICODE)
+#else
 
-typedef const char ArgStringChar;
+using ArgStringChar = char const;
 
-static ArgStringChar*
-puglArgStringNew(const char* const utf8)
-{
-  return utf8;
-}
+static ArgStringChar* NewArgString(char const* utf8) { return utf8; }
 
-static void
-puglArgStringFree(ArgStringChar* const utf8)
-{
-  (void)utf8;
-}
+static void FreeArgString(ArgStringChar*) {}
 
 #endif
 
-static char*
-puglWideCharToUtf8(const wchar_t* const wstr, size_t* len)
-{
-  int n = WideCharToMultiByte(CP_UTF8, 0, wstr, -1, NULL, 0, NULL, NULL);
-  if (n > 0) {
-    char* result = (char*)calloc((size_t)n, sizeof(char));
-    WideCharToMultiByte(CP_UTF8, 0, wstr, -1, result, n, NULL, NULL);
-    *len = (size_t)n - 1;
-    return result;
-  }
-
-  return NULL;
-}
-
-static Status
-puglWinStatus(const BOOL success)
-{
-  return success ? Status::Success : Status::UnknownError;
-}
-
-static bool
-puglRegisterWindowClass(const char* name)
-{
-  ArgStringChar* const nameArg = puglArgStringNew(name);
-
-  HMODULE module = NULL;
-  if (!GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                           GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                         (LPCTSTR)puglRegisterWindowClass,
-                         &module)) {
-    module = GetModuleHandle(NULL);
-  }
-
-  WNDCLASSEX wc = PUGL_INIT_STRUCT;
-  if (GetClassInfoEx(module, nameArg, &wc)) {
-    return true; // Already registered
-  }
-
-  wc.cbSize        = sizeof(wc);
-  wc.style         = CS_OWNDC;
-  wc.lpfnWndProc   = wndProc;
-  wc.cbWndExtra    = PUGL_WINDOW_EXTRA_SIZE;
-  wc.hInstance     = module;
-  wc.hIcon         = LoadIcon(NULL, IDI_APPLICATION);
-  wc.hCursor       = LoadCursor(NULL, IDC_ARROW);
-  wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
-  wc.lpszClassName = nameArg;
-
-  const bool success = !!RegisterClassEx(&wc);
-  puglArgStringFree(nameArg);
-  return success;
-}
-
-static unsigned
-puglWinGetWindowFlags(const View* const view)
-{
-  const unsigned commonFlags = WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
-  if (view->parent) {
-    return commonFlags | WS_CHILD;
-  }
-
-  const unsigned typeFlags = WS_POPUPWINDOW | WS_CAPTION | WS_MINIMIZEBOX;
-
-  const bool     resizable = !!view->hints[ToInt(ViewHint::Resizable)];
-  const unsigned sizeFlags = resizable ? (WS_SIZEBOX | WS_MAXIMIZEBOX) : 0U;
-
-  return commonFlags | typeFlags | sizeFlags;
-}
-
-static unsigned
-puglWinGetWindowExFlags(const View* const view)
-{
-  return WS_EX_NOINHERITLAYOUT | (view->parent ? 0U : WS_EX_APPWINDOW);
-}
-
-static HWND
-puglWinGetWindow(const View* const view)
-{
-  return view->impl->hwnd ? view->impl->hwnd
-         : view->parent   ? (HWND)view->parent
-                          : NULL;
-}
-
-static HMONITOR
-puglWinGetMonitor(const View* const view)
-{
-  const HWND hwnd = puglWinGetWindow(view);
-  if (hwnd) {
-    return MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
-  }
-
-  const POINT point = {(long)view->last_configure.x,
-                       (long)view->last_configure.y};
-  return MonitorFromPoint(point, MONITOR_DEFAULTTOPRIMARY);
-}
-
-static double
-puglWinGetViewScaleFactor(const View* const view)
-{
-  const HMODULE shcore =
-    LoadLibraryEx(TEXT("Shcore.dll"), NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
-  if (!shcore) {
-    return 1.0;
-  }
-
-  const PFN_GetProcessDpiAwareness GetProcessDpiAwareness =
-    (PFN_GetProcessDpiAwareness)GetProcAddress(shcore,
-                                               "GetProcessDpiAwareness");
-
-  const PFN_GetScaleFactorForMonitor GetScaleFactorForMonitor =
-    (PFN_GetScaleFactorForMonitor)GetProcAddress(shcore,
-                                                 "GetScaleFactorForMonitor");
-
-  DWORD dpiAware    = 0;
-  DWORD scaleFactor = 100;
-  if (GetProcessDpiAwareness && GetScaleFactorForMonitor &&
-      !GetProcessDpiAwareness(NULL, &dpiAware) && dpiAware) {
-    GetScaleFactorForMonitor(puglWinGetMonitor(view), &scaleFactor);
-  }
-
-  FreeLibrary(shcore);
-  return (double)scaleFactor / 100.0;
-}
-
-WorldInternals*
-windowing::InitWorldInternals(WorldType type, WorldFlags)
-{
-  WorldInternals* impl =
-    (WorldInternals*)calloc(1, sizeof(WorldInternals));
-  if (!impl) {
-    return NULL;
-  }
-
-  if (type == WorldType::Program) {
-    HMODULE user32 =
-      LoadLibraryEx(TEXT("user32.dll"), NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (user32) {
-      PFN_SetProcessDPIAware SetProcessDPIAware =
-        (PFN_SetProcessDPIAware)GetProcAddress(user32, "SetProcessDPIAware");
-      if (SetProcessDPIAware) {
-        SetProcessDPIAware();
-      }
-
-      FreeLibrary(user32);
-    }
-  }
-
-  LARGE_INTEGER frequency;
-  QueryPerformanceFrequency(&frequency);
-  impl->timerFrequency = (double)frequency.QuadPart;
-
-  return impl;
-}
-
-void*
-windowing::GetNativeWorld(World*)
-{
-  return GetModuleHandle(NULL);
-}
-
-ViewInternals*
-windowing::InitViewInternals(World*)
-{
-  return (ViewInternals*)calloc(1, sizeof(ViewInternals));
-}
-
-Status
-windowing::Realize(View* view)
-{
-  ViewInternals* impl = view->impl;
-  Status     st   = Status::Success;
-
-  // Ensure that we're unrealized
-  if (impl->hwnd) {
-    return Status::Failure;
-  }
-
-  // Check that the basic required configuration has been done
-  if ((st = PreRealize(view)) != Status::Success) {
-    return st;
-  }
-
-  // Register window class if necessary
-  if (!puglRegisterWindowClass(view->world->strings[ToInt(StringHint::ClassName)])) {
-    return Status::RegistrationFailed;
-  }
-
-  // Configure and create window
-  if ((st = view->backend->configure(view)) != Status::Success ||
-      (st = view->backend->create(view)) != Status::Success) {
-    return st;
-  }
-
-  // Set basic window hints and attributes
-
-  SetViewString(view, StringHint::WindowTitle, view->strings[ToInt(StringHint::WindowTitle)]);
-
-  impl->scaleFactor = puglWinGetViewScaleFactor(view);
-  impl->cursor      = LoadCursor(NULL, IDC_ARROW);
-
-  SetWindowLongPtr(impl->hwnd, GWLP_USERDATA, (LONG_PTR)view);
-  SetWindowLongPtr(impl->hwnd, PUGL_WINDOW_MAGIC_OFFSET, PUGL_WINDOW_MAGIC);
-
-  return DispatchSimpleEvent(view, EventType::Realize);
-}
-
-Status
-windowing::Unrealize(View* const view)
-{
-  ViewInternals* const impl = view->impl;
-  if (!impl || !impl->hwnd) {
-    return Status::Failure;
-  }
-
-  DispatchSimpleEvent(view, EventType::Unrealize);
-
-  if (view->backend) {
-    view->backend->destroy(view);
-  }
-
-  removeKeyboardHook(view);
-  if (view->impl->lastFocus) {
-    SetFocus(view->impl->lastFocus);
-  }
-
-  memset(&view->last_configure, 0, sizeof(ConfigureEvent));
-  ReleaseDC(impl->hwnd, impl->hdc);
-  impl->hdc = NULL;
-
-  const Status st = puglWinStatus(DestroyWindow(impl->hwnd));
-  impl->hwnd          = NULL;
-  return st;
-}
-
-Status
-windowing::Show(View* view, const ShowCommand command)
-{
-  ViewInternals* impl = view->impl;
-  Status     st   = Status::Success;
-  if (!impl->hwnd) {
-    if ((st = Realize(view)) != Status::Success) {
-      return st;
-    }
-  }
-
-  switch (command) {
-  case ShowCommand::Passive:
-    ShowWindow(impl->hwnd, SW_SHOWNOACTIVATE);
-    break;
-  case ShowCommand::Raise:
-    ShowWindow(impl->hwnd, SW_SHOWNORMAL);
-    SetActiveWindow(impl->hwnd);
-    break;
-  }
-
-  return st;
-}
-
-Status
-windowing::Hide(View* view)
-{
-  ShowWindow(view->impl->hwnd, SW_HIDE);
-  return Status::Success;
-}
-
-void
-windowing::FreeViewInternals(View* view)
-{
-  if (view) {
-    if (view->backend) {
-      view->backend->destroy(view);
+static char* WideCharToUtf8(wchar_t const* wide_string, usize* len) {
+    auto const num_bytes = WideCharToMultiByte(CP_UTF8, 0, wide_string, -1, nullptr, 0, nullptr, nullptr);
+    if (num_bytes > 0) {
+        auto const result = (char*)calloc((usize)num_bytes, sizeof(char));
+        WideCharToMultiByte(CP_UTF8, 0, wide_string, -1, result, num_bytes, nullptr, nullptr);
+        *len = (usize)num_bytes - 1;
+        return result;
     }
 
-    ReleaseDC(view->impl->hwnd, view->impl->hdc);
-    DestroyWindow(view->impl->hwnd);
-    free(view->impl);
-  }
+    return nullptr;
 }
 
-void
-windowing::FreeWorldInternals(World* world)
-{
-  const char* const    className    = world->strings[ToInt(StringHint::ClassName)];
-  ArgStringChar* const classNameArg = puglArgStringNew(className);
+static Status StatusFromBool(BOOL success) { return success ? Status::Success : Status::UnknownError; }
 
-  UnregisterClass(classNameArg, NULL);
-  puglArgStringFree(classNameArg);
-  free(world->impl);
-}
+static bool RegisterWindowClass(char const* name) {
+    auto const name_arg = NewArgString(name);
 
-static Key
-keyInRange(const WPARAM  winSym,
-           const WPARAM  winMin,
-           const WPARAM  winMax,
-           const Key puglMin)
-{
-  return (winSym >= winMin && winSym <= winMax)
-           ? (Key)((WPARAM)puglMin + (winSym - winMin))
-           : k_key_none;
-}
-
-static Key
-keySymToSpecial(const WPARAM sym, const bool ext)
-{
-  Key key = k_key_none;
-  if ((key = keyInRange(sym, VK_F1, VK_F12, k_key_f1)) ||
-      (key = keyInRange(sym,
-                        VK_PRIOR,
-                        VK_DOWN,
-                        ext ? k_key_page_up : k_key_pad_page_up)) ||
-      (key = keyInRange(sym, VK_NUMPAD0, VK_NUMPAD9, k_key_pad_0)) ||
-      (key = keyInRange(sym, VK_MULTIPLY, VK_DIVIDE, k_key_pad_multiply)) ||
-      (key = keyInRange(sym, VK_LSHIFT, VK_RMENU, k_key_shift_l))) {
-    return key;
-  }
-
-  // clang-format off
-  switch (sym) {
-  case VK_BACK:     return k_key_backspace;
-  case VK_CLEAR:    return k_key_pad_clear;
-  case VK_LWIN:     return k_key_super_l;
-  case VK_RWIN:     return k_key_super_r;
-  case VK_CAPITAL:  return k_key_caps_lock;
-  case VK_SCROLL:   return k_key_scroll_lock;
-  case VK_NUMLOCK:  return k_key_num_lock;
-  case VK_SNAPSHOT: return k_key_print_screen;
-  case VK_PAUSE:    return k_key_pause;
-  }
-  // clang-format on
-
-  if (ext) {
-    // clang-format off
-    switch (sym) {
-    case VK_RETURN:  return k_key_pad_enter;
-    case VK_INSERT:  return k_key_insert;
-    case VK_DELETE:  return k_key_delete;
-    case VK_SHIFT:   return k_key_shift_r;
-    case VK_CONTROL: return k_key_ctrl_r;
-    case VK_MENU:    return k_key_alt_r;
-    }
-    // clang-format on
-  } else {
-    // clang-format off
-    switch (sym) {
-    case VK_INSERT:  return k_key_pad_insert;
-    case VK_DELETE:  return k_key_pad_delete;
-    case VK_SHIFT:   return k_key_shift_l;
-    case VK_CONTROL: return k_key_ctrl_l;
-    case VK_MENU:    return k_key_alt_l;
-    }
-    // clang-format on
-  }
-
-  return k_key_none;
-}
-
-static bool
-is_toggled(int vkey)
-{
-  return (unsigned)GetKeyState(vkey) & 1U;
-}
-
-static uint32_t
-getModifiers(void)
-{
-  return ((uint32_t)(((GetKeyState(VK_SHIFT) < 0) ? k_mod_shift : 0) |
-                     ((GetKeyState(VK_CONTROL) < 0) ? k_mod_ctrl : 0) |
-                     ((GetKeyState(VK_MENU) < 0) ? k_mod_alt : 0) |
-                     ((GetKeyState(VK_LWIN) < 0) ? k_mod_super : 0) |
-                     ((GetKeyState(VK_RWIN) < 0) ? k_mod_super : 0) |
-                     (is_toggled(VK_NUMLOCK) ? k_mod_num_lock : 0) |
-                     (is_toggled(VK_SCROLL) ? k_mod_scroll_lock : 0) |
-                     (is_toggled(VK_CAPITAL) ? k_mod_caps_lock : 0)));
-}
-
-static void
-initMouseEvent(Event* event,
-               View*  view,
-               int        button,
-               bool       press,
-               LPARAM     lParam)
-{
-  POINT pt = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-  ClientToScreen(view->impl->hwnd, &pt);
-
-  if (press) {
-    SetCapture(view->impl->hwnd);
-  } else {
-    ReleaseCapture();
-  }
-
-  event->button.time   = GetMessageTime() / 1e3;
-  event->button.type   = press ? EventType::ButtonPress : EventType::ButtonRelease;
-  event->button.x      = GET_X_LPARAM(lParam);
-  event->button.y      = GET_Y_LPARAM(lParam);
-  event->button.x_root  = pt.x;
-  event->button.y_root  = pt.y;
-  event->button.state  = getModifiers();
-  event->button.button = (uint32_t)button;
-}
-
-static void
-initScrollEvent(Event* event, View* view, LPARAM lParam)
-{
-  POINT pt = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-  ScreenToClient(view->impl->hwnd, &pt);
-
-  event->scroll.time  = GetMessageTime() / 1e3;
-  event->scroll.type  = EventType::Scroll;
-  event->scroll.x     = pt.x;
-  event->scroll.y     = pt.y;
-  event->scroll.x_root = GET_X_LPARAM(lParam);
-  event->scroll.y_root = GET_Y_LPARAM(lParam);
-  event->scroll.state = getModifiers();
-  event->scroll.dx    = 0;
-  event->scroll.dy    = 0;
-}
-
-/// Return the code point for buf, or the replacement character on error
-static uint32_t
-puglDecodeUTF16(const wchar_t* buf, const int len)
-{
-  const uint32_t c0 = buf[0];
-  const uint32_t c1 = buf[0];
-  if (c0 >= 0xD800U && c0 < 0xDC00U) {
-    if (len < 2) {
-      return 0xFFFD; // Surrogate, but length is only 1
+    HMODULE module = nullptr;
+    if (!GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCTSTR)(void*)RegisterWindowClass,
+                           &module)) {
+        module = GetModuleHandle(nullptr);
     }
 
-    if (c1 >= 0xDC00U && c1 <= 0xDFFFU) {
-      return ((c0 & 0x03FFU) << 10U) + (c1 & 0x03FFU) + 0x10000U;
+    WNDCLASSEX window_class {};
+    if (GetClassInfoEx(module, name_arg, &window_class)) return true; // Already registered.
+
+    window_class.cbSize = sizeof(window_class);
+    window_class.style = CS_OWNDC;
+    window_class.lpfnWndProc = WindowProc;
+    window_class.cbWndExtra = k_window_extra_size;
+    window_class.hInstance = module;
+    window_class.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
+    window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    window_class.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+    window_class.lpszClassName = name_arg;
+
+    auto const success = !!RegisterClassEx(&window_class);
+    FreeArgString(name_arg);
+    return success;
+}
+
+static unsigned WindowFlags(View const* view) {
+    unsigned const common_flags = WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+    if (view->parent) return common_flags | WS_CHILD;
+
+    unsigned const type_flags = WS_POPUPWINDOW | WS_CAPTION | WS_MINIMIZEBOX;
+
+    auto const resizable = !!view->hints[ToInt(ViewHint::Resizable)];
+    unsigned const size_flags = resizable ? (WS_SIZEBOX | WS_MAXIMIZEBOX) : 0u;
+
+    return common_flags | type_flags | size_flags;
+}
+
+static unsigned WindowExFlags(View const* view) {
+    return WS_EX_NOINHERITLAYOUT | (view->parent ? 0u : WS_EX_APPWINDOW);
+}
+
+static HWND WindowOrParent(View const* view) {
+    return view->impl->hwnd ? view->impl->hwnd : view->parent ? (HWND)view->parent : nullptr;
+}
+
+static HMONITOR Monitor(View const* view) {
+    auto const hwnd = WindowOrParent(view);
+    if (hwnd) return MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
+
+    POINT const point = {(long)view->last_configure.x, (long)view->last_configure.y};
+    return MonitorFromPoint(point, MONITOR_DEFAULTTOPRIMARY);
+}
+
+static f64 ViewScaleFactor(View const* view) {
+    auto const shcore = LoadLibraryEx(TEXT("Shcore.dll"), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!shcore) return 1.0;
+
+    auto const get_process_dpi_awareness =
+        (GetProcessDpiAwarenessFunction)(void*)GetProcAddress(shcore, "GetProcessDpiAwareness");
+
+    auto const get_scale_factor_for_monitor =
+        (GetScaleFactorForMonitorFunction)(void*)GetProcAddress(shcore, "GetScaleFactorForMonitor");
+
+    DWORD dpi_aware = 0;
+    DWORD scale_factor = 100;
+    if (get_process_dpi_awareness && get_scale_factor_for_monitor &&
+        !get_process_dpi_awareness(nullptr, &dpi_aware) && dpi_aware) {
+        get_scale_factor_for_monitor(Monitor(view), &scale_factor);
     }
 
-    return 0xFFFD; // Unpaired surrogates
-  }
-
-  return c0;
+    FreeLibrary(shcore);
+    return (f64)scale_factor / 100.0;
 }
 
-static void
-initKeyEvent(KeyEvent* event,
-             View*     view,
-             bool          press,
-             WPARAM        wParam,
-             LPARAM        lParam)
-{
-  POINT rpos = {0, 0};
-  GetCursorPos(&rpos);
+WorldInternals* windowing::InitWorldInternals(WorldType type, WorldFlags) {
+    auto const impl = (WorldInternals*)calloc(1, sizeof(WorldInternals));
+    if (!impl) return nullptr;
 
-  POINT cpos = {rpos.x, rpos.y};
-  ScreenToClient(view->impl->hwnd, &rpos);
+    switch (type) {
+        case WorldType::Program: {
+            auto const user32 = LoadLibraryEx(TEXT("user32.dll"), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+            if (user32) {
+                auto const set_process_dpi_aware =
+                    (SetProcessDpiAwareFunction)(void*)GetProcAddress(user32, "SetProcessDPIAware");
+                if (set_process_dpi_aware) set_process_dpi_aware();
 
-  const unsigned scode = (uint32_t)((lParam & 0xFF0000) >> 16);
-  const unsigned vkey =
-    ((wParam == VK_SHIFT) ? MapVirtualKey(scode, MAPVK_VSC_TO_VK_EX)
-                          : (unsigned)wParam);
-
-  const unsigned vcode = MapVirtualKey(vkey, MAPVK_VK_TO_VSC);
-  const unsigned kchar = MapVirtualKey(vkey, MAPVK_VK_TO_CHAR);
-  const bool     dead  = kchar >> (sizeof(UINT) * 8U - 1U) & 1U;
-  const bool     ext   = lParam & 0x01000000;
-
-  event->type    = press ? EventType::KeyPress : EventType::KeyRelease;
-  event->time    = GetMessageTime() / 1e3;
-  event->state   = getModifiers();
-  event->x_root   = rpos.x;
-  event->y_root   = rpos.y;
-  event->x       = cpos.x;
-  event->y       = cpos.y;
-  event->keycode = (uint32_t)((lParam & 0xFF0000) >> 16);
-  event->key     = 0;
-
-  const Key special = keySymToSpecial(vkey, ext);
-  if (special) {
-    event->key   = (uint32_t)special;
-    event->state = FilterMods(event->state, special);
-  } else if (!dead) {
-    // Translate unshifted key
-    BYTE    keyboardState[256] = PUGL_INIT_STRUCT;
-    wchar_t buf[5]             = PUGL_INIT_STRUCT;
-
-    event->key = puglDecodeUTF16(
-      buf, ToUnicode(vkey, vcode, keyboardState, buf, 4, 1 << 2));
-  }
-}
-
-static void
-initCharEvent(Event* event, View* view, WPARAM wParam, LPARAM lParam)
-{
-  const wchar_t utf16[2] = {(wchar_t)(wParam & 0xFFFFU),
-                            (wchar_t)((wParam >> 16U) & 0xFFFFU)};
-
-  initKeyEvent(&event->key, view, true, wParam, lParam);
-  event->type           = EventType::Text;
-  event->text.character = puglDecodeUTF16(utf16, 2);
-
-  if (!WideCharToMultiByte(
-        CP_UTF8, 0, utf16, 2, event->text.string, 8, NULL, NULL)) {
-    memset(event->text.string, 0, 8);
-  }
-}
-
-static RECT
-handleConfigure(View* view, Event* event)
-{
-  RECT rect;
-  GetClientRect(view->impl->hwnd, &rect);
-  MapWindowPoints(view->impl->hwnd,
-                  view->parent ? (HWND)view->parent : HWND_DESKTOP,
-                  (LPPOINT)&rect,
-                  2);
-
-  const LONG width  = rect.right - rect.left;
-  const LONG height = rect.bottom - rect.top;
-
-  event->configure.type   = EventType::Configure;
-  event->configure.x      = (s16)rect.left;
-  event->configure.y      = (s16)rect.top;
-  event->configure.width  = (u16)width;
-  event->configure.height = (u16)height;
-
-  event->configure.style =
-    ((view->impl->mapped ? (unsigned)k_view_style_mapped : 0U) |
-     (view->resizing ? (unsigned)k_view_style_resizing : 0U) |
-     (view->impl->minimized ? (unsigned)k_view_style_hidden : 0U) |
-     (view->impl->maximized
-        ? (unsigned)(k_view_style_tall | k_view_style_wide)
-        : 0U));
-
-  return rect;
-}
-
-static void
-handleCrossing(View* view, const EventType type, POINT pos)
-{
-  POINT root_pos = pos;
-  ClientToScreen(view->impl->hwnd, &root_pos);
-
-  const CrossingEvent ev = {
-    type,
-    0U,
-    GetMessageTime() / 1e3,
-    (double)pos.x,
-    (double)pos.y,
-    (double)root_pos.x,
-    (double)root_pos.y,
-    getModifiers(),
-    CrossingMode::Normal,
-  };
-
-  Event crossingEvent = {{type, 0U}};
-  crossingEvent.crossing  = ev;
-  DispatchEvent(view, &crossingEvent);
-}
-
-static LRESULT
-handleMessage(View* view, UINT message, WPARAM wParam, LPARAM lParam)
-{
-  Event       event     = {{EventType::Nothing, 0U}};
-  RECT            rect      = {0, 0, 0, 0};
-  POINT           pt        = {0, 0};
-  MINMAXINFO*     mmi       = NULL;
-  void*           dummy_ptr = NULL;
-  WINDOWPLACEMENT placement = {sizeof(WINDOWPLACEMENT), 0, 0, pt, pt, rect};
-
-  if (InSendMessageEx(dummy_ptr)) {
-    event.any.flags |= k_event_flag_is_send_event;
-  }
-
-  switch (message) {
-  case WM_SETCURSOR:
-    if (LOWORD(lParam) == HTCLIENT) {
-      SetCursor(view->impl->cursor);
-    } else {
-      return DefWindowProc(view->impl->hwnd, message, wParam, lParam);
-    }
-    break;
-  case WM_SHOWWINDOW:
-    if (wParam) {
-      RedrawWindow(view->impl->hwnd,
-                   NULL,
-                   NULL,
-                   RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_INTERNALPAINT);
+                FreeLibrary(user32);
+            }
+            break;
+        }
+        case WorldType::Module: break;
     }
 
-    view->impl->mapped = wParam;
-    handleConfigure(view, &event);
-    break;
-  case WM_DISPLAYCHANGE:
-    view->impl->scaleFactor = puglWinGetViewScaleFactor(view);
-    break;
-  case WM_WINDOWPOSCHANGED:
-    view->impl->minimized = false;
-    view->impl->maximized = false;
-    if (GetWindowPlacement(view->impl->hwnd, &placement)) {
-      if (placement.showCmd == SW_SHOWMINIMIZED) {
-        view->impl->minimized = true;
-      } else if (placement.showCmd == SW_SHOWMAXIMIZED) {
-        view->impl->maximized = true;
-      }
-    }
-    handleConfigure(view, &event);
-    break;
-  case WM_SIZING:
-    break;
-  case WM_ENTERSIZEMOVE:
-    view->resizing = true;
-    DispatchSimpleEvent(view, EventType::LoopEnter);
-    handleConfigure(view, &event);
-    break;
-  case WM_ENTERMENULOOP:
-    DispatchSimpleEvent(view, EventType::LoopEnter);
-    break;
-  case WM_TIMER:
-    if (wParam >= PUGL_USER_TIMER_MIN) {
-      Event ev = {{EventType::Timer, 0U}};
-      ev.timer.id  = wParam - PUGL_USER_TIMER_MIN;
-      DispatchEvent(view, &ev);
-    }
-    break;
-  case WM_EXITSIZEMOVE:
-    view->resizing = false;
-    DispatchSimpleEvent(view, EventType::LoopLeave);
-    handleConfigure(view, &event);
-    break;
-  case WM_EXITMENULOOP:
-    DispatchSimpleEvent(view, EventType::LoopLeave);
-    break;
-  case WM_GETMINMAXINFO:
-    mmi                   = (MINMAXINFO*)lParam;
-    mmi->ptMinTrackSize.x = view->size_hints[ToInt(SizeHint::Min)].width;
-    mmi->ptMinTrackSize.y = view->size_hints[ToInt(SizeHint::Min)].height;
-    if (IsValidArea(view->size_hints[ToInt(SizeHint::Max)])) {
-      mmi->ptMaxTrackSize.x = view->size_hints[ToInt(SizeHint::Max)].width;
-      mmi->ptMaxTrackSize.y = view->size_hints[ToInt(SizeHint::Max)].height;
-    }
-    break;
-  case WM_PAINT:
-    GetUpdateRect(view->impl->hwnd, &rect, false);
-    event.expose.type   = EventType::Expose;
-    event.expose.x      = (s16)rect.left;
-    event.expose.y      = (s16)rect.top;
-    event.expose.width  = (u16)(rect.right - rect.left);
-    event.expose.height = (u16)(rect.bottom - rect.top);
-    break;
-  case WM_ERASEBKGND:
-    return true;
-  case WM_MOUSEMOVE:
-    pt.x = GET_X_LPARAM(lParam);
-    pt.y = GET_Y_LPARAM(lParam);
+    LARGE_INTEGER frequency;
+    QueryPerformanceFrequency(&frequency);
+    impl->timer_frequency = (f64)frequency.QuadPart;
 
-    if (!view->impl->mouseTracked) {
-      TRACKMOUSEEVENT tme = PUGL_INIT_STRUCT;
-
-      tme.cbSize    = sizeof(tme);
-      tme.dwFlags   = TME_LEAVE;
-      tme.hwndTrack = view->impl->hwnd;
-      TrackMouseEvent(&tme);
-
-      handleCrossing(view, EventType::PointerIn, pt);
-      view->impl->mouseTracked = true;
-    }
-
-    ClientToScreen(view->impl->hwnd, &pt);
-    event.motion.type  = EventType::Motion;
-    event.motion.time  = GetMessageTime() / 1e3;
-    event.motion.x     = GET_X_LPARAM(lParam);
-    event.motion.y     = GET_Y_LPARAM(lParam);
-    event.motion.x_root = pt.x;
-    event.motion.y_root = pt.y;
-    event.motion.state = getModifiers();
-    break;
-  case WM_MOUSELEAVE:
-    GetCursorPos(&pt);
-    ScreenToClient(view->impl->hwnd, &pt);
-    handleCrossing(view, EventType::PointerOut, pt);
-    view->impl->mouseTracked = false;
-    break;
-  case WM_LBUTTONDOWN:
-    initMouseEvent(&event, view, 0, true, lParam);
-    break;
-  case WM_MBUTTONDOWN:
-    initMouseEvent(&event, view, 2, true, lParam);
-    break;
-  case WM_RBUTTONDOWN:
-    initMouseEvent(&event, view, 1, true, lParam);
-    break;
-  case WM_XBUTTONDOWN:
-    if (GET_XBUTTON_WPARAM(wParam) == XBUTTON1) {
-      initMouseEvent(&event, view, 3, true, lParam);
-    } else {
-      initMouseEvent(&event, view, 4, true, lParam);
-    }
-    break;
-  case WM_LBUTTONUP:
-    initMouseEvent(&event, view, 0, false, lParam);
-    break;
-  case WM_MBUTTONUP:
-    initMouseEvent(&event, view, 2, false, lParam);
-    break;
-  case WM_RBUTTONUP:
-    initMouseEvent(&event, view, 1, false, lParam);
-    break;
-  case WM_XBUTTONUP:
-    if (GET_XBUTTON_WPARAM(wParam) == XBUTTON1) {
-      initMouseEvent(&event, view, 3, false, lParam);
-    } else {
-      initMouseEvent(&event, view, 4, false, lParam);
-    }
-    break;
-  case WM_MOUSEWHEEL:
-    initScrollEvent(&event, view, lParam);
-    event.scroll.dy = GET_WHEEL_DELTA_WPARAM(wParam) / (double)WHEEL_DELTA;
-    event.scroll.direction =
-      (event.scroll.dy > 0 ? ScrollDirection::Up : ScrollDirection::Down);
-    break;
-  case WM_MOUSEHWHEEL:
-    initScrollEvent(&event, view, lParam);
-    event.scroll.dx = GET_WHEEL_DELTA_WPARAM(wParam) / (double)WHEEL_DELTA;
-    event.scroll.direction =
-      (event.scroll.dx > 0 ? ScrollDirection::Right : ScrollDirection::Left);
-    break;
-  case WM_KEYDOWN:
-    initKeyEvent(&event.key, view, true, wParam, lParam);
-    break;
-  case WM_KEYUP:
-    initKeyEvent(&event.key, view, false, wParam, lParam);
-    break;
-  case WM_CHAR:
-    initCharEvent(&event, view, wParam, lParam);
-    break;
-  case WM_SETFOCUS:
-    event.type = EventType::FocusIn;
-    break;
-  case WM_KILLFOCUS:
-    event.type = EventType::FocusOut;
-    if (view->impl->keyboardHook) {
-      removeKeyboardHook(view);
-    }
-    break;
-  case WM_SYSKEYDOWN:
-    initKeyEvent(&event.key, view, true, wParam, lParam);
-    break;
-  case WM_SYSKEYUP:
-    initKeyEvent(&event.key, view, false, wParam, lParam);
-    break;
-  case WM_SYSCHAR:
-    return TRUE;
-  case PUGL_LOCAL_CLIENT_MSG:
-    event.client.type  = EventType::Client;
-    event.client.data1 = (uintptr_t)wParam;
-    event.client.data2 = (uintptr_t)lParam;
-    break;
-  case WM_QUIT:
-  case PUGL_LOCAL_CLOSE_MSG:
-    event.any.type = EventType::Close;
-    break;
-  default:
-    return DefWindowProc(view->impl->hwnd, message, wParam, lParam);
-  }
-
-  DispatchEvent(view, &event);
-
-  return 0;
+    return impl;
 }
 
-Status
-windowing::StartTimer(View* view, uintptr_t id, double timeout)
-{
-  const UINT msec = (UINT)floor(timeout * 1000.0);
+void* windowing::GetNativeWorld(World*) { return GetModuleHandle(nullptr); }
 
-  SetTimer(view->impl->hwnd, PUGL_USER_TIMER_MIN + id, msec, NULL);
-  return Status::Success;
+ViewInternals* windowing::InitViewInternals(World*) {
+    return (ViewInternals*)calloc(1, sizeof(ViewInternals));
 }
 
-Status
-windowing::StopTimer(View* view, uintptr_t id)
-{
-  return puglWinStatus(KillTimer(view->impl->hwnd, PUGL_USER_TIMER_MIN + id));
+Status windowing::Realize(View* view) {
+    auto const impl = view->impl;
+
+    if (impl->hwnd) return Status::Failure;
+
+    if (auto const status = PreRealize(view); status != Status::Success) return status;
+
+    if (!RegisterWindowClass(view->world->strings[ToInt(StringHint::ClassName)]))
+        return Status::RegistrationFailed;
+
+    // Configure and create the window.
+    if (auto const status = view->backend->configure(view); status != Status::Success) return status;
+    if (auto const status = view->backend->create(view); status != Status::Success) return status;
+
+    SetViewString(view, StringHint::WindowTitle, view->strings[ToInt(StringHint::WindowTitle)]);
+
+    impl->scale_factor = ViewScaleFactor(view);
+    impl->cursor = LoadCursor(nullptr, IDC_ARROW);
+
+    SetWindowLongPtr(impl->hwnd, GWLP_USERDATA, (LONG_PTR)view);
+    SetWindowLongPtr(impl->hwnd, k_window_magic_offset, k_window_magic);
+
+    return DispatchSimpleEvent(view, EventType::Realize);
 }
 
-Status
-windowing::SendEvent(View* view, const Event* event)
-{
-  if (event->type == EventType::Close) {
-    return puglWinStatus(PostMessage(view->impl->hwnd, WM_CLOSE, 0, 0));
-  }
+Status windowing::Unrealize(View* view) {
+    auto const impl = view->impl;
+    if (!impl || !impl->hwnd) return Status::Failure;
 
-  if (event->type == EventType::Client) {
-    return puglWinStatus(PostMessage(view->impl->hwnd,
-                                     PUGL_LOCAL_CLIENT_MSG,
-                                     (WPARAM)event->client.data1,
-                                     (LPARAM)event->client.data2));
-  }
+    DispatchSimpleEvent(view, EventType::Unrealize);
 
-  return Status::Unsupported;
-}
+    if (view->backend) view->backend->destroy(view);
 
-static Status
-puglDispatchViewEvents(View* view)
-{
-  /* Windows has no facility to process only currently queued messages, which
-     causes the event loop to run forever in cases like mouse movement where
-     the queue is constantly being filled with new messages.  To work around
-     this, we post a message to ourselves before starting, record its time
-     when it is received, then break the loop on the first message that was
-     created afterwards. */
+    RemoveKeyboardHook(view);
+    if (impl->last_focus) SetFocus(impl->last_focus);
 
-  long markTime = 0;
-  MSG  msg;
-  while (PeekMessage(&msg, view->impl->hwnd, 0, 0, PM_REMOVE)) {
-    if (msg.message == PUGL_LOCAL_MARK_MSG) {
-      markTime = GetMessageTime();
-    } else {
-      TranslateMessage(&msg);
-      DispatchMessage(&msg);
-      if (markTime != 0 && GetMessageTime() > markTime) {
-        break;
-      }
-    }
-  }
-
-  return Status::Success;
-}
-
-static Status
-puglDispatchWinEvents(World* world)
-{
-  for (size_t i = 0; i < world->num_views; ++i) {
-    PostMessage(world->views[i]->impl->hwnd, PUGL_LOCAL_MARK_MSG, 0, 0);
-  }
-
-  for (size_t i = 0; i < world->num_views; ++i) {
-    puglDispatchViewEvents(world->views[i]);
-  }
-
-  return Status::Success;
-}
-
-Status
-windowing::Update(World* world, double timeout)
-{
-  static const double minWaitSeconds = 0.002;
-
-  const double startTime = GetTime(world);
-  Status   st        = Status::Success;
-
-  if (timeout < 0.0) {
-    WaitMessage();
-    st = puglDispatchWinEvents(world);
-  } else if (timeout < minWaitSeconds) {
-    st = puglDispatchWinEvents(world);
-  } else {
-    const double endTime = startTime + timeout - minWaitSeconds;
-    double       t       = startTime;
-    while (st == Status::Success && t < endTime) {
-      const DWORD timeoutMs = (DWORD)((endTime - t) * 1e3);
-      MsgWaitForMultipleObjects(0, NULL, FALSE, timeoutMs, QS_ALLEVENTS);
-      st = puglDispatchWinEvents(world);
-      t  = GetTime(world);
-    }
-  }
-
-  for (size_t i = 0; i < world->num_views; ++i) {
-    if (GetVisible(world->views[i])) {
-      DispatchSimpleEvent(world->views[i], EventType::Update);
-    }
-
-    UpdateWindow(world->views[i]->impl->hwnd);
-  }
-
-  return st;
-}
-
-LRESULT CALLBACK
-wndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
-{
-  View* view = (View*)GetWindowLongPtr(hwnd, GWLP_USERDATA);
-
-  switch (message) {
-  case WM_CREATE:
-    PostMessage(hwnd, WM_SHOWWINDOW, TRUE, 0);
-    return 0;
-  case WM_CLOSE:
-    PostMessage(hwnd, PUGL_LOCAL_CLOSE_MSG, wParam, lParam);
-    return 0;
-  case WM_DESTROY:
-    return 0;
-  default:
-    if (view && hwnd == view->impl->hwnd) {
-      return handleMessage(view, message, wParam, lParam);
-    } else {
-      return DefWindowProc(hwnd, message, wParam, lParam);
-    }
-  }
-}
-
-double
-windowing::GetTime(const World* world)
-{
-  LARGE_INTEGER count;
-  QueryPerformanceCounter(&count);
-  return ((double)count.QuadPart / world->impl->timerFrequency -
-          world->start_time);
-}
-
-Status
-windowing::ObscureView(View* view)
-{
-  return puglWinStatus(InvalidateRect(view->impl->hwnd, NULL, false));
-}
-
-NativeView
-windowing::GetNativeView(View* view)
-{
-  return (NativeView)view->impl->hwnd;
-}
-
-Status
-windowing::ViewStringChanged(View* const      view,
-                      const StringHint key,
-                      const char* const    value)
-{
-  Status st = Status::Success;
-  if (!view->impl->hwnd) {
-    return st;
-  }
-
-  if (key == StringHint::WindowTitle) {
-    ArgStringChar* const titleArg = puglArgStringNew(value);
-    st = puglWinStatus(SetWindowText(view->impl->hwnd, titleArg));
-    puglArgStringFree(titleArg);
-  }
-
-  return st;
-}
-
-static RECT
-adjustedWindowRect(View* const view,
-                   const long      x,
-                   const long      y,
-                   const long      width,
-                   const long      height)
-{
-  const unsigned flags   = puglWinGetWindowFlags(view);
-  const unsigned exFlags = puglWinGetWindowExFlags(view);
-
-  RECT rect = {x, y, x + width, y + height};
-  AdjustWindowRectEx(&rect, flags, FALSE, exFlags);
-  return rect;
-}
-
-double
-windowing::GetScaleFactor(const View* const view)
-{
-  return view->impl->scaleFactor > 0.0 ? view->impl->scaleFactor
-                                       : puglWinGetViewScaleFactor(view);
-}
-
-static Status
-puglSetWindowSize(View* const view,
-                  const unsigned  width,
-                  const unsigned  height)
-{
-  const RECT rect = adjustedWindowRect(view,
-                                       view->last_configure.x,
-                                       view->last_configure.y,
-                                       (long)width,
-                                       (long)height);
-
-  const UINT flags =
-    SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER | SWP_NOMOVE;
-
-  return puglWinStatus(SetWindowPos(view->impl->hwnd,
-                                    HWND_TOP,
-                                    0,
-                                    0,
-                                    rect.right - rect.left,
-                                    rect.bottom - rect.top,
-                                    flags));
-}
-
-Status
-windowing::SetPositionHint(View* const        view,
-                    const PositionHint hint,
-                    const int              x,
-                    const int              y)
-{
-  if (x <= INT16_MIN || x > INT16_MAX || y <= INT16_MIN || y > INT16_MAX) {
-    return Status::BadParameter;
-  }
-
-  view->position_hints[ToInt(hint)].x = (s16)x;
-  view->position_hints[ToInt(hint)].y = (s16)y;
-
-  return Status::Success;
-}
-
-Status
-windowing::SetSizeHint(View* const    view,
-                const SizeHint hint,
-                const unsigned     width,
-                const unsigned     height)
-{
-  const Status st = StoreSizeHint(view, hint, width, height);
-
-  return (st == Status::Success && hint == SizeHint::Current)
-           ? puglSetWindowSize(view, width, height)
-           : st;
-}
-
-uint32_t
-windowing::GetNumClipboardTypes(const View* const)
-{
-  return IsClipboardFormatAvailable(CF_UNICODETEXT) ? 1U : 0U;
-}
-
-const char*
-windowing::GetClipboardType(const View* const,
-                     const uint32_t        typeIndex)
-{
-  return (typeIndex == 0 && IsClipboardFormatAvailable(CF_UNICODETEXT))
-           ? "text/plain"
-           : NULL;
-}
-
-Status
-windowing::AcceptOffer(View* const                 view,
-                const DataOfferEvent* const,
-                const uint32_t                  typeIndex)
-{
-  if (typeIndex != 0) {
-    return Status::Unsupported;
-  }
-
-  const DataEvent data = {
-    EventType::Data,
-    0U,
-    GetMessageTime() / 1e3,
-    0,
-  };
-
-  Event dataEvent;
-  dataEvent.data = data;
-  return DispatchEvent(view, &dataEvent);
-}
-
-const void*
-windowing::GetClipboard(View* const view,
-                 const uint32_t  typeIndex,
-                 size_t* const   len)
-{
-  ViewInternals* const impl = view->impl;
-
-  if (typeIndex > 0U || !IsClipboardFormatAvailable(CF_UNICODETEXT)) {
-    return NULL;
-  }
-
-  // Try to open the clipboard several times since others may have locked it
-  BOOL                  opened    = FALSE;
-  static const unsigned max_tries = 16U;
-  for (unsigned i = 0U; !opened && i < max_tries; ++i) {
-    opened = OpenClipboard(impl->hwnd);
-    if (!opened) {
-      Sleep(0);
-    }
-  }
-
-  if (!opened) {
-    return NULL;
-  }
-
-  HGLOBAL  mem  = GetClipboardData(CF_UNICODETEXT);
-  wchar_t* wstr = mem ? (wchar_t*)GlobalLock(mem) : NULL;
-  if (!wstr) {
-    CloseClipboard();
-    return NULL;
-  }
-
-  free(impl->clipboard.data);
-  impl->clipboard.data = puglWideCharToUtf8(wstr, &impl->clipboard.len);
-
-  GlobalUnlock(mem);
-  CloseClipboard();
-
-  *len = impl->clipboard.len;
-  return impl->clipboard.data;
-}
-
-Status
-windowing::SetClipboard(View* const   view,
-                 const char* const type,
-                 const void* const data,
-                 const size_t      len)
-{
-  ViewInternals* const impl = view->impl;
-
-  Status st = SetBlob(&impl->clipboard, data, len);
-  if (st != Status::Success) {
-    return st;
-  }
-
-  if (!!strcmp(type, "text/plain")) {
-    return Status::Unsupported;
-  }
-
-  if (!OpenClipboard(impl->hwnd)) {
-    return Status::UnknownError;
-  }
-
-  // Measure string and allocate global memory for clipboard
-  const char* str  = (const char*)data;
-  const int   wlen = MultiByteToWideChar(CP_UTF8, 0, str, -1, NULL, 0);
-  HGLOBAL     mem =
-    GlobalAlloc(GMEM_MOVEABLE, (size_t)(wlen + 1) * sizeof(wchar_t));
-  if (!mem) {
-    CloseClipboard();
-    return Status::UnknownError;
-  }
-
-  // Lock global memory
-  wchar_t* wstr = (wchar_t*)GlobalLock(mem);
-  if (!wstr) {
-    GlobalFree(mem);
-    CloseClipboard();
-    return Status::UnknownError;
-  }
-
-  // Convert string into global memory and set it as clipboard data
-  MultiByteToWideChar(CP_UTF8, 0, str, (int)len, wstr, wlen);
-  wstr[wlen] = 0;
-  GlobalUnlock(mem);
-  SetClipboardData(CF_UNICODETEXT, mem);
-  CloseClipboard();
-  return Status::Success;
-}
-
-Status
-windowing::Paste(View* const view)
-{
-  const DataOfferEvent offer = {
-    EventType::DataOffer,
-    0U,
-    GetMessageTime() / 1e3,
-  };
-
-  Event offerEvent;
-  offerEvent.offer = offer;
-  return DispatchEvent(view, &offerEvent);
-}
-
-static const TCHAR* const cursor_ids[] = {
-  IDC_ARROW,    // ARROW
-  IDC_IBEAM,    // CARET
-  IDC_CROSS,    // CROSSHAIR
-  IDC_HAND,     // HAND
-  IDC_NO,       // NO
-  IDC_SIZEWE,   // LEFT_RIGHT
-  IDC_SIZENS,   // UP_DOWN
-  IDC_SIZENWSE, // UP_LEFT_DOWN_RIGHT
-  IDC_SIZENESW, // UP_RIGHT_DOWN_LEFT
-  IDC_SIZEALL,  // ALL_SCROLL
-};
-
-Status
-windowing::SetCursor(View* view, CursorType cursor)
-{
-  ViewInternals* const impl  = view->impl;
-  const unsigned       index = (unsigned)cursor;
-  const unsigned       count = sizeof(cursor_ids) / sizeof(cursor_ids[0]);
-
-  if (index >= count) {
-    return Status::BadParameter;
-  }
-
-  const HCURSOR cur = LoadCursor(NULL, cursor_ids[index]);
-  if (!cur) {
-    return Status::Failure;
-  }
-
-  impl->cursor = cur;
-  if (impl->mouseTracked) {
-    ::SetCursor(cur);
-  }
-
-  return Status::Success;
-}
-
-// Semi-public platform API used by backends
-
-PuglWinPFD
-puglWinGetPixelFormatDescriptor(const Hints hints)
-{
-  const int rgbBits = (hints[ToInt(ViewHint::RedBits)] +   //
-                       hints[ToInt(ViewHint::GreenBits)] + //
-                       hints[ToInt(ViewHint::BlueBits)]);
-
-  const DWORD dwFlags = hints[ToInt(ViewHint::DoubleBuffer)] ? PFD_DOUBLEBUFFER : 0U;
-
-  PuglWinPFD pfd;
-  ZeroMemory(&pfd, sizeof(pfd));
-  pfd.nSize        = sizeof(pfd);
-  pfd.nVersion     = 1;
-  pfd.dwFlags      = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | dwFlags;
-  pfd.iPixelType   = PFD_TYPE_RGBA;
-  pfd.cColorBits   = (BYTE)rgbBits;
-  pfd.cRedBits     = (BYTE)hints[ToInt(ViewHint::RedBits)];
-  pfd.cGreenBits   = (BYTE)hints[ToInt(ViewHint::GreenBits)];
-  pfd.cBlueBits    = (BYTE)hints[ToInt(ViewHint::BlueBits)];
-  pfd.cAlphaBits   = (BYTE)hints[ToInt(ViewHint::AlphaBits)];
-  pfd.cDepthBits   = (BYTE)hints[ToInt(ViewHint::DepthBits)];
-  pfd.cStencilBits = (BYTE)hints[ToInt(ViewHint::StencilBits)];
-  pfd.iLayerType   = PFD_MAIN_PLANE;
-  return pfd;
-}
-
-Point
-windowing::GetAncestorCenter(const View* const)
-{
-  RECT rect = {0, 0, 0, 0};
-  GetWindowRect(GetDesktopWindow(), &rect);
-
-  const Point center = {
-    (s16)(rect.left + ((rect.right - rect.left) / 2)),
-    (s16)(rect.top + ((rect.bottom - rect.top) / 2))};
-  return center;
-}
-
-Status
-puglWinCreateWindow(View* const   view,
-                    const char* const title,
-                    HWND* const       hwnd,
-                    HDC* const        hdc)
-{
-  const char* className = (const char*)view->world->strings[ToInt(StringHint::ClassName)];
-
-  // The meaning of "parent" depends on the window type (WS_CHILD)
-  NativeView parent = view->parent;
-
-  // Calculate initial window rectangle
-  const unsigned  winFlags   = puglWinGetWindowFlags(view);
-  const unsigned  winExFlags = puglWinGetWindowExFlags(view);
-  const Area  size       = GetInitialSize(view);
-  const Point pos        = GetInitialPosition(view, size);
-  RECT            wr         = {(long)pos.x,
-                                (long)pos.y,
-                                (long)pos.x + size.width,
-                                (long)pos.y + size.height};
-  AdjustWindowRectEx(&wr, winFlags, FALSE, winExFlags);
-
-  ArgStringChar* const classNameArg = puglArgStringNew(className);
-  ArgStringChar* const titleArg     = puglArgStringNew(title);
-
-  // Create window and get drawing context
-  *hwnd = CreateWindowEx(winExFlags,
-                         classNameArg,
-                         titleArg,
-                         winFlags,
-                         wr.left,
-                         wr.right,
-                         wr.right - wr.left,
-                         wr.bottom - wr.top,
-                         (HWND)parent,
-                         NULL,
-                         NULL,
-                         NULL);
-  puglArgStringFree(titleArg);
-  puglArgStringFree(classNameArg);
-  if (!*hwnd) {
-    return Status::RealizeFailed;
-  }
-
-  SetWindowPos(view->impl->hwnd,
-               HWND_TOP,
-               wr.left,
-               wr.top,
-               wr.right - wr.left,
-               wr.bottom - wr.top,
-               SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER);
-
-  if (!(*hdc = GetDC(*hwnd))) {
-    DestroyWindow(*hwnd);
-    *hwnd = NULL;
-    return Status::RealizeFailed;
-  }
-
-  return Status::Success;
-}
-
-Status
-puglWinConfigure(View* view)
-{
-  ViewInternals* const impl = view->impl;
-  Status           st   = Status::Success;
-  if ((st = puglWinCreateWindow(view, "Pugl", &impl->hwnd, &impl->hdc)) != Status::Success) {
-    return st;
-  }
-
-  impl->pfd  = puglWinGetPixelFormatDescriptor(view->hints);
-  impl->pfId = ChoosePixelFormat(impl->hdc, &impl->pfd);
-
-  if (!SetPixelFormat(impl->hdc, impl->pfId, &impl->pfd)) {
+    memset(&view->last_configure, 0, sizeof(ConfigureEvent));
     ReleaseDC(impl->hwnd, impl->hdc);
-    DestroyWindow(impl->hwnd);
-    impl->hwnd = NULL;
-    impl->hdc  = NULL;
-    st         = Status::SetFormatFailed;
-  }
+    impl->hdc = nullptr;
 
-  return st;
+    auto const status = StatusFromBool(DestroyWindow(impl->hwnd));
+    impl->hwnd = nullptr;
+    return status;
 }
 
-Status
-puglWinEnter(View* view, const ExposeEvent* expose)
-{
-  return expose
-           ? puglWinStatus(!!BeginPaint(view->impl->hwnd, &view->impl->paint))
-           : Status::Success;
-}
+Status windowing::Show(View* view, ShowCommand command) {
+    auto const impl = view->impl;
+    if (!impl->hwnd)
+        if (auto const status = Realize(view); status != Status::Success) return status;
 
-Status
-puglWinLeave(View* view, const ExposeEvent* expose)
-{
-  if (expose) {
-    EndPaint(view->impl->hwnd, &view->impl->paint);
-  }
-
-  return Status::Success;
-}
-
-// Returns true if the message was consumed
-static bool
-handleHookMessage(View* view, const MSG* msg, int code, WPARAM wParam)
-{
-  if (code != HC_ACTION || wParam != PM_REMOVE || !msg->hwnd) {
-    return false;
-  }
-
-  Event event = PUGL_INIT_STRUCT;
-
-  switch (msg->message) {
-  case WM_CHAR:
-  case WM_SYSCHAR:
-    initCharEvent(&event, view, msg->wParam, msg->lParam);
-    if (!view->impl->keyboardEventFilter ||
-        view->impl->keyboardEventFilter(view, &event)) {
-      DispatchEvent(view, &event);
-      return true;
-    }
-    return false;
-
-  case WM_KEYDOWN:
-  case WM_KEYUP:
-  case WM_SYSKEYDOWN:
-  case WM_SYSKEYUP: {
-    bool used = false;
-
-    // TODO: can we get the real CHAR event here rather than a made-up example
-    event.type           = EventType::Text;
-    event.text.character = 'a';
-    event.text.string[0] = 'a';
-    if (!view->impl->keyboardEventFilter ||
-        view->impl->keyboardEventFilter(view, &event)) {
-      // Adds a WM_CHAR message to the queue if the key produces text
-      TranslateMessage(msg);
-
-      // We check if text was produced (removing the events as we do the check)
-      MSG peeked = PUGL_INIT_STRUCT;
-      if (PeekMessage(&peeked, msg->hwnd, WM_CHAR, WM_DEADCHAR, PM_REMOVE) ||
-          PeekMessage(
-            &peeked, msg->hwnd, WM_SYSCHAR, WM_SYSDEADCHAR, PM_REMOVE)) {
-        used = true;
-      }
+    switch (command) {
+        case ShowCommand::Passive: ShowWindow(impl->hwnd, SW_SHOWNOACTIVATE); break;
+        case ShowCommand::Raise:
+            ShowWindow(impl->hwnd, SW_SHOWNORMAL);
+            SetActiveWindow(impl->hwnd);
+            break;
     }
 
-    initKeyEvent(&event.key,
-                 view,
-                 msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN,
-                 msg->wParam,
-                 msg->lParam);
-    if (!view->impl->keyboardEventFilter ||
-        view->impl->keyboardEventFilter(view, &event)) {
-      DispatchEvent(view, &event);
-      return true;
-    }
-
-    return used;
-  }
-  }
-
-  return false;
-}
-
-static LRESULT CALLBACK
-keyboardHookProc(int code, WPARAM wParam, LPARAM lParam)
-{
-  MSG* msg = (MSG*)lParam;
-
-  // Check if this window is actually a pugl window
-  if (GetClassLongPtr(msg->hwnd, GCL_CBWNDEXTRA) ==
-        (LONG_PTR)PUGL_WINDOW_EXTRA_SIZE &&
-      GetWindowLongPtr(msg->hwnd, PUGL_WINDOW_MAGIC_OFFSET) ==
-        PUGL_WINDOW_MAGIC) {
-    View* view = (View*)GetWindowLongPtr(msg->hwnd, GWLP_USERDATA);
-    if (view && view->impl && view->impl->wantsAllKeyboardEvents) {
-      if (handleHookMessage(view, msg, code, wParam)) {
-        // Scrub the message so no one else gets it
-        memset(msg, 0, sizeof(MSG));
-        msg->message = WM_USER;
-        return 0;
-      }
-    }
-  }
-
-  return CallNextHookEx(NULL, code, wParam, lParam);
-}
-
-static void
-removeKeyboardHook(View* view)
-{
-  if (view->impl->keyboardHook) {
-    UnhookWindowsHookEx(view->impl->keyboardHook);
-    view->impl->keyboardHook = NULL;
-  }
-}
-
-static Status
-installKeyboardHook(View* view)
-{
-  if (view->impl->keyboardHook) {
     return Status::Success;
-  }
+}
 
-  HMODULE module = NULL;
-  if (!GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                           GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                         (LPCTSTR)keyboardHookProc,
-                         &module)) {
-    module = GetModuleHandle(NULL);
-  }
+Status windowing::Hide(View* view) {
+    ShowWindow(view->impl->hwnd, SW_HIDE);
+    return Status::Success;
+}
 
-  if (!module) {
-    return Status::Failure;
-  }
+void windowing::FreeViewInternals(View* view) {
+    if (view) {
+        if (view->backend) view->backend->destroy(view);
 
-  view->impl->keyboardHook = SetWindowsHookEx(
-    WH_GETMESSAGE, keyboardHookProc, module, GetCurrentThreadId());
+        ReleaseDC(view->impl->hwnd, view->impl->hdc);
+        DestroyWindow(view->impl->hwnd);
+        free(view->impl);
+    }
+}
 
-  return view->impl->keyboardHook ? Status::Success : Status::Failure;
+void windowing::FreeWorldInternals(World* world) {
+    auto const class_name = world->strings[ToInt(StringHint::ClassName)];
+    auto const class_name_arg = NewArgString(class_name);
+
+    UnregisterClass(class_name_arg, nullptr);
+    FreeArgString(class_name_arg);
+    free(world->impl);
+}
+
+// =========================================================================================================
+// Events
+// =========================================================================================================
+
+static Key KeyInRange(WPARAM virtual_key, WPARAM range_min, WPARAM range_max, Key key_for_range_min) {
+    return (virtual_key >= range_min && virtual_key <= range_max)
+               ? (Key)((WPARAM)key_for_range_min + (virtual_key - range_min))
+               : k_key_none;
+}
+
+static Key SpecialKeyFromVirtualKey(WPARAM virtual_key, bool extended) {
+    auto key = k_key_none;
+    if ((key = KeyInRange(virtual_key, VK_F1, VK_F12, k_key_f1)) ||
+        (key = KeyInRange(virtual_key, VK_PRIOR, VK_DOWN, extended ? k_key_page_up : k_key_pad_page_up)) ||
+        (key = KeyInRange(virtual_key, VK_NUMPAD0, VK_NUMPAD9, k_key_pad_0)) ||
+        (key = KeyInRange(virtual_key, VK_MULTIPLY, VK_DIVIDE, k_key_pad_multiply)) ||
+        (key = KeyInRange(virtual_key, VK_LSHIFT, VK_RMENU, k_key_shift_l))) {
+        return key;
+    }
+
+    switch (virtual_key) {
+        case VK_BACK: return k_key_backspace;
+        case VK_CLEAR: return k_key_pad_clear;
+        case VK_LWIN: return k_key_super_l;
+        case VK_RWIN: return k_key_super_r;
+        case VK_CAPITAL: return k_key_caps_lock;
+        case VK_SCROLL: return k_key_scroll_lock;
+        case VK_NUMLOCK: return k_key_num_lock;
+        case VK_SNAPSHOT: return k_key_print_screen;
+        case VK_PAUSE: return k_key_pause;
+    }
+
+    if (extended) {
+        switch (virtual_key) {
+            case VK_RETURN: return k_key_pad_enter;
+            case VK_INSERT: return k_key_insert;
+            case VK_DELETE: return k_key_delete;
+            case VK_SHIFT: return k_key_shift_r;
+            case VK_CONTROL: return k_key_ctrl_r;
+            case VK_MENU: return k_key_alt_r;
+        }
+    } else {
+        switch (virtual_key) {
+            case VK_INSERT: return k_key_pad_insert;
+            case VK_DELETE: return k_key_pad_delete;
+            case VK_SHIFT: return k_key_shift_l;
+            case VK_CONTROL: return k_key_ctrl_l;
+            case VK_MENU: return k_key_alt_l;
+        }
+    }
+
+    return k_key_none;
+}
+
+static bool IsToggled(int virtual_key) { return (unsigned)GetKeyState(virtual_key) & 1u; }
+
+static Mods CurrentMods() {
+    return ((GetKeyState(VK_SHIFT) < 0) ? k_mod_shift : 0) |
+           ((GetKeyState(VK_CONTROL) < 0) ? k_mod_ctrl : 0) | ((GetKeyState(VK_MENU) < 0) ? k_mod_alt : 0) |
+           ((GetKeyState(VK_LWIN) < 0) ? k_mod_super : 0) | ((GetKeyState(VK_RWIN) < 0) ? k_mod_super : 0) |
+           (IsToggled(VK_NUMLOCK) ? k_mod_num_lock : 0) | (IsToggled(VK_SCROLL) ? k_mod_scroll_lock : 0) |
+           (IsToggled(VK_CAPITAL) ? k_mod_caps_lock : 0);
+}
+
+static f64 MessageTimeSeconds() { return (f64)GetMessageTime() / 1e3; }
+
+static void InitMouseEvent(Event* event, View* view, u32 button, bool press, LPARAM l_param) {
+    POINT root_position = {GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param)};
+    ClientToScreen(view->impl->hwnd, &root_position);
+
+    if (press)
+        SetCapture(view->impl->hwnd);
+    else
+        ReleaseCapture();
+
+    event->button.time = MessageTimeSeconds();
+    event->button.type = press ? EventType::ButtonPress : EventType::ButtonRelease;
+    event->button.x = GET_X_LPARAM(l_param);
+    event->button.y = GET_Y_LPARAM(l_param);
+    event->button.x_root = root_position.x;
+    event->button.y_root = root_position.y;
+    event->button.state = CurrentMods();
+    event->button.button = button;
+}
+
+static void InitScrollEvent(Event* event, View* view, LPARAM l_param) {
+    POINT position = {GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param)};
+    ScreenToClient(view->impl->hwnd, &position);
+
+    event->scroll.time = MessageTimeSeconds();
+    event->scroll.type = EventType::Scroll;
+    event->scroll.x = position.x;
+    event->scroll.y = position.y;
+    event->scroll.x_root = GET_X_LPARAM(l_param);
+    event->scroll.y_root = GET_Y_LPARAM(l_param);
+    event->scroll.state = CurrentMods();
+    event->scroll.dx = 0;
+    event->scroll.dy = 0;
+}
+
+// Returns the code point for buf, or the replacement character on error.
+static u32 DecodeUtf16(wchar_t const* buf, int len) {
+    constexpr u32 k_replacement_character = 0xFFFD;
+
+    u32 const first_unit = buf[0];
+    u32 const second_unit = buf[0];
+    if (first_unit >= 0xD800u && first_unit < 0xDC00u) {
+        if (len < 2) return k_replacement_character; // Surrogate, but length is only 1.
+
+        if (second_unit >= 0xDC00u && second_unit <= 0xDFFFu)
+            return ((first_unit & 0x03FFu) << 10u) + (second_unit & 0x03FFu) + 0x10000u;
+
+        return k_replacement_character; // Unpaired surrogates.
+    }
+
+    return first_unit;
+}
+
+static void InitKeyEvent(KeyEvent* event, View* view, bool press, WPARAM w_param, LPARAM l_param) {
+    POINT client_position = {0, 0};
+    GetCursorPos(&client_position);
+
+    POINT const screen_position = {client_position.x, client_position.y};
+    ScreenToClient(view->impl->hwnd, &client_position);
+
+    auto const scan_code = (u32)((l_param & 0xFF0000) >> 16);
+    auto const virtual_key =
+        (w_param == VK_SHIFT) ? MapVirtualKey(scan_code, MAPVK_VSC_TO_VK_EX) : (unsigned)w_param;
+
+    auto const virtual_scan_code = MapVirtualKey(virtual_key, MAPVK_VK_TO_VSC);
+    auto const key_char = MapVirtualKey(virtual_key, MAPVK_VK_TO_CHAR);
+    auto const dead = ((key_char >> (sizeof(UINT) * 8u - 1u)) & 1u) != 0;
+    auto const extended = (l_param & 0x01000000) != 0;
+
+    event->type = press ? EventType::KeyPress : EventType::KeyRelease;
+    event->time = MessageTimeSeconds();
+    event->state = CurrentMods();
+    event->x_root = client_position.x;
+    event->y_root = client_position.y;
+    event->x = screen_position.x;
+    event->y = screen_position.y;
+    event->keycode = (u32)((l_param & 0xFF0000) >> 16);
+    event->key = 0;
+
+    auto const special = SpecialKeyFromVirtualKey(virtual_key, extended);
+    if (special) {
+        event->key = special;
+        event->state = FilterMods(event->state, special);
+    } else if (!dead) {
+        // Translate the unshifted key.
+        BYTE keyboard_state[256] = {};
+        wchar_t buf[5] = {};
+
+        event->key =
+            DecodeUtf16(buf, ToUnicode(virtual_key, virtual_scan_code, keyboard_state, buf, 4, 1 << 2));
+    }
+}
+
+static void InitCharEvent(Event* event, View* view, WPARAM w_param, LPARAM l_param) {
+    wchar_t const utf16[2] = {(wchar_t)(w_param & 0xFFFFu), (wchar_t)((w_param >> 16u) & 0xFFFFu)};
+
+    InitKeyEvent(&event->key, view, true, w_param, l_param);
+    event->type = EventType::Text;
+    event->text.character = DecodeUtf16(utf16, 2);
+
+    if (!WideCharToMultiByte(CP_UTF8, 0, utf16, 2, event->text.string, 8, nullptr, nullptr))
+        memset(event->text.string, 0, 8);
+}
+
+static RECT HandleConfigure(View* view, Event* event) {
+    RECT rect;
+    GetClientRect(view->impl->hwnd, &rect);
+    MapWindowPoints(view->impl->hwnd, view->parent ? (HWND)view->parent : HWND_DESKTOP, (LPPOINT)&rect, 2);
+
+    auto const width = rect.right - rect.left;
+    auto const height = rect.bottom - rect.top;
+
+    event->configure.type = EventType::Configure;
+    event->configure.x = (s16)rect.left;
+    event->configure.y = (s16)rect.top;
+    event->configure.width = (u16)width;
+    event->configure.height = (u16)height;
+
+    event->configure.style = (view->impl->mapped ? k_view_style_mapped : 0u) |
+                             (view->resizing ? k_view_style_resizing : 0u) |
+                             (view->impl->minimized ? k_view_style_hidden : 0u) |
+                             (view->impl->maximized ? (k_view_style_tall | k_view_style_wide) : 0u);
+
+    return rect;
+}
+
+static void HandleCrossing(View* view, EventType type, POINT position) {
+    auto root_position = position;
+    ClientToScreen(view->impl->hwnd, &root_position);
+
+    Event const crossing_event {
+        .crossing =
+            {
+                .type = type,
+                .flags = 0,
+                .time = MessageTimeSeconds(),
+                .x = (f64)position.x,
+                .y = (f64)position.y,
+                .x_root = (f64)root_position.x,
+                .y_root = (f64)root_position.y,
+                .state = CurrentMods(),
+                .mode = CrossingMode::Normal,
+            },
+    };
+    DispatchEvent(view, &crossing_event);
+}
+
+static LRESULT HandleMessage(View* view, UINT message, WPARAM w_param, LPARAM l_param) {
+    auto const impl = view->impl;
+    Event event {.any = {.type = EventType::Nothing, .flags = 0}};
+
+    if (InSendMessageEx(nullptr)) event.any.flags |= k_event_flag_is_send_event;
+
+    switch (message) {
+        case WM_SETCURSOR:
+            if (LOWORD(l_param) == HTCLIENT)
+                ::SetCursor(impl->cursor);
+            else
+                return DefWindowProc(impl->hwnd, message, w_param, l_param);
+            break;
+        case WM_SHOWWINDOW:
+            if (w_param)
+                RedrawWindow(impl->hwnd,
+                             nullptr,
+                             nullptr,
+                             RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_INTERNALPAINT);
+
+            impl->mapped = w_param != 0;
+            HandleConfigure(view, &event);
+            break;
+        case WM_DISPLAYCHANGE: impl->scale_factor = ViewScaleFactor(view); break;
+        case WM_WINDOWPOSCHANGED: {
+            impl->minimized = false;
+            impl->maximized = false;
+            WINDOWPLACEMENT placement {};
+            placement.length = sizeof(WINDOWPLACEMENT);
+            if (GetWindowPlacement(impl->hwnd, &placement)) {
+                if (placement.showCmd == SW_SHOWMINIMIZED)
+                    impl->minimized = true;
+                else if (placement.showCmd == SW_SHOWMAXIMIZED)
+                    impl->maximized = true;
+            }
+            HandleConfigure(view, &event);
+            break;
+        }
+        case WM_SIZING: break;
+        case WM_ENTERSIZEMOVE:
+            view->resizing = true;
+            DispatchSimpleEvent(view, EventType::LoopEnter);
+            HandleConfigure(view, &event);
+            break;
+        case WM_ENTERMENULOOP: DispatchSimpleEvent(view, EventType::LoopEnter); break;
+        case WM_TIMER:
+            if (w_param >= k_user_timer_min) {
+                Event const timer_event {
+                    .timer = {.type = EventType::Timer, .flags = 0, .id = w_param - k_user_timer_min},
+                };
+                DispatchEvent(view, &timer_event);
+            }
+            break;
+        case WM_EXITSIZEMOVE:
+            view->resizing = false;
+            DispatchSimpleEvent(view, EventType::LoopLeave);
+            HandleConfigure(view, &event);
+            break;
+        case WM_EXITMENULOOP: DispatchSimpleEvent(view, EventType::LoopLeave); break;
+        case WM_GETMINMAXINFO: {
+            auto const min_max_info = (MINMAXINFO*)l_param;
+            min_max_info->ptMinTrackSize.x = view->size_hints[ToInt(SizeHint::Min)].width;
+            min_max_info->ptMinTrackSize.y = view->size_hints[ToInt(SizeHint::Min)].height;
+            if (IsValidArea(view->size_hints[ToInt(SizeHint::Max)])) {
+                min_max_info->ptMaxTrackSize.x = view->size_hints[ToInt(SizeHint::Max)].width;
+                min_max_info->ptMaxTrackSize.y = view->size_hints[ToInt(SizeHint::Max)].height;
+            }
+            break;
+        }
+        case WM_PAINT: {
+            RECT rect = {0, 0, 0, 0};
+            GetUpdateRect(impl->hwnd, &rect, FALSE);
+            event.expose.type = EventType::Expose;
+            event.expose.x = (s16)rect.left;
+            event.expose.y = (s16)rect.top;
+            event.expose.width = (u16)(rect.right - rect.left);
+            event.expose.height = (u16)(rect.bottom - rect.top);
+            break;
+        }
+        case WM_ERASEBKGND: return TRUE;
+        case WM_MOUSEMOVE: {
+            POINT position = {GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param)};
+
+            if (!impl->mouse_tracked) {
+                TRACKMOUSEEVENT track_mouse_event {};
+
+                track_mouse_event.cbSize = sizeof(track_mouse_event);
+                track_mouse_event.dwFlags = TME_LEAVE;
+                track_mouse_event.hwndTrack = impl->hwnd;
+                TrackMouseEvent(&track_mouse_event);
+
+                HandleCrossing(view, EventType::PointerIn, position);
+                impl->mouse_tracked = true;
+            }
+
+            ClientToScreen(impl->hwnd, &position);
+            event.motion.type = EventType::Motion;
+            event.motion.time = MessageTimeSeconds();
+            event.motion.x = GET_X_LPARAM(l_param);
+            event.motion.y = GET_Y_LPARAM(l_param);
+            event.motion.x_root = position.x;
+            event.motion.y_root = position.y;
+            event.motion.state = CurrentMods();
+            break;
+        }
+        case WM_MOUSELEAVE: {
+            POINT position = {0, 0};
+            GetCursorPos(&position);
+            ScreenToClient(impl->hwnd, &position);
+            HandleCrossing(view, EventType::PointerOut, position);
+            impl->mouse_tracked = false;
+            break;
+        }
+        case WM_LBUTTONDOWN: InitMouseEvent(&event, view, 0, true, l_param); break;
+        case WM_MBUTTONDOWN: InitMouseEvent(&event, view, 2, true, l_param); break;
+        case WM_RBUTTONDOWN: InitMouseEvent(&event, view, 1, true, l_param); break;
+        case WM_XBUTTONDOWN:
+            if (GET_XBUTTON_WPARAM(w_param) == XBUTTON1)
+                InitMouseEvent(&event, view, 3, true, l_param);
+            else
+                InitMouseEvent(&event, view, 4, true, l_param);
+            break;
+        case WM_LBUTTONUP: InitMouseEvent(&event, view, 0, false, l_param); break;
+        case WM_MBUTTONUP: InitMouseEvent(&event, view, 2, false, l_param); break;
+        case WM_RBUTTONUP: InitMouseEvent(&event, view, 1, false, l_param); break;
+        case WM_XBUTTONUP:
+            if (GET_XBUTTON_WPARAM(w_param) == XBUTTON1)
+                InitMouseEvent(&event, view, 3, false, l_param);
+            else
+                InitMouseEvent(&event, view, 4, false, l_param);
+            break;
+        case WM_MOUSEWHEEL:
+            InitScrollEvent(&event, view, l_param);
+            event.scroll.dy = GET_WHEEL_DELTA_WPARAM(w_param) / (f64)WHEEL_DELTA;
+            event.scroll.direction = event.scroll.dy > 0 ? ScrollDirection::Up : ScrollDirection::Down;
+            break;
+        case WM_MOUSEHWHEEL:
+            InitScrollEvent(&event, view, l_param);
+            event.scroll.dx = GET_WHEEL_DELTA_WPARAM(w_param) / (f64)WHEEL_DELTA;
+            event.scroll.direction = event.scroll.dx > 0 ? ScrollDirection::Right : ScrollDirection::Left;
+            break;
+        case WM_KEYDOWN: InitKeyEvent(&event.key, view, true, w_param, l_param); break;
+        case WM_KEYUP: InitKeyEvent(&event.key, view, false, w_param, l_param); break;
+        case WM_CHAR: InitCharEvent(&event, view, w_param, l_param); break;
+        case WM_SETFOCUS: event.type = EventType::FocusIn; break;
+        case WM_KILLFOCUS:
+            event.type = EventType::FocusOut;
+            if (impl->keyboard_hook) RemoveKeyboardHook(view);
+            break;
+        case WM_SYSKEYDOWN: InitKeyEvent(&event.key, view, true, w_param, l_param); break;
+        case WM_SYSKEYUP: InitKeyEvent(&event.key, view, false, w_param, l_param); break;
+        case WM_SYSCHAR: return TRUE;
+        case k_local_client_message:
+            event.client.type = EventType::Client;
+            event.client.data1 = (uintptr)w_param;
+            event.client.data2 = (uintptr)l_param;
+            break;
+        case WM_QUIT:
+        case k_local_close_message: event.any.type = EventType::Close; break;
+        default: return DefWindowProc(impl->hwnd, message, w_param, l_param);
+    }
+
+    DispatchEvent(view, &event);
+
+    return 0;
+}
+
+Status windowing::StartTimer(View* view, uintptr id, f64 timeout) {
+    auto const milliseconds = (UINT)floor(timeout * 1000.0);
+
+    SetTimer(view->impl->hwnd, k_user_timer_min + id, milliseconds, nullptr);
+    return Status::Success;
+}
+
+Status windowing::StopTimer(View* view, uintptr id) {
+    return StatusFromBool(KillTimer(view->impl->hwnd, k_user_timer_min + id));
+}
+
+Status windowing::SendEvent(View* view, Event const* event) {
+    if (event->type == EventType::Close) return StatusFromBool(PostMessage(view->impl->hwnd, WM_CLOSE, 0, 0));
+
+    if (event->type == EventType::Client) {
+        return StatusFromBool(PostMessage(view->impl->hwnd,
+                                          k_local_client_message,
+                                          (WPARAM)event->client.data1,
+                                          (LPARAM)event->client.data2));
+    }
+
+    return Status::Unsupported;
+}
+
+static Status DispatchViewEvents(View* view) {
+    // Windows has no facility to process only currently queued messages, which causes the event loop to run
+    // forever in cases like mouse movement where the queue is constantly being filled with new messages. To
+    // work around this, we post a message to ourselves before starting, record its time when it is received,
+    // then break the loop on the first message that was created afterwards.
+
+    LONG mark_time = 0;
+    MSG message;
+    while (PeekMessage(&message, view->impl->hwnd, 0, 0, PM_REMOVE)) {
+        if (message.message == k_local_mark_message) {
+            mark_time = GetMessageTime();
+        } else {
+            TranslateMessage(&message);
+            DispatchMessage(&message);
+            if (mark_time != 0 && GetMessageTime() > mark_time) break;
+        }
+    }
+
+    return Status::Success;
+}
+
+// The loops over the views re-read num_views each time because an event handler could free a view.
+static Status DispatchAllViewEvents(World* world) {
+    for (usize view_index = 0; view_index < world->num_views; ++view_index)
+        PostMessage(world->views[view_index]->impl->hwnd, k_local_mark_message, 0, 0);
+
+    for (usize view_index = 0; view_index < world->num_views; ++view_index)
+        DispatchViewEvents(world->views[view_index]);
+
+    return Status::Success;
+}
+
+Status windowing::Update(World* world, f64 timeout) {
+    constexpr f64 k_min_wait_seconds = 0.002;
+
+    auto const start_time = GetTime(world);
+    auto status = Status::Success;
+
+    if (timeout < 0.0) {
+        WaitMessage();
+        status = DispatchAllViewEvents(world);
+    } else if (timeout < k_min_wait_seconds) {
+        status = DispatchAllViewEvents(world);
+    } else {
+        auto const end_time = start_time + timeout - k_min_wait_seconds;
+        auto current_time = start_time;
+        while (status == Status::Success && current_time < end_time) {
+            auto const timeout_milliseconds = (DWORD)((end_time - current_time) * 1e3);
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, timeout_milliseconds, QS_ALLEVENTS);
+            status = DispatchAllViewEvents(world);
+            current_time = GetTime(world);
+        }
+    }
+
+    for (usize view_index = 0; view_index < world->num_views; ++view_index) {
+        if (GetVisible(world->views[view_index]))
+            DispatchSimpleEvent(world->views[view_index], EventType::Update);
+
+        UpdateWindow(world->views[view_index]->impl->hwnd);
+    }
+
+    return status;
+}
+
+static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param) {
+    auto const view = (View*)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+
+    switch (message) {
+        case WM_CREATE: PostMessage(hwnd, WM_SHOWWINDOW, TRUE, 0); return 0;
+        case WM_CLOSE: PostMessage(hwnd, k_local_close_message, w_param, l_param); return 0;
+        case WM_DESTROY: return 0;
+        default:
+            if (view && hwnd == view->impl->hwnd) return HandleMessage(view, message, w_param, l_param);
+            return DefWindowProc(hwnd, message, w_param, l_param);
+    }
+}
+
+f64 windowing::GetTime(World const* world) {
+    LARGE_INTEGER count;
+    QueryPerformanceCounter(&count);
+    return (f64)count.QuadPart / world->impl->timer_frequency - world->start_time;
+}
+
+Status windowing::ObscureView(View* view) {
+    return StatusFromBool(InvalidateRect(view->impl->hwnd, nullptr, FALSE));
+}
+
+NativeView windowing::GetNativeView(View* view) { return (NativeView)view->impl->hwnd; }
+
+Status windowing::ViewStringChanged(View* view, StringHint key, char const* value) {
+    if (!view->impl->hwnd) return Status::Success;
+
+    switch (key) {
+        case StringHint::WindowTitle: {
+            auto const title_arg = NewArgString(value);
+            auto const status = StatusFromBool(SetWindowText(view->impl->hwnd, title_arg));
+            FreeArgString(title_arg);
+            return status;
+        }
+        case StringHint::ClassName:
+        case StringHint::Count: break;
+    }
+
+    return Status::Success;
+}
+
+static RECT AdjustedWindowRect(View* view, long x, long y, long width, long height) {
+    auto const flags = WindowFlags(view);
+    auto const ex_flags = WindowExFlags(view);
+
+    RECT rect = {x, y, x + width, y + height};
+    AdjustWindowRectEx(&rect, flags, FALSE, ex_flags);
+    return rect;
+}
+
+f64 windowing::GetScaleFactor(View const* view) {
+    return view->impl->scale_factor > 0.0 ? view->impl->scale_factor : ViewScaleFactor(view);
+}
+
+static Status SetWindowSize(View* view, u32 width, u32 height) {
+    auto const rect =
+        AdjustedWindowRect(view, view->last_configure.x, view->last_configure.y, (long)width, (long)height);
+
+    UINT const flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER | SWP_NOMOVE;
+
+    return StatusFromBool(SetWindowPos(view->impl->hwnd,
+                                       HWND_TOP,
+                                       0,
+                                       0,
+                                       rect.right - rect.left,
+                                       rect.bottom - rect.top,
+                                       flags));
+}
+
+Status windowing::SetPositionHint(View* view, PositionHint hint, int x, int y) {
+    constexpr int k_s16_min = SmallestRepresentableValue<s16>();
+    constexpr int k_s16_max = LargestRepresentableValue<s16>();
+    if (x <= k_s16_min || x > k_s16_max || y <= k_s16_min || y > k_s16_max) return Status::BadParameter;
+
+    view->position_hints[ToInt(hint)].x = (s16)x;
+    view->position_hints[ToInt(hint)].y = (s16)y;
+
+    return Status::Success;
+}
+
+Status windowing::SetSizeHint(View* view, SizeHint hint, u32 width, u32 height) {
+    auto const status = StoreSizeHint(view, hint, width, height);
+
+    return (status == Status::Success && hint == SizeHint::Current) ? SetWindowSize(view, width, height)
+                                                                    : status;
+}
+
+// =========================================================================================================
+// Clipboard
+// =========================================================================================================
+
+u32 windowing::GetNumClipboardTypes(View const*) {
+    return IsClipboardFormatAvailable(CF_UNICODETEXT) ? 1u : 0u;
+}
+
+char const* windowing::GetClipboardType(View const*, u32 type_index) {
+    return (type_index == 0 && IsClipboardFormatAvailable(CF_UNICODETEXT)) ? "text/plain" : nullptr;
+}
+
+Status windowing::AcceptOffer(View* view, DataOfferEvent const*, u32 type_index) {
+    if (type_index != 0) return Status::Unsupported;
+
+    Event data_event;
+    data_event.data = {
+        .type = EventType::Data,
+        .flags = 0,
+        .time = MessageTimeSeconds(),
+        .type_index = 0,
+    };
+    return DispatchEvent(view, &data_event);
+}
+
+void const* windowing::GetClipboard(View* view, u32 type_index, usize* len) {
+    auto const impl = view->impl;
+
+    if (type_index > 0u || !IsClipboardFormatAvailable(CF_UNICODETEXT)) return nullptr;
+
+    // Try to open the clipboard several times since others may have locked it.
+    constexpr u32 k_max_tries = 16;
+    auto opened = FALSE;
+    for (auto _ : Range(k_max_tries)) {
+        opened = OpenClipboard(impl->hwnd);
+        if (opened) break;
+        Sleep(0);
+    }
+
+    if (!opened) return nullptr;
+
+    auto const global_memory = GetClipboardData(CF_UNICODETEXT);
+    auto const wide_string = global_memory ? (wchar_t*)GlobalLock(global_memory) : nullptr;
+    if (!wide_string) {
+        CloseClipboard();
+        return nullptr;
+    }
+
+    free(impl->clipboard.data);
+    impl->clipboard.data = WideCharToUtf8(wide_string, &impl->clipboard.len);
+
+    GlobalUnlock(global_memory);
+    CloseClipboard();
+
+    *len = impl->clipboard.len;
+    return impl->clipboard.data;
+}
+
+Status windowing::SetClipboard(View* view, char const* type, void const* data, usize len) {
+    auto const impl = view->impl;
+
+    if (auto const status = SetBlob(&impl->clipboard, data, len); status != Status::Success) return status;
+
+    if (!!strcmp(type, "text/plain")) return Status::Unsupported;
+
+    if (!OpenClipboard(impl->hwnd)) return Status::UnknownError;
+
+    // Measure the string and allocate global memory for the clipboard.
+    auto const string = (char const*)data;
+    auto const wide_len = MultiByteToWideChar(CP_UTF8, 0, string, -1, nullptr, 0);
+    auto const global_memory = GlobalAlloc(GMEM_MOVEABLE, (usize)(wide_len + 1) * sizeof(wchar_t));
+    if (!global_memory) {
+        CloseClipboard();
+        return Status::UnknownError;
+    }
+
+    auto const wide_string = (wchar_t*)GlobalLock(global_memory);
+    if (!wide_string) {
+        GlobalFree(global_memory);
+        CloseClipboard();
+        return Status::UnknownError;
+    }
+
+    // Convert the string into the global memory and set it as the clipboard data.
+    MultiByteToWideChar(CP_UTF8, 0, string, (int)len, wide_string, wide_len);
+    wide_string[wide_len] = 0;
+    GlobalUnlock(global_memory);
+    SetClipboardData(CF_UNICODETEXT, global_memory);
+    CloseClipboard();
+    return Status::Success;
+}
+
+Status windowing::Paste(View* view) {
+    Event offer_event;
+    offer_event.offer = {
+        .type = EventType::DataOffer,
+        .flags = 0,
+        .time = MessageTimeSeconds(),
+    };
+    return DispatchEvent(view, &offer_event);
+}
+
+// =========================================================================================================
+// Cursor
+// =========================================================================================================
+
+Status windowing::SetCursor(View* view, CursorType cursor) {
+    auto const impl = view->impl;
+
+    auto const cursor_id = ({
+        TCHAR const* id = nullptr;
+        switch (cursor) {
+            case CursorType::Arrow: id = IDC_ARROW; break;
+            case CursorType::Caret: id = IDC_IBEAM; break;
+            case CursorType::Crosshair: id = IDC_CROSS; break;
+            case CursorType::Hand: id = IDC_HAND; break;
+            case CursorType::No: id = IDC_NO; break;
+            case CursorType::LeftRight: id = IDC_SIZEWE; break;
+            case CursorType::UpDown: id = IDC_SIZENS; break;
+            case CursorType::UpLeftDownRight: id = IDC_SIZENWSE; break;
+            case CursorType::UpRightDownLeft: id = IDC_SIZENESW; break;
+            case CursorType::AllScroll: id = IDC_SIZEALL; break;
+            case CursorType::Count: break;
+        }
+        id;
+    });
+    if (!cursor_id) return Status::BadParameter;
+
+    auto const cursor_handle = LoadCursor(nullptr, cursor_id);
+    if (!cursor_handle) return Status::Failure;
+
+    impl->cursor = cursor_handle;
+    if (impl->mouse_tracked) ::SetCursor(cursor_handle);
+
+    return Status::Success;
+}
+
+// =========================================================================================================
+// Window creation, used by the backends
+// =========================================================================================================
+
+static PIXELFORMATDESCRIPTOR PixelFormatDescriptor(Hints const hints) {
+    auto const rgb_bits = hints[ToInt(ViewHint::RedBits)] + hints[ToInt(ViewHint::GreenBits)] +
+                          hints[ToInt(ViewHint::BlueBits)];
+
+    DWORD const double_buffer_flags = hints[ToInt(ViewHint::DoubleBuffer)] ? PFD_DOUBLEBUFFER : 0u;
+
+    PIXELFORMATDESCRIPTOR descriptor;
+    memset(&descriptor, 0, sizeof(descriptor));
+    descriptor.nSize = sizeof(descriptor);
+    descriptor.nVersion = 1;
+    descriptor.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | double_buffer_flags;
+    descriptor.iPixelType = PFD_TYPE_RGBA;
+    descriptor.cColorBits = (BYTE)rgb_bits;
+    descriptor.cRedBits = (BYTE)hints[ToInt(ViewHint::RedBits)];
+    descriptor.cGreenBits = (BYTE)hints[ToInt(ViewHint::GreenBits)];
+    descriptor.cBlueBits = (BYTE)hints[ToInt(ViewHint::BlueBits)];
+    descriptor.cAlphaBits = (BYTE)hints[ToInt(ViewHint::AlphaBits)];
+    descriptor.cDepthBits = (BYTE)hints[ToInt(ViewHint::DepthBits)];
+    descriptor.cStencilBits = (BYTE)hints[ToInt(ViewHint::StencilBits)];
+    descriptor.iLayerType = PFD_MAIN_PLANE;
+    return descriptor;
+}
+
+Point windowing::GetAncestorCenter(View const*) {
+    RECT rect = {0, 0, 0, 0};
+    GetWindowRect(GetDesktopWindow(), &rect);
+
+    return {
+        .x = (s16)(rect.left + ((rect.right - rect.left) / 2)),
+        .y = (s16)(rect.top + ((rect.bottom - rect.top) / 2)),
+    };
+}
+
+[[nodiscard]] static Status CreateViewWindow(View* view, char const* title, HWND* hwnd, HDC* hdc) {
+    auto const class_name = (char const*)view->world->strings[ToInt(StringHint::ClassName)];
+
+    // The meaning of "parent" depends on the window type (WS_CHILD).
+    auto const parent = view->parent;
+
+    // Calculate the initial window rectangle.
+    auto const window_flags = WindowFlags(view);
+    auto const window_ex_flags = WindowExFlags(view);
+    auto const size = GetInitialSize(view);
+    auto const position = GetInitialPosition(view, size);
+    RECT window_rect = {
+        (long)position.x,
+        (long)position.y,
+        (long)position.x + size.width,
+        (long)position.y + size.height,
+    };
+    AdjustWindowRectEx(&window_rect, window_flags, FALSE, window_ex_flags);
+
+    auto const class_name_arg = NewArgString(class_name);
+    auto const title_arg = NewArgString(title);
+
+    // Create the window and get the drawing context.
+    *hwnd = CreateWindowEx(window_ex_flags,
+                           class_name_arg,
+                           title_arg,
+                           window_flags,
+                           window_rect.left,
+                           window_rect.right,
+                           window_rect.right - window_rect.left,
+                           window_rect.bottom - window_rect.top,
+                           (HWND)parent,
+                           nullptr,
+                           nullptr,
+                           nullptr);
+    FreeArgString(title_arg);
+    FreeArgString(class_name_arg);
+    if (!*hwnd) return Status::RealizeFailed;
+
+    SetWindowPos(view->impl->hwnd,
+                 HWND_TOP,
+                 window_rect.left,
+                 window_rect.top,
+                 window_rect.right - window_rect.left,
+                 window_rect.bottom - window_rect.top,
+                 SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER);
+
+    if (!(*hdc = GetDC(*hwnd))) {
+        DestroyWindow(*hwnd);
+        *hwnd = nullptr;
+        return Status::RealizeFailed;
+    }
+
+    return Status::Success;
+}
+
+[[nodiscard]] static Status ConfigureViewWindow(View* view) {
+    auto const impl = view->impl;
+    if (auto const status = CreateViewWindow(view, "Floe", &impl->hwnd, &impl->hdc);
+        status != Status::Success)
+        return status;
+
+    impl->pixel_format_descriptor = PixelFormatDescriptor(view->hints);
+    impl->pixel_format_id = ChoosePixelFormat(impl->hdc, &impl->pixel_format_descriptor);
+
+    if (!SetPixelFormat(impl->hdc, impl->pixel_format_id, &impl->pixel_format_descriptor)) {
+        ReleaseDC(impl->hwnd, impl->hdc);
+        DestroyWindow(impl->hwnd);
+        impl->hwnd = nullptr;
+        impl->hdc = nullptr;
+        return Status::SetFormatFailed;
+    }
+
+    return Status::Success;
+}
+
+[[nodiscard]] static Status EnterPaint(View* view, ExposeEvent const* expose) {
+    return expose ? StatusFromBool(!!BeginPaint(view->impl->hwnd, &view->impl->paint)) : Status::Success;
+}
+
+[[nodiscard]] static Status LeavePaint(View* view, ExposeEvent const* expose) {
+    if (expose) EndPaint(view->impl->hwnd, &view->impl->paint);
+
+    return Status::Success;
+}
+
+// =========================================================================================================
+// Keyboard hook, which makes keyboard input work inside plugin hosts
+// =========================================================================================================
+
+static bool PassesKeyboardEventFilter(View* view, Event const* event) {
+    auto const filter = view->impl->keyboard_event_filter;
+    return !filter || filter(view, event);
+}
+
+// Returns true if the message was consumed.
+static bool HandleHookMessage(View* view, MSG const* message, int code, WPARAM w_param) {
+    if (code != HC_ACTION || w_param != PM_REMOVE || !message->hwnd) return false;
+
+    Event event {};
+
+    switch (message->message) {
+        case WM_CHAR:
+        case WM_SYSCHAR:
+            InitCharEvent(&event, view, message->wParam, message->lParam);
+            if (PassesKeyboardEventFilter(view, &event)) {
+                DispatchEvent(view, &event);
+                return true;
+            }
+            return false;
+
+        case WM_KEYDOWN:
+        case WM_KEYUP:
+        case WM_SYSKEYDOWN:
+        case WM_SYSKEYUP: {
+            auto used = false;
+
+            // TODO: can we get the real CHAR event here rather than a made-up example
+            event.type = EventType::Text;
+            event.text.character = 'a';
+            event.text.string[0] = 'a';
+            if (PassesKeyboardEventFilter(view, &event)) {
+                // Adds a WM_CHAR message to the queue if the key produces text.
+                TranslateMessage(message);
+
+                // We check if text was produced (removing the events as we do the check).
+                MSG peeked {};
+                if (PeekMessage(&peeked, message->hwnd, WM_CHAR, WM_DEADCHAR, PM_REMOVE) ||
+                    PeekMessage(&peeked, message->hwnd, WM_SYSCHAR, WM_SYSDEADCHAR, PM_REMOVE)) {
+                    used = true;
+                }
+            }
+
+            InitKeyEvent(&event.key,
+                         view,
+                         message->message == WM_KEYDOWN || message->message == WM_SYSKEYDOWN,
+                         message->wParam,
+                         message->lParam);
+            if (PassesKeyboardEventFilter(view, &event)) {
+                DispatchEvent(view, &event);
+                return true;
+            }
+
+            return used;
+        }
+    }
+
+    return false;
+}
+
+static LRESULT CALLBACK KeyboardHookProc(int code, WPARAM w_param, LPARAM l_param) {
+    auto const message = (MSG*)l_param;
+
+    // Check that the window is actually one of ours.
+    if (GetClassLongPtr(message->hwnd, GCL_CBWNDEXTRA) == (ULONG_PTR)k_window_extra_size &&
+        GetWindowLongPtr(message->hwnd, k_window_magic_offset) == k_window_magic) {
+        auto const view = (View*)GetWindowLongPtr(message->hwnd, GWLP_USERDATA);
+        if (view && view->impl && view->impl->wants_all_keyboard_events) {
+            if (HandleHookMessage(view, message, code, w_param)) {
+                // Scrub the message so no one else gets it.
+                memset(message, 0, sizeof(MSG));
+                message->message = WM_USER;
+                return 0;
+            }
+        }
+    }
+
+    return CallNextHookEx(nullptr, code, w_param, l_param);
+}
+
+static void RemoveKeyboardHook(View* view) {
+    if (view->impl->keyboard_hook) {
+        UnhookWindowsHookEx(view->impl->keyboard_hook);
+        view->impl->keyboard_hook = nullptr;
+    }
+}
+
+static Status InstallKeyboardHook(View* view) {
+    if (view->impl->keyboard_hook) return Status::Success;
+
+    HMODULE module = nullptr;
+    if (!GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCTSTR)(void*)KeyboardHookProc,
+                           &module)) {
+        module = GetModuleHandle(nullptr);
+    }
+
+    if (!module) return Status::Failure;
+
+    view->impl->keyboard_hook =
+        SetWindowsHookEx(WH_GETMESSAGE, KeyboardHookProc, module, GetCurrentThreadId());
+
+    return view->impl->keyboard_hook ? Status::Success : Status::Failure;
 }
 
 Status
-windowing::SetWantsAllKeyboardEvents(View*               view,
-                              bool                    wantsEvents,
-                              KeyboardEventFilter filterFunction)
-{
-  if (!view || !view->impl) {
-    return Status::BadParameter;
-  }
+windowing::SetWantsAllKeyboardEvents(View* view, bool wants_events, KeyboardEventFilter filter_function) {
+    if (!view || !view->impl) return Status::BadParameter;
 
-  view->impl->wantsAllKeyboardEvents = wantsEvents;
-  view->impl->keyboardEventFilter    = filterFunction;
+    view->impl->wants_all_keyboard_events = wants_events;
+    view->impl->keyboard_event_filter = filter_function;
 
-  if (wantsEvents) {
-    // Set focus and install hook
-    HWND hwnd = view->impl->hwnd;
-    if (GetFocus() != hwnd) {
-      view->impl->lastFocus = SetFocus(hwnd);
+    if (wants_events) {
+        auto const hwnd = view->impl->hwnd;
+        if (GetFocus() != hwnd) view->impl->last_focus = SetFocus(hwnd);
+        return InstallKeyboardHook(view);
     }
-    return installKeyboardHook(view);
-  } else {
-    // Restore previous focus and remove hook
-    if (view->impl->lastFocus) {
-      SetFocus(view->impl->lastFocus);
-      view->impl->lastFocus = NULL;
+
+    // Restore the previous focus.
+    if (view->impl->last_focus) {
+        SetFocus(view->impl->last_focus);
+        view->impl->last_focus = nullptr;
     }
-    removeKeyboardHook(view);
+    RemoveKeyboardHook(view);
     return Status::Success;
-  }
 }
 
-// ===== from pugl win_stub.c =====
+// =========================================================================================================
+// Stub backend
+// =========================================================================================================
 
-// Copyright 2012-2021 David Robillard <d@drobilla.net>
-// SPDX-License-Identifier: ISC
+static Status StubBackendConfigure(View* view) { return ConfigureViewWindow(view); }
 
+static Status StubBackendEnter(View* view, ExposeEvent const* expose) { return EnterPaint(view, expose); }
 
+static Status StubBackendLeave(View* view, ExposeEvent const* expose) { return LeavePaint(view, expose); }
 
-static Status
-puglWinStubConfigure(View* view)
-{
-  return puglWinConfigure(view);
-}
+Backend const* windowing::StubBackend() {
+    static constexpr Backend k_backend {
+        .configure = StubBackendConfigure,
+        .create = StubCreate,
+        .destroy = StubDestroy,
+        .enter = StubBackendEnter,
+        .leave = StubBackendLeave,
+    };
 
-static Status
-puglWinStubEnter(View* view, const ExposeEvent* expose)
-{
-  return puglWinEnter(view, expose);
-}
-
-static Status
-puglWinStubLeave(View* view, const ExposeEvent* expose)
-{
-  return puglWinLeave(view, expose);
-}
-
-const Backend*
-windowing::StubBackend()
-{
-  static const Backend backend = {puglWinStubConfigure,
-                                      StubCreate,
-                                      StubDestroy,
-                                      puglWinStubEnter,
-                                      puglWinStubLeave};
-
-  return &backend;
+    return &k_backend;
 }
