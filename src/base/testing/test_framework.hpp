@@ -168,7 +168,9 @@ struct Tester {
 
         template <typename... Args>
         void Log(LogLevel level, String format, Args const&... args) {
-            if (level < max_level_allowed) return;
+            // The captured output of a test has every level, so that a quiet run still has it all.
+            auto const print = level >= max_level_allowed;
+            if (!print && !output_writer) return;
 
             auto write = [&](Writer& writer, bool ansi_colours) {
                 if (tester.current_test_case)
@@ -183,7 +185,7 @@ struct Tester {
                 auto _ = writer.WriteChar('\n');
             };
 
-            {
+            if (print) {
                 constexpr auto k_stream = StdStream::Err;
 
                 Array<u8, Kb(4)> buffer;
