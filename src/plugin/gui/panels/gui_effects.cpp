@@ -1807,7 +1807,8 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
                                     body,
                                     {
                                         .size = {k_hug, k_fill},
-                                        .padding = {.l = 23, .r = 25},
+                                        .padding = {.l = 13, .r = 7},
+                                        .gap = 7,
                                         .direction = Direction::Row,
                                         .align = Align::Middle,
                                         .border = k_rack_divider_col,
@@ -1824,6 +1825,33 @@ DoEffectSections(GuiState& g, GuiFrameContext const& frame_context, Box root, Ef
                         mix_pane,
                         params.DescribedValue(k_effect_info[ToInt(fx->type)].mix_param_index),
                         {.width = k_fx_knob_w, .knob_highlight_col = highlight_col, .greyed_out = bypassed});
+
+        // Mid-chain, so a hot reading isn't in itself a problem.
+        auto const peak_meter_options = DrawPeakMeterOptions {
+            .flash_when_clipping = false,
+            .show_min_max_markers = true,
+            .min_db = -60,
+            .max_db = 12,
+            .show_warning_zones = false,
+        };
+        auto const peak_meter_box = DoBox(
+            g.builder,
+            mix_pane,
+            {
+                .size = {k_peak_meter_standard_width, k_fx_cell_h},
+                .tooltip = FunctionRef<String()> {[&]() -> String {
+                    return Format(
+                        g.builder.arena,
+                        "Level of the sound as it leaves this effect, on its way to the next one in the chain.\n\n{}",
+                        PeakMeterTooltipText(g.builder.arena, fx->peak_meter, peak_meter_options).tooltip);
+                }},
+                .value_popup = FunctionRef<String()> {[&]() -> String {
+                    return PeakMeterTooltipText(g.builder.arena, fx->peak_meter, peak_meter_options)
+                        .value_popup;
+                }},
+            });
+        if (auto const r = BoxRect(g.builder, peak_meter_box))
+            DrawPeakMeter(g.imgui, g.imgui.ViewportRectToWindowRect(*r), &fx->peak_meter, peak_meter_options);
 
         if (auto const r = BoxRect(g.builder, section)) {
             auto const window_r = g.imgui.ViewportRectToWindowRect(*r);

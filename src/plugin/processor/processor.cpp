@@ -664,8 +664,10 @@ bool Activate(AudioProcessor& processor, ActivateArgs args) {
     processor.audio_processing_context.one_pole_smoothing_cutoff_10ms =
         OnePoleLowPassFilter<f32>::MsToCutoff(10, (f32)args.sample_rate);
 
-    for (auto& fx : processor.effects_ordered_by_type)
+    for (auto& fx : processor.effects_ordered_by_type) {
         fx->PrepareToPlay(processor.audio_processing_context);
+        fx->peak_meter.PrepareToPlay(processor.audio_processing_context.sample_rate);
+    }
 
     processor.lufs_meter.PrepareToPlay(processor.audio_processing_context.sample_rate);
 
@@ -1716,6 +1718,11 @@ static clap_process_status ProcessSubBlock(AudioProcessor& processor,
             auto const r = fx->ProcessBlock(output, processor.audio_processing_context, extra_context);
             if (r == EffectProcessResult::ProcessingTail) fx_need_another_frame_of_processing = true;
 
+            if (fx->bypass_target != 0)
+                fx->peak_meter.AddBuffer(output);
+            else if (!fx->peak_meter.Silent())
+                fx->peak_meter.Zero();
+
             if (fx->type == EffectType::ConvolutionReverb) {
                 if (convo_extra_context.changed_ir) change_flags |= ProcessorListener::IrChanged;
             }
@@ -1743,6 +1750,8 @@ static clap_process_status ProcessSubBlock(AudioProcessor& processor,
         processor.peak_meter.Zero();
         for (auto& l : processor.layer_processors)
             l.peak_meter.Zero();
+        for (auto fx : processor.effects_ordered_by_type)
+            fx->peak_meter.Zero();
 
         if (processor.show_lufs_meter.Load(LoadMemoryOrder::Relaxed)) {
             // Keep feeding the loudness windows so they slide down as silence goes by, but publish silence

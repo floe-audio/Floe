@@ -9,6 +9,7 @@
 
 #include "dsp/audio_processing_context.hpp"
 #include "dsp/filters.hpp"
+#include "dsp/peak_meter.hpp"
 #include "param.hpp"
 
 inline void UpdateSilentSeconds(f32& silent_seconds, Span<f32x2 const> frames, f32 sample_rate) {
@@ -141,4 +142,5 @@ struct Effect {
     f32 bypass_mix = 0;
     OnePoleLowPassFilter<f32> bypass_smoother {};
     bool is_reset = true;
+    StereoPeakMeter peak_meter {}; // The signal as it leaves this effect; silent while the effect is off.
 };
