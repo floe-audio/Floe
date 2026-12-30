@@ -78,7 +78,6 @@ struct X11Atoms {
 
 struct X11Timer {
     XID alarm;
-    View* view;
     uintptr id;
 };
 
@@ -94,7 +93,7 @@ struct X11Clipboard {
     Blob data;
 };
 
-struct windowing::WorldInternals {
+struct windowing::ViewInternals {
     Display* display;
     X11Atoms atoms;
     XIM xim;
@@ -105,9 +104,6 @@ struct windowing::WorldInternals {
     int sync_event_base;
     bool sync_supported;
     bool dispatching_events;
-};
-
-struct windowing::ViewInternals {
     XVisualInfo* visual_info;
     Window window;
     Colormap colormap;
@@ -149,7 +145,7 @@ static Status StatusFromXlibReturnCode(int return_code) {
     return return_code ? Status::Success : Status::UnknownError;
 }
 
-static bool InitXSync(WorldInternals* impl) {
+static bool InitXSync(ViewInternals* impl) {
     auto sync_major = 0;
     auto sync_minor = 0;
     auto error_base = 0;
@@ -196,13 +192,13 @@ static f64 DisplayScaleFactor(Display* display) {
     return dpi / 96.0;
 }
 
-WorldInternals* windowing::InitWorldInternals(WorldType type, WorldFlags flags) {
-    if (type == WorldType::Program && (flags & k_world_flag_threads)) XInitThreads();
+void windowing::InitApplication() {}
 
+ViewInternals* windowing::InitViewInternals() {
     auto const display = XOpenDisplay(nullptr);
     if (!display) return nullptr;
 
-    auto const impl = (WorldInternals*)calloc(1, sizeof(WorldInternals));
+    auto const impl = (ViewInternals*)calloc(1, sizeof(ViewInternals));
     if (!impl) {
         XCloseDisplay(display);
         return nullptr;
@@ -248,16 +244,7 @@ WorldInternals* windowing::InitWorldInternals(WorldType type, WorldFlags flags) 
     InitXSync(impl);
     XFlush(display);
 
-    return impl;
-}
-
-void* windowing::GetNativeWorld(World* world) { return world->impl->display; }
-
-ViewInternals* windowing::InitViewInternals(World* world) {
-    auto const impl = (ViewInternals*)calloc(1, sizeof(ViewInternals));
-    if (!impl) return nullptr;
-
-    impl->clipboard.selection = world->impl->atoms.clipboard;
+    impl->clipboard.selection = impl->atoms.clipboard;
     impl->clipboard.property = XA_PRIMARY;
 
     impl->cursor_name = k_cursor_names[ToInt(CursorType::Arrow)];
@@ -265,10 +252,12 @@ ViewInternals* windowing::InitViewInternals(World* world) {
     return impl;
 }
 
-static Status PollX11Socket(World* world, f64 timeout) {
-    if (XPending(world->impl->display) > 0) return Status::Success;
+void* windowing::GetNativeDisplay(View* view) { return view->impl->display; }
 
-    auto const fd = ConnectionNumber(world->impl->display);
+static Status PollX11Socket(View* view, f64 timeout) {
+    if (XPending(view->impl->display) > 0) return Status::Success;
+
+    auto const fd = ConnectionNumber(view->impl->display);
     auto const nfds = fd + 1;
     auto ret = 0;
     fd_set fds;
@@ -287,17 +276,10 @@ static Status PollX11Socket(World* world, f64 timeout) {
     return ret < 0 ? Status::UnknownError : Status::Success;
 }
 
-static View* FindView(World* world, Window window) {
-    for (auto const view_index : Range(world->num_views))
-        if (world->views[view_index]->impl->window == window) return world->views[view_index];
-
-    return nullptr;
-}
-
 static Status UpdateSizeHints(View const* view) {
     if (!view->impl->window) return Status::Success;
 
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
     XSizeHints size_hints {};
 
     if (!view->hints[ToInt(ViewHint::Resizable)]) {
@@ -354,7 +336,7 @@ static Status UpdateSizeHints(View const* view) {
 
 static Status DefineCursorName(View* view, char const* name) {
     auto const impl = view->impl;
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
 
     auto theme = (char const*)XcursorGetTheme(display);
     // If that fails (like on Linux Mint 21.1), "default" usually works.
@@ -387,7 +369,7 @@ static void ClearClipboard(X11Clipboard* board) {
 }
 
 Point windowing::GetAncestorCenter(View const* view) {
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
     auto const screen = view->impl->screen;
     XWindowAttributes ancestor_attributes {};
     XGetWindowAttributes(display, RootWindow(display, screen), &ancestor_attributes);
@@ -400,9 +382,8 @@ Point windowing::GetAncestorCenter(View const* view) {
 
 Status windowing::Realize(View* view) {
     auto const impl = view->impl;
-    auto const world = view->world;
-    auto const atoms = &view->world->impl->atoms;
-    auto const display = world->impl->display;
+    auto const atoms = &view->impl->atoms;
+    auto const display = view->impl->display;
     auto const screen = DefaultScreen(display);
     auto const root = RootWindow(display, screen);
     auto const parent = view->parent ? (Window)view->parent : root;
@@ -475,7 +456,7 @@ Status windowing::Realize(View* view) {
                     (unsigned char const*)&window_type,
                     1);
 
-    auto const class_name = world->strings[ToInt(StringHint::ClassName)];
+    auto const class_name = view->strings[ToInt(StringHint::ClassName)];
     XClassHint class_hint {.res_name = class_name, .res_class = class_name};
     XSetClassHint(display, impl->window, &class_hint);
     SetViewString(view, StringHint::WindowTitle, view->strings[ToInt(StringHint::WindowTitle)]);
@@ -510,8 +491,8 @@ Status windowing::Realize(View* view) {
     XSetWMProtocols(display, impl->window, protocols, (parent == root) ? 2 : 1);
 
     // Create the input context.
-    if (world->impl->xim) {
-        impl->xic = XCreateIC(world->impl->xim,
+    if (view->impl->xim) {
+        impl->xic = XCreateIC(view->impl->xim,
                               XNInputStyle,
                               XIMPreeditNothing | XIMStatusNothing,
                               XNClientWindow,
@@ -563,10 +544,10 @@ Status windowing::Unrealize(View* view) {
 
     if (view->backend) view->backend->destroy(view);
 
-    if (view->world->impl->display && impl->window) {
-        XDestroyWindow(view->world->impl->display, impl->window);
+    if (view->impl->display && impl->window) {
+        XDestroyWindow(view->impl->display, impl->window);
         impl->window = k_x11_none;
-        XFreeColormap(view->world->impl->display, impl->colormap);
+        XFreeColormap(view->impl->display, impl->colormap);
         impl->colormap = k_x11_none;
     }
 
@@ -587,8 +568,8 @@ Status windowing::Show(View* view, ShowCommand command) {
 
     if (status == Status::Success) {
         switch (command) {
-            case ShowCommand::Passive: XMapWindow(view->world->impl->display, view->impl->window); break;
-            case ShowCommand::Raise: XMapRaised(view->world->impl->display, view->impl->window); break;
+            case ShowCommand::Passive: XMapWindow(view->impl->display, view->impl->window); break;
+            case ShowCommand::Raise: XMapRaised(view->impl->display, view->impl->window); break;
         }
 
         if (view->stage == ViewStage::Configured) status = ObscureView(view);
@@ -598,25 +579,21 @@ Status windowing::Show(View* view, ShowCommand command) {
 }
 
 Status windowing::Hide(View* view) {
-    XUnmapWindow(view->world->impl->display, view->impl->window);
+    XUnmapWindow(view->impl->display, view->impl->window);
     return Status::Success;
 }
 
 void windowing::FreeViewInternals(View* view) {
     if (view && view->impl) {
         Unrealize(view);
+        if (view->impl->xim) XCloseIM(view->impl->xim);
+        XCloseDisplay(view->impl->display);
+        free(view->impl->timers);
         free(view->impl->clipboard.data.data);
         free(view->impl->clipboard.formats);
         free(view->impl->clipboard.format_strings);
         free(view->impl);
     }
-}
-
-void windowing::FreeWorldInternals(World* world) {
-    if (world->impl->xim) XCloseIM(world->impl->xim);
-    XCloseDisplay(world->impl->display);
-    free(world->impl->timers);
-    free(world->impl);
 }
 
 static Key KeyInRange(KeySym x_sym, KeySym x_min, KeySym x_max, Key key_min) {
@@ -720,7 +697,7 @@ GetAtomProperty(View* view, Window window, Atom property, unsigned long* num_val
     auto actual_format = 0;
     unsigned long bytes_after = 0;
 
-    return (XGetWindowProperty(view->world->impl->display,
+    return (XGetWindowProperty(view->impl->display,
                                window,
                                property,
                                0,
@@ -737,7 +714,7 @@ GetAtomProperty(View* view, Window window, Atom property, unsigned long* num_val
 }
 
 static X11Clipboard* SelectionClipboard(View* view, Atom selection) {
-    return (selection == view->world->impl->atoms.clipboard) ? &view->impl->clipboard : nullptr;
+    return (selection == view->impl->atoms.clipboard) ? &view->impl->clipboard : nullptr;
 }
 
 static Status
@@ -766,11 +743,11 @@ SetClipboardFormats(View* view, X11Clipboard* board, unsigned long num_formats, 
     // serve the bare target as ASCII (with \uXXXX escapes), so drop it when the UTF-8 one is available.
     auto has_utf8_string = false;
     for (auto const format_index : Range(num_formats))
-        if (formats[format_index] == view->world->impl->atoms.utf8_string) has_utf8_string = true;
+        if (formats[format_index] == view->impl->atoms.utf8_string) has_utf8_string = true;
 
     for (auto const format_index : Range(num_formats)) {
         if (formats[format_index]) {
-            auto const name = XGetAtomName(view->world->impl->display, formats[format_index]);
+            auto const name = XGetAtomName(view->impl->display, formats[format_index]);
             if (!name) continue;
 
             char const* type = nullptr;
@@ -807,8 +784,8 @@ SetClipboardFormats(View* view, X11Clipboard* board, unsigned long num_formats, 
 }
 
 static Event TranslateClientMessage(View* view, XClientMessageEvent message) {
-    auto const display = view->world->impl->display;
-    auto const atoms = &view->world->impl->atoms;
+    auto const display = view->impl->display;
+    auto const atoms = &view->impl->atoms;
     Event event {.any = {.type = EventType::Nothing, .flags = 0}};
 
     if (message.message_type == atoms->wm_protocols) {
@@ -832,7 +809,7 @@ static Event TranslateClientMessage(View* view, XClientMessageEvent message) {
 }
 
 static ViewStyleFlags CurrentViewStyleFlags(View* view) {
-    auto const atoms = &view->world->impl->atoms;
+    auto const atoms = &view->impl->atoms;
 
     unsigned long num_hints = 0;
     Atom* hints = nullptr;
@@ -868,7 +845,7 @@ static ViewStyleFlags CurrentViewStyleFlags(View* view) {
 }
 
 static Event CurrentConfiguration(View* view) {
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
 
     XWindowAttributes attributes;
     XGetWindowAttributes(display, view->impl->window, &attributes);
@@ -904,7 +881,7 @@ static Event MakeConfigureEvent(View* view) {
 }
 
 static Event TranslatePropertyNotify(View* view, XPropertyEvent message) {
-    auto const atoms = &view->world->impl->atoms;
+    auto const atoms = &view->impl->atoms;
     Event event {.any = {.type = EventType::Nothing, .flags = 0}};
 
     if (message.atom == atoms->net_wm_state) {
@@ -942,7 +919,7 @@ static Event TranslateEvent(View* view, XEvent xevent) {
                 event.configure.y = (s16)xevent.xconfigure.y;
             } else {
                 // Get the window position relative to the root.
-                auto const display = view->world->impl->display;
+                auto const display = view->impl->display;
                 auto const window = view->impl->window;
                 auto const root = RootWindow(display, view->impl->screen);
                 auto x = 0;
@@ -1066,7 +1043,7 @@ static Event TranslateEvent(View* view, XEvent xevent) {
 
 static Status GrabFocus(View* view) {
     auto const impl = view->impl;
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
     XWindowAttributes attributes {};
 
     if (!impl->window || !XGetWindowAttributes(display, impl->window, &attributes))
@@ -1081,7 +1058,7 @@ static Status GrabFocus(View* view) {
 static bool HasFocus(View const* view) {
     auto revert_to = 0;
     Window focused_window = 0;
-    XGetInputFocus(view->world->impl->display, &focused_window, &revert_to);
+    XGetInputFocus(view->impl->display, &focused_window, &revert_to);
     return focused_window == view->impl->window;
 }
 
@@ -1093,14 +1070,14 @@ Status windowing::SetWantsAllKeyboardEvents(View* view, bool wants_events, Keybo
 }
 
 Status windowing::StartTimer(View* view, uintptr id, f64 timeout) {
-    if (view->world->impl->sync_supported) {
+    if (view->impl->sync_supported) {
         XSyncValue value;
         XSyncIntToValue(&value, (int)floor(timeout * 1000.0));
 
-        auto const world_impl = view->world->impl;
-        auto const display = world_impl->display;
+        auto const impl = view->impl;
+        auto const display = impl->display;
         XSyncTrigger const trigger {
-            .counter = world_impl->server_time_counter,
+            .counter = impl->server_time_counter,
             .value_type = XSyncRelative,
             .wait_value = value,
             .test_type = XSyncPositiveTransition,
@@ -1112,23 +1089,23 @@ Status windowing::StartTimer(View* view, uintptr id, f64 timeout) {
             .state = XSyncAlarmActive,
         };
         auto const alarm = XSyncCreateAlarm(display, 0x17, &attributes);
-        X11Timer const timer {.alarm = alarm, .view = view, .id = id};
+        X11Timer const timer {.alarm = alarm, .id = id};
 
         if (alarm != k_x11_none) {
-            for (auto const timer_index : Range(world_impl->num_timers)) {
-                auto& existing_timer = world_impl->timers[timer_index];
-                if (existing_timer.view == view && existing_timer.id == id) {
-                    XSyncDestroyAlarm(world_impl->display, existing_timer.alarm);
+            for (auto const timer_index : Range(impl->num_timers)) {
+                auto& existing_timer = impl->timers[timer_index];
+                if (existing_timer.id == id) {
+                    XSyncDestroyAlarm(impl->display, existing_timer.alarm);
                     existing_timer = timer;
                     return Status::Success;
                 }
             }
 
-            auto const size = (world_impl->num_timers + 1) * sizeof(timer);
-            auto const new_timers = (X11Timer*)realloc(world_impl->timers, size);
+            auto const size = (impl->num_timers + 1) * sizeof(timer);
+            auto const new_timers = (X11Timer*)realloc(impl->timers, size);
             if (new_timers) {
-                world_impl->timers = new_timers;
-                world_impl->timers[world_impl->num_timers++] = timer;
+                impl->timers = new_timers;
+                impl->timers[impl->num_timers++] = timer;
                 return Status::Success;
             }
 
@@ -1140,21 +1117,21 @@ Status windowing::StartTimer(View* view, uintptr id, f64 timeout) {
 }
 
 Status windowing::StopTimer(View* view, uintptr id) {
-    auto const world_impl = view->world->impl;
+    auto const impl = view->impl;
 
-    for (auto const timer_index : Range(world_impl->num_timers)) {
-        if (world_impl->timers[timer_index].view == view && world_impl->timers[timer_index].id == id) {
-            XSyncDestroyAlarm(world_impl->display, world_impl->timers[timer_index].alarm);
+    for (auto const timer_index : Range(impl->num_timers)) {
+        if (impl->timers[timer_index].id == id) {
+            XSyncDestroyAlarm(impl->display, impl->timers[timer_index].alarm);
 
-            if (timer_index != world_impl->num_timers - 1) {
-                memmove(world_impl->timers + timer_index,
-                        world_impl->timers + timer_index + 1,
-                        sizeof(X11Timer) * (world_impl->num_timers - timer_index - 1));
+            if (timer_index != impl->num_timers - 1) {
+                memmove(impl->timers + timer_index,
+                        impl->timers + timer_index + 1,
+                        sizeof(X11Timer) * (impl->num_timers - timer_index - 1));
             }
 
-            memset(&world_impl->timers[world_impl->num_timers - 1], 0, sizeof(X11Timer));
+            memset(&impl->timers[impl->num_timers - 1], 0, sizeof(X11Timer));
 
-            --world_impl->num_timers;
+            --impl->num_timers;
             return Status::Success;
         }
     }
@@ -1175,7 +1152,7 @@ static XEvent EventToXEvent(View* view, Event const* event) {
 
             xevent.xexpose.type = k_x11_expose;
             xevent.xexpose.serial = 0;
-            xevent.xexpose.display = view->world->impl->display;
+            xevent.xexpose.display = view->impl->display;
             xevent.xexpose.window = view->impl->window;
             xevent.xexpose.x = (int)x;
             xevent.xexpose.y = (int)y;
@@ -1188,9 +1165,9 @@ static XEvent EventToXEvent(View* view, Event const* event) {
             xevent.xclient.type = ClientMessage;
             xevent.xclient.serial = 0;
             xevent.xclient.send_event = True;
-            xevent.xclient.display = view->world->impl->display;
+            xevent.xclient.display = view->impl->display;
             xevent.xclient.window = view->impl->window;
-            xevent.xclient.message_type = view->world->impl->atoms.client_msg;
+            xevent.xclient.message_type = view->impl->atoms.client_msg;
             xevent.xclient.format = 32;
             xevent.xclient.data.l[0] = (long)event->client.data1;
             xevent.xclient.data.l[1] = (long)event->client.data2;
@@ -1225,7 +1202,7 @@ static XEvent EventToXEvent(View* view, Event const* event) {
 
 Status windowing::SendEvent(View* view, Event const* event) {
     auto const impl = view->impl;
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
     XEvent xevent {};
     if (!impl->window) return Status::Failure;
 
@@ -1235,7 +1212,7 @@ Status windowing::SendEvent(View* view, Event const* event) {
         xevent.xclient.send_event = True;
         xevent.xclient.display = display;
         xevent.xclient.window = impl->window;
-        xevent.xclient.message_type = view->world->impl->atoms.net_close_window;
+        xevent.xclient.message_type = view->impl->atoms.net_close_window;
         xevent.xclient.format = 32;
         xevent.xclient.data.l[0] = CurrentTime;
         xevent.xclient.data.l[1] = 1;
@@ -1271,14 +1248,14 @@ static void MergeExposeEvents(ExposeEvent* dst, ExposeEvent const* src) {
     }
 }
 
-static Status RetrieveSelection(World const* world, View* view, Atom property, Atom type, Blob* result) {
+static Status RetrieveSelection(View* view, Atom property, Atom type, Blob* result) {
     unsigned char* value = nullptr;
     Atom actual_type = 0;
     auto actual_format = 0;
     unsigned long actual_num_items = 0;
     unsigned long bytes_after = 0;
 
-    if (XGetWindowProperty(world->impl->display,
+    if (XGetWindowProperty(view->impl->display,
                            view->impl->window,
                            property,
                            0,
@@ -1299,10 +1276,10 @@ static Status RetrieveSelection(World const* world, View* view, Atom property, A
     return Status::Success;
 }
 
-static Status HandleSelectionNotify(World const* world, View* view, XSelectionEvent const* selection_event) {
-    auto const atoms = &world->impl->atoms;
+static Status HandleSelectionNotify(View* view, XSelectionEvent const* selection_event) {
+    auto const atoms = &view->impl->atoms;
 
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
     auto const selection = selection_event->selection;
     auto const board = SelectionClipboard(view, selection);
     Event event {.any = {.type = EventType::Nothing, .flags = 0}};
@@ -1332,11 +1309,8 @@ static Status HandleSelectionNotify(World const* world, View* view, XSelectionEv
     } else if (selection_event->selection == atoms->clipboard && selection_event->property == XA_PRIMARY &&
                board->accepted_format_index < board->num_formats) {
         // Notification of data from the clipboard.
-        if (RetrieveSelection(world,
-                              view,
-                              selection_event->property,
-                              selection_event->target,
-                              &board->data) == Status::Success) {
+        if (RetrieveSelection(view, selection_event->property, selection_event->target, &board->data) ==
+            Status::Success) {
             board->source = XGetSelectionOwner(display, board->selection);
 
             event.data = {
@@ -1358,9 +1332,9 @@ static bool ClipboardHasFormat(X11Clipboard const* board, Atom format) {
     return false;
 }
 
-static Status HandleSelectionRequest(World const* world, View* view, XSelectionRequestEvent const* request) {
-    auto const display = world->impl->display;
-    auto const atoms = &world->impl->atoms;
+static Status HandleSelectionRequest(View* view, XSelectionRequestEvent const* request) {
+    auto const display = view->impl->display;
+    auto const atoms = &view->impl->atoms;
 
     auto const board = SelectionClipboard(view, request->selection);
 
@@ -1371,7 +1345,7 @@ static Status HandleSelectionRequest(World const* world, View* view, XSelectionR
         // A property of None tells the requestor that the request was refused.
         property = k_x11_none;
     } else if (request->target == atoms->targets) {
-        XChangeProperty(world->impl->display,
+        XChangeProperty(view->impl->display,
                         request->requestor,
                         property,
                         XA_ATOM,
@@ -1380,7 +1354,7 @@ static Status HandleSelectionRequest(World const* world, View* view, XSelectionR
                         (u8 const*)board->formats,
                         (int)board->num_formats);
     } else if (ClipboardHasFormat(board, request->target)) {
-        XChangeProperty(world->impl->display,
+        XChangeProperty(view->impl->display,
                         request->requestor,
                         property,
                         request->target,
@@ -1404,41 +1378,35 @@ static Status HandleSelectionRequest(World const* world, View* view, XSelectionR
         .time = request->time,
     };
 
-    return StatusFromXlibReturnCode(
-        XSendEvent(world->impl->display, note.requestor, True, 0, (XEvent*)&note));
+    return StatusFromXlibReturnCode(XSendEvent(view->impl->display, note.requestor, True, 0, (XEvent*)&note));
 }
 
-// Flushes the pending configure and expose events of all views.
-[[nodiscard]] static Status FlushExposures(World* world) {
+// Flushes the pending configure and expose events.
+[[nodiscard]] static Status FlushExposures(View* view) {
     auto enter_status = Status::Success;
     auto expose_status = Status::Success;
     auto leave_status = Status::Success;
 
-    // Handlers can add and remove views, so the count is read on every iteration.
-    for (usize view_index = 0; view_index < world->num_views; ++view_index) {
-        auto const view = world->views[view_index];
+    // Send an update event so the application can trigger redraws.
+    if (GetVisible(view)) DispatchSimpleEvent(view, EventType::Update);
 
-        // Send an update event so the application can trigger redraws.
-        if (GetVisible(view)) DispatchSimpleEvent(view, EventType::Update);
+    // Copy and reset the pending events (in case their handlers write new ones).
+    auto const configure = view->impl->pending_configure;
+    auto const expose = view->impl->pending_expose;
 
-        // Copy and reset the pending events (in case their handlers write new ones).
-        auto const configure = view->impl->pending_configure;
-        auto const expose = view->impl->pending_expose;
+    view->impl->pending_configure.type = EventType::Nothing;
+    view->impl->pending_expose.type = EventType::Nothing;
 
-        view->impl->pending_configure.type = EventType::Nothing;
-        view->impl->pending_expose.type = EventType::Nothing;
+    if (expose.type != EventType::Nothing || configure.type != EventType::Nothing) {
+        auto const expose_event = expose.type != EventType::Nothing ? &expose.expose : nullptr;
 
-        if (expose.type != EventType::Nothing || configure.type != EventType::Nothing) {
-            auto const expose_event = expose.type != EventType::Nothing ? &expose.expose : nullptr;
+        if ((enter_status = view->backend->enter(view, expose_event)) == Status::Success) {
+            if (configure.type != EventType::Nothing) enter_status = Configure(view, &configure);
 
-            if ((enter_status = view->backend->enter(view, expose_event)) == Status::Success) {
-                if (configure.type != EventType::Nothing) enter_status = Configure(view, &configure);
-
-                if (expose.type != EventType::Nothing) expose_status = view->event_func(view, &expose);
-            }
-
-            leave_status = view->backend->leave(view, expose_event);
+            if (expose.type != EventType::Nothing) expose_status = view->event_func(view, &expose);
         }
+
+        leave_status = view->backend->leave(view, expose_event);
     }
 
     return enter_status != Status::Success    ? enter_status
@@ -1446,30 +1414,29 @@ static Status HandleSelectionRequest(World const* world, View* view, XSelectionR
                                               : leave_status;
 }
 
-static bool HandleTimerEvent(World* world, XEvent xevent) {
-    if (xevent.type == world->impl->sync_event_base + XSyncAlarmNotify) {
-        auto const notify = (XSyncAlarmNotifyEvent const*)&xevent;
+static bool HandleTimerEvent(View* view, XEvent xevent) {
+    auto const impl = view->impl;
+    if (!impl->sync_supported || xevent.type != impl->sync_event_base + XSyncAlarmNotify) return false;
 
-        // Handlers can start and stop timers, so the count is read on every iteration.
-        for (usize timer_index = 0; timer_index < world->impl->num_timers; ++timer_index) {
-            if (world->impl->timers[timer_index].alarm == notify->alarm) {
-                Event event {.any = {.type = EventType::Timer, .flags = 0}};
-                event.timer.id = world->impl->timers[timer_index].id;
-                DispatchEvent(world->impl->timers[timer_index].view, &event);
-            }
+    auto const notify = (XSyncAlarmNotifyEvent const*)&xevent;
+
+    // Handlers can start and stop timers, so the count is read on every iteration.
+    for (usize timer_index = 0; timer_index < impl->num_timers; ++timer_index) {
+        if (impl->timers[timer_index].alarm == notify->alarm) {
+            Event event {.any = {.type = EventType::Timer, .flags = 0}};
+            event.timer.id = impl->timers[timer_index].id;
+            DispatchEvent(view, &event);
         }
-
-        return true;
     }
 
-    return false;
+    return true;
 }
 
-static Status DispatchX11Events(World* world) {
+static Status DispatchX11Events(View* view) {
     auto status = Status::Success;
 
     // Flush output to the server once at the start.
-    auto const display = world->impl->display;
+    auto const display = view->impl->display;
     XFlush(display);
 
     // Process all queued events (without further flushing).
@@ -1477,18 +1444,17 @@ static Status DispatchX11Events(World* world) {
         XEvent xevent;
         XNextEvent(display, &xevent);
 
-        if (HandleTimerEvent(world, xevent)) continue;
+        if (HandleTimerEvent(view, xevent)) continue;
 
-        auto const view = FindView(world, xevent.xany.window);
-        if (!view) continue;
+        if (xevent.xany.window != view->impl->window) continue;
 
         if (xevent.type == SelectionClear) {
             auto const board = SelectionClipboard(view, xevent.xselectionclear.selection);
             if (board) ClearClipboard(board);
         } else if (xevent.type == SelectionNotify) {
-            status = HandleSelectionNotify(world, view, &xevent.xselection);
+            status = HandleSelectionNotify(view, &xevent.xselection);
         } else if (xevent.type == SelectionRequest) {
-            status = HandleSelectionRequest(world, view, &xevent.xselectionrequest);
+            status = HandleSelectionRequest(view, &xevent.xselectionrequest);
         }
 
         if (status != Status::Success) break;
@@ -1541,41 +1507,41 @@ static Status DispatchX11Events(World* world) {
     return status;
 }
 
-Status windowing::Update(World* world, f64 timeout) {
-    auto const start_time = GetTime(world);
+Status windowing::Update(View* view, f64 timeout) {
+    auto const start_time = GetTime();
     auto dispatch_status = Status::Success;
     auto flush_status = Status::Success;
 
-    world->impl->dispatching_events = true;
+    view->impl->dispatching_events = true;
 
     if (timeout < 0.0) {
-        if ((dispatch_status = PollX11Socket(world, timeout)) == Status::Success)
-            dispatch_status = DispatchX11Events(world);
+        if ((dispatch_status = PollX11Socket(view, timeout)) == Status::Success)
+            dispatch_status = DispatchX11Events(view);
     } else if (timeout <= 0.001) {
-        dispatch_status = DispatchX11Events(world);
+        dispatch_status = DispatchX11Events(view);
     } else {
         auto const end_time = start_time + timeout - 0.001;
         auto time = start_time;
         while (dispatch_status == Status::Success && time < end_time) {
-            if ((dispatch_status = PollX11Socket(world, end_time - time)) == Status::Success)
-                dispatch_status = DispatchX11Events(world);
+            if ((dispatch_status = PollX11Socket(view, end_time - time)) == Status::Success)
+                dispatch_status = DispatchX11Events(view);
 
-            time = GetTime(world);
+            time = GetTime();
         }
     }
 
-    flush_status = FlushExposures(world);
+    flush_status = FlushExposures(view);
 
-    world->impl->dispatching_events = false;
+    view->impl->dispatching_events = false;
 
     return dispatch_status != Status::Success ? dispatch_status : flush_status;
 }
 
-f64 windowing::GetTime(World const* world) {
+f64 windowing::GetTime() {
     timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts)) return 0.0;
 
-    return ((f64)ts.tv_sec + (f64)ts.tv_nsec / 1000000000.0) - world->start_time;
+    return (f64)ts.tv_sec + ((f64)ts.tv_nsec / 1000000000.0);
 }
 
 static Status ObscureRegion(View* view, int x, int y, u32 width, u32 height) {
@@ -1595,7 +1561,7 @@ static Status ObscureRegion(View* view, int x, int y, u32 width, u32 height) {
         .height = clamped_height,
     };
 
-    if (view->world->impl->dispatching_events) {
+    if (view->impl->dispatching_events) {
         // Currently dispatching events: add/expand the expose for the end of the loop.
         MergeExposeEvents(&view->impl->pending_expose.expose, &event);
     } else if (view->impl->window) {
@@ -1615,8 +1581,8 @@ Status windowing::ObscureView(View* view) {
 NativeView windowing::GetNativeView(View* view) { return (NativeView)view->impl->window; }
 
 Status windowing::ViewStringChanged(View* view, StringHint key, char const* value) {
-    auto const display = view->world->impl->display;
-    auto const atoms = &view->world->impl->atoms;
+    auto const display = view->impl->display;
+    auto const atoms = &view->impl->atoms;
 
     if (!view->impl->window) return Status::Success;
 
@@ -1642,13 +1608,12 @@ Status windowing::ViewStringChanged(View* view, StringHint key, char const* valu
     return Status::Success;
 }
 
-f64 windowing::GetScaleFactor(View const* view) { return view->world->impl->scale_factor; }
+f64 windowing::GetScaleFactor(View const* view) { return view->impl->scale_factor; }
 
 static Status SetWindowSize(View* view, u32 width, u32 height) {
-    return !view->impl->window
-               ? Status::Success
-               : StatusFromXlibReturnCode(
-                     XResizeWindow(view->world->impl->display, view->impl->window, width, height));
+    return !view->impl->window ? Status::Success
+                               : StatusFromXlibReturnCode(
+                                     XResizeWindow(view->impl->display, view->impl->window, width, height));
 }
 
 Status windowing::SetPositionHint(View* view, PositionHint hint, int x, int y) {
@@ -1670,7 +1635,7 @@ Status windowing::SetSizeHint(View* view, SizeHint hint, u32 width, u32 height) 
 }
 
 void const* windowing::GetClipboard(View* view, u32 type_index, usize* len) {
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
     auto const board = &view->impl->clipboard;
 
     *len = 0;
@@ -1686,7 +1651,7 @@ void const* windowing::GetClipboard(View* view, u32 type_index, usize* len) {
 
 Status windowing::AcceptOffer(View* view, DataOfferEvent const*, u32 type_index) {
     auto const impl = view->impl;
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
     auto const board = &view->impl->clipboard;
 
     if (type_index >= board->num_formats) return Status::BadParameter;
@@ -1706,8 +1671,8 @@ Status windowing::AcceptOffer(View* view, DataOfferEvent const*, u32 type_index)
 }
 
 Status windowing::Paste(View* view) {
-    auto const display = view->world->impl->display;
-    auto const atoms = &view->world->impl->atoms;
+    auto const display = view->impl->display;
+    auto const atoms = &view->impl->atoms;
     auto const board = &view->impl->clipboard;
 
     // Request a SelectionNotify for TARGETS (the available datatypes).
@@ -1731,7 +1696,7 @@ char const* windowing::GetClipboardType(View const* view, u32 type_index) {
 
 Status windowing::SetClipboard(View* view, char const* type, void const* data, usize len) {
     auto const impl = view->impl;
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
     auto const board = &view->impl->clipboard;
     auto status = SetBlob(&board->data, data, len);
 
@@ -1744,7 +1709,7 @@ Status windowing::SetClipboard(View* view, char const* type, void const* data, u
         if (!strcmp(mime_type, "UTF8_STRING") || !strcmp(mime_type, "text/plain") ||
             !strcmp(mime_type, "text/plain;charset=utf-8")) {
             Atom const formats[] = {
-                view->world->impl->atoms.utf8_string,
+                view->impl->atoms.utf8_string,
                 XInternAtom(display, "text/plain;charset=utf-8", False),
                 XInternAtom(display, "text/plain", False),
             };
@@ -1784,7 +1749,7 @@ Status windowing::SetCursor(View* view, CursorType cursor) {
 
 [[nodiscard]] static Status StubBackendConfigure(View* view) {
     auto const impl = view->impl;
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
     XVisualInfo pattern {};
     auto num_visuals = 0;
 
@@ -1827,7 +1792,7 @@ static int GlxFbConfigAttribute(Display* display, GLXFBConfig fb_config, int att
 static Status GlxConfigure(View* view) {
     auto const impl = view->impl;
     auto const screen = impl->screen;
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
 
     auto const surface = (GlxSurface*)calloc(1, sizeof(GlxSurface));
     if (!surface) return Status::NoMemory;
@@ -1877,14 +1842,14 @@ static Status GlxConfigure(View* view) {
 
 [[nodiscard]] static Status GlxEnter(View* view, ExposeEvent const*) {
     auto const surface = (GlxSurface*)view->impl->surface;
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
     if (!surface || !surface->context) return Status::Failure;
 
     return glXMakeCurrent(display, view->impl->window, surface->context) ? Status::Success : Status::Failure;
 }
 
 [[nodiscard]] static Status GlxLeave(View* view, ExposeEvent const* expose) {
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
 
     if (expose && view->hints[ToInt(ViewHint::DoubleBuffer)]) glXSwapBuffers(display, view->impl->window);
 
@@ -1894,7 +1859,7 @@ static Status GlxConfigure(View* view) {
 static Status GlxCreate(View* view) {
     auto const impl = view->impl;
     auto const surface = (GlxSurface*)impl->surface;
-    auto const display = view->world->impl->display;
+    auto const display = view->impl->display;
     auto const fb_config = surface->fb_config;
     auto status = Status::Success;
 
@@ -1964,7 +1929,7 @@ static Status GlxCreate(View* view) {
 static void GlxDestroy(View* view) {
     auto const surface = (GlxSurface*)view->impl->surface;
     if (surface) {
-        if (surface->context) glXDestroyContext(view->world->impl->display, surface->context);
+        if (surface->context) glXDestroyContext(view->impl->display, surface->context);
         free(surface);
         view->impl->surface = nullptr;
     }

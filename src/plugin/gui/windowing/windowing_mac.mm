@@ -50,14 +50,7 @@ using namespace windowing;
 
 @end
 
-struct windowing::WorldInternals {
-    NSApplication* app;
-    NSAutoreleasePool* autorelease_pool;
-    struct mach_timebase_info timebase_info;
-};
-
 struct windowing::ViewInternals {
-    NSApplication* app;
     WRAPPER_VIEW_CLASS* wrapper_view;
     NSView* draw_view;
     NSCursor* cursor;
@@ -973,72 +966,49 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
 @end
 
 // =========================================================================================================
-// World
+// Application
 // =========================================================================================================
 
-WorldInternals* windowing::InitWorldInternals(WorldType type, WorldFlags) {
-    auto const impl = (WorldInternals*)calloc(1, sizeof(WorldInternals));
-    if (!impl) return nullptr;
+void windowing::InitApplication() {
+    // For anything autoreleased outside of Update(). It lasts as long as the process.
+    [NSAutoreleasePool new];
 
-    impl->app = [NSApplication sharedApplication];
-
-    if (mach_timebase_info(&impl->timebase_info)) {
-        free(impl);
-        return nullptr;
-    }
-
-    switch (type) {
-        case WorldType::Program:
-            impl->autorelease_pool = [NSAutoreleasePool new];
-            [impl->app setActivationPolicy:NSApplicationActivationPolicyRegular];
-            break;
-        case WorldType::Module: break;
-    }
-
-    return impl;
+    [[NSApplication sharedApplication] setActivationPolicy:NSApplicationActivationPolicyRegular];
 }
 
-void windowing::FreeWorldInternals(World* world) {
-    if (world->impl->autorelease_pool) [world->impl->autorelease_pool drain];
+void* windowing::GetNativeDisplay(View*) { return nullptr; }
 
-    free(world->impl);
-}
-
-void* windowing::GetNativeWorld(World* world) { return world->impl->app; }
-
-f64 windowing::GetTime(World const* world) {
-    auto const base = world->impl->timebase_info;
+f64 windowing::GetTime() {
+    mach_timebase_info_data_t base;
+    mach_timebase_info(&base);
     f64 const rate = (1.0E9 / base.numer) * base.denom;
     f64 const period = 1.0 / rate;
 
     return (f64)mach_absolute_time() * period;
 }
 
-Status windowing::Update(World* world, f64 timeout) {
+Status windowing::Update(View* view, f64 timeout) {
     @autoreleasepool {
-        if (world->type == WorldType::Program) {
+        // If we're embedded, the application's events are the host's to process.
+        if (!view->parent) {
+            auto const app = [NSApplication sharedApplication];
             auto date =
                 (timeout < 0) ? [NSDate distantFuture] : [NSDate dateWithTimeIntervalSinceNow:timeout];
 
-            while (NSEvent* const event = [world->impl->app nextEventMatchingMask:NSAnyEventMask
-                                                                        untilDate:date
-                                                                           inMode:NSDefaultRunLoopMode
-                                                                          dequeue:YES]) {
-                [world->impl->app sendEvent:event];
+            while (NSEvent* const event = [app nextEventMatchingMask:NSAnyEventMask
+                                                           untilDate:date
+                                                              inMode:NSDefaultRunLoopMode
+                                                             dequeue:YES]) {
+                [app sendEvent:event];
 
                 // Now that we've got an event, mark the date to avoid looping forever.
                 if (timeout < 0) date = [NSDate date];
             }
         }
 
-        // Not a Range: views can be added or removed while dispatching.
-        for (usize view_index = 0; view_index < world->num_views; ++view_index) {
-            auto const view = world->views[view_index];
+        if ([[view->impl->draw_view window] isVisible]) DispatchSimpleEvent(view, EventType::Update);
 
-            if ([[view->impl->draw_view window] isVisible]) DispatchSimpleEvent(view, EventType::Update);
-
-            [view->impl->draw_view displayIfNeeded];
-        }
+        [view->impl->draw_view displayIfNeeded];
     }
 
     return Status::Success;
@@ -1048,7 +1018,7 @@ Status windowing::Update(World* world, f64 timeout) {
 // View
 // =========================================================================================================
 
-ViewInternals* windowing::InitViewInternals(World*) {
+ViewInternals* windowing::InitViewInternals() {
     auto const impl = (ViewInternals*)calloc(1, sizeof(ViewInternals));
     if (!impl) return nullptr;
 
@@ -1212,7 +1182,7 @@ Status windowing::Realize(View* view) {
         UpdateSizeHints(view);
 
         [window setContentView:impl->wrapper_view];
-        [view->world->impl->app activateIgnoringOtherApps:YES];
+        [[NSApplication sharedApplication] activateIgnoringOtherApps:YES];
         [window makeFirstResponder:impl->wrapper_view];
         [window makeKeyAndOrderFront:window];
         [impl->window setIsVisible:NO];
@@ -1665,7 +1635,7 @@ Status windowing::Paste(View* view) {
             {
                 .type = EventType::DataOffer,
                 .flags = 0,
-                .time = GetTime(view->world),
+                .time = GetTime(),
             },
     };
 
@@ -1705,7 +1675,7 @@ Status windowing::AcceptOffer(View* view, DataOfferEvent const*, u32 type_index)
             {
                 .type = EventType::Data,
                 .flags = 0,
-                .time = GetTime(view->world),
+                .time = GetTime(),
                 .type_index = type_index,
             },
     };

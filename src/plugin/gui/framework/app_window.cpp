@@ -148,7 +148,7 @@ static void SetTimers(AppWindow& window, SetTimerType type) {
                             (clap_host_posix_fd_support const*)
                                 window.host.get_extension(&window.host, CLAP_EXT_POSIX_FD_SUPPORT);
                         posix_fd_extension && posix_fd_extension->register_fd) {
-                        auto const fd = native::FdFromWorld(window.world);
+                        auto const fd = native::DisplayFd(window.view);
                         ASSERT(fd != -1);
                         if (posix_fd_extension->register_fd(&window.host, fd, CLAP_POSIX_FD_READ))
                             window.clap_posix_fd = fd;
@@ -495,11 +495,10 @@ static void CreateRenderer(AppWindow& window) {
     ZoneScoped;
     auto renderer = CreateNewRenderer(window.renderer_backend);
 
-    auto const outcome = window.offscreen
-                             ? renderer->Init(GetSize(window), nullptr, nullptr)
-                             : renderer->Init(GetSize(window),
-                                              (void*)windowing::GetNativeView(window.view),
-                                              windowing::GetNativeWorld(windowing::GetWorld(window.view)));
+    auto const outcome = window.offscreen ? renderer->Init(GetSize(window), nullptr, nullptr)
+                                          : renderer->Init(GetSize(window),
+                                                           (void*)windowing::GetNativeView(window.view),
+                                                           windowing::GetNativeDisplay(window.view));
     if (outcome.HasError()) {
         LogError(ModuleName::Gui, "Failed to init renderer: {}", outcome.Error());
         delete renderer;
@@ -1060,7 +1059,7 @@ UiSize DefaultClapSize(AppWindow& window, void* native_parent_hint) {
 }
 
 Optional<UiSize> ScreenSizeForWindow(AppWindow& window, void* native_handle_hint) {
-    return native::ScreenSizeClapPixels(window.world, NativeHandleForScreen(window, native_handle_hint));
+    return native::ScreenSizeClapPixels(window.view, NativeHandleForScreen(window, native_handle_hint));
 }
 
 UiSize PreferredClapSize(AppWindow& window, void* native_parent_hint) {
@@ -1223,19 +1222,15 @@ static RendererBackend ChooseRendererBackend() {
 ErrorCodeOr<void> Init(AppWindow& window) {
     Trace(ModuleName::Gui);
 
-    ASSERT(window.world == nullptr);
     ASSERT(window.view == nullptr);
     ASSERT(window.renderer == nullptr);
     ASSERT(!window.gui);
     ASSERT(!window.clap_timer_id);
     ASSERT(!window.clap_posix_fd);
 
-    window.world = windowing::NewWorld(windowing::WorldType::Module, 0);
-    if (window.world == nullptr) return ErrorCode {AppWindowErrorCode::UnknownError};
-    windowing::SetWorldString(window.world, windowing::StringHint::ClassName, AppWindow::k_window_class_name);
-
-    window.view = windowing::NewView(window.world);
-    if (window.view == nullptr) Panic("out of memory");
+    window.view = windowing::NewView();
+    if (window.view == nullptr) return ErrorCode {AppWindowErrorCode::UnknownError};
+    windowing::SetViewString(window.view, windowing::StringHint::ClassName, AppWindow::k_window_class_name);
 
     windowing::SetViewHint(window.view, windowing::ViewHint::Resizable, true);
     windowing::SetPositionHint(window.view, windowing::PositionHint::Default, 0, 0);
@@ -1334,15 +1329,7 @@ void Deinit(AppWindow& window) {
     window.first_update_made = false;
     window.wanted_focus_last_update = false;
 
-    if (window.offscreen) {
-        window.offscreen = false;
-        return;
-    }
-
-    if (window.world) {
-        windowing::FreeWorld(window.world);
-        window.world = nullptr;
-    }
+    window.offscreen = false;
 }
 
 bool OffscreenSupported() {
@@ -1358,7 +1345,6 @@ bool OffscreenSupported() {
 ErrorCodeOr<void> InitOffscreen(AppWindow& window) {
     Trace(ModuleName::Gui);
 
-    ASSERT(window.world == nullptr);
     ASSERT(window.view == nullptr);
     ASSERT(window.renderer == nullptr);
     ASSERT(!window.gui);
@@ -1381,7 +1367,7 @@ void OnClapTimer(AppWindow& window, clap_id timer_id) {
                 window.inside_update = false;
             }
         } else {
-            windowing::Update(window.world, 0);
+            windowing::Update(window.view, 0);
         }
     }
     LogIfSlow(stopwatch, "OnClapTimer");
@@ -1389,7 +1375,7 @@ void OnClapTimer(AppWindow& window, clap_id timer_id) {
 
 void OnPosixFd(AppWindow& window, int fd) {
     Stopwatch stopwatch {};
-    if (window.clap_posix_fd && fd == *window.clap_posix_fd) windowing::Update(window.world, 0);
+    if (window.clap_posix_fd && fd == *window.clap_posix_fd) windowing::Update(window.view, 0);
     LogIfSlow(stopwatch, "OnPosixFd");
 }
 

@@ -11,8 +11,11 @@
 #include "base/foundation/foundation.hpp"
 
 // Cross-platform windows, input events and graphics-context setup. All sizes and positions are in physical
-// pixels. There is no static data: everything hangs off a World, so several worlds can exist in one process
-// (as happens with plugins) so long as they are never mixed.
+// pixels. There is no static data: everything hangs off a View, so independent copies of this code can exist
+// in one process (as happens with plugins).
+//
+// Event handlers run inside OS callbacks, which a panic must not unwind through: the implementation uses
+// ASSERT_HOT rather than ASSERT there.
 
 namespace windowing {
 
@@ -57,7 +60,7 @@ enum class EventType : u32 {
 
     Configure, // ConfigureEvent.
 
-    // AnyEvent. Sent to every view near the end of a main loop iteration, just before pending exposures are
+    // AnyEvent. Sent to the view near the end of a main loop iteration, just before pending exposures are
     // redrawn. Calling ObscureView() here gives an Expose shortly afterwards.
     Update,
 
@@ -414,43 +417,12 @@ enum class Status : u8 {
 };
 
 // =========================================================================================================
-// World
+// Application
 // =========================================================================================================
 
-// Everything that is not associated with a particular view. A single world should be shared for all views
-// where possible. Views are strongly associated with the world they were created in.
-struct World;
-
-// Dictates what a world is responsible for.
-enum class WorldType : u8 {
-    Program, // top-level application
-    Module, // plugin or module within a larger application
-};
-
-using WorldFlags = u32;
-// Set up support for threads if necessary. X11: calls XInitThreads(), which is required for some drivers.
-constexpr WorldFlags k_world_flag_threads = 1u << 0;
-
-// Returns null on failure. Free with FreeWorld().
-World* NewWorld(WorldType type, WorldFlags flags);
-void FreeWorld(World* world);
-
-// - X11: a pointer to the Display.
-// - macOS: a pointer to the NSApplication.
-// - Windows: the HMODULE of the calling process.
-void* GetNativeWorld(World* world);
-
-// The value is copied.
-Status SetWorldString(World* world, StringHint key, char const* value);
-
-// A single iteration of the main loop: processes events from the window system, updating all views.
-//
-// - timeout == 0: doesn't block. Plugins should always use this, to avoid blocking the host.
-// - timeout > 0: events are processed for that many seconds, starting from when this was called.
-// - timeout < 0: blocks indefinitely until an event occurs.
-//
-// Returns Success if events are read, Failure if no events are read, or an error.
-Status Update(World* world, f64 timeout);
+// Process-wide setup for a program that we own, to be called once before creating any views. Plugins must not
+// call this: it's up to the host.
+void InitApplication();
 
 // =========================================================================================================
 // View
@@ -531,11 +503,23 @@ enum class SizeHint : u8 {
 using EventFunc = Status (*)(View* view, Event const* event);
 
 // A new view doesn't correspond to a real system view or window. It must first be configured, then the system
-// view can be created with Realize(). Returns null on failure. Free with FreeView().
-View* NewView(World* world);
+// view can be created with Realize(). Returns null on failure: on X11 this includes failing to connect to the
+// display. Free with FreeView().
+View* NewView();
 void FreeView(View* view);
 
-World* GetWorld(View* view);
+// A single iteration of the main loop: processes the view's events from the window system.
+//
+// - timeout == 0: doesn't block. Plugins should always use this, to avoid blocking the host.
+// - timeout > 0: events are processed for that many seconds, starting from when this was called.
+// - timeout < 0: blocks indefinitely until an event occurs.
+//
+// macOS: if the view isn't embedded, this processes the events of the whole application.
+Status Update(View* view, f64 timeout);
+
+// X11: a pointer to the view's Display. Each view has its own connection to the X server.
+// Other platforms: null.
+void* GetNativeDisplay(View* view);
 
 // The handle is opaque user data: it's not interpreted in any way.
 void SetHandle(View* view, void* handle);

@@ -28,7 +28,7 @@ f64 DoubleClickTimeMs(AppWindow const&) {
     return 300.0;
 }
 
-// Set once, from the Xft.dpi resource, when the windowing world is created.
+// Set once, from the Xft.dpi resource, when the view is created.
 f64 ScaleFactor(AppWindow const& window, void*) {
     return window.view ? windowing::GetScaleFactor(window.view) : 1.0;
 }
@@ -40,10 +40,9 @@ UiSize DefaultClapSize(void*) {
 
 // NOTE: this is the X11 virtual screen, which spans all monitors in a multi-monitor setup. Per-monitor
 // bounds would need XRandR.
-Optional<UiSize> ScreenSizeClapPixels(windowing::World* world, void*) {
-    if (!world) return k_nullopt;
-    auto display = (Display*)windowing::GetNativeWorld(world);
-    if (!display) return k_nullopt;
+Optional<UiSize> ScreenSizeClapPixels(windowing::View* view, void*) {
+    if (!view) return k_nullopt;
+    auto display = (Display*)windowing::GetNativeDisplay(view);
 
     auto const width = DisplayWidth(display, DefaultScreen(display));
     auto const height = DisplayHeight(display, DefaultScreen(display));
@@ -156,8 +155,8 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
     return k_success;
 }
 
-int FdFromWorld(windowing::World* world) {
-    auto display = (Display*)windowing::GetNativeWorld(world);
+int DisplayFd(windowing::View* view) {
+    auto display = (Display*)windowing::GetNativeDisplay(view);
     return ConnectionNumber(display);
 }
 

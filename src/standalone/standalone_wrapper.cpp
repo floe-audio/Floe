@@ -241,8 +241,7 @@ struct Standalone {
     // then re-interleave the result. Allocated once at startup.
     Array<Span<f32>, 2> render_scratch {};
 
-    // Created on first need: the offscreen GUI doesn't use them.
-    windowing::World* gui_world {};
+    // Created on first need: the offscreen GUI doesn't use it.
     windowing::View* gui_view {};
     bool view_realized {};
     char const* app_id {};
@@ -576,18 +575,18 @@ static ErrorCodeOr<ClapEntrySource> LoadClapEntry(Optional<String> dso_path, Are
     };
 }
 
-static ErrorCodeOr<void> CreateGuiWorldAndView(Standalone& standalone) {
-    if (standalone.gui_world) return k_success;
+static ErrorCodeOr<void> CreateGuiView(Standalone& standalone) {
+    if (standalone.gui_view) return k_success;
 
-    standalone.gui_world = windowing::NewWorld(windowing::WorldType::Program, 0);
-    if (!standalone.gui_world) {
+    windowing::InitApplication();
+
+    standalone.gui_view = windowing::NewView();
+    if (!standalone.gui_view) {
         LogError(ModuleName::Standalone, "Could not setup window state");
         return ErrorCode {StandaloneError::WindowError};
     }
     TRY_WINDOWING(
-        windowing::SetWorldString(standalone.gui_world, windowing::StringHint::ClassName, standalone.app_id));
-
-    standalone.gui_view = windowing::NewView(standalone.gui_world);
+        windowing::SetViewString(standalone.gui_view, windowing::StringHint::ClassName, standalone.app_id));
     TRY_WINDOWING(windowing::SetViewHint(standalone.gui_view,
                                          windowing::ViewHint::ContextDebug,
                                          RUNTIME_SAFETY_CHECKS_ON));
@@ -710,7 +709,7 @@ static ErrorCodeOr<void> LoadPluginInstance(Standalone& standalone, Optional<Str
         standalone.offscreen_gui = false;
     }
 
-    TRY(CreateGuiWorldAndView(standalone));
+    TRY(CreateGuiView(standalone));
     inst->floe_host_ext.fixed_window_size = standalone.fixed_window_size.HasValue();
 
     TRY_CLAP(inst->gui->create(inst->plugin, k_supported_gui_api, false));
@@ -845,7 +844,7 @@ static windowing::Status UpdateGui(Standalone& standalone) {
     // On X11, Update only draws once its whole timeout has passed, which would delay the response to
     // every input. It also doesn't know about the plugin's own connection. So we do the waiting ourselves.
     auto* const inst = standalone.plugin_instance;
-    auto const display = (Display*)windowing::GetNativeWorld(standalone.gui_world);
+    auto const display = (Display*)windowing::GetNativeDisplay(standalone.gui_view);
 
     BoundedArray<pollfd, 5> poll_fds {};
     Append(poll_fds, {.fd = ConnectionNumber(display), .events = POLLIN, .revents = 0});
@@ -865,9 +864,9 @@ static windowing::Status UpdateGui(Standalone& standalone) {
                 fd_ext->on_fd(inst->plugin, poll_fd.fd, CLAP_POSIX_FD_READ);
         }
     }
-    return windowing::Update(standalone.gui_world, 0);
+    return windowing::Update(standalone.gui_view, 0);
 #else
-    return windowing::Update(standalone.gui_world, k_max_wait_seconds);
+    return windowing::Update(standalone.gui_view, k_max_wait_seconds);
 #endif
 }
 
@@ -1331,7 +1330,6 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
     DEFER {
         if (standalone.gui_view && standalone.view_realized) windowing::Unrealize(standalone.gui_view);
         if (standalone.gui_view) windowing::FreeView(standalone.gui_view);
-        if (standalone.gui_world) windowing::FreeWorld(standalone.gui_world);
     };
 
     // Load plugin (first time)
@@ -1514,7 +1512,7 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
             if (StdinTailFinished(standalone, options.tail, *stdin_tail_start)) standalone.quit = true;
         }
 
-        if (!standalone.gui_world) {
+        if (!standalone.gui_view) {
             SleepThisThread(16);
         } else {
             auto const st = UpdateGui(standalone);

@@ -83,7 +83,7 @@ f64 ScaleFactor(AppWindow const& window, void* native_parent_hint) {
 
 // CLAP pixels on Windows are the pixels of the host window's coordinate space. The monitor is measured in
 // that same space, so the two can be compared whatever the DPI awareness of the host.
-Optional<UiSize> ScreenSizeClapPixels(windowing::World*, void* native_window) {
+Optional<UiSize> ScreenSizeClapPixels(windowing::View*, void* native_window) {
     auto const hwnd = WindowForDisplayQueries(native_window);
 
     auto const to_size = [](s64 width, s64 height) -> Optional<UiSize> {

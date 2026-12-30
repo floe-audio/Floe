@@ -259,7 +259,7 @@ static NSScreen* ResolveScreen(void* native_window) {
 
 // The sizes here are in points: on macOS, CLAP pixels are logical.
 
-Optional<UiSize> ScreenSizeClapPixels(windowing::World*, void* native_window) {
+Optional<UiSize> ScreenSizeClapPixels(windowing::View*, void* native_window) {
     auto const screen = ResolveScreen(native_window);
     if (!screen) return k_nullopt;
 

@@ -36,7 +36,6 @@ struct AppWindow {
     clap_host const& host;
     prefs::Preferences& prefs;
 
-    windowing::World* world {};
     windowing::View* view {};
     CursorType current_cursor {CursorType::Default};
     RendererBackend renderer_backend {};
@@ -49,7 +48,7 @@ struct AppWindow {
     Optional<clap_id> clap_timer_id {};
     Optional<int> clap_posix_fd {};
     bool update_timer_running {};
-    // No windowing world or view: the GUI renders into a framebuffer.
+    // No windowing view: the GUI renders into a framebuffer.
     bool offscreen {};
     UiSize offscreen_size {};
     bool inside_update {};
@@ -150,11 +149,11 @@ f64 ScaleFactor(AppWindow const& window, void* native_parent_hint);
 // CLAP pixels. native_window is a best-effort hint for which monitor; may be null.
 UiSize DefaultClapSize(void* native_window);
 
-// CLAP pixels. native_window is a best-effort hint for which monitor; may be null.
-Optional<UiSize> ScreenSizeClapPixels(windowing::World* world, void* native_window);
+// CLAP pixels. native_window is a best-effort hint for which monitor; may be null. So may view.
+Optional<UiSize> ScreenSizeClapPixels(windowing::View* view, void* native_window);
 
 // Linux only
-int FdFromWorld(windowing::World* world);
+int DisplayFd(windowing::View* view);
 
 } // namespace native
 

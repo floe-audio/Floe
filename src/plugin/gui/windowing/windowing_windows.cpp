@@ -24,10 +24,6 @@
 
 using namespace windowing;
 
-struct windowing::WorldInternals {
-    f64 timer_frequency;
-};
-
 struct windowing::ViewInternals {
     PIXELFORMATDESCRIPTOR pixel_format_descriptor;
     int pixel_format_id;
@@ -183,37 +179,20 @@ static f64 ViewScaleFactor(View const* view) {
     return (f64)scale_factor / 100.0;
 }
 
-WorldInternals* windowing::InitWorldInternals(WorldType type, WorldFlags) {
-    auto const impl = (WorldInternals*)calloc(1, sizeof(WorldInternals));
-    if (!impl) return nullptr;
+void windowing::InitApplication() {
+    auto const user32 = LoadLibraryEx(TEXT("user32.dll"), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!user32) return;
 
-    switch (type) {
-        case WorldType::Program: {
-            auto const user32 = LoadLibraryEx(TEXT("user32.dll"), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-            if (user32) {
-                auto const set_process_dpi_aware =
-                    (SetProcessDpiAwareFunction)(void*)GetProcAddress(user32, "SetProcessDPIAware");
-                if (set_process_dpi_aware) set_process_dpi_aware();
+    auto const set_process_dpi_aware =
+        (SetProcessDpiAwareFunction)(void*)GetProcAddress(user32, "SetProcessDPIAware");
+    if (set_process_dpi_aware) set_process_dpi_aware();
 
-                FreeLibrary(user32);
-            }
-            break;
-        }
-        case WorldType::Module: break;
-    }
-
-    LARGE_INTEGER frequency;
-    QueryPerformanceFrequency(&frequency);
-    impl->timer_frequency = (f64)frequency.QuadPart;
-
-    return impl;
+    FreeLibrary(user32);
 }
 
-void* windowing::GetNativeWorld(World*) { return GetModuleHandle(nullptr); }
+void* windowing::GetNativeDisplay(View*) { return nullptr; }
 
-ViewInternals* windowing::InitViewInternals(World*) {
-    return (ViewInternals*)calloc(1, sizeof(ViewInternals));
-}
+ViewInternals* windowing::InitViewInternals() { return (ViewInternals*)calloc(1, sizeof(ViewInternals)); }
 
 Status windowing::Realize(View* view) {
     auto const impl = view->impl;
@@ -222,8 +201,7 @@ Status windowing::Realize(View* view) {
 
     if (auto const status = PreRealize(view); status != Status::Success) return status;
 
-    if (!RegisterWindowClass(view->world->strings[ToInt(StringHint::ClassName)]))
-        return Status::RegistrationFailed;
+    if (!RegisterWindowClass(view->strings[ToInt(StringHint::ClassName)])) return Status::RegistrationFailed;
 
     // Configure and create the window.
     if (auto const status = view->backend->configure(view); status != Status::Success) return status;
@@ -292,16 +270,12 @@ void windowing::FreeViewInternals(View* view) {
         }
         free(view->impl->clipboard.data);
         free(view->impl);
+
+        // This fails harmlessly if other views are still using the class.
+        auto const class_name_arg = NewArgString(view->strings[ToInt(StringHint::ClassName)]);
+        UnregisterClass(class_name_arg, ModuleContainingThisCode());
+        FreeArgString(class_name_arg);
     }
-}
-
-void windowing::FreeWorldInternals(World* world) {
-    auto const class_name = world->strings[ToInt(StringHint::ClassName)];
-    auto const class_name_arg = NewArgString(class_name);
-
-    UnregisterClass(class_name_arg, ModuleContainingThisCode());
-    FreeArgString(class_name_arg);
-    free(world->impl);
 }
 
 // =========================================================================================================
@@ -730,6 +704,8 @@ static Status DispatchViewEvents(View* view) {
     // work around this, we post a message to ourselves before starting, record its time when it is received,
     // then break the loop on the first message that was created afterwards.
 
+    PostMessage(view->impl->hwnd, k_local_mark_message, 0, 0);
+
     LONG mark_time = 0;
     MSG message;
     while (PeekMessage(&message, view->impl->hwnd, 0, 0, PM_REMOVE)) {
@@ -745,45 +721,30 @@ static Status DispatchViewEvents(View* view) {
     return Status::Success;
 }
 
-// The loops over the views re-read num_views each time because an event handler could free a view.
-static Status DispatchAllViewEvents(World* world) {
-    for (usize view_index = 0; view_index < world->num_views; ++view_index)
-        PostMessage(world->views[view_index]->impl->hwnd, k_local_mark_message, 0, 0);
-
-    for (usize view_index = 0; view_index < world->num_views; ++view_index)
-        DispatchViewEvents(world->views[view_index]);
-
-    return Status::Success;
-}
-
-Status windowing::Update(World* world, f64 timeout) {
+Status windowing::Update(View* view, f64 timeout) {
     constexpr f64 k_min_wait_seconds = 0.002;
 
-    auto const start_time = GetTime(world);
+    auto const start_time = GetTime();
     auto status = Status::Success;
 
     if (timeout < 0.0) {
         WaitMessage();
-        status = DispatchAllViewEvents(world);
+        status = DispatchViewEvents(view);
     } else if (timeout < k_min_wait_seconds) {
-        status = DispatchAllViewEvents(world);
+        status = DispatchViewEvents(view);
     } else {
         auto const end_time = start_time + timeout - k_min_wait_seconds;
         auto current_time = start_time;
         while (status == Status::Success && current_time < end_time) {
             auto const timeout_milliseconds = (DWORD)((end_time - current_time) * 1e3);
             MsgWaitForMultipleObjects(0, nullptr, FALSE, timeout_milliseconds, QS_ALLEVENTS);
-            status = DispatchAllViewEvents(world);
-            current_time = GetTime(world);
+            status = DispatchViewEvents(view);
+            current_time = GetTime();
         }
     }
 
-    for (usize view_index = 0; view_index < world->num_views; ++view_index) {
-        if (GetVisible(world->views[view_index]))
-            DispatchSimpleEvent(world->views[view_index], EventType::Update);
-
-        UpdateWindow(world->views[view_index]->impl->hwnd);
-    }
+    if (GetVisible(view)) DispatchSimpleEvent(view, EventType::Update);
+    UpdateWindow(view->impl->hwnd);
 
     return status;
 }
@@ -801,10 +762,12 @@ static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPAR
     }
 }
 
-f64 windowing::GetTime(World const* world) {
+f64 windowing::GetTime() {
+    LARGE_INTEGER frequency;
     LARGE_INTEGER count;
+    QueryPerformanceFrequency(&frequency);
     QueryPerformanceCounter(&count);
-    return (f64)count.QuadPart / world->impl->timer_frequency - world->start_time;
+    return (f64)count.QuadPart / (f64)frequency.QuadPart;
 }
 
 Status windowing::ObscureView(View* view) {
@@ -1060,7 +1023,7 @@ Point windowing::GetAncestorCenter(View const*) {
 }
 
 [[nodiscard]] static Status CreateViewWindow(View* view, char const* title, HWND* hwnd, HDC* hdc) {
-    auto const class_name = (char const*)view->world->strings[ToInt(StringHint::ClassName)];
+    auto const class_name = (char const*)view->strings[ToInt(StringHint::ClassName)];
 
     // The meaning of "parent" depends on the window type (WS_CHILD).
     auto const parent = view->parent;

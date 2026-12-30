@@ -15,38 +15,6 @@ namespace windowing {
 constexpr s16 k_s16_min = SmallestRepresentableValue<s16>();
 constexpr s16 k_s16_max = LargestRepresentableValue<s16>();
 
-World* NewWorld(WorldType type, WorldFlags flags) {
-    auto world = (World*)calloc(1, sizeof(World));
-    if (!world || !(world->impl = InitWorldInternals(type, flags))) {
-        free(world);
-        return nullptr;
-    }
-
-    world->start_time = GetTime(world);
-    world->type = type;
-
-    SetString(&world->strings[ToInt(StringHint::ClassName)], "Floe");
-
-    return world;
-}
-
-void FreeWorld(World* world) {
-    FreeWorldInternals(world);
-
-    for (auto const string : world->strings)
-        free(string);
-
-    free(world->views);
-    free(world);
-}
-
-Status SetWorldString(World* world, StringHint key, char const* value) {
-    if (ToInt(key) >= ToInt(StringHint::Count)) return Status::BadParameter;
-
-    SetString(&world->strings[ToInt(key)], value);
-    return Status::Success;
-}
-
 static void SetDefaultHints(View* view) {
     view->hints[ToInt(ViewHint::ContextApi)] = k_hint_opengl_api;
     view->hints[ToInt(ViewHint::ContextVersionMajor)] = 2;
@@ -72,55 +40,27 @@ static void SetDefaultHints(View* view) {
         size = {.width = 0, .height = 0};
 }
 
-View* NewView(World* world) {
+View* NewView() {
     auto view = (View*)calloc(1, sizeof(View));
-    if (!view || !(view->impl = InitViewInternals(world))) {
+    if (!view || !(view->impl = InitViewInternals())) {
         free(view);
         return nullptr;
     }
 
-    view->world = world;
     SetDefaultHints(view);
-
-    auto const new_num_views = world->num_views + 1;
-    auto const views = (View**)realloc(world->views, new_num_views * sizeof(View*));
-    if (!views) {
-        FreeViewInternals(view);
-        free(view);
-        return nullptr;
-    }
-
-    world->views = views;
-    world->views[world->num_views] = view;
-    world->num_views = new_num_views;
+    SetString(&view->strings[ToInt(StringHint::ClassName)], "Floe");
 
     return view;
 }
 
 void FreeView(View* view) {
-    auto world = view->world;
-    for (usize view_index = 0; view_index < world->num_views; ++view_index) {
-        if (world->views[view_index] != view) continue;
-
-        if (view_index == world->num_views - 1) {
-            world->views[view_index] = nullptr;
-        } else {
-            memmove(world->views + view_index,
-                    world->views + view_index + 1,
-                    sizeof(View*) * (world->num_views - view_index - 1));
-            world->views[world->num_views - 1] = nullptr;
-        }
-        --world->num_views;
-    }
+    FreeViewInternals(view);
 
     for (auto const string : view->strings)
         free(string);
 
-    FreeViewInternals(view);
     free(view);
 }
-
-World* GetWorld(View* view) { return view->world; }
 
 void SetHandle(View* view, void* handle) { view->handle = handle; }
 

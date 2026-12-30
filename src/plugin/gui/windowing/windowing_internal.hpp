@@ -15,7 +15,6 @@
 namespace windowing {
 
 // Defined once per platform.
-struct WorldInternals;
 struct ViewInternals;
 
 using Hints = int[ToInt(ViewHint::Count)];
@@ -33,7 +32,6 @@ enum class ViewStage : u8 {
 };
 
 struct View {
-    World* world;
     Backend const* backend;
     ViewInternals* impl;
     void* handle;
@@ -46,15 +44,6 @@ struct View {
     char* strings[ToInt(StringHint::Count)];
     ViewStage stage;
     bool resizing;
-};
-
-struct World {
-    WorldInternals* impl;
-    f64 start_time;
-    usize num_views;
-    View** views;
-    char* strings[ToInt(StringHint::Count)];
-    WorldType type;
 };
 
 // Opaque surface used by a graphics backend.
@@ -123,15 +112,11 @@ Status DispatchEvent(View* view, Event const* event);
 // =========================================================================================================
 
 // Returns null on failure.
-WorldInternals* InitWorldInternals(WorldType type, WorldFlags flags);
-void FreeWorldInternals(World* world);
-
-// Returns null on failure.
-ViewInternals* InitViewInternals(World* world);
+ViewInternals* InitViewInternals();
 void FreeViewInternals(View* view);
 
-// Returns the time in seconds.
-f64 GetTime(World const* world);
+// Returns the time in seconds, from an arbitrary starting point.
+f64 GetTime();
 
 // Returns the center point of some "soft" ancestor (parent window or screen).
 Point GetAncestorCenter(View const* view);
