@@ -675,7 +675,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
 }
 
 - (NSRange)markedRange {
-    return ([marked_text length] > 0) ? NSMakeRange(0, [marked_text length] - 1) : NSMakeRange(NSNotFound, 0);
+    return ([marked_text length] > 0) ? NSMakeRange(0, [marked_text length]) : NSMakeRange(NSNotFound, 0);
 }
 
 - (NSRange)selectedRange {
