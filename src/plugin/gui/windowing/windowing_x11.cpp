@@ -1965,7 +1965,7 @@ static Status GlxCreate(View* view) {
 static void GlxDestroy(View* view) {
     auto const surface = (GlxSurface*)view->impl->surface;
     if (surface) {
-        glXDestroyContext(view->world->impl->display, surface->context);
+        if (surface->context) glXDestroyContext(view->world->impl->display, surface->context);
         free(surface);
         view->impl->surface = nullptr;
     }
