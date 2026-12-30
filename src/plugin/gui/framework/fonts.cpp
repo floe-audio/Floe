@@ -395,8 +395,7 @@ bool FontAtlas::Build(ThreadPool* thread_pool) {
         f32 const off_y =
             (cfg.merge_mode && cfg.merge_glyph_center_v) ? (ascent - dst_font->ascent) * 0.5f : 0.0f;
 
-        dst_font->fallback_glyph = nullptr; // Always clear fallback so FindGlyph can return null. It will
-                                            // be set again in BuildLookupTable()
+        auto const num_glyphs_from_previous_configs = dst_font->glyphs.size;
         stbtt_pack_range const& range = tmp.range;
         Reserve(dst_font->glyphs, arena, dst_font->glyphs.size + (usize)range.num_chars + 1); // +1 for tab
         for (int char_idx = 0; char_idx < range.num_chars; char_idx += 1) {
@@ -404,7 +403,9 @@ bool FontAtlas::Build(ThreadPool* thread_pool) {
             if (!pc.x0 && !pc.x1 && !pc.y0 && !pc.y1) continue;
 
             int const codepoint = range.array_of_unicode_codepoints[char_idx];
-            if (cfg.merge_mode && dst_font->FindGlyph((Char16)codepoint)) continue;
+            if (FindIf(dst_font->glyphs.Items().SubSpan(0, num_glyphs_from_previous_configs),
+                       [&](Font::Glyph const& g) { return g.codepoint == codepoint; }))
+                continue;
 
             stbtt_aligned_quad q;
             f32 dummy_x = 0.0f;
@@ -434,8 +435,10 @@ bool FontAtlas::Build(ThreadPool* thread_pool) {
             glyph.x_advance = (pc.xadvance + cfg.glyph_extra_spacing.x); // Bake spacing into XAdvance
             if (cfg.pixel_snap_h) glyph.x_advance = (f32)(int)(glyph.x_advance + 0.5f);
         }
-        cfg.dst_font->BuildLookupTable(arena);
     }
+
+    for (auto font : fonts)
+        font->BuildLookupTable(arena);
 
     // Render into our custom data block
     RenderCustomTexData(*this, custom_data_rect);
@@ -533,6 +536,8 @@ Span<GlyphRange const> FontAtlas::GetGlyphRangesDefault() {
 //-----------------------------------------------------------------------------
 
 void Font::BuildLookupTable(Arena& arena) {
+    fallback_glyph = nullptr; // So that FindGlyph returns null for missing glyphs.
+
     Char16 max_codepoint = 0;
     for (u32 i = 0; i != glyphs.size; i++)
         max_codepoint = Max(max_codepoint, glyphs[i].codepoint);
@@ -550,8 +555,7 @@ void Font::BuildLookupTable(Arena& arena) {
     // FIXME: Needs proper TAB handling but it needs to be contextualized (or we could arbitrary say that each
     // string starts at "column 0" ?)
     if (FindGlyph(L' ')) {
-        if (Last(glyphs).codepoint != '\t') // So we can call this function multiple times
-            Resize(glyphs, arena, glyphs.size + 1);
+        Resize(glyphs, arena, glyphs.size + 1);
         Font::Glyph& tab_glyph = Last(glyphs);
         tab_glyph = *FindGlyph(L' ');
         tab_glyph.codepoint = '\t';
@@ -560,7 +564,6 @@ void Font::BuildLookupTable(Arena& arena) {
         index_lookup[tab_glyph.codepoint] = (Char16)(glyphs.size - 1);
     }
 
-    fallback_glyph = nullptr;
     fallback_glyph = FindGlyph(k_fallback_char);
     fallback_x_advance = fallback_glyph ? fallback_glyph->x_advance : 0.0f;
     for (Char16 i = 0; i < max_codepoint + 1; i++)
@@ -1161,6 +1164,11 @@ TEST_CASE(TestFontAtlas) {
             CHECK_EQ(merged->GetCharAdvance(codepoint), glyph->x_advance);
         }
         CHECK_EQ(merged->GetCharAdvance('\t'), merged->GetCharAdvance(' ') * 4);
+
+        // Both configs have these, but only the first one's glyphs are used.
+        for (auto const codepoint : Array {(Char16)'Y', (Char16)'Z'})
+            CHECK_EQ(CountIf(merged->glyphs, [&](Font::Glyph const& g) { return g.codepoint == codepoint; }),
+                     1u);
 
         CHECK_EQ(copied->GetCharAdvance('A'), merged->GetCharAdvance('A'));
         CHECK(copied->FindGlyph('z') == copied->fallback_glyph);
