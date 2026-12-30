@@ -934,9 +934,9 @@ void const* windowing::GetClipboard(View* view, u32 type_index, usize* len) {
 Status windowing::SetClipboard(View* view, char const* type, void const* data, usize len) {
     auto const impl = view->impl;
 
-    if (auto const status = SetBlob(&impl->clipboard, data, len); status != Status::Success) return status;
-
     if (type && !!strcmp(type, "text/plain")) return Status::Unsupported;
+
+    if (auto const status = SetBlob(&impl->clipboard, data, len); status != Status::Success) return status;
 
     if (!OpenClipboard(impl->hwnd)) return Status::UnknownError;
 
