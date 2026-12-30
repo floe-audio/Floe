@@ -7,7 +7,6 @@
 
 #include "shared/app/error_reporting.hpp"
 #include "shared/app/performance_profile.hpp"
-#include "shared/app/preferences.hpp"
 #include "shared/descriptors/param_descriptors.hpp"
 
 #include "clap/ext/params.h"
@@ -1939,7 +1938,7 @@ void OnThreadPoolExec(AudioProcessor& processor, u32 task_index) {
 
 AudioProcessor::AudioProcessor(clap_host const& host,
                                ProcessorListener& listener,
-                               prefs::PreferencesTable const& prefs)
+                               AudioProcessorOptions const& options)
     : host(host)
     , audio_processing_context {.host = host}
     , listener(listener)
@@ -1966,18 +1965,11 @@ AudioProcessor::AudioProcessor(clap_host const& host,
     for (auto const i : Range(k_num_parameters))
         main_params.values[i] = k_param_descriptors[i].default_linear_value;
 
-    {
-        auto const profile = perf_profile::DefaultOrFallback(prefs);
-        for (auto const i : Range(k_num_parameters))
-            param_learned_ccs[i].AssignBlockwise(profile.controls.param_learned_ccs[i]);
-        performance_settings.Store(profile.controls.settings, StoreMemoryOrder::Relaxed);
-    }
+    for (auto const i : Range(k_num_parameters))
+        param_learned_ccs[i].AssignBlockwise(options.performance_controls.param_learned_ccs[i]);
+    performance_settings.Store(options.performance_controls.settings, StoreMemoryOrder::Relaxed);
 
-    show_lufs_meter.Store(prefs::GetBool(prefs,
-                                         {.key = prefs::key::k_show_lufs_meter,
-                                          .value_requirements = prefs::ValueType::Bool,
-                                          .default_value = false}),
-                          StoreMemoryOrder::Relaxed);
+    show_lufs_meter.Store(options.show_lufs_meter, StoreMemoryOrder::Relaxed);
 }
 
 AudioProcessor::~AudioProcessor() {

@@ -201,8 +201,13 @@ struct ProcessorListener {
     virtual ~ProcessorListener() = default;
 };
 
+struct AudioProcessorOptions {
+    PerformanceControls performance_controls {};
+    bool show_lufs_meter {};
+};
+
 struct AudioProcessor {
-    AudioProcessor(clap_host const& host, ProcessorListener& listener, prefs::PreferencesTable const& prefs);
+    AudioProcessor(clap_host const& host, ProcessorListener& listener, AudioProcessorOptions const& options);
     ~AudioProcessor();
 
     clap_host const& host;

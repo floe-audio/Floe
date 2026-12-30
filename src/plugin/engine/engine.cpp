@@ -990,12 +990,28 @@ void Engine::OnProcessorChange(ChangeFlags flags) {
         RequestCoalescedHostCallback(processor);
 }
 
+static prefs::Descriptor ShowLufsMeterPreferenceDescriptor() {
+    return {
+        .key = prefs::key::k_show_lufs_meter,
+        .value_requirements = prefs::ValueType::Bool,
+        .default_value = false,
+    };
+}
+
+static AudioProcessorOptions ProcessorOptionsFromPreferences(prefs::PreferencesTable const& prefs) {
+    return {
+        .performance_controls = perf_profile::DefaultOrFallback(prefs).controls,
+        .show_lufs_meter = prefs::GetBool(prefs, ShowLufsMeterPreferenceDescriptor()),
+    };
+}
+
 Engine::Engine(clap_host const& host,
                SharedEngineSystems& shared_engine_systems,
                FloeInstanceIndex instance_index)
     : host(host)
     , shared_engine_systems(shared_engine_systems)
     , instance_index(instance_index)
+    , processor(host, *this, ProcessorOptionsFromPreferences(shared_engine_systems.prefs))
     , sample_lib_server_async_channel {sample_lib_server::OpenAsyncCommsChannel(
           shared_engine_systems.sample_library_server,
           {
@@ -1116,11 +1132,7 @@ void OnPreferenceChanged(Engine& engine, prefs::Key const& key, prefs::Value con
         }
     }
 
-    if (auto const show_lufs_meter = prefs::MatchBool(key,
-                                                      value,
-                                                      {.key = prefs::key::k_show_lufs_meter,
-                                                       .value_requirements = prefs::ValueType::Bool,
-                                                       .default_value = false})) {
+    if (auto const show_lufs_meter = prefs::MatchBool(key, value, ShowLufsMeterPreferenceDescriptor())) {
         engine.processor.show_lufs_meter.Store(*show_lufs_meter, StoreMemoryOrder::Relaxed);
         // Discard the stale reading from before metering was paused, so re-enabling doesn't briefly show
         // a snapshot from whenever it was last on.

@@ -86,7 +86,7 @@ struct Engine : ProcessorListener {
     FloeInstanceIndex const instance_index;
     Arena error_arena {PageAllocator::Instance()};
     ThreadsafeErrorNotifications error_notifications {};
-    AudioProcessor processor {host, *this, shared_engine_systems.prefs};
+    AudioProcessor processor;
 
     u64 random_seed = RandomSeed();
 
