@@ -297,6 +297,7 @@ void windowing::FreeViewInternals(View* view) {
     if (view) {
         if (view->backend) view->backend->destroy(view);
 
+        RemoveKeyboardHook(view);
         ReleaseDC(view->impl->hwnd, view->impl->hdc);
         DestroyWindow(view->impl->hwnd);
         free(view->impl);
