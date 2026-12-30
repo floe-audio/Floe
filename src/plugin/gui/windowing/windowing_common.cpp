@@ -85,6 +85,7 @@ View* NewView(World* world) {
     auto const new_num_views = world->num_views + 1;
     auto const views = (View**)realloc(world->views, new_num_views * sizeof(View*));
     if (!views) {
+        FreeViewInternals(view);
         free(view);
         return nullptr;
     }
