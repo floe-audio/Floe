@@ -408,10 +408,10 @@ static u32 DecodeUtf16(wchar_t const* buf, int len) {
     constexpr u32 k_replacement_character = 0xFFFD;
 
     u32 const first_unit = buf[0];
-    u32 const second_unit = buf[0];
     if (first_unit >= 0xD800u && first_unit < 0xDC00u) {
         if (len < 2) return k_replacement_character; // Surrogate, but length is only 1.
 
+        u32 const second_unit = buf[1];
         if (second_unit >= 0xDC00u && second_unit <= 0xDFFFu)
             return ((first_unit & 0x03FFu) << 10u) + (second_unit & 0x03FFu) + 0x10000u;
 
