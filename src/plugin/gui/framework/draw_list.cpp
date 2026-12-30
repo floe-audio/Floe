@@ -1446,10 +1446,7 @@ String OverflowText(OverflowTextArgs const& args) {
                         if (c == '\n' || c == '\r') continue;
                     }
 
-                    f32 const char_width =
-                        (c < args.font->index_x_advance.size ? args.font->index_x_advance[c]
-                                                             : args.font->fallback_x_advance) *
-                        args.font_scaling;
+                    f32 const char_width = args.font->GetCharAdvance((Char16)c) * args.font_scaling;
 
                     line_width += char_width;
 
@@ -1488,10 +1485,7 @@ String OverflowText(OverflowTextArgs const& args) {
                         if (c == '\n' || c == '\r') continue;
                     }
 
-                    f32 const char_width =
-                        (c < args.font->index_x_advance.size ? args.font->index_x_advance[c]
-                                                             : args.font->fallback_x_advance) *
-                        args.font_scaling;
+                    f32 const char_width = args.font->GetCharAdvance((Char16)c) * args.font_scaling;
 
                     line_width += char_width;
 
@@ -2258,6 +2252,8 @@ TEST_REGISTRATION(RegisterDrawListTests) {
 
 #include "base/testing/benchmark_framework.hpp"
 
+#include "build_resources/embedded_files.h"
+
 static void DrawFramesForBenchmark(u32 num_frames, FunctionRef<void(DrawList&)> draw_frame) {
     NullRenderer renderer;
     Fonts fonts;
@@ -2303,7 +2299,26 @@ BENCHMARK_FN void BenchmarkDrawListBrushes() {
     });
 }
 
+BENCHMARK_FN void BenchmarkDrawListText() {
+    FontAtlas atlas;
+    auto const ttf = EmbeddedRoboto();
+    auto const font =
+        atlas.AddFontFromMemoryTTF((void*)ttf.data, ttf.size, 16, {.font_data_reference_only = true});
+    auto const built = atlas.Build();
+    ASSERT(built);
+    DrawFramesForBenchmark(20000, [&](DrawList& d) {
+        for (auto const line_index : Range(50u))
+            font->RenderText(&d,
+                             font->font_size,
+                             {0, (f32)line_index * 16},
+                             k_test_col,
+                             {0, 0, 10000, 10000},
+                             "Load instruments from different libraries, and layer them with 100% control"_s);
+    });
+}
+
 BENCHMARK_REGISTRATION(RegisterDrawListBenchmarks) {
+    REGISTER_BENCHMARK(BenchmarkDrawListText);
     REGISTER_BENCHMARK(BenchmarkDrawListSolidShapes);
     REGISTER_BENCHMARK(BenchmarkDrawListBrushes);
 }

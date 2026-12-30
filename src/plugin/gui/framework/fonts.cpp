@@ -536,46 +536,39 @@ Span<GlyphRange const> FontAtlas::GetGlyphRangesDefault() {
 //-----------------------------------------------------------------------------
 
 void Font::BuildLookupTable(Arena& arena) {
-    fallback_glyph = nullptr; // So that FindGlyph returns null for missing glyphs.
+    auto const glyph_index = [&](Char16 codepoint) {
+        return FindIf(glyphs, [&](Glyph const& glyph) { return glyph.codepoint == codepoint; });
+    };
 
-    Char16 max_codepoint = 0;
-    for (u32 i = 0; i != glyphs.size; i++)
-        max_codepoint = Max(max_codepoint, glyphs[i].codepoint);
-
-    ASSERT(glyphs.size < 0xFFFF);
-    AssignRepeated(index_x_advance, arena, max_codepoint + 1u, -1.0f);
-    AssignRepeated(index_lookup, arena, max_codepoint + 1u, k_invalid_codepoint);
-    for (u32 i = 0; i < glyphs.size; i++) {
-        auto const codepoint = glyphs[i].codepoint;
-        index_x_advance[codepoint] = glyphs[i].x_advance;
-        index_lookup[codepoint] = (Char16)i;
-    }
-
-    // Create a glyph to handle TAB
     // FIXME: Needs proper TAB handling but it needs to be contextualized (or we could arbitrary say that each
     // string starts at "column 0" ?)
-    if (FindGlyph(L' ')) {
-        Resize(glyphs, arena, glyphs.size + 1);
-        Font::Glyph& tab_glyph = Last(glyphs);
-        tab_glyph = *FindGlyph(L' ');
+    if (auto const space_index = glyph_index(' ')) {
+        auto tab_glyph = glyphs[*space_index];
         tab_glyph.codepoint = '\t';
         tab_glyph.x_advance *= 4;
-        index_x_advance[tab_glyph.codepoint] = tab_glyph.x_advance;
-        index_lookup[tab_glyph.codepoint] = (Char16)(glyphs.size - 1);
+        Append(glyphs, arena, tab_glyph);
     }
 
-    fallback_glyph = FindGlyph(k_fallback_char);
-    fallback_x_advance = fallback_glyph ? fallback_glyph->x_advance : 0.0f;
-    for (Char16 i = 0; i < max_codepoint + 1; i++)
-        if (index_x_advance[i] < 0.0f) index_x_advance[i] = fallback_x_advance;
+    // Fonts without the fallback character get an empty glyph for it: zero width, and draws nothing.
+    if (!glyph_index(k_fallback_char)) Append(glyphs, arena, Glyph {.codepoint = k_fallback_char});
+
+    Sort(glyphs, [](Glyph const& a, Glyph const& b) { return a.codepoint < b.codepoint; });
+
+    ASSERT(glyphs.size <= LargestRepresentableValue<u16>());
+    auto const fallback_index = *glyph_index(k_fallback_char);
+    Fill(direct_x_advances, glyphs[fallback_index].x_advance);
+    Fill(direct_glyph_indexes, (u16)fallback_index);
+    for (auto const [index, glyph] : Enumerate<u16>(glyphs)) {
+        if (glyph.codepoint >= k_num_direct_codepoints) break;
+        direct_x_advances[glyph.codepoint] = glyph.x_advance;
+        direct_glyph_indexes[glyph.codepoint] = index;
+    }
 }
 
-Font::Glyph const* Font::FindGlyph(Char16 c) const {
-    if (c < index_lookup.size) {
-        auto const i = index_lookup[c];
-        if (i != k_invalid_codepoint) return &glyphs.data[i];
-    }
-    return fallback_glyph;
+Font::Glyph const& Font::SearchForGlyph(Char16 c) const {
+    auto const index =
+        FindBinarySearch(glyphs, [&](Glyph const& glyph) { return (int)glyph.codepoint - (int)c; });
+    return glyphs[index ? *index : direct_glyph_indexes[k_fallback_char]];
 }
 
 char const*
@@ -628,7 +621,7 @@ Font::CalcWordWrapPositionA(f32 scale, char const* text, char const* text_end, f
             }
         }
 
-        f32 const char_width = (c < index_x_advance.size ? index_x_advance[c] : fallback_x_advance) * scale;
+        f32 const char_width = GetCharAdvance((Char16)c) * scale;
         if (IsSpaceU32(c)) {
             if (inside_word) {
                 line_width += blank_width;
@@ -738,7 +731,7 @@ f32x2 Font::CalcTextSize(String str, TextSizeOptions const& options) const {
             if (c == '\r') continue;
         }
 
-        f32 const char_width = (c < index_x_advance.size ? index_x_advance[c] : fallback_x_advance) * scale;
+        f32 const char_width = GetCharAdvance((Char16)c) * scale;
         if (line_width + char_width >= options.max_width) {
             s = prev_s;
             break;
@@ -779,19 +772,14 @@ void Font::RenderChar(DrawList* draw_list, f32 size, f32x2 pos, u32 col, Char16 
     if (c == ' ' || c == '\t' || c == '\n' ||
         c == '\r') // Match behavior of RenderText(), those 4 codepoints are hard-coded.
         return;
-    if (Glyph const* glyph = FindGlyph(c)) {
-        f32 const scale = (size >= 0.0f) ? (size / font_size) : 1.0f;
-        pos.x = Floor(pos.x + 0.5f) + display_offset.x;
-        pos.y = Floor(pos.y + 0.5f) + display_offset.y;
-        f32x2 const pos_tl {pos.x + (glyph->x0 * scale), pos.y + (glyph->y0 * scale)};
-        f32x2 const pos_br {pos.x + (glyph->x1 * scale), pos.y + (glyph->y1 * scale)};
-        draw_list->PrimReserve(6, 4);
-        draw_list->PrimRectUV(pos_tl,
-                              pos_br,
-                              f32x2 {glyph->u0, glyph->v0},
-                              f32x2 {glyph->u1, glyph->v1},
-                              col);
-    }
+    auto const& glyph = FindGlyph(c);
+    f32 const scale = (size >= 0.0f) ? (size / font_size) : 1.0f;
+    pos.x = Floor(pos.x + 0.5f) + display_offset.x;
+    pos.y = Floor(pos.y + 0.5f) + display_offset.y;
+    f32x2 const pos_tl {pos.x + (glyph.x0 * scale), pos.y + (glyph.y0 * scale)};
+    f32x2 const pos_br {pos.x + (glyph.x1 * scale), pos.y + (glyph.y1 * scale)};
+    draw_list->PrimReserve(6, 4);
+    draw_list->PrimRectUV(pos_tl, pos_br, f32x2 {glyph.u0, glyph.v0}, f32x2 {glyph.u1, glyph.v1}, col);
 }
 
 static f32 LineAlignmentOffset(MultilineTextAlignment alignment, f32 wrap_width, f32 line_width) {
@@ -828,8 +816,7 @@ static f32 CalcLineWidth(Font const& font, f32 scale, char const* s, char const*
         if (c == '\n') break;
         if (c < 32) continue;
 
-        line_width +=
-            (c < font.index_x_advance.size ? font.index_x_advance[c] : font.fallback_x_advance) * scale;
+        line_width += font.GetCharAdvance((Char16)c) * scale;
     }
     return line_width;
 }
@@ -956,83 +943,81 @@ void Font::RenderText(DrawList* draw_list,
             if (c == '\r') continue;
         }
 
-        f32 char_width = 0.0f;
-        if (Glyph const* glyph = FindGlyph((Char16)c)) {
-            char_width = glyph->x_advance * scale;
+        auto const& glyph = FindGlyph((Char16)c);
+        auto const char_width = glyph.x_advance * scale;
 
-            // Arbitrarily assume that both space and tabs are empty glyphs as an optimization
-            if (c != ' ' && c != '\t') {
-                // We don't do a second finer clipping test on the Y axis as we've already skipped anything
-                // before clip_rect.y and exit once we pass clip_rect.w
-                f32 x1 = x + (glyph->x0 * scale);
-                f32 x2 = x + (glyph->x1 * scale);
-                f32 y1 = y + (glyph->y0 * scale);
-                f32 y2 = y + (glyph->y1 * scale);
-                if (x1 <= clip_rect.z && x2 >= clip_rect.x) {
-                    // Render a character
-                    f32 u1 = glyph->u0;
-                    f32 v1 = glyph->v0;
-                    f32 u2 = glyph->u1;
-                    f32 v2 = glyph->v1;
+        // Arbitrarily assume that both space and tabs are empty glyphs as an optimization
+        if (c != ' ' && c != '\t') {
+            // We don't do a second finer clipping test on the Y axis as we've already skipped anything
+            // before clip_rect.y and exit once we pass clip_rect.w
+            f32 x1 = x + (glyph.x0 * scale);
+            f32 x2 = x + (glyph.x1 * scale);
+            f32 y1 = y + (glyph.y0 * scale);
+            f32 y2 = y + (glyph.y1 * scale);
+            if (x1 <= clip_rect.z && x2 >= clip_rect.x) {
+                // Render a character
+                f32 u1 = glyph.u0;
+                f32 v1 = glyph.v0;
+                f32 u2 = glyph.u1;
+                f32 v2 = glyph.v1;
 
-                    // CPU side clipping used to fit text in their frame when the frame is too small. Only
-                    // does clipping for axis aligned quads.
-                    if (cpu_fine_clip) {
-                        if (x1 < clip_rect.x) {
-                            u1 = u1 + ((1.0f - ((x2 - clip_rect.x) / (x2 - x1))) * (u2 - u1));
-                            x1 = clip_rect.x;
-                        }
-                        if (y1 < clip_rect.y) {
-                            v1 = v1 + ((1.0f - ((y2 - clip_rect.y) / (y2 - y1))) * (v2 - v1));
-                            y1 = clip_rect.y;
-                        }
-                        if (x2 > clip_rect.z) {
-                            u2 = u1 + (((clip_rect.z - x1) / (x2 - x1)) * (u2 - u1));
-                            x2 = clip_rect.z;
-                        }
-                        if (y2 > clip_rect.w) {
-                            v2 = v1 + (((clip_rect.w - y1) / (y2 - y1)) * (v2 - v1));
-                            y2 = clip_rect.w;
-                        }
-                        if (y1 >= y2) {
-                            x += char_width;
-                            continue;
-                        }
+                // CPU side clipping used to fit text in their frame when the frame is too small. Only
+                // does clipping for axis aligned quads.
+                if (cpu_fine_clip) {
+                    if (x1 < clip_rect.x) {
+                        u1 = u1 + ((1.0f - ((x2 - clip_rect.x) / (x2 - x1))) * (u2 - u1));
+                        x1 = clip_rect.x;
                     }
-
-                    // We are NOT calling PrimRectUV() here because non-inlined causes too much overhead in a
-                    // debug build. Inlined here:
-                    {
-                        idx_write[0] = (DrawIdx)vtx_current_idx;
-                        idx_write[1] = (DrawIdx)(vtx_current_idx + 1);
-                        idx_write[2] = (DrawIdx)(vtx_current_idx + 2);
-                        idx_write[3] = (DrawIdx)vtx_current_idx;
-                        idx_write[4] = (DrawIdx)(vtx_current_idx + 2);
-                        idx_write[5] = (DrawIdx)(vtx_current_idx + 3);
-                        vtx_write[0].pos.x = x1;
-                        vtx_write[0].pos.y = y1;
-                        vtx_write[0].col = col;
-                        vtx_write[0].uv.x = u1;
-                        vtx_write[0].uv.y = v1;
-                        vtx_write[1].pos.x = x2;
-                        vtx_write[1].pos.y = y1;
-                        vtx_write[1].col = col;
-                        vtx_write[1].uv.x = u2;
-                        vtx_write[1].uv.y = v1;
-                        vtx_write[2].pos.x = x2;
-                        vtx_write[2].pos.y = y2;
-                        vtx_write[2].col = col;
-                        vtx_write[2].uv.x = u2;
-                        vtx_write[2].uv.y = v2;
-                        vtx_write[3].pos.x = x1;
-                        vtx_write[3].pos.y = y2;
-                        vtx_write[3].col = col;
-                        vtx_write[3].uv.x = u1;
-                        vtx_write[3].uv.y = v2;
-                        vtx_write += 4;
-                        vtx_current_idx += 4;
-                        idx_write += 6;
+                    if (y1 < clip_rect.y) {
+                        v1 = v1 + ((1.0f - ((y2 - clip_rect.y) / (y2 - y1))) * (v2 - v1));
+                        y1 = clip_rect.y;
                     }
+                    if (x2 > clip_rect.z) {
+                        u2 = u1 + (((clip_rect.z - x1) / (x2 - x1)) * (u2 - u1));
+                        x2 = clip_rect.z;
+                    }
+                    if (y2 > clip_rect.w) {
+                        v2 = v1 + (((clip_rect.w - y1) / (y2 - y1)) * (v2 - v1));
+                        y2 = clip_rect.w;
+                    }
+                    if (y1 >= y2) {
+                        x += char_width;
+                        continue;
+                    }
+                }
+
+                // We are NOT calling PrimRectUV() here because non-inlined causes too much overhead in a
+                // debug build. Inlined here:
+                {
+                    idx_write[0] = (DrawIdx)vtx_current_idx;
+                    idx_write[1] = (DrawIdx)(vtx_current_idx + 1);
+                    idx_write[2] = (DrawIdx)(vtx_current_idx + 2);
+                    idx_write[3] = (DrawIdx)vtx_current_idx;
+                    idx_write[4] = (DrawIdx)(vtx_current_idx + 2);
+                    idx_write[5] = (DrawIdx)(vtx_current_idx + 3);
+                    vtx_write[0].pos.x = x1;
+                    vtx_write[0].pos.y = y1;
+                    vtx_write[0].col = col;
+                    vtx_write[0].uv.x = u1;
+                    vtx_write[0].uv.y = v1;
+                    vtx_write[1].pos.x = x2;
+                    vtx_write[1].pos.y = y1;
+                    vtx_write[1].col = col;
+                    vtx_write[1].uv.x = u2;
+                    vtx_write[1].uv.y = v1;
+                    vtx_write[2].pos.x = x2;
+                    vtx_write[2].pos.y = y2;
+                    vtx_write[2].col = col;
+                    vtx_write[2].uv.x = u2;
+                    vtx_write[2].uv.y = v2;
+                    vtx_write[3].pos.x = x1;
+                    vtx_write[3].pos.y = y2;
+                    vtx_write[3].col = col;
+                    vtx_write[3].uv.x = u1;
+                    vtx_write[3].uv.y = v2;
+                    vtx_write += 4;
+                    vtx_current_idx += 4;
+                    idx_write += 6;
                 }
             }
         }
@@ -1101,8 +1086,6 @@ TEST_CASE(TestFontAtlasThreadedBuild) {
             for (auto const font_index : Range(serial.fonts.size)) {
                 auto const& a = *threaded.fonts[font_index];
                 auto const& b = *serial.fonts[font_index];
-                CHECK(a.index_x_advance.Items() == b.index_x_advance.Items());
-                CHECK(a.index_lookup.Items() == b.index_lookup.Items());
                 REQUIRE_EQ(a.glyphs.size, b.glyphs.size);
                 for (auto const glyph_index : Range(b.glyphs.size)) {
                     auto const& glyph_a = a.glyphs[glyph_index];
@@ -1117,12 +1100,12 @@ TEST_CASE(TestFontAtlasThreadedBuild) {
             }
 
             // Repeated missing glyphs all look like the first one.
-            auto const first_missing = serial.fonts[0]->FindGlyph(0xE000);
-            auto const last_missing = serial.fonts[0]->FindGlyph(0xE030);
-            REQUIRE_EQ(first_missing->codepoint, 0xE000);
-            REQUIRE_EQ(last_missing->codepoint, 0xE030);
-            CHECK_EQ(last_missing->u0, first_missing->u0);
-            CHECK_EQ(last_missing->v1, first_missing->v1);
+            auto const& first_missing = serial.fonts[0]->FindGlyph(0xE000);
+            auto const& last_missing = serial.fonts[0]->FindGlyph(0xE030);
+            REQUIRE_EQ(first_missing.codepoint, 0xE000);
+            REQUIRE_EQ(last_missing.codepoint, 0xE030);
+            CHECK_EQ(last_missing.u0, first_missing.u0);
+            CHECK_EQ(last_missing.v1, first_missing.v1);
         }
     }
 
@@ -1158,10 +1141,9 @@ TEST_CASE(TestFontAtlas) {
         atlas.ClearTexData();
 
         for (auto const codepoint : Array {(Char16)'A', (Char16)'Z', (Char16)'z', (Char16)0x2026}) {
-            auto const glyph = merged->FindGlyph(codepoint);
-            REQUIRE(glyph);
-            CHECK_EQ(glyph->codepoint, codepoint);
-            CHECK_EQ(merged->GetCharAdvance(codepoint), glyph->x_advance);
+            auto const& glyph = merged->FindGlyph(codepoint);
+            CHECK_EQ(glyph.codepoint, codepoint);
+            CHECK_EQ(merged->GetCharAdvance(codepoint), glyph.x_advance);
         }
         CHECK_EQ(merged->GetCharAdvance('\t'), merged->GetCharAdvance(' ') * 4);
 
@@ -1171,8 +1153,36 @@ TEST_CASE(TestFontAtlas) {
                      1u);
 
         CHECK_EQ(copied->GetCharAdvance('A'), merged->GetCharAdvance('A'));
-        CHECK(copied->FindGlyph('z') == copied->fallback_glyph);
-        CHECK_EQ(copied->fallback_glyph->codepoint, Font::k_fallback_char);
+        CHECK_EQ(copied->FindGlyph('z').codepoint, Font::k_fallback_char);
+    }
+
+    return k_success;
+}
+
+TEST_CASE(TestFontGlyphLookup) {
+    constexpr auto k_codepoints = Array<Char16, 8> {' ', 'A', 0xFF, 0x100, 0x221E, 0xE000, 0xF8FF, 0xFFFF};
+
+    for (auto const has_fallback : Array {true, false}) {
+        CAPTURE(has_fallback);
+        Font font {};
+        for (auto const codepoint : k_codepoints)
+            Append(font.glyphs, tester.scratch_arena, {.codepoint = codepoint, .x_advance = (f32)codepoint});
+        if (has_fallback)
+            Append(font.glyphs, tester.scratch_arena, {.codepoint = Font::k_fallback_char, .x_advance = 5});
+        font.BuildLookupTable(tester.scratch_arena);
+
+        for (auto const codepoint : Range<u32>(k_max_u16_codepoint + 1)) {
+            auto const& glyph = font.FindGlyph((Char16)codepoint);
+            if (codepoint == '\t') {
+                REQUIRE_EQ(glyph.x_advance, 4.0f * ' ');
+            } else if (Contains(k_codepoints, (Char16)codepoint)) {
+                REQUIRE_EQ(glyph.codepoint, codepoint);
+                REQUIRE_EQ(glyph.x_advance, (f32)codepoint);
+            } else {
+                REQUIRE_EQ(glyph.codepoint, Font::k_fallback_char);
+                REQUIRE_EQ(glyph.x_advance, has_fallback ? 5.0f : 0.0f);
+            }
+        }
     }
 
     return k_success;
@@ -1223,5 +1233,37 @@ TEST_CASE(TestPackRects) {
 TEST_REGISTRATION(RegisterFontsTests) {
     REGISTER_TEST(TestFontAtlas);
     REGISTER_TEST(TestFontAtlasThreadedBuild);
+    REGISTER_TEST(TestFontGlyphLookup);
     REGISTER_TEST(TestPackRects);
+}
+
+// Benchmarks
+// ============================================================
+
+#include "base/testing/benchmark_framework.hpp"
+
+constexpr String k_benchmark_text =
+    "Floe is a sample library platform. Load instruments from different libraries, layer them together, and "
+    "transform them with effects. Caf\u00e9, na\u00efve \u2013 it\u2019s all 100% customisable: attack, decay, "
+    "sustain & release\u2026"_s;
+
+BENCHMARK_FN void BenchmarkCalcTextSize(f32 wrap_width) {
+    FontAtlas atlas;
+    auto const ttf = EmbeddedRoboto();
+    auto const font = atlas.AddFontFromMemoryTTF((void*)ttf.data,
+                                                 ttf.size,
+                                                 16,
+                                                 {.font_data_reference_only = true},
+                                                 FontAtlas::GetGlyphRangesDefaultAudioPlugin());
+    auto const built = atlas.Build();
+    ASSERT(built);
+    for (auto const _ : Range(1'000'000)) {
+        auto size = font->CalcTextSize(k_benchmark_text, {.wrap_width = wrap_width});
+        benchmarks::DoNotOptimise(size);
+    }
+}
+
+BENCHMARK_REGISTRATION(RegisterFontsBenchmarks) {
+    REGISTER_BENCHMARK_NAMED([]() { BenchmarkCalcTextSize(0); }, "CalcTextSize/SingleLine");
+    REGISTER_BENCHMARK_NAMED([]() { BenchmarkCalcTextSize(300); }, "CalcTextSize/Wrapped");
 }

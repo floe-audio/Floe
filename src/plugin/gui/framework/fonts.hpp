@@ -136,11 +136,19 @@ struct Font {
         f32 u0, v0, u1, v1; // Texture coordinates
     };
 
+    // Call once, after adding all glyphs. Everything that measures or draws text needs it.
     void BuildLookupTable(Arena& arena);
-    Glyph const* FindGlyph(Char16 c) const;
-    f32 GetCharAdvance(Char16 c) const {
-        return (c < index_x_advance.size) ? index_x_advance[c] : fallback_x_advance;
+    ALWAYS_INLINE Glyph const& FindGlyph(Char16 c) const {
+        if (c < k_num_direct_codepoints) [[likely]]
+            return glyphs.data[direct_glyph_indexes.data[c]];
+        return SearchForGlyph(c);
     }
+    ALWAYS_INLINE f32 GetCharAdvance(Char16 c) const {
+        if (c < k_num_direct_codepoints) [[likely]]
+            return direct_x_advances.data[c];
+        return SearchForGlyph(c).x_advance;
+    }
+    Glyph const& SearchForGlyph(Char16 c) const; // Private
     bool IsLoaded() const { return container_atlas != nullptr; }
 
     struct TextSizeOptions {
@@ -175,22 +183,17 @@ struct Font {
     f32 LargestStringWidth(f32 pad, Span<String const> strs) const;
 
     static constexpr Char16 k_fallback_char = L'?';
-    static constexpr Char16 k_invalid_codepoint = (Char16)-1;
 
     f32 font_size {};
 
     f32x2 display_offset {0, 1};
-    ArrayList<Glyph> glyphs {};
+    ArrayList<Glyph> glyphs {}; // Sorted by codepoint
 
-    // Sparse. Glyphs->XAdvance in a directly indexable way (more cache-friendly, for CalcTextSize functions
-    // which are often bottleneck in large UI).
-    ArrayList<f32> index_x_advance {};
-
-    // Sparse. Index glyphs by Unicode code-point.
-    ArrayList<Char16> index_lookup {};
-
-    Glyph const* fallback_glyph {};
-    f32 fallback_x_advance {};
+    // Nearly all text is in this first block of codepoints, so it's looked up directly. Others are found by
+    // searching the glyphs. Codepoints that the font doesn't have lead to the fallback glyph.
+    static constexpr usize k_num_direct_codepoints = 256;
+    Array<f32, k_num_direct_codepoints> direct_x_advances {};
+    Array<u16, k_num_direct_codepoints> direct_glyph_indexes {};
 
     FontAtlas* container_atlas {};
     f32 ascent {}; // Ascent: distance from top to bottom of e.g. 'A' [0..font_size]

@@ -2698,8 +2698,11 @@ TEST_CASE(TestTextedit) {
     constexpr f32 k_char_width = 10;
 
     Font font {};
-    font.fallback_x_advance = k_char_width;
     font.font_size = k_char_width;
+    Append(font.glyphs,
+           tester.scratch_arena,
+           {.codepoint = Font::k_fallback_char, .x_advance = k_char_width});
+    font.BuildLookupTable(tester.scratch_arena);
     Fonts fonts {};
     fonts.Push(&font);
     DEFER { fonts.Pop(); };
@@ -2791,6 +2794,7 @@ TEST_CASE(TestTextedit) {
 TEST_CASE(TestViewportOrder) {
     Font font {};
     font.font_size = 10;
+    font.BuildLookupTable(tester.scratch_arena);
     Fonts fonts {};
     fonts.Push(&font);
     DEFER { fonts.Pop(); };
