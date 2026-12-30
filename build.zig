@@ -1933,6 +1933,19 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
         .flags = flags,
     });
 
+    // The windowing code mostly runs inside OS callbacks, which a panic from UBSan mustn't unwind through.
+    // Without UBSan it can't share the precompiled header.
+    const windowing_flags = flags: {
+        var builder = FlagsBuilder.init(ctx, cfg, .{
+            .all_warnings = true,
+            .cpp = true,
+            .gen_cdb_fragments = true,
+        });
+        // Zig passes -fno-rtlib-defaultlib for Windows, which goes unused with the sanitiser off.
+        builder.addFlag("-Wno-unused-command-line-argument");
+        break :flags builder.flags.items;
+    };
+
     switch (cfg.target.os.tag) {
         .windows => {
             lib.root_module.addCSourceFiles(.{
@@ -1969,17 +1982,10 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                 },
                 .flags = flags,
             });
-
-            // Not yet up to the standard of our usual warnings.
-            const windowing_x11_flags = FlagsBuilder.init(ctx, cfg, .{
-                .cpp = true,
-                .gen_cdb_fragments = true,
-                .minimise_windows = false,
-            }).flags.items;
             lib.root_module.addCSourceFiles(.{
                 .root = src_root,
                 .files = &.{"gui/windowing/windowing_x11.cpp"},
-                .flags = windowing_x11_flags,
+                .flags = windowing_flags,
             });
             lib.root_module.linkSystemLibrary("gl", .{ .use_pkg_config = linux_use_pkg_config });
             lib.root_module.linkSystemLibrary("glx", .{ .use_pkg_config = linux_use_pkg_config });
