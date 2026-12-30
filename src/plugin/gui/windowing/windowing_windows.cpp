@@ -120,7 +120,10 @@ static bool RegisterWindowClass(char const* name) {
     }
 
     WNDCLASSEX window_class {};
-    if (GetClassInfoEx(module, name_arg, &window_class)) return true; // Already registered.
+    if (GetClassInfoEx(module, name_arg, &window_class)) {
+        FreeArgString(name_arg);
+        return true; // Already registered.
+    }
 
     window_class.cbSize = sizeof(window_class);
     window_class.style = CS_OWNDC;
