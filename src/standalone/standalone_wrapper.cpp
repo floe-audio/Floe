@@ -40,6 +40,7 @@
 #define KeyCode XKeyCode
 #define Font    XFont
 #include <X11/Xlib.h>
+
 #include "plugin/gui/windowing/undef_x11_macros.h"
 #undef KeyCode
 #undef Font
