@@ -1470,9 +1470,11 @@ static Status DispatchX11Events(World* world) {
                 break;
             case EventType::FocusIn:
                 if (view->impl->xic) XSetICFocus(view->impl->xic);
+                status = DispatchEvent(view, &event);
                 break;
             case EventType::FocusOut:
                 if (view->impl->xic) XUnsetICFocus(view->impl->xic);
+                status = DispatchEvent(view, &event);
                 break;
             case EventType::Nothing:
             case EventType::Realize:
