@@ -147,50 +147,49 @@ static constexpr auto k_custom_icon_glyph_ranges = Array {
     GlyphRange {ICON_CUSTOM_MIN, ICON_CUSTOM_MAX},
 };
 
-static void CreateFontsIfNeeded(FontAtlas& fonts) {
+static void AddFonts(FontAtlas& fonts, f32 pixels_per_ww) {
+    auto const load_font =
+        [&](BinaryData ttf, f32 font_size, Span<GlyphRange const> ranges, bool merge_into_previous) {
+            font_size *= pixels_per_ww;
+            FontConfig config {};
+            config.font_data_reference_only = true;
+            config.merge_mode = merge_into_previous;
+            fonts.AddFontFromMemoryTTF((void*)ttf.data, ttf.size, font_size, config, ranges);
+        };
+
+    auto const def_ranges = fonts.GetGlyphRangesDefaultAudioPlugin();
+    auto const roboto_ttf = EmbeddedRoboto();
+    auto const roboto_italic_ttf = EmbeddedRobotoItalic();
+
+    for (auto const font_type : EnumIterator<FontType>()) {
+        switch (font_type) {
+            case FontType::Body: load_font(roboto_ttf, k_font_body_size, def_ranges, false); break;
+            case FontType::BodyItalic:
+                load_font(roboto_italic_ttf, k_font_body_italic_size, def_ranges, false);
+                break;
+            case FontType::Heading1: load_font(roboto_ttf, k_font_heading1_size, def_ranges, false); break;
+            case FontType::Heading2: load_font(roboto_ttf, k_font_heading2_size, def_ranges, false); break;
+            case FontType::Heading3: load_font(roboto_ttf, k_font_heading3_size, def_ranges, false); break;
+            case FontType::LargeTitle:
+                load_font(EmbeddedOutfitSemiBold(), k_font_large_title_size, def_ranges, false);
+                break;
+            case FontType::Icons:
+                load_font(EmbeddedFontAwesome(), k_font_icons_size, k_icon_glyph_ranges, false);
+                load_font(EmbeddedCustomIcons(), k_font_icons_size, k_custom_icon_glyph_ranges, true);
+                break;
+            case FontType::Count: PanicIfReached();
+        }
+    }
+}
+
+static void CreateFontsIfNeeded(FontAtlas& fonts, ThreadPool& thread_pool) {
     auto& renderer = *GuiIo().in.renderer;
 
     if (renderer.font_texture == renderer.invalid_texture) {
         fonts.Clear();
-
-        auto const load_font =
-            [&](BinaryData ttf, f32 font_size, Span<GlyphRange const> ranges, bool merge_into_previous) {
-                font_size *= GuiIo().in.pixels_per_ww;
-                FontConfig config {};
-                config.font_data_reference_only = true;
-                config.merge_mode = merge_into_previous;
-                fonts.AddFontFromMemoryTTF((void*)ttf.data, ttf.size, font_size, config, ranges);
-            };
-
-        auto const def_ranges = fonts.GetGlyphRangesDefaultAudioPlugin();
-        auto const roboto_ttf = EmbeddedRoboto();
-        auto const roboto_italic_ttf = EmbeddedRobotoItalic();
-
-        for (auto const font_type : EnumIterator<FontType>()) {
-            switch (font_type) {
-                case FontType::Body: load_font(roboto_ttf, k_font_body_size, def_ranges, false); break;
-                case FontType::BodyItalic:
-                    load_font(roboto_italic_ttf, k_font_body_italic_size, def_ranges, false);
-                    break;
-                case FontType::Heading1:
-                    load_font(roboto_ttf, k_font_heading1_size, def_ranges, false);
-                    break;
-                case FontType::Heading2:
-                    load_font(roboto_ttf, k_font_heading2_size, def_ranges, false);
-                    break;
-                case FontType::Heading3:
-                    load_font(roboto_ttf, k_font_heading3_size, def_ranges, false);
-                    break;
-                case FontType::LargeTitle:
-                    load_font(EmbeddedOutfitSemiBold(), k_font_large_title_size, def_ranges, false);
-                    break;
-                case FontType::Icons:
-                    load_font(EmbeddedFontAwesome(), k_font_icons_size, k_icon_glyph_ranges, false);
-                    load_font(EmbeddedCustomIcons(), k_font_icons_size, k_custom_icon_glyph_ranges, true);
-                    break;
-                case FontType::Count: PanicIfReached();
-            }
-        }
+        AddFonts(fonts, GuiIo().in.pixels_per_ww);
+        auto const built = fonts.Build(&thread_pool);
+        ASSERT(built);
 
         auto const outcome = renderer.CreateFontTexture(fonts);
         if (outcome.HasError())
@@ -464,7 +463,7 @@ void GuiUpdate(GuiState& g) {
                                   .save_preset_panel_state = g.save_preset_panel_state,
                               });
 
-    CreateFontsIfNeeded(g.fonts.atlas);
+    CreateFontsIfNeeded(g.fonts.atlas, g.shared_engine_systems.thread_pool);
 
     auto& imgui = g.imgui;
 
@@ -725,4 +724,31 @@ void DecodeGuiState(GuiState& g, String bytes) {
     g_info_panel_subsystem.decode(g.info_panel_state, g.imgui, store);
     for (auto& layer : g.layer_panel_states)
         g_layer_panel_subsystem.decode(layer, g.imgui, store);
+}
+
+// Benchmarks
+// ============================================================
+
+#include "base/testing/benchmark_framework.hpp"
+
+BENCHMARK_FN void BenchmarkFontAtlasBuild(ThreadPool* thread_pool) {
+    FontAtlas atlas;
+    for (auto const _ : Range(100)) {
+        atlas.Clear();
+        AddFonts(atlas, 1.0f);
+        auto const built = atlas.Build(thread_pool);
+        ASSERT(built);
+        benchmarks::DoNotOptimise(*atlas.tex_pixels_alpha8);
+    }
+}
+
+BENCHMARK_REGISTRATION(RegisterGuiStateBenchmarks) {
+    REGISTER_BENCHMARK_NAMED([]() { BenchmarkFontAtlasBuild(nullptr); }, "FontAtlasBuild/Serial");
+    REGISTER_BENCHMARK_NAMED(
+        []() {
+            ThreadPool thread_pool;
+            thread_pool.Init("bench", {});
+            BenchmarkFontAtlasBuild(&thread_pool);
+        },
+        "FontAtlasBuild/Threaded");
 }

@@ -9,6 +9,8 @@
 
 #include <string.h> // stb_truetype calls memcpy directly in places
 
+#include "base/threading/thread_pool.hpp"
+
 #include "colours.hpp"
 #include "draw_list.hpp"
 
@@ -222,7 +224,34 @@ static PackedSize PackRects(Span<stbrp_rect> rects, Arena& scratch_arena) {
     return size;
 }
 
-bool FontAtlas::Build() {
+struct GlyphsToRender {
+    stbtt_fontinfo const* font_info;
+    stbtt_pack_range range;
+    stbrp_rect* rects;
+};
+
+// Thread-safe for different glyphs: each is drawn only inside its own rect of the shared texture.
+static void RenderGlyphs(stbtt_pack_context const& shared_context, GlyphsToRender& glyphs) {
+    auto context = shared_context; // stb_truetype modifies it while rendering.
+    stbtt_PackFontRangesRenderIntoRects(&context, glyphs.font_info, &glyphs.range, 1, glyphs.rects);
+}
+
+// Only the first missing glyph of a font is drawn. stb_truetype copies it to the others, but not when it's
+// rendered separately from them.
+static void CopyMissingGlyphToRepeats(stbtt_fontinfo const& font_info, stbtt_pack_range const& range) {
+    stbtt_packedchar const* missing_glyph = nullptr;
+    for (auto const char_index : Range(range.num_chars)) {
+        if (stbtt_FindGlyphIndex(&font_info, range.array_of_unicode_codepoints[char_index]) != 0) continue;
+        auto& packed_char = range.chardata_for_range[char_index];
+        if (missing_glyph)
+            packed_char = *missing_glyph;
+        else
+            missing_glyph = &packed_char;
+    }
+}
+
+bool FontAtlas::Build(ThreadPool* thread_pool) {
+    ZoneScoped;
     ASSERT(config_data.size > 0);
 
     tex_width = tex_height = 0;
@@ -315,14 +344,32 @@ bool FontAtlas::Build() {
     spc.height = tex_height;
     spc.stride_in_bytes = tex_width;
 
-    // Second pass: render characters
-    for (u32 input_i = 0; input_i < config_data.size; input_i++) {
-        FontConfig const& cfg = config_data[input_i];
-        FontTempBuildData& tmp = tmp_array[input_i];
-        stbtt_PackSetOversampling(&spc, (unsigned)cfg.oversample_h, (unsigned)cfg.oversample_v);
-        stbtt_PackFontRangesRenderIntoRects(&spc, &tmp.font_info, &tmp.range, 1, tmp.rects);
-        tmp.rects = nullptr;
+    // Second pass: render characters. This is nearly all of the work, so it's shared between threads, in
+    // batches small enough that none are left waiting long for the last one.
+    constexpr int k_glyphs_per_batch = 8;
+    auto const batches = scratch_arena.NewMultiple<GlyphsToRender>((total_glyph_count / k_glyphs_per_batch) +
+                                                                   config_data.size);
+    u32 num_batches = 0;
+    for (auto const& tmp : tmp_array) {
+        for (int first_char = 0; first_char < tmp.range.num_chars; first_char += k_glyphs_per_batch) {
+            auto& batch = batches[num_batches++];
+            batch = {.font_info = &tmp.font_info, .range = tmp.range, .rects = tmp.rects + first_char};
+            batch.range.array_of_unicode_codepoints += first_char;
+            batch.range.chardata_for_range += first_char;
+            batch.range.num_chars = Min(k_glyphs_per_batch, tmp.range.num_chars - first_char);
+        }
     }
+    auto const render_batch = [&](u32 batch_index) { RenderGlyphs(spc, batches[batch_index]); };
+    if (thread_pool) {
+        // More than this gains little: the parts of the build that aren't shared begin to dominate.
+        constexpr u32 k_max_helpers = 7;
+        thread_pool->ParallelFor({.num_items = num_batches, .max_helpers = k_max_helpers}, render_batch);
+    } else {
+        for (auto const batch_index : Range(num_batches))
+            render_batch(batch_index);
+    }
+    for (auto const& tmp : tmp_array)
+        CopyMissingGlyphToRepeats(tmp.font_info, tmp.range);
 
     // Third pass: setup Font and glyphs for runtime
     for (u32 input_i = 0; input_i < config_data.size; input_i++) {
@@ -1007,6 +1054,78 @@ void Font::RenderText(DrawList* draw_list,
 
 #include "build_resources/embedded_files.h"
 
+TEST_CASE(TestFontAtlasThreadedBuild) {
+    ThreadPool pool;
+    pool.Init("test", 3u);
+
+    // The missing codepoints are spread out so that they're rendered in different batches.
+    static constexpr auto k_ranges = Array {
+        GlyphRange {0x20, 0xFF},
+        GlyphRange {0xE000, 0xE001},
+        GlyphRange {0x2013, 0x2026},
+        GlyphRange {0xE010, 0xE030},
+    };
+    static constexpr auto k_icon_ranges = Array {GlyphRange {0xF000, 0xF040}};
+
+    auto const add_fonts = [](FontAtlas& atlas, f32 size) {
+        auto const add =
+            [&](BinaryData ttf, f32 font_size, FontConfig config, Span<GlyphRange const> ranges) {
+                config.font_data_reference_only = true;
+                atlas.AddFontFromMemoryTTF((void*)ttf.data, ttf.size, font_size, config, ranges);
+            };
+        add(EmbeddedRoboto(), size, {}, k_ranges);
+        add(EmbeddedFontAwesome(), size, {.merge_mode = true}, k_icon_ranges);
+        add(EmbeddedRobotoItalic(), size * 0.8f, {.oversample_h = 1}, k_ranges);
+        add(EmbeddedOutfitSemiBold(), size * 2, {.oversample_h = 2, .oversample_v = 2}, k_ranges);
+    };
+
+    for (auto const size : Array {7.3f, 16.0f, 33.3f}) {
+        FontAtlas serial;
+        add_fonts(serial, size);
+        REQUIRE(serial.Build());
+
+        for (auto const _ : Range(5)) {
+            FontAtlas threaded;
+            add_fonts(threaded, size);
+            REQUIRE(threaded.Build(&pool));
+
+            REQUIRE_EQ(threaded.tex_width, serial.tex_width);
+            REQUIRE_EQ(threaded.tex_height, serial.tex_height);
+            auto const num_pixels = (usize)(serial.tex_width * serial.tex_height);
+            CHECK(MemoryIsEqual(threaded.tex_pixels_alpha8, serial.tex_pixels_alpha8, num_pixels));
+
+            REQUIRE_EQ(threaded.fonts.size, serial.fonts.size);
+            for (auto const font_index : Range(serial.fonts.size)) {
+                auto const& a = *threaded.fonts[font_index];
+                auto const& b = *serial.fonts[font_index];
+                CHECK(a.index_x_advance.Items() == b.index_x_advance.Items());
+                CHECK(a.index_lookup.Items() == b.index_lookup.Items());
+                REQUIRE_EQ(a.glyphs.size, b.glyphs.size);
+                for (auto const glyph_index : Range(b.glyphs.size)) {
+                    auto const& glyph_a = a.glyphs[glyph_index];
+                    auto const& glyph_b = b.glyphs[glyph_index];
+                    REQUIRE_EQ(glyph_a.codepoint, glyph_b.codepoint);
+                    REQUIRE_EQ(glyph_a.x_advance, glyph_b.x_advance);
+                    REQUIRE(All(f32x4 {glyph_a.x0, glyph_a.y0, glyph_a.x1, glyph_a.y1} ==
+                                f32x4 {glyph_b.x0, glyph_b.y0, glyph_b.x1, glyph_b.y1}));
+                    REQUIRE(All(f32x4 {glyph_a.u0, glyph_a.v0, glyph_a.u1, glyph_a.v1} ==
+                                f32x4 {glyph_b.u0, glyph_b.v0, glyph_b.u1, glyph_b.v1}));
+                }
+            }
+
+            // Repeated missing glyphs all look like the first one.
+            auto const first_missing = serial.fonts[0]->FindGlyph(0xE000);
+            auto const last_missing = serial.fonts[0]->FindGlyph(0xE030);
+            REQUIRE_EQ(first_missing->codepoint, 0xE000);
+            REQUIRE_EQ(last_missing->codepoint, 0xE030);
+            CHECK_EQ(last_missing->u0, first_missing->u0);
+            CHECK_EQ(last_missing->v1, first_missing->v1);
+        }
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestFontAtlas) {
     FontAtlas atlas;
 
@@ -1095,5 +1214,6 @@ TEST_CASE(TestPackRects) {
 
 TEST_REGISTRATION(RegisterFontsTests) {
     REGISTER_TEST(TestFontAtlas);
+    REGISTER_TEST(TestFontAtlasThreadedBuild);
     REGISTER_TEST(TestPackRects);
 }

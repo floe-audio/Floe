@@ -15,6 +15,7 @@ constexpr u32 k_max_u16_codepoint = 0xFFFF;
 
 struct DrawList;
 struct Font;
+struct ThreadPool;
 enum class MultilineTextAlignment : u8 { Left, Centre, Right };
 
 struct GlyphRange {
@@ -109,9 +110,11 @@ struct FontAtlas {
     Arena arena {PageAllocator::Instance()};
     ArrayList<Font*> fonts = {};
 
-    // Private
-    ArrayList<FontConfig> config_data = {};
-    bool Build(); // Build pixels data. This is automatically called by the GetTexData*** functions.
+    ArrayList<FontConfig> config_data = {}; // Private
+
+    // Build pixels data. The GetTexData*** functions call this if it hasn't been done already. If there's a
+    // thread pool, its free threads help. The result is identical either way.
+    bool Build(ThreadPool* thread_pool = nullptr);
 };
 
 // A straight edge blurred with a Gaussian. Position 0 is 3 standard deviations inside the edge (opaque), 0.5
