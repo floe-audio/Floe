@@ -683,11 +683,12 @@ static void OfferItemToDock(GuiBuilder& builder,
     AssignTruncating(captured.subtitle, details.subtitle);
     AssignTruncating(captured.description, details.description);
     AssignTruncating(captured.warning, details.warning);
-    captured.preview_type = options.previews ? options.preview_source.type : ItemPreviewSourceType::None;
-    captured.preview_library = options.preview_source.library;
-    captured.preview_waveform = options.preview_source.waveform;
+    auto const preview_source = options.previews ? options.preview_source() : ItemPreviewSource {};
+    captured.preview_type = preview_source.type;
+    captured.preview_library = preview_source.library;
+    captured.preview_waveform = preview_source.waveform;
     // A path that doesn't fit can't be previewed, rather than previewing some other file.
-    if (!TryAssign(captured.preview_path, options.preview_source.path))
+    if (!TryAssign(captured.preview_path, preview_source.path))
         captured.preview_type = ItemPreviewSourceType::None;
 }
 
@@ -787,9 +788,10 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
               .size = {k_fill, k_hug},
           });
 
-    if (state.rows_show_previews && options.previews &&
-        options.preview_source.type != ItemPreviewSourceType::None) {
-        auto const audition = GetItemAudition(*options.previews, options.preview_source);
+    if (auto const preview_source =
+            state.rows_show_previews && options.previews ? options.preview_source() : ItemPreviewSource {};
+        preview_source.type != ItemPreviewSourceType::None) {
+        auto const audition = GetItemAudition(*options.previews, preview_source);
         auto const is_auditioning = audition.state != ItemAuditionState::Idle;
 
         // The waveform is the row's play button.
@@ -808,7 +810,7 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                           .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
                       },
                   });
-        if (audition_button.button_fired) ToggleItemAudition(*options.previews, options.preview_source);
+        if (audition_button.button_fired) ToggleItemAudition(*options.previews, preview_source);
 
         DoBox(builder,
               audition_button,
@@ -835,7 +837,7 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
         auto const waveform_box = DoBox(builder, audition_button, {.size = {k_row_waveform_width, k_fill}});
         if (builder.IsInputAndRenderPass()) {
             // Asked for before the rect: the analysis is worth starting even on the frame the row appears.
-            auto const shape = GetItemPreviewShape(*options.previews, options.preview_source);
+            auto const shape = GetItemPreviewShape(*options.previews, preview_source);
             auto const rect = BoxRect(builder, waveform_box);
             if (shape && rect) {
                 auto const colour = options.is_current                      ? Col::Highlight800

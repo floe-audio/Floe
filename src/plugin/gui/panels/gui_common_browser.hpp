@@ -848,7 +848,7 @@ struct BrowserItemOptions {
 
     // What the row's waveform and the dock's display are drawn from, if the item has a sound of its own.
     ItemPreviewsTable* previews {};
-    ItemPreviewSource preview_source {};
+    FunctionRef<ItemPreviewSource()> preview_source {}; // Only called for rows that are drawn or in the dock.
 };
 
 struct BrowserItemResult {

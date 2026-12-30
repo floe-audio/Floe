@@ -266,11 +266,13 @@ void IrBrowserItems(GuiBuilder& builder, IrBrowserContext& context, IrBrowserSta
                         result;
                     }),
                     .previews = &context.item_previews,
-                    .preview_source {
-                        .type = ItemPreviewSourceType::LibraryFile,
-                        .library = lib.id,
-                        .path = ir.path.str,
-                    },
+                    .preview_source = FunctionRef<ItemPreviewSource()>([&]() -> ItemPreviewSource {
+                        return {
+                            .type = ItemPreviewSourceType::LibraryFile,
+                            .library = lib.id,
+                            .path = ir.path.str,
+                        };
+                    }),
                 });
 
             if (is_current) ScrollBrowserToShowCurrent(builder, state.common_state, item.box);
