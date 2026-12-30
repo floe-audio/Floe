@@ -114,7 +114,9 @@ static NSString* UtiForMimeType(NSString* mime_type) {
     auto const uti =
         UTTypeCreatePreferredIdentifierForTag(kUTTagClassMIMEType, (__bridge CFStringRef)mime_type, nullptr);
 
-    return (uti && UTTypeIsDynamic(uti)) ? (NSString*)CFBridgingRelease(uti) : nullptr;
+    // A dynamic UTI (for a MIME type that the system doesn't know) is fine too: MimeTypeForUti() converts it
+    // back.
+    return uti ? (NSString*)CFBridgingRelease(uti) : nullptr;
 }
 
 static NSRect RectToScreen(NSScreen* screen, NSRect rect) {
