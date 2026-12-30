@@ -713,26 +713,20 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
 - (void)doCommandBySelector:(SEL)selector {
 }
 
-- (void)insertText:(id)string replacementRange:(NSRange)replacement {
-    auto const event = [NSApp currentEvent];
-    auto const characters = [(NSObject*)string isKindOfClass:[NSAttributedString class]]
-                                ? [(NSAttributedString*)string string]
-                                : (NSString*)string;
-
-    auto const window_location = [self eventLocation:event];
+// Sends a Text event for each Unicode code point of characters.
+static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, NSString* characters) {
+    auto const window_location = [wrapper_view eventLocation:event];
     auto const root_location = [NSEvent mouseLocation];
-    for (usize char_index = 0; char_index < [characters length]; ++char_index) {
-        u32 const code = [characters characterAtIndex:char_index];
-        char utf8[8] = {};
-        NSUInteger len = 0;
+    auto const num_utf16_units = [characters length];
 
-        [characters getBytes:utf8
-                   maxLength:sizeof(utf8)
-                  usedLength:&len
-                    encoding:NSUTF8StringEncoding
-                     options:0
-                       range:NSMakeRange(char_index, char_index + 1)
-              remainingRange:nil];
+    for (NSUInteger utf16_index = 0; utf16_index < num_utf16_units;) {
+        // A code point outside the basic multilingual plane is a pair of UTF-16 units.
+        bool const is_surrogate_pair =
+            CFStringIsSurrogateHighCharacter([characters characterAtIndex:utf16_index]) &&
+            utf16_index + 1 < num_utf16_units &&
+            CFStringIsSurrogateLowCharacter([characters characterAtIndex:utf16_index + 1]);
+        auto const code_point_range = NSMakeRange(utf16_index, is_surrogate_pair ? 2 : 1);
+        utf16_index += code_point_range.length;
 
         Event text_event {
             .text =
@@ -746,15 +740,36 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
                     .y_root = [[NSScreen mainScreen] frame].size.height - root_location.y,
                     .state = GetModifiers(event),
                     .keycode = [event keyCode],
-                    .character = code,
+                    .character = 0,
                     .string = {},
                 },
         };
 
-        memcpy(text_event.text.string, utf8, len);
+        NSUInteger utf8_size = 0;
+        [characters getBytes:text_event.text.string
+                   maxLength:sizeof(text_event.text.string) - 1
+                  usedLength:&utf8_size
+                    encoding:NSUTF8StringEncoding
+                     options:0
+                       range:code_point_range
+              remainingRange:nil];
 
-        DispatchEvent(windowing_view, &text_event);
+        // An unpaired surrogate has no UTF-8 encoding.
+        if (!utf8_size) continue;
+
+        text_event.text.character = DecodeUtf8((u8 const*)text_event.text.string);
+
+        DispatchEvent(wrapper_view->windowing_view, &text_event);
     }
+}
+
+- (void)insertText:(id)string replacementRange:(NSRange)replacement {
+    auto const event = [NSApp currentEvent];
+    auto const characters = [(NSObject*)string isKindOfClass:[NSAttributedString class]]
+                                ? [(NSAttributedString*)string string]
+                                : (NSString*)string;
+
+    DispatchTextEvents(self, event, characters);
 }
 
 - (void)flagsChanged:(NSEvent*)event {
@@ -1283,41 +1298,7 @@ static void DispatchMonitoredText(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* eve
         if ((character >= NSUpArrowFunctionKey && character <= 0xF8FF) || character == 0x7F) return;
     }
 
-    auto const window_location = [wrapper_view eventLocation:event];
-    auto const root_location = [NSEvent mouseLocation];
-    for (NSUInteger char_index = 0; char_index < [characters length]; ++char_index) {
-        u32 const code = [characters characterAtIndex:char_index];
-        char utf8[8] = {};
-        NSUInteger len = 0;
-
-        [characters getBytes:utf8
-                   maxLength:sizeof(utf8)
-                  usedLength:&len
-                    encoding:NSUTF8StringEncoding
-                     options:0
-                       range:NSMakeRange(char_index, char_index + 1)
-              remainingRange:nil];
-
-        Event text_event {
-            .text =
-                {
-                    .type = EventType::Text,
-                    .flags = 0,
-                    .time = [event timestamp],
-                    .x = window_location.x,
-                    .y = window_location.y,
-                    .x_root = root_location.x,
-                    .y_root = [[NSScreen mainScreen] frame].size.height - root_location.y,
-                    .state = GetModifiers(event),
-                    .keycode = [event keyCode],
-                    .character = code,
-                    .string = {},
-                },
-        };
-        memcpy(text_event.text.string, utf8, len);
-
-        DispatchEvent(wrapper_view->windowing_view, &text_event);
-    }
+    DispatchTextEvents(wrapper_view, event, characters);
 }
 
 static NSEvent* HandleMonitoredKeyEvent(View* view, NSEvent* event) {
