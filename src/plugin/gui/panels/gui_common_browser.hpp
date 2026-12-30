@@ -9,6 +9,7 @@
 #include "shared/app/preferences.hpp"
 #include "shared/sample_library/tags.hpp"
 
+#include "gui/core/gui_item_previews.hpp"
 #include "gui/core/gui_library_images.hpp"
 #include "gui/elements/gui_constants.hpp"
 #include "gui/framework/gui_builder.hpp"
@@ -239,6 +240,51 @@ struct BrowserKeyboardNavigation {
     Input input {};
 };
 
+// What the preview dock says about an item. The strings only need to last until DoBrowserItem returns.
+struct BrowserItemDetails {
+    String subtitle {}; // Where it's from and what kind of thing it is: "Library by Author  ·  Multisample".
+    Optional<sample_lib::LibraryId> icon_library {}; // Shown before the subtitle.
+    TagsBitset tags {};
+    String description {};
+    String warning {}; // Something the user needs to know before loading it, such as a missing library.
+};
+
+// The preview dock sits at the foot of the results panel and shows one item's details: the row the cursor
+// last pointed at while it's still over the results panel, else the row with keyboard focus, else the
+// current item. Items offer themselves as they're drawn and the best offer of a frame is shown in the next.
+struct BrowserDock {
+    enum class Priority : u8 { None, Current, Focused, Pointed };
+
+    struct Content {
+        Priority priority {};
+        u64 item_id {};
+        bool is_current {};
+        BoundedString<128> name {};
+        BoundedString<200> subtitle {};
+        BoundedString<600> description {};
+        BoundedString<200> warning {};
+        TagsBitset tags {};
+        Optional<sample_lib::LibraryId> icon_library {};
+
+        // An ItemPreviewSource with its path held here.
+        ItemPreviewSourceType preview_type {};
+        sample_lib::LibraryId preview_library {};
+        BoundedString<400> preview_path {};
+        WaveformType preview_waveform {};
+    };
+
+    Content captured {}; // Built up during a frame.
+    Content shown {};
+    Optional<u64> pointed_item {};
+    Optional<u64> last_focused_item {};
+
+    // For auto-audition: the item waits here briefly so that sweeping the cursor down the list doesn't start
+    // a sound for every row it crosses.
+    u64 settling_item {};
+    TimePoint settling_since {};
+    bool settled {};
+};
+
 enum class BrowserFilter : u8 {
     Library,
     LibraryAuthor,
@@ -344,6 +390,10 @@ struct CommonBrowserState {
     Optional<BrowserStep> step_waiting_for_scan {};
     RightClickMenuState right_click_menu_state {};
     BrowserKeyboardNavigation keyboard_navigation {};
+    BrowserDock dock {};
+    bool rows_show_previews {}; // Derived each frame from the results panel's width.
+    bool dock_collapsed {};
+    bool auto_audition {}; // Plays each item as the dock comes to show it.
 
     // The user's resize, in WW; unset means the browser's default. The corner grip sets the right panel's
     // width and the height the panels share; the border between the panels sets the left panel's width.
@@ -475,6 +525,7 @@ struct BrowserPopupContext {
     prefs::Preferences& preferences;
     persistent_store::Store& store;
     CommonBrowserState& state;
+    ItemPreviewsTable* item_previews {}; // Null for a browser whose items have no sound of their own.
 };
 
 struct FilterItemInfo {
@@ -782,7 +833,7 @@ struct BrowserItemOptions {
     Box parent;
     u64 id_extra {};
     String text;
-    TooltipString value_popup = k_nullopt;
+    FunctionRef<BrowserItemDetails()> details; // For the preview dock. Called for at most a few rows a frame.
     String type_name; // As it should read mid-sentence in the tooltip: "Instrument", "preset".
     String tooltip_footer {};
     u64 item_id;
@@ -791,6 +842,10 @@ struct BrowserItemOptions {
     bool is_default; // Shown with a marker; only presets use this.
     bool is_tab_item; // Is a point where pressing Tab jumps to.
     BoundedArray<ItemIcon, k_num_layers + 2> icons;
+
+    // What the row's waveform and the dock's display are drawn from, if the item has a sound of its own.
+    ItemPreviewsTable* previews {};
+    ItemPreviewSource preview_source {};
 };
 
 struct BrowserItemResult {

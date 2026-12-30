@@ -491,49 +491,44 @@ void PresetBrowserItems(GuiBuilder& builder, PresetBrowserContext& context, Pres
                     .parent = folder_section->Do(builder).Get<Box>(),
                     .id_extra = preset.full_path_hash,
                     .text = preset.name,
-                    .value_popup =
-                        FunctionRef<String()>([&preset,
-                                               &scratch = builder.arena,
-                                               &frame_context = context.frame_context]() -> String {
-                            AllocatingWriter buffer {scratch};
+                    .details = FunctionRef<BrowserItemDetails()>(
+                        [&preset, &scratch = builder.arena, &frame_context = context.frame_context]()
+                            -> BrowserItemDetails {
+                            BrowserItemDetails details {
+                                .tags = preset.metadata.tags,
+                                .description = preset.metadata.description,
+                            };
 
-                            if (preset.metadata.description.size)
-                                FormatAppend(buffer, "{}\n\n", preset.metadata.description);
-
-                            buffer.Append("Tags: "_s);
-                            if (preset.metadata.tags.AnyValuesSet()) {
-                                bool first = true;
-                                preset.metadata.tags.ForEachSetBit([&](usize bit) {
-                                    if (!first) buffer.Append(", "_s);
-                                    first = false;
-                                    buffer.Append(GetTagInfo((TagType)bit).name);
-                                });
-                            } else {
-                                buffer.Append("none"_s);
-                            }
-
-                            if (preset.used_libraries.size) {
-                                buffer.Append("\n\nRequires libraries: "_s);
-                                auto const separator = preset.used_libraries.size == 2 ? " and "_s : ", "_s;
-                                bool first = true;
-                                for (auto const [library, library_value] : preset.used_libraries) {
-                                    if (!first) buffer.Append(separator);
-                                    first = false;
-                                    auto const maybe_lib = frame_context.lib_table.Find(library);
-                                    if (!maybe_lib || !*maybe_lib) {
-                                        auto const lib_name =
-                                            sample_lib::LookupLibraryIdString(library).ValueOr("Unknown"_s);
-                                        FormatAppend(buffer, "{} (not installed)", lib_name);
-                                    } else
-                                        buffer.Append((*maybe_lib)->name);
+                            AllocatingWriter subtitle {scratch};
+                            AllocatingWriter missing {scratch};
+                            usize num_missing = 0;
+                            usize num_listed = 0;
+                            for (auto const [library, _] : preset.used_libraries) {
+                                auto const maybe_lib = frame_context.lib_table.Find(library);
+                                if (!maybe_lib || !*maybe_lib) {
+                                    if (num_missing++) missing.Append(", "_s);
+                                    missing.Append(sample_lib::LookupLibraryIdString(library).ValueOr(
+                                        "an unknown library"_s));
+                                    continue;
                                 }
-                                buffer.AppendChar('.');
+                                if (!details.icon_library) details.icon_library = library;
+                                if (num_listed++) subtitle.Append(", "_s);
+                                subtitle.Append((*maybe_lib)->name);
                             }
+                            if (!preset.used_libraries.size) subtitle.Append("Built-in waveforms only"_s);
+                            if (preset.metadata.author.size) {
+                                if (num_listed || !preset.used_libraries.size) subtitle.Append("  ·  "_s);
+                                FormatAppend(subtitle, "by {}", preset.metadata.author);
+                            }
+                            details.subtitle = subtitle.ToOwnedString();
 
-                            if (preset.metadata.author.size)
-                                FormatAppend(buffer, "\n\nAuthor: {}.", preset.metadata.author);
+                            if (num_missing)
+                                details.warning = Format(scratch,
+                                                         "Needs {}, which {} installed.",
+                                                         missing.ToOwnedString(),
+                                                         num_missing == 1 ? "isn't"_s : "aren't"_s);
 
-                            return buffer.ToOwnedString();
+                            return details;
                         }),
                     .type_name = "preset"_s,
                     .tooltip_footer = k_right_click_tooltip_footer,

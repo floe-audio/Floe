@@ -449,6 +449,7 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
             .layer = layer_obj,
             .sample_library_server = g.shared_engine_systems.sample_library_server,
             .library_images = g.library_images,
+            .item_previews = g.item_previews,
             .engine = g.engine,
             .prefs = g.prefs,
             .notifications = g.notifications,

@@ -105,6 +105,7 @@ static constexpr auto k_used_icons = Array {
     String {ICON_FA_MICROCHIP},
     String {ICON_FA_MUSIC},
     String {ICON_FA_PEN},
+    String {ICON_FA_PLAY},
     String {ICON_FA_PLUS},
     String {ICON_FA_POWER_OFF},
     String {ICON_FA_REPEAT},
@@ -116,6 +117,7 @@ static constexpr auto k_used_icons = Array {
     String {ICON_FA_SHUFFLE},
     String {ICON_FA_SLIDERS},
     String {ICON_FA_STAR},
+    String {ICON_FA_STOP},
     String {ICON_FA_TAG},
     String {ICON_FA_TOGGLE_OFF},
     String {ICON_FA_TOGGLE_ON},
@@ -211,6 +213,23 @@ GuiState::GuiState(Engine& engine)
               .release = ReleaseWaveformImageRender,
           },
       }
+    , item_previews {
+          .thread_pool = engine.shared_engine_systems.thread_pool,
+          .server = engine.shared_engine_systems.sample_library_server,
+          .analyses {
+              .policy = AsyncOperationPolicy::Concurrent,
+              .work = RunItemPreviewAnalysis,
+              .wake = [instance_index = engine.instance_index]() { RequestGuiUpdate(instance_index); },
+          },
+          .processor = &engine.processor,
+          .decodes {
+              .policy = AsyncOperationPolicy::NewestWins,
+              .work = DecodeItemForAudition,
+              .wake = [instance_index = engine.instance_index]() { RequestGuiUpdate(instance_index); },
+              .priority = JobPriority::High,
+              .release = ReleaseItemAuditionDecode,
+          },
+      }
     , floe_logo_decode {
           .policy = AsyncOperationPolicy::NewestWins,
           .work = DecodeLogoImage,
@@ -292,6 +311,7 @@ GuiState::~GuiState() {
     Shutdown(floe_logo_decode, shared_engine_systems.thread_pool);
     Shutdown(library_images);
     Shutdown(waveform_images);
+    Shutdown(item_previews);
 
     engine.listener = nullptr;
 
@@ -474,6 +494,7 @@ void GuiUpdate(GuiState& g) {
     }
 
     StartFrame(g.waveform_images, *frame_input.renderer);
+    StartFrame(g.item_previews);
     DEFER { EndFrame(g.waveform_images, *frame_input.renderer, available_instruments); };
 
     imgui.record_interactive_elements = frame_input.ui_dump_output_path.size != 0;
@@ -606,6 +627,7 @@ void GuiUpdate(GuiState& g) {
                 .layer = layer_obj,
                 .sample_library_server = g.shared_engine_systems.sample_library_server,
                 .library_images = g.library_images,
+                .item_previews = g.item_previews,
                 .engine = g.engine,
                 .prefs = g.prefs,
                 .notifications = g.notifications,
@@ -641,6 +663,7 @@ void GuiUpdate(GuiState& g) {
         IrBrowserContext context {
             .sample_library_server = g.shared_engine_systems.sample_library_server,
             .library_images = g.library_images,
+            .item_previews = g.item_previews,
             .engine = g.engine,
             .prefs = g.prefs,
             .notifications = g.notifications,

@@ -63,6 +63,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterDrawListTests)                                                                                 \
     X(RegisterFontsTests)                                                                                    \
     X(RegisterImguiTests)                                                                                    \
+    X(RegisterItemPreviewsTests)                                                                             \
     X(RegisterJsonReaderTests)                                                                               \
     X(RegisterJsonWriterTests)                                                                               \
     X(RegisterLayerProcessorTests)                                                                           \
@@ -108,6 +109,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterSampleLibraryServerTests)                                                                      \
     X(RegisterScanFoldersTests)                                                                              \
     X(RegisterScopedFloatingPointEnvironmentTests)                                                           \
+    X(RegisterSamplePreviewTests)                                                                            \
     X(RegisterSamplePlayheadTests)                                                                           \
     X(RegisterSentryTests)                                                                                   \
     X(RegisterLegacyParamLogicTests)                                                                         \

@@ -21,6 +21,7 @@
 #include "gui/controls/gui_waveform.hpp"
 #include "gui/core/gui_actions.hpp"
 #include "gui/core/gui_file_picker.hpp"
+#include "gui/core/gui_item_previews.hpp"
 #include "gui/core/gui_library_images.hpp"
 #include "gui/core/gui_preset_description.hpp"
 #include "gui/core/gui_screenshot.hpp"
@@ -143,6 +144,7 @@ struct GuiState : EngineListener {
     }};
 
     WaveformImagesTable waveform_images;
+    ItemPreviewsTable item_previews;
     Array<WaveformHashDebounce, k_num_layers> waveform_hash_debounce {};
     Optional<ImageID> floe_logo_image {};
     AsyncOperation<LogoImageDecode, OwnedImageBytes> floe_logo_decode;

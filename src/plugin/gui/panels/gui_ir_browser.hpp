@@ -24,6 +24,7 @@ struct IrBrowserState {
 struct IrBrowserContext {
     sample_lib_server::Server& sample_library_server;
     LibraryImagesTable& library_images;
+    ItemPreviewsTable& item_previews;
     Engine& engine;
     prefs::Preferences& prefs;
     Notifications& notifications;

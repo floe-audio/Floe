@@ -427,6 +427,7 @@ void Deactivate(AudioProcessor& processor) {
     if (processor.activated) {
         ClearInbox(processor);
         processor.voice_pool.EndAllVoicesInstantly();
+        ResetSamplePreview(processor.sample_preview);
         processor.activated = false;
     }
 }
@@ -789,6 +790,7 @@ static void ChokeChannelNotes(AudioProcessor& processor, Optional<u4> channel) {
             if (v.midi_key_trigger.channel == *channel) EndVoiceInstantly(v);
     } else {
         processor.voice_pool.EndAllVoicesInstantly();
+        ResetSamplePreview(processor.sample_preview);
     }
 
     if (!note_state.NotesCurrentlyHeldAllChannels().AnyValuesSet())
@@ -1766,6 +1768,10 @@ static clap_process_status ProcessSubBlock(AudioProcessor& processor,
 
     //
     // ======================================================================================================
+    // After the meters and master volume: a preview isn't part of the patch.
+    if (RenderSamplePreview(processor.sample_preview, output, processor.audio_processing_context.sample_rate))
+        result = CLAP_PROCESS_CONTINUE;
+
     if (process.audio_outputs->channel_count == 2 && process.audio_outputs->data32) {
         // On Windows Ableton Live 10, dereferencing process.audio_outputs->data32 (such as
         // process.audio_outputs->data32[0]) is an unaligned memory access and crashes when the undefined

@@ -227,58 +227,51 @@ void IrBrowserItems(GuiBuilder& builder, IrBrowserContext& context, IrBrowserSta
         auto const is_favourite = [&]() { return IsFavourite(context.prefs, k_favourite_ir_key, ir_hash); };
 
         if (folder_section->Do(builder).tag != BrowserSection::State::Collapsed) {
-            auto const item =
-                DoBrowserItem(builder,
-                              state.common_state,
-                              {
-                                  .parent = folder_section->Do(builder).Get<Box>(),
-                                  .id_extra = ir_hash,
-                                  .text = ir.name,
-                                  .value_popup = FunctionRef<String()>([&]() -> String {
-                                      AllocatingWriter buffer {builder.arena};
-
-                                      if (ir.description && ir.description->size)
-                                          FormatAppend(buffer, "{}\n\n", *ir.description);
-
-                                      buffer.Append("Tags: "_s);
-                                      if (ir.tags.AnyValuesSet()) {
-                                          bool first = true;
-                                          ir.tags.ForEachSetBit([&](usize bit) {
-                                              if (!first) buffer.Append(", "_s);
-                                              first = false;
-                                              buffer.Append(GetTagInfo((TagType)bit).name);
-                                          });
-                                      } else {
-                                          buffer.Append("None"_s);
-                                      }
-
-                                      FormatAppend(buffer, "\n\nLibrary: {} by {}", lib.name, lib.author);
-
-                                      return buffer.ToOwnedString();
-                                  }),
-                                  .type_name = "IR"_s,
-                                  .item_id = ir_hash,
-                                  .is_current = is_current,
-                                  .is_favourite = is_favourite,
-                                  .is_tab_item = new_folder,
-                                  .icons = ({
-                                      if (&lib != previous_library) {
-                                          previous_library = &lib;
-                                          auto const imgs = GetLibraryImages(context.library_images,
-                                                                             builder.imgui,
-                                                                             lib.id,
-                                                                             context.sample_library_server,
-                                                                             LibraryImagesTypes::Icon);
-                                          if (imgs.icon)
-                                              lib_icon = *imgs.icon;
-                                          else
-                                              lib_icon = ItemIconType::None;
-                                      }
-                                      decltype(BrowserItemOptions::icons) result;
-                                      Append(result, lib_icon);
-                                      result;
-                                  }),
-                              });
+            auto const item = DoBrowserItem(
+                builder,
+                state.common_state,
+                {
+                    .parent = folder_section->Do(builder).Get<Box>(),
+                    .id_extra = ir_hash,
+                    .text = ir.name,
+                    .details = FunctionRef<BrowserItemDetails()>([&]() -> BrowserItemDetails {
+                        return {
+                            .subtitle =
+                                Format(builder.arena, "{} by {}  ·  Impulse response", lib.name, lib.author),
+                            .icon_library = lib.id,
+                            .tags = ir.tags,
+                            .description = ir.description.ValueOr({}),
+                        };
+                    }),
+                    .type_name = "IR"_s,
+                    .item_id = ir_hash,
+                    .is_current = is_current,
+                    .is_favourite = is_favourite,
+                    .is_tab_item = new_folder,
+                    .icons = ({
+                        if (&lib != previous_library) {
+                            previous_library = &lib;
+                            auto const imgs = GetLibraryImages(context.library_images,
+                                                               builder.imgui,
+                                                               lib.id,
+                                                               context.sample_library_server,
+                                                               LibraryImagesTypes::Icon);
+                            if (imgs.icon)
+                                lib_icon = *imgs.icon;
+                            else
+                                lib_icon = ItemIconType::None;
+                        }
+                        decltype(BrowserItemOptions::icons) result;
+                        Append(result, lib_icon);
+                        result;
+                    }),
+                    .previews = &context.item_previews,
+                    .preview_source {
+                        .type = ItemPreviewSourceType::LibraryFile,
+                        .library = lib.id,
+                        .path = ir.path.str,
+                    },
+                });
 
             if (is_current) ScrollBrowserToShowCurrent(builder, state.common_state, item.box);
 
@@ -450,6 +443,7 @@ void DoIrBrowserPopup(GuiBuilder& builder, IrBrowserContext& context, IrBrowserS
             .preferences = context.prefs,
             .store = context.persistent_store,
             .state = state.common_state,
+            .item_previews = &context.item_previews,
         },
         BrowserPopupOptions {
             .height = ({

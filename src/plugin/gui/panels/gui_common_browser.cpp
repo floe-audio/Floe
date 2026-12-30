@@ -555,6 +555,91 @@ static String CurrentItemUnlistedTooltip(Arena& arena, String type, CurrentItemS
     return {};
 }
 
+constexpr f32 k_row_waveform_width = 48;
+constexpr f32 k_min_results_width_for_row_waveforms = 200;
+
+struct WaveformBarColours {
+    u32 colour;
+    u32 played_colour {};
+    f32 played_01 {}; // Bars before this point use played_colour.
+};
+
+// A bar per slice of time, mirrored about the middle.
+static void DrawWaveformBars(DrawList& draw_list, Rect r, Span<u8 const> peaks, WaveformBarColours colours) {
+    auto const step = r.w / (f32)peaks.size;
+    auto const bar_width = Max(1.0f, Round(step * 0.5f));
+    auto const middle = r.y + (r.h / 2);
+    auto const num_played = (usize)(colours.played_01 * (f32)peaks.size);
+    for (auto const [peak_index, peak] : Enumerate(peaks)) {
+        auto const half_height = Max(0.5f, ((f32)peak / 255.0f) * (r.h / 2));
+        auto const x = Round(r.x + ((f32)peak_index * step));
+        draw_list.AddRectFilled(f32x2 {x, middle - half_height},
+                                f32x2 {x + bar_width, middle + half_height},
+                                peak_index < num_played ? colours.played_colour : colours.colour);
+    }
+}
+
+static void DrawSpectrogram(DrawList& draw_list, Rect r, ItemPreviewShape const& shape) {
+    auto const cell_width = r.w / (f32)ItemPreviewShape::k_num_columns;
+    auto const cell_height = r.h / (f32)ItemPreviewShape::k_num_bands;
+    for (auto const column : Range(ItemPreviewShape::k_num_columns)) {
+        auto const x0 = Round(r.x + ((f32)column * cell_width));
+        auto const x1 = Round(r.x + ((f32)(column + 1) * cell_width));
+        for (auto const band : Range(ItemPreviewShape::k_num_bands)) {
+            auto const level = shape.bands[column][band];
+            if (level < 16) continue;
+            // Low frequencies at the bottom.
+            auto const y1 = Round(r.Bottom() - ((f32)band * cell_height));
+            auto const y0 = Round(r.Bottom() - ((f32)(band + 1) * cell_height));
+            draw_list.AddRectFilled(
+                f32x2 {x0, y0},
+                f32x2 {x1, y1},
+                ToU32(Col {.c = level > 200 ? Col::Highlight200 : Col::Highlight400, .alpha = level}));
+        }
+    }
+}
+
+static void OfferItemToDock(GuiBuilder& builder,
+                            CommonBrowserState& state,
+                            BrowserItemOptions const& options,
+                            Box const& item) {
+    if (!builder.IsInputAndRenderPass()) return;
+
+    auto& dock = state.dock;
+    auto const is_focused = key_nav::IsFocused(state.keyboard_navigation,
+                                               BrowserKeyboardNavigation::Panel::Items,
+                                               options.item_id);
+
+    // Moving the keyboard focus points at an item just as the cursor does.
+    if (item.is_hot || (is_focused && dock.last_focused_item != options.item_id))
+        dock.pointed_item = options.item_id;
+    if (is_focused) dock.last_focused_item = options.item_id;
+
+    auto const priority = dock.pointed_item == options.item_id ? BrowserDock::Priority::Pointed
+                          : is_focused                         ? BrowserDock::Priority::Focused
+                          : options.is_current                 ? BrowserDock::Priority::Current
+                                                               : BrowserDock::Priority::None;
+    if (ToInt(priority) <= ToInt(dock.captured.priority)) return;
+
+    auto const details = options.details();
+    auto& captured = dock.captured;
+    captured.priority = priority;
+    captured.item_id = options.item_id;
+    captured.is_current = options.is_current;
+    captured.tags = details.tags;
+    captured.icon_library = details.icon_library;
+    AssignTruncating(captured.name, options.text);
+    AssignTruncating(captured.subtitle, details.subtitle);
+    AssignTruncating(captured.description, details.description);
+    AssignTruncating(captured.warning, details.warning);
+    captured.preview_type = options.previews ? options.preview_source.type : ItemPreviewSourceType::None;
+    captured.preview_library = options.preview_source.library;
+    captured.preview_waveform = options.preview_source.waveform;
+    // A path that doesn't fit can't be previewed, rather than previewing some other file.
+    if (!TryAssign(captured.preview_path, options.preview_source.path))
+        captured.preview_type = ItemPreviewSourceType::None;
+}
+
 BrowserItemResult
 DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions const& options) {
     auto item = DoBox(
@@ -578,8 +663,6 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                               options.type_name);
             }),
             .tooltip_footer = options.tooltip_footer,
-            .value_popup = options.value_popup,
-            .value_popup_delay_secs = 0.4,
             .tooltip_placement {
                 .side = k_browser_results_tooltip_placement,
                 .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
@@ -598,6 +681,8 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
                                    .is_tab_item = options.is_tab_item,
                                });
     };
+
+    OfferItemToDock(builder, state, options, item);
 
     if (item.contents_culled) return {item, false, do_keyboard_navigation()};
 
@@ -650,6 +735,75 @@ DoBrowserItem(GuiBuilder& builder, CommonBrowserState& state, BrowserItemOptions
               .text_overflow = TextOverflow::Wrap,
               .size = {k_fill, k_hug},
           });
+
+    if (state.rows_show_previews && options.previews &&
+        options.preview_source.type != ItemPreviewSourceType::None) {
+        auto const audition = GetItemAudition(*options.previews, options.preview_source);
+        auto const is_auditioning = audition.state != ItemAuditionState::Idle;
+
+        // The waveform is the row's play button.
+        auto const audition_button =
+            DoBox(builder,
+                  item,
+                  {
+                      .size = {k_hug, k_fill},
+                      .margins = {.l = 4, .r = 2},
+                      .direction = Direction::Row,
+                      .button = true,
+                      .tooltip =
+                          is_auditioning ? "Stop the preview."_s : "Preview this sound without loading it."_s,
+                      .tooltip_placement {
+                          .side = k_browser_results_tooltip_placement,
+                          .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
+                      },
+                  });
+        if (audition_button.button_fired) ToggleItemAudition(*options.previews, options.preview_source);
+
+        DoBox(builder,
+              audition_button,
+              {
+                  .text = is_auditioning ? ICON_FA_STOP ""_s : ICON_FA_PLAY ""_s,
+                  .font = FontType::Icons,
+                  .font_size = k_font_icons_size * 0.55f,
+                  .text_colour = Col {.c = ({
+                                          auto c = Col::None;
+                                          if (options.is_current) {
+                                              if (item.is_hot || is_auditioning) c = Col::Highlight800;
+                                              if (audition_button.is_hot) c = Col::Highlight950;
+                                          } else {
+                                              if (item.is_hot) c = Col::Overlay1;
+                                              if (is_auditioning) c = Col::Highlight600;
+                                              if (audition_button.is_hot) c = Col::Text;
+                                          }
+                                          c;
+                                      })},
+                  .text_justify = TextJustification::Centred,
+                  .size = {13, k_fill},
+              });
+
+        auto const waveform_box = DoBox(builder, audition_button, {.size = {k_row_waveform_width, k_fill}});
+        if (builder.IsInputAndRenderPass()) {
+            // Asked for before the rect: the analysis is worth starting even on the frame the row appears.
+            auto const shape = GetItemPreviewShape(*options.previews, options.preview_source);
+            auto const rect = BoxRect(builder, waveform_box);
+            if (shape && rect) {
+                auto const colour = options.is_current                      ? Col::Highlight800
+                                    : item.is_hot || audition_button.is_hot ? Col::Subtext1
+                                                                            : Col::Overlay0;
+                DrawWaveformBars(
+                    *builder.imgui.draw_list,
+                    builder.imgui.ViewportRectToWindowRect(rect->Reduced(WwToPixels(2.0f))),
+                    shape->row_peaks,
+                    {
+                        .colour = ToU32(Col {.c = colour}),
+                        .played_colour =
+                            ToU32(Col {.c = options.is_current ? Col::Highlight950 : Col::Highlight600}),
+                        .played_01 =
+                            audition.state == ItemAuditionState::Playing ? audition.progress_01 : 0.0f,
+                    });
+            }
+        }
+    }
 
     if (auto const rect = BoxRect(builder, item)) {
         auto const window_rect = builder.imgui.ViewportRectToWindowRect(*rect);
@@ -4135,6 +4289,420 @@ static void DoResultsFooter(GuiBuilder& builder,
         do_words(Format(builder.arena, "all {}", options.plural_item_type_name));
 }
 
+// The most of the text's start that fits in the width, ending at a word boundary where there is one.
+static String FirstLineOfWrappedText(GuiBuilder& builder, FontType font_type, String text, f32 width) {
+    auto const& font = *builder.fonts.atlas[ToInt(font_type)];
+    auto const width_pixels = width * builder.state->viewport_cache.pixels_per_ww;
+    if (font.CalcTextSize(text, {}).x <= width_pixels) return text;
+
+    usize line_end = 0;
+    for (auto const char_index : Range(text.size)) {
+        if (text[char_index] != ' ') continue;
+        if (font.CalcTextSize(text.SubSpan(0, char_index), {}).x > width_pixels) break;
+        line_end = char_index;
+    }
+    return text.SubSpan(0, line_end);
+}
+
+constexpr f32 k_dock_line_height = 16;
+constexpr f32 k_dock_line_gap = 2;
+constexpr f32 k_dock_num_lines = 5; // Name, subtitle, tags, and two of description.
+constexpr f32 k_dock_content_height =
+    (k_dock_line_height * k_dock_num_lines) + (k_dock_line_gap * (k_dock_num_lines - 1));
+
+static void DoDockTags(GuiBuilder& builder, Box const& parent, TagsBitset const& tags, f32 width) {
+    auto const row = DoBox(builder,
+                           parent,
+                           {
+                               .size = {k_fill, k_dock_line_height},
+                               .gap = 4,
+                               .direction = Direction::Row,
+                               .cross_align = CrossAlign::Middle,
+                           });
+
+    if (!tags.AnyValuesSet()) {
+        DoBox(builder,
+              row,
+              {
+                  .text = "No tags"_s,
+                  .font = FontType::BodyItalic,
+                  .text_colour = Col {.c = Col::Overlay2},
+              });
+        return;
+    }
+
+    constexpr f32 k_pill_pad_x = 5;
+    constexpr f32 k_pill_gap = 4;
+    auto const& font = *builder.fonts.atlas[ToInt(FontType::Body)];
+    auto const pixels_per_ww = builder.state->viewport_cache.pixels_per_ww;
+
+    // The pills that don't fit are left off rather than squeezed.
+    f32 used_width = 0;
+    tags.ForEachSetBit([&](usize bit) {
+        auto const name = GetTagInfo((TagType)bit).name;
+        auto const pill_width = (font.CalcTextSize(name, {}).x / pixels_per_ww) + (k_pill_pad_x * 2);
+        if (used_width + pill_width > width) return;
+        used_width += pill_width + k_pill_gap;
+
+        auto const pill = DoBox(builder,
+                                row,
+                                {
+                                    .id_extra = bit,
+                                    .size = {k_hug, k_dock_line_height},
+                                    .padding = {.lr = k_pill_pad_x},
+                                    .align = Align::Middle,
+                                    .cross_align = CrossAlign::Middle,
+                                    .fill = Col {.c = Col::Background2},
+                                    .radius = k_corner_rounding,
+                                });
+        DoBox(builder,
+              pill,
+              {
+                  .text = name,
+                  .font = FontType::Body,
+                  .text_colour = Col {.c = Col::Text},
+              });
+    });
+}
+
+static ItemPreviewSource DockPreviewSource(BrowserDock::Content const& content) {
+    return {
+        .type = content.preview_type,
+        .library = content.preview_library,
+        .path = content.preview_path,
+        .waveform = content.preview_waveform,
+    };
+}
+
+static void DoAutoAudition(BrowserPopupContext& context) {
+    auto& dock = context.state.dock;
+    auto const& shown = dock.shown;
+    auto const now = GuiIo().in.current_time;
+
+    if (shown.item_id != dock.settling_item) {
+        dock.settling_item = shown.item_id;
+        dock.settling_since = now;
+        dock.settled = false;
+    }
+    if (dock.settled) return;
+
+    // The loaded item showing by default isn't the user asking about anything.
+    switch (shown.priority) {
+        case BrowserDock::Priority::None:
+        case BrowserDock::Priority::Current: return;
+        case BrowserDock::Priority::Focused:
+        case BrowserDock::Priority::Pointed: break;
+    }
+    if (shown.preview_type == ItemPreviewSourceType::None) return;
+
+    constexpr f64 k_settle_seconds = 0.18;
+    if (now - dock.settling_since < k_settle_seconds) {
+        GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
+        return;
+    }
+    dock.settled = true;
+    StartItemAudition(*context.item_previews, DockPreviewSource(shown));
+}
+
+static bool DoDockIconButton(GuiBuilder& builder,
+                             Box const& parent,
+                             String icon,
+                             bool lit,
+                             String tooltip,
+                             u64 id_extra) {
+    return DoBox(builder,
+                 parent,
+                 {
+                     .id_extra = id_extra,
+                     .text = icon,
+                     .font = FontType::Icons,
+                     .font_size = k_font_icons_size * 0.75f,
+                     .text_colour =
+                         ColSet {
+                             .base = Col {.c = lit ? Col::Highlight600 : Col::Overlay1},
+                             .hot = Col {.c = lit ? Col::Highlight700 : Col::Text},
+                         },
+                     .text_justify = TextJustification::Centred,
+                     .size = {16, k_dock_line_height},
+                     .button = true,
+                     .tooltip = tooltip,
+                     .tooltip_placement {
+                         .side = k_browser_results_tooltip_placement,
+                         .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
+                     },
+                 })
+        .button_fired;
+}
+
+static void DoPreviewDock(GuiBuilder& builder, BrowserPopupContext& context, Box const& parent, f32 width) {
+    auto const& shown = context.state.dock.shown;
+    auto const collapsed = context.state.dock_collapsed;
+    auto const has_item = shown.priority != BrowserDock::Priority::None;
+    auto const can_audition =
+        context.item_previews && has_item && shown.preview_type != ItemPreviewSourceType::None;
+
+    if (context.item_previews && builder.IsInputAndRenderPass()) {
+        KeepItemAuditionAlive(*context.item_previews);
+        if (context.state.auto_audition) DoAutoAudition(context);
+        if (IsAuditioning(*context.item_previews))
+            GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
+    }
+
+    auto const dock_row = DoBox(
+        builder,
+        parent,
+        {
+            .size = {k_fill,
+                     (collapsed ? k_dock_line_height : k_dock_content_height) + (k_browser_spacing * 2)},
+            .padding = {.lrtb = k_browser_spacing},
+            .gap = k_browser_spacing,
+            .direction = Direction::Row,
+            .cross_align = CrossAlign::Start,
+            .name = "browser.dock"_s,
+        });
+
+    auto content_width = width - (k_browser_spacing * 2);
+
+    // The display: the item's waveform above its spectrogram, so its shape and its tone read together.
+    // Clicking it plays the item.
+    if (can_audition && !collapsed) {
+        auto const source = DockPreviewSource(shown);
+        auto const audition = GetItemAudition(*context.item_previews, source);
+        auto const is_auditioning = audition.state != ItemAuditionState::Idle;
+
+        auto const display_width = Min(110.0f, Round(content_width * 0.38f));
+        content_width -= display_width + k_browser_spacing;
+        auto const display =
+            DoBox(builder,
+                  dock_row,
+                  {
+                      .size = {display_width, k_fill},
+                      .padding = {.lrtb = 3},
+                      .direction = Direction::Row,
+                      .align = Align::End,
+                      .cross_align = CrossAlign::Start,
+                      .fill = k_dark_panel_back_col,
+                      .radius = k_corner_rounding,
+                      .button = true,
+                      .tooltip =
+                          is_auditioning ? "Stop the preview."_s : "Preview this sound without loading it."_s,
+                      .tooltip_placement {
+                          .side = k_browser_results_tooltip_placement,
+                          .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
+                      },
+                  });
+        if (display.button_fired) ToggleItemAudition(*context.item_previews, source);
+
+        if (builder.IsInputAndRenderPass()) {
+            auto const shape = GetItemPreviewShape(*context.item_previews, source);
+            if (auto const r = BoxRect(builder, display)) {
+                auto& draw_list = *builder.imgui.draw_list;
+                auto const inner =
+                    builder.imgui.ViewportRectToWindowRect(*r).Reduced(Round(WwToPixels(3.0f)));
+                auto const waveform_height = Round(inner.h * 0.58f);
+                auto const divider_y = inner.y + waveform_height;
+                Rect const waveform_rect {.xywh {inner.x, inner.y, inner.w, waveform_height - 2}};
+                Rect const spectrogram_rect {
+                    .xywh {inner.x, divider_y + 2, inner.w, inner.Bottom() - divider_y - 2}};
+                auto const playing = audition.state == ItemAuditionState::Playing;
+                if (shape) {
+                    DrawWaveformBars(draw_list,
+                                     waveform_rect,
+                                     shape->peaks,
+                                     {
+                                         .colour = ToU32(Col {.c = Col::Subtext1, .dark_mode = true}),
+                                         .played_colour = ToU32(Col {.c = Col::Highlight200}),
+                                         .played_01 = playing ? audition.progress_01 : 0.0f,
+                                     });
+                    DrawSpectrogram(draw_list, spectrogram_rect, *shape);
+                } else {
+                    // Nothing to show yet, or ever: a flat line.
+                    draw_list.AddHorizontalLine(waveform_rect.x,
+                                                waveform_rect.Right(),
+                                                waveform_rect.y + (waveform_rect.h / 2),
+                                                ToU32(Col {.c = Col::Surface2, .dark_mode = true}));
+                }
+                draw_list.AddHorizontalLine(inner.x,
+                                            inner.Right(),
+                                            divider_y,
+                                            ToU32(Col {.c = Col::Surface0, .dark_mode = true}));
+                if (playing)
+                    draw_list.AddVerticalLine(inner.x + (inner.w * audition.progress_01),
+                                              inner.y,
+                                              inner.Bottom(),
+                                              ToU32(Col {.c = Col::Highlight200}));
+            }
+        }
+
+        // After the drawing so that it sits on top of it.
+        DoBox(
+            builder,
+            display,
+            {
+                .text = is_auditioning ? ICON_FA_STOP ""_s : ICON_FA_PLAY ""_s,
+                .font = FontType::Icons,
+                .font_size = k_font_icons_size * 0.6f,
+                .text_colour = Col {.c = display.is_hot || is_auditioning ? Col::Highlight200 : Col::Subtext1,
+                                    .dark_mode = !(display.is_hot || is_auditioning)},
+                .text_justify = TextJustification::Centred,
+                .size = 14,
+                .fill = Col {.c = Col::Background0, .dark_mode = true, .alpha = 200},
+                .radius = k_corner_rounding,
+            });
+    }
+
+    auto const dock = DoBox(builder,
+                            dock_row,
+                            {
+                                .size = k_fill,
+                                .gap = k_dock_line_gap,
+                                .direction = Direction::Column,
+                                .cross_align = CrossAlign::Start,
+                            });
+
+    auto const pixels_per_ww = builder.state->viewport_cache.pixels_per_ww;
+
+    {
+        constexpr f32 k_badge_pad_x = 4;
+        constexpr f32 k_badge_gap = 6;
+        constexpr f32 k_icon_button_width = 16;
+        constexpr String k_badge_text = "LOADED"_s;
+        auto const buttons_width =
+            (context.item_previews ? k_icon_button_width : 0.0f) + k_icon_button_width + k_badge_gap;
+        auto const badge_width =
+            shown.is_current
+                ? (builder.fonts.atlas[ToInt(FontType::Heading3)]->CalcTextSize(k_badge_text, {}).x /
+                   pixels_per_ww) +
+                      (k_badge_pad_x * 2) + k_badge_gap
+                : 0.0f;
+        String const name = has_item ? String {shown.name} : "Point at an item to see its details."_s;
+        auto const name_font = has_item ? FontType::Heading2 : FontType::BodyItalic;
+        auto const name_width =
+            builder.fonts.atlas[ToInt(name_font)]->CalcTextSize(name, {}).x / pixels_per_ww;
+
+        auto const row = DoBox(builder,
+                               dock,
+                               {
+                                   .size = {k_fill, k_dock_line_height},
+                                   .gap = k_badge_gap,
+                                   .direction = Direction::Row,
+                                   .cross_align = CrossAlign::Middle,
+                               });
+        DoBox(builder,
+              row,
+              {
+                  .text = name,
+                  .font = name_font,
+                  .text_colour = Col {.c = has_item ? Col::Text : Col::Overlay2},
+                  .text_overflow = TextOverflow::DotsOnRight,
+                  .size = {Min(name_width, Max(content_width - badge_width - buttons_width, 1.0f)),
+                           k_font_heading2_size},
+              });
+        if (shown.is_current && has_item) {
+            auto const badge = DoBox(builder,
+                                     row,
+                                     {
+                                         .size = k_hug,
+                                         .padding = {.lr = k_badge_pad_x, .tb = 2},
+                                         .fill = Col {.c = Col::Highlight},
+                                         .radius = k_corner_rounding,
+                                     });
+            DoBox(builder,
+                  badge,
+                  {
+                      .text = k_badge_text,
+                      .font = FontType::Heading3,
+                      .text_colour = Col {.c = Col::Highlight900},
+                  });
+        }
+
+        DoBox(builder, row, {.size = {k_fill, 1}});
+
+        if (context.item_previews) {
+            if (DoDockIconButton(
+                    builder,
+                    row,
+                    ICON_FA_VOLUME_HIGH ""_s,
+                    context.state.auto_audition,
+                    "Preview automatically: plays each sound as you point at it or move to it with the arrow keys, without loading it."_s,
+                    0)) {
+                context.state.auto_audition = !context.state.auto_audition;
+                if (!context.state.auto_audition) StopItemAudition(*context.item_previews);
+                // Only what's pointed at from now on plays.
+                context.state.dock.settled = true;
+            }
+        }
+        if (DoDockIconButton(builder,
+                             row,
+                             collapsed ? ICON_FA_CARET_RIGHT ""_s : ICON_FA_CARET_DOWN ""_s,
+                             false,
+                             collapsed ? "Show the details of the item you point at."_s
+                                       : "Shrink this to one line, leaving more room for the list."_s,
+                             1))
+            context.state.dock_collapsed = !collapsed;
+    }
+
+    if (collapsed || !has_item) return;
+
+    {
+        auto const row = DoBox(builder,
+                               dock,
+                               {
+                                   .size = {k_fill, k_dock_line_height},
+                                   .gap = 5,
+                                   .direction = Direction::Row,
+                                   .cross_align = CrossAlign::Middle,
+                               });
+        if (shown.icon_library) {
+            auto const imgs = GetLibraryImages(context.library_images,
+                                               builder.imgui,
+                                               *shown.icon_library,
+                                               context.sample_library_server,
+                                               LibraryImagesTypes::Icon);
+            if (imgs.icon) {
+                auto const icon = *imgs.icon;
+                DoBox(builder, row, {.size = 14, .image = {.id = &icon}});
+            }
+        }
+        DoBox(builder,
+              row,
+              {
+                  .text = shown.subtitle,
+                  .font = FontType::Body,
+                  .text_colour = Col {.c = Col::Subtext0},
+                  .text_overflow = TextOverflow::DotsOnRight,
+                  .size = {k_fill, k_font_body_size},
+              });
+    }
+
+    DoDockTags(builder, dock, shown.tags, content_width);
+
+    // Two lines: a warning takes the first when there is one. The description is wrapped by hand so that
+    // what doesn't fit ends in dots instead of growing the dock.
+    auto const do_line = [&](String text, Col::Id colour, u64 id_extra) {
+        DoBox(builder,
+              dock,
+              {
+                  .id_extra = id_extra,
+                  .text = text,
+                  .font = FontType::Body,
+                  .text_colour = Col {.c = colour},
+                  .text_overflow = TextOverflow::DotsOnRight,
+                  .size = {k_fill, k_dock_line_height},
+              });
+    };
+    String const description = shown.description;
+    if (shown.warning.size) {
+        do_line(shown.warning, Col::Highlight700, 0);
+        do_line(description, Col::Text, 1);
+    } else {
+        auto const first_line = FirstLineOfWrappedText(builder, FontType::Body, description, content_width);
+        do_line(first_line, Col::Text, 0);
+        if (first_line.size < description.size)
+            do_line(WhitespaceStrippedStart(description.SubSpan(first_line.size)), Col::Text, 1);
+    }
+}
+
 static Corners CornersNotTouching(Rect shape, Rect other) {
     auto const tolerance = WwToPixels(1.0f);
     auto const other_below = Abs(other.y - shape.Bottom()) <= tolerance;
@@ -4380,6 +4948,11 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
 
     if (builder.imgui.modal_just_opened == context.browser_id) context.state.scroll_to_show_current = true;
 
+    if (!builder.IsInputAndRenderPass()) {
+        context.state.dock.shown = context.state.dock.captured;
+        context.state.dock.captured = {};
+    }
+
     // Before the checks below so a stale restored place is corrected the same way as any other.
     ApplyBrowserSettings(context.state, context.preferences, context.store, options.store_id);
 
@@ -4457,6 +5030,7 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
         case Visibility::NotInList: context.state.scroll_to_show_current = false; break;
     }
     auto const size = CurrentBrowserSize(context, options);
+    context.state.rows_show_previews = size.results_width >= k_min_results_width_for_row_waveforms;
     context.state.filters_width_tier = BrowserWidthTierForWidth(size.filters_col_width);
 
     auto const root = DoBox(builder,
@@ -4865,6 +5439,18 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
 
         DoModalDivider(builder, results_column, {.horizontal = true, .subtle = true, .snap_to_start = true});
 
+        // Pointing at an item lasts while the cursor stays on this panel, so it can travel from the row
+        // to the dock without the dock changing under it.
+        if (builder.IsInputAndRenderPass()) {
+            if (auto const r = BoxRect(builder, results_panel);
+                r && !builder.imgui.ViewportRectToWindowRect(*r).Contains(GuiIo().in.cursor_pos))
+                context.state.dock.pointed_item = k_nullopt;
+        }
+
+        DoPreviewDock(builder, context, results_column, size.results_width);
+
+        DoModalDivider(builder, results_column, {.horizontal = true, .subtle = true, .snap_to_start = true});
+
         DoResultsFooter(builder, context, options, results_panel, size.results_width);
 
         auto const toolbar =
@@ -5084,20 +5670,31 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
     }
 
     // Queued after both panels' list viewports so it sits above them.
-    DoBoxViewport(
-        builder,
-        {
-            .run = [&,
-                    size](GuiBuilder& builder) { DoBrowserPanelSplitter(builder, context, options, size); },
-            .bounds = splitter_strip,
-            .imgui_id = builder.imgui.MakeId("panel-splitter"),
-            .viewport_config = ({
-                auto cfg = k_default_modal_subviewport;
-                cfg.scrollbar_visibility = imgui::ViewportScrollbarVisibility::Never;
-                cfg;
-            }),
-            .debug_name = "panel-splitter",
-        });
+    DoBoxViewport(builder,
+                  {
+                      .run =
+                          [&, size](GuiBuilder& builder) {
+                              DoBrowserPanelSplitter(builder, context, options, size);
+
+                              // This viewport runs after the items, so the frame's offers to the dock are all
+                              // in. What was captured is shown next frame, which has to be asked for when
+                              // it's a change.
+                              auto const& dock = context.state.dock;
+                              if (builder.IsInputAndRenderPass() &&
+                                  (dock.captured.priority != dock.shown.priority ||
+                                   dock.captured.item_id != dock.shown.item_id ||
+                                   dock.captured.is_current != dock.shown.is_current))
+                                  GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
+                          },
+                      .bounds = splitter_strip,
+                      .imgui_id = builder.imgui.MakeId("panel-splitter"),
+                      .viewport_config = ({
+                          auto cfg = k_default_modal_subviewport;
+                          cfg.scrollbar_visibility = imgui::ViewportScrollbarVisibility::Never;
+                          cfg;
+                      }),
+                      .debug_name = "panel-splitter",
+                  });
 
     if (builder.imgui.IsPopupMenuOpen(k_right_click_menu_popup_id))
         DoBoxViewport(builder,

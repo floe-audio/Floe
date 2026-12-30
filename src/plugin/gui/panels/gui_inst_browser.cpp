@@ -307,17 +307,20 @@ static bool InstBrowserWaveformItems(GuiBuilder& builder,
                 .parent = container,
                 .id_extra = (u64)waveform_type,
                 .text = k_waveform_type_names[ToInt(waveform_type)],
-                .value_popup = FunctionRef<String()>([&]() -> String {
-                    return Format(
-                        builder.arena,
-                        "{} waveform. A simple waveform useful for layering with sampled Instruments.",
-                        k_waveform_type_names[ToInt(waveform_type)]);
+                .details = FunctionRef<BrowserItemDetails()>([&]() -> BrowserItemDetails {
+                    return {
+                        .subtitle = "Built-in Waveforms  ·  Oscillator"_s,
+                        .icon_library = sample_lib::k_waveform_library_id,
+                        .description = "A simple waveform, useful for layering with sampled Instruments."_s,
+                    };
                 }),
                 .type_name = "Instrument"_s,
                 .item_id = inst_hash,
                 .is_current = is_current,
                 .is_favourite = is_favourite,
                 .icons = icons,
+                .previews = &context.item_previews,
+                .preview_source {.type = ItemPreviewSourceType::Waveform, .waveform = waveform_type},
             });
 
         if (is_current) ScrollBrowserToShowCurrent(builder, common_state, item.box);
@@ -399,57 +402,70 @@ static void InstBrowserItems(GuiBuilder& builder, InstBrowserContext& context, I
                 return IsFavourite(context.prefs, k_favourite_inst_key, inst_hash);
             };
 
-            auto const item = DoBrowserItem(
-                builder,
-                common_state,
-                {
-                    .parent = folder_section->Do(builder).Get<Box>(),
-                    .id_extra = inst_hash,
-                    .text = inst.name,
-                    .value_popup = FunctionRef<String()>([&]() -> String {
-                        AllocatingWriter buf {builder.arena};
-
-                        if (inst.description) FormatAppend(buf, "{}\n\n", inst.description);
-
-                        buf.Append("Tags: "_s);
-                        if (!inst.tags.AnyValuesSet())
-                            buf.Append("None"_s);
-                        else {
-                            bool first = true;
-                            inst.tags.ForEachSetBit([&](usize bit) {
-                                if (!first) buf.Append(", "_s);
-                                first = false;
-                                buf.Append(GetTagInfo((TagType)bit).name);
-                            });
-                        }
-
-                        FormatAppend(buf, "\n\nLibrary: {} by {}.", inst.library.name, inst.library.author);
-
-                        return buf.ToOwnedString();
-                    }),
-                    .type_name = "Instrument"_s,
-                    .item_id = inst_hash,
-                    .is_current = is_current,
-                    .is_favourite = is_favourite,
-                    .is_tab_item = new_folder,
-                    .icons = ({
-                        if (&lib != previous_library) {
-                            previous_library = &lib;
-                            auto const imgs = GetLibraryImages(context.library_images,
-                                                               builder.imgui,
-                                                               lib.id,
-                                                               context.sample_library_server,
-                                                               LibraryImagesTypes::Icon);
-                            if (imgs.icon)
-                                lib_icon = *imgs.icon;
-                            else
-                                lib_icon = ItemIconType::None;
-                        }
-                        decltype(BrowserItemOptions::icons) result {};
-                        Append(result, lib_icon);
-                        result;
-                    }),
-                });
+            auto const item =
+                DoBrowserItem(builder,
+                              common_state,
+                              {
+                                  .parent = folder_section->Do(builder).Get<Box>(),
+                                  .id_extra = inst_hash,
+                                  .text = inst.name,
+                                  .details = FunctionRef<BrowserItemDetails()>([&]() -> BrowserItemDetails {
+                                      auto const kind = ({
+                                          String k {};
+                                          switch (inst.category) {
+                                              case sample_lib::SamplerCategory::Empty: break;
+                                              case sample_lib::SamplerCategory::Sliced: k = "Sliced"_s; break;
+                                              case sample_lib::SamplerCategory::SingleSample:
+                                                  k = "Single sample"_s;
+                                                  break;
+                                              case sample_lib::SamplerCategory::Multisample:
+                                                  k = "Multisample"_s;
+                                                  break;
+                                          }
+                                          k;
+                                      });
+                                      return {
+                                          .subtitle = Format(builder.arena,
+                                                             kind.size ? "{} by {}  ·  {}"_s : "{} by {}"_s,
+                                                             inst.library.name,
+                                                             inst.library.author,
+                                                             kind),
+                                          .icon_library = inst.library.id,
+                                          .tags = inst.tags,
+                                          .description = inst.description.ValueOr({}),
+                                      };
+                                  }),
+                                  .type_name = "Instrument"_s,
+                                  .item_id = inst_hash,
+                                  .is_current = is_current,
+                                  .is_favourite = is_favourite,
+                                  .is_tab_item = new_folder,
+                                  .icons = ({
+                                      if (&lib != previous_library) {
+                                          previous_library = &lib;
+                                          auto const imgs = GetLibraryImages(context.library_images,
+                                                                             builder.imgui,
+                                                                             lib.id,
+                                                                             context.sample_library_server,
+                                                                             LibraryImagesTypes::Icon);
+                                          if (imgs.icon)
+                                              lib_icon = *imgs.icon;
+                                          else
+                                              lib_icon = ItemIconType::None;
+                                      }
+                                      decltype(BrowserItemOptions::icons) result {};
+                                      Append(result, lib_icon);
+                                      result;
+                                  }),
+                                  .previews = &context.item_previews,
+                                  .preview_source {
+                                      .type = inst.audio_file_path_for_waveform.str.size
+                                                  ? ItemPreviewSourceType::LibraryFile
+                                                  : ItemPreviewSourceType::None,
+                                      .library = lib.id,
+                                      .path = inst.audio_file_path_for_waveform.str,
+                                  },
+                              });
 
             if (is_current) ScrollBrowserToShowCurrent(builder, common_state, item.box);
 
@@ -734,6 +750,7 @@ void DoInstBrowserPopup(GuiBuilder& builder, InstBrowserContext& context, InstBr
             .preferences = context.prefs,
             .store = context.persistent_store,
             .state = state.common_state,
+            .item_previews = &context.item_previews,
         },
         BrowserPopupOptions {
             .height = ({

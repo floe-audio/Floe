@@ -35,6 +35,7 @@
 #include "effect_stereo_widen.hpp"
 #include "layer_processor.hpp"
 #include "param.hpp"
+#include "sample_preview.hpp"
 #include "voices.hpp"
 
 // NOTE: in the audio processor, we use the term 'inbox' to mean a message that the audio thread should
@@ -254,6 +255,8 @@ struct AudioProcessor {
     clap_process_status previous_process_status {-1};
 
     VoicePool voice_pool {};
+
+    SamplePreview sample_preview {};
 
     Parameters audio_params; // Audio-thread representation of the parameters.
     Parameters main_params; // Main-thread representation of the parameters.
