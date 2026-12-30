@@ -562,8 +562,11 @@ pub fn build(b: *std.Build) void {
         .renderer = b.option(
             build_context.GuiRenderer,
             "renderer",
-            "The GUI renderer. legacy: OpenGL/Direct3D 9, which is what we release. bgfx: Vulkan/Metal/Direct3D 11 through bgfx. native: our own Vulkan/Metal/Direct3D 11 renderer",
-        ) orelse .bgfx,
+            "The GUI renderer. legacy: OpenGL/Direct3D 9, which is what we release. bgfx: Vulkan/Metal/Direct3D 11 through bgfx. native: our own Vulkan/Metal/Direct3D 11 renderer. Default is legacy for production builds, native otherwise.",
+        ) orelse switch (build_mode) {
+            .production => .legacy,
+            .development, .performance_profiling => .native,
+        },
         .split_debug_symbols = b.option(
             bool,
             "split-debug-symbols",
