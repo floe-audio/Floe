@@ -127,12 +127,14 @@ constexpr u64 k_max_wait_ns = (u64)k_max_renderer_wait_ms * 1'000'000;
     X(AcquireNextImageKHR)                                                                                   \
     X(QueuePresentKHR)
 
+// NOLINTBEGIN(readability-identifier-naming): members have the names that Vulkan gives them.
 struct VulkanFunctions {
 #define X(name) PFN_vk##name name;
     VULKAN_INSTANCE_FUNCTIONS(X)
     VULKAN_WINDOW_FUNCTIONS(X)
 #undef X
 };
+// NOLINTEND(readability-identifier-naming)
 
 #define XCB_FUNCTIONS(X)                                                                                     \
     X(connect)                                                                                               \
