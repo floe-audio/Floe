@@ -940,6 +940,12 @@ Status windowing::SetClipboard(View* view, char const* type, void const* data, u
 
     if (!OpenClipboard(impl->hwnd)) return Status::UnknownError;
 
+    // Removes the previous owner's data in every format and makes us the owner.
+    if (!EmptyClipboard()) {
+        CloseClipboard();
+        return Status::UnknownError;
+    }
+
     // Measure the string and allocate global memory for the clipboard.
     auto const string = (char const*)data;
     auto const wide_len = MultiByteToWideChar(CP_UTF8, 0, string, (int)len, nullptr, 0);
