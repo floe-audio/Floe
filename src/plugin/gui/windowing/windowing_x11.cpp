@@ -1364,7 +1364,9 @@ static Status HandleSelectionRequest(World const* world, View* view, XSelectionR
     auto const atoms = &world->impl->atoms;
 
     auto const board = SelectionClipboard(view, request->selection);
-    auto property = request->property;
+
+    // Obsolete clients give no property, and are answered on the property named after the target.
+    auto property = request->property != k_x11_none ? request->property : request->target;
 
     if (!board) {
         // A property of None tells the requestor that the request was refused.
@@ -1372,7 +1374,7 @@ static Status HandleSelectionRequest(World const* world, View* view, XSelectionR
     } else if (request->target == atoms->targets) {
         XChangeProperty(world->impl->display,
                         request->requestor,
-                        request->property,
+                        property,
                         XA_ATOM,
                         32,
                         PropModeReplace,
@@ -1381,7 +1383,7 @@ static Status HandleSelectionRequest(World const* world, View* view, XSelectionR
     } else if (ClipboardHasFormat(board, request->target)) {
         XChangeProperty(world->impl->display,
                         request->requestor,
-                        request->property,
+                        property,
                         request->target,
                         8,
                         PropModeReplace,
