@@ -1715,8 +1715,12 @@ void const* windowing::GetClipboard(View* view, u32 type_index, usize* len) {
 
 Status windowing::SetClipboard(View*, char const* type, void const* data, usize len) {
     auto const pasteboard = [NSPasteboard generalPasteboard];
-    auto const mime_type = [NSString stringWithUTF8String:type];
+    auto const mime_type = [NSString stringWithUTF8String:type ? type : "text/plain"];
+    if (!mime_type) return Status::BadParameter;
+
     auto const uti = UtiForMimeType(mime_type);
+    if (!uti) return Status::Unsupported;
+
     auto const blob = [NSData dataWithBytes:data length:len];
 
     [pasteboard declareTypes:[NSArray arrayWithObjects:uti, nil] owner:nil];
