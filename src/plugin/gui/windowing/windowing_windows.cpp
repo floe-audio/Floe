@@ -42,6 +42,7 @@ struct windowing::ViewInternals {
     bool minimized;
     bool maximized;
     HWND last_focus;
+    wchar_t pending_high_surrogate;
     HHOOK keyboard_hook;
     bool wants_all_keyboard_events;
     KeyboardEventFilter keyboard_event_filter;
@@ -415,6 +416,8 @@ static u32 DecodeUtf16(wchar_t const* buf, int len) {
         return k_replacement_character; // Unpaired surrogates.
     }
 
+    if (first_unit >= 0xDC00u && first_unit <= 0xDFFFu) return k_replacement_character;
+
     return first_unit;
 }
 
@@ -458,15 +461,27 @@ static void InitKeyEvent(KeyEvent* event, View* view, bool press, WPARAM w_param
     }
 }
 
-static void InitCharEvent(Event* event, View* view, WPARAM w_param, LPARAM l_param) {
-    wchar_t const utf16[2] = {(wchar_t)(w_param & 0xFFFFu), (wchar_t)((w_param >> 16u) & 0xFFFFu)};
+// A character outside the BMP arrives as two messages, one for each half of its surrogate pair. Returns
+// false for the first half: the event is made when the second half arrives. The caller clears
+// pending_high_surrogate once it has dispatched the event.
+static bool InitCharEvent(Event* event, View* view, WPARAM w_param, LPARAM l_param) {
+    auto const unit = (wchar_t)(w_param & 0xFFFFu);
+    if (unit >= 0xD800u && unit < 0xDC00u) {
+        view->impl->pending_high_surrogate = unit;
+        return false;
+    }
+
+    auto const pending_high_surrogate = view->impl->pending_high_surrogate;
+    auto const completes_pair = pending_high_surrogate && unit >= 0xDC00u && unit <= 0xDFFFu;
+    wchar_t const utf16[2] = {completes_pair ? pending_high_surrogate : unit, completes_pair ? unit : L'\0'};
 
     InitKeyEvent(&event->key, view, true, w_param, l_param);
     event->type = EventType::Text;
     event->text.character = DecodeUtf16(utf16, 2);
 
-    if (!WideCharToMultiByte(CP_UTF8, 0, utf16, 2, event->text.string, 8, nullptr, nullptr))
-        memset(event->text.string, 0, 8);
+    memset(event->text.string, 0, 8);
+    WideCharToMultiByte(CP_UTF8, 0, utf16, completes_pair ? 2 : 1, event->text.string, 7, nullptr, nullptr);
+    return true;
 }
 
 static RECT HandleConfigure(View* view, Event* event) {
@@ -655,7 +670,10 @@ static LRESULT HandleMessage(View* view, UINT message, WPARAM w_param, LPARAM l_
             break;
         case WM_KEYDOWN: InitKeyEvent(&event.key, view, true, w_param, l_param); break;
         case WM_KEYUP: InitKeyEvent(&event.key, view, false, w_param, l_param); break;
-        case WM_CHAR: InitCharEvent(&event, view, w_param, l_param); break;
+        case WM_CHAR:
+            if (!InitCharEvent(&event, view, w_param, l_param)) return 0;
+            impl->pending_high_surrogate = 0;
+            break;
         case WM_SETFOCUS: event.type = EventType::FocusIn; break;
         case WM_KILLFOCUS:
             event.type = EventType::FocusOut;
@@ -1133,8 +1151,10 @@ static bool HandleHookMessage(View* view, MSG const* message, int code, WPARAM w
     switch (message->message) {
         case WM_CHAR:
         case WM_SYSCHAR:
-            InitCharEvent(&event, view, message->wParam, message->lParam);
+            // The first half of a surrogate pair is left for the window procedure, which ignores it too.
+            if (!InitCharEvent(&event, view, message->wParam, message->lParam)) return false;
             if (PassesKeyboardEventFilter(view, &event)) {
+                view->impl->pending_high_surrogate = 0;
                 DispatchEvent(view, &event);
                 return true;
             }
