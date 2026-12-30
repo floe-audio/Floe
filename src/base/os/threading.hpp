@@ -46,6 +46,15 @@ extern thread_local u8 g_is_logical_main_thread;
 [[nodiscard]] bool EnterLogicalMainThread();
 void LeaveLogicalMainThread();
 
+// For a thread that makes its own private instance of something that normally belongs to the main thread:
+// satisfies the instance's main-thread assertions without waiting for, or excluding, the real main thread.
+// Nothing that's shared with the real main thread can be used in this scope.
+struct ScopedPrivateMainThread {
+    NON_COPYABLE(ScopedPrivateMainThread);
+    ScopedPrivateMainThread() { ++g_is_logical_main_thread; }
+    ~ScopedPrivateMainThread() { --g_is_logical_main_thread; }
+};
+
 namespace detail {
 void AssertThreadNameIsValid(String name);
 void SetThreadLocalThreadName(String name);

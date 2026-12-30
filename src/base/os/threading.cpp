@@ -572,6 +572,28 @@ TEST_CASE(TestThread) {
     return k_success;
 }
 
+TEST_CASE(TestScopedPrivateMainThread) {
+    Thread thread;
+    Array<bool, 3> was_main {};
+    thread.Start(
+        [&was_main]() {
+            was_main[0] = g_is_logical_main_thread != 0;
+            {
+                ScopedPrivateMainThread const private_main_thread {};
+                was_main[1] = g_is_logical_main_thread != 0;
+            }
+            was_main[2] = g_is_logical_main_thread != 0;
+        },
+        "private-main");
+    // Joining while this thread is the real main thread shows that neither excludes the other.
+    CHECK(g_is_logical_main_thread);
+    thread.Join();
+    CHECK(!was_main[0]);
+    CHECK(was_main[1]);
+    CHECK(!was_main[2]);
+    return k_success;
+}
+
 TEST_CASE(TestMutex) {
     Mutex m;
     m.Lock();
@@ -617,6 +639,7 @@ TEST_REGISTRATION(RegisterThreadingTests) {
     REGISTER_TEST(TestFuture);
     REGISTER_TEST(TestCallOnce);
     REGISTER_TEST(TestThread);
+    REGISTER_TEST(TestScopedPrivateMainThread);
     REGISTER_TEST(TestMutex);
     REGISTER_TEST(TestFutex);
 }
