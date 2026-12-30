@@ -212,7 +212,7 @@ WorldInternals* windowing::InitWorldInternals(WorldType type, WorldFlags flags) 
     impl->atoms.wm_protocols = XInternAtom(display, "WM_PROTOCOLS", False);
     impl->atoms.wm_delete_window = XInternAtom(display, "WM_DELETE_WINDOW", False);
     impl->atoms.xembed_info = XInternAtom(display, "_XEMBED_INFO", False);
-    impl->atoms.client_msg = XInternAtom(display, "_PUGL_CLIENT_MSG", False);
+    impl->atoms.client_msg = XInternAtom(display, "_FLOE_CLIENT_MSG", False);
     impl->atoms.net_close_window = XInternAtom(display, "_NET_CLOSE_WINDOW", False);
     impl->atoms.net_wm_name = XInternAtom(display, "_NET_WM_NAME", False);
     impl->atoms.net_wm_pid = XInternAtom(display, "_NET_WM_PID", False);
