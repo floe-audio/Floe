@@ -1200,6 +1200,15 @@ Status windowing::Realize(View* view) {
     return DispatchSimpleEvent(view, EventType::Realize);
 }
 
+static void ReleaseWindow(WINDOW_CLASS* window) {
+    // A window doesn't retain its delegate, so the one that Realize() made is ours to release.
+    auto const window_delegate = [window delegate];
+    [window setDelegate:nil];
+    [window_delegate release];
+
+    [window release];
+}
+
 Status windowing::Unrealize(View* view) {
     auto const impl = view->impl;
     if (!impl || !impl->wrapper_view) return Status::Failure;
@@ -1218,7 +1227,7 @@ Status windowing::Unrealize(View* view) {
     }
 
     if (impl->window) {
-        [impl->window release];
+        ReleaseWindow(impl->window);
         impl->window = nullptr;
     }
 
@@ -1271,7 +1280,7 @@ void windowing::FreeViewInternals(View* view) {
 
     if (view->impl->wrapper_view) [view->impl->wrapper_view release];
 
-    if (view->impl->window) [view->impl->window release];
+    if (view->impl->window) ReleaseWindow(view->impl->window);
 
     free(view->impl);
 }
