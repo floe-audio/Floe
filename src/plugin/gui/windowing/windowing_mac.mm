@@ -123,16 +123,14 @@ static NSString* UtiForMimeType(NSString* mime_type) {
 // one. The main screen is something else: the one with the key window.
 static f64 PrimaryScreenHeight() { return [[[NSScreen screens] firstObject] frame].size.height; }
 
-static NSRect RectToScreen(NSScreen* screen, NSRect rect) {
-    f64 const screen_height = [screen frame].size.height;
-
-    rect.origin.y = screen_height - rect.origin.y - rect.size.height;
+static NSRect RectToScreen(NSRect rect) {
+    rect.origin.y = PrimaryScreenHeight() - rect.origin.y - rect.size.height;
     return rect;
 }
 
 // The maths is the same as RectToScreen() because it's just an inversion of the Y axis based on the screen
 // height. It's a separate function so that the direction of each conversion is clear.
-static NSRect RectFromScreen(NSScreen* screen, NSRect rect) { return RectToScreen(screen, rect); }
+static NSRect RectFromScreen(NSRect rect) { return RectToScreen(rect); }
 
 static NSScreen* ViewScreen(View const* view) {
     return view->impl->window                  ? [view->impl->window screen]
@@ -306,12 +304,9 @@ static bool FlagDiffers(u32 lhs, u32 rhs, u32 mask) { return (lhs & mask) != (rh
 - (Status)dispatchCurrentConfiguration {
     if (windowing_view->stage < ViewStage::Realized) return Status::Success;
 
-    auto const screen_frame_pt = [[NSScreen mainScreen] frame];
-    auto const screen_frame_px = NsRectFromPoints(windowing_view, screen_frame_pt);
     auto const frame_pt = [self frame];
-    auto const content_pt = [self contentRectForFrameRect:frame_pt];
+    auto const content_pt = RectFromScreen([self contentRectForFrameRect:frame_pt]);
     auto const content_px = NsRectFromPoints(windowing_view, content_pt);
-    f64 const screen_height = screen_frame_px.size.height;
 
     Event const configure_event {
         .configure =
@@ -319,7 +314,7 @@ static bool FlagDiffers(u32 lhs, u32 rhs, u32 mask) { return (lhs & mask) != (rh
                 .type = EventType::Configure,
                 .flags = 0,
                 .x = (s16)content_px.origin.x,
-                .y = (s16)(screen_height - content_px.origin.y - content_px.size.height),
+                .y = (s16)content_px.origin.y,
                 .width = (u16)content_px.size.width,
                 .height = (u16)content_px.size.height,
                 .style = CurrentViewStyleFlags(windowing_view),
@@ -1101,7 +1096,7 @@ static void SetWindowTitle(NSWindow* window, char const* title) {
 
 windowing::Point windowing::GetAncestorCenter(View const* view) {
     auto const screen = ViewScreen(view);
-    auto const bounds_pt = RectFromScreen(screen, [screen frame]);
+    auto const bounds_pt = RectFromScreen([screen frame]);
 
     auto const bounds_px = NsRectFromPoints(view, bounds_pt);
     return {
@@ -1178,11 +1173,10 @@ Status windowing::Realize(View* view) {
         if (view->hints[ToInt(ViewHint::Resizable)]) style |= NSResizableWindowMask;
 
         // Retained twice: AppKit releases a window when it's closed, and we release it ourselves too.
-        auto const window =
-            [[[WINDOW_CLASS alloc] initWithContentRect:RectToScreen([NSScreen mainScreen], frame_pt)
-                                             styleMask:style
-                                               backing:NSBackingStoreBuffered
-                                                 defer:NO] retain];
+        auto const window = [[[WINDOW_CLASS alloc] initWithContentRect:RectToScreen(frame_pt)
+                                                             styleMask:style
+                                                               backing:NSBackingStoreBuffered
+                                                                 defer:NO] retain];
 
         window->windowing_view = view;
         impl->window = window;
@@ -1193,7 +1187,7 @@ Status windowing::Realize(View* view) {
 
         ((NSWindow*)window).delegate = [[WINDOW_DELEGATE_CLASS alloc] initWithWindowingWindow:window];
 
-        auto const screen_pt = RectToScreen(screen, frame_pt);
+        auto const screen_pt = RectToScreen(frame_pt);
         auto const window_frame = [impl->window frameRectForContentRect:screen_pt];
         [impl->window setFrame:window_frame display:NO];
 
@@ -1567,7 +1561,7 @@ static Status SetWindowSize(View* view, u32 width, u32 height) {
     if (impl->window) {
         auto const frame_px = NSMakeRect(view->last_configure.x, view->last_configure.y, width, height);
         auto const frame_pt = NsRectToPoints(view, frame_px);
-        auto const screen_pt = RectToScreen(ViewScreen(view), frame_pt);
+        auto const screen_pt = RectToScreen(frame_pt);
 
         // Resize the window to fit the new content rect.
         auto const window_frame = [impl->window frameRectForContentRect:screen_pt];
