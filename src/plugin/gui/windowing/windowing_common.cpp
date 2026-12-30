@@ -221,6 +221,7 @@ Point GetInitialPosition(View const* view, Area size) {
 
 Status SetBlob(Blob* dest, void const* data, usize len) {
     if (!data) {
+        free(dest->data);
         dest->len = 0;
         dest->data = nullptr;
         return Status::Success;
