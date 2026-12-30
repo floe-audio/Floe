@@ -108,16 +108,22 @@ static char* WideCharToUtf8(wchar_t const* wide_string, usize* len) {
 
 static Status StatusFromBool(BOOL success) { return success ? Status::Success : Status::UnknownError; }
 
-static bool RegisterWindowClass(char const* name) {
-    auto const name_arg = NewArgString(name);
-
+// A plugin is a DLL, so this isn't necessarily the module of the process.
+static HMODULE ModuleContainingThisCode() {
     HMODULE module = nullptr;
     if (!GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           (LPCTSTR)(void*)RegisterWindowClass,
+                           (LPCTSTR)(void*)ModuleContainingThisCode,
                            &module)) {
         module = GetModuleHandle(nullptr);
     }
+    return module;
+}
+
+static bool RegisterWindowClass(char const* name) {
+    auto const name_arg = NewArgString(name);
+
+    auto const module = ModuleContainingThisCode();
 
     WNDCLASSEX window_class {};
     if (GetClassInfoEx(module, name_arg, &window_class)) {
@@ -301,7 +307,7 @@ void windowing::FreeWorldInternals(World* world) {
     auto const class_name = world->strings[ToInt(StringHint::ClassName)];
     auto const class_name_arg = NewArgString(class_name);
 
-    UnregisterClass(class_name_arg, nullptr);
+    UnregisterClass(class_name_arg, ModuleContainingThisCode());
     FreeArgString(class_name_arg);
     free(world->impl);
 }
