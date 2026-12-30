@@ -9,7 +9,9 @@
 
 #include "shared/audio/audio_data.hpp"
 #include "shared/sample_library/audio_file.hpp"
+#include "shared/state/state_coding.hpp"
 
+#include "engine/preset_render.hpp"
 #include "processor/processor.hpp"
 
 constexpr usize k_fft_size = 2048;
@@ -213,6 +215,35 @@ static ErrorCodeOr<ItemPreviewShape> AnalyseLibraryFile(ItemPreviewAnalysis cons
     return AnalyseAudioForPreview(mono, audio.sample_rate);
 }
 
+constexpr f32 k_preset_analysis_sample_rate = 44100;
+
+static Optional<PresetRender> RenderPresetForPreview(ItemPreviewSource const& source,
+                                                     sample_lib_server::Server& server,
+                                                     f32 sample_rate,
+                                                     ItemPreviewCancellation const& cancellation) {
+    return RenderPreset({
+        .preset_path = source.path,
+        .sample_library_server = server,
+        .sample_rate = sample_rate,
+        .is_cancelled = [&cancellation]() { return cancellation.IsCancelled(); },
+    });
+}
+
+static Optional<ItemPreviewShape> AnalysePreset(ItemPreviewAnalysis const& request) {
+    auto const render = RenderPresetForPreview(request.source,
+                                               *request.server,
+                                               k_preset_analysis_sample_rate,
+                                               request.cancellation);
+    if (!render) return k_nullopt;
+    DEFER { PageAllocator::Instance().Free(render->frames.ToByteSpan()); };
+
+    auto const mono = PageAllocator::Instance().Alloc<f32>(render->frames.size);
+    DEFER { PageAllocator::Instance().Free(mono.ToByteSpan()); };
+    for (auto const [frame_index, frame] : Enumerate(render->frames))
+        mono[frame_index] = (frame[0] + frame[1]) * 0.5f;
+    return AnalyseAudioForPreview(mono, render->sample_rate);
+}
+
 Optional<ItemPreviewShape> RunItemPreviewAnalysis(ItemPreviewAnalysis const& request) {
     try {
         switch (request.source.type) {
@@ -223,6 +254,7 @@ Optional<ItemPreviewShape> RunItemPreviewAnalysis(ItemPreviewAnalysis const& req
                 if (outcome.HasError()) return k_nullopt;
                 return outcome.Value();
             }
+            case ItemPreviewSourceType::Preset: return AnalysePreset(request);
         }
     } catch (PanicException) {
     }
@@ -246,6 +278,10 @@ static u64 SourceKey(ItemPreviewSource const& source) {
             HashUpdate(hash, ToInt(waveform));
             break;
         }
+        case ItemPreviewSourceType::Preset:
+            HashUpdate(hash, source.path);
+            HashUpdate(hash, source.content_hash);
+            break;
     }
     return hash;
 }
@@ -253,6 +289,15 @@ static u64 SourceKey(ItemPreviewSource const& source) {
 // Enough to fill a screen of rows quickly without a fast scroll leaving a long queue of files to decode for
 // rows that are no longer on screen: a row that's still visible just asks again next frame.
 constexpr u32 k_max_concurrent_analyses = 6;
+
+// Each loads every sample of up to 3 instruments, so more at once would be a lot of memory.
+constexpr u32 k_max_concurrent_preset_analyses = 1;
+
+static ThreadPool& StartedRenderThreadPool(ItemPreviewsTable& table) {
+    if (!Exchange(table.render_threads_started, true))
+        table.render_thread_pool.Init("previews", k_max_concurrent_preset_analyses + 1);
+    return table.render_thread_pool;
+}
 
 ItemPreviewShape const* GetItemPreviewShape(ItemPreviewsTable& table, ItemPreviewSource const& source) {
     if (source.type == ItemPreviewSourceType::None) return nullptr;
@@ -269,14 +314,33 @@ ItemPreviewShape const* GetItemPreviewShape(ItemPreviewsTable& table, ItemPrevie
         case ItemPreview::Status::Waiting: break;
     }
 
-    if (table.num_analysing >= k_max_concurrent_analyses) return nullptr;
+    auto const is_preset = source.type == ItemPreviewSourceType::Preset;
+    if (is_preset) {
+        if (table.num_analysing_presets >= k_max_concurrent_preset_analyses) return nullptr;
+        // Something the user is waiting to hear comes first.
+        if (table.audition_state == ItemAuditionState::Loading) return nullptr;
+        ++table.num_analysing_presets;
+    } else {
+        if (table.num_analysing >= k_max_concurrent_analyses) return nullptr;
+        ++table.num_analysing;
+    }
 
     preview.status = ItemPreview::Status::Analysing;
-    ++table.num_analysing;
     auto& pending = NewRequest(table.analyses);
-    pending.request = {.key = key, .source = source, .server = &table.server};
+    pending.request = {
+        .key = key,
+        .source = source,
+        .server = &table.server,
+        .cancellation =
+            {
+                .current_generation = &table.analyses_generation,
+                .generation = table.analyses_generation.Load(LoadMemoryOrder::Relaxed),
+            },
+    };
     pending.request.source.path = pending.arena.Clone(source.path);
-    Submit(table.analyses, table.thread_pool, pending);
+    // The Concurrent policy starts it straight away, so each request can choose its pool.
+    ASSERT(table.analyses.policy == AsyncOperationPolicy::Concurrent);
+    Submit(table.analyses, is_preset ? StartedRenderThreadPool(table) : table.thread_pool, pending);
     return nullptr;
 }
 
@@ -333,6 +397,15 @@ bool DecodeItemForAudition(ItemAuditionDecode const& request) {
                 *request.audio = outcome.Value();
                 return request.audio->frames.size != 0;
             }
+            case ItemPreviewSourceType::Preset: {
+                auto const render = RenderPresetForPreview(request.source,
+                                                           *request.server,
+                                                           request.preset_sample_rate,
+                                                           request.cancellation);
+                if (!render) return false;
+                *request.audio = {.frames = render->frames, .sample_rate = render->sample_rate};
+                return true;
+            }
         }
     } catch (PanicException) {
     }
@@ -364,6 +437,7 @@ ItemAudition GetItemAudition(ItemPreviewsTable const& table, ItemPreviewSource c
 bool IsAuditioning(ItemPreviewsTable const& table) { return table.audition_state != ItemAuditionState::Idle; }
 
 void StopItemAudition(ItemPreviewsTable& table) {
+    table.auditions_generation.FetchAdd(1, RmwMemoryOrder::Relaxed);
     switch (table.audition_state) {
         case ItemAuditionState::Idle: return;
         case ItemAuditionState::Loading: break;
@@ -388,10 +462,16 @@ void StartItemAudition(ItemPreviewsTable& table, ItemPreviewSource const& source
         .key = table.audition_key,
         .source = source,
         .server = &table.server,
+        .preset_sample_rate = table.processor->audio_processing_context.sample_rate,
+        .cancellation =
+            {
+                .current_generation = &table.auditions_generation,
+                .generation = table.auditions_generation.Load(LoadMemoryOrder::Relaxed),
+            },
         .audio = pending.arena.New<ItemAuditionAudio>(),
     };
     pending.request.source.path = pending.arena.Clone(source.path);
-    Submit(table.decodes, table.thread_pool, pending);
+    Submit(table.decodes, StartedRenderThreadPool(table), pending);
 }
 
 void ToggleItemAudition(ItemPreviewsTable& table, ItemPreviewSource const& source) {
@@ -404,7 +484,7 @@ void ToggleItemAudition(ItemPreviewsTable& table, ItemPreviewSource const& sourc
 void KeepItemAuditionAlive(ItemPreviewsTable& table) { table.audition_kept_alive = true; }
 
 static void UpdateAudition(ItemPreviewsTable& table) {
-    while (auto decoded = TryCollect(table.decodes, table.thread_pool)) {
+    while (auto decoded = TryCollect(table.decodes, table.render_thread_pool)) {
         if (table.audition_state != ItemAuditionState::Loading) continue;
         if (decoded->request.key != table.audition_key) continue;
         table.audition_state = ItemAuditionState::Idle;
@@ -441,8 +521,11 @@ void StartFrame(ItemPreviewsTable& table) {
     UpdateAudition(table);
 
     while (auto analysed = TryCollect(table.analyses, table.thread_pool)) {
-        ASSERT(table.num_analysing);
-        --table.num_analysing;
+        auto& num_analysing = analysed->request.source.type == ItemPreviewSourceType::Preset
+                                  ? table.num_analysing_presets
+                                  : table.num_analysing;
+        ASSERT(num_analysing);
+        --num_analysing;
         auto const slot = table.table.Find(analysed->request.key);
         if (!slot) continue;
         auto& preview = **slot;
@@ -457,10 +540,14 @@ void StartFrame(ItemPreviewsTable& table) {
 
 void Shutdown(ItemPreviewsTable& table) {
     StopItemAudition(table);
-    Shutdown(table.decodes, table.thread_pool);
+    table.analyses_generation.FetchAdd(1, RmwMemoryOrder::Relaxed);
+    Shutdown(table.decodes, table.render_thread_pool);
     Shutdown(table.analyses, table.thread_pool);
+    table.render_thread_pool.StopAllThreads();
+    table.render_threads_started = false;
     table.table.DeleteAll();
     table.num_analysing = 0;
+    table.num_analysing_presets = 0;
 }
 
 //=================================================
@@ -579,6 +666,115 @@ TEST_CASE(TestItemPreviewsTable) {
         wait_for_analyses();
         CHECK(!GetItemPreviewShape(table, source));
         CHECK_EQ(table.num_analysing, 0u);
+    }
+
+    SUBCASE("presets") {
+        auto state = DefaultStateSnapshot();
+        state.inst_ids[0] = WaveformType::Saw;
+        auto const path = (String)
+            Format(tester.scratch_arena, "{}{}", tests::TempFilename(tester), FLOE_PRESET_FILE_EXTENSION);
+        REQUIRE(SavePresetFile(path, state, false).Succeeded());
+        ItemPreviewSource const source {
+            .type = ItemPreviewSourceType::Preset,
+            .path = path,
+            .content_hash = 1,
+        };
+        auto other_content = source;
+        other_content.content_hash = 2;
+
+        SUBCASE("analysed one at a time, and again when the content changes") {
+            CHECK(!GetItemPreviewShape(table, source));
+            CHECK(!GetItemPreviewShape(table, other_content));
+            CHECK_EQ(table.num_analysing_presets, 1u);
+            CHECK_EQ(table.num_analysing, 0u);
+            wait_for_analyses();
+            CHECK_EQ(table.num_analysing_presets, 0u);
+
+            auto const shape = GetItemPreviewShape(table, source);
+            REQUIRE(shape);
+            CHECK(shape->seconds > 1);
+            CHECK(!GetItemPreviewShape(table, other_content));
+            CHECK_EQ(table.num_analysing_presets, 1u);
+        }
+
+        SUBCASE("decoded for auditioning") {
+            ItemAuditionAudio audio {};
+            ItemAuditionDecode const request {
+                .source = source,
+                .server = &server,
+                .preset_sample_rate = 48000,
+                .audio = &audio,
+            };
+            Thread thread;
+            bool decoded = false;
+            thread.Start([&]() { decoded = DecodeItemForAudition(request); }, "decode");
+            thread.Join();
+            CHECK(decoded);
+            CHECK(audio.frames.size > 48000);
+            CHECK_EQ(audio.sample_rate, 48000.0f);
+            ReleaseItemAuditionDecode(request);
+        }
+
+        SUBCASE("auditioned through a processor") {
+            clap_host const host {
+                .clap_version = CLAP_VERSION,
+                .get_extension = [](clap_host const*, char const*) -> void const* { return nullptr; },
+                .request_restart = [](clap_host const*) {},
+                .request_process = [](clap_host const*) {},
+                .request_callback = [](clap_host const*) {},
+            };
+            struct Listener final : ProcessorListener {
+                void OnProcessorChange(ChangeFlags) override {}
+                void OnParamChange(ParamChange, ParamIndex) override {}
+            } listener;
+            auto& processor =
+                *PageAllocator::Instance().New<AudioProcessor>(host, listener, AudioProcessorOptions {});
+            DEFER { PageAllocator::Instance().Delete(&processor); };
+            Activate(processor, {.sample_rate = 48000, .min_block_size = 1, .max_block_size = 512});
+            table.processor = &processor;
+            DEFER {
+                StopItemAudition(table);
+                table.processor = nullptr;
+                Deactivate(processor);
+            };
+
+            auto const do_frame = [&]() {
+                KeepItemAuditionAlive(table);
+                StartFrame(table);
+            };
+
+            // Replacing an audition while it's loading cancels it.
+            StartItemAudition(table, other_content);
+            StartItemAudition(table, source);
+            CHECK(GetItemAudition(table, other_content).state == ItemAuditionState::Idle);
+            CHECK(GetItemAudition(table, source).state == ItemAuditionState::Loading);
+
+            // An analysis waits for the audition.
+            CHECK(!GetItemPreviewShape(table, source));
+            CHECK_EQ(table.num_analysing_presets, 0u);
+
+            auto const start_time = TimePoint::Now();
+            while (GetItemAudition(table, source).state == ItemAuditionState::Loading &&
+                   (TimePoint::Now() - start_time) < 20.0) {
+                SleepThisThread(1);
+                do_frame();
+            }
+            REQUIRE(GetItemAudition(table, source).state == ItemAuditionState::Playing);
+
+            Array<f32x2, 512> output {};
+            CHECK(RenderSamplePreview(processor.sample_preview, output, 48000));
+            f32 peak = 0;
+            for (auto const frame : output)
+                peak = Max(peak, Abs(frame[0]));
+            CHECK(peak > 0.001f);
+
+            // Nothing keeps it alive.
+            StartFrame(table);
+            StartFrame(table);
+            CHECK(!IsAuditioning(table));
+        }
+
+        SUBCASE("shutting down cancels an analysis") { CHECK(!GetItemPreviewShape(table, source)); }
     }
 
     SUBCASE("no source has no shape") { CHECK(!GetItemPreviewShape(table, {})); }

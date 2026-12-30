@@ -14,16 +14,18 @@
 
 struct AudioProcessor;
 
-// Pictures of what a browser item sounds like, made without loading the item: one audio file is decoded on a
-// worker thread and reduced to a few kilobytes describing its shape. The audio itself isn't kept.
+// Pictures of what a browser item sounds like, made without loading the item: one audio file is decoded, or a
+// preset is rendered playing a note, on a worker thread and reduced to a few kilobytes describing its shape.
+// The audio itself isn't kept.
 
-enum class ItemPreviewSourceType : u8 { None, LibraryFile, Waveform };
+enum class ItemPreviewSourceType : u8 { None, LibraryFile, Waveform, Preset };
 
 struct ItemPreviewSource {
     ItemPreviewSourceType type {};
     sample_lib::LibraryId library {}; // LibraryFile.
-    String path {}; // LibraryFile. Only needs to last for the call it's passed to.
+    String path {}; // LibraryFile, Preset. Only needs to last for the call it's passed to.
     WaveformType waveform {}; // Waveform.
+    u64 content_hash {}; // Preset. Presets get saved over, which makes them a different sound.
 };
 
 struct ItemPreviewShape {
@@ -44,10 +46,20 @@ struct ItemPreviewShape {
 
 ItemPreviewShape AnalyseAudioForPreview(Span<f32 const> mono_samples, f32 sample_rate);
 
+// Work belongs to a generation, and is cancelled by moving on to the next one.
+struct ItemPreviewCancellation {
+    bool IsCancelled() const {
+        return current_generation && current_generation->Load(LoadMemoryOrder::Relaxed) != generation;
+    }
+    Atomic<u32> const* current_generation {}; // Null if it can't be cancelled.
+    u32 generation {};
+};
+
 struct ItemPreviewAnalysis {
     u64 key {};
     ItemPreviewSource source {};
     sample_lib_server::Server* server {};
+    ItemPreviewCancellation cancellation {};
 };
 
 Optional<ItemPreviewShape> RunItemPreviewAnalysis(ItemPreviewAnalysis const& request);
@@ -58,8 +70,8 @@ struct ItemPreview {
     ItemPreviewShape shape {};
 };
 
-// Auditioning: hearing an item without loading it. The file is decoded on a worker thread and handed to the
-// processor's SamplePreview, which plays it as it is.
+// Auditioning: hearing an item without loading it. The file is decoded, or the preset rendered, on a worker
+// thread and handed to the processor's SamplePreview, which plays it as it is.
 
 struct ItemAuditionAudio {
     Span<f32x2> frames {}; // From the PageAllocator.
@@ -70,6 +82,8 @@ struct ItemAuditionDecode {
     u64 key {};
     ItemPreviewSource source {};
     sample_lib_server::Server* server {};
+    f32 preset_sample_rate {};
+    ItemPreviewCancellation cancellation {};
     ItemAuditionAudio* audio {}; // Filled in by the worker.
 };
 
@@ -89,7 +103,16 @@ struct ItemPreviewsTable {
     AsyncOperation<ItemPreviewAnalysis, Optional<ItemPreviewShape>> analyses;
     Arena arena {PageAllocator::Instance()};
     HashTable<u64, ItemPreview*> table {};
-    u32 num_analysing {};
+    u32 num_analysing {}; // Not including presets.
+    u32 num_analysing_presets {};
+    Atomic<u32> analyses_generation {};
+    Atomic<u32> auditions_generation {};
+
+    // A preset waits for its samples to load on thread_pool, so it can't be rendered there itself. Every
+    // audition runs here too, with a thread to spare so that it doesn't wait for a preset's analysis. The
+    // threads are started when they're first needed.
+    ThreadPool render_thread_pool {};
+    bool render_threads_started {};
 
     AudioProcessor* processor {}; // Null if there's nothing to audition through.
     AsyncOperation<ItemAuditionDecode, bool> decodes;

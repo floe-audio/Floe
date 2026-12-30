@@ -687,6 +687,7 @@ static void OfferItemToDock(GuiBuilder& builder,
     captured.preview_type = preview_source.type;
     captured.preview_library = preview_source.library;
     captured.preview_waveform = preview_source.waveform;
+    captured.preview_content_hash = preview_source.content_hash;
     // A path that doesn't fit can't be previewed, rather than previewing some other file.
     if (!TryAssign(captured.preview_path, preview_source.path))
         captured.preview_type = ItemPreviewSourceType::None;
@@ -4522,6 +4523,7 @@ static ItemPreviewSource DockPreviewSource(BrowserDock::Content const& content) 
         .library = content.preview_library,
         .path = content.preview_path,
         .waveform = content.preview_waveform,
+        .content_hash = content.preview_content_hash,
     };
 }
 

@@ -271,6 +271,7 @@ struct BrowserDock {
         sample_lib::LibraryId preview_library {};
         BoundedString<400> preview_path {};
         WaveformType preview_waveform {};
+        u64 preview_content_hash {};
     };
 
     Content captured {}; // Built up during a frame.
