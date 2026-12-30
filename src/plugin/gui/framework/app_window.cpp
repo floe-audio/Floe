@@ -6,8 +6,7 @@
 #include <clap/ext/posix-fd-support.h>
 #include <clap/ext/timer-support.h>
 #include <clap/host.h>
-#include <pugl/pugl.h>
-#include <pugl/stub.h>
+#include "gui/windowing/windowing.hpp"
 #include <stb_image_write.h>
 
 #include "base/foundation/foundation.hpp"
@@ -89,7 +88,6 @@ UiSize DefaultUiSizeInternal(UiSize screen_size, f32 dpi) {
     return result;
 }
 
-extern "C" PuglBackend const* puglGlBackend(); // NOLINT
 
 enum class SetTimerType : u8 { Start, Stop };
 

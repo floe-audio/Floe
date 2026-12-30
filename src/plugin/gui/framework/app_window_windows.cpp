@@ -8,12 +8,8 @@
 #include "base/os/undef_windows_macros.h"
 //
 
-#include <pugl/pugl.h>
+#include "gui/windowing/windowing.hpp"
 
-extern "C" {
-#include <types.h> // For PuglView struct definition
-#include <win.h>
-}
 
 #include "base/foundation/foundation.hpp"
 #include "base/os/misc_windows.hpp"

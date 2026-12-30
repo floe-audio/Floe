@@ -12,7 +12,7 @@
 #include "clap/ext/gui.h"
 #include "clap/ext/thread-check.h"
 #include "config.h"
-#include "pugl/pugl.h"
+#include "plugin/gui/windowing/windowing.hpp"
 
 constexpr char const* k_supported_gui_api =
     IS_WINDOWS ? CLAP_WINDOW_API_WIN32 : (IS_MACOS ? CLAP_WINDOW_API_COCOA : CLAP_WINDOW_API_X11);

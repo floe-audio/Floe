@@ -326,8 +326,6 @@ fn applyUniversalSettings(
     step.root_module.addIncludePath(ctx.dep_dr_libs.path(""));
     step.root_module.addIncludePath(ctx.dep_flac.path("include"));
     step.root_module.addIncludePath(ctx.dep_lua.path(""));
-    step.root_module.addIncludePath(b.path("third_party_libs/pugl/include"));
-    step.root_module.addIncludePath(b.path("third_party_libs/pugl/src"));
     step.root_module.addIncludePath(ctx.dep_clap_wrapper.path("include"));
     step.root_module.addIncludePath(ctx.dep_tracy.path("public"));
     step.root_module.addIncludePath(ctx.dep_valgrind_h.path(""));
@@ -1120,50 +1118,46 @@ fn buildVitfx(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Ste
     return lib;
 }
 
-fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
+fn buildWindowing(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
     const lib = ctx.b.addLibrary(.{
         .linkage = .static,
-        .name = "pugl",
+        .name = "windowing",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    const src_path = ctx.b.path("third_party_libs/pugl/src");
+    const src_path = ctx.b.path("src/plugin/gui/windowing");
 
-    const pugl_flags = FlagsBuilder.init(ctx, cfg, .{
+    const cpp_flags = FlagsBuilder.init(ctx, cfg, .{
+        .cpp = true,
         .gen_cdb_fragments = true,
         .minimise_windows = false,
     }).flags.items;
 
     lib.root_module.addCSourceFiles(.{
         .root = src_path,
-        .files = &.{
-            "common.c",
-            "internal.c",
-        },
-        .flags = pugl_flags,
+        .files = &.{"windowing_common.cpp"},
+        .flags = cpp_flags,
     });
 
     switch (cfg.target.os.tag) {
         .windows => {
             lib.root_module.addCSourceFiles(.{
                 .root = src_path,
-                .files = &.{
-                    "win.c",
-                    "win_stub.c",
-                },
-                .flags = pugl_flags,
+                .files = &.{"windowing_windows.cpp"},
+                .flags = cpp_flags,
             });
-            lib.root_module.linkSystemLibrary("opengl32", .{});
             lib.root_module.linkSystemLibrary("gdi32", .{});
         },
         .macos => {
+            var objcpp_flags = FlagsBuilder.init(ctx, cfg, .{
+                .objcpp = true,
+                .gen_cdb_fragments = true,
+            }).flags;
+            // This code manages Objective-C object lifetimes by hand.
+            objcpp_flags.append(ctx.b.allocator, "-fno-objc-arc") catch @panic("OOM");
             lib.root_module.addCSourceFiles(.{
                 .root = src_path,
-                .files = &.{
-                    "mac.m",
-                    "mac_gl.m",
-                    "mac_stub.m",
-                },
-                .flags = pugl_flags,
+                .files = &.{"windowing_mac.mm"},
+                .flags = objcpp_flags.items,
             });
             lib.root_module.addCMacro("PuglWindow", ctx.b.fmt("PuglWindow{d}", .{ctx.floe_version_hash}));
             lib.root_module.addCMacro("PuglWindowDelegate", ctx.b.fmt("PuglWindowDelegate{d}", .{ctx.floe_version_hash}));
@@ -1176,12 +1170,8 @@ fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step
         .linux => {
             lib.root_module.addCSourceFiles(.{
                 .root = src_path,
-                .files = &[_][]const u8{
-                    "x11.c",
-                    "x11_stub.c",
-                    "x11_gl.c",
-                },
-                .flags = pugl_flags,
+                .files = &.{"windowing_x11.cpp"},
+                .flags = cpp_flags,
             });
             lib.root_module.linkSystemLibrary("gl", .{ .use_pkg_config = linux_use_pkg_config });
             lib.root_module.linkSystemLibrary("glx", .{ .use_pkg_config = linux_use_pkg_config });
@@ -1863,7 +1853,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
     fft_convolver: *std.Build.Step.Compile,
     embedded_files: *std.Build.Step.Compile,
     tracy: *std.Build.Step.Compile,
-    pugl: *std.Build.Step.Compile,
+    windowing: *std.Build.Step.Compile,
     stb_image: *std.Build.Step.Compile,
     vitfx: *std.Build.Step.Compile,
     bgfx: *std.Build.Step.Compile,
@@ -2111,7 +2101,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
     lib.root_module.linkLibrary(deps.fft_convolver);
     lib.root_module.addObject(deps.embedded_files);
     lib.root_module.linkLibrary(deps.tracy);
-    lib.root_module.linkLibrary(deps.pugl);
+    lib.root_module.linkLibrary(deps.windowing);
     lib.root_module.linkLibrary(deps.bgfx);
     lib.root_module.addIncludePath(ctx.dep_bx.path("include"));
     lib.root_module.addIncludePath(ctx.dep_bimg.path("include"));
@@ -3272,7 +3262,7 @@ fn doTarget(
     const xxhash = buildXxhash(ctx, cfg);
     const tracy = buildTracy(ctx, cfg);
     const vitfx = buildVitfx(ctx, cfg);
-    const pugl = buildPugl(ctx, cfg);
+    const windowing = buildWindowing(ctx, cfg);
     const debug_info_lib = buildDebugInfo(ctx, cfg);
     const stb_image = buildStbImage(ctx, cfg);
     const dr_wav = buildDrWav(ctx, cfg);
@@ -3317,7 +3307,7 @@ fn doTarget(
         .fft_convolver = fft_convolver,
         .embedded_files = embedded_files,
         .tracy = tracy,
-        .pugl = pugl,
+        .windowing = windowing,
         .stb_image = stb_image,
         .vitfx = vitfx,
         .bgfx = bgfx,

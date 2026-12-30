@@ -15,8 +15,7 @@
 #include <clap/process.h>
 #include <miniaudio.h>
 #include <portmidi.h>
-#include <pugl/pugl.h>
-#include <pugl/stub.h>
+#include "plugin/gui/windowing/windowing.hpp"
 
 #include "base/cli/cli_arg_parse.hpp"
 #include "base/diagnostics/logger.hpp"

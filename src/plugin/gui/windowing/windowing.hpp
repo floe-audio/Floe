@@ -1,19 +1,24 @@
+// Copyright 2012-2022 David Robillard <d@drobilla.net>
+// SPDX-License-Identifier: ISC
+
+#pragma once
+
+// GCC function attributes
+#if defined(__GNUC__)
+#  define PUGL_CONST_FUNC __attribute__((const))
+#  define PUGL_MALLOC_FUNC __attribute__((malloc))
+#else
+#  define PUGL_CONST_FUNC  ///< Only reads its parameters
+#  define PUGL_MALLOC_FUNC ///< Allocates memory
+#endif
+
+// ===== from pugl pugl.h =====
+
 // Copyright 2012-2023 David Robillard <d@drobilla.net>
 // SPDX-License-Identifier: ISC
 
-#ifndef PUGL_PUGL_H
-#define PUGL_PUGL_H
-
-#include <pugl/attributes.h>
-
 #include <stddef.h>
 #include <stdint.h>
-
-#ifndef __cplusplus
-#  include <stdbool.h>
-#endif
-
-PUGL_BEGIN_DECLS
 
 /**
    @defgroup pugl Pugl C API
@@ -1448,6 +1453,52 @@ puglSendEvent(PuglView* view, const PuglEvent* event);
    @}
 */
 
-PUGL_END_DECLS
+// ===== from pugl gl.h =====
 
-#endif // PUGL_PUGL_H
+// Copyright 2012-2023 David Robillard <d@drobilla.net>
+// SPDX-License-Identifier: ISC
+
+/**
+   @defgroup pugl_gl OpenGL
+   OpenGL graphics support.
+   @ingroup pugl
+   @{
+*/
+
+/**
+   OpenGL graphics backend.
+
+   Pass the returned value to puglSetBackend() to draw to a view with OpenGL.
+*/
+PUGL_CONST_FUNC const PuglBackend*
+puglGlBackend(void);
+
+/**
+   @}
+*/
+
+// ===== from pugl stub.h =====
+
+// Copyright 2019-2023 David Robillard <d@drobilla.net>
+// SPDX-License-Identifier: ISC
+
+/**
+   @defgroup pugl_stub Stub
+   Native graphics support.
+   @ingroup pugl
+   @{
+*/
+
+/**
+   Stub graphics backend accessor.
+
+   This backend just creates a simple native window without setting up any
+   portable graphics API.
+*/
+PUGL_CONST_FUNC const PuglBackend*
+puglStubBackend(void);
+
+/**
+   @}
+*/
+

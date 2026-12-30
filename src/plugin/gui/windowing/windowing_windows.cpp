@@ -1,12 +1,64 @@
+// Copyright 2012-2022 David Robillard <d@drobilla.net>
+// SPDX-License-Identifier: ISC
+
+#include "windowing_internal.hpp"
+
+
+
+
+#include <windows.h>
+
+#include <stdbool.h>
+
+typedef PIXELFORMATDESCRIPTOR PuglWinPFD;
+
+struct PuglWorldInternalsImpl {
+  double timerFrequency;
+};
+
+struct PuglInternalsImpl {
+  PuglWinPFD              pfd;
+  int                     pfId;
+  HWND                    hwnd;
+  HCURSOR                 cursor;
+  HDC                     hdc;
+  PAINTSTRUCT             paint;
+  PuglBlob                clipboard;
+  PuglSurface*            surface;
+  double                  scaleFactor;
+  bool                    mapped;
+  bool                    mouseTracked;
+  bool                    minimized;
+  bool                    maximized;
+  HWND                    lastFocus;
+  HHOOK                   keyboardHook;
+  bool                    wantsAllKeyboardEvents;
+  PuglKeyboardEventFilter keyboardEventFilter;
+};
+
+PuglWinPFD
+puglWinGetPixelFormatDescriptor(const PuglHints hints);
+
+PUGL_WARN_UNUSED_RESULT PuglStatus
+puglWinCreateWindow(PuglView* view, const char* title, HWND* hwnd, HDC* hdc);
+
+PUGL_WARN_UNUSED_RESULT PuglStatus
+puglWinConfigure(PuglView* view);
+
+PUGL_WARN_UNUSED_RESULT PuglStatus
+puglWinEnter(PuglView* view, const PuglExposeEvent* expose);
+
+PUGL_WARN_UNUSED_RESULT PuglStatus
+puglWinLeave(PuglView* view, const PuglExposeEvent* expose);
+
+
+// ===== from pugl win.c =====
+
 // Copyright 2012-2023 David Robillard <d@drobilla.net>
 // SPDX-License-Identifier: ISC
 
-#include "win.h"
 
-#include "internal.h"
-#include "platform.h"
 
-#include <pugl/pugl.h>
 
 #include <windows.h>
 #include <windowsx.h>
@@ -1577,4 +1629,41 @@ puglSetWantsAllKeyboardEvents(PuglView*               view,
     removeKeyboardHook(view);
     return PUGL_SUCCESS;
   }
+}
+
+// ===== from pugl win_stub.c =====
+
+// Copyright 2012-2021 David Robillard <d@drobilla.net>
+// SPDX-License-Identifier: ISC
+
+
+
+static PuglStatus
+puglWinStubConfigure(PuglView* view)
+{
+  return puglWinConfigure(view);
+}
+
+static PuglStatus
+puglWinStubEnter(PuglView* view, const PuglExposeEvent* expose)
+{
+  return puglWinEnter(view, expose);
+}
+
+static PuglStatus
+puglWinStubLeave(PuglView* view, const PuglExposeEvent* expose)
+{
+  return puglWinLeave(view, expose);
+}
+
+const PuglBackend*
+puglStubBackend(void)
+{
+  static const PuglBackend backend = {puglWinStubConfigure,
+                                      puglStubCreate,
+                                      puglStubDestroy,
+                                      puglWinStubEnter,
+                                      puglWinStubLeave};
+
+  return &backend;
 }

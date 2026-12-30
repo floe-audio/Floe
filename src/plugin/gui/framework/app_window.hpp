@@ -6,7 +6,7 @@
 #include <clap/ext/posix-fd-support.h>
 #include <clap/ext/timer-support.h>
 #include <clap/host.h>
-#include <pugl/pugl.h>
+#include "gui/windowing/windowing.hpp"
 
 #include "base/foundation/foundation.hpp"
 
