@@ -53,6 +53,7 @@ For instance: 0.0.1. Don't change the headings.
 - AU: fix a DAW crash that could happen when Floe is removed while its window is open
 - VST3: fix a rare error on Windows when a DAW scans Floe
 - Fix silence in DAWs that report their buffer sizes the wrong way round
+- Fix a pause when removing the last Floe from a project, closing a project or scanning plugins. It could last several seconds on a slow or blocked internet connection
 - Fix a crash when changing Instrument while the arpeggiator's Auto Rate is on
 - Fix the Sine waveform slowly gaining a faint hiss the longer a note was held, and make it a purer tone overall
 - Fix waveform layers (Sine, White Noise) sometimes cutting off other notes when keys are released while many voices are playing

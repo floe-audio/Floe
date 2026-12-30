@@ -763,6 +763,20 @@ ErrorCodeOr<void> WriteFeedbackToFile(Sentry& sentry, FeedbackEvent const& feedb
     return file_writer.Flush();
 }
 
+ErrorCodeOr<void> WriteSessionEndToFile(Sentry& sentry) {
+    if constexpr (!k_online_reporting) return k_success;
+
+    ArenaStartingFixed<1000> arena {PageAllocator::Instance()};
+    AllocatingWriter session_update {arena};
+    EnvelopeWriter session_writer {.writer = &session_update.writer};
+    TRY(EnvelopeAddSessionUpdate(sentry, session_writer, SessionStatus::EndedNormally));
+    if (!session_update.Written().size) return k_success; // The session had already ended.
+
+    auto file = TRY(OpenEnvelopeFileAndAddHeader(sentry));
+    TRY(file.Write(session_update.Written()));
+    return k_success;
+}
+
 ErrorCodeOr<void> ConsumeAndSubmitDisasterFiles(Sentry& sentry,
                                                 String folder,
                                                 Arena& scratch_arena,

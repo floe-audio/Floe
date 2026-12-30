@@ -61,6 +61,13 @@ static bool EndRequestedDuringStartupDelay(BackgroundQueue& queue) {
     }
 }
 
+static void WriteQueuedItemsToFile(BackgroundQueue& queue, Sentry& sentry) {
+    while (auto const error = queue.queue.TryPop())
+        if (error->level >= ErrorEvent::Level::Error) auto _ = WriteErrorToFile(sentry, *error);
+    while (auto const feedback = queue.feedback_queue.TryPop())
+        auto _ = WriteFeedbackToFile(sentry, *feedback);
+}
+
 static void BackgroundThread(BackgroundQueue& queue) {
     auto& sentry = InitGlobalSentry(ParseDsnOrThrow(k_dsn));
 
@@ -91,9 +98,11 @@ static void BackgroundThread(BackgroundQueue& queue) {
         session_started = true;
     }
 
-    while (true) {
+    while (!queue.end_thread.Load(LoadMemoryOrder::Acquire)) {
         queue.signaller.WaitUntilSignalledOrSpurious(1000u);
         scratch_arena.Reset();
+
+        if (queue.end_thread.Load(LoadMemoryOrder::Acquire)) break;
 
         bool repeat = false;
         if (auto error = queue.queue.TryPop()) {
@@ -139,17 +148,14 @@ static void BackgroundThread(BackgroundQueue& queue) {
             repeat = true;
         }
         if (repeat) queue.signaller.Signal();
+    }
 
-        auto const end = queue.end_thread.Load(LoadMemoryOrder::Acquire);
-        if (end && session_started && online_reporting()) {
-            AllocatingWriter envelope {scratch_arena};
-            EnvelopeWriter writer = {.writer = &envelope.writer};
-            MUST(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::EndedNormally));
-            if (envelope.Written().size)
-                auto _ = Submit(scratch_arena, sentry, envelope.WrittenString(), writer);
-        }
-
-        if (end) break;
+    // Shutdown is waiting for us, so what's left goes to file rather than the network. It's submitted the
+    // next time this thread runs for long enough, in this process or another.
+    WriteQueuedItemsToFile(queue, sentry);
+    if (session_started && online_reporting()) {
+        if (auto const o = WriteSessionEndToFile(sentry); o.HasError())
+            LogError(ModuleName::ErrorReporting, "Failed to write session end to file: {}", o.Error());
     }
 }
 
@@ -179,12 +185,9 @@ PUBLIC void WaitForThreadEnd(BackgroundQueue& queue) {
     ASSERT_EQ(queue.end_thread.Load(LoadMemoryOrder::Acquire), true);
     if (queue.thread.Joinable()) queue.thread.Join();
 
-    // it's possible there's still messages in the queue, let's write them to file
+    // Items can be queued after the thread's last look, or it might not have got as far as looking.
     SentryOrFallback sentry;
-    while (auto const error = queue.queue.TryPop())
-        if (error->level >= ErrorEvent::Level::Error) auto _ = WriteErrorToFile(*sentry, *error);
-    while (auto const feedback = queue.feedback_queue.TryPop())
-        auto _ = WriteFeedbackToFile(*sentry, *feedback);
+    detail::WriteQueuedItemsToFile(queue, *sentry);
 }
 
 // thread-safe, not signal-safe

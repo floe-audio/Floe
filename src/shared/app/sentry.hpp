@@ -278,6 +278,9 @@ ErrorCodeOr<void> WriteErrorToFile(Sentry& sentry, ErrorEvent const& event);
 
 ErrorCodeOr<void> WriteFeedbackToFile(Sentry& sentry, FeedbackEvent const& feedback);
 
+// Ends the session without using the network: ConsumeAndSubmitErrorFiles submits the file later.
+ErrorCodeOr<void> WriteSessionEndToFile(Sentry& sentry);
+
 // These submit one file at a time, each blocking on the network. They stop before the next file once
 // stop_requested is set.
 ErrorCodeOr<void> ConsumeAndSubmitDisasterFiles(Sentry& sentry,
