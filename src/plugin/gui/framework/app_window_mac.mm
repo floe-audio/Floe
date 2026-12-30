@@ -256,32 +256,28 @@ static NSScreen* ResolveScreen(void* native_window) {
     return s;
 }
 
-Optional<UiSize> ScreenSizePhysicalPixels(PuglWorld*, void* native_window) {
+// The sizes here are in points: on macOS, CLAP pixels are logical.
+
+Optional<UiSize> ScreenSizeClapPixels(PuglWorld*, void* native_window) {
     auto const screen = ResolveScreen(native_window);
     if (!screen) return k_nullopt;
 
-    auto const backing_scale = [screen backingScaleFactor];
-    if (backing_scale <= 0) return k_nullopt;
-
     auto const size = [screen frame].size;
     if (size.width <= 0 || size.height <= 0) return k_nullopt;
+    if (size.width > LargestRepresentableValue<u16>() || size.height > LargestRepresentableValue<u16>())
+        return k_nullopt;
 
-    return UiSize {
-        CheckedCast<u16>(size.width * backing_scale),
-        CheckedCast<u16>(size.height * backing_scale),
-    };
+    return UiSize {(u16)size.width, (u16)size.height};
 }
 
-UiSize DefaultUiSizeFromDpi(void* native_window) {
+UiSize DefaultClapSize(void* native_window) {
     auto const screen = ({
         NSScreen* s = ResolveScreen(native_window);
         if (!s) return SizeWithAspectRatio(600, k_gui_aspect_ratio);
         s;
     });
 
-    auto const backing_scale = [screen backingScaleFactor];
-
-    auto const dpi = ({
+    auto const points_per_inch = ({
         CGFloat v = 0.0;
         auto const description = [screen deviceDescription];
         NSNumber* const screen_number = description[@"NSScreenNumber"];
@@ -291,30 +287,48 @@ UiSize DefaultUiSizeFromDpi(void* native_window) {
             auto const physical_size_mm = CGDisplayScreenSize(display_id);
 
             if (physical_size_mm.width > 0 && physical_size_mm.height > 0) {
-                auto const logical_pixel_size = [[description objectForKey:NSDeviceSize] sizeValue];
-                if (logical_pixel_size.width > 0) {
-                    // logical_pixel_size is in logical pixels, physical_size_mm is in mm
-                    // Convert mm to inches: divide by 25.4
-                    // Calculate logical pixels per inch, then multiply by backing scale for physical pixels
-                    // per inch
-                    v = (logical_pixel_size.width / (physical_size_mm.width / 25.4)) * backing_scale;
-                }
+                auto const size_points = [[description objectForKey:NSDeviceSize] sizeValue];
+                if (size_points.width > 0) v = size_points.width / (physical_size_mm.width / 25.4);
             }
         }
 
-        if (v <= 0) v = 72.0 * backing_scale;
+        if (v <= 2 || v >= 2000) v = 72.0;
         v;
     });
 
     auto const screen_size = ({
         auto const s = [screen frame].size;
         UiSize {
-            CheckedCast<u16>(s.width * backing_scale),
-            CheckedCast<u16>(s.height * backing_scale),
+            (u16)Clamp<CGFloat>(s.width, 0, LargestRepresentableValue<u16>()),
+            (u16)Clamp<CGFloat>(s.height, 0, LargestRepresentableValue<u16>()),
         };
     });
 
-    return DefaultUiSizeInternal(screen_size, (f32)dpi);
+    return DefaultUiSizeInternal(screen_size, (f32)points_per_inch);
+}
+
+f64 ScaleFactor(AppWindow const& window, void* native_parent_hint) {
+    // Once realised we must use the same scale factor as Pugl does, because Pugl uses it to convert the
+    // physical sizes we give it into the view's frame, and to convert mouse positions.
+    if (window.view && puglGetNativeView(window.view)) return puglGetScaleFactor(window.view);
+
+    auto const parent =
+        native_parent_hint ? native_parent_hint : (window.view ? (void*)puglGetParent(window.view) : nullptr);
+    auto const screen = ResolveScreen(parent);
+    return screen ? [screen backingScaleFactor] : 1.0;
+}
+
+void OnSizeApplied(AppWindow& window) {
+    auto const wrapper_view = (__bridge NSView*)(void*)puglGetNativeView(window.view);
+    if (!wrapper_view) return;
+
+    // Pugl sizes its wrapper view using the screen's scale factor, but the draw view inside it using the
+    // view's own backing scale. When those disagree (the view isn't in a window yet, or its window is
+    // between displays) the draw view ends up a different size to the wrapper: the GUI is drawn zoomed-in
+    // and cropped, or shrunk into a corner. Autoresizing then preserves the difference. The draw view should
+    // always exactly fill the wrapper.
+    for (NSView* draw_view in wrapper_view.subviews)
+        if (!NSEqualRects(draw_view.frame, wrapper_view.bounds)) [draw_view setFrame:wrapper_view.bounds];
 }
 
 void InitNativeState(AppWindow& window) { window.native_state = new NativeAppWindowState {}; }

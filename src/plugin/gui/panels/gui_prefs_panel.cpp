@@ -578,8 +578,12 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
             if (gui_setting == GuiPreference::WindowWidth) {
                 auto const& int_info = desc.value_requirements.Get<prefs::Descriptor::IntRequirements>();
                 auto const stored = prefs::GetValue(context.prefs, desc);
-                auto const width_pixels =
-                    stored.is_default ? (s64)GuiIo().in.window_size.width : stored.value.Get<s64>();
+                auto const logical_width =
+                    stored.is_default
+                        ? (s64)LogicalWidthFromClapWidth(
+                              ClapSizeFromPhysicalSize(GuiIo().in.window_size, GuiIo().in.window_scale).width,
+                              GuiIo().in.window_scale)
+                        : stored.value.Get<s64>();
                 if (auto const v =
                         IntField(builder,
                                  options_rhs_column,
@@ -587,7 +591,7 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
                                      .label = "Window size",
                                      .tooltip = desc.long_description,
                                      .width = k_settings_int_field_width,
-                                     .value = width_pixels / k_window_width_step,
+                                     .value = logical_width / k_window_width_step,
                                      .constrainer =
                                          [&int_info](s64 steps) {
                                              s64 pixels;

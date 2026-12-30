@@ -354,7 +354,14 @@ static void DoResizeCorner(GuiState& g) {
         };
 
         if (auto const new_size = NearestAspectRatioSizeInsideSize32(ui_size, k_gui_aspect_ratio))
-            prefs::SetValue(g.prefs, desc, (s64)new_size->width);
+            // The mouse works in physical pixels; the preference is in logical pixels.
+            prefs::SetValue(g.prefs,
+                            desc,
+                            (s64)LogicalWidthFromClapWidth(
+                                ClapSizeFromPhysicalSize({(u16)Min<u32>(new_size->width, k_max_gui_width), 0},
+                                                         frame_input.window_scale)
+                                    .width,
+                                frame_input.window_scale));
     }
 
     DrawResizeCornerGrip(imgui,

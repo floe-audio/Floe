@@ -55,6 +55,7 @@ struct AppWindow {
     bool inside_update {};
     bool first_update_made {};
     bool wanted_focus_last_update {};
+    WindowSizeState size_state {};
     Arena file_picker_result_arena {Malloc::Instance()};
     NativeAppWindowState* native_state;
 };
@@ -73,9 +74,21 @@ extern ErrorCodeCategory const app_window_error_code;
 
 inline ErrorCodeCategory const& ErrorCategoryForEnum(AppWindowErrorCode) { return app_window_error_code; }
 
-UiSize DefaultUiSize(AppWindow& window);
+// See app_window_sizes.hpp for the units used here. native_parent_hint is used to find the right display
+// before the window exists; it may be null.
 
-// Physical pixels. Resolves the screen via the realised view if available, else the given hint (e.g. the
+// Physical pixels per logical pixel, for the display the window is on. Before the window is on a display
+// it's a best guess.
+f64 ScaleFactor(AppWindow& window, void* native_parent_hint = nullptr);
+WindowScale ScaleOfWindow(AppWindow& window, void* native_parent_hint = nullptr);
+
+// The size for a window when the user hasn't chosen one, CLAP pixels.
+UiSize DefaultClapSize(AppWindow& window, void* native_parent_hint = nullptr);
+
+// The size from the user's preferences, else the default; bounded to the screen. CLAP pixels.
+UiSize PreferredClapSize(AppWindow& window, void* native_parent_hint = nullptr);
+
+// CLAP pixels. Resolves the screen via the realised view if available, else the given hint (e.g. the
 // parent window), else platform fallbacks.
 Optional<UiSize> ScreenSizeForWindow(AppWindow& window, void* native_handle_hint = nullptr);
 
@@ -93,8 +106,19 @@ void OnPosixFd(AppWindow& window, int fd);
 
 ErrorCodeOr<void> SetParent(AppWindow& window, clap_window_t const& parent);
 
-// Size is in pixels on all OS.
-bool SetSize(AppWindow& window, UiSize new_size);
+// CLAP pixels.
+bool SetClapSize(AppWindow& window, UiSize new_size);
+UiSize GetClapSize(AppWindow& window, void* native_parent_hint = nullptr);
+
+// Asks the host to resize our window. If it accepts, the size is applied: the host doesn't have to call
+// set_size.
+bool RequestClapSizeFromHost(AppWindow& window, UiSize new_size);
+
+// If the scale factor isn't the one the window's size was configured with, resizes so that the window
+// looks the same size as before. Returns true if anything changed.
+bool SyncSizeWithScaleFactor(AppWindow& window);
+
+// Physical pixels.
 
 UiSize GetSize(AppWindow& window);
 
@@ -120,10 +144,17 @@ bool NativeFilePickerOnClientMessage(AppWindow& window, uintptr data1, uintptr d
 bool PollNativeFilePicker(AppWindow& window);
 
 f64 DoubleClickTimeMs(AppWindow const& window);
-UiSize DefaultUiSizeFromDpi(void* native_window);
+// Physical pixels per logical pixel. Only called for windows that aren't offscreen.
+f64 ScaleFactor(AppWindow const& window, void* native_parent_hint);
 
-// Physical pixels. native_window is a best-effort hint for which monitor; may be null.
-Optional<UiSize> ScreenSizePhysicalPixels(PuglWorld* world, void* native_window);
+// CLAP pixels. native_window is a best-effort hint for which monitor; may be null.
+UiSize DefaultClapSize(void* native_window);
+
+// Called after a size has been given to Pugl for a realised view.
+void OnSizeApplied(AppWindow& window);
+
+// CLAP pixels. native_window is a best-effort hint for which monitor; may be null.
+Optional<UiSize> ScreenSizeClapPixels(PuglWorld* world, void* native_window);
 
 // Linux only
 int FdFromPuglWorld(PuglWorld* world);

@@ -22,4 +22,6 @@ prefs::Descriptor SettingDescriptor(GuiPreference);
 // Resolves the ShowCutoffInSemitones preference. Only affects params with flags.cutoff_frequency set.
 bool ShowCutoffInSemitones(prefs::Preferences const&);
 
-Optional<UiSize> DesiredWindowSize(prefs::Preferences const&);
+// The user's chosen window width in logical pixels, if they have one. The scale factor is only used to
+// convert a width saved by an older version of Floe.
+Optional<u16> DesiredLogicalWindowWidth(prefs::Preferences const&, f64 scale_factor);

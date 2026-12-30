@@ -29,14 +29,21 @@ f64 DoubleClickTimeMs(AppWindow const&) {
     return 300.0;
 }
 
-UiSize DefaultUiSizeFromDpi(void*) {
+// Set once, from the Xft.dpi resource, when the Pugl world is created.
+f64 ScaleFactor(AppWindow const& window, void*) {
+    return window.view ? puglGetScaleFactor(window.view) : 1.0;
+}
+
+void OnSizeApplied(AppWindow&) {}
+
+UiSize DefaultClapSize(void*) {
     return SizeWithAspectRatio(CheckedCast<u16>(k_default_gui_width_inches * k_default_dpi),
                                k_gui_aspect_ratio);
 }
 
 // NOTE: this is the X11 virtual screen, which spans all monitors in a multi-monitor setup. Per-monitor
 // bounds would need XRandR.
-Optional<UiSize> ScreenSizePhysicalPixels(PuglWorld* world, void*) {
+Optional<UiSize> ScreenSizeClapPixels(PuglWorld* world, void*) {
     if (!world) return k_nullopt;
     auto display = (Display*)puglGetNativeWorld(world);
     if (!display) return k_nullopt;

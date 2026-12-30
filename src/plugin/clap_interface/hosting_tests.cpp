@@ -18,6 +18,14 @@
 #include "clap_interface/plugin.hpp"
 #include "dsp/midi.hpp"
 
+#if IS_LINUX
+#define KeyCode XKeyCode
+#define Font    XFont
+#include <X11/Xlib.h>
+#undef KeyCode
+#undef Font
+#endif
+
 struct TestHost {
     clap_host_params const host_params {
         .rescan =
@@ -44,10 +52,12 @@ struct TestHost {
                 ASSERT(test_host.plugin_created);
             },
         .request_resize =
-            [](clap_host_t const* h, uint32_t, uint32_t) {
+            [](clap_host_t const* h, uint32_t width, uint32_t height) {
                 auto& test_host = *(TestHost*)h->host_data;
                 ASSERT(test_host.plugin_created);
-                return false;
+                ++test_host.num_resize_requests;
+                test_host.last_resize_request = {width, height};
+                return test_host.accept_resize_requests;
             },
 
         .request_show = [](clap_host_t const*) { return false; },
@@ -133,6 +143,9 @@ struct TestHost {
     FloeClapExtensionHost floe_host_ext {};
     BoundedArray<clap_id, 4> timer_ids {};
     clap_id next_timer_id {};
+    bool accept_resize_requests = false;
+    u32 num_resize_requests = 0;
+    UiSize32 last_resize_request {};
     bool plugin_created = false;
 };
 
@@ -1020,6 +1033,127 @@ TEST_CASE(TestHostingClap) {
                                          .capture_output = true,
                                      });
                 }
+
+#if IS_LINUX
+                // A real window, so it's opt-in: it flashes up on a desktop and needs a working X11
+                // display and graphics driver, which CI machines rarely have.
+                SUBCASE("gui window follows the scale factor") {
+                    auto const gui = (clap_plugin_gui const*)plugin->get_extension(plugin, CLAP_EXT_GUI);
+                    REQUIRE(gui);
+                    auto const display =
+                        GetEnvironmentVariable("FLOE_TEST_WINDOWED_GUI", tester.scratch_arena)
+                            ? XOpenDisplay(nullptr)
+                            : nullptr;
+                    if (display) {
+                        DEFER { XCloseDisplay(display); };
+                        auto const parent = XCreateSimpleWindow(display,
+                                                                DefaultRootWindow(display),
+                                                                0,
+                                                                0,
+                                                                1000,
+                                                                700,
+                                                                0,
+                                                                0,
+                                                                0);
+                        DEFER {
+                            XDestroyWindow(display, parent);
+                            XFlush(display);
+                        };
+                        XMapWindow(display, parent);
+                        XFlush(display);
+
+                        // The plugin reads the scale factor from the OS, which we can't change here, so
+                        // we stand in for the OS.
+                        auto& display_scale_factor = test_host.floe_host_ext.scale_factor_for_testing;
+                        display_scale_factor = 1;
+                        DEFER { display_scale_factor = 0; };
+
+                        REQUIRE(gui->create(plugin, CLAP_WINDOW_API_X11, false));
+                        DEFER { gui->destroy(plugin); };
+
+                        auto const timer_ext =
+                            (clap_plugin_timer_support const*)plugin->get_extension(plugin,
+                                                                                    CLAP_EXT_TIMER_SUPPORT);
+                        REQUIRE(timer_ext);
+
+                        auto const size = [&]() {
+                            u32 width = 0;
+                            u32 height = 0;
+                            REQUIRE(gui->get_size(plugin, &width, &height));
+                            return UiSize32 {width, height};
+                        };
+
+                        // The window's size arrives asynchronously from the X server.
+                        auto const wait_for_size = [&](UiSize32 expected) {
+                            for (auto _ : Range(300)) {
+                                if (test_host.callback_requested.Exchange(false, RmwMemoryOrder::Relaxed))
+                                    plugin->on_main_thread(plugin);
+                                auto const timer_ids = test_host.timer_ids;
+                                for (auto const timer_id : timer_ids)
+                                    timer_ext->on_timer(plugin, timer_id);
+                                if (size() == expected) return true;
+                                SleepThisThread(10);
+                            }
+                            return false;
+                        };
+
+                        // Choose the size rather than use the saved preference, so that the test is the
+                        // same on any machine.
+                        REQUIRE(gui->set_size(plugin, 800, 560));
+                        CHECK(size() == UiSize32 {800, 560});
+
+                        clap_window_t const parent_window {.api = CLAP_WINDOW_API_X11, .x11 = parent};
+                        REQUIRE(gui->set_parent(plugin, &parent_window));
+                        REQUIRE(gui->show(plugin));
+                        REQUIRE(wait_for_size({800, 560}));
+
+                        // A scale factor from the host is ignored.
+                        CHECK(!gui->set_scale(plugin, 2.0));
+                        CHECK(wait_for_size({800, 560}));
+                        CHECK_EQ(test_host.num_resize_requests, 0u);
+
+                        // On X11 CLAP pixels are physical, so keeping the window looking the same size
+                        // on a display with twice the scale factor needs twice the pixels: the host is
+                        // asked, and when it accepts the window is resized.
+                        test_host.accept_resize_requests = true;
+                        display_scale_factor = 2;
+                        REQUIRE(wait_for_size({1600, 1120}));
+                        CHECK_EQ(test_host.num_resize_requests, 1u);
+                        CHECK(test_host.last_resize_request == UiSize32 {1600, 1120});
+
+                        display_scale_factor = 1.5;
+                        REQUIRE(wait_for_size({1200, 840}));
+                        CHECK(test_host.last_resize_request == UiSize32 {1200, 840});
+
+                        // A host-driven resize is taken as-is whatever the scale factor.
+                        auto const requests_before_set_size = test_host.num_resize_requests;
+                        REQUIRE(gui->set_size(plugin, 900, 630));
+                        REQUIRE(wait_for_size({900, 630}));
+                        CHECK_EQ(test_host.num_resize_requests, requests_before_set_size);
+
+                        // 900 at 1.5x is 600 logical pixels.
+                        display_scale_factor = 1;
+                        REQUIRE(wait_for_size({600, 420}));
+                        CHECK(test_host.last_resize_request == UiSize32 {600, 420});
+
+                        // A host that refuses is asked once; the window stays as the host has it.
+                        test_host.accept_resize_requests = false;
+                        auto const requests_before_refusal = test_host.num_resize_requests;
+                        display_scale_factor = 2;
+                        for (auto _ : Range(20)) {
+                            auto const timer_ids = test_host.timer_ids;
+                            for (auto const timer_id : timer_ids)
+                                timer_ext->on_timer(plugin, timer_id);
+                            SleepThisThread(5);
+                        }
+                        CHECK_EQ(test_host.num_resize_requests, requests_before_refusal + 1);
+                        CHECK_EQ(test_host.num_resize_requests, requests_before_refusal + 1);
+                        CHECK(size() == UiSize32 {600, 420});
+
+                        REQUIRE(gui->hide(plugin));
+                    }
+                }
+#endif
 
                 SUBCASE("gui basic") {
                     // On CI machines, X11 is rarely available and so creating a GUI will fail. We got

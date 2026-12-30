@@ -717,6 +717,10 @@ static void UpdateAndRender(AppWindow& window) {
     window.frame_state.native_window = native_window;
     window.frame_state.window_size = window_size;
     window.frame_state.pugl_view = window.view;
+    window.frame_state.window_scale = {
+        .scale_factor = window.size_state.configured_physical_size ? window.size_state.configured_scale_factor
+                                                                   : ScaleFactor(window),
+    };
 
     constexpr auto k_points_in_width = 1000.0f; // 1000 just because it's easy to work with
     window.frame_state.pixels_per_ww = (f32)window.frame_state.window_size.width / k_points_in_width;
@@ -860,6 +864,8 @@ static void UpdateAndRender(AppWindow& window) {
     window.first_update_made = true;
 }
 
+static void SaveWindowWidthPreference(AppWindow& window);
+
 static PuglStatus EventHandler(PuglView* view, PuglEvent const* event) {
     ZoneScoped;
     ZoneNameF("%s", PuglEventString(event->type));
@@ -894,16 +900,14 @@ static PuglStatus EventHandler(PuglView* view, PuglEvent const* event) {
                 auto const& configure = event->configure;
 
                 // Despite our best efforts, the window size might not be ideal for us. The OS can allow
-                // windows to be resized to non-aspect-ratio sizes or tiny sizes. We need to handle this. We
-                // save the size in the preferences because it's likely that this size is the user's request.
-                // The prefs descriptor will constrain the width to a valid number, we can just pass it
-                // anything. We deliberately store the actual size unclamped; screen-clamping happens
-                // wherever the preference is applied.
-                prefs::SetValue(window.prefs,
-                                SettingDescriptor(GuiPreference::WindowWidth),
-                                (s64)configure.width,
-                                {.dont_send_on_change_event = true});
-
+                // windows to be resized to non-aspect-ratio sizes or tiny sizes. We need to handle this.
+                //
+                // The scale factor is read now rather than cached because it's the one that Pugl and the
+                // OS used to arrive at this physical size.
+                OnWindowConfigured(window.size_state,
+                                   {(u16)configure.width, (u16)configure.height},
+                                   ScaleFactor(window));
+                SaveWindowWidthPreference(window);
                 break;
             }
 
@@ -964,6 +968,10 @@ static PuglStatus EventHandler(PuglView* view, PuglEvent const* event) {
             case PUGL_TIMER: {
                 if (event->timer.id == window.k_pugl_timer_id) {
                     post_redisplay = IsUpdateNeeded(window);
+                    // There's no reliable notification for the scale factor changing (the window moving
+                    // to another display, or first appearing on one) across all platforms and hosts, and
+                    // checking is cheap.
+                    if (SyncSizeWithScaleFactor(window)) post_redisplay = true;
                     if (native::PollNativeFilePicker(window)) post_redisplay = true;
                 }
                 break;
@@ -1001,17 +1009,175 @@ static PuglStatus EventHandler(PuglView* view, PuglEvent const* event) {
     }
 }
 
-UiSize DefaultUiSize(AppWindow& window) {
-    return native::DefaultUiSizeFromDpi((void*)puglGetNativeView(window.view));
+static bool HostProvidesWorld(AppWindow const& window) {
+    auto const floe_host = CustomFloeHost(window.host);
+    return floe_host && floe_host->pugl_world;
+}
+
+// Always from the OS, for the display the window is on. A host can tell us a scale factor through CLAP's
+// set_scale, but not every host or plugin-format wrapper does, and we can't check those that do.
+f64 ScaleFactor(AppWindow& window, void* native_parent_hint) {
+    if (window.offscreen) return 1;
+    if (auto const floe_host = CustomFloeHost(window.host);
+        floe_host && IsUsableScaleFactor(floe_host->scale_factor_for_testing))
+        return floe_host->scale_factor_for_testing;
+    auto const scale_factor = native::ScaleFactor(window, native_parent_hint);
+    return IsUsableScaleFactor(scale_factor) ? scale_factor : 1.0;
+}
+
+WindowScale ScaleOfWindow(AppWindow& window, void* native_parent_hint) {
+    return {.scale_factor = ScaleFactor(window, native_parent_hint)};
+}
+
+static bool HostFixesWindowSize(AppWindow const& window) {
+    auto const floe_host = CustomFloeHost(window.host);
+    return floe_host && floe_host->fixed_window_size;
+}
+
+static bool ViewIsRealised(AppWindow const& window) { return window.view && puglGetNativeView(window.view); }
+
+static void* NativeHandleForScreen(AppWindow& window, void* native_parent_hint) {
+    void* handle = window.view ? (void*)puglGetNativeView(window.view) : nullptr;
+    if (!handle) handle = native_parent_hint;
+    if (!handle && window.view) handle = (void*)puglGetParent(window.view);
+    return handle;
+}
+
+UiSize DefaultClapSize(AppWindow& window, void* native_parent_hint) {
+    return native::DefaultClapSize(NativeHandleForScreen(window, native_parent_hint));
 }
 
 Optional<UiSize> ScreenSizeForWindow(AppWindow& window, void* native_handle_hint) {
-    void* handle = window.view ? (void*)puglGetNativeView(window.view) : nullptr;
-    if (!handle) handle = native_handle_hint;
-    return native::ScreenSizePhysicalPixels(window.world, handle);
+    return native::ScreenSizeClapPixels(window.world, NativeHandleForScreen(window, native_handle_hint));
 }
 
-static constexpr u16 k_invalid_size = 12345;
+UiSize PreferredClapSize(AppWindow& window, void* native_parent_hint) {
+    auto const scale = ScaleOfWindow(window, native_parent_hint);
+    auto const logical_width = DesiredLogicalWindowWidth(window.prefs, scale.scale_factor);
+    auto const size = logical_width ? ClapSizeFromLogicalWidth(*logical_width, scale)
+                                    : DefaultClapSize(window, native_parent_hint);
+    if (window.offscreen) return size;
+    return ClampWindowSizeToScreen(size, ScreenSizeForWindow(window, native_parent_hint));
+}
+
+static void SaveWindowWidthPreference(AppWindow& window) {
+    auto const clap_size = CurrentClapSize(window.size_state);
+    if (!clap_size) return;
+    WindowScale const scale {.scale_factor = window.size_state.configured_scale_factor};
+    // The OS can give us sizes that we can't use; they're not something to remember.
+    if (!IsUsableClapSize(*clap_size, scale)) return;
+    // We save the actual size because it's likely that this size is the user's request. The preference is
+    // stored unclamped; screen-clamping happens wherever the preference is applied.
+    prefs::SetValue(window.prefs,
+                    SettingDescriptor(GuiPreference::WindowWidth),
+                    (s64)LogicalWidthFromClapWidth(clap_size->width, scale),
+                    {.dont_send_on_change_event = true});
+}
+
+static bool ApplyClapSizeToView(AppWindow& window, UiSize clap_size) {
+    auto const physical_size = PhysicalSizeFromClapSize(clap_size, ScaleOfWindow(window));
+    if (!ViewIsRealised(window)) {
+        // The size the view is created with.
+        return puglSetSizeHint(window.view, PUGL_DEFAULT_SIZE, physical_size.width, physical_size.height) ==
+               PUGL_SUCCESS;
+    }
+    // With no usable scale factor (the host's window is off every screen, say) Pugl can't size the view.
+    // The size is kept in requested_clap_size and applied by SyncSizeWithScaleFactor once there is one.
+    if (!IsUsableScaleFactor(native::ScaleFactor(window, nullptr))) return true;
+
+    auto const status =
+        puglSetSizeHint(window.view, PUGL_CURRENT_SIZE, physical_size.width, physical_size.height);
+    native::OnSizeApplied(window);
+    return status == PUGL_SUCCESS;
+}
+
+bool SetClapSize(AppWindow& window, UiSize new_size) {
+    if (window.offscreen) {
+        window.offscreen_size = new_size;
+        return true;
+    }
+    window.size_state.requested_clap_size = new_size;
+    window.size_state.requested_scale_factor = 0;
+    return ApplyClapSizeToView(window, new_size);
+}
+
+UiSize GetClapSize(AppWindow& window, void* native_parent_hint) {
+    if (window.offscreen) return window.offscreen_size;
+    if (auto const size = CurrentClapSize(window.size_state)) return *size;
+    // What we tell the host is binding: it sizes its window from it. Recomputing it later could give a
+    // different answer (the screen with keyboard focus might have changed, for example).
+    auto const size = PreferredClapSize(window, native_parent_hint);
+    window.size_state.requested_clap_size = size;
+    window.size_state.requested_scale_factor = ScaleFactor(window, native_parent_hint);
+    return size;
+}
+
+UiSize GetSize(AppWindow& window) {
+    if (window.offscreen) return window.offscreen_size;
+    if (window.size_state.configured_physical_size) return *window.size_state.configured_physical_size;
+    return PhysicalSizeFromClapSize(GetClapSize(window), ScaleOfWindow(window));
+}
+
+bool RequestClapSizeFromHost(AppWindow& window, UiSize new_size) {
+    auto const host_gui = (clap_host_gui const*)window.host.get_extension(&window.host, CLAP_EXT_GUI);
+    if (!host_gui || !host_gui->request_resize) return false;
+    if (!host_gui->request_resize(&window.host, new_size.width, new_size.height)) return false;
+    // "If the host returns true the new size is accepted, the host doesn't have to call set_size()."
+    if (auto const current = CurrentClapSize(window.size_state); !current || *current != new_size)
+        SetClapSize(window, new_size);
+    return true;
+}
+
+bool SyncSizeWithScaleFactor(AppWindow& window) {
+    if (window.offscreen || !ViewIsRealised(window)) return false;
+    // The scale factor can't be known in some states, such as when the host's window is off every screen.
+    if (!IsUsableScaleFactor(native::ScaleFactor(window, nullptr))) return false;
+
+    auto& state = window.size_state;
+
+    if (!state.configured_physical_size) {
+        // Realised but not yet configured. The size we're waiting on belongs to the scale factor the
+        // window has now, should that change before the size arrives.
+        if (state.requested_clap_size && !IsUsableScaleFactor(state.requested_scale_factor))
+            state.requested_scale_factor = ScaleFactor(window);
+        // An earlier attempt to size the view might not have been possible.
+        if (state.requested_clap_size) ApplyClapSizeToView(window, *state.requested_clap_size);
+        return state.configured_physical_size.HasValue();
+    }
+    auto const scale_factor = ScaleFactor(window);
+    auto const change = ChangeForScaleFactor(state, scale_factor);
+    if (!change) return false;
+
+    LogInfo(ModuleName::Gui,
+            "Scale factor changed from {} to {}; window should be {} physical pixels, {} CLAP pixels",
+            state.configured_scale_factor,
+            scale_factor,
+            change->physical_size,
+            change->clap_size);
+
+    // Where CLAP pixels are logical, the host's window doesn't need to change. Otherwise it does.
+    auto const host_resize_accepted = ({
+        bool accepted = false;
+        if (!change->clap_size_changed)
+            ApplyClapSizeToView(window, change->clap_size);
+        else if (!HostFixesWindowSize(window))
+            accepted = RequestClapSizeFromHost(window, change->clap_size);
+        accepted;
+    });
+
+    // The windowing system might not configure us synchronously, or at all (the host refused the new size,
+    // for example). Either way this scale factor is now accounted for.
+    if (state.configured_scale_factor != scale_factor) {
+        OnWindowConfigured(state,
+                           state.clap_pixels_are_logical ? change->physical_size
+                                                         : *state.configured_physical_size,
+                           scale_factor);
+        // If a resize is on its way, the size is saved when it arrives.
+        if (!host_resize_accepted) SaveWindowWidthPreference(window);
+    }
+
+    return true;
+}
 
 static RendererBackend ChooseRendererBackend() {
     RendererBackend b {};
@@ -1048,9 +1214,8 @@ ErrorCodeOr<void> Init(AppWindow& window) {
     ASSERT(!window.clap_timer_id);
     ASSERT(!window.clap_posix_fd);
 
-    if (auto const floe_custom_host = CustomFloeHost(window.host)) {
-        window.world = (PuglWorld*)floe_custom_host->pugl_world;
-        ASSERT(window.world != nullptr);
+    if (HostProvidesWorld(window)) {
+        window.world = (PuglWorld*)CustomFloeHost(window.host)->pugl_world;
     } else {
         window.world = puglNewWorld(PUGL_MODULE, 0);
         if (window.world == nullptr) return ErrorCode {AppWindowErrorCode::UnknownError};
@@ -1065,9 +1230,8 @@ ErrorCodeOr<void> Init(AppWindow& window) {
     puglSetViewHint(window.view, PUGL_RESIZABLE, true);
     puglSetPositionHint(window.view, PUGL_DEFAULT_POSITION, 0, 0);
 
-    auto const window_size = DefaultUiSize(window);
-    puglSetSizeHint(window.view, PUGL_DEFAULT_SIZE, window_size.width, window_size.height);
-    puglSetSizeHint(window.view, PUGL_CURRENT_SIZE, k_invalid_size, k_invalid_size);
+    auto const default_size = PhysicalSizeFromClapSize(DefaultClapSize(window), ScaleOfWindow(window));
+    puglSetSizeHint(window.view, PUGL_DEFAULT_SIZE, default_size.width, default_size.height);
 
     auto const min_size = SizeWithAspectRatio(k_min_gui_width, k_gui_aspect_ratio);
     ASSERT(min_size.width >= k_min_gui_width);
@@ -1145,6 +1309,7 @@ void Deinit(AppWindow& window) {
         window.view = nullptr;
     }
 
+    OnWindowUnrealised(window.size_state);
     window.first_update_made = false;
     window.wanted_focus_last_update = false;
 
@@ -1153,7 +1318,7 @@ void Deinit(AppWindow& window) {
         return;
     }
 
-    if (!CustomFloeHost(window.host)) {
+    if (!HostProvidesWorld(window)) {
         LogInfo(ModuleName::Gui, "freeing world");
         puglFreeWorld(window.world);
         window.world = nullptr;
@@ -1181,7 +1346,7 @@ ErrorCodeOr<void> InitOffscreen(AppWindow& window) {
 
     window.renderer_backend = ChooseRendererBackend();
     window.offscreen = true;
-    window.offscreen_size = DesiredWindowSize(window.prefs).ValueOr(native::DefaultUiSizeFromDpi(nullptr));
+    window.offscreen_size = PreferredClapSize(window);
     native::InitNativeState(window);
     return k_success;
 }
@@ -1224,12 +1389,13 @@ ErrorCodeOr<void> SetParent(AppWindow& window, clap_window_t const& new_parent) 
         TRY(Init(window));
     }
 
-    if (puglGetSizeHint(window.view, PUGL_CURRENT_SIZE).width == k_invalid_size) {
-        auto const window_size = ClampWindowSizeToScreen(
-            DesiredWindowSize(window.prefs).ValueOr(native::DefaultUiSizeFromDpi(new_parent.ptr)),
-            ScreenSizeForWindow(window, new_parent.ptr));
-        puglSetSizeHint(window.view, PUGL_DEFAULT_SIZE, window_size.width, window_size.height);
-        puglSetSizeHint(window.view, PUGL_CURRENT_SIZE, window_size.width, window_size.height);
+    // The size the view will be created with. If the host hasn't asked for or set a size yet, it's decided
+    // now, using the parent to find the right display.
+    {
+        auto const clap_size = GetClapSize(window, new_parent.ptr);
+        auto const physical_size = PhysicalSizeFromClapSize(clap_size, ScaleOfWindow(window, new_parent.ptr));
+        puglSetSizeHint(window.view, PUGL_DEFAULT_SIZE, physical_size.width, physical_size.height);
+        puglSetSizeHint(window.view, PUGL_CURRENT_SIZE, physical_size.width, physical_size.height);
     }
 
     ASSERT(!puglGetNativeView(window.view), "SetParent called after window realised");
@@ -1237,23 +1403,6 @@ ErrorCodeOr<void> SetParent(AppWindow& window, clap_window_t const& new_parent) 
     TRY(Required(puglSetParent(window.view, (uintptr)new_parent.ptr)));
 
     return k_success;
-}
-
-bool SetSize(AppWindow& window, UiSize new_size) {
-    if (window.offscreen) {
-        window.offscreen_size = new_size;
-        return true;
-    }
-    return puglSetSizeHint(window.view, PUGL_CURRENT_SIZE, new_size.width, new_size.height) == PUGL_SUCCESS;
-}
-
-UiSize GetSize(AppWindow& window) {
-    if (window.offscreen) return window.offscreen_size;
-    auto const size = puglGetSizeHint(window.view, PUGL_CURRENT_SIZE);
-    if (size.width == k_invalid_size)
-        return ClampWindowSizeToScreen(DesiredWindowSize(window.prefs).ValueOr(DefaultUiSize(window)),
-                                       ScreenSizeForWindow(window));
-    return {size.width, size.height};
 }
 
 ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine) {
@@ -1271,8 +1420,10 @@ ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine) {
                 // NSOpenGLView reshapes on init, but the stub view (used by bgfx) doesn't, so the first
                 // drawRect would dispatch PUGL_EXPOSE before any configure and trip pugl's stage assertion.
                 // Setting the current size dispatches the configure.
-                auto const size = GetSize(window);
-                TRY(Required(puglSetSizeHint(window.view, PUGL_CURRENT_SIZE, size.width, size.height)));
+                // It also sizes the view for the display it's actually on: Pugl realises it using the scale
+                // factor of whichever screen has keyboard focus.
+                if (!ApplyClapSizeToView(window, GetClapSize(window)))
+                    return ErrorCode {AppWindowErrorCode::UnknownError};
             }
             window.double_click_time_ms = native::DoubleClickTimeMs(window);
             if constexpr (IS_LINUX) {

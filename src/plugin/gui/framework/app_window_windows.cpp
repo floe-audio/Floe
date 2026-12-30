@@ -54,81 +54,56 @@ f64 DoubleClickTimeMs(AppWindow const&) {
     return result;
 }
 
-// This struct is based on the Visage DpiAwareness.
-// Copyright Vital Audio, LLC
-// SPDX-License-Identifier: MIT
-struct DpiAwareness {
-    using GetWindowDpiAwarenessContextFunc = DPI_AWARENESS_CONTEXT(WINAPI*)(HWND);
-    using GetThreadDpiAwarenessContextFunc = DPI_AWARENESS_CONTEXT(WINAPI*)();
-    using SetThreadDpiAwarenessContextFunc = DPI_AWARENESS_CONTEXT(WINAPI*)(DPI_AWARENESS_CONTEXT);
+static Optional<f32> DpiForWindow(HWND hwnd) {
     using GetDpiForWindowFunc = UINT(WINAPI*)(HWND);
-    using GetDpiForSystemFunc = UINT(WINAPI*)();
-    using GetSystemMetricsForDpiFunc = INT(WINAPI*)(INT, UINT);
+    static GetDpiForWindowFunc const get_dpi_for_window = ({
+        auto const user32 = GetModuleHandleA("user32.dll");
+        user32 ? (GetDpiForWindowFunc)(void*)GetProcAddress(user32, "GetDpiForWindow") : nullptr;
+    });
+    if (!get_dpi_for_window || !hwnd) return k_nullopt;
+    // 0 for an invalid HWND.
+    auto const dpi = get_dpi_for_window(hwnd);
+    if (!dpi) return k_nullopt;
+    return (f32)dpi;
+}
 
-    DpiAwareness() {
-        HMODULE user32 = LoadLibraryA("user32.dll");
-        if (!user32) return;
+static HWND WindowForDisplayQueries(void* native_window) {
+    return native_window ? (HWND)native_window : GetForegroundWindow();
+}
 
-        thread_dpi_awareness_context =
-            Procedure<GetThreadDpiAwarenessContextFunc>(user32, "GetThreadDpiAwarenessContext");
-        set_thread_dpi_awareness_context =
-            Procedure<SetThreadDpiAwarenessContextFunc>(user32, "SetThreadDpiAwarenessContext");
-        dpi_for_window = Procedure<GetDpiForWindowFunc>(user32, "GetDpiForWindow");
-        dpi_for_system = Procedure<GetDpiForSystemFunc>(user32, "GetDpiForSystem");
-        if (!thread_dpi_awareness_context || !set_thread_dpi_awareness_context || !dpi_for_window ||
-            !dpi_for_system) {
-            LogDebug(ModuleName::Gui, "no DPI functions in user32");
-            return;
-        }
+// The DPI that Windows reports for a window depends on the window's DPI awareness: for a per-monitor aware
+// window it's the DPI of the monitor it's on, for a system-aware window it's the system DPI and for an
+// unaware window it's always 96. In every case it's the DPI of the pixels that the window's coordinates are
+// in: the pixels that CLAP calls physical.
+static f32 DpiOfWindowCoordinates(void* native_window) {
+    auto const hwnd = WindowForDisplayQueries(native_window);
+    if (auto const dpi = DpiForWindow(hwnd)) return *dpi;
+    return k_default_dpi;
+}
 
-        previous_dpi_awareness = thread_dpi_awareness_context();
-        dpi_awareness = DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
-        if (!set_thread_dpi_awareness_context(dpi_awareness)) {
-            dpi_awareness = DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE;
-            set_thread_dpi_awareness_context(dpi_awareness);
-        }
-    }
+f64 ScaleFactor(AppWindow const& window, void* native_parent_hint) {
+    auto const hwnd = ({
+        void* h = window.view ? (void*)puglGetNativeView(window.view) : nullptr;
+        if (!h) h = native_parent_hint;
+        if (!h && window.view) h = (void*)puglGetParent(window.view);
+        h;
+    });
+    return (f64)DpiOfWindowCoordinates(hwnd) / (f64)k_default_dpi;
+}
 
-    ~DpiAwareness() {
-        if (set_thread_dpi_awareness_context) set_thread_dpi_awareness_context(previous_dpi_awareness);
-    }
+void OnSizeApplied(AppWindow&) {}
 
-    Optional<float> Dpi() const {
-        if (!dpi_awareness) return k_nullopt;
-        auto const dpi = dpi_for_system();
-        if (!dpi) return k_nullopt;
-        return (f32)dpi;
-    }
+// CLAP pixels on Windows are the pixels of the host window's coordinate space. The monitor is measured in
+// that same space, so the two can be compared whatever the DPI awareness of the host.
+Optional<UiSize> ScreenSizeClapPixels(PuglWorld*, void* native_window) {
+    auto const hwnd = WindowForDisplayQueries(native_window);
 
-    // GetDpiForWindow returns 0 for an invalid HWND, seen in the wild when called with GetForegroundWindow().
-    Optional<float> Dpi(HWND hwnd) const {
-        if (!dpi_awareness) return k_nullopt;
-        if (auto const dpi = dpi_for_window(hwnd)) return (f32)dpi;
-        return Dpi();
-    }
-
-    template <typename T>
-    static T Procedure(HMODULE module, LPCSTR proc_name) {
-        return (T)(void*)(GetProcAddress(module, proc_name));
-    }
-
-    DPI_AWARENESS_CONTEXT dpi_awareness {};
-    DPI_AWARENESS_CONTEXT previous_dpi_awareness {};
-    GetThreadDpiAwarenessContextFunc thread_dpi_awareness_context {};
-    SetThreadDpiAwarenessContextFunc set_thread_dpi_awareness_context {};
-    GetDpiForWindowFunc dpi_for_window {};
-    GetDpiForSystemFunc dpi_for_system {};
-};
-
-Optional<UiSize> ScreenSizePhysicalPixels(PuglWorld*, void* native_window) {
-    DpiAwareness dpi_awareness {};
-
-    auto const hwnd = native_window ? (HWND)native_window : GetForegroundWindow();
-
-    auto const dpi = (hwnd ? dpi_awareness.Dpi(hwnd) : dpi_awareness.Dpi()).ValueOr(k_default_dpi);
-    auto const backing_scale = dpi / 96.0f;
-
-    UiSize sz {};
+    auto const to_size = [](s64 width, s64 height) -> Optional<UiSize> {
+        if (width <= 0 || height <= 0) return k_nullopt;
+        if (width > LargestRepresentableValue<u16>() || height > LargestRepresentableValue<u16>())
+            return k_nullopt;
+        return UiSize {(u16)width, (u16)height};
+    };
 
     if (hwnd) {
         auto const monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
@@ -136,33 +111,16 @@ Optional<UiSize> ScreenSizePhysicalPixels(PuglWorld*, void* native_window) {
         info.cbSize = sizeof(MONITORINFO);
         if (GetMonitorInfoA(monitor, &info)) {
             auto const r = info.rcMonitor;
-            sz = {
-                CheckedCast<u16>((f32)(r.right - r.left) * backing_scale),
-                CheckedCast<u16>((f32)(r.bottom - r.top) * backing_scale),
-            };
+            if (auto const size = to_size(r.right - r.left, r.bottom - r.top)) return size;
         }
     }
 
-    // Fallback to default screen size.
-    if (!sz.width) {
-        sz = {CheckedCast<u16>((f32)GetSystemMetrics(SM_CXSCREEN) * backing_scale),
-              CheckedCast<u16>((f32)GetSystemMetrics(SM_CYSCREEN) * backing_scale)};
-    }
-
-    if (!sz.width || !sz.height) return k_nullopt;
-    return sz;
+    return to_size(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
 }
 
-UiSize DefaultUiSizeFromDpi(void* native_window) {
-    DpiAwareness dpi_awareness {};
-
-    auto const hwnd = native_window ? (HWND)native_window : GetForegroundWindow();
-
-    auto const dpi = (hwnd ? dpi_awareness.Dpi(hwnd) : dpi_awareness.Dpi()).ValueOr(k_default_dpi);
-
-    auto const screen_size = ScreenSizePhysicalPixels(nullptr, native_window).ValueOr({});
-
-    return DefaultUiSizeInternal(screen_size, dpi);
+UiSize DefaultClapSize(void* native_window) {
+    return DefaultUiSizeInternal(ScreenSizeClapPixels(nullptr, native_window).ValueOr({}),
+                                 DpiOfWindowCoordinates(native_window));
 }
 
 void CloseNativeFilePicker(AppWindow& window) {

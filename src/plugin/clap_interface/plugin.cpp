@@ -421,10 +421,21 @@ static bool ClapGuiSetScale(clap_plugin_t const* plugin, f64 scale) {
             f;
         });
         LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func, "scale: {}", scale);
+
+        if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread"))
+            return false;
+        if (!Check(floe, EnterLogicalMainThread(), k_func, "multiple main threads")) return false;
+        DEFER { LeaveLogicalMainThread(); };
+        if (!floe.app_window) return false;
+
+        // We don't use the host's value: we read the scale factor from the OS, which we can do the same
+        // way in every host and plugin format. The call is still a good moment to check it.
+        SyncSizeWithScaleFactor(*floe.app_window);
+        return false;
     } catch (PanicException) {
     }
 
-    return false; // We negotiate this with the OS ourselves via the Pugl library.
+    return false;
 }
 
 static bool ClapGuiGetSize(clap_plugin_t const* plugin, u32* width, u32* height) {
@@ -449,9 +460,7 @@ static bool ClapGuiGetSize(clap_plugin_t const* plugin, u32* width, u32* height)
 
         LogClapFunction(floe, ClapFunctionType::Any, k_func);
 
-        auto const size = GetSize(*floe.app_window);
-        auto const clap_size =
-            floe.app_window->offscreen ? size : PhysicalPixelsToClapPixels(floe.app_window->view, size);
+        auto const clap_size = GetClapSize(*floe.app_window);
 
         if (width) *width = clap_size.width;
         if (height) *height = clap_size.height;
@@ -524,18 +533,9 @@ static bool HostFixedWindowSize(FloePluginInstance const& floe) {
 
 static Optional<UiSize>
 GetUsableSizeWithinClapDimensions(AppWindow& app_window, u32 clap_width, u32 clap_height) {
-    auto const size = ClapPixelsToPhysicalPixels(app_window.view, clap_width, clap_height);
-    if (!size) return k_nullopt;
-
-    auto const aspect_ratio_conformed_size = NearestAspectRatioSizeInsideSize(*size, k_gui_aspect_ratio);
-
-    if (!aspect_ratio_conformed_size) return k_nullopt;
-    if (aspect_ratio_conformed_size->width < k_min_gui_width) return k_nullopt;
-
-    auto const clamped_size =
-        ClampWindowSizeToScreen(*aspect_ratio_conformed_size, ScreenSizeForWindow(app_window));
-
-    return PhysicalPixelsToClapPixels(app_window.view, clamped_size);
+    auto const usable_size = UsableClapSizeInside({clap_width, clap_height}, ScaleOfWindow(app_window));
+    if (!usable_size) return k_nullopt;
+    return ClampWindowSizeToScreen(*usable_size, ScreenSizeForWindow(app_window));
 }
 
 // If the plugin GUI is resizable, then the plugin will calculate the closest usable size which fits in the
@@ -610,38 +610,20 @@ static bool ClapGuiSetSize(clap_plugin_t const* plugin, u32 clap_width, u32 clap
 
         LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func, "{} x {}", clap_width, clap_height);
 
-        auto size = ({
-            Optional<UiSize> s {};
-            if (!floe.app_window->offscreen)
-                s = ClapPixelsToPhysicalPixels(floe.app_window->view, clap_width, clap_height);
-            else if (clap_width <= LargestRepresentableValue<u16>() &&
-                     clap_height <= LargestRepresentableValue<u16>())
-                s = UiSize {(u16)clap_width, (u16)clap_height};
-            s;
-        });
-
-        if (!size || size->width < k_min_gui_width) return false;
-
         // We try to handle some non-CLAP-compliant hosts here that give us sizes that are not in our aspect
-        // ratio. Alternatively, it's actually expected to get non-compliant sizes due to the lossy nature of
-        // our logical-to-physical pixel conversion. For example, an odd number of pixels when divided by a
-        // scaling factor of 2 will suffer from integer division truncation.
-        if (auto const desired_aspect_ratio = k_gui_aspect_ratio;
-            !IsAspectRatio(*size, desired_aspect_ratio)) {
-            auto const invalid_size = *size;
-            size = NearestAspectRatioSizeInsideSize(*size, k_gui_aspect_ratio);
+        // ratio.
+        auto const size = UsableClapSizeInside({clap_width, clap_height}, ScaleOfWindow(*floe.app_window));
+        if (!size) return false;
 
-            if (!size) size = SizeWithAspectRatio(600, k_gui_aspect_ratio);
-
+        if (size->width != clap_width || size->height != clap_height)
             LogWarning(ModuleName::Gui,
                        "invalid size given: {} x {}, we have adjusted to {} x {}",
-                       invalid_size.width,
-                       invalid_size.height,
+                       clap_width,
+                       clap_height,
                        size->width,
                        size->height);
-        }
 
-        return SetSize(*floe.app_window, *size);
+        return SetClapSize(*floe.app_window, *size);
     } catch (PanicException) {
         return false;
     }
@@ -673,29 +655,20 @@ static bool ClapGuiShow(clap_plugin_t const* plugin) {
         // It may be possible that the size is invalid, we check that here to be sure.
         if (floe.app_window->offscreen || HostFixedWindowSize(floe)) {
             // There's no screen or host window to fit, or the host has deliberately chosen the size.
-        } else if (auto const size = GetSize(*floe.app_window); size.width < k_min_gui_width) {
-            auto const new_size = DefaultUiSize(*floe.app_window);
-            ASSERT(new_size.width >= k_min_gui_width);
-            SetSize(*floe.app_window, new_size);
+        } else if (auto const size = GetClapSize(*floe.app_window);
+                   !IsUsableClapSize(size, ScaleOfWindow(*floe.app_window))) {
+            auto const new_size = DefaultClapSize(*floe.app_window);
+            SetClapSize(*floe.app_window, new_size);
 
             // We also try to let the host know about the new size.
-            if (auto const host_gui =
-                    (clap_host_gui const*)floe.host.get_extension(&floe.host, CLAP_EXT_GUI)) {
-                auto const clap_size = PhysicalPixelsToClapPixels(floe.app_window->view, new_size);
-                host_gui->request_resize(&floe.host, clap_size.width, clap_size.height);
-            }
+            RequestClapSizeFromHost(*floe.app_window, new_size);
         } else if (auto const clamped_size =
                        ClampWindowSizeToScreen(size, ScreenSizeForWindow(*floe.app_window));
                    clamped_size != size) {
             // Our earlier size negotiation with the host may have used the wrong monitor - only now that
             // we're parented can we reliably know the screen. Shrink if we'd overflow it.
-            SetSize(*floe.app_window, clamped_size);
-
-            if (auto const host_gui =
-                    (clap_host_gui const*)floe.host.get_extension(&floe.host, CLAP_EXT_GUI)) {
-                auto const clap_size = PhysicalPixelsToClapPixels(floe.app_window->view, clamped_size);
-                host_gui->request_resize(&floe.host, clap_size.width, clap_size.height);
-            }
+            SetClapSize(*floe.app_window, clamped_size);
+            RequestClapSizeFromHost(*floe.app_window, clamped_size);
         }
 
         bool const result = ReportIfError(SetVisible(*floe.app_window, true, *floe.engine), "SetVisible");
@@ -1990,38 +1963,28 @@ static void
 HandleSizePreferenceChanged(FloePluginInstance& floe, prefs::Key const& key, prefs::Value const* value) {
     if (!floe.app_window || floe.app_window->offscreen || HostFixedWindowSize(floe)) return;
 
-    auto const host_gui = (clap_host_gui const*)floe.host.get_extension(&floe.host, CLAP_EXT_GUI);
-    if (!host_gui) return;
-
     auto const& desc = SettingDescriptor(GuiPreference::WindowWidth);
     if (key != desc.key) return;
 
-    auto const new_width = ({
-        u16 w {};
+    auto const scale = ScaleOfWindow(*floe.app_window);
+
+    auto const unclamped_size = ({
+        Optional<UiSize> s {};
         if (value) {
             auto const validated = prefs::ValidatedOrDefault(*value, desc);
-            if (!validated.is_default) w = (u16)validated.value.Get<s64>();
+            if (!validated.is_default) s = ClapSizeFromLogicalWidth((u16)validated.value.Get<s64>(), scale);
         }
-        if (!w) w = DefaultUiSize(*floe.app_window).width;
-        w;
+        s ? *s : DefaultClapSize(*floe.app_window);
     });
 
     // Clamp to the screen before comparing: an over-screen value (e.g. written by an instance on a larger
     // monitor, arriving via the prefs file watcher) that clamps to our current size must be a complete
     // no-op, otherwise instances on different screens would endlessly request resizes off each other.
-    auto const new_size =
-        ClampWindowSizeToScreen(SizeWithAspectRatio(CheckedCast<u16>(new_width), k_gui_aspect_ratio),
-                                ScreenSizeForWindow(*floe.app_window));
+    auto const new_size = ClampWindowSizeToScreen(unclamped_size, ScreenSizeForWindow(*floe.app_window));
 
-    auto const current_width = GetSize(*floe.app_window).width;
-
-    if (current_width != new_size.width) {
+    if (GetClapSize(*floe.app_window) != new_size) {
         LogInfo(ModuleName::Gui, "Requesting resize to {}x{}", new_size.width, new_size.height);
-
-        {
-            auto const clap_size = PhysicalPixelsToClapPixels(floe.app_window->view, new_size);
-            host_gui->request_resize(&floe.host, clap_size.width, clap_size.height);
-        }
+        RequestClapSizeFromHost(*floe.app_window, new_size);
     }
 }
 

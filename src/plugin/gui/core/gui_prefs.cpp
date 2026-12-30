@@ -3,6 +3,8 @@
 
 #include "gui/core/gui_prefs.hpp"
 
+#include "base/testing/test_framework.hpp"
+
 #include "shared/app/engine_prefs.hpp"
 
 #include "gui/framework/app_window.hpp"
@@ -72,13 +74,14 @@ prefs::Descriptor SettingDescriptor(GuiPreference setting) {
             };
         case GuiPreference::WindowWidth:
             return {
-                .key = prefs::key::k_window_width,
+                .key = prefs::key::k_window_width_logical,
                 .value_requirements =
                     prefs::Descriptor::IntRequirements {
                         .validator =
                             [](s64& value) {
-                                value = Clamp<s64>(value, k_min_gui_width, k_max_gui_width);
-                                value = SizeWithAspectRatio((u16)value, k_gui_aspect_ratio).width;
+                                // Only loosely bounded: the usable range depends on the display's
+                                // scale factor, and is enforced where the preference is applied.
+                                value = Clamp<s64>(value, k_min_logical_window_width, k_max_gui_width);
                                 return true;
                             },
                     },
@@ -94,10 +97,56 @@ bool ShowCutoffInSemitones(prefs::Preferences const& preferences) {
     return prefs::GetBool(preferences, SettingDescriptor(GuiPreference::ShowCutoffInSemitones));
 }
 
-Optional<UiSize> DesiredWindowSize(prefs::Preferences const& preferences) {
+Optional<u16> DesiredLogicalWindowWidth(prefs::Preferences const& preferences, f64 scale_factor) {
     ASSERT(g_is_logical_main_thread);
-    auto const val = prefs::GetValue(preferences, SettingDescriptor(GuiPreference::WindowWidth));
-    if (val.is_default) return k_nullopt;
-    auto const int_val = val.value.Get<s64>();
-    return SizeWithAspectRatio((u16)int_val, k_gui_aspect_ratio);
+    ASSERT(IsUsableScaleFactor(scale_factor));
+
+    if (auto const val = prefs::GetValue(preferences, SettingDescriptor(GuiPreference::WindowWidth));
+        !val.is_default)
+        return (u16)val.value.Get<s64>();
+
+    // Versions before the logical-width preference saved the width in physical pixels. That's only
+    // meaningful with the scale factor of the display it was saved on, which wasn't recorded; the current
+    // one is the best guess and is right whenever all displays have the same scale factor. The legacy key
+    // is left alone so that older versions sharing the preferences file keep working.
+    prefs::Descriptor const legacy_physical_width {
+        .key = prefs::key::k_window_width,
+        .value_requirements =
+            prefs::Descriptor::IntRequirements {
+                .validator =
+                    [](s64& value) {
+                        value = Clamp<s64>(value, k_min_gui_width, k_max_gui_width);
+                        return true;
+                    },
+            },
+        .default_value = (s64)0,
+    };
+    if (auto const val = prefs::GetValue(preferences, legacy_physical_width); !val.is_default)
+        return ScaleDimension((u16)val.value.Get<s64>(), 1.0 / scale_factor);
+
+    return k_nullopt;
 }
+
+TEST_CASE(TestDesiredLogicalWindowWidth) {
+    prefs::Preferences preferences;
+
+    CHECK(!DesiredLogicalWindowWidth(preferences, 1).HasValue());
+
+    // A width saved by an older version: physical pixels.
+    prefs::SetValue(preferences, prefs::key::k_window_width, (s64)1600);
+    CHECK_EQ(*DesiredLogicalWindowWidth(preferences, 1), 1600);
+    CHECK_EQ(*DesiredLogicalWindowWidth(preferences, 1.5), 1067);
+    CHECK_EQ(*DesiredLogicalWindowWidth(preferences, 2), 800);
+
+    // Once there's a logical width, it's used whatever the scale factor, and the old value is ignored.
+    prefs::SetValue(preferences, SettingDescriptor(GuiPreference::WindowWidth), (s64)900);
+    CHECK_EQ(*DesiredLogicalWindowWidth(preferences, 1), 900);
+    CHECK_EQ(*DesiredLogicalWindowWidth(preferences, 2), 900);
+
+    // The old value is left for older versions that share the preferences file.
+    CHECK_EQ(prefs::LookupInt(preferences, prefs::key::k_window_width).ValueOr(0), 1600);
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterGuiPrefsTests) { REGISTER_TEST(TestDesiredLogicalWindowWidth); }

@@ -8,6 +8,7 @@
 
 #include "shared/descriptors/constants.hpp"
 
+#include "app_window_sizes.hpp"
 #include "draw_list.hpp"
 #include "renderer.hpp"
 
@@ -167,6 +168,7 @@ struct GuiFrameInput {
     UiSize window_size {};
     void* native_window {}; // HWND, NSView*, etc.
     void* pugl_view {}; // PuglView* for the current frame
+    WindowScale window_scale {}; // For converting window_size (physical pixels) to other units.
 
     // internal
     Arena event_arena {Malloc::Instance(), 256};

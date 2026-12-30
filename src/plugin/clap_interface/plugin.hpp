@@ -21,8 +21,9 @@ constexpr char const* k_supported_gui_api =
 // parent; the host drives updates via timer-support.
 constexpr char const* k_floe_offscreen_gui_api = "floe-offscreen";
 
-// CLAP uses logical pixels on macOS or physical pixel on Windows/Linux. We always use physical pixels, and so
-// need to convert. See gui.h definitions of CLAP_WINDOW_API_WIN32, CLAP_WINDOW_API_COCOA,
+// CLAP uses logical pixels on macOS or physical pixel on Windows/Linux. Pugl always uses physical pixels, so
+// a host that sizes a Pugl view (our standalone) needs to convert. The plugin itself uses the functions in
+// app_window_sizes.hpp. See gui.h definitions of CLAP_WINDOW_API_WIN32, CLAP_WINDOW_API_COCOA,
 // CLAP_WINDOW_API_X11.
 PUBLIC UiSize PhysicalPixelsToClapPixels(PuglView* view, UiSize size) {
     ASSERT(g_is_logical_main_thread);
@@ -72,11 +73,15 @@ struct HostDeviceInfo {
 };
 
 struct FloeClapExtensionHost {
+    // Optional. If null, the plugin creates its own.
     void* pugl_world;
     void* context;
 
     // The host has fixed the window size: don't shrink it to fit the screen or resize it from preferences.
     bool fixed_window_size;
+
+    // If set, used in place of the scale factor of the display.
+    f64 scale_factor_for_testing;
 
     ThreadsafeErrorNotifications* error_notifications;
 

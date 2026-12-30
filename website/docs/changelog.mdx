@@ -48,6 +48,7 @@ For instance: 0.0.1. Don't change the headings.
 - Load Instruments with FLAC samples a little faster, most noticeably on Linux
 
 ### Fixes
+- Fix the interface being cropped, zoomed-in or shrunk when Floe's window is on or moved to a display with a different scale to another display, such as between a Retina and a non-Retina display on macOS. The window now keeps the same apparent size on any display, and the saved window size means the same on every display
 - AU: fix some DAWs opening a project with Floe's default sound instead of the one you saved
 - AU: fix a DAW crash that could happen when Floe is removed while its window is open
 - VST3: fix a rare error on Windows when a DAW scans Floe
