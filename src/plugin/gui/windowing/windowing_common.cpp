@@ -251,7 +251,10 @@ void SetString(char** dest, char const* string) {
         return;
     }
 
-    *dest = (char*)realloc(*dest, len + 1);
+    auto const new_string = (char*)realloc(*dest, len + 1);
+    if (!new_string) return;
+
+    *dest = new_string;
     strncpy(*dest, string, len + 1);
 }
 
