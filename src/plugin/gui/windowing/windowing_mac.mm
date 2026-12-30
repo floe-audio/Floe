@@ -1089,6 +1089,16 @@ static void UpdateSizeHints(View* view) {
         UpdateSizeHint(view, (SizeHint)hint_index);
 }
 
+static void SetWindowTitle(NSWindow* window, char const* title) {
+    auto const title_string = [[NSString alloc] initWithBytes:title
+                                                       length:strlen(title)
+                                                     encoding:NSUTF8StringEncoding];
+
+    // Null if title isn't valid UTF-8, which -setTitle: would throw on.
+    if (title_string) [window setTitle:title_string];
+    [title_string release];
+}
+
 windowing::Point windowing::GetAncestorCenter(View const* view) {
     auto const screen = ViewScreen(view);
     auto const bounds_pt = RectFromScreen(screen, [screen frame]);
@@ -1179,14 +1189,7 @@ Status windowing::Realize(View* view) {
         [window setContentSize:frame_pt.size];
 
         auto const title = view->strings[ToInt(StringHint::WindowTitle)];
-        if (title) {
-            auto const title_string = [[NSString alloc] initWithBytes:title
-                                                               length:strlen(title)
-                                                             encoding:NSUTF8StringEncoding];
-
-            [window setTitle:title_string];
-            [title_string release];
-        }
+        if (title) SetWindowTitle(window, title);
 
         ((NSWindow*)window).delegate = [[WINDOW_DELEGATE_CLASS alloc] initWithWindowingWindow:window];
 
@@ -1538,14 +1541,8 @@ Status windowing::ViewStringChanged(View* view, StringHint key, char const* valu
         case StringHint::ClassName: return Status::Unsupported;
 
         case StringHint::WindowTitle:
-            if (view->impl->window) {
-                auto const title_string = [[NSString alloc] initWithBytes:value
-                                                                   length:strlen(value)
-                                                                 encoding:NSUTF8StringEncoding];
-
-                [view->impl->window setTitle:title_string];
-                [title_string release];
-            }
+            // An empty string is stored as null.
+            SetWindowTitle(view->impl->window, value ? value : "");
             break;
 
         case StringHint::Count: break;
