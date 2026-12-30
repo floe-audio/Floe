@@ -1104,13 +1104,15 @@ Status windowing::StartTimer(View* view, uintptr id, f64 timeout) {
                 }
             }
 
-            auto const size = ++world_impl->num_timers * sizeof(timer);
+            auto const size = (world_impl->num_timers + 1) * sizeof(timer);
             auto const new_timers = (X11Timer*)realloc(world_impl->timers, size);
             if (new_timers) {
                 world_impl->timers = new_timers;
-                world_impl->timers[world_impl->num_timers - 1] = timer;
+                world_impl->timers[world_impl->num_timers++] = timer;
                 return Status::Success;
             }
+
+            XSyncDestroyAlarm(display, alarm);
         }
     }
 
