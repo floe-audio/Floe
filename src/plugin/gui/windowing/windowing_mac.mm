@@ -1171,6 +1171,7 @@ Status windowing::Realize(View* view) {
                                                              encoding:NSUTF8StringEncoding];
 
             [window setTitle:title_string];
+            [title_string release];
         }
 
         ((NSWindow*)window).delegate = [[WINDOW_DELEGATE_CLASS alloc] initWithWindowingWindow:window];
@@ -1504,6 +1505,7 @@ Status windowing::ViewStringChanged(View* view, StringHint key, char const* valu
                                                                  encoding:NSUTF8StringEncoding];
 
                 [view->impl->window setTitle:title_string];
+                [title_string release];
             }
             break;
 
