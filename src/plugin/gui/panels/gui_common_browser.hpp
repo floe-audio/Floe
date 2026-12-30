@@ -393,6 +393,7 @@ struct CommonBrowserState {
     BrowserDock dock {};
     bool rows_show_previews {}; // Derived each frame from the results panel's width.
     bool dock_collapsed {};
+    bool dock_tags_expanded {};
     bool auto_audition {}; // Plays each item as the dock comes to show it.
 
     // The user's resize, in WW; unset means the browser's default. The corner grip sets the right panel's
@@ -403,6 +404,7 @@ struct CommonBrowserState {
         Optional<f32> results_width {};
         Optional<f32> filters_col_width {};
         Optional<f32> height {};
+        Optional<f32> dock_height {}; // The dock's content, set by dragging its top edge.
     };
     Size size {};
     bool size_loaded_from_store {};
@@ -410,6 +412,7 @@ struct CommonBrowserState {
         f32x2 cursor_origin {};
         f32x2 size_at_origin {}; // WW: right panel width, height.
         f32 left_panel_width_at_origin {}; // WW.
+        f32 dock_height_at_origin {}; // WW.
     };
     ResizeDrag resize_drag {};
     BrowserWidthTier filters_width_tier = BrowserWidthTier::Full; // Derived each frame.

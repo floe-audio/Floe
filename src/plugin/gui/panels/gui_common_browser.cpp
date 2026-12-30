@@ -579,24 +579,75 @@ static void DrawWaveformBars(DrawList& draw_list, Rect r, Span<u8 const> peaks, 
     }
 }
 
+// Each level is a point that colours blend between, rather than a block, so it reads smoothly at any size.
 static void DrawSpectrogram(DrawList& draw_list, Rect r, ItemPreviewShape const& shape) {
-    auto const cell_width = r.w / (f32)ItemPreviewShape::k_num_columns;
-    auto const cell_height = r.h / (f32)ItemPreviewShape::k_num_bands;
-    for (auto const column : Range(ItemPreviewShape::k_num_columns)) {
-        auto const x0 = Round(r.x + ((f32)column * cell_width));
-        auto const x1 = Round(r.x + ((f32)(column + 1) * cell_width));
-        for (auto const band : Range(ItemPreviewShape::k_num_bands)) {
-            auto const level = shape.bands[column][band];
-            if (level < 16) continue;
-            // Low frequencies at the bottom.
-            auto const y1 = Round(r.Bottom() - ((f32)band * cell_height));
-            auto const y0 = Round(r.Bottom() - ((f32)(band + 1) * cell_height));
-            draw_list.AddRectFilled(
-                f32x2 {x0, y0},
-                f32x2 {x1, y1},
-                ToU32(Col {.c = level > 200 ? Col::Highlight200 : Col::Highlight400, .alpha = level}));
+    using Shape = ItemPreviewShape;
+    auto const quiet = ToU32(Col {.c = Col::Highlight800, .alpha = 0});
+    auto const low = ToU32(Col {.c = Col::Highlight600, .alpha = 170});
+    auto const mid = ToU32(Col {.c = Col::Highlight300, .alpha = 230});
+    auto const loud = ToU32(Col {.c = Col::Highlight50});
+    auto const level_colour = [&](u8 level) {
+        auto const level_01 = (f32)level / 255.0f;
+        if (level_01 < 0.4f) return LerpColours(quiet, low, level_01 / 0.4f);
+        if (level_01 < 0.8f) return LerpColours(low, mid, (level_01 - 0.4f) / 0.4f);
+        return LerpColours(mid, loud, (level_01 - 0.8f) / 0.2f);
+    };
+
+    Array<Array<u32, Shape::k_num_bands>, Shape::k_num_columns> colours;
+    for (auto const column : Range(Shape::k_num_columns))
+        for (auto const band : Range(Shape::k_num_bands))
+            colours[column][band] = level_colour(shape.bands[column][band]);
+
+    auto const column_x = [&](usize column) {
+        return r.x + ((f32)column * r.w / (f32)(Shape::k_num_columns - 1));
+    };
+    // Low frequencies at the bottom.
+    auto const band_y = [&](usize band) {
+        return r.Bottom() - ((f32)band * r.h / (f32)(Shape::k_num_bands - 1));
+    };
+
+    for (auto const column : Range(Shape::k_num_columns - 1)) {
+        for (auto const band : Range(Shape::k_num_bands - 1)) {
+            auto const bottom_left = colours[column][band];
+            auto const bottom_right = colours[column + 1][band];
+            auto const top_left = colours[column][band + 1];
+            auto const top_right = colours[column + 1][band + 1];
+            if (!((bottom_left | bottom_right | top_left | top_right) & 0xff000000)) continue;
+            draw_list.AddRectFilledMultiColor(f32x2 {column_x(column), band_y(band + 1)},
+                                              f32x2 {column_x(column + 1), band_y(band)},
+                                              top_left,
+                                              top_right,
+                                              bottom_right,
+                                              bottom_left);
         }
     }
+}
+
+struct WaveformOverlayColours {
+    u32 fill;
+    u32 line;
+};
+
+// The envelope of the peaks, mirrored about the middle, drawn over the spectrogram.
+static void
+DrawWaveformOverlay(DrawList& draw_list, Rect r, Span<u8 const> peaks, WaveformOverlayColours colours) {
+    ASSERT(peaks.size >= 2);
+    auto const middle = r.y + (r.h / 2);
+    Array<f32x2, ItemPreviewShape::k_num_columns> top;
+    Array<f32x2, ItemPreviewShape::k_num_columns> bottom;
+    ASSERT(peaks.size <= top.size);
+    for (auto const [peak_index, peak] : Enumerate(peaks)) {
+        auto const x = r.x + ((f32)peak_index * r.w / (f32)(peaks.size - 1));
+        auto const half_height = Max(0.5f, ((f32)peak / 255.0f) * (r.h / 2));
+        top[peak_index] = {x, middle - half_height};
+        bottom[peak_index] = {x, middle + half_height};
+    }
+    auto const top_points = Span<f32x2 const> {top.data, peaks.size};
+    auto const bottom_points = Span<f32x2 const> {bottom.data, peaks.size};
+    draw_list.AddAreaFilled(top_points, middle, colours.fill);
+    draw_list.AddAreaFilled(bottom_points, middle, colours.fill);
+    draw_list.AddPolyline(top_points, colours.line, false, 1.0f);
+    draw_list.AddPolyline(bottom_points, colours.line, false, 1.0f);
 }
 
 static void OfferItemToDock(GuiBuilder& builder,
@@ -4289,80 +4340,178 @@ static void DoResultsFooter(GuiBuilder& builder,
         do_words(Format(builder.arena, "all {}", options.plural_item_type_name));
 }
 
-// The most of the text's start that fits in the width, ending at a word boundary where there is one.
+// The most of the text's start that fits in the width, ending at a word boundary where there is one, and
+// never past a line break.
 static String FirstLineOfWrappedText(GuiBuilder& builder, FontType font_type, String text, f32 width) {
+    if (auto const newline = Find(text, '\n')) text = text.SubSpan(0, *newline);
     auto const& font = *builder.fonts.atlas[ToInt(font_type)];
     auto const width_pixels = width * builder.state->viewport_cache.pixels_per_ww;
-    if (font.CalcTextSize(text, {}).x <= width_pixels) return text;
+    auto const fits = [&](usize size) {
+        return font.CalcTextSize(text.SubSpan(0, size), {}).x <= width_pixels;
+    };
+    if (fits(text.size)) return text;
 
     usize line_end = 0;
     for (auto const char_index : Range(text.size)) {
         if (text[char_index] != ' ') continue;
-        if (font.CalcTextSize(text.SubSpan(0, char_index), {}).x > width_pixels) break;
+        if (!fits(char_index)) break;
         line_end = char_index;
     }
-    return text.SubSpan(0, line_end);
+    if (line_end) return text.SubSpan(0, line_end);
+
+    // A word longer than the line is broken wherever it reaches the edge.
+    while (line_end + 1 < text.size && fits(line_end + 1))
+        ++line_end;
+    return text.SubSpan(0, Max<usize>(line_end, 1));
 }
 
 constexpr f32 k_dock_line_height = 16;
 constexpr f32 k_dock_line_gap = 2;
-constexpr f32 k_dock_num_lines = 5; // Name, subtitle, tags, and two of description.
-constexpr f32 k_dock_content_height =
-    (k_dock_line_height * k_dock_num_lines) + (k_dock_line_gap * (k_dock_num_lines - 1));
+constexpr f32 k_dock_fixed_lines = 3; // Name, subtitle, tags. The rest are for the description.
+constexpr f32 DockContentHeight(f32 num_lines) {
+    return (k_dock_line_height * num_lines) + (k_dock_line_gap * (num_lines - 1));
+}
+constexpr f32 k_dock_default_content_height = DockContentHeight(k_dock_fixed_lines + 2);
+constexpr f32 k_dock_min_content_height = DockContentHeight(k_dock_fixed_lines + 1);
+constexpr f32 k_dock_max_content_height = DockContentHeight(k_dock_fixed_lines + 12);
 
-static void DoDockTags(GuiBuilder& builder, Box const& parent, TagsBitset const& tags, f32 width) {
-    auto const row = DoBox(builder,
-                           parent,
-                           {
-                               .size = {k_fill, k_dock_line_height},
-                               .gap = 4,
-                               .direction = Direction::Row,
-                               .cross_align = CrossAlign::Middle,
-                           });
+struct DockTagsOptions {
+    TagsBitset const& tags;
+    f32 width;
+    usize max_rows; // When expanded.
+    bool& expanded;
+};
 
-    if (!tags.AnyValuesSet()) {
+// One row of pills. When they don't all fit, the row ends in a "+N more" pill that wraps them onto more rows,
+// up to max_rows, and a "less" pill then puts them back on one. Returns the number of rows used.
+static usize DoDockTags(GuiBuilder& builder, Box const& parent, DockTagsOptions const& options) {
+    if (!options.tags.AnyValuesSet()) {
         DoBox(builder,
-              row,
+              parent,
               {
                   .text = "No tags"_s,
                   .font = FontType::BodyItalic,
                   .text_colour = Col {.c = Col::Overlay2},
+                  .size = {k_fill, k_dock_line_height},
               });
-        return;
+        return 1;
     }
 
     constexpr f32 k_pill_pad_x = 5;
     constexpr f32 k_pill_gap = 4;
     auto const& font = *builder.fonts.atlas[ToInt(FontType::Body)];
     auto const pixels_per_ww = builder.state->viewport_cache.pixels_per_ww;
+    auto const pill_width = [&](String text) {
+        return (font.CalcTextSize(text, {}).x / pixels_per_ww) + (k_pill_pad_x * 2);
+    };
 
-    // The pills that don't fit are left off rather than squeezed.
-    f32 used_width = 0;
-    tags.ForEachSetBit([&](usize bit) {
-        auto const name = GetTagInfo((TagType)bit).name;
-        auto const pill_width = (font.CalcTextSize(name, {}).x / pixels_per_ww) + (k_pill_pad_x * 2);
-        if (used_width + pill_width > width) return;
-        used_width += pill_width + k_pill_gap;
-
-        auto const pill = DoBox(builder,
-                                row,
-                                {
-                                    .id_extra = bit,
-                                    .size = {k_hug, k_dock_line_height},
-                                    .padding = {.lr = k_pill_pad_x},
-                                    .align = Align::Middle,
-                                    .cross_align = CrossAlign::Middle,
-                                    .fill = Col {.c = Col::Background2},
-                                    .radius = k_corner_rounding,
-                                });
-        DoBox(builder,
-              pill,
-              {
-                  .text = name,
-                  .font = FontType::Body,
-                  .text_colour = Col {.c = Col::Text},
-              });
+    struct Pill {
+        TagType tag;
+        f32 width;
+        usize row;
+    };
+    Array<Pill, ToInt(TagType::Count)> pills;
+    usize num_pills = 0;
+    f32 one_row_width = -k_pill_gap;
+    options.tags.ForEachSetBit([&](usize bit) {
+        auto const width = pill_width(GetTagInfo((TagType)bit).name);
+        pills[num_pills++] = {.tag = (TagType)bit, .width = width};
+        one_row_width += width + k_pill_gap;
     });
+
+    auto const overflows_one_row = one_row_width > options.width;
+    if (!overflows_one_row) options.expanded = false;
+    auto const max_rows = options.expanded ? Max<usize>(options.max_rows, 1) : 1;
+
+    usize num_placed = 0;
+    usize row = 0;
+    f32 row_used = 0;
+    for (auto& pill : Span {pills.data, num_pills}) {
+        if (row_used > 0 && row_used + pill.width > options.width) {
+            if (row + 1 == max_rows) break;
+            ++row;
+            row_used = 0;
+        }
+        pill.row = row;
+        row_used += pill.width + k_pill_gap;
+        ++num_placed;
+    }
+
+    auto const button_text = [&]() -> String {
+        if (options.expanded) return "less"_s;
+        return Format(builder.arena, "+{} more", num_pills - num_placed);
+    };
+    auto button_row = row;
+    if (overflows_one_row) {
+        if (row_used + pill_width(button_text()) > options.width && row + 1 < max_rows) {
+            button_row = row + 1;
+        } else {
+            // Make room on the last row for the button.
+            while (num_placed && pills[num_placed - 1].row == row &&
+                   row_used + pill_width(button_text()) > options.width) {
+                --num_placed;
+                row_used -= pills[num_placed].width + k_pill_gap;
+            }
+        }
+    }
+
+    auto const num_rows = button_row + 1;
+    for (auto const row_index : Range(num_rows)) {
+        auto const row_box = DoBox(builder,
+                                   parent,
+                                   {
+                                       .id_extra = row_index,
+                                       .size = {k_fill, k_dock_line_height},
+                                       .gap = k_pill_gap,
+                                       .direction = Direction::Row,
+                                       .cross_align = CrossAlign::Middle,
+                                   });
+        for (auto const& pill : Span {pills.data, num_placed}) {
+            if (pill.row != row_index) continue;
+            auto const pill_box = DoBox(builder,
+                                        row_box,
+                                        {
+                                            .id_extra = ToInt(pill.tag),
+                                            .size = {k_hug, k_dock_line_height},
+                                            .padding = {.lr = k_pill_pad_x},
+                                            .align = Align::Middle,
+                                            .cross_align = CrossAlign::Middle,
+                                            .fill = Col {.c = Col::Background2},
+                                            .radius = k_corner_rounding,
+                                        });
+            DoBox(builder,
+                  pill_box,
+                  {
+                      .text = GetTagInfo(pill.tag).name,
+                      .font = FontType::Body,
+                      .text_colour = Col {.c = Col::Text},
+                  });
+        }
+        if (overflows_one_row && row_index == button_row) {
+            auto const button = DoBox(
+                builder,
+                row_box,
+                {
+                    .text = button_text(),
+                    .font = FontType::Body,
+                    .text_colour =
+                        ColSet {
+                            .base = Col {.c = Col::Highlight600},
+                            .hot = Col {.c = Col::Highlight700},
+                        },
+                    .size = {k_hug, k_dock_line_height},
+                    .padding = {.lr = k_pill_pad_x},
+                    .button = true,
+                    .tooltip = options.expanded ? "Show the tags on one line."_s : "Show all the tags."_s,
+                    .tooltip_placement {
+                        .side = k_browser_results_tooltip_placement,
+                        .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
+                    },
+                });
+            if (button.button_fired) options.expanded = !options.expanded;
+        }
+    }
+    return num_rows;
 }
 
 static ItemPreviewSource DockPreviewSource(BrowserDock::Content const& content) {
@@ -4434,7 +4583,82 @@ static bool DoDockIconButton(GuiBuilder& builder,
         .button_fired;
 }
 
-static void DoPreviewDock(GuiBuilder& builder, BrowserPopupContext& context, Box const& parent, f32 width) {
+static void SaveBrowserSize(BrowserPopupContext& context, BrowserPopupOptions const& options);
+
+// The least is one line of description. The most leaves the list above at least half the browser's height.
+static f32 DockContentHeight(CommonBrowserState const& state, f32 browser_height) {
+    if (IsAnyScreenshotInProgress()) return k_dock_default_content_height;
+    auto const max_height =
+        Max(k_dock_min_content_height, Min(k_dock_max_content_height, browser_height / 2));
+    return Clamp(state.size.dock_height.ValueOr(k_dock_default_content_height),
+                 k_dock_min_content_height,
+                 max_height);
+}
+
+// The strip along the dock's top edge: drag it to resize the dock, double-click it to reset.
+static void DoDockResizeHandle(GuiBuilder& builder,
+                               BrowserPopupContext& context,
+                               BrowserPopupOptions const& options,
+                               Box const& parent,
+                               f32 content_height,
+                               f32 browser_height) {
+    auto& state = context.state;
+    auto const handle = DoBox(
+        builder,
+        parent,
+        {
+            .size = {k_fill, k_browser_spacing},
+            .button =
+                imgui::ButtonConfig {
+                    .event = MouseButtonEvent::Down,
+                    .cursor_type = CursorType::VerticalArrows,
+                },
+            .tooltip =
+                "Drag to resize the details. Double-click to reset their size. Floe remembers the size."_s,
+            .name = "browser.dock-resize"_s,
+        });
+
+    auto const& input = GuiIo().in;
+
+    if (handle.button_fired) {
+        state.resize_drag = {
+            .cursor_origin = input.cursor_pos,
+            .dock_height_at_origin = content_height,
+        };
+        if (input.Mouse(MouseButton::Left).last_press.is_double_click) {
+            state.size.dock_height = k_nullopt;
+            state.resize_drag.dock_height_at_origin = k_dock_default_content_height;
+        }
+    }
+
+    if (handle.is_active && All(input.cursor_pos != -1) &&
+        Any(input.cursor_pos != state.resize_drag.cursor_origin)) {
+        // The dock sits below the list, so dragging up makes it taller.
+        auto const delta = PixelsToWw(input.cursor_pos - state.resize_drag.cursor_origin);
+        state.size.dock_height = state.resize_drag.dock_height_at_origin - delta.y;
+        state.size.dock_height = DockContentHeight(state, browser_height);
+    }
+
+    if (builder.imgui.WasJustDeactivated(handle.imgui_id)) SaveBrowserSize(context, options);
+
+    if (auto const viewport_r = BoxRect(builder, handle);
+        viewport_r && builder.imgui.IsHotOrActive(handle.imgui_id)) {
+        auto const r = builder.imgui.ViewportRectToWindowRect(*viewport_r);
+        builder.imgui.draw_list->AddRectFilled(
+            Rect {.xywh = {r.x, r.y - WwToPixels(1.0f), r.w, WwToPixels(2.0f)}},
+            ToU32(Col {
+                .c = builder.imgui.IsActive(handle.imgui_id) ? Col::Subtext0 : Col::Overlay0,
+                .dark_mode = true,
+            }));
+    }
+}
+
+static void DoPreviewDock(GuiBuilder& builder,
+                          BrowserPopupContext& context,
+                          BrowserPopupOptions const& options,
+                          Box const& parent,
+                          f32 width,
+                          f32 browser_height) {
     auto const& shown = context.state.dock.shown;
     auto const collapsed = context.state.dock_collapsed;
     auto const has_item = shown.priority != BrowserDock::Priority::None;
@@ -4448,23 +4672,28 @@ static void DoPreviewDock(GuiBuilder& builder, BrowserPopupContext& context, Box
             GuiIo().out.IncreaseUpdateInterval(GuiFrameOutput::UpdateInterval::Animate);
     }
 
-    auto const dock_row = DoBox(
-        builder,
-        parent,
-        {
-            .size = {k_fill,
-                     (collapsed ? k_dock_line_height : k_dock_content_height) + (k_browser_spacing * 2)},
-            .padding = {.lrtb = k_browser_spacing},
-            .gap = k_browser_spacing,
-            .direction = Direction::Row,
-            .cross_align = CrossAlign::Start,
-            .name = "browser.dock"_s,
-        });
+    auto const content_height =
+        collapsed ? k_dock_line_height : DockContentHeight(context.state, browser_height);
+    if (collapsed)
+        DoBox(builder, parent, {.size = {k_fill, k_browser_spacing}});
+    else
+        DoDockResizeHandle(builder, context, options, parent, content_height, browser_height);
+
+    auto const dock_row = DoBox(builder,
+                                parent,
+                                {
+                                    .size = {k_fill, content_height + k_browser_spacing},
+                                    .padding = {.lr = k_browser_spacing, .tb = {0, k_browser_spacing}},
+                                    .gap = k_browser_spacing,
+                                    .direction = Direction::Row,
+                                    .cross_align = CrossAlign::Start,
+                                    .name = "browser.dock"_s,
+                                });
 
     auto content_width = width - (k_browser_spacing * 2);
 
-    // The display: the item's waveform above its spectrogram, so its shape and its tone read together.
-    // Clicking it plays the item.
+    // The display: the item's waveform over its spectrogram, so its shape and its tone read together.
+    // Clicking it plays the item. It only grows a little with the dock: a tall waveform looks stretched.
     if (can_audition && !collapsed) {
         auto const source = DockPreviewSource(shown);
         auto const audition = GetItemAudition(*context.item_previews, source);
@@ -4476,7 +4705,7 @@ static void DoPreviewDock(GuiBuilder& builder, BrowserPopupContext& context, Box
             DoBox(builder,
                   dock_row,
                   {
-                      .size = {display_width, k_fill},
+                      .size = {display_width, Min(content_height, DockContentHeight(k_dock_fixed_lines + 3))},
                       .padding = {.lrtb = 3},
                       .direction = Direction::Row,
                       .align = Align::End,
@@ -4499,33 +4728,37 @@ static void DoPreviewDock(GuiBuilder& builder, BrowserPopupContext& context, Box
                 auto& draw_list = *builder.imgui.draw_list;
                 auto const inner =
                     builder.imgui.ViewportRectToWindowRect(*r).Reduced(Round(WwToPixels(3.0f)));
-                auto const waveform_height = Round(inner.h * 0.58f);
-                auto const divider_y = inner.y + waveform_height;
-                Rect const waveform_rect {.xywh {inner.x, inner.y, inner.w, waveform_height - 2}};
-                Rect const spectrogram_rect {
-                    .xywh {inner.x, divider_y + 2, inner.w, inner.Bottom() - divider_y - 2}};
                 auto const playing = audition.state == ItemAuditionState::Playing;
                 if (shape) {
-                    DrawWaveformBars(draw_list,
-                                     waveform_rect,
-                                     shape->peaks,
-                                     {
-                                         .colour = ToU32(Col {.c = Col::Subtext1, .dark_mode = true}),
-                                         .played_colour = ToU32(Col {.c = Col::Highlight200}),
-                                         .played_01 = playing ? audition.progress_01 : 0.0f,
-                                     });
-                    DrawSpectrogram(draw_list, spectrogram_rect, *shape);
+                    DrawSpectrogram(draw_list, inner, *shape);
+                    DrawWaveformOverlay(
+                        draw_list,
+                        inner,
+                        shape->peaks,
+                        {
+                            .fill = ToU32(Col {.c = Col::Text, .dark_mode = true, .alpha = 80}),
+                            .line = ToU32(Col {.c = Col::Text, .dark_mode = true, .alpha = 230}),
+                        });
+                    if (playing) {
+                        draw_list.PushClipRect(
+                            Rect {.xywh {inner.x, inner.y, inner.w * audition.progress_01, inner.h}},
+                            true);
+                        DrawWaveformOverlay(draw_list,
+                                            inner,
+                                            shape->peaks,
+                                            {
+                                                .fill = ToU32(Col {.c = Col::Highlight200, .alpha = 70}),
+                                                .line = ToU32(Col {.c = Col::Highlight100}),
+                                            });
+                        draw_list.PopClipRect();
+                    }
                 } else {
                     // Nothing to show yet, or ever: a flat line.
-                    draw_list.AddHorizontalLine(waveform_rect.x,
-                                                waveform_rect.Right(),
-                                                waveform_rect.y + (waveform_rect.h / 2),
+                    draw_list.AddHorizontalLine(inner.x,
+                                                inner.Right(),
+                                                inner.y + (inner.h / 2),
                                                 ToU32(Col {.c = Col::Surface2, .dark_mode = true}));
                 }
-                draw_list.AddHorizontalLine(inner.x,
-                                            inner.Right(),
-                                            divider_y,
-                                            ToU32(Col {.c = Col::Surface0, .dark_mode = true}));
                 if (playing)
                     draw_list.AddVerticalLine(inner.x + (inner.w * audition.progress_01),
                                               inner.y,
@@ -4675,11 +4908,23 @@ static void DoPreviewDock(GuiBuilder& builder, BrowserPopupContext& context, Box
               });
     }
 
-    DoDockTags(builder, dock, shown.tags, content_width);
-
-    // Two lines: a warning takes the first when there is one. The description is wrapped by hand so that
-    // what doesn't fit ends in dots instead of growing the dock.
-    auto const do_line = [&](String text, Col::Id colour, u64 id_extra) {
+    // The lines left below the fixed ones. Expanded tags can take all but one of them; a warning takes the
+    // next when there is one, and the description is wrapped by hand into the rest so that what doesn't fit
+    // ends in dots instead of growing the dock.
+    auto const num_free_lines =
+        (usize)Max(1.0f,
+                   Floor((content_height + k_dock_line_gap) / (k_dock_line_height + k_dock_line_gap)) -
+                       k_dock_fixed_lines);
+    auto const num_tag_rows = DoDockTags(builder,
+                                         dock,
+                                         {
+                                             .tags = shown.tags,
+                                             .width = content_width,
+                                             .max_rows = num_free_lines,
+                                             .expanded = context.state.dock_tags_expanded,
+                                         });
+    auto const num_text_lines = num_free_lines + 1 - num_tag_rows;
+    auto const do_line = [&](String text, Col::Id colour, u64 id_extra, String tooltip) {
         DoBox(builder,
               dock,
               {
@@ -4689,17 +4934,38 @@ static void DoPreviewDock(GuiBuilder& builder, BrowserPopupContext& context, Box
                   .text_colour = Col {.c = colour},
                   .text_overflow = TextOverflow::DotsOnRight,
                   .size = {k_fill, k_dock_line_height},
+                  .tooltip = tooltip,
+                  .tooltip_placement {
+                      .side = k_browser_results_tooltip_placement,
+                      .avoid_viewport_id = builder.imgui.curr_viewport->root_viewport->id,
+                  },
               });
     };
-    String const description = shown.description;
+
+    usize line_index = 0;
     if (shown.warning.size) {
-        do_line(shown.warning, Col::Highlight700, 0);
-        do_line(description, Col::Text, 1);
-    } else {
-        auto const first_line = FirstLineOfWrappedText(builder, FontType::Body, description, content_width);
-        do_line(first_line, Col::Text, 0);
-        if (first_line.size < description.size)
-            do_line(WhitespaceStrippedStart(description.SubSpan(first_line.size)), Col::Text, 1);
+        auto const warning = String {shown.warning};
+        auto const truncated =
+            FirstLineOfWrappedText(builder, FontType::Body, warning, content_width).size < warning.size;
+        do_line(warning, Col::Highlight700, line_index++, truncated ? warning : String {});
+    }
+
+    String const description = shown.description;
+    String remaining = WhitespaceStrippedStart(description);
+    while (remaining.size && line_index < num_text_lines) {
+        auto const is_last_line = line_index == num_text_lines - 1;
+        auto line = FirstLineOfWrappedText(builder, FontType::Body, remaining, content_width);
+        auto const rest = WhitespaceStrippedStart(remaining.SubSpan(line.size));
+        auto const truncated = is_last_line && rest.size;
+        if (truncated) {
+            // What's left goes on this line as one run so that it ends in dots.
+            auto const joined = builder.arena.Clone(remaining);
+            for (auto& c : joined)
+                if (c == '\n' || c == '\r') c = ' ';
+            line = joined;
+        }
+        do_line(line, Col::Text, line_index++, truncated ? description : String {});
+        remaining = rest;
     }
 }
 
@@ -4744,6 +5010,7 @@ static auto& RightPanelWidth(auto& size) {
 static constexpr u64 k_browser_results_width_store_id = HashFnv1a("browser-results-width");
 static constexpr u64 k_browser_width_store_id = HashFnv1a("browser-filters-width");
 static constexpr u64 k_browser_height_store_id = HashFnv1a("browser-height");
+static constexpr u64 k_browser_dock_height_store_id = HashFnv1a("browser-dock-height");
 
 // The panels can't grow past the window. The height can reach the window's edge on whichever side of the
 // opener has more room: the browser is placed on that side once it's too tall for the other. The floors
@@ -4784,6 +5051,9 @@ static BrowserSize CurrentBrowserSize(BrowserPopupContext& context, BrowserPopup
             persistent_store::GetValueAs<f32>(context.store, k_browser_width_store_id ^ options.store_id);
         state.size.height =
             persistent_store::GetValueAs<f32>(context.store, k_browser_height_store_id ^ options.store_id);
+        state.size.dock_height =
+            persistent_store::GetValueAs<f32>(context.store,
+                                              k_browser_dock_height_store_id ^ options.store_id);
     }
     if (IsAnyScreenshotInProgress())
         return {options.results_width, options.filters_col_width, options.height};
@@ -4803,6 +5073,7 @@ static void SaveBrowserSize(BrowserPopupContext& context, BrowserPopupOptions co
     save(k_browser_results_width_store_id ^ options.store_id, context.state.size.results_width);
     save(k_browser_width_store_id ^ options.store_id, context.state.size.filters_col_width);
     save(k_browser_height_store_id ^ options.store_id, context.state.size.height);
+    save(k_browser_dock_height_store_id ^ options.store_id, context.state.size.dock_height);
 }
 
 // The right panel's bottom-right corner is the only one the browser doesn't share with the opener or the
@@ -5447,7 +5718,7 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
                 context.state.dock.pointed_item = k_nullopt;
         }
 
-        DoPreviewDock(builder, context, results_column, size.results_width);
+        DoPreviewDock(builder, context, options, results_column, size.results_width, size.height);
 
         DoModalDivider(builder, results_column, {.horizontal = true, .subtle = true, .snap_to_start = true});
 

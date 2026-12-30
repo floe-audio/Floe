@@ -12,10 +12,11 @@
 
 #include "processor/processor.hpp"
 
-constexpr usize k_fft_size = 1024;
-constexpr f32 k_lowest_band_hz = 60;
-constexpr f32 k_highest_band_hz = 16000;
-constexpr f32 k_spectrogram_range_db = 54;
+constexpr usize k_fft_size = 2048;
+constexpr usize k_max_windows_per_column = 4;
+constexpr f32 k_lowest_band_hz = 50;
+constexpr f32 k_highest_band_hz = 18000;
+constexpr f32 k_spectrogram_range_db = 60;
 
 ItemPreviewShape AnalyseAudioForPreview(Span<f32 const> mono_samples, f32 sample_rate) {
     using Shape = ItemPreviewShape;
@@ -30,16 +31,34 @@ ItemPreviewShape AnalyseAudioForPreview(Span<f32 const> mono_samples, f32 sample
     alignas(64) Array<f32, k_fft_size> windowed;
     alignas(64) Array<f32, (k_fft_size / 2) + 1> re;
     alignas(64) Array<f32, (k_fft_size / 2) + 1> im;
+    Array<f32, (k_fft_size / 2) + 1> bin_powers;
     for (auto const sample_index : Range(k_fft_size))
         window[sample_index] = 0.5f - (0.5f * Cos(k_tau<> * (f32)sample_index / (f32)k_fft_size));
 
     // Bands are spaced evenly in pitch.
     auto const top_hz = Min(k_highest_band_hz, sample_rate * 0.49f);
-    auto const band_edge_bin = [&](usize edge_index) {
-        auto const hz =
-            k_lowest_band_hz * Pow(top_hz / k_lowest_band_hz, (f32)edge_index / (f32)Shape::k_num_bands);
-        return hz * (f32)k_fft_size / sample_rate;
+    auto const band_edge_hz = [&](f32 edge) {
+        return k_lowest_band_hz * Pow(top_hz / k_lowest_band_hz, edge / (f32)Shape::k_num_bands);
     };
+    auto const hz_to_bin = [&](f32 hz) { return hz * (f32)k_fft_size / sample_rate; };
+
+    struct BandBins {
+        f32 centre_bin;
+        usize first_whole_bin;
+        usize last_whole_bin; // Less than first_whole_bin when the band is narrower than a bin.
+        f32 tilt;
+    };
+    Array<BandBins, Shape::k_num_bands> band_bins;
+    for (auto const band : Range(Shape::k_num_bands)) {
+        auto const centre_hz = band_edge_hz((f32)band + 0.5f);
+        band_bins[band] = {
+            .centre_bin = Clamp(hz_to_bin(centre_hz), 1.0f, (f32)(re.size - 2)),
+            .first_whole_bin = (usize)Ceil(hz_to_bin(band_edge_hz((f32)band))),
+            .last_whole_bin = Min((usize)hz_to_bin(band_edge_hz((f32)band + 1)), re.size - 1),
+            // Sounds have less energy the higher you go; tilting by 1.5 dB an octave lets the top bands show.
+            .tilt = Sqrt(centre_hz / k_lowest_band_hz),
+        };
+    }
 
     Array<f32, Shape::k_num_columns> column_peaks {};
     Array<Array<f32, Shape::k_num_bands>, Shape::k_num_columns> band_powers {};
@@ -54,26 +73,38 @@ ItemPreviewShape AnalyseAudioForPreview(Span<f32 const> mono_samples, f32 sample
             column_peaks[column] = Max(column_peaks[column], Abs(mono_samples[frame]));
         loudest_peak = Max(loudest_peak, column_peaks[column]);
 
-        // Kept inside the file where it can be, so the first and last columns aren't smeared by its edges.
-        auto const window_start = Clamp<s64>((s64)((first_frame + end_frame) / 2) - (s64)(k_fft_size / 2),
-                                             0,
-                                             Max<s64>((s64)mono_samples.size - (s64)k_fft_size, 0));
-        for (auto const sample_index : Range(k_fft_size)) {
-            auto const frame = window_start + (s64)sample_index;
-            auto const sample =
-                frame >= 0 && frame < (s64)mono_samples.size ? mono_samples[(usize)frame] : 0.0f;
-            windowed[sample_index] = sample * window[sample_index];
+        // A long column is covered by several windows so that a short sound inside it isn't skipped.
+        auto const num_windows =
+            Clamp<usize>((end_frame - first_frame) / k_fft_size, 1, k_max_windows_per_column);
+        Fill(bin_powers, 0.0f);
+        for (auto const window_index : Range(num_windows)) {
+            auto const window_centre =
+                first_frame + (((end_frame - first_frame) * ((2 * window_index) + 1)) / (2 * num_windows));
+            // Kept inside the file where it can be, so the first and last columns aren't smeared by its
+            // edges.
+            auto const window_start = Clamp<s64>((s64)window_centre - (s64)(k_fft_size / 2),
+                                                 0,
+                                                 Max<s64>((s64)mono_samples.size - (s64)k_fft_size, 0));
+            for (auto const sample_index : Range(k_fft_size)) {
+                auto const frame = window_start + (s64)sample_index;
+                auto const sample =
+                    frame >= 0 && frame < (s64)mono_samples.size ? mono_samples[(usize)frame] : 0.0f;
+                windowed[sample_index] = sample * window[sample_index];
+            }
+            ForwardRealFft(*fft, windowed.data, re.data, im.data);
+            for (auto const bin : Range(bin_powers.size))
+                bin_powers[bin] = Max(bin_powers[bin], (re[bin] * re[bin]) + (im[bin] * im[bin]));
         }
-        ForwardRealFft(*fft, windowed.data, re.data, im.data);
 
-        for (auto const band : Range(Shape::k_num_bands)) {
-            auto const first_bin = Clamp<usize>((usize)band_edge_bin(band), 1, re.size - 1);
-            auto const last_bin = Clamp<usize>((usize)Ceil(band_edge_bin(band + 1)), first_bin, re.size - 1);
-            f32 power = 0;
-            for (auto const bin : Range(first_bin, last_bin + 1))
-                power = Max(power, (re[bin] * re[bin]) + (im[bin] * im[bin]));
-            // Sounds have less energy the higher you go; tilting lets the top bands show.
-            power *= (f32)(band + 1);
+        for (auto const [band, bins] : Enumerate(band_bins)) {
+            // Low bands are narrower than a bin, so the level at their centre is read between bins.
+            auto const lower_bin = (usize)bins.centre_bin;
+            auto const between_01 = bins.centre_bin - (f32)lower_bin;
+            auto power = LinearInterpolate(between_01, bin_powers[lower_bin], bin_powers[lower_bin + 1]);
+            for (auto const bin :
+                 Range(bins.first_whole_bin, Max(bins.first_whole_bin, bins.last_whole_bin + 1)))
+                power = Max(power, bin_powers[bin]);
+            power *= bins.tilt;
             band_powers[column][band] = power;
             loudest_band_power = Max(loudest_band_power, power);
         }
@@ -482,8 +513,8 @@ TEST_CASE(TestItemPreviewAnalysis) {
         };
         auto const low = loudest_band(110);
         auto const high = loudest_band(8000);
-        CHECK(low < 3);
-        CHECK(high > 6);
+        CHECK(low < Shape::k_num_bands * 3 / 10);
+        CHECK(high > Shape::k_num_bands * 7 / 10);
     }
 
     SUBCASE("a file shorter than the number of columns is still analysed") {

@@ -15,7 +15,7 @@
 struct AudioProcessor;
 
 // Pictures of what a browser item sounds like, made without loading the item: one audio file is decoded on a
-// worker thread and reduced to a few hundred bytes describing its shape. The audio itself isn't kept.
+// worker thread and reduced to a few kilobytes describing its shape. The audio itself isn't kept.
 
 enum class ItemPreviewSourceType : u8 { None, LibraryFile, Waveform };
 
@@ -29,14 +29,14 @@ struct ItemPreviewSource {
 struct ItemPreviewShape {
     static constexpr usize k_num_row_peaks = 32;
     static constexpr usize k_num_columns = 96;
-    static constexpr usize k_num_bands = 10;
+    static constexpr usize k_num_bands = 32;
 
     // Loudest level in each slice of time, as a fraction of the file's own peak so that quiet files still
     // show their shape.
     Array<u8, k_num_row_peaks> row_peaks {};
     Array<u8, k_num_columns> peaks {};
 
-    // A coarse spectrogram: for each slice of time, the level in each frequency band, low to high.
+    // A spectrogram: for each slice of time, the level in each frequency band, low to high.
     Array<Array<u8, k_num_bands>, k_num_columns> bands {};
 
     f32 seconds {};
