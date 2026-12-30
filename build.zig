@@ -1125,6 +1125,8 @@ fn buildWindowing(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build
         .root_module = ctx.b.createModule(cfg.module_options),
     });
     const src_path = ctx.b.path("src/plugin/gui/windowing");
+    lib.root_module.addIncludePath(ctx.b.path("src"));
+    lib.root_module.addConfigHeader(cfg.floe_config_h);
 
     const cpp_flags = FlagsBuilder.init(ctx, cfg, .{
         .cpp = true,

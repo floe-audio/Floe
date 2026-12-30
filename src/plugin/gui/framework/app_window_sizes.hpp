@@ -52,7 +52,7 @@ static_assert(ClampWindowSizeToScreen({1000, 700}, UiSize {0, 0}) == UiSize {100
 // - Logical pixels: independent of the display's scale factor, so a logical size looks the same on any
 //   display. The unit of the saved window-width preference.
 // - Physical pixels: logical pixels multiplied by the display's scale factor. The unit of rendering, input
-//   events and Pugl.
+//   events and the windowing layer.
 // - CLAP pixels: the unit of the CLAP GUI API. Logical on macOS, physical on Windows and X11. See the
 //   CLAP_WINDOW_API_ definitions in clap/ext/gui.h.
 //

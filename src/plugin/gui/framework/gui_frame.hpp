@@ -167,7 +167,7 @@ struct GuiFrameInput {
     u64 update_count {};
     UiSize window_size {};
     void* native_window {}; // HWND, NSView*, etc.
-    void* pugl_view {}; // PuglView* for the current frame
+    void* windowing_view {}; // windowing::View* for the current frame
     WindowScale window_scale {}; // For converting window_size (physical pixels) to other units.
 
     // internal

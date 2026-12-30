@@ -28,9 +28,9 @@ f64 DoubleClickTimeMs(AppWindow const&) {
     return 300.0;
 }
 
-// Set once, from the Xft.dpi resource, when the Pugl world is created.
+// Set once, from the Xft.dpi resource, when the windowing world is created.
 f64 ScaleFactor(AppWindow const& window, void*) {
-    return window.view ? puglGetScaleFactor(window.view) : 1.0;
+    return window.view ? windowing::GetScaleFactor(window.view) : 1.0;
 }
 
 void OnSizeApplied(AppWindow&) {}
@@ -42,9 +42,9 @@ UiSize DefaultClapSize(void*) {
 
 // NOTE: this is the X11 virtual screen, which spans all monitors in a multi-monitor setup. Per-monitor
 // bounds would need XRandR.
-Optional<UiSize> ScreenSizeClapPixels(PuglWorld* world, void*) {
+Optional<UiSize> ScreenSizeClapPixels(windowing::World* world, void*) {
     if (!world) return k_nullopt;
-    auto display = (Display*)puglGetNativeWorld(world);
+    auto display = (Display*)windowing::GetNativeWorld(world);
     if (!display) return k_nullopt;
 
     auto const width = DisplayWidth(display, DefaultScreen(display));
@@ -158,15 +158,16 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
     return k_success;
 }
 
-int FdFromPuglWorld(PuglWorld* world) {
-    auto display = (Display*)puglGetNativeWorld(world);
+int FdFromWorld(windowing::World* world) {
+    auto display = (Display*)windowing::GetNativeWorld(world);
     return ConnectionNumber(display);
 }
 
-// The CLAP API says that we need to use XEMBED protocol. Pugl doesn't do that so we need to do it ourselves.
-void X11SetParent(PuglView* view, uintptr parent) {
-    auto display = (Display*)puglGetNativeWorld(puglGetWorld(view));
-    auto window = (Window)puglGetNativeView(view);
+// The CLAP API says that we need to use XEMBED protocol. The windowing layer doesn't do
+// that so we need to do it ourselves.
+void X11SetParent(windowing::View* view, uintptr parent) {
+    auto display = (Display*)windowing::GetNativeWorld(windowing::GetWorld(view));
+    auto window = (Window)windowing::GetNativeView(view);
     ASSERT(window);
 
     XReparentWindow(display, window, (Window)parent, 0, 0);

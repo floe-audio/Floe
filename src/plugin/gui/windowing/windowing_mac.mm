@@ -1,12 +1,20 @@
 // Copyright 2012-2020 David Robillard <d@drobilla.net>
 // Copyright 2017 Hanspeter Portner <dev@open-music-kontrollers.ch>
+// Copyright 2026 Sam Windell
 // SPDX-License-Identifier: ISC
+
+// Derived from pugl (https://github.com/lv2/pugl).
+
+// These names collide with ours.
+#define Rect  MacRect
+#define Delay MacDelay
+#import <Cocoa/Cocoa.h>
+#undef Rect
+#undef Delay
 
 #include "windowing_internal.hpp"
 
-
-
-#import <Cocoa/Cocoa.h>
+using namespace windowing;
 
 #include <mach/mach_time.h>
 
@@ -22,13 +30,13 @@
 @interface PuglWindow : NSWindow
 @end
 
-struct PuglWorldInternalsImpl {
+struct windowing::WorldInternals {
   NSApplication*            app;
   NSAutoreleasePool*        autoreleasePool;
   struct mach_timebase_info timebaseInfo;
 };
 
-struct PuglInternalsImpl {
+struct windowing::ViewInternals {
   NSApplication*          app;
   PuglWrapperView*        wrapperView;
   NSView*                 drawView;
@@ -37,7 +45,7 @@ struct PuglInternalsImpl {
   uint32_t                mods;
   bool                    mouseTracked;
   id                      keyEventMonitor;
-  PuglKeyboardEventFilter keyboardEventFilter;
+  KeyboardEventFilter keyboardEventFilter;
 };
 
 
@@ -153,7 +161,7 @@ rectFromScreen(const NSScreen* screen, NSRect rect)
 }
 
 static NSScreen*
-viewScreen(const PuglView* view)
+viewScreen(const View* view)
 {
   return view->impl->window ? [view->impl->window screen]
          : [view->impl->wrapperView window]
@@ -162,7 +170,7 @@ viewScreen(const PuglView* view)
 }
 
 static NSRect
-nsRectToPoints(const PuglView* view, const NSRect rect)
+nsRectToPoints(const View* view, const NSRect rect)
 {
   const double scaleFactor = [viewScreen(view) backingScaleFactor];
 
@@ -173,7 +181,7 @@ nsRectToPoints(const PuglView* view, const NSRect rect)
 }
 
 static NSRect
-nsRectFromPoints(const PuglView* view, const NSRect rect)
+nsRectFromPoints(const View* view, const NSRect rect)
 {
   const double scaleFactor = [viewScreen(view) backingScaleFactor];
 
@@ -184,7 +192,7 @@ nsRectFromPoints(const PuglView* view, const NSRect rect)
 }
 
 static NSPoint
-nsPointFromPoints(const PuglView* view, const NSPoint point)
+nsPointFromPoints(const View* view, const NSPoint point)
 {
   const double scaleFactor = [viewScreen(view) backingScaleFactor];
 
@@ -192,20 +200,20 @@ nsPointFromPoints(const PuglView* view, const NSPoint point)
 }
 
 static NSSize
-sizePoints(PuglView* view, const PuglSpan width, const PuglSpan height)
+sizePoints(View* view, const u16 width, const u16 height)
 {
   const double scaleFactor = [viewScreen(view) backingScaleFactor];
 
   return NSMakeSize(width / scaleFactor, height / scaleFactor);
 }
 
-static PuglViewStyleFlags
-getCurrentViewStyleFlags(PuglView* const view)
+static ViewStyleFlags
+getCurrentViewStyleFlags(View* const view)
 {
   const bool isResizing = view->resizing;
 
   if (!view->impl->window) {
-    return (isResizing ? PUGL_VIEW_STYLE_RESIZING : 0U);
+    return (isResizing ? k_view_style_resizing : 0U);
   }
 
   const NSWindowStyleMask styleMask = [view->impl->window styleMask];
@@ -215,42 +223,42 @@ getCurrentViewStyleFlags(PuglView* const view)
   const bool isZoomed       = [view->impl->window isZoomed];
   const bool isVisible      = [view->impl->window isVisible];
 
-  return (isVisible ? PUGL_VIEW_STYLE_MAPPED : 0U) |
-         (isFullScreen ? PUGL_VIEW_STYLE_FULLSCREEN : 0U) |
-         (isMiniaturized ? PUGL_VIEW_STYLE_HIDDEN : 0U) |
-         (isZoomed ? (PUGL_VIEW_STYLE_TALL | PUGL_VIEW_STYLE_WIDE) : 0U) |
-         (isResizing ? PUGL_VIEW_STYLE_RESIZING : 0U);
+  return (isVisible ? k_view_style_mapped : 0U) |
+         (isFullScreen ? k_view_style_fullscreen : 0U) |
+         (isMiniaturized ? k_view_style_hidden : 0U) |
+         (isZoomed ? (k_view_style_tall | k_view_style_wide) : 0U) |
+         (isResizing ? k_view_style_resizing : 0U);
 }
 
-static PuglStatus
-dispatchCurrentChildViewConfiguration(PuglView* const view)
+static Status
+dispatchCurrentChildViewConfiguration(View* const view)
 {
   const NSRect framePt = [view->impl->wrapperView frame];
   const NSRect framePx = nsRectFromPoints(view, framePt);
 
-  if (view->stage < PUGL_VIEW_STAGE_REALIZED) {
-    return PUGL_SUCCESS;
+  if (view->stage < ViewStage::Realized) {
+    return Status::Success;
   }
 
-  const PuglConfigureEvent ev = {
-    PUGL_CONFIGURE,
+  const ConfigureEvent ev = {
+    EventType::Configure,
     0U,
-    (PuglCoord)framePx.origin.x,
-    (PuglCoord)framePx.origin.y,
-    (PuglSpan)framePx.size.width,
-    (PuglSpan)framePx.size.height,
+    (s16)framePx.origin.x,
+    (s16)framePx.origin.y,
+    (u16)framePx.size.width,
+    (u16)framePx.size.height,
     getCurrentViewStyleFlags(view),
   };
 
-  PuglEvent configureEvent;
+  Event configureEvent;
   configureEvent.configure = ev;
 
-  return puglDispatchEvent(view, &configureEvent);
+  return DispatchEvent(view, &configureEvent);
 }
 
 @implementation PuglWindow {
 @public
-  PuglView* puglview;
+  View* puglview;
 }
 
 - (id)initWithContentRect:(NSRect)contentRect
@@ -269,10 +277,10 @@ dispatchCurrentChildViewConfiguration(PuglView* const view)
   return (PuglWindow*)result;
 }
 
-- (PuglStatus)dispatchCurrentConfiguration
+- (Status)dispatchCurrentConfiguration
 {
-  if (puglview->stage < PUGL_VIEW_STAGE_REALIZED) {
-    return PUGL_SUCCESS;
+  if (puglview->stage < ViewStage::Realized) {
+    return Status::Success;
   }
 
   const NSRect screenFramePt = [[NSScreen mainScreen] frame];
@@ -282,20 +290,20 @@ dispatchCurrentChildViewConfiguration(PuglView* const view)
   const NSRect contentPx     = nsRectFromPoints(puglview, contentPt);
   const double screenHeight  = screenFramePx.size.height;
 
-  const PuglConfigureEvent ev = {
-    PUGL_CONFIGURE,
+  const ConfigureEvent ev = {
+    EventType::Configure,
     0U,
-    (PuglCoord)contentPx.origin.x,
-    (PuglCoord)(screenHeight - contentPx.origin.y - contentPx.size.height),
-    (PuglSpan)contentPx.size.width,
-    (PuglSpan)contentPx.size.height,
+    (s16)contentPx.origin.x,
+    (s16)(screenHeight - contentPx.origin.y - contentPx.size.height),
+    (u16)contentPx.size.width,
+    (u16)contentPx.size.height,
     getCurrentViewStyleFlags(puglview),
   };
 
-  PuglEvent configureEvent;
+  Event configureEvent;
   configureEvent.configure = ev;
 
-  return puglDispatchEvent(puglview, &configureEvent);
+  return DispatchEvent(puglview, &configureEvent);
 }
 
 - (BOOL)canBecomeKeyWindow
@@ -312,7 +320,7 @@ dispatchCurrentChildViewConfiguration(PuglView* const view)
 {
   [super setIsVisible:flag];
 
-  if (flag != (puglview->lastConfigure.style & PUGL_VIEW_STYLE_MAPPED)) {
+  if (flag != (puglview->last_configure.style & k_view_style_mapped)) {
     [self dispatchCurrentConfiguration];
   }
 }
@@ -321,8 +329,8 @@ dispatchCurrentChildViewConfiguration(PuglView* const view)
 {
   [super setIsZoomed:flag];
 
-  const bool wasZoomed = (puglview->lastConfigure.style &
-                          (PUGL_VIEW_STYLE_TALL | PUGL_VIEW_STYLE_WIDE));
+  const bool wasZoomed = (puglview->last_configure.style &
+                          (k_view_style_tall | k_view_style_wide));
 
   if (flag != wasZoomed) {
     [self dispatchCurrentConfiguration];
@@ -333,7 +341,7 @@ dispatchCurrentChildViewConfiguration(PuglView* const view)
 
 @implementation PuglWrapperView {
 @public
-  PuglView*                  puglview;
+  View*                  puglview;
   NSTrackingArea*            trackingArea;
   NSMutableAttributedString* markedText;
   NSMutableDictionary*       userTimers;
@@ -361,28 +369,28 @@ dispatchCurrentChildViewConfiguration(PuglView* const view)
     return;
   }
 
-  const double viewY = (double)puglview->lastConfigure.height -
+  const double viewY = (double)puglview->last_configure.height -
                        ((rect.origin.y + rect.size.height) * scaleFactor);
 
-  const PuglExposeEvent ev = {
-    PUGL_EXPOSE,
+  const ExposeEvent ev = {
+    EventType::Expose,
     0U,
-    (PuglCoord)(rect.origin.x * scaleFactor),
-    (PuglCoord)viewY,
-    (PuglSpan)(rect.size.width * scaleFactor),
-    (PuglSpan)(rect.size.height * scaleFactor),
+    (s16)(rect.origin.x * scaleFactor),
+    (s16)viewY,
+    (u16)(rect.size.width * scaleFactor),
+    (u16)(rect.size.height * scaleFactor),
   };
 
-  PuglEvent exposeEvent;
+  Event exposeEvent;
   exposeEvent.expose = ev;
-  puglDispatchEvent(puglview, &exposeEvent);
+  DispatchEvent(puglview, &exposeEvent);
 }
 
 - (NSSize)intrinsicContentSize
 {
-  const PuglArea defaultSize = puglview->sizeHints[PUGL_DEFAULT_SIZE];
+  const Area defaultSize = puglview->size_hints[ToInt(SizeHint::Default)];
 
-  return puglIsValidArea(defaultSize)
+  return IsValidArea(defaultSize)
            ? sizePoints(puglview, defaultSize.width, defaultSize.height)
            : NSMakeSize(NSViewNoInstrinsicMetric, NSViewNoInstrinsicMetric);
 }
@@ -407,98 +415,98 @@ getModifiers(const NSEvent* const ev)
 {
   const NSEventModifierFlags modifierFlags = [ev modifierFlags];
 
-  return (((modifierFlags & NSShiftKeyMask) ? PUGL_MOD_SHIFT : 0) |
-          ((modifierFlags & NSControlKeyMask) ? PUGL_MOD_CTRL : 0) |
-          ((modifierFlags & NSAlternateKeyMask) ? PUGL_MOD_ALT : 0) |
-          ((modifierFlags & NSCommandKeyMask) ? PUGL_MOD_SUPER : 0) |
-          ((modifierFlags & (1U << 16U)) ? PUGL_MOD_CAPS_LOCK : 0));
+  return (((modifierFlags & NSShiftKeyMask) ? k_mod_shift : 0) |
+          ((modifierFlags & NSControlKeyMask) ? k_mod_ctrl : 0) |
+          ((modifierFlags & NSAlternateKeyMask) ? k_mod_alt : 0) |
+          ((modifierFlags & NSCommandKeyMask) ? k_mod_super : 0) |
+          ((modifierFlags & (1U << 16U)) ? k_mod_caps_lock : 0));
 }
 
-static PuglKey
+static Key
 keySymToSpecial(const NSEvent* const ev)
 {
   NSString* chars = [ev charactersIgnoringModifiers];
   if ([chars length] == 1) {
     const unichar sym = [chars characterAtIndex:0];
     if (sym >= NSF1FunctionKey && sym <= NSF12FunctionKey) {
-      return (PuglKey)(PUGL_KEY_F1 + (sym - NSF1FunctionKey));
+      return (Key)(k_key_f1 + (sym - NSF1FunctionKey));
     }
 
     switch (sym) {
     case NSDeleteCharacter:
-      return PUGL_KEY_BACKSPACE;
+      return k_key_backspace;
     case NSDeleteFunctionKey:
-      return PUGL_KEY_DELETE;
+      return k_key_delete;
     case NSLeftArrowFunctionKey:
-      return PUGL_KEY_LEFT;
+      return k_key_left;
     case NSUpArrowFunctionKey:
-      return PUGL_KEY_UP;
+      return k_key_up;
     case NSRightArrowFunctionKey:
-      return PUGL_KEY_RIGHT;
+      return k_key_right;
     case NSDownArrowFunctionKey:
-      return PUGL_KEY_DOWN;
+      return k_key_down;
     case NSPageUpFunctionKey:
-      return PUGL_KEY_PAGE_UP;
+      return k_key_page_up;
     case NSPageDownFunctionKey:
-      return PUGL_KEY_PAGE_DOWN;
+      return k_key_page_down;
     case NSHomeFunctionKey:
-      return PUGL_KEY_HOME;
+      return k_key_home;
     case NSEndFunctionKey:
-      return PUGL_KEY_END;
+      return k_key_end;
     case NSInsertFunctionKey:
-      return PUGL_KEY_INSERT;
+      return k_key_insert;
     case NSMenuFunctionKey:
-      return PUGL_KEY_MENU;
+      return k_key_menu;
     case NSScrollLockFunctionKey:
-      return PUGL_KEY_SCROLL_LOCK;
+      return k_key_scroll_lock;
     case NSClearLineFunctionKey:
-      return PUGL_KEY_NUM_LOCK;
+      return k_key_num_lock;
     case NSPrintScreenFunctionKey:
-      return PUGL_KEY_PRINT_SCREEN;
+      return k_key_print_screen;
     case NSPauseFunctionKey:
-      return PUGL_KEY_PAUSE;
+      return k_key_pause;
     }
     // SHIFT, CTRL, ALT, and SUPER are handled in [flagsChanged]
   }
 
   switch ([ev keyCode]) {
   case 0x41:
-    return PUGL_KEY_PAD_DECIMAL;
+    return k_key_pad_decimal;
   case 0x43:
-    return PUGL_KEY_PAD_MULTIPLY;
+    return k_key_pad_multiply;
   case 0x45:
-    return PUGL_KEY_PAD_ADD;
+    return k_key_pad_add;
   case 0x4B:
-    return PUGL_KEY_PAD_DIVIDE;
+    return k_key_pad_divide;
   case 0x4C:
-    return PUGL_KEY_PAD_ENTER;
+    return k_key_pad_enter;
   case 0x4E:
-    return PUGL_KEY_PAD_SUBTRACT;
+    return k_key_pad_subtract;
   case 0x51:
-    return PUGL_KEY_PAD_EQUAL;
+    return k_key_pad_equal;
   case 0x52:
-    return PUGL_KEY_PAD_0;
+    return k_key_pad_0;
   case 0x53:
-    return PUGL_KEY_PAD_1;
+    return k_key_pad_1;
   case 0x54:
-    return PUGL_KEY_PAD_2;
+    return k_key_pad_2;
   case 0x55:
-    return PUGL_KEY_PAD_3;
+    return k_key_pad_3;
   case 0x56:
-    return PUGL_KEY_PAD_4;
+    return k_key_pad_4;
   case 0x57:
-    return PUGL_KEY_PAD_5;
+    return k_key_pad_5;
   case 0x58:
-    return PUGL_KEY_PAD_6;
+    return k_key_pad_6;
   case 0x59:
-    return PUGL_KEY_PAD_7;
+    return k_key_pad_7;
   case 0x5B:
-    return PUGL_KEY_PAD_8;
+    return k_key_pad_8;
   case 0x5C:
-    return PUGL_KEY_PAD_9;
+    return k_key_pad_9;
   }
 
-  return PUGL_KEY_NONE;
+  return k_key_none;
 }
 
 - (void)updateTrackingAreas
@@ -525,11 +533,11 @@ keySymToSpecial(const NSEvent* const ev)
 }
 
 static void
-handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
+handleCrossing(PuglWrapperView* view, NSEvent* event, const EventType type)
 {
   const NSPoint           wloc = [view eventLocation:event];
   const NSPoint           rloc = [NSEvent mouseLocation];
-  const PuglCrossingEvent ev   = {
+  const CrossingEvent ev   = {
     type,
     0U,
     [event timestamp],
@@ -538,17 +546,17 @@ handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
     rloc.x,
     [[NSScreen mainScreen] frame].size.height - rloc.y,
     getModifiers(event),
-    PUGL_CROSSING_NORMAL,
+    CrossingMode::Normal,
   };
 
-  PuglEvent crossingEvent;
+  Event crossingEvent;
   crossingEvent.crossing = ev;
-  puglDispatchEvent(view->puglview, &crossingEvent);
+  DispatchEvent(view->puglview, &crossingEvent);
 }
 
 - (void)mouseEntered:(NSEvent*)event
 {
-  handleCrossing(self, event, PUGL_POINTER_IN);
+  handleCrossing(self, event, EventType::PointerIn);
   [puglview->impl->cursor set];
   puglview->impl->mouseTracked = true;
 }
@@ -556,7 +564,7 @@ handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
 - (void)mouseExited:(NSEvent*)event
 {
   [[NSCursor arrowCursor] set];
-  handleCrossing(self, event, PUGL_POINTER_OUT);
+  handleCrossing(self, event, EventType::PointerOut);
   puglview->impl->mouseTracked = false;
 }
 
@@ -570,8 +578,8 @@ handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
 {
   const NSPoint         wloc = [self eventLocation:event];
   const NSPoint         rloc = [NSEvent mouseLocation];
-  const PuglMotionEvent ev   = {
-    PUGL_MOTION,
+  const MotionEvent ev   = {
+    EventType::Motion,
     0U,
     [event timestamp],
     wloc.x,
@@ -581,9 +589,9 @@ handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
     getModifiers(event),
   };
 
-  PuglEvent motionEvent;
+  Event motionEvent;
   motionEvent.motion = ev;
-  puglDispatchEvent(puglview, &motionEvent);
+  DispatchEvent(puglview, &motionEvent);
 }
 
 - (void)mouseDragged:(NSEvent*)event
@@ -605,8 +613,8 @@ handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
 {
   const NSPoint         wloc = [self eventLocation:event];
   const NSPoint         rloc = [NSEvent mouseLocation];
-  const PuglButtonEvent ev   = {
-    PUGL_BUTTON_PRESS,
+  const ButtonEvent ev   = {
+    EventType::ButtonPress,
     0U,
     [event timestamp],
     wloc.x,
@@ -617,17 +625,17 @@ handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
     (uint32_t)[event buttonNumber],
   };
 
-  PuglEvent pressEvent;
+  Event pressEvent;
   pressEvent.button = ev;
-  puglDispatchEvent(puglview, &pressEvent);
+  DispatchEvent(puglview, &pressEvent);
 }
 
 - (void)mouseUp:(NSEvent*)event
 {
   const NSPoint         wloc = [self eventLocation:event];
   const NSPoint         rloc = [NSEvent mouseLocation];
-  const PuglButtonEvent ev   = {
-    PUGL_BUTTON_RELEASE,
+  const ButtonEvent ev   = {
+    EventType::ButtonRelease,
     0U,
     [event timestamp],
     wloc.x,
@@ -638,9 +646,9 @@ handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
     (uint32_t)[event buttonNumber],
   };
 
-  PuglEvent releaseEvent;
+  Event releaseEvent;
   releaseEvent.button = ev;
-  puglDispatchEvent(puglview, &releaseEvent);
+  DispatchEvent(puglview, &releaseEvent);
 }
 
 - (void)rightMouseDown:(NSEvent*)event
@@ -675,18 +683,18 @@ handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
     dy /= 20.0;
   }
 
-  const PuglScrollDirection dir =
+  const ScrollDirection dir =
     ((dx == 0.0 && dy > 0.0)
-       ? PUGL_SCROLL_UP
+       ? ScrollDirection::Up
        : ((dx == 0.0 && dy < 0.0)
-            ? PUGL_SCROLL_DOWN
+            ? ScrollDirection::Down
             : ((dy == 0.0 && dx > 0.0)
-                 ? PUGL_SCROLL_RIGHT
-                 : ((dy == 0.0 && dx < 0.0) ? PUGL_SCROLL_LEFT
-                                            : PUGL_SCROLL_SMOOTH))));
+                 ? ScrollDirection::Right
+                 : ((dy == 0.0 && dx < 0.0) ? ScrollDirection::Left
+                                            : ScrollDirection::Smooth))));
 
-  const PuglScrollEvent ev = {
-    PUGL_SCROLL,
+  const ScrollEvent ev = {
+    EventType::Scroll,
     0U,
     [event timestamp],
     wloc.x,
@@ -699,9 +707,9 @@ handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
     dy,
   };
 
-  PuglEvent scrollEvent;
+  Event scrollEvent;
   scrollEvent.scroll = ev;
-  puglDispatchEvent(puglview, &scrollEvent);
+  DispatchEvent(puglview, &scrollEvent);
 }
 
 - (void)keyDown:(NSEvent*)event
@@ -717,27 +725,27 @@ handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
 
   const NSPoint   wloc  = [self eventLocation:event];
   const NSPoint   rloc  = [NSEvent mouseLocation];
-  const PuglKey   spec  = keySymToSpecial(event);
+  const Key   spec  = keySymToSpecial(event);
   const NSString* chars = [event charactersIgnoringModifiers];
   const char*     str   = [[chars lowercaseString] UTF8String];
-  const uint32_t  code  = (spec ? spec : puglDecodeUTF8((const uint8_t*)str));
+  const uint32_t  code  = (spec ? spec : DecodeUtf8((const uint8_t*)str));
 
-  const PuglKeyEvent ev = {
-    PUGL_KEY_PRESS,
+  const KeyEvent ev = {
+    EventType::KeyPress,
     0U,
     [event timestamp],
     wloc.x,
     wloc.y,
     rloc.x,
     [[NSScreen mainScreen] frame].size.height - rloc.y,
-    puglFilterMods(getModifiers(event), spec),
+    FilterMods(getModifiers(event), spec),
     [event keyCode],
     (code != 0xFFFD) ? code : 0,
   };
 
-  PuglEvent pressEvent;
+  Event pressEvent;
   pressEvent.key = ev;
-  puglDispatchEvent(puglview, &pressEvent);
+  DispatchEvent(puglview, &pressEvent);
 
   if (!spec) {
     [self interpretKeyEvents:@[event]];
@@ -754,27 +762,27 @@ handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
 
   const NSPoint   wloc  = [self eventLocation:event];
   const NSPoint   rloc  = [NSEvent mouseLocation];
-  const PuglKey   spec  = keySymToSpecial(event);
+  const Key   spec  = keySymToSpecial(event);
   const NSString* chars = [event charactersIgnoringModifiers];
   const char*     str   = [[chars lowercaseString] UTF8String];
-  const uint32_t  code  = (spec ? spec : puglDecodeUTF8((const uint8_t*)str));
+  const uint32_t  code  = (spec ? spec : DecodeUtf8((const uint8_t*)str));
 
-  const PuglKeyEvent ev = {
-    PUGL_KEY_RELEASE,
+  const KeyEvent ev = {
+    EventType::KeyRelease,
     0U,
     [event timestamp],
     wloc.x,
     wloc.y,
     rloc.x,
     [[NSScreen mainScreen] frame].size.height - rloc.y,
-    puglFilterMods(getModifiers(event), spec),
+    FilterMods(getModifiers(event), spec),
     [event keyCode],
     (code != 0xFFFD) ? code : 0,
   };
 
-  PuglEvent releaseEvent;
+  Event releaseEvent;
   releaseEvent.key = ev;
-  puglDispatchEvent(puglview, &releaseEvent);
+  DispatchEvent(puglview, &releaseEvent);
 }
 
 - (BOOL)hasMarkedText
@@ -871,8 +879,8 @@ handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
                    range:NSMakeRange(i, i + 1)
           remainingRange:nil];
 
-    PuglTextEvent ev = {
-      PUGL_TEXT,
+    TextEvent ev = {
+      EventType::Text,
       0U,
       [event timestamp],
       wloc.x,
@@ -887,9 +895,9 @@ handleCrossing(PuglWrapperView* view, NSEvent* event, const PuglEventType type)
 
     memcpy(ev.string, utf8, len);
 
-    PuglEvent textEvent;
+    Event textEvent;
     textEvent.text = ev;
-    puglDispatchEvent(puglview, &textEvent);
+    DispatchEvent(puglview, &textEvent);
   }
 }
 
@@ -902,19 +910,19 @@ flagDiffers(const uint32_t lhs, const uint32_t rhs, const uint32_t mask)
 - (void)flagsChanged:(NSEvent*)event
 {
   const uint32_t mods    = getModifiers(event);
-  PuglKey        special = PUGL_KEY_NONE;
+  Key        special = k_key_none;
 
   const uint16_t keyCode = [event keyCode];
-  if (flagDiffers(mods, puglview->impl->mods, PUGL_MOD_SHIFT)) {
-    special = (keyCode == 0x3C) ? PUGL_KEY_SHIFT_R : PUGL_KEY_SHIFT_L;
-  } else if (flagDiffers(mods, puglview->impl->mods, PUGL_MOD_CTRL)) {
-    special = (keyCode == 0x3E) ? PUGL_KEY_CTRL_R : PUGL_KEY_CTRL_L;
-  } else if (flagDiffers(mods, puglview->impl->mods, PUGL_MOD_ALT)) {
-    special = (keyCode == 0x3D) ? PUGL_KEY_ALT_R : PUGL_KEY_ALT_L;
-  } else if (flagDiffers(mods, puglview->impl->mods, PUGL_MOD_SUPER)) {
-    special = PUGL_KEY_SUPER_L; // Left and right command are identical
-  } else if (flagDiffers(mods, puglview->impl->mods, PUGL_MOD_CAPS_LOCK)) {
-    special = PUGL_KEY_CAPS_LOCK;
+  if (flagDiffers(mods, puglview->impl->mods, k_mod_shift)) {
+    special = (keyCode == 0x3C) ? k_key_shift_r : k_key_shift_l;
+  } else if (flagDiffers(mods, puglview->impl->mods, k_mod_ctrl)) {
+    special = (keyCode == 0x3E) ? k_key_ctrl_r : k_key_ctrl_l;
+  } else if (flagDiffers(mods, puglview->impl->mods, k_mod_alt)) {
+    special = (keyCode == 0x3D) ? k_key_alt_r : k_key_alt_l;
+  } else if (flagDiffers(mods, puglview->impl->mods, k_mod_super)) {
+    special = k_key_super_l; // Left and right command are identical
+  } else if (flagDiffers(mods, puglview->impl->mods, k_mod_caps_lock)) {
+    special = k_key_caps_lock;
   }
 
   if (special != 0) {
@@ -922,20 +930,20 @@ flagDiffers(const uint32_t lhs, const uint32_t rhs, const uint32_t mask)
     const NSPoint rloc    = [NSEvent mouseLocation];
     const bool    release = [event type] == NSEventTypeKeyUp;
 
-    const PuglKeyEvent ev = {release ? PUGL_KEY_RELEASE : PUGL_KEY_PRESS,
+    const KeyEvent ev = {release ? EventType::KeyRelease : EventType::KeyPress,
                              0U,
                              [event timestamp],
                              wloc.x,
                              wloc.y,
                              rloc.x,
                              [[NSScreen mainScreen] frame].size.height - rloc.y,
-                             puglFilterMods(mods, special),
+                             FilterMods(mods, special),
                              [event keyCode],
                              special};
 
-    PuglEvent keyEvent;
+    Event keyEvent;
     keyEvent.key = ev;
-    puglDispatchEvent(puglview, &keyEvent);
+    DispatchEvent(puglview, &keyEvent);
   }
 
   puglview->impl->mods = mods;
@@ -948,28 +956,28 @@ flagDiffers(const uint32_t lhs, const uint32_t rhs, const uint32_t mask)
 
 - (void)viewWillStartLiveResize
 {
-  puglDispatchSimpleEvent(puglview, PUGL_LOOP_ENTER);
+  DispatchSimpleEvent(puglview, EventType::LoopEnter);
 }
 
 - (void)viewDidEndLiveResize
 {
-  puglDispatchSimpleEvent(puglview, PUGL_LOOP_LEAVE);
+  DispatchSimpleEvent(puglview, EventType::LoopLeave);
 }
 
 - (void)viewWillDraw
 {
-  puglDispatchSimpleEvent(puglview, PUGL_UPDATE);
+  DispatchSimpleEvent(puglview, EventType::Update);
   [super viewWillDraw];
 }
 
 - (void)timerTick:(NSTimer*)userTimer
 {
   const NSNumber*      userInfo = userTimer.userInfo;
-  const PuglTimerEvent ev       = {PUGL_TIMER, 0U, userInfo.unsignedLongValue};
+  const TimerEvent ev       = {EventType::Timer, 0U, userInfo.unsignedLongValue};
 
-  PuglEvent timerEvent;
+  Event timerEvent;
   timerEvent.timer = ev;
-  puglDispatchEvent(puglview, &timerEvent);
+  DispatchEvent(puglview, &timerEvent);
 }
 
 @end
@@ -1015,7 +1023,7 @@ flagDiffers(const uint32_t lhs, const uint32_t rhs, const uint32_t mask)
 {
   (void)sender;
 
-  puglDispatchSimpleEvent(window->puglview, PUGL_CLOSE);
+  DispatchSimpleEvent(window->puglview, EventType::Close);
   return YES;
 }
 
@@ -1030,18 +1038,18 @@ flagDiffers(const uint32_t lhs, const uint32_t rhs, const uint32_t mask)
 {
   (void)notification;
 
-  PuglEvent ev  = {{PUGL_FOCUS_IN, 0U}};
-  ev.focus.mode = PUGL_CROSSING_NORMAL;
-  puglDispatchEvent(window->puglview, &ev);
+  Event ev  = {{EventType::FocusIn, 0U}};
+  ev.focus.mode = CrossingMode::Normal;
+  DispatchEvent(window->puglview, &ev);
 }
 
 - (void)windowDidResignKey:(NSNotification*)notification
 {
   (void)notification;
 
-  PuglEvent ev  = {{PUGL_FOCUS_OUT, 0U}};
-  ev.focus.mode = PUGL_CROSSING_NORMAL;
-  puglDispatchEvent(window->puglview, &ev);
+  Event ev  = {{EventType::FocusOut, 0U}};
+  ev.focus.mode = CrossingMode::Normal;
+  DispatchEvent(window->puglview, &ev);
 }
 
 - (void)windowWillStartLiveResize:(NSNotification*)notification
@@ -1096,11 +1104,11 @@ flagDiffers(const uint32_t lhs, const uint32_t rhs, const uint32_t mask)
 
 @end
 
-PuglWorldInternals*
-puglInitWorldInternals(PuglWorldType type, PuglWorldFlags PUGL_UNUSED(flags))
+WorldInternals*
+windowing::InitWorldInternals(WorldType type, WorldFlags)
 {
-  PuglWorldInternals* impl =
-    (PuglWorldInternals*)calloc(1, sizeof(PuglWorldInternals));
+  WorldInternals* impl =
+    (WorldInternals*)calloc(1, sizeof(WorldInternals));
 
   impl->app = [NSApplication sharedApplication];
 
@@ -1108,7 +1116,7 @@ puglInitWorldInternals(PuglWorldType type, PuglWorldFlags PUGL_UNUSED(flags))
     return NULL;
   }
 
-  if (type == PUGL_PROGRAM) {
+  if (type == WorldType::Program) {
     impl->autoreleasePool = [NSAutoreleasePool new];
 
     [impl->app setActivationPolicy:NSApplicationActivationPolicyRegular];
@@ -1118,7 +1126,7 @@ puglInitWorldInternals(PuglWorldType type, PuglWorldFlags PUGL_UNUSED(flags))
 }
 
 void
-puglFreeWorldInternals(PuglWorld* world)
+windowing::FreeWorldInternals(World* world)
 {
   if (world->impl->autoreleasePool) {
     [world->impl->autoreleasePool drain];
@@ -1128,15 +1136,15 @@ puglFreeWorldInternals(PuglWorld* world)
 }
 
 void*
-puglGetNativeWorld(PuglWorld* world)
+windowing::GetNativeWorld(World* world)
 {
   return world->impl->app;
 }
 
-PuglInternals*
-puglInitViewInternals(PuglWorld* PUGL_UNUSED(world))
+ViewInternals*
+windowing::InitViewInternals(World*)
 {
-  PuglInternals* impl = (PuglInternals*)calloc(1, sizeof(PuglInternals));
+  ViewInternals* impl = (ViewInternals*)calloc(1, sizeof(ViewInternals));
 
   impl->cursor = [NSCursor arrowCursor];
 
@@ -1158,71 +1166,74 @@ puglConstraint(const id                item,
                                        constant:(CGFloat)constant];
 }
 
-static PuglStatus
-updateSizeHint(PuglView* const view, const PuglSizeHint hint)
+static Status
+updateSizeHint(View* const view, const SizeHint hint)
 {
-  const PuglSpan width  = view->sizeHints[hint].width;
-  const PuglSpan height = view->sizeHints[hint].height;
-  if (!puglIsValidArea(view->sizeHints[hint])) {
-    return PUGL_FAILURE;
+  const u16 width  = view->size_hints[ToInt(hint)].width;
+  const u16 height = view->size_hints[ToInt(hint)].height;
+  if (!IsValidArea(view->size_hints[ToInt(hint)])) {
+    return Status::Failure;
   }
 
   switch (hint) {
-  case PUGL_DEFAULT_SIZE:
-  case PUGL_CURRENT_SIZE:
+  case SizeHint::Default:
+  case SizeHint::Current:
     break;
 
-  case PUGL_MIN_SIZE:
+  case SizeHint::Min:
     [view->impl->window setContentMinSize:sizePoints(view, width, height)];
     break;
 
-  case PUGL_MAX_SIZE:
+  case SizeHint::Max:
     [view->impl->window setContentMaxSize:sizePoints(view, width, height)];
     break;
 
-  case PUGL_FIXED_ASPECT:
+  case SizeHint::FixedAspect:
     [view->impl->window setContentAspectRatio:sizePoints(view, width, height)];
+    break;
+
+  case SizeHint::Count:
     break;
   }
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
 static void
-updateSizeHints(PuglView* const view)
+updateSizeHints(View* const view)
 {
-  for (unsigned i = 0U; i < PUGL_NUM_SIZE_HINTS; ++i) {
-    updateSizeHint(view, (PuglSizeHint)i);
+  for (unsigned i = 0U; i < ToInt(SizeHint::Count); ++i) {
+    updateSizeHint(view, (SizeHint)i);
   }
 }
 
-PuglPoint
-puglGetAncestorCenter(const PuglView* const view)
+windowing::Point
+windowing::GetAncestorCenter(const View* const view)
 {
   const NSScreen* const screen = viewScreen(view);
   const NSRect          boundsPt =
     rectFromScreen(screen, [screen frame]);
 
   const NSRect    boundsPx = nsRectFromPoints(view, boundsPt);
-  const PuglPoint center   = {
-    (PuglCoord)(boundsPx.origin.x + (boundsPx.size.width / 2.0)),
-    (PuglCoord)(boundsPx.origin.y + (boundsPx.size.height / 2.0))};
+  const windowing::Point center = {
+    (s16)(boundsPx.origin.x + (boundsPx.size.width / 2.0)),
+    (s16)(boundsPx.origin.y + (boundsPx.size.height / 2.0))};
   return center;
 }
 
-PuglStatus
-puglRealize(PuglView* view)
+Status
+windowing::Realize(View* view)
 {
-  PuglInternals* impl = view->impl;
-  PuglStatus     st   = PUGL_SUCCESS;
+  ViewInternals* impl = view->impl;
+  Status     st   = Status::Success;
 
   // Ensure that we're unrealized
   if (impl->wrapperView) {
-    return PUGL_FAILURE;
+    return Status::Failure;
   }
 
   // Check that the basic required configuration has been done
-  if ((st = puglPreRealize(view))) {
+  if ((st = PreRealize(view)) != Status::Success) {
     return st;
   }
 
@@ -1230,8 +1241,8 @@ puglRealize(PuglView* view)
   const double          scaleFactor = [screen backingScaleFactor];
 
   // Get the initial size and position from the defaults or last configuration
-  const PuglArea  size = puglGetInitialSize(view);
-  const PuglPoint pos  = puglGetInitialPosition(view, size);
+  const Area  size = GetInitialSize(view);
+  const windowing::Point pos = GetInitialPosition(view, size);
 
   // Convert frame to points
   const NSRect framePx = NSMakeRect(pos.x, pos.y, size.width, size.height);
@@ -1252,31 +1263,31 @@ puglRealize(PuglView* view)
     addConstraint:puglConstraint(impl->wrapperView,
                                  NSLayoutAttributeWidth,
                                  NSLayoutRelationGreaterThanOrEqual,
-                                 view->sizeHints[PUGL_MIN_SIZE].width)];
+                                 view->size_hints[ToInt(SizeHint::Min)].width)];
 
   [impl->wrapperView
     addConstraint:puglConstraint(impl->wrapperView,
                                  NSLayoutAttributeHeight,
                                  NSLayoutRelationGreaterThanOrEqual,
-                                 view->sizeHints[PUGL_MIN_SIZE].height)];
+                                 view->size_hints[ToInt(SizeHint::Min)].height)];
 
-  if (puglIsValidArea(view->sizeHints[PUGL_MAX_SIZE])) {
+  if (IsValidArea(view->size_hints[ToInt(SizeHint::Max)])) {
     [impl->wrapperView
       addConstraint:puglConstraint(impl->wrapperView,
                                    NSLayoutAttributeWidth,
                                    NSLayoutRelationLessThanOrEqual,
-                                   view->sizeHints[PUGL_MAX_SIZE].width)];
+                                   view->size_hints[ToInt(SizeHint::Max)].width)];
 
     [impl->wrapperView
       addConstraint:puglConstraint(impl->wrapperView,
                                    NSLayoutAttributeHeight,
                                    NSLayoutRelationLessThanOrEqual,
-                                   view->sizeHints[PUGL_MAX_SIZE].height)];
+                                   view->size_hints[ToInt(SizeHint::Max)].height)];
   }
 
   // Create draw view to be rendered to
-  if ((st = view->backend->configure(view)) ||
-      (st = view->backend->create(view))) {
+  if ((st = view->backend->configure(view)) != Status::Success ||
+      (st = view->backend->create(view)) != Status::Success) {
     return st;
   }
 
@@ -1293,7 +1304,7 @@ puglRealize(PuglView* view)
   } else {
     unsigned style =
       (NSClosableWindowMask | NSTitledWindowMask | NSMiniaturizableWindowMask);
-    if (view->hints[PUGL_RESIZABLE]) {
+    if (view->hints[ToInt(ViewHint::Resizable)]) {
       style |= NSResizableWindowMask;
     }
 
@@ -1307,7 +1318,7 @@ puglRealize(PuglView* view)
     impl->window     = window;
     [window setContentSize:framePt.size];
 
-    const char* const title = view->strings[PUGL_WINDOW_TITLE];
+    const char* const title = view->strings[ToInt(StringHint::WindowTitle)];
     if (title) {
       NSString* titleString =
         [[NSString alloc] initWithBytes:title
@@ -1342,18 +1353,18 @@ puglRealize(PuglView* view)
 
   [impl->wrapperView updateTrackingAreas];
 
-  return puglDispatchSimpleEvent(view, PUGL_REALIZE);
+  return DispatchSimpleEvent(view, EventType::Realize);
 }
 
-PuglStatus
-puglUnrealize(PuglView* const view)
+Status
+windowing::Unrealize(View* const view)
 {
-  PuglInternals* const impl = view->impl;
+  ViewInternals* const impl = view->impl;
   if (!impl || !impl->wrapperView) {
-    return PUGL_FAILURE;
+    return Status::Failure;
   }
 
-  puglDispatchSimpleEvent(view, PUGL_UNREALIZE);
+  DispatchSimpleEvent(view, EventType::Unrealize);
 
   if (view->backend) {
     view->backend->destroy(view);
@@ -1377,16 +1388,16 @@ puglUnrealize(PuglView* const view)
     impl->window = NULL;
   }
 
-  memset(&view->lastConfigure, 0, sizeof(PuglConfigureEvent));
-  return PUGL_SUCCESS;
+  memset(&view->last_configure, 0, sizeof(ConfigureEvent));
+  return Status::Success;
 }
 
-PuglStatus
-puglShow(PuglView* view, const PuglShowCommand command)
+Status
+windowing::Show(View* view, const ShowCommand command)
 {
   if (!view->impl->wrapperView) {
-    const PuglStatus st = puglRealize(view);
-    if (st) {
+    const Status st = Realize(view);
+    if (st != Status::Success) {
       return st;
     }
   }
@@ -1398,25 +1409,25 @@ puglShow(PuglView* view, const PuglShowCommand command)
   }
 
   switch (command) {
-  case PUGL_SHOW_PASSIVE:
+  case ShowCommand::Passive:
     break;
-  case PUGL_SHOW_RAISE:
+  case ShowCommand::Raise:
     [window orderFront:view->impl->wrapperView];
     break;
   }
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PuglStatus
-puglHide(PuglView* view)
+Status
+windowing::Hide(View* view)
 {
   [view->impl->window setIsVisible:NO];
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
 void
-puglFreeViewInternals(PuglView* view)
+windowing::FreeViewInternals(View* view)
 {
   if (view) {
     if (view->backend) {
@@ -1452,7 +1463,7 @@ puglFreeViewInternals(PuglView* view)
   }
 }
 
-// Synthesise PUGL_TEXT events directly from an NSEvent's characters. AppKit's
+// Synthesise EventType::Text events directly from an NSEvent's characters. AppKit's
 // normal text-input path is -interpretKeyEvents: (called from -keyDown:), which
 // routes through NSTextInputContext and replies via -insertText:. But we handle
 // wanted key events inside the local event monitor and consume them, so they
@@ -1462,7 +1473,7 @@ static void
 dispatchMonitoredText(PuglWrapperView* const wrapperView, NSEvent* const event)
 {
   // Command-modified keys are shortcuts, not text input.
-  if (getModifiers(event) & PUGL_MOD_SUPER) {
+  if (getModifiers(event) & k_mod_super) {
     return;
   }
 
@@ -1495,8 +1506,8 @@ dispatchMonitoredText(PuglWrapperView* const wrapperView, NSEvent* const event)
                    range:NSMakeRange(i, i + 1)
           remainingRange:nil];
 
-    PuglTextEvent ev = {
-      PUGL_TEXT,
+    TextEvent ev = {
+      EventType::Text,
       0U,
       [event timestamp],
       wloc.x,
@@ -1510,52 +1521,52 @@ dispatchMonitoredText(PuglWrapperView* const wrapperView, NSEvent* const event)
     };
     memcpy(ev.string, utf8, len);
 
-    PuglEvent textEvent;
+    Event textEvent;
     textEvent.text = ev;
-    puglDispatchEvent(wrapperView->puglview, &textEvent);
+    DispatchEvent(wrapperView->puglview, &textEvent);
   }
 }
 
 static NSEvent*
-handleMonitoredKeyEvent(PuglView* const view, NSEvent* const event)
+handleMonitoredKeyEvent(View* const view, NSEvent* const event)
 {
   PuglWrapperView* const        wrapperView = view->impl->wrapperView;
-  PuglKeyboardEventFilter const filter      = view->impl->keyboardEventFilter;
+  KeyboardEventFilter const filter      = view->impl->keyboardEventFilter;
   if (!wrapperView || !filter) {
     return event;
   }
 
   const bool      isDown = ([event type] == NSEventTypeKeyDown);
-  const PuglKey   spec   = keySymToSpecial(event);
+  const Key   spec   = keySymToSpecial(event);
   const NSString* chars  = [event charactersIgnoringModifiers];
   const char*     str    = [[chars lowercaseString] UTF8String];
-  const uint32_t  code   = (spec ? spec : puglDecodeUTF8((const uint8_t*)str));
+  const uint32_t  code   = (spec ? spec : DecodeUtf8((const uint8_t*)str));
 
   const NSPoint wloc = [wrapperView eventLocation:event];
   const NSPoint rloc = [NSEvent mouseLocation];
 
-  const PuglKeyEvent ev = {
-    isDown ? PUGL_KEY_PRESS : PUGL_KEY_RELEASE,
+  const KeyEvent ev = {
+    isDown ? EventType::KeyPress : EventType::KeyRelease,
     0U,
     [event timestamp],
     wloc.x,
     wloc.y,
     rloc.x,
     [[NSScreen mainScreen] frame].size.height - rloc.y,
-    puglFilterMods(getModifiers(event), spec),
+    FilterMods(getModifiers(event), spec),
     [event keyCode],
     (code != 0xFFFD) ? code : 0,
   };
 
   // Ask the plugin whether it wants this event. If not, return it so it flows
   // on through the responder chain to the host (transport shortcuts etc.).
-  PuglEvent keyEvent;
+  Event keyEvent;
   keyEvent.key = ev;
   if (!filter(view, &keyEvent)) {
     return event;
   }
 
-  puglDispatchEvent(view, &keyEvent);
+  DispatchEvent(view, &keyEvent);
 
   // Only generate text while our window is key, i.e. the user is typing into us
   // rather than into another window in the host process.
@@ -1569,10 +1580,10 @@ handleMonitoredKeyEvent(PuglView* const view, NSEvent* const event)
   return nil; // Consume: the host must not also see this event.
 }
 
-PuglStatus
-puglSetWantsAllKeyboardEvents(PuglView*               view,
+Status
+windowing::SetWantsAllKeyboardEvents(View*               view,
                               bool                    wantsEvents,
-                              PuglKeyboardEventFilter filterFunction)
+                              KeyboardEventFilter filterFunction)
 {
   // Capture keyboard input for a plugin window without stealing it from the
   // host. Two mechanisms combine (technique adapted from CPLUG, link below):
@@ -1584,7 +1595,7 @@ puglSetWantsAllKeyboardEvents(PuglView*               view,
   //    shortcuts (spacebar play/stop etc.).
   //
   // 2. Install a process-wide local NSEvent monitor. For each key event we
-  //    synthesise a PuglEvent and ask the filter whether the plugin wants it.
+  //    synthesise a Event and ask the filter whether the plugin wants it.
   //    If so we dispatch it to the plugin and consume it (return nil); if not
   //    we return it so it flows on through the responder chain.
   //
@@ -1593,7 +1604,7 @@ puglSetWantsAllKeyboardEvents(PuglView*               view,
   // forward to the host (via super) so its shortcuts keep working.
   //
   // https://github.com/Tremus/CPLUG/blob/master/src/cplug_extensions/window_osx.m
-  PuglInternals* const impl = view->impl;
+  ViewInternals* const impl = view->impl;
 
   if (impl->keyEventMonitor) {
     [NSEvent removeMonitor:impl->keyEventMonitor];
@@ -1608,7 +1619,7 @@ puglSetWantsAllKeyboardEvents(PuglView*               view,
     if (window && [window firstResponder] == impl->wrapperView) {
       [window makeFirstResponder:nil];
     }
-    return PUGL_SUCCESS;
+    return Status::Success;
   }
 
   impl->keyboardEventFilter = filterFunction;
@@ -1625,13 +1636,13 @@ puglSetWantsAllKeyboardEvents(PuglView*               view,
                                  }];
 
   impl->keyEventMonitor = [monitor retain];
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PuglStatus
-puglStartTimer(PuglView* view, uintptr_t id, double timeout)
+Status
+windowing::StartTimer(View* view, uintptr_t id, double timeout)
 {
-  puglStopTimer(view, id);
+  StopTimer(view, id);
 
   NSNumber* idNumber = [NSNumber numberWithUnsignedLong:id];
 
@@ -1645,11 +1656,11 @@ puglStartTimer(PuglView* view, uintptr_t id, double timeout)
 
   view->impl->wrapperView->userTimers[idNumber] = timer;
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PuglStatus
-puglStopTimer(PuglView* view, uintptr_t id)
+Status
+windowing::StopTimer(View* view, uintptr_t id)
 {
   NSNumber* idNumber = [NSNumber numberWithUnsignedLong:id];
   NSTimer*  timer    = view->impl->wrapperView->userTimers[idNumber];
@@ -1657,17 +1668,17 @@ puglStopTimer(PuglView* view, uintptr_t id)
   if (timer) {
     [view->impl->wrapperView->userTimers removeObjectForKey:timer];
     [timer invalidate];
-    return PUGL_SUCCESS;
+    return Status::Success;
   }
 
-  return PUGL_UNKNOWN_ERROR;
+  return Status::UnknownError;
 }
 
-PuglStatus
-puglSendEvent(PuglView* view, const PuglEvent* event)
+Status
+windowing::SendEvent(View* view, const Event* event)
 {
-  if (event->type == PUGL_CLIENT) {
-    PuglEvent copiedEvent = *event;
+  if (event->type == EventType::Client) {
+    Event copiedEvent = *event;
 
     CFRunLoopObserverRef observer = CFRunLoopObserverCreateWithHandler(
       NULL,
@@ -1677,27 +1688,27 @@ puglSendEvent(PuglView* view, const PuglEvent* event)
       ^(CFRunLoopObserverRef ref, CFRunLoopActivity activity) {
         (void)ref;
         (void)activity;
-        puglDispatchEvent(view, &copiedEvent);
+        DispatchEvent(view, &copiedEvent);
       });
 
     CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
     CFRelease(observer);
-    return PUGL_SUCCESS;
+    return Status::Success;
   }
 
-  if (event->type == PUGL_CLOSE) {
+  if (event->type == EventType::Close) {
     [view->impl->window close];
-    return PUGL_SUCCESS;
+    return Status::Success;
   }
 
-  return PUGL_UNSUPPORTED;
+  return Status::Unsupported;
 }
 
-PuglStatus
-puglUpdate(PuglWorld* world, const double timeout)
+Status
+windowing::Update(World* world, const double timeout)
 {
   @autoreleasepool {
-    if (world->type == PUGL_PROGRAM) {
+    if (world->type == WorldType::Program) {
       NSDate* date =
         ((timeout < 0) ? [NSDate distantFuture]
                        : [NSDate dateWithTimeIntervalSinceNow:timeout]);
@@ -1716,22 +1727,22 @@ puglUpdate(PuglWorld* world, const double timeout)
       }
     }
 
-    for (size_t i = 0; i < world->numViews; ++i) {
-      PuglView* const view = world->views[i];
+    for (size_t i = 0; i < world->num_views; ++i) {
+      View* const view = world->views[i];
 
       if ([[view->impl->drawView window] isVisible]) {
-        puglDispatchSimpleEvent(view, PUGL_UPDATE);
+        DispatchSimpleEvent(view, EventType::Update);
       }
 
       [view->impl->drawView displayIfNeeded];
     }
   }
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
 double
-puglGetTime(const PuglWorld* world)
+windowing::GetTime(const World* world)
 {
   const struct mach_timebase_info base   = world->impl->timebaseInfo;
   const double                    rate   = (1.0E9 / base.numer) * base.denom;
@@ -1740,33 +1751,33 @@ puglGetTime(const PuglWorld* world)
   return (double)mach_absolute_time() * period;
 }
 
-PuglStatus
-puglObscureView(PuglView* view)
+Status
+windowing::ObscureView(View* view)
 {
   [view->impl->drawView setNeedsDisplay:YES];
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PuglNativeView
-puglGetNativeView(PuglView* view)
+NativeView
+windowing::GetNativeView(View* view)
 {
-  return (PuglNativeView)view->impl->wrapperView;
+  return (NativeView)view->impl->wrapperView;
 }
 
-PuglStatus
-puglViewStringChanged(PuglView* const      view,
-                      const PuglStringHint key,
+Status
+windowing::ViewStringChanged(View* const      view,
+                      const StringHint key,
                       const char* const    value)
 {
   if (!view->impl->window) {
-    return PUGL_SUCCESS;
+    return Status::Success;
   }
 
   switch (key) {
-  case PUGL_CLASS_NAME:
-    return PUGL_UNSUPPORTED;
+  case StringHint::ClassName:
+    return Status::Unsupported;
 
-  case PUGL_WINDOW_TITLE:
+  case StringHint::WindowTitle:
     if (view->impl->window) {
       NSString* const titleString =
         [[NSString alloc] initWithBytes:value
@@ -1776,23 +1787,26 @@ puglViewStringChanged(PuglView* const      view,
       [view->impl->window setTitle:titleString];
     }
     break;
+
+  case StringHint::Count:
+    break;
   }
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
 double
-puglGetScaleFactor(const PuglView* const view)
+windowing::GetScaleFactor(const View* const view)
 {
   return [viewScreen(view) backingScaleFactor];
 }
 
-static PuglStatus
-puglSetWindowSize(PuglView* const view,
+static Status
+puglSetWindowSize(View* const view,
                   const unsigned  width,
                   const unsigned  height)
 {
-  PuglInternals* const impl = view->impl;
+  ViewInternals* const impl = view->impl;
 
   // Set wrapper view size
   const double scaleFactor = [viewScreen(view) backingScaleFactor];
@@ -1806,7 +1820,7 @@ puglSetWindowSize(PuglView* const view,
 
   if (impl->window) {
     const NSRect framePx =
-      NSMakeRect(view->lastConfigure.x, view->lastConfigure.y, width, height);
+      NSMakeRect(view->last_configure.x, view->last_configure.y, width, height);
     const NSRect framePt  = nsRectToPoints(view, framePx);
     const NSRect screenPt = rectToScreen(viewScreen(view), framePt);
 
@@ -1820,52 +1834,52 @@ puglSetWindowSize(PuglView* const view,
   return dispatchCurrentChildViewConfiguration(view);
 }
 
-PuglStatus
-puglSetPositionHint(PuglView* const        view,
-                    const PuglPositionHint hint,
+Status
+windowing::SetPositionHint(View* const        view,
+                    const PositionHint hint,
                     const int              x,
                     const int              y)
 {
   if (x <= INT16_MIN || x > INT16_MAX || y <= INT16_MIN || y > INT16_MAX) {
-    return PUGL_BAD_PARAMETER;
+    return Status::BadParameter;
   }
 
-  view->positionHints[hint].x = (PuglCoord)x;
-  view->positionHints[hint].y = (PuglCoord)y;
+  view->position_hints[ToInt(hint)].x = (s16)x;
+  view->position_hints[ToInt(hint)].y = (s16)y;
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PuglStatus
-puglSetSizeHint(PuglView* const    view,
-                const PuglSizeHint hint,
+Status
+windowing::SetSizeHint(View* const    view,
+                const SizeHint hint,
                 const unsigned     width,
                 const unsigned     height)
 {
-  const PuglStatus st = puglStoreSizeHint(view, hint, width, height);
+  const Status st = StoreSizeHint(view, hint, width, height);
 
-  return st                            ? st
-         : (hint == PUGL_CURRENT_SIZE) ? puglSetWindowSize(view, width, height)
+  return st != Status::Success                            ? st
+         : (hint == SizeHint::Current) ? puglSetWindowSize(view, width, height)
                                        : updateSizeHint(view, hint);
 }
 
-PuglStatus
-puglPaste(PuglView* const view)
+Status
+windowing::Paste(View* const view)
 {
-  const PuglDataOfferEvent offer = {
-    PUGL_DATA_OFFER,
+  const DataOfferEvent offer = {
+    EventType::DataOffer,
     0U,
-    puglGetTime(view->world),
+    GetTime(view->world),
   };
 
-  PuglEvent offerEvent;
+  Event offerEvent;
   offerEvent.offer = offer;
-  puglDispatchEvent(view, &offerEvent);
-  return PUGL_SUCCESS;
+  DispatchEvent(view, &offerEvent);
+  return Status::Success;
 }
 
 uint32_t
-puglGetNumClipboardTypes(const PuglView* PUGL_UNUSED(view))
+windowing::GetNumClipboardTypes(const View*)
 {
   NSPasteboard* const pasteboard = [NSPasteboard generalPasteboard];
 
@@ -1873,7 +1887,7 @@ puglGetNumClipboardTypes(const PuglView* PUGL_UNUSED(view))
 }
 
 const char*
-puglGetClipboardType(const PuglView* PUGL_UNUSED(view),
+windowing::GetClipboardType(const View*,
                      const uint32_t  typeIndex)
 {
   NSPasteboard* const pasteboard = [NSPasteboard generalPasteboard];
@@ -1893,36 +1907,36 @@ puglGetClipboardType(const PuglView* PUGL_UNUSED(view),
   return mimeType ? [mimeType UTF8String] : [uti UTF8String];
 }
 
-PuglStatus
-puglAcceptOffer(PuglView* const                 view,
-                const PuglDataOfferEvent* const PUGL_UNUSED(offer),
+Status
+windowing::AcceptOffer(View* const                 view,
+                const DataOfferEvent* const,
                 const uint32_t                  typeIndex)
 {
   PuglWrapperView* const wrapper    = view->impl->wrapperView;
   NSPasteboard* const    pasteboard = [NSPasteboard generalPasteboard];
   if (!pasteboard) {
-    return PUGL_BAD_PARAMETER;
+    return Status::BadParameter;
   }
 
   const NSArray<NSPasteboardType>* const types = [pasteboard types];
   if (typeIndex >= [types count]) {
-    return PUGL_BAD_PARAMETER;
+    return Status::BadParameter;
   }
 
   wrapper->dragOperation = NSDragOperationCopy;
   wrapper->dragTypeIndex = typeIndex;
 
-  const PuglDataEvent data = {
-    PUGL_DATA, 0U, puglGetTime(view->world), (uint32_t)typeIndex};
+  const DataEvent data = {
+    EventType::Data, 0U, GetTime(view->world), (uint32_t)typeIndex};
 
-  PuglEvent dataEvent;
+  Event dataEvent;
   dataEvent.data = data;
-  puglDispatchEvent(view, &dataEvent);
-  return PUGL_SUCCESS;
+  DispatchEvent(view, &dataEvent);
+  return Status::Success;
 }
 
 const void*
-puglGetClipboard(PuglView* const view,
+windowing::GetClipboard(View* const view,
                  const uint32_t  typeIndex,
                  size_t* const   len)
 {
@@ -1965,41 +1979,43 @@ extendedCursor(const SEL cursorSelector)
 }
 
 static NSCursor*
-puglGetNsCursor(const PuglCursor cursor)
+puglGetNsCursor(const CursorType cursor)
 {
   switch (cursor) {
-  case PUGL_CURSOR_ARROW:
+  case CursorType::Arrow:
     return [NSCursor arrowCursor];
-  case PUGL_CURSOR_CARET:
+  case CursorType::Caret:
     return [NSCursor IBeamCursor];
-  case PUGL_CURSOR_CROSSHAIR:
+  case CursorType::Crosshair:
     return [NSCursor crosshairCursor];
-  case PUGL_CURSOR_HAND:
+  case CursorType::Hand:
     return [NSCursor pointingHandCursor];
-  case PUGL_CURSOR_NO:
+  case CursorType::No:
     return [NSCursor operationNotAllowedCursor];
-  case PUGL_CURSOR_LEFT_RIGHT:
+  case CursorType::LeftRight:
     return [NSCursor resizeLeftRightCursor];
-  case PUGL_CURSOR_UP_DOWN:
+  case CursorType::UpDown:
     return [NSCursor resizeUpDownCursor];
-  case PUGL_CURSOR_UP_LEFT_DOWN_RIGHT:
+  case CursorType::UpLeftDownRight:
     return extendedCursor(@selector(_windowResizeNorthWestSouthEastCursor));
-  case PUGL_CURSOR_UP_RIGHT_DOWN_LEFT:
+  case CursorType::UpRightDownLeft:
     return extendedCursor(@selector(_windowResizeNorthEastSouthWestCursor));
-  case PUGL_CURSOR_ALL_SCROLL:
+  case CursorType::AllScroll:
     return [NSCursor closedHandCursor];
+  case CursorType::Count:
+    break;
   }
 
   return NULL;
 }
 
-PuglStatus
-puglSetCursor(PuglView* view, PuglCursor cursor)
+Status
+windowing::SetCursor(View* view, CursorType cursor)
 {
-  PuglInternals* const impl = view->impl;
+  ViewInternals* const impl = view->impl;
   NSCursor* const      cur  = puglGetNsCursor(cursor);
   if (!cur) {
-    return PUGL_FAILURE;
+    return Status::Failure;
   }
 
   impl->cursor = cur;
@@ -2008,11 +2024,11 @@ puglSetCursor(PuglView* view, PuglCursor cursor)
     [cur set];
   }
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PuglStatus
-puglSetClipboard(PuglView*         PUGL_UNUSED(view),
+Status
+windowing::SetClipboard(View*,
                  const char* const type,
                  const void* const data,
                  const size_t      len)
@@ -2025,10 +2041,10 @@ puglSetClipboard(PuglView*         PUGL_UNUSED(view),
   [pasteboard declareTypes:[NSArray arrayWithObjects:uti, nil] owner:nil];
 
   if ([pasteboard setData:blob forType:uti]) {
-    return PUGL_SUCCESS;
+    return Status::Success;
   }
 
-  return PUGL_FAILURE;
+  return Status::Failure;
 }
 
 // ===== from pugl mac_gl.m =====
@@ -2043,10 +2059,10 @@ puglSetClipboard(PuglView*         PUGL_UNUSED(view),
 #endif
 
 static void
-ensureHint(PuglView* const view, const PuglViewHint hint, const int value)
+ensureHint(View* const view, const ViewHint hint, const int value)
 {
-  if (view->hints[hint] == PUGL_DONT_CARE) {
-    view->hints[hint] = value;
+  if (view->hints[ToInt(hint)] == k_hint_dont_care) {
+    view->hints[ToInt(hint)] = value;
   }
 }
 
@@ -2055,16 +2071,16 @@ ensureHint(PuglView* const view, const PuglViewHint hint, const int value)
 
 @implementation PuglOpenGLView {
 @public
-  PuglView* puglview;
+  View* puglview;
 }
 
 - (id)initWithFrame:(NSRect)frame
 {
   const bool compat =
-    puglview->hints[PUGL_CONTEXT_PROFILE] == PUGL_OPENGL_COMPATIBILITY_PROFILE;
+    puglview->hints[ToInt(ViewHint::ContextProfile)] == k_hint_opengl_compatibility_profile;
 
-  const unsigned samples = (unsigned)puglview->hints[PUGL_SAMPLES];
-  const int      major   = puglview->hints[PUGL_CONTEXT_VERSION_MAJOR];
+  const unsigned samples = (unsigned)puglview->hints[ToInt(ViewHint::Samples)];
+  const int      major   = puglview->hints[ToInt(ViewHint::ContextVersionMajor)];
   const unsigned profile =
     ((compat || major < 3) ? NSOpenGLProfileVersionLegacy
                            : (major >= 4 ? NSOpenGLProfileVersion4_1Core
@@ -2072,17 +2088,17 @@ ensureHint(PuglView* const view, const PuglViewHint hint, const int value)
 
   // Set attributes to default if they are unset
   // (There is no GLX_DONT_CARE equivalent on MacOS)
-  ensureHint(puglview, PUGL_DEPTH_BITS, 0);
-  ensureHint(puglview, PUGL_STENCIL_BITS, 0);
-  ensureHint(puglview, PUGL_SAMPLES, 1);
-  ensureHint(puglview, PUGL_SAMPLE_BUFFERS, puglview->hints[PUGL_SAMPLES] > 0);
-  ensureHint(puglview, PUGL_DOUBLE_BUFFER, 1);
-  ensureHint(puglview, PUGL_SWAP_INTERVAL, 1);
+  ensureHint(puglview, ViewHint::DepthBits, 0);
+  ensureHint(puglview, ViewHint::StencilBits, 0);
+  ensureHint(puglview, ViewHint::Samples, 1);
+  ensureHint(puglview, ViewHint::SampleBuffers, puglview->hints[ToInt(ViewHint::Samples)] > 0);
+  ensureHint(puglview, ViewHint::DoubleBuffer, 1);
+  ensureHint(puglview, ViewHint::SwapInterval, 1);
 
-  const unsigned colorSize = (unsigned)(puglview->hints[PUGL_RED_BITS] +
-                                        puglview->hints[PUGL_BLUE_BITS] +
-                                        puglview->hints[PUGL_GREEN_BITS] +
-                                        puglview->hints[PUGL_ALPHA_BITS]);
+  const unsigned colorSize = (unsigned)(puglview->hints[ToInt(ViewHint::RedBits)] +
+                                        puglview->hints[ToInt(ViewHint::BlueBits)] +
+                                        puglview->hints[ToInt(ViewHint::GreenBits)] +
+                                        puglview->hints[ToInt(ViewHint::AlphaBits)]);
 
   // clang-format off
   NSOpenGLPixelFormatAttribute pixelAttribs[17] = {
@@ -2090,8 +2106,8 @@ ensureHint(PuglView* const view, const PuglViewHint hint, const int value)
     NSOpenGLPFAAccelerated,
     NSOpenGLPFAOpenGLProfile, profile,
     NSOpenGLPFAColorSize,     colorSize,
-    NSOpenGLPFADepthSize,     (unsigned)puglview->hints[PUGL_DEPTH_BITS],
-    NSOpenGLPFAStencilSize,   (unsigned)puglview->hints[PUGL_STENCIL_BITS],
+    NSOpenGLPFADepthSize,     (unsigned)puglview->hints[ToInt(ViewHint::DepthBits)],
+    NSOpenGLPFAStencilSize,   (unsigned)puglview->hints[ToInt(ViewHint::StencilBits)],
     NSOpenGLPFAMultisample,   samples ? 1U : 0U,
     NSOpenGLPFASampleBuffers, samples ? 1U : 0U,
     NSOpenGLPFASamples,       samples,
@@ -2134,26 +2150,26 @@ ensureHint(PuglView* const view, const PuglViewHint hint, const int value)
 
 @end
 
-static PuglStatus
-puglMacGlCreate(PuglView* view)
+static Status
+puglMacGlCreate(View* view)
 {
-  PuglInternals*  impl     = view->impl;
+  ViewInternals*  impl     = view->impl;
   PuglOpenGLView* drawView = [PuglOpenGLView alloc];
 
   drawView->puglview = view;
   [drawView initWithFrame:[impl->wrapperView bounds]];
-  if (view->hints[PUGL_RESIZABLE]) {
+  if (view->hints[ToInt(ViewHint::Resizable)]) {
     [drawView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
   } else {
     [drawView setAutoresizingMask:NSViewNotSizable];
   }
 
   impl->drawView = drawView;
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
 static void
-puglMacGlDestroy(PuglView* view)
+puglMacGlDestroy(View* view)
 {
   PuglOpenGLView* const drawView = (PuglOpenGLView*)view->impl->drawView;
 
@@ -2163,20 +2179,20 @@ puglMacGlDestroy(PuglView* view)
   view->impl->drawView = nil;
 }
 
-static PuglStatus
-puglMacGlEnter(PuglView* view, const PuglExposeEvent* PUGL_UNUSED(expose))
+static Status
+puglMacGlEnter(View* view, const ExposeEvent*)
 {
   PuglOpenGLView* const drawView = (PuglOpenGLView*)view->impl->drawView;
   if (!drawView) {
-    return PUGL_FAILURE;
+    return Status::Failure;
   }
 
   [[drawView openGLContext] makeCurrentContext];
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-static PuglStatus
-puglMacGlLeave(PuglView* view, const PuglExposeEvent* expose)
+static Status
+puglMacGlLeave(View* view, const ExposeEvent* expose)
 {
   PuglOpenGLView* const drawView = (PuglOpenGLView*)view->impl->drawView;
 
@@ -2186,13 +2202,13 @@ puglMacGlLeave(PuglView* view, const PuglExposeEvent* expose)
 
   [NSOpenGLContext clearCurrentContext];
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-const PuglBackend*
-puglGlBackend(void)
+const Backend*
+windowing::GlBackend()
 {
-  static const PuglBackend backend = {puglStubConfigure,
+  static const Backend backend = {StubConfigure,
                                       puglMacGlCreate,
                                       puglMacGlDestroy,
                                       puglMacGlEnter,
@@ -2215,7 +2231,7 @@ puglGlBackend(void)
 
 @implementation PuglStubView {
 @public
-  PuglView* puglview;
+  View* puglview;
 }
 
 - (void)resizeWithOldSuperviewSize:(NSSize)oldSize
@@ -2235,30 +2251,30 @@ puglGlBackend(void)
 
 @end
 
-static PuglStatus
-puglMacStubCreate(PuglView* view)
+static Status
+puglMacStubCreate(View* view)
 {
-  PuglInternals* impl     = view->impl;
+  ViewInternals* impl     = view->impl;
   PuglStubView*  drawView = [PuglStubView alloc];
 
   drawView->puglview = view;
   [drawView initWithFrame:NSMakeRect(0,
                                      0,
-                                     view->lastConfigure.width,
-                                     view->lastConfigure.height)];
+                                     view->last_configure.width,
+                                     view->last_configure.height)];
 
-  if (view->hints[PUGL_RESIZABLE]) {
+  if (view->hints[ToInt(ViewHint::Resizable)]) {
     [drawView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
   } else {
     [drawView setAutoresizingMask:NSViewNotSizable];
   }
 
   impl->drawView = drawView;
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
 static void
-puglMacStubDestroy(PuglView* view)
+puglMacStubDestroy(View* view)
 {
   PuglStubView* const drawView = (PuglStubView*)view->impl->drawView;
 
@@ -2268,14 +2284,14 @@ puglMacStubDestroy(PuglView* view)
   view->impl->drawView = nil;
 }
 
-const PuglBackend*
-puglStubBackend(void)
+const Backend*
+windowing::StubBackend()
 {
-  static const PuglBackend backend = {puglStubConfigure,
+  static const Backend backend = {StubConfigure,
                                       puglMacStubCreate,
                                       puglMacStubDestroy,
-                                      puglStubEnter,
-                                      puglStubLeave};
+                                      StubEnter,
+                                      StubLeave};
 
   return &backend;
 }

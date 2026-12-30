@@ -185,7 +185,8 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
           delegate.response = @(response); // NOLINT(readability-redundant-parentheses): boxed expression
         };
 
-        if (NSWindow* parent_window = ((__bridge NSView*)(void*)puglGetNativeView(window.view)).window) {
+        if (NSWindow* parent_window =
+                ((__bridge NSView*)(void*)windowing::GetNativeView(window.view)).window) {
             [panel beginSheetModalForWindow:parent_window completionHandler:completion_handler];
         } else {
             [panel setLevel:NSModalPanelWindowLevel];
@@ -258,7 +259,7 @@ static NSScreen* ResolveScreen(void* native_window) {
 
 // The sizes here are in points: on macOS, CLAP pixels are logical.
 
-Optional<UiSize> ScreenSizeClapPixels(PuglWorld*, void* native_window) {
+Optional<UiSize> ScreenSizeClapPixels(windowing::World*, void* native_window) {
     auto const screen = ResolveScreen(native_window);
     if (!screen) return k_nullopt;
 
@@ -308,23 +309,24 @@ UiSize DefaultClapSize(void* native_window) {
 }
 
 f64 ScaleFactor(AppWindow const& window, void* native_parent_hint) {
-    // Once realised we must use the same scale factor as Pugl does, because Pugl uses it to convert the
-    // physical sizes we give it into the view's frame, and to convert mouse positions.
-    if (window.view && puglGetNativeView(window.view)) return puglGetScaleFactor(window.view);
+    // Once realised we must use the same scale factor as the windowing layer does, because it uses it to
+    // convert the physical sizes we give it into the view's frame, and to convert mouse positions.
+    if (window.view && windowing::GetNativeView(window.view)) return windowing::GetScaleFactor(window.view);
 
-    auto const parent =
-        native_parent_hint ? native_parent_hint : (window.view ? (void*)puglGetParent(window.view) : nullptr);
+    auto const parent = native_parent_hint
+                            ? native_parent_hint
+                            : (window.view ? (void*)windowing::GetParent(window.view) : nullptr);
     auto const screen = ResolveScreen(parent);
     return screen ? [screen backingScaleFactor] : 1.0;
 }
 
 void OnSizeApplied(AppWindow& window) {
-    auto const wrapper_view = (__bridge NSView*)(void*)puglGetNativeView(window.view);
+    auto const wrapper_view = (__bridge NSView*)(void*)windowing::GetNativeView(window.view);
     if (!wrapper_view) return;
 
-    // Pugl sizes its wrapper view using the screen's scale factor, but the draw view inside it using the
-    // view's own backing scale. When those disagree (the view isn't in a window yet, or its window is
-    // between displays) the draw view ends up a different size to the wrapper: the GUI is drawn zoomed-in
+    // The windowing layer sizes its wrapper view using the screen's scale factor, but the draw view inside it
+    // using the view's own backing scale. When those disagree (the view isn't in a window yet, or its window
+    // is between displays) the draw view ends up a different size to the wrapper: the GUI is drawn zoomed-in
     // and cropped, or shrunk into a corner. Autoresizing then preserves the difference. The draw view should
     // always exactly fill the wrapper.
     for (NSView* draw_view in wrapper_view.subviews)

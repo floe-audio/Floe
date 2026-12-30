@@ -1,14 +1,38 @@
 // Copyright 2012-2022 David Robillard <d@drobilla.net>
+// Copyright 2026 Sam Windell
 // SPDX-License-Identifier: ISC
+
+// Derived from pugl (https://github.com/lv2/pugl).
 
 #include "windowing_internal.hpp"
 
-
-
-
+#include <GL/glx.h>
 #include <X11/X.h>
+#include <X11/Xatom.h>
+#include <X11/Xcursor/Xcursor.h>
 #include <X11/Xlib.h>
+#include <X11/Xresource.h>
 #include <X11/Xutil.h>
+#include <X11/extensions/sync.h>
+#include <X11/extensions/syncconst.h>
+#include <X11/keysym.h>
+
+// X11 defines macros with names that collide with the windowing API, so we keep their values under other names.
+constexpr auto k_x11_none = None;
+constexpr auto k_x11_success = Success;
+constexpr auto k_x11_expose = Expose;
+constexpr auto k_x11_key_press = KeyPress;
+constexpr auto k_x11_key_release = KeyRelease;
+constexpr auto k_x11_button_press = ButtonPress;
+constexpr auto k_x11_button_release = ButtonRelease;
+constexpr auto k_x11_focus_in = FocusIn;
+constexpr auto k_x11_focus_out = FocusOut;
+#include "undef_x11_macros.h"
+
+using namespace windowing;
+
+#define MIN(a, b) (((a) < (b)) ? (a) : (b))
+#define MAX(a, b) (((a) > (b)) ? (a) : (b))
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -42,7 +66,7 @@ typedef struct {
 
 typedef struct {
   XID       alarm;
-  PuglView* view;
+  View* view;
   uintptr_t id;
 } PuglTimer;
 
@@ -55,10 +79,10 @@ typedef struct {
   unsigned long numFormats;
   uint32_t      acceptedFormatIndex;
   Atom          acceptedFormat;
-  PuglBlob      data;
+  Blob      data;
 } PuglX11Clipboard;
 
-struct PuglWorldInternalsImpl {
+struct windowing::WorldInternals {
   Display*     display;
   PuglX11Atoms atoms;
   XIM          xim;
@@ -71,21 +95,21 @@ struct PuglWorldInternalsImpl {
   bool         dispatchingEvents;
 };
 
-struct PuglInternalsImpl {
+struct windowing::ViewInternals {
   XVisualInfo*     vi;
   Window           win;
   XIC              xic;
-  PuglSurface*     surface;
-  PuglEvent        pendingConfigure;
-  PuglEvent        pendingExpose;
+  Surface*     surface;
+  Event        pendingConfigure;
+  Event        pendingExpose;
   PuglX11Clipboard clipboard;
   int              screen;
   const char*      cursorName;
   bool             mapped;
 };
 
-PUGL_WARN_UNUSED_RESULT PuglStatus
-puglX11Configure(PuglView* view);
+[[nodiscard]] Status
+puglX11Configure(View* view);
 
 
 // ===== from pugl x11.c =====
@@ -97,16 +121,6 @@ puglX11Configure(PuglView* view);
 
 
 
-
-#include <X11/X.h>
-#include <X11/Xatom.h>
-#include <X11/Xlib.h>
-#include <X11/Xresource.h>
-#include <X11/Xutil.h>
-#include <X11/Xcursor/Xcursor.h>
-#include <X11/extensions/sync.h>
-#include <X11/extensions/syncconst.h>
-#include <X11/keysym.h>
 
 #include <sys/select.h>
 
@@ -127,7 +141,7 @@ puglX11Configure(PuglView* view);
 #  define PUGL_INIT_STRUCT {0}
 #endif
 
-static const char* const cursorNames[PUGL_NUM_CURSORS] = {
+static const char* const cursorNames[ToInt(CursorType::Count)] = {
   "default",           // ARROW
   "text",              // CARET
   "crosshair",         // CROSSHAIR
@@ -141,7 +155,7 @@ static const char* const cursorNames[PUGL_NUM_CURSORS] = {
 };
 
 /**
-   Convert a return code from an Xlib function to a PuglStatus.
+   Convert a return code from an Xlib function to a Status.
 
    Careful, Xlib returns are wildly inconsistent, often undocumented, and
    sometimes even use misleading types (for example, a Status that is actually
@@ -149,14 +163,14 @@ static const char* const cursorNames[PUGL_NUM_CURSORS] = {
    the source.  For the most part, though, being a remote display protocol,
    errors are handled asynchronously and return values mean nothing.
 */
-static PuglStatus
+static Status
 puglX11Status(const int returnCode)
 {
-  return returnCode ? PUGL_SUCCESS : PUGL_UNKNOWN_ERROR;
+  return returnCode ? Status::Success : Status::UnknownError;
 }
 
 static bool
-initXSync(PuglWorldInternals* const impl)
+initXSync(WorldInternals* const impl)
 {
   int                 syncMajor   = 0;
   int                 syncMinor   = 0;
@@ -208,10 +222,10 @@ puglX11GetDisplayScaleFactor(Display* const display)
   return dpi / 96.0;
 }
 
-PuglWorldInternals*
-puglInitWorldInternals(const PuglWorldType type, const PuglWorldFlags flags)
+WorldInternals*
+windowing::InitWorldInternals(const WorldType type, const WorldFlags flags)
 {
-  if (type == PUGL_PROGRAM && (flags & PUGL_WORLD_THREADS)) {
+  if (type == WorldType::Program && (flags & k_world_flag_threads)) {
     XInitThreads();
   }
 
@@ -220,8 +234,8 @@ puglInitWorldInternals(const PuglWorldType type, const PuglWorldFlags flags)
     return NULL;
   }
 
-  PuglWorldInternals* impl =
-    (PuglWorldInternals*)calloc(1, sizeof(PuglWorldInternals));
+  WorldInternals* impl =
+    (WorldInternals*)calloc(1, sizeof(WorldInternals));
 
   impl->display     = display;
   impl->scaleFactor = puglX11GetDisplayScaleFactor(display);
@@ -279,29 +293,29 @@ puglInitWorldInternals(const PuglWorldType type, const PuglWorldFlags flags)
 }
 
 void*
-puglGetNativeWorld(PuglWorld* const world)
+windowing::GetNativeWorld(World* const world)
 {
   return world->impl->display;
 }
 
-PuglInternals*
-puglInitViewInternals(PuglWorld* const world)
+ViewInternals*
+windowing::InitViewInternals(World* const world)
 {
-  PuglInternals* impl = (PuglInternals*)calloc(1, sizeof(PuglInternals));
+  ViewInternals* impl = (ViewInternals*)calloc(1, sizeof(ViewInternals));
 
   impl->clipboard.selection = world->impl->atoms.CLIPBOARD;
   impl->clipboard.property  = XA_PRIMARY;
 
-  impl->cursorName = cursorNames[PUGL_CURSOR_ARROW];
+  impl->cursorName = cursorNames[ToInt(CursorType::Arrow)];
 
   return impl;
 }
 
-static PuglStatus
-pollX11Socket(PuglWorld* const world, const double timeout)
+static Status
+pollX11Socket(World* const world, const double timeout)
 {
   if (XPending(world->impl->display) > 0) {
-    return PUGL_SUCCESS;
+    return Status::Success;
   }
 
   const int fd   = ConnectionNumber(world->impl->display);
@@ -320,13 +334,13 @@ pollX11Socket(PuglWorld* const world, const double timeout)
     ret                 = select(nfds, &fds, NULL, NULL, &tv);
   }
 
-  return ret < 0 ? PUGL_UNKNOWN_ERROR : PUGL_SUCCESS;
+  return ret < 0 ? Status::UnknownError : Status::Success;
 }
 
-static PuglView*
-findView(PuglWorld* const world, const Window window)
+static View*
+findView(World* const world, const Window window)
 {
-  for (size_t i = 0; i < world->numViews; ++i) {
+  for (size_t i = 0; i < world->num_views; ++i) {
     if (world->views[i]->impl->win == window) {
       return world->views[i];
     }
@@ -335,24 +349,24 @@ findView(PuglWorld* const world, const Window window)
   return NULL;
 }
 
-static PuglStatus
-updateSizeHints(const PuglView* const view)
+static Status
+updateSizeHints(const View* const view)
 {
   if (!view->impl->win) {
-    return PUGL_SUCCESS;
+    return Status::Success;
   }
 
   Display*   display   = view->world->impl->display;
   XSizeHints sizeHints = PUGL_INIT_STRUCT;
 
-  if (!view->hints[PUGL_RESIZABLE]) {
-    PuglArea size = view->sizeHints[PUGL_CURRENT_SIZE];
-    if (view->lastConfigure.type == PUGL_CONFIGURE) {
-      size.width  = view->lastConfigure.width;
-      size.height = view->lastConfigure.height;
+  if (!view->hints[ToInt(ViewHint::Resizable)]) {
+    Area size = view->size_hints[ToInt(SizeHint::Current)];
+    if (view->last_configure.type == EventType::Configure) {
+      size.width  = view->last_configure.width;
+      size.height = view->last_configure.height;
     }
-    if (!puglIsValidSize(size.width, size.height)) {
-      size = view->sizeHints[PUGL_DEFAULT_SIZE];
+    if (!IsValidSize(size.width, size.height)) {
+      size = view->size_hints[ToInt(SizeHint::Default)];
     }
 
     sizeHints.flags       = PBaseSize | PMinSize | PMaxSize;
@@ -364,29 +378,29 @@ updateSizeHints(const PuglView* const view)
     sizeHints.max_height  = (int)size.height;
   } else {
     // Avoid setting PBaseSize for top level views to avoid window manager bugs
-    const PuglArea defaultSize = view->sizeHints[PUGL_DEFAULT_SIZE];
-    if (puglIsValidArea(defaultSize) && view->parent) {
+    const Area defaultSize = view->size_hints[ToInt(SizeHint::Default)];
+    if (IsValidArea(defaultSize) && view->parent) {
       sizeHints.flags |= PBaseSize;
       sizeHints.base_width  = defaultSize.width;
       sizeHints.base_height = defaultSize.height;
     }
 
-    const PuglArea minSize = view->sizeHints[PUGL_MIN_SIZE];
-    if (puglIsValidArea(minSize)) {
+    const Area minSize = view->size_hints[ToInt(SizeHint::Min)];
+    if (IsValidArea(minSize)) {
       sizeHints.flags |= PMinSize;
       sizeHints.min_width  = minSize.width;
       sizeHints.min_height = minSize.height;
     }
 
-    const PuglArea maxSize = view->sizeHints[PUGL_MAX_SIZE];
-    if (puglIsValidArea(maxSize)) {
+    const Area maxSize = view->size_hints[ToInt(SizeHint::Max)];
+    if (IsValidArea(maxSize)) {
       sizeHints.flags |= PMaxSize;
       sizeHints.max_width  = maxSize.width;
       sizeHints.max_height = maxSize.height;
     }
 
-    const PuglArea fixedAspect = view->sizeHints[PUGL_FIXED_ASPECT];
-    if (puglIsValidArea(fixedAspect)) {
+    const Area fixedAspect = view->size_hints[ToInt(SizeHint::FixedAspect)];
+    if (IsValidArea(fixedAspect)) {
       sizeHints.flags |= PAspect;
       sizeHints.min_aspect.x = fixedAspect.width;
       sizeHints.min_aspect.y = fixedAspect.height;
@@ -396,14 +410,14 @@ updateSizeHints(const PuglView* const view)
   }
 
   XSetWMNormalHints(display, view->impl->win, &sizeHints);
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-static PuglStatus
-defineCursorName(PuglView* const view, const char* const name)
+static Status
+defineCursorName(View* const view, const char* const name)
 {
-  PuglInternals* const impl    = view->impl;
-  PuglWorld* const     world   = view->world;
+  ViewInternals* const impl    = view->impl;
+  World* const     world   = view->world;
   Display* const       display = world->impl->display;
 
   // Load cursor theme
@@ -417,20 +431,20 @@ defineCursorName(PuglView* const view, const char* const name)
   const int           size  = XcursorGetDefaultSize(display);
   XcursorImage* const image = XcursorLibraryLoadImage(name, theme, size);
   if (!image) {
-    return PUGL_BAD_PARAMETER;
+    return Status::BadParameter;
   }
 
   // Load a cursor from the image
   const Cursor cur = XcursorImageLoadCursor(display, image);
   XcursorImageDestroy(image);
   if (!cur) {
-    return PUGL_UNKNOWN_ERROR;
+    return Status::UnknownError;
   }
 
   // Set the view's cursor to the new loaded one
   XDefineCursor(display, impl->win, cur);
   XFreeCursor(display, cur);
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
 static void
@@ -441,55 +455,55 @@ clearX11Clipboard(PuglX11Clipboard* const board)
     board->formatStrings[i] = NULL;
   }
 
-  board->source              = None;
+  board->source              = k_x11_none;
   board->numFormats          = 0;
   board->acceptedFormatIndex = UINT32_MAX;
-  board->acceptedFormat      = None;
+  board->acceptedFormat      = k_x11_none;
   board->data.len            = 0;
 }
 
-PuglPoint
-puglGetAncestorCenter(const PuglView* const view)
+Point
+windowing::GetAncestorCenter(const View* const view)
 {
   Display* const    display       = view->world->impl->display;
   const int         screen        = view->impl->screen;
   XWindowAttributes ancestorAttrs = PUGL_INIT_STRUCT;
   XGetWindowAttributes(display, RootWindow(display, screen), &ancestorAttrs);
 
-  const PuglPoint center = {
-    (PuglCoord)(ancestorAttrs.x + (ancestorAttrs.width / 2)),
-    (PuglCoord)(ancestorAttrs.y + (ancestorAttrs.height / 2))};
+  const Point center = {
+    (s16)(ancestorAttrs.x + (ancestorAttrs.width / 2)),
+    (s16)(ancestorAttrs.y + (ancestorAttrs.height / 2))};
   return center;
 }
 
-PuglStatus
-puglRealize(PuglView* const view)
+Status
+windowing::Realize(View* const view)
 {
-  PuglInternals* const impl    = view->impl;
-  PuglWorld* const     world   = view->world;
+  ViewInternals* const impl    = view->impl;
+  World* const     world   = view->world;
   PuglX11Atoms* const  atoms   = &view->world->impl->atoms;
   Display* const       display = world->impl->display;
   const int            screen  = DefaultScreen(display);
   const Window         root    = RootWindow(display, screen);
   const Window         parent  = view->parent ? (Window)view->parent : root;
   XSetWindowAttributes attr    = PUGL_INIT_STRUCT;
-  PuglStatus           st      = PUGL_SUCCESS;
+  Status           st      = Status::Success;
 
   // Ensure that we're unrealized
   if (impl->win) {
-    return PUGL_FAILURE;
+    return Status::Failure;
   }
 
   // Check that the basic required configuration has been done
-  if ((st = puglPreRealize(view))) {
+  if ((st = PreRealize(view)) != Status::Success) {
     return st;
   }
 
   // Configure the backend to get the visual info
   impl->screen = screen;
-  if ((st = view->backend->configure(view)) || !impl->vi) {
+  if ((st = view->backend->configure(view)) != Status::Success || !impl->vi) {
     view->backend->destroy(view);
-    return st ? st : PUGL_BACKEND_FAILED;
+    return st != Status::Success ? st : Status::BackendFailed;
   }
 
   // Create a colormap based on the visual info from the backend
@@ -510,8 +524,8 @@ puglRealize(PuglView* const view)
   attr.event_mask |= VisibilityChangeMask;
 
   // Calculate the initial window frame
-  const PuglArea  initialSize = puglGetInitialSize(view);
-  const PuglPoint initialPos  = puglGetInitialPosition(view, initialSize);
+  const Area  initialSize = GetInitialSize(view);
+  const Point initialPos  = GetInitialPosition(view, initialSize);
 
   // Create the window
   impl->win = XCreateWindow(display,
@@ -528,7 +542,7 @@ puglRealize(PuglView* const view)
                             &attr);
 
   // Create the backend drawing context/surface
-  if ((st = view->backend->create(view))) {
+  if ((st = view->backend->create(view)) != Status::Success) {
     return st;
   }
 
@@ -544,10 +558,10 @@ puglRealize(PuglView* const view)
                   1);
 
   // Set basic window hints and attributes
-  char* const className = world->strings[PUGL_CLASS_NAME];
+  char* const className = world->strings[ToInt(StringHint::ClassName)];
   XClassHint  classHint = {className, className};
   XSetClassHint(display, impl->win, &classHint);
-  puglSetViewString(view, PUGL_WINDOW_TITLE, view->strings[PUGL_WINDOW_TITLE]);
+  SetViewString(view, StringHint::WindowTitle, view->strings[ToInt(StringHint::WindowTitle)]);
   updateSizeHints(view);
 
   // Set PID and hostname so the window manager can access our process
@@ -590,7 +604,7 @@ puglRealize(PuglView* const view)
                           (XIM)0);
   }
 
-  st = puglDispatchSimpleEvent(view, PUGL_REALIZE);
+  st = DispatchSimpleEvent(view, EventType::Realize);
 
   /* Flush before returning for two reasons: so that hints are available to the
      view's parent via the X server during embedding, and so that the X server
@@ -602,20 +616,20 @@ puglRealize(PuglView* const view)
   return st;
 }
 
-PuglStatus
-puglUnrealize(PuglView* const view)
+Status
+windowing::Unrealize(View* const view)
 {
-  PuglInternals* const impl = view->impl;
+  ViewInternals* const impl = view->impl;
   if (!impl || !impl->win) {
-    return PUGL_FAILURE;
+    return Status::Failure;
   }
 
-  puglDispatchSimpleEvent(view, PUGL_UNREALIZE);
+  DispatchSimpleEvent(view, EventType::Unrealize);
   clearX11Clipboard(&impl->clipboard);
 
   if (impl->xic) {
     XDestroyIC(impl->xic);
-    impl->xic = None;
+    impl->xic = NULL;
   }
 
   if (view->backend) {
@@ -624,58 +638,58 @@ puglUnrealize(PuglView* const view)
 
   if (view->world->impl->display && impl->win) {
     XDestroyWindow(view->world->impl->display, impl->win);
-    impl->win = None;
+    impl->win = k_x11_none;
   }
 
   XFree(impl->vi);
   impl->vi = NULL;
 
-  memset(&view->lastConfigure, 0, sizeof(PuglConfigureEvent));
-  memset(&view->impl->pendingConfigure, 0, sizeof(PuglEvent));
-  memset(&view->impl->pendingExpose, 0, sizeof(PuglEvent));
+  memset(&view->last_configure, 0, sizeof(ConfigureEvent));
+  memset(&view->impl->pendingConfigure, 0, sizeof(Event));
+  memset(&view->impl->pendingExpose, 0, sizeof(Event));
 
   if (impl->mapped) {
-    view->impl->pendingConfigure.configure.style |= PUGL_VIEW_STYLE_MAPPED;
+    view->impl->pendingConfigure.configure.style |= k_view_style_mapped;
   }
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PuglStatus
-puglShow(PuglView* const view, const PuglShowCommand command)
+Status
+windowing::Show(View* const view, const ShowCommand command)
 {
-  PuglStatus st = view->impl->win ? PUGL_SUCCESS : puglRealize(view);
+  Status st = view->impl->win ? Status::Success : Realize(view);
 
-  if (!st) {
+  if (st == Status::Success) {
     switch (command) {
-    case PUGL_SHOW_PASSIVE:
+    case ShowCommand::Passive:
       XMapWindow(view->world->impl->display, view->impl->win);
       break;
-    case PUGL_SHOW_RAISE:
+    case ShowCommand::Raise:
       XMapRaised(view->world->impl->display, view->impl->win);
       break;
     }
 
-    if (view->stage == PUGL_VIEW_STAGE_CONFIGURED) {
-      st = puglObscureView(view);
+    if (view->stage == ViewStage::Configured) {
+      st = ObscureView(view);
     }
   }
 
   return st;
 }
 
-PuglStatus
-puglHide(PuglView* const view)
+Status
+windowing::Hide(View* const view)
 {
   XUnmapWindow(view->world->impl->display, view->impl->win);
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
 void
-puglFreeViewInternals(PuglView* const view)
+windowing::FreeViewInternals(View* const view)
 {
   if (view && view->impl) {
-    puglUnrealize(view);
+    Unrealize(view);
     free(view->impl->clipboard.data.data);
     free(view->impl->clipboard.formats);
     free(view->impl->clipboard.formatStrings);
@@ -684,7 +698,7 @@ puglFreeViewInternals(PuglView* const view)
 }
 
 void
-puglFreeWorldInternals(PuglWorld* const world)
+windowing::FreeWorldInternals(World* const world)
 {
   if (world->impl->xim) {
     XCloseIM(world->impl->xim);
@@ -694,59 +708,59 @@ puglFreeWorldInternals(PuglWorld* const world)
   free(world->impl);
 }
 
-static PuglKey
+static Key
 keyInRange(const KeySym  xSym,
            const KeySym  xMin,
            const KeySym  xMax,
-           const PuglKey puglMin)
+           const Key puglMin)
 {
-  return (xSym >= xMin && xSym <= xMax) ? (PuglKey)(puglMin + (xSym - xMin))
-                                        : PUGL_KEY_NONE;
+  return (xSym >= xMin && xSym <= xMax) ? (Key)(puglMin + (xSym - xMin))
+                                        : k_key_none;
 }
 
-static PuglKey
+static Key
 keySymToSpecial(const KeySym sym)
 {
-  PuglKey key = PUGL_KEY_NONE;
-  if ((key = keyInRange(sym, XK_F1, XK_F12, PUGL_KEY_F1)) ||
-      (key = keyInRange(sym, XK_Page_Up, XK_End, PUGL_KEY_PAGE_UP)) ||
-      (key = keyInRange(sym, XK_Home, XK_Down, PUGL_KEY_HOME)) ||
-      (key = keyInRange(sym, XK_Shift_L, XK_Control_R, PUGL_KEY_SHIFT_L)) ||
-      (key = keyInRange(sym, XK_Alt_L, XK_Super_R, PUGL_KEY_ALT_L)) ||
-      (key = keyInRange(sym, XK_KP_Home, XK_KP_Down, PUGL_KEY_PAD_HOME)) ||
-      (key = keyInRange(sym, XK_KP_0, XK_KP_9, PUGL_KEY_PAD_0)) ||
-      (key = keyInRange(sym, XK_KP_Begin, XK_KP_Delete, PUGL_KEY_PAD_CLEAR)) ||
+  Key key = k_key_none;
+  if ((key = keyInRange(sym, XK_F1, XK_F12, k_key_f1)) ||
+      (key = keyInRange(sym, XK_Page_Up, XK_End, k_key_page_up)) ||
+      (key = keyInRange(sym, XK_Home, XK_Down, k_key_home)) ||
+      (key = keyInRange(sym, XK_Shift_L, XK_Control_R, k_key_shift_l)) ||
+      (key = keyInRange(sym, XK_Alt_L, XK_Super_R, k_key_alt_l)) ||
+      (key = keyInRange(sym, XK_KP_Home, XK_KP_Down, k_key_pad_home)) ||
+      (key = keyInRange(sym, XK_KP_0, XK_KP_9, k_key_pad_0)) ||
+      (key = keyInRange(sym, XK_KP_Begin, XK_KP_Delete, k_key_pad_clear)) ||
       (key = keyInRange(
-         sym, XK_KP_Multiply, XK_KP_Divide, PUGL_KEY_PAD_MULTIPLY))) {
+         sym, XK_KP_Multiply, XK_KP_Divide, k_key_pad_multiply))) {
     return key;
   }
 
   // clang-format off
   switch (sym) {
-  case XK_ISO_Level3_Shift: return PUGL_KEY_ALT_R;
-  case XK_Pause:            return PUGL_KEY_PAUSE;
-  case XK_Scroll_Lock:      return PUGL_KEY_SCROLL_LOCK;
-  case XK_Print:            return PUGL_KEY_PRINT_SCREEN;
-  case XK_Insert:           return PUGL_KEY_INSERT;
-  case XK_Menu:             return PUGL_KEY_MENU;
-  case XK_Num_Lock:         return PUGL_KEY_NUM_LOCK;
-  case XK_KP_Enter:         return PUGL_KEY_PAD_ENTER;
-  case XK_KP_Page_Up:       return PUGL_KEY_PAD_PAGE_UP;
-  case XK_KP_Page_Down:     return PUGL_KEY_PAD_PAGE_DOWN;
-  case XK_KP_End:           return PUGL_KEY_PAD_END;
-  case XK_KP_Equal:         return PUGL_KEY_PAD_CLEAR;
-  case XK_Caps_Lock:        return PUGL_KEY_CAPS_LOCK;
+  case XK_ISO_Level3_Shift: return k_key_alt_r;
+  case XK_Pause:            return k_key_pause;
+  case XK_Scroll_Lock:      return k_key_scroll_lock;
+  case XK_Print:            return k_key_print_screen;
+  case XK_Insert:           return k_key_insert;
+  case XK_Menu:             return k_key_menu;
+  case XK_Num_Lock:         return k_key_num_lock;
+  case XK_KP_Enter:         return k_key_pad_enter;
+  case XK_KP_Page_Up:       return k_key_pad_page_up;
+  case XK_KP_Page_Down:     return k_key_pad_page_down;
+  case XK_KP_End:           return k_key_pad_end;
+  case XK_KP_Equal:         return k_key_pad_clear;
+  case XK_Caps_Lock:        return k_key_caps_lock;
   default: break;
   }
   // clang-format on
 
-  return PUGL_KEY_NONE;
+  return k_key_none;
 }
 
 static int
 lookupString(XIC xic, XEvent* const xevent, char* const str, KeySym* const sym)
 {
-  Status status = 0;
+  int status = 0;
 
 #ifdef X_HAVE_UTF8_STRING
   const int n = Xutf8LookupString(xic, &xevent->xkey, str, 7, sym, &status);
@@ -758,10 +772,10 @@ lookupString(XIC xic, XEvent* const xevent, char* const str, KeySym* const sym)
 }
 
 static void
-translateKey(PuglView* const view, XEvent* const xevent, PuglEvent* const event)
+translateKey(View* const view, XEvent* const xevent, Event* const event)
 {
   const unsigned state  = xevent->xkey.state;
-  const bool     filter = XFilterEvent(xevent, None);
+  const bool     filter = XFilterEvent(xevent, k_x11_none);
 
   event->key.keycode = xevent->xkey.keycode;
 
@@ -773,15 +787,15 @@ translateKey(PuglView* const view, XEvent* const xevent, PuglEvent* const event)
   char          ustr[8] = PUGL_INIT_STRUCT;
   KeySym        sym     = 0;
   const int     ufound  = XLookupString(&xevent->xkey, ustr, 8, &sym, NULL);
-  const PuglKey special = keySymToSpecial(sym);
+  const Key special = keySymToSpecial(sym);
   if (special) {
-    event->key.state = puglFilterMods(event->key.state, special);
+    event->key.state = FilterMods(event->key.state, special);
     event->key.key   = special;
   } else if (ufound > 0) {
-    event->key.key = (PuglKey)puglDecodeUTF8((const uint8_t*)ustr);
+    event->key.key = (Key)DecodeUtf8((const uint8_t*)ustr);
   }
 
-  if (xevent->type == KeyPress && !filter && !(special && ufound <= 0) &&
+  if (xevent->type == k_x11_key_press && !filter && !(special && ufound <= 0) &&
       view->impl->xic) {
     // Lookup shifted key for possible text event
     xevent->xkey.state = state;
@@ -790,11 +804,11 @@ translateKey(PuglView* const view, XEvent* const xevent, PuglEvent* const event)
     const int sfound  = lookupString(view->impl->xic, xevent, sstr, &sym);
     if (sfound > 0) {
       // Dispatch key event now
-      puglDispatchEvent(view, event);
+      DispatchEvent(view, event);
 
       // "Return" a text event in its place
-      event->text.type      = PUGL_TEXT;
-      event->text.character = puglDecodeUTF8((const uint8_t*)sstr);
+      event->text.type      = EventType::Text;
+      event->text.character = DecodeUtf8((const uint8_t*)sstr);
       memcpy(event->text.string, sstr, sizeof(sstr));
     }
   }
@@ -803,17 +817,17 @@ translateKey(PuglView* const view, XEvent* const xevent, PuglEvent* const event)
 static uint32_t
 translateModifiers(const unsigned xstate)
 {
-  return (((xstate & ShiftMask) ? (uint32_t)PUGL_MOD_SHIFT : 0U) |
-          ((xstate & ControlMask) ? (uint32_t)PUGL_MOD_CTRL : 0U) |
-          ((xstate & Mod1Mask) ? (uint32_t)PUGL_MOD_ALT : 0U) |
-          ((xstate & Mod4Mask) ? (uint32_t)PUGL_MOD_SUPER : 0U) |
-          ((xstate & Mod2Mask) ? (uint32_t)PUGL_MOD_NUM_LOCK : 0U) |
-          ((xstate & Mod3Mask) ? (uint32_t)PUGL_MOD_SCROLL_LOCK : 0U) |
-          ((xstate & LockMask) ? (uint32_t)PUGL_MOD_CAPS_LOCK : 0U));
+  return (((xstate & ShiftMask) ? (uint32_t)k_mod_shift : 0U) |
+          ((xstate & ControlMask) ? (uint32_t)k_mod_ctrl : 0U) |
+          ((xstate & Mod1Mask) ? (uint32_t)k_mod_alt : 0U) |
+          ((xstate & Mod4Mask) ? (uint32_t)k_mod_super : 0U) |
+          ((xstate & Mod2Mask) ? (uint32_t)k_mod_num_lock : 0U) |
+          ((xstate & Mod3Mask) ? (uint32_t)k_mod_scroll_lock : 0U) |
+          ((xstate & LockMask) ? (uint32_t)k_mod_caps_lock : 0U));
 }
 
-static PuglStatus
-getAtomProperty(PuglView* const view,
+static Status
+getAtomProperty(View* const view,
                 const Window    window,
                 const Atom      property,
                 unsigned long*  numValues,
@@ -834,21 +848,21 @@ getAtomProperty(PuglView* const view,
                              &actualFormat,
                              numValues,
                              &bytesAfter,
-                             (unsigned char**)values) == Success)
-           ? PUGL_SUCCESS
-           : PUGL_FAILURE;
+                             (unsigned char**)values) == k_x11_success)
+           ? Status::Success
+           : Status::Failure;
 }
 
 static PuglX11Clipboard*
-getX11SelectionClipboard(PuglView* const view, const Atom selection)
+getX11SelectionClipboard(View* const view, const Atom selection)
 {
   return (selection == view->world->impl->atoms.CLIPBOARD)
            ? &view->impl->clipboard
            : NULL;
 }
 
-static PuglStatus
-setClipboardFormats(PuglView* const         view,
+static Status
+setClipboardFormats(View* const         view,
                     PuglX11Clipboard* const board,
                     const unsigned long     numFormats,
                     const Atom* const       formats)
@@ -865,7 +879,7 @@ setClipboardFormats(PuglView* const         view,
   Atom* const newFormats =
     (Atom*)realloc(board->formats, numFormats * sizeof(Atom));
   if (!newFormats) {
-    return PUGL_NO_MEMORY;
+    return Status::NoMemory;
   }
 
   board->formats = newFormats;
@@ -874,7 +888,7 @@ setClipboardFormats(PuglView* const         view,
   char** const newFormatStrings =
     (char**)realloc(board->formatStrings, numFormats * sizeof(char*));
   if (!newFormatStrings) {
-    return PUGL_NO_MEMORY;
+    return Status::NoMemory;
   }
 
   board->formatStrings = newFormatStrings;
@@ -917,20 +931,20 @@ setClipboardFormats(PuglView* const         view,
     }
   }
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-static PuglEvent
-translateClientMessage(PuglView* const view, XClientMessageEvent message)
+static Event
+translateClientMessage(View* const view, XClientMessageEvent message)
 {
   Display* const            display = view->world->impl->display;
   const PuglX11Atoms* const atoms   = &view->world->impl->atoms;
-  PuglEvent                 event   = {{PUGL_NOTHING, 0U}};
+  Event                 event   = {{EventType::Nothing, 0U}};
 
   if (message.message_type == atoms->WM_PROTOCOLS) {
     const Atom protocol = (Atom)message.data.l[0];
     if (protocol == atoms->WM_DELETE_WINDOW) {
-      event.type = PUGL_CLOSE;
+      event.type = EventType::Close;
     } else if (protocol == atoms->NET_WM_PING) {
       const Window root    = RootWindow(display, view->impl->screen);
       XEvent       reply   = {ClientMessage};
@@ -943,7 +957,7 @@ translateClientMessage(PuglView* const view, XClientMessageEvent message)
                  &reply);
     }
   } else if (message.message_type == atoms->PUGL_CLIENT_MSG) {
-    event.type         = PUGL_CLIENT;
+    event.type         = EventType::Client;
     event.client.data1 = (uintptr_t)message.data.l[0];
     event.client.data2 = (uintptr_t)message.data.l[1];
   }
@@ -951,46 +965,46 @@ translateClientMessage(PuglView* const view, XClientMessageEvent message)
   return event;
 }
 
-static PuglViewStyleFlags
-getCurrentViewStyleFlags(PuglView* const view)
+static ViewStyleFlags
+getCurrentViewStyleFlags(View* const view)
 {
   const PuglX11Atoms* const atoms = &view->world->impl->atoms;
 
   unsigned long      numHints = 0;
   Atom*              hints    = NULL;
-  PuglViewStyleFlags state    = 0U;
-  if (!getAtomProperty(
-        view, view->impl->win, atoms->NET_WM_STATE, &numHints, &hints)) {
+  ViewStyleFlags state    = 0U;
+  if (getAtomProperty(
+        view, view->impl->win, atoms->NET_WM_STATE, &numHints, &hints) == Status::Success) {
     for (unsigned long i = 0; i < numHints; ++i) {
       if (hints[i] == atoms->NET_WM_STATE_MAXIMIZED_VERT) {
-        state |= PUGL_VIEW_STYLE_TALL;
+        state |= k_view_style_tall;
       } else if (hints[i] == atoms->NET_WM_STATE_MAXIMIZED_HORZ) {
-        state |= PUGL_VIEW_STYLE_WIDE;
+        state |= k_view_style_wide;
       } else if (hints[i] == atoms->NET_WM_STATE_HIDDEN) {
-        state |= PUGL_VIEW_STYLE_HIDDEN;
+        state |= k_view_style_hidden;
       } else if (hints[i] == atoms->NET_WM_STATE_FULLSCREEN) {
-        state |= PUGL_VIEW_STYLE_FULLSCREEN;
+        state |= k_view_style_fullscreen;
       } else if (hints[i] == atoms->NET_WM_STATE_MODAL) {
-        state |= PUGL_VIEW_STYLE_MODAL;
+        state |= k_view_style_modal;
       } else if (hints[i] == atoms->NET_WM_STATE_ABOVE) {
-        state |= PUGL_VIEW_STYLE_ABOVE;
+        state |= k_view_style_above;
       } else if (hints[i] == atoms->NET_WM_STATE_BELOW) {
-        state |= PUGL_VIEW_STYLE_BELOW;
+        state |= k_view_style_below;
       } else if (hints[i] == atoms->NET_WM_STATE_DEMANDS_ATTENTION) {
-        state |= PUGL_VIEW_STYLE_DEMANDING;
+        state |= k_view_style_demanding;
       }
     }
   }
 
   if (view->impl->mapped) {
-    state |= PUGL_VIEW_STYLE_MAPPED;
+    state |= k_view_style_mapped;
   }
 
   return state;
 }
 
-static PuglEvent
-getCurrentConfiguration(PuglView* const view)
+static Event
+getCurrentConfiguration(View* const view)
 {
   Display* const display = view->world->impl->display;
 
@@ -1008,44 +1022,44 @@ getCurrentConfiguration(PuglView* const view)
   }
 
   // Build a configure event based on the current window configuration
-  PuglEvent configureEvent        = {{PUGL_CONFIGURE, 0U}};
-  configureEvent.configure.x      = (PuglCoord)x;
-  configureEvent.configure.y      = (PuglCoord)y;
-  configureEvent.configure.width  = (PuglSpan)attrs.width;
-  configureEvent.configure.height = (PuglSpan)attrs.height;
+  Event configureEvent        = {{EventType::Configure, 0U}};
+  configureEvent.configure.x      = (s16)x;
+  configureEvent.configure.y      = (s16)y;
+  configureEvent.configure.width  = (u16)attrs.width;
+  configureEvent.configure.height = (u16)attrs.height;
   configureEvent.configure.style  = getCurrentViewStyleFlags(view);
 
   return configureEvent;
 }
 
-static PuglEvent
-makeConfigureEvent(PuglView* const view)
+static Event
+makeConfigureEvent(View* const view)
 {
-  PuglEvent event = view->impl->pendingConfigure;
+  Event event = view->impl->pendingConfigure;
 
-  if (event.type != PUGL_CONFIGURE) {
+  if (event.type != EventType::Configure) {
     event = getCurrentConfiguration(view);
   } else if (view->impl->mapped) {
-    event.configure.style |= PUGL_VIEW_STYLE_MAPPED;
+    event.configure.style |= k_view_style_mapped;
   } else {
-    event.configure.style &= ~(PuglViewStyleFlags)PUGL_VIEW_STYLE_MAPPED;
+    event.configure.style &= ~(ViewStyleFlags)k_view_style_mapped;
   }
 
   return event;
 }
 
-static PuglEvent
-translatePropertyNotify(PuglView* const view, XPropertyEvent message)
+static Event
+translatePropertyNotify(View* const view, XPropertyEvent message)
 {
-  const PuglInternals* const impl  = view->impl;
+  const ViewInternals* const impl  = view->impl;
   const PuglX11Atoms* const  atoms = &view->world->impl->atoms;
-  PuglEvent                  event = {{PUGL_NOTHING, 0U}};
+  Event                  event = {{EventType::Nothing, 0U}};
 
   if (message.atom == atoms->NET_WM_STATE) {
     // Get all the current states set in the window hints
     unsigned long numHints = 0;
     Atom*         hints    = NULL;
-    if (getAtomProperty(view, impl->win, message.atom, &numHints, &hints)) {
+    if (getAtomProperty(view, impl->win, message.atom, &numHints, &hints) != Status::Success) {
       return event;
     }
 
@@ -1059,11 +1073,11 @@ translatePropertyNotify(PuglView* const view, XPropertyEvent message)
   return event;
 }
 
-static PuglEvent
-translateEvent(PuglView* const view, XEvent xevent)
+static Event
+translateEvent(View* const view, XEvent xevent)
 {
-  PuglEvent event = {{PUGL_NOTHING, 0U}};
-  event.any.flags = xevent.xany.send_event ? PUGL_IS_SEND_EVENT : 0;
+  Event event = {{EventType::Nothing, 0U}};
+  event.any.flags = xevent.xany.send_event ? k_event_flag_is_send_event : 0;
 
   switch (xevent.type) {
   case ClientMessage:
@@ -1085,12 +1099,12 @@ translateEvent(PuglView* const view, XEvent xevent)
     break;
   case ConfigureNotify:
     event                  = makeConfigureEvent(view);
-    event.configure.width  = (PuglSpan)xevent.xconfigure.width;
-    event.configure.height = (PuglSpan)xevent.xconfigure.height;
+    event.configure.width  = (u16)xevent.xconfigure.width;
+    event.configure.height = (u16)xevent.xconfigure.height;
     if (view->parent) {
       // Use window position relative to parent
-      event.configure.x = (PuglCoord)xevent.xconfigure.x;
-      event.configure.y = (PuglCoord)xevent.xconfigure.y;
+      event.configure.x = (s16)xevent.xconfigure.x;
+      event.configure.y = (s16)xevent.xconfigure.y;
     } else {
       // Get window position relative to the root
       Display* const display = view->world->impl->display;
@@ -1100,69 +1114,69 @@ translateEvent(PuglView* const view, XEvent xevent)
       int            y       = 0;
       Window         ignored = 0;
       if (XTranslateCoordinates(display, win, root, 0, 0, &x, &y, &ignored)) {
-        event.configure.x = (PuglCoord)x;
-        event.configure.y = (PuglCoord)y;
+        event.configure.x = (s16)x;
+        event.configure.y = (s16)y;
       }
     }
     break;
-  case Expose:
-    event.type          = PUGL_EXPOSE;
-    event.expose.x      = (PuglCoord)xevent.xexpose.x;
-    event.expose.y      = (PuglCoord)xevent.xexpose.y;
-    event.expose.width  = (PuglSpan)xevent.xexpose.width;
-    event.expose.height = (PuglSpan)xevent.xexpose.height;
+  case k_x11_expose:
+    event.type          = EventType::Expose;
+    event.expose.x      = (s16)xevent.xexpose.x;
+    event.expose.y      = (s16)xevent.xexpose.y;
+    event.expose.width  = (u16)xevent.xexpose.width;
+    event.expose.height = (u16)xevent.xexpose.height;
     break;
   case MotionNotify:
-    event.type         = PUGL_MOTION;
+    event.type         = EventType::Motion;
     event.motion.time  = (double)xevent.xmotion.time / 1e3;
     event.motion.x     = xevent.xmotion.x;
     event.motion.y     = xevent.xmotion.y;
-    event.motion.xRoot = xevent.xmotion.x_root;
-    event.motion.yRoot = xevent.xmotion.y_root;
+    event.motion.x_root = xevent.xmotion.x_root;
+    event.motion.y_root = xevent.xmotion.y_root;
     event.motion.state = translateModifiers(xevent.xmotion.state);
     if (xevent.xmotion.is_hint == NotifyHint) {
-      event.motion.flags |= PUGL_IS_HINT;
+      event.motion.flags |= k_event_flag_is_hint;
     }
     break;
-  case ButtonPress:
-  case ButtonRelease:
-    if (xevent.type == ButtonPress && xevent.xbutton.button >= 4 &&
+  case k_x11_button_press:
+  case k_x11_button_release:
+    if (xevent.type == k_x11_button_press && xevent.xbutton.button >= 4 &&
         xevent.xbutton.button <= 7) {
-      event.type         = PUGL_SCROLL;
+      event.type         = EventType::Scroll;
       event.scroll.time  = (double)xevent.xbutton.time / 1e3;
       event.scroll.x     = xevent.xbutton.x;
       event.scroll.y     = xevent.xbutton.y;
-      event.scroll.xRoot = xevent.xbutton.x_root;
-      event.scroll.yRoot = xevent.xbutton.y_root;
+      event.scroll.x_root = xevent.xbutton.x_root;
+      event.scroll.y_root = xevent.xbutton.y_root;
       event.scroll.state = translateModifiers(xevent.xbutton.state);
       event.scroll.dx    = 0.0;
       event.scroll.dy    = 0.0;
       switch (xevent.xbutton.button) {
       case 4:
         event.scroll.dy        = 1.0;
-        event.scroll.direction = PUGL_SCROLL_UP;
+        event.scroll.direction = ScrollDirection::Up;
         break;
       case 5:
         event.scroll.dy        = -1.0;
-        event.scroll.direction = PUGL_SCROLL_DOWN;
+        event.scroll.direction = ScrollDirection::Down;
         break;
       case 6:
         event.scroll.dx        = -1.0;
-        event.scroll.direction = PUGL_SCROLL_LEFT;
+        event.scroll.direction = ScrollDirection::Left;
         break;
       case 7:
         event.scroll.dx        = 1.0;
-        event.scroll.direction = PUGL_SCROLL_RIGHT;
+        event.scroll.direction = ScrollDirection::Right;
         break;
       }
     } else if (xevent.xbutton.button < 4 || xevent.xbutton.button > 7) {
-      event.button.type   = ((xevent.type == ButtonPress) ? PUGL_BUTTON_PRESS
-                                                          : PUGL_BUTTON_RELEASE);
+      event.button.type   = ((xevent.type == k_x11_button_press) ? EventType::ButtonPress
+                                                          : EventType::ButtonRelease);
       event.button.time   = (double)xevent.xbutton.time / 1e3;
       event.button.x      = xevent.xbutton.x;
       event.button.y      = xevent.xbutton.y;
-      event.button.xRoot  = xevent.xbutton.x_root;
-      event.button.yRoot  = xevent.xbutton.y_root;
+      event.button.x_root  = xevent.xbutton.x_root;
+      event.button.y_root  = xevent.xbutton.y_root;
       event.button.state  = translateModifiers(xevent.xbutton.state);
       event.button.button = xevent.xbutton.button - 1;
       if (event.button.button == 1) {
@@ -1174,44 +1188,44 @@ translateEvent(PuglView* const view, XEvent xevent)
       }
     }
     break;
-  case KeyPress:
-  case KeyRelease:
+  case k_x11_key_press:
+  case k_x11_key_release:
     event.type =
-      ((xevent.type == KeyPress) ? PUGL_KEY_PRESS : PUGL_KEY_RELEASE);
+      ((xevent.type == k_x11_key_press) ? EventType::KeyPress : EventType::KeyRelease);
     event.key.time  = (double)xevent.xkey.time / 1e3;
     event.key.x     = xevent.xkey.x;
     event.key.y     = xevent.xkey.y;
-    event.key.xRoot = xevent.xkey.x_root;
-    event.key.yRoot = xevent.xkey.y_root;
+    event.key.x_root = xevent.xkey.x_root;
+    event.key.y_root = xevent.xkey.y_root;
     event.key.state = translateModifiers(xevent.xkey.state);
     translateKey(view, &xevent, &event);
     break;
   case EnterNotify:
   case LeaveNotify:
     event.type =
-      ((xevent.type == EnterNotify) ? PUGL_POINTER_IN : PUGL_POINTER_OUT);
+      ((xevent.type == EnterNotify) ? EventType::PointerIn : EventType::PointerOut);
     event.crossing.time  = (double)xevent.xcrossing.time / 1e3;
     event.crossing.x     = xevent.xcrossing.x;
     event.crossing.y     = xevent.xcrossing.y;
-    event.crossing.xRoot = xevent.xcrossing.x_root;
-    event.crossing.yRoot = xevent.xcrossing.y_root;
+    event.crossing.x_root = xevent.xcrossing.x_root;
+    event.crossing.y_root = xevent.xcrossing.y_root;
     event.crossing.state = translateModifiers(xevent.xcrossing.state);
-    event.crossing.mode  = PUGL_CROSSING_NORMAL;
+    event.crossing.mode  = CrossingMode::Normal;
     if (xevent.xcrossing.mode == NotifyGrab) {
-      event.crossing.mode = PUGL_CROSSING_GRAB;
+      event.crossing.mode = CrossingMode::Grab;
     } else if (xevent.xcrossing.mode == NotifyUngrab) {
-      event.crossing.mode = PUGL_CROSSING_UNGRAB;
+      event.crossing.mode = CrossingMode::Ungrab;
     }
     break;
 
-  case FocusIn:
-  case FocusOut:
-    event.type = (xevent.type == FocusIn) ? PUGL_FOCUS_IN : PUGL_FOCUS_OUT;
-    event.focus.mode = PUGL_CROSSING_NORMAL;
+  case k_x11_focus_in:
+  case k_x11_focus_out:
+    event.type = (xevent.type == k_x11_focus_in) ? EventType::FocusIn : EventType::FocusOut;
+    event.focus.mode = CrossingMode::Normal;
     if (xevent.xfocus.mode == NotifyGrab) {
-      event.focus.mode = PUGL_CROSSING_GRAB;
+      event.focus.mode = CrossingMode::Grab;
     } else if (xevent.xfocus.mode == NotifyUngrab) {
-      event.focus.mode = PUGL_CROSSING_UNGRAB;
+      event.focus.mode = CrossingMode::Ungrab;
     }
     break;
 
@@ -1222,27 +1236,27 @@ translateEvent(PuglView* const view, XEvent xevent)
   return event;
 }
 
-static PuglStatus
-puglGrabFocus(PuglView* const view)
+static Status
+puglGrabFocus(View* const view)
 {
-  PuglInternals* const impl    = view->impl;
+  ViewInternals* const impl    = view->impl;
   Display* const       display = view->world->impl->display;
   XWindowAttributes    attrs   = PUGL_INIT_STRUCT;
 
   if (!impl->win || !XGetWindowAttributes(display, impl->win, &attrs)) {
-    return PUGL_UNKNOWN_ERROR;
+    return Status::UnknownError;
   }
 
   if (attrs.map_state != IsViewable) {
-    return PUGL_FAILURE;
+    return Status::Failure;
   }
 
-  XSetInputFocus(display, impl->win, RevertToNone, CurrentTime);
-  return PUGL_SUCCESS;
+  XSetInputFocus(display, impl->win, (int)k_x11_none, CurrentTime);
+  return Status::Success;
 }
 
 static bool
-puglHasFocus(const PuglView* const view)
+puglHasFocus(const View* const view)
 {
   int    revertTo      = 0;
   Window focusedWindow = 0;
@@ -1250,10 +1264,10 @@ puglHasFocus(const PuglView* const view)
   return focusedWindow == view->impl->win;
 }
 
-PuglStatus
-puglSetWantsAllKeyboardEvents(PuglView*               view,
+Status
+windowing::SetWantsAllKeyboardEvents(View*               view,
                               bool                    wantsEvents,
-                              PuglKeyboardEventFilter filterFunction)
+                              KeyboardEventFilter filterFunction)
 {
   (void)filterFunction;
 
@@ -1263,17 +1277,17 @@ puglSetWantsAllKeyboardEvents(PuglView*               view,
     }
   }
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PuglStatus
-puglStartTimer(PuglView* const view, const uintptr_t id, const double timeout)
+Status
+windowing::StartTimer(View* const view, const uintptr_t id, const double timeout)
 {
   if (view->world->impl->syncSupported) {
     XSyncValue value;
     XSyncIntToValue(&value, (int)floor(timeout * 1000.0));
 
-    PuglWorldInternals*  w       = view->world->impl;
+    WorldInternals*  w       = view->world->impl;
     Display* const       display = w->display;
     const XSyncCounter   counter = w->serverTimeCounter;
     const XSyncTestType  type    = XSyncPositiveTransition;
@@ -1282,13 +1296,13 @@ puglStartTimer(PuglView* const view, const uintptr_t id, const double timeout)
     const XSyncAlarm     alarm   = XSyncCreateAlarm(display, 0x17, &attr);
     const PuglTimer      timer   = {alarm, view, id};
 
-    if (alarm != None) {
+    if (alarm != k_x11_none) {
       for (size_t i = 0; i < w->numTimers; ++i) {
         if (w->timers[i].view == view && w->timers[i].id == id) {
           // Replace existing timer
           XSyncDestroyAlarm(w->display, w->timers[i].alarm);
           w->timers[i] = timer;
-          return PUGL_SUCCESS;
+          return Status::Success;
         }
       }
 
@@ -1298,18 +1312,18 @@ puglStartTimer(PuglView* const view, const uintptr_t id, const double timeout)
       if (newTimers) {
         w->timers                   = newTimers;
         w->timers[w->numTimers - 1] = timer;
-        return PUGL_SUCCESS;
+        return Status::Success;
       }
     }
   }
 
-  return PUGL_FAILURE;
+  return Status::Failure;
 }
 
-PuglStatus
-puglStopTimer(PuglView* const view, const uintptr_t id)
+Status
+windowing::StopTimer(View* const view, const uintptr_t id)
 {
-  PuglWorldInternals* w = view->world->impl;
+  WorldInternals* w = view->world->impl;
 
   for (size_t i = 0; i < w->numTimers; ++i) {
     if (w->timers[i].view == view && w->timers[i].id == id) {
@@ -1324,27 +1338,27 @@ puglStopTimer(PuglView* const view, const uintptr_t id)
       memset(&w->timers[w->numTimers - 1], 0, sizeof(PuglTimer));
 
       --w->numTimers;
-      return PUGL_SUCCESS;
+      return Status::Success;
     }
   }
 
-  return PUGL_FAILURE;
+  return Status::Failure;
 }
 
 static XEvent
-eventToX(PuglView* const view, const PuglEvent* const event)
+eventToX(View* const view, const Event* const event)
 {
   XEvent xev          = PUGL_INIT_STRUCT;
   xev.xany.send_event = True;
 
   switch (event->type) {
-  case PUGL_EXPOSE: {
+  case EventType::Expose: {
     const double x = floor(event->expose.x);
     const double y = floor(event->expose.y);
     const double w = ceil(event->expose.x + event->expose.width) - x;
     const double h = ceil(event->expose.y + event->expose.height) - y;
 
-    xev.xexpose.type    = Expose;
+    xev.xexpose.type    = k_x11_expose;
     xev.xexpose.serial  = 0;
     xev.xexpose.display = view->world->impl->display;
     xev.xexpose.window  = view->impl->win;
@@ -1355,7 +1369,7 @@ eventToX(PuglView* const view, const PuglEvent* const event)
     break;
   }
 
-  case PUGL_CLIENT:
+  case EventType::Client:
     xev.xclient.type         = ClientMessage;
     xev.xclient.serial       = 0;
     xev.xclient.send_event   = True;
@@ -1374,17 +1388,17 @@ eventToX(PuglView* const view, const PuglEvent* const event)
   return xev;
 }
 
-PuglStatus
-puglSendEvent(PuglView* const view, const PuglEvent* const event)
+Status
+windowing::SendEvent(View* const view, const Event* const event)
 {
-  PuglInternals* const impl    = view->impl;
+  ViewInternals* const impl    = view->impl;
   Display* const       display = view->world->impl->display;
   XEvent               xev     = PUGL_INIT_STRUCT;
   if (!impl->win) {
-    return PUGL_FAILURE;
+    return Status::Failure;
   }
 
-  if (event->type == PUGL_CLOSE) {
+  if (event->type == EventType::Close) {
     xev.xclient.type         = ClientMessage;
     xev.xclient.serial       = 0;
     xev.xclient.send_event   = True;
@@ -1408,13 +1422,13 @@ puglSendEvent(PuglView* const view, const PuglEvent* const event)
     return puglX11Status(XSendEvent(display, impl->win, False, 0, &xev));
   }
 
-  return PUGL_UNSUPPORTED;
+  return Status::Unsupported;
 }
 
 static void
-mergeExposeEvents(PuglExposeEvent* const dst, const PuglExposeEvent* const src)
+mergeExposeEvents(ExposeEvent* const dst, const ExposeEvent* const src)
 {
-  if (!dst->type) {
+  if (dst->type == EventType::Nothing) {
     if (src->width && src->height) {
       *dst = *src;
     }
@@ -1426,19 +1440,19 @@ mergeExposeEvents(PuglExposeEvent* const dst, const PuglExposeEvent* const src)
     const int src_b = src->y + src->height;
     const int max_y = MAX(dst_b, src_b);
 
-    dst->x      = (PuglCoord)MIN(dst->x, src->x);
-    dst->y      = (PuglCoord)MIN(dst->y, src->y);
-    dst->width  = (PuglSpan)(max_x - dst->x);
-    dst->height = (PuglSpan)(max_y - dst->y);
+    dst->x      = (s16)MIN(dst->x, src->x);
+    dst->y      = (s16)MIN(dst->y, src->y);
+    dst->width  = (u16)(max_x - dst->x);
+    dst->height = (u16)(max_y - dst->y);
   }
 }
 
-static PuglStatus
-retrieveSelection(const PuglWorld* const world,
-                  PuglView* const        view,
+static Status
+retrieveSelection(const World* const world,
+                  View* const        view,
                   const Atom             property,
                   const Atom             type,
-                  PuglBlob* const        result)
+                  Blob* const        result)
 {
   uint8_t*      value          = NULL;
   Atom          actualType     = 0U;
@@ -1457,21 +1471,21 @@ retrieveSelection(const PuglWorld* const world,
                          &actualFormat,
                          &actualNumItems,
                          &bytesAfter,
-                         &value) != Success) {
-    return PUGL_FAILURE;
+                         &value) != k_x11_success) {
+    return Status::Failure;
   }
 
   if (value && actualFormat == 8 && bytesAfter == 0) {
-    puglSetBlob(result, value, actualNumItems);
+    SetBlob(result, value, actualNumItems);
   }
 
   XFree(value);
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-static PuglStatus
-handleSelectionNotify(const PuglWorld* const       world,
-                      PuglView* const              view,
+static Status
+handleSelectionNotify(const World* const       world,
+                      View* const              view,
                       const XSelectionEvent* const event)
 {
   const PuglX11Atoms* const atoms = &world->impl->atoms;
@@ -1479,21 +1493,21 @@ handleSelectionNotify(const PuglWorld* const       world,
   Display* const          display   = view->world->impl->display;
   const Atom              selection = event->selection;
   PuglX11Clipboard* const board     = getX11SelectionClipboard(view, selection);
-  PuglEvent               puglEvent = {{PUGL_NOTHING, 0U}};
+  Event               puglEvent = {{EventType::Nothing, 0U}};
 
   if (event->target == atoms->TARGETS) {
     // Notification of available datatypes
     unsigned long numFormats = 0;
     Atom*         formats    = NULL;
-    if (!getAtomProperty(
-          view, event->requestor, event->property, &numFormats, &formats) &&
-        !setClipboardFormats(view, board, numFormats, formats)) {
-      const PuglDataOfferEvent offer = {
-        PUGL_DATA_OFFER, 0U, (double)event->time / 1e3};
+    if (getAtomProperty(
+          view, event->requestor, event->property, &numFormats, &formats) == Status::Success &&
+        setClipboardFormats(view, board, numFormats, formats) == Status::Success) {
+      const DataOfferEvent offer = {
+        EventType::DataOffer, 0U, (double)event->time / 1e3};
 
       puglEvent.offer            = offer;
       board->acceptedFormatIndex = UINT32_MAX;
-      board->acceptedFormat      = None;
+      board->acceptedFormat      = k_x11_none;
 
       XFree(formats);
     }
@@ -1502,23 +1516,23 @@ handleSelectionNotify(const PuglWorld* const       world,
              event->property == XA_PRIMARY &&
              board->acceptedFormatIndex < board->numFormats) {
     // Notification of data from the clipboard
-    if (!retrieveSelection(
-          world, view, event->property, event->target, &board->data)) {
+    if (retrieveSelection(
+          world, view, event->property, event->target, &board->data) == Status::Success) {
       board->source = XGetSelectionOwner(display, board->selection);
 
-      const PuglDataEvent data = {
-        PUGL_DATA, 0U, (double)event->time / 1e3, board->acceptedFormatIndex};
+      const DataEvent data = {
+        EventType::Data, 0U, (double)event->time / 1e3, board->acceptedFormatIndex};
 
       puglEvent.data = data;
     }
   }
 
-  return puglDispatchEvent(view, &puglEvent);
+  return DispatchEvent(view, &puglEvent);
 }
 
-static PuglStatus
-handleSelectionRequest(const PuglWorld* const              world,
-                       PuglView* const                     view,
+static Status
+handleSelectionRequest(const World* const              world,
+                       View* const                     view,
                        const XSelectionRequestEvent* const request)
 {
   Display* const            display = world->impl->display;
@@ -1528,7 +1542,7 @@ handleSelectionRequest(const PuglWorld* const              world,
     getX11SelectionClipboard(view, request->selection);
 
   if (!board) {
-    return PUGL_UNKNOWN_ERROR;
+    return Status::UnknownError;
   }
 
   if (request->target == atoms->TARGETS) {
@@ -1566,39 +1580,39 @@ handleSelectionRequest(const PuglWorld* const              world,
 }
 
 /// Flush pending configure and expose events for all views
-PUGL_WARN_UNUSED_RESULT static PuglStatus
-flushExposures(PuglWorld* const world)
+[[nodiscard]] static Status
+flushExposures(World* const world)
 {
-  PuglStatus st0 = PUGL_SUCCESS;
-  PuglStatus st1 = PUGL_SUCCESS;
-  PuglStatus st2 = PUGL_SUCCESS;
+  Status st0 = Status::Success;
+  Status st1 = Status::Success;
+  Status st2 = Status::Success;
 
-  for (size_t i = 0; i < world->numViews; ++i) {
-    PuglView* const view = world->views[i];
+  for (size_t i = 0; i < world->num_views; ++i) {
+    View* const view = world->views[i];
 
     // Send update event so the application can trigger redraws
-    if (puglGetVisible(view)) {
-      puglDispatchSimpleEvent(view, PUGL_UPDATE);
+    if (GetVisible(view)) {
+      DispatchSimpleEvent(view, EventType::Update);
     }
 
     // Copy and reset pending events (in case their handlers write new ones)
-    const PuglEvent configure = view->impl->pendingConfigure;
-    const PuglEvent expose    = view->impl->pendingExpose;
+    const Event configure = view->impl->pendingConfigure;
+    const Event expose    = view->impl->pendingExpose;
 
-    view->impl->pendingConfigure.type = PUGL_NOTHING;
-    view->impl->pendingExpose.type    = PUGL_NOTHING;
+    view->impl->pendingConfigure.type = EventType::Nothing;
+    view->impl->pendingExpose.type    = EventType::Nothing;
 
-    if (expose.type || configure.type) {
-      const PuglExposeEvent* const exposeEvent =
-        expose.type ? &expose.expose : NULL;
+    if (expose.type != EventType::Nothing || configure.type != EventType::Nothing) {
+      const ExposeEvent* const exposeEvent =
+        expose.type != EventType::Nothing ? &expose.expose : NULL;
 
-      if (!(st0 = view->backend->enter(view, exposeEvent))) {
-        if (configure.type) {
-          st0 = puglConfigure(view, &configure);
+      if ((st0 = view->backend->enter(view, exposeEvent)) == Status::Success) {
+        if (configure.type != EventType::Nothing) {
+          st0 = Configure(view, &configure);
         }
 
-        if (expose.type) {
-          st1 = view->eventFunc(view, &expose);
+        if (expose.type != EventType::Nothing) {
+          st1 = view->event_func(view, &expose);
         }
       }
 
@@ -1606,11 +1620,11 @@ flushExposures(PuglWorld* const world)
     }
   }
 
-  return st0 ? st0 : st1 ? st1 : st2;
+  return st0 != Status::Success ? st0 : st1 != Status::Success ? st1 : st2;
 }
 
 static bool
-handleTimerEvent(PuglWorld* const world, const XEvent xevent)
+handleTimerEvent(World* const world, const XEvent xevent)
 {
   if (xevent.type == world->impl->syncEventBase + XSyncAlarmNotify) {
     const XSyncAlarmNotifyEvent* const notify =
@@ -1618,9 +1632,9 @@ handleTimerEvent(PuglWorld* const world, const XEvent xevent)
 
     for (size_t i = 0; i < world->impl->numTimers; ++i) {
       if (world->impl->timers[i].alarm == notify->alarm) {
-        PuglEvent event = {{PUGL_TIMER, 0U}};
+        Event event = {{EventType::Timer, 0U}};
         event.timer.id  = world->impl->timers[i].id;
-        puglDispatchEvent(world->impl->timers[i].view, &event);
+        DispatchEvent(world->impl->timers[i].view, &event);
       }
     }
 
@@ -1630,10 +1644,10 @@ handleTimerEvent(PuglWorld* const world, const XEvent xevent)
   return false;
 }
 
-static PuglStatus
-dispatchX11Events(PuglWorld* const world)
+static Status
+dispatchX11Events(World* const world)
 {
-  PuglStatus st = PUGL_SUCCESS;
+  Status st = Status::Success;
 
   // Flush output to the server once at the start
   Display* display = world->impl->display;
@@ -1648,7 +1662,7 @@ dispatchX11Events(PuglWorld* const world)
       continue;
     }
 
-    PuglView* const view = findView(world, xevent.xany.window);
+    View* const view = findView(world, xevent.xany.window);
     if (!view) {
       continue;
     }
@@ -1666,29 +1680,29 @@ dispatchX11Events(PuglWorld* const world)
       st = handleSelectionRequest(world, view, &xevent.xselectionrequest);
     }
 
-    if (st) {
+    if (st != Status::Success) {
       break;
     }
 
     // Translate X11 event to Pugl event
-    const PuglEvent event = translateEvent(view, xevent);
+    const Event event = translateEvent(view, xevent);
 
     switch (event.type) {
-    case PUGL_CONFIGURE:
+    case EventType::Configure:
       // Update configure event to be dispatched after loop
       view->impl->pendingConfigure = event;
       break;
-    case PUGL_EXPOSE:
+    case EventType::Expose:
       // Expand expose event to be dispatched after loop
       mergeExposeEvents(&view->impl->pendingExpose.expose, &event.expose);
       break;
-    case PUGL_FOCUS_IN:
+    case EventType::FocusIn:
       // Set the input context focus
       if (view->impl->xic) {
         XSetICFocus(view->impl->xic);
       }
       break;
-    case PUGL_FOCUS_OUT:
+    case EventType::FocusOut:
       // Unset the input context focus
       if (view->impl->xic) {
         XUnsetICFocus(view->impl->xic);
@@ -1696,7 +1710,7 @@ dispatchX11Events(PuglWorld* const world)
       break;
     default:
       // Dispatch event to application immediately
-      st = puglDispatchEvent(view, &event);
+      st = DispatchEvent(view, &event);
       break;
     }
   }
@@ -1704,17 +1718,17 @@ dispatchX11Events(PuglWorld* const world)
   return st;
 }
 
-PuglStatus
-puglUpdate(PuglWorld* const world, const double timeout)
+Status
+windowing::Update(World* const world, const double timeout)
 {
-  const double startTime = puglGetTime(world);
-  PuglStatus   st0       = PUGL_SUCCESS;
-  PuglStatus   st1       = PUGL_SUCCESS;
+  const double startTime = GetTime(world);
+  Status   st0       = Status::Success;
+  Status   st1       = Status::Success;
 
   world->impl->dispatchingEvents = true;
 
   if (timeout < 0.0) {
-    if (!(st0 = pollX11Socket(world, timeout))) {
+    if ((st0 = pollX11Socket(world, timeout)) == Status::Success) {
       st0 = dispatchX11Events(world);
     }
   } else if (timeout <= 0.001) {
@@ -1722,12 +1736,12 @@ puglUpdate(PuglWorld* const world, const double timeout)
   } else {
     const double endTime = startTime + timeout - 0.001;
     double       t       = startTime;
-    while (!st0 && t < endTime) {
-      if (!(st0 = pollX11Socket(world, endTime - t))) {
+    while (st0 == Status::Success && t < endTime) {
+      if ((st0 = pollX11Socket(world, endTime - t)) == Status::Success) {
         st0 = dispatchX11Events(world);
       }
 
-      t = puglGetTime(world);
+      t = GetTime(world);
     }
   }
 
@@ -1735,11 +1749,11 @@ puglUpdate(PuglWorld* const world, const double timeout)
 
   world->impl->dispatchingEvents = false;
 
-  return st0 ? st0 : st1;
+  return st0 != Status::Success ? st0 : st1;
 }
 
 double
-puglGetTime(const PuglWorld* const world)
+windowing::GetTime(const World* const world)
 {
   struct timespec ts;
   if (clock_gettime(CLOCK_MONOTONIC, &ts)) {
@@ -1747,70 +1761,71 @@ puglGetTime(const PuglWorld* const world)
   }
 
   return ((double)ts.tv_sec + (double)ts.tv_nsec / 1000000000.0) -
-         world->startTime;
+         world->start_time;
 }
 
-static PuglStatus
-puglObscureRegion(PuglView* const view,
+static Status
+puglObscureRegion(View* const view,
                   const int       x,
                   const int       y,
                   const unsigned  width,
                   const unsigned  height)
 {
-  if (!puglIsValidPosition(x, y) || !puglIsValidSize(width, height)) {
-    return PUGL_BAD_PARAMETER;
+  if (!IsValidPosition(x, y) || !IsValidSize(width, height)) {
+    return Status::BadParameter;
   }
 
-  const PuglCoord cx = MAX((PuglCoord)0, (PuglCoord)x);
-  const PuglCoord cy = MAX((PuglCoord)0, (PuglCoord)y);
-  const PuglSpan  cw = MIN(view->lastConfigure.width, (PuglSpan)width);
-  const PuglSpan  ch = MIN(view->lastConfigure.height, (PuglSpan)height);
+  const s16 cx = MAX((s16)0, (s16)x);
+  const s16 cy = MAX((s16)0, (s16)y);
+  const u16  cw = MIN(view->last_configure.width, (u16)width);
+  const u16  ch = MIN(view->last_configure.height, (u16)height);
 
-  const PuglExposeEvent event = {PUGL_EXPOSE, 0U, cx, cy, cw, ch};
+  const ExposeEvent event = {EventType::Expose, 0U, cx, cy, cw, ch};
 
   if (view->world->impl->dispatchingEvents) {
     // Currently dispatching events, add/expand expose for the loop end
     mergeExposeEvents(&view->impl->pendingExpose.expose, &event);
   } else if (view->impl->win) {
     // Not dispatching events, send an X expose so we wake up next time
-    PuglEvent exposeEvent = {{PUGL_EXPOSE, 0U}};
+    Event exposeEvent = {{EventType::Expose, 0U}};
     exposeEvent.expose    = event;
-    return puglSendEvent(view, &exposeEvent);
+    return SendEvent(view, &exposeEvent);
   }
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PuglStatus
-puglObscureView(PuglView* const view)
+Status
+windowing::ObscureView(View* const view)
 {
   return puglObscureRegion(
-    view, 0, 0, view->lastConfigure.width, view->lastConfigure.height);
+    view, 0, 0, view->last_configure.width, view->last_configure.height);
 }
 
-PuglNativeView
-puglGetNativeView(PuglView* const view)
+NativeView
+windowing::GetNativeView(View* const view)
 {
-  return (PuglNativeView)view->impl->win;
+  return (NativeView)view->impl->win;
 }
 
-PuglStatus
-puglViewStringChanged(PuglView* const      view,
-                      const PuglStringHint key,
+Status
+windowing::ViewStringChanged(View* const      view,
+                      const StringHint key,
                       const char* const    value)
 {
   Display* const      display = view->world->impl->display;
   const PuglX11Atoms* atoms   = &view->world->impl->atoms;
 
   if (!view->impl->win) {
-    return PUGL_SUCCESS;
+    return Status::Success;
   }
 
   switch (key) {
-  case PUGL_CLASS_NAME:
+  case StringHint::Count:
+  case StringHint::ClassName:
     break;
 
-  case PUGL_WINDOW_TITLE:
+  case StringHint::WindowTitle:
     if (value) {
       XStoreName(display, view->impl->win, value);
       XChangeProperty(display,
@@ -1825,57 +1840,57 @@ puglViewStringChanged(PuglView* const      view,
     break;
   }
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
 double
-puglGetScaleFactor(const PuglView* const view)
+windowing::GetScaleFactor(const View* const view)
 {
   return view->world->impl->scaleFactor;
 }
 
-static PuglStatus
-puglSetWindowSize(PuglView* const view,
+static Status
+puglSetWindowSize(View* const view,
                   const unsigned  width,
                   const unsigned  height)
 {
   return !view->impl->win
-           ? PUGL_SUCCESS
+           ? Status::Success
            : puglX11Status(XResizeWindow(
                view->world->impl->display, view->impl->win, width, height));
 }
 
-PuglStatus
-puglSetPositionHint(PuglView* const        view,
-                    const PuglPositionHint hint,
+Status
+windowing::SetPositionHint(View* const        view,
+                    const PositionHint hint,
                     const int              x,
                     const int              y)
 {
   if (x <= INT16_MIN || x > INT16_MAX || y <= INT16_MIN || y > INT16_MAX) {
-    return PUGL_BAD_PARAMETER;
+    return Status::BadParameter;
   }
 
-  view->positionHints[hint].x = (PuglCoord)x;
-  view->positionHints[hint].y = (PuglCoord)y;
+  view->position_hints[ToInt(hint)].x = (s16)x;
+  view->position_hints[ToInt(hint)].y = (s16)y;
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PuglStatus
-puglSetSizeHint(PuglView* const    view,
-                const PuglSizeHint hint,
+Status
+windowing::SetSizeHint(View* const    view,
+                const SizeHint hint,
                 const unsigned     width,
                 const unsigned     height)
 {
-  const PuglStatus st = puglStoreSizeHint(view, hint, width, height);
+  const Status st = StoreSizeHint(view, hint, width, height);
 
-  return st                            ? st
-         : (hint == PUGL_CURRENT_SIZE) ? puglSetWindowSize(view, width, height)
+  return st != Status::Success                            ? st
+         : (hint == SizeHint::Current) ? puglSetWindowSize(view, width, height)
                                        : updateSizeHints(view);
 }
 
 const void*
-puglGetClipboard(PuglView* const view,
+windowing::GetClipboard(View* const view,
                  const uint32_t  typeIndex,
                  size_t* const   len)
 {
@@ -1896,14 +1911,14 @@ puglGetClipboard(PuglView* const view,
   return board->data.data;
 }
 
-PuglStatus
-puglAcceptOffer(PuglView* const                 view,
-                const PuglDataOfferEvent* const offer,
+Status
+windowing::AcceptOffer(View* const                 view,
+                const DataOfferEvent* const offer,
                 const uint32_t                  typeIndex)
 {
   (void)offer;
 
-  PuglInternals* const    impl    = view->impl;
+  ViewInternals* const    impl    = view->impl;
   Display* const          display = view->world->impl->display;
   PuglX11Clipboard* const board   = &view->impl->clipboard;
 
@@ -1918,11 +1933,11 @@ puglAcceptOffer(PuglView* const                 view,
                     impl->win,
                     CurrentTime);
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PuglStatus
-puglPaste(PuglView* const view)
+Status
+windowing::Paste(View* const view)
 {
   Display* const          display = view->world->impl->display;
   const PuglX11Atoms*     atoms   = &view->world->impl->atoms;
@@ -1936,35 +1951,35 @@ puglPaste(PuglView* const view)
                     view->impl->win,
                     CurrentTime);
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
 uint32_t
-puglGetNumClipboardTypes(const PuglView* const view)
+windowing::GetNumClipboardTypes(const View* const view)
 {
   return (uint32_t)view->impl->clipboard.numFormats;
 }
 
 const char*
-puglGetClipboardType(const PuglView* const view, const uint32_t typeIndex)
+windowing::GetClipboardType(const View* const view, const uint32_t typeIndex)
 {
   const PuglX11Clipboard* const board = &view->impl->clipboard;
 
   return typeIndex < board->numFormats ? board->formatStrings[typeIndex] : NULL;
 }
 
-PuglStatus
-puglSetClipboard(PuglView* const   view,
+Status
+windowing::SetClipboard(View* const   view,
                  const char* const type,
                  const void* const data,
                  const size_t      len)
 {
-  PuglInternals* const    impl    = view->impl;
+  ViewInternals* const    impl    = view->impl;
   Display* const          display = view->world->impl->display;
   PuglX11Clipboard* const board   = &view->impl->clipboard;
-  PuglStatus              st      = puglSetBlob(&board->data, data, len);
+  Status              st      = SetBlob(&board->data, data, len);
 
-  if (!st) {
+  if (st == Status::Success) {
     const char* const mimeType = type ? type : "text/plain";
 
     // Wayland clients behind an X11 bridge (like xwayland-satellite) only see
@@ -1994,19 +2009,19 @@ puglSetClipboard(PuglView* const   view,
   return st;
 }
 
-PuglStatus
-puglSetCursor(PuglView* const view, const PuglCursor cursor)
+Status
+windowing::SetCursor(View* const view, const CursorType cursor)
 {
-  PuglInternals* const impl  = view->impl;
+  ViewInternals* const impl  = view->impl;
   const unsigned       index = (unsigned)cursor;
   const unsigned       count = sizeof(cursorNames) / sizeof(cursorNames[0]);
   if (index >= count) {
-    return PUGL_BAD_PARAMETER;
+    return Status::BadParameter;
   }
 
   const char* const name = cursorNames[index];
   if (!impl->win || impl->cursorName == name) {
-    return PUGL_SUCCESS;
+    return Status::Success;
   }
 
   impl->cursorName = cursorNames[index];
@@ -2016,25 +2031,25 @@ puglSetCursor(PuglView* const view, const PuglCursor cursor)
 
 // Semi-public platform API used by backends
 
-PuglStatus
-puglX11Configure(PuglView* view)
+Status
+puglX11Configure(View* view)
 {
-  PuglInternals* const impl    = view->impl;
+  ViewInternals* const impl    = view->impl;
   Display* const       display = view->world->impl->display;
   XVisualInfo          pat     = PUGL_INIT_STRUCT;
   int                  n       = 0;
 
   pat.screen = impl->screen;
   if (!(impl->vi = XGetVisualInfo(display, VisualScreenMask, &pat, &n))) {
-    return PUGL_BAD_CONFIGURATION;
+    return Status::BadConfiguration;
   }
 
-  view->hints[PUGL_RED_BITS]   = impl->vi->bits_per_rgb;
-  view->hints[PUGL_GREEN_BITS] = impl->vi->bits_per_rgb;
-  view->hints[PUGL_BLUE_BITS]  = impl->vi->bits_per_rgb;
-  view->hints[PUGL_ALPHA_BITS] = 0;
+  view->hints[ToInt(ViewHint::RedBits)]   = impl->vi->bits_per_rgb;
+  view->hints[ToInt(ViewHint::GreenBits)] = impl->vi->bits_per_rgb;
+  view->hints[ToInt(ViewHint::BlueBits)]  = impl->vi->bits_per_rgb;
+  view->hints[ToInt(ViewHint::AlphaBits)] = 0;
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
 // ===== from pugl x11_gl.c =====
@@ -2043,10 +2058,6 @@ puglX11Configure(PuglView* view)
 // SPDX-License-Identifier: ISC
 
 
-
-#include <GL/glx.h>
-#include <X11/X.h>
-#include <X11/Xlib.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -2061,7 +2072,7 @@ typedef struct {
 static int
 puglX11GlHintValue(const int value)
 {
-  return value == PUGL_DONT_CARE ? (int)GLX_DONT_CARE : value;
+  return value == k_hint_dont_care ? (int)GLX_DONT_CARE : value;
 }
 
 static int
@@ -2074,10 +2085,10 @@ puglX11GlGetAttrib(Display* const display,
   return value;
 }
 
-static PuglStatus
-puglX11GlConfigure(PuglView* view)
+static Status
+puglX11GlConfigure(View* view)
 {
-  PuglInternals* const impl    = view->impl;
+  ViewInternals* const impl    = view->impl;
   const int            screen  = impl->screen;
   Display* const       display = view->world->impl->display;
 
@@ -2091,99 +2102,99 @@ puglX11GlConfigure(PuglView* view)
     GLX_X_VISUAL_TYPE,  GLX_TRUE_COLOR,
     GLX_DRAWABLE_TYPE,  GLX_WINDOW_BIT,
     GLX_RENDER_TYPE,    GLX_RGBA_BIT,
-    GLX_SAMPLE_BUFFERS, puglX11GlHintValue(view->hints[PUGL_SAMPLE_BUFFERS]),
-    GLX_SAMPLES,        puglX11GlHintValue(view->hints[PUGL_SAMPLES]),
-    GLX_RED_SIZE,       puglX11GlHintValue(view->hints[PUGL_RED_BITS]),
-    GLX_GREEN_SIZE,     puglX11GlHintValue(view->hints[PUGL_GREEN_BITS]),
-    GLX_BLUE_SIZE,      puglX11GlHintValue(view->hints[PUGL_BLUE_BITS]),
-    GLX_ALPHA_SIZE,     puglX11GlHintValue(view->hints[PUGL_ALPHA_BITS]),
-    GLX_DEPTH_SIZE,     puglX11GlHintValue(view->hints[PUGL_DEPTH_BITS]),
-    GLX_STENCIL_SIZE,   puglX11GlHintValue(view->hints[PUGL_STENCIL_BITS]),
-    GLX_DOUBLEBUFFER,   puglX11GlHintValue(view->hints[PUGL_DOUBLE_BUFFER]),
-    None
+    GLX_SAMPLE_BUFFERS, puglX11GlHintValue(view->hints[ToInt(ViewHint::SampleBuffers)]),
+    GLX_SAMPLES,        puglX11GlHintValue(view->hints[ToInt(ViewHint::Samples)]),
+    GLX_RED_SIZE,       puglX11GlHintValue(view->hints[ToInt(ViewHint::RedBits)]),
+    GLX_GREEN_SIZE,     puglX11GlHintValue(view->hints[ToInt(ViewHint::GreenBits)]),
+    GLX_BLUE_SIZE,      puglX11GlHintValue(view->hints[ToInt(ViewHint::BlueBits)]),
+    GLX_ALPHA_SIZE,     puglX11GlHintValue(view->hints[ToInt(ViewHint::AlphaBits)]),
+    GLX_DEPTH_SIZE,     puglX11GlHintValue(view->hints[ToInt(ViewHint::DepthBits)]),
+    GLX_STENCIL_SIZE,   puglX11GlHintValue(view->hints[ToInt(ViewHint::StencilBits)]),
+    GLX_DOUBLEBUFFER,   puglX11GlHintValue(view->hints[ToInt(ViewHint::DoubleBuffer)]),
+    k_x11_none
   };
   // clang-format on
 
   int          n_fbc = 0;
   GLXFBConfig* fbc   = glXChooseFBConfig(display, screen, attrs, &n_fbc);
   if (n_fbc <= 0) {
-    return PUGL_CREATE_CONTEXT_FAILED;
+    return Status::CreateContextFailed;
   }
 
   surface->fb_config = fbc[0];
   impl->vi           = glXGetVisualFromFBConfig(display, fbc[0]);
 
-  view->hints[PUGL_RED_BITS] =
+  view->hints[ToInt(ViewHint::RedBits)] =
     puglX11GlGetAttrib(display, fbc[0], GLX_RED_SIZE);
-  view->hints[PUGL_GREEN_BITS] =
+  view->hints[ToInt(ViewHint::GreenBits)] =
     puglX11GlGetAttrib(display, fbc[0], GLX_GREEN_SIZE);
-  view->hints[PUGL_BLUE_BITS] =
+  view->hints[ToInt(ViewHint::BlueBits)] =
     puglX11GlGetAttrib(display, fbc[0], GLX_BLUE_SIZE);
-  view->hints[PUGL_ALPHA_BITS] =
+  view->hints[ToInt(ViewHint::AlphaBits)] =
     puglX11GlGetAttrib(display, fbc[0], GLX_ALPHA_SIZE);
-  view->hints[PUGL_DEPTH_BITS] =
+  view->hints[ToInt(ViewHint::DepthBits)] =
     puglX11GlGetAttrib(display, fbc[0], GLX_DEPTH_SIZE);
-  view->hints[PUGL_STENCIL_BITS] =
+  view->hints[ToInt(ViewHint::StencilBits)] =
     puglX11GlGetAttrib(display, fbc[0], GLX_STENCIL_SIZE);
-  view->hints[PUGL_SAMPLE_BUFFERS] =
+  view->hints[ToInt(ViewHint::SampleBuffers)] =
     puglX11GlGetAttrib(display, fbc[0], GLX_SAMPLE_BUFFERS);
-  view->hints[PUGL_SAMPLES] = puglX11GlGetAttrib(display, fbc[0], GLX_SAMPLES);
-  view->hints[PUGL_DOUBLE_BUFFER] =
+  view->hints[ToInt(ViewHint::Samples)] = puglX11GlGetAttrib(display, fbc[0], GLX_SAMPLES);
+  view->hints[ToInt(ViewHint::DoubleBuffer)] =
     puglX11GlGetAttrib(display, fbc[0], GLX_DOUBLEBUFFER);
 
   XFree(fbc);
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PUGL_WARN_UNUSED_RESULT static PuglStatus
-puglX11GlEnter(PuglView* view, const PuglExposeEvent* PUGL_UNUSED(expose))
+[[nodiscard]] static Status
+puglX11GlEnter(View* view, const ExposeEvent*)
 {
   PuglX11GlSurface* surface = (PuglX11GlSurface*)view->impl->surface;
   Display* const    display = view->world->impl->display;
   if (!surface || !surface->ctx) {
-    return PUGL_FAILURE;
+    return Status::Failure;
   }
 
-  return glXMakeCurrent(display, view->impl->win, surface->ctx) ? PUGL_SUCCESS
-                                                                : PUGL_FAILURE;
+  return glXMakeCurrent(display, view->impl->win, surface->ctx) ? Status::Success
+                                                                : Status::Failure;
 }
 
-PUGL_WARN_UNUSED_RESULT static PuglStatus
-puglX11GlLeave(PuglView* view, const PuglExposeEvent* expose)
+[[nodiscard]] static Status
+puglX11GlLeave(View* view, const ExposeEvent* expose)
 {
   Display* const display = view->world->impl->display;
 
-  if (expose && view->hints[PUGL_DOUBLE_BUFFER]) {
+  if (expose && view->hints[ToInt(ViewHint::DoubleBuffer)]) {
     glXSwapBuffers(display, view->impl->win);
   }
 
-  return glXMakeCurrent(display, None, NULL) ? PUGL_SUCCESS : PUGL_FAILURE;
+  return glXMakeCurrent(display, k_x11_none, NULL) ? Status::Success : Status::Failure;
 }
 
-static PuglStatus
-puglX11GlCreate(PuglView* view)
+static Status
+puglX11GlCreate(View* view)
 {
-  PuglInternals* const    impl      = view->impl;
+  ViewInternals* const    impl      = view->impl;
   PuglX11GlSurface* const surface   = (PuglX11GlSurface*)impl->surface;
   Display* const          display   = view->world->impl->display;
   GLXFBConfig             fb_config = surface->fb_config;
-  PuglStatus              st        = PUGL_SUCCESS;
+  Status              st        = Status::Success;
 
   const int ctx_attrs[] = {
     GLX_CONTEXT_MAJOR_VERSION_ARB,
-    view->hints[PUGL_CONTEXT_VERSION_MAJOR],
+    view->hints[ToInt(ViewHint::ContextVersionMajor)],
 
     GLX_CONTEXT_MINOR_VERSION_ARB,
-    view->hints[PUGL_CONTEXT_VERSION_MINOR],
+    view->hints[ToInt(ViewHint::ContextVersionMinor)],
 
     GLX_CONTEXT_FLAGS_ARB,
-    (view->hints[PUGL_CONTEXT_DEBUG] ? GLX_CONTEXT_DEBUG_BIT_ARB : 0),
+    (view->hints[ToInt(ViewHint::ContextDebug)] ? GLX_CONTEXT_DEBUG_BIT_ARB : 0),
 
     GLX_CONTEXT_PROFILE_MASK_ARB,
-    (view->hints[PUGL_CONTEXT_API] == PUGL_OPENGL_ES_API
+    (view->hints[ToInt(ViewHint::ContextApi)] == k_hint_opengl_es_api
        ? GLX_CONTEXT_ES2_PROFILE_BIT_EXT
-       : (view->hints[PUGL_CONTEXT_PROFILE] == PUGL_OPENGL_COMPATIBILITY_PROFILE
+       : (view->hints[ToInt(ViewHint::ContextProfile)] == k_hint_opengl_compatibility_profile
             ? GLX_CONTEXT_COMPATIBILITY_PROFILE_BIT_ARB
             : GLX_CONTEXT_CORE_PROFILE_BIT_ARB)),
     0};
@@ -2207,7 +2218,7 @@ puglX11GlCreate(PuglView* view)
   }
 
   if (!surface->ctx) {
-    return PUGL_CREATE_CONTEXT_FAILED;
+    return Status::CreateContextFailed;
   }
 
   // Set up the swap interval
@@ -2217,22 +2228,22 @@ puglX11GlCreate(PuglView* view)
         (const uint8_t*)"glXSwapIntervalEXT");
 
     // Note that some drivers (NVidia) require the context to be entered here
-    if ((st = puglX11GlEnter(view, NULL))) {
+    if ((st = puglX11GlEnter(view, NULL)) != Status::Success) {
       return st;
     }
 
     // Set the swap interval if the user requested a specific value
-    if (view->hints[PUGL_SWAP_INTERVAL] != PUGL_DONT_CARE) {
-      glXSwapIntervalEXT(display, impl->win, view->hints[PUGL_SWAP_INTERVAL]);
+    if (view->hints[ToInt(ViewHint::SwapInterval)] != k_hint_dont_care) {
+      glXSwapIntervalEXT(display, impl->win, view->hints[ToInt(ViewHint::SwapInterval)]);
     }
 
     // Get the actual current swap interval
     glXQueryDrawable(display,
                      impl->win,
                      GLX_SWAP_INTERVAL_EXT,
-                     (unsigned int*)&view->hints[PUGL_SWAP_INTERVAL]);
+                     (unsigned int*)&view->hints[ToInt(ViewHint::SwapInterval)]);
 
-    if ((st = puglX11GlLeave(view, NULL))) {
+    if ((st = puglX11GlLeave(view, NULL)) != Status::Success) {
       return st;
     }
   }
@@ -2240,13 +2251,13 @@ puglX11GlCreate(PuglView* view)
   return !glXGetConfig(display,
                        impl->vi,
                        GLX_DOUBLEBUFFER,
-                       &view->hints[PUGL_DOUBLE_BUFFER])
-           ? PUGL_SUCCESS
-           : PUGL_UNKNOWN_ERROR;
+                       &view->hints[ToInt(ViewHint::DoubleBuffer)])
+           ? Status::Success
+           : Status::UnknownError;
 }
 
 static void
-puglX11GlDestroy(PuglView* view)
+puglX11GlDestroy(View* view)
 {
   PuglX11GlSurface* surface = (PuglX11GlSurface*)view->impl->surface;
   if (surface) {
@@ -2256,10 +2267,10 @@ puglX11GlDestroy(PuglView* view)
   }
 }
 
-const PuglBackend*
-puglGlBackend(void)
+const Backend*
+windowing::GlBackend()
 {
-  static const PuglBackend backend = {puglX11GlConfigure,
+  static const Backend backend = {puglX11GlConfigure,
                                       puglX11GlCreate,
                                       puglX11GlDestroy,
                                       puglX11GlEnter,
@@ -2276,15 +2287,15 @@ puglGlBackend(void)
 
 
 
-const PuglBackend*
-puglStubBackend(void)
+const Backend*
+windowing::StubBackend()
 {
-  static const PuglBackend backend = {
+  static const Backend backend = {
     puglX11Configure,
-    puglStubCreate,
-    puglStubDestroy,
-    puglStubEnter,
-    puglStubLeave,
+    StubCreate,
+    StubDestroy,
+    StubEnter,
+    StubLeave,
   };
 
   return &backend;

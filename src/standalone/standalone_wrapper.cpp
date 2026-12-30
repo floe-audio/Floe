@@ -15,7 +15,6 @@
 #include <clap/process.h>
 #include <miniaudio.h>
 #include <portmidi.h>
-#include "plugin/gui/windowing/windowing.hpp"
 
 #include "base/cli/cli_arg_parse.hpp"
 #include "base/diagnostics/logger.hpp"
@@ -32,6 +31,7 @@
 #include "plugin/clap_interface/offline_render.hpp"
 #include "plugin/clap_interface/plugin.hpp"
 #include "plugin/gui/framework/app_window_sizes.hpp"
+#include "plugin/gui/windowing/windowing.hpp"
 #include "standalone_device_manager.hpp"
 
 #if IS_LINUX
@@ -40,6 +40,7 @@
 #define KeyCode XKeyCode
 #define Font    XFont
 #include <X11/Xlib.h>
+#include "plugin/gui/windowing/undef_x11_macros.h"
 #undef KeyCode
 #undef Font
 #endif
@@ -50,19 +51,19 @@
 
 constexpr UiSize32 k_invalid_ui_size = {0, 0};
 
-static PuglStatus UpdateGuiWorld(PuglWorld* world) {
+static windowing::Status UpdateGuiWorld(windowing::World* world) {
     constexpr f64 k_max_wait_seconds = 1.0 / 60.0;
 #if IS_LINUX
-    // On X11, puglUpdate only draws once its whole timeout has passed, which would delay the response to
+    // On X11, Update only draws once its whole timeout has passed, which would delay the response to
     // every input. So we wait for the first event ourselves.
-    auto display = (Display*)puglGetNativeWorld(world);
+    auto display = (Display*)windowing::GetNativeWorld(world);
     if (!XPending(display)) {
         pollfd fd {.fd = ConnectionNumber(display), .events = POLLIN, .revents = 0};
         poll(&fd, 1, (int)(k_max_wait_seconds * 1000));
     }
-    return puglUpdate(world, 0);
+    return windowing::Update(world, 0);
 #else
-    return puglUpdate(world, k_max_wait_seconds);
+    return windowing::Update(world, k_max_wait_seconds);
 #endif
 }
 
@@ -171,7 +172,7 @@ struct PluginInstance {
                 return &inst.host_gui;
             else if (NullTermStringsEqual(extension_id, CLAP_EXT_THREAD_CHECK))
                 return &inst.host_thread_check;
-            // A windowed GUI is driven by our shared pugl world, so timers would double-update it.
+            // A windowed GUI is driven by our shared windowing world, so timers would double-update it.
             else if (NullTermStringsEqual(extension_id, CLAP_EXT_TIMER_SUPPORT) && inst.offscreen_gui)
                 return &inst.host_timer_support;
             else if (NullTermStringsEqual(extension_id, k_floe_clap_extension_id))
@@ -235,8 +236,8 @@ struct Standalone {
     Array<Span<f32>, 2> render_scratch {};
 
     // Created on first need: the offscreen GUI doesn't use them.
-    PuglWorld* gui_world {};
-    PuglView* gui_view {};
+    windowing::World* gui_world {};
+    windowing::View* gui_view {};
     bool view_realized {};
     char const* app_id {};
 
@@ -393,19 +394,19 @@ static void ActivateAfterDeviceSwap(void* ctx, f64 sample_rate, u32 period_frame
     standalone.plugin_instance_state.Store(PluginInstanceState::Active, StoreMemoryOrder::Release);
 }
 
-static PuglStatus OnEvent(PuglView* view, PuglEvent const* event) {
+static windowing::Status OnEvent(windowing::View* view, windowing::Event const* event) {
     ZoneScoped;
-    ZoneNameF("Standalone: %s", PuglEventString(event->type));
+    ZoneNameF("Standalone: %s", WindowEventString(event->type));
 
-    auto& standalone = *(Standalone*)puglGetHandle(view);
-    if (PanicOccurred()) return PUGL_UNKNOWN_ERROR;
+    auto& standalone = *(Standalone*)windowing::GetHandle(view);
+    if (PanicOccurred()) return windowing::Status::UnknownError;
 
     switch (event->type) {
-        case PUGL_CLOSE: {
+        case windowing::EventType::Close: {
             standalone.quit = true;
             break;
         }
-        case PUGL_CONFIGURE: {
+        case windowing::EventType::Configure: {
             if (standalone.plugin_instance_state.Load(LoadMemoryOrder::Acquire) !=
                 PluginInstanceState::Active)
                 break;
@@ -417,9 +418,9 @@ static PuglStatus OnEvent(PuglView* view, PuglEvent const* event) {
                      event->configure.y,
                      event->configure.width,
                      event->configure.height,
-                     event->configure.style & PUGL_VIEW_STYLE_MAPPED,
-                     event->configure.style & PUGL_VIEW_STYLE_RESIZING);
-            if (event->configure.style & PUGL_VIEW_STYLE_MAPPED) {
+                     event->configure.style & windowing::k_view_style_mapped,
+                     event->configure.style & windowing::k_view_style_resizing);
+            if (event->configure.style & windowing::k_view_style_mapped) {
                 ASSERT(inst->gui);
                 if (standalone.fixed_window_size) {
                     // Commit the size as-is: adjust_size would shrink it to fit the screen.
@@ -440,7 +441,7 @@ static PuglStatus OnEvent(PuglView* view, PuglEvent const* event) {
                     }
                 } else if (inst->gui->can_resize(inst->plugin)) {
                     // CLAP always wants window sizes in the OS's pixel units.
-                    auto const scale_factor = puglGetScaleFactor(view);
+                    auto const scale_factor = windowing::GetScaleFactor(view);
                     auto width = (u32)(event->configure.width / scale_factor);
                     auto height = (u32)(event->configure.height / scale_factor);
                     if (inst->gui->adjust_size(inst->plugin, &width, &height))
@@ -449,58 +450,60 @@ static PuglStatus OnEvent(PuglView* view, PuglEvent const* event) {
             }
             break;
         }
-        case PUGL_FOCUS_IN:
-        case PUGL_FOCUS_OUT: {
+        case windowing::EventType::FocusIn:
+        case windowing::EventType::FocusOut: {
             // TODO: on macOS, we are not getting focus events in the child
             break;
         }
-        case PUGL_NOTHING:
-        case PUGL_REALIZE:
-        case PUGL_UNREALIZE:
-        case PUGL_UPDATE:
-        case PUGL_EXPOSE:
-        case PUGL_KEY_PRESS:
-        case PUGL_KEY_RELEASE:
-        case PUGL_TEXT:
-        case PUGL_POINTER_IN:
-        case PUGL_POINTER_OUT:
-        case PUGL_BUTTON_PRESS:
-        case PUGL_BUTTON_RELEASE:
-        case PUGL_MOTION:
-        case PUGL_SCROLL:
-        case PUGL_CLIENT:
-        case PUGL_TIMER:
-        case PUGL_LOOP_ENTER:
-        case PUGL_LOOP_LEAVE:
-        case PUGL_DATA_OFFER:
-        case PUGL_DATA: break;
+        case windowing::EventType::Nothing:
+        case windowing::EventType::Realize:
+        case windowing::EventType::Unrealize:
+        case windowing::EventType::Update:
+        case windowing::EventType::Expose:
+        case windowing::EventType::KeyPress:
+        case windowing::EventType::KeyRelease:
+        case windowing::EventType::Text:
+        case windowing::EventType::PointerIn:
+        case windowing::EventType::PointerOut:
+        case windowing::EventType::ButtonPress:
+        case windowing::EventType::ButtonRelease:
+        case windowing::EventType::Motion:
+        case windowing::EventType::Scroll:
+        case windowing::EventType::Client:
+        case windowing::EventType::Timer:
+        case windowing::EventType::LoopEnter:
+        case windowing::EventType::LoopLeave:
+        case windowing::EventType::DataOffer:
+        case windowing::EventType::Data: break;
     }
-    return PUGL_SUCCESS;
+    return windowing::Status::Success;
 }
 
-ErrorCodeCategory const pugl_error_category {
-    .category_id = "PUGL",
+ErrorCodeCategory const windowing_error_category {
+    .category_id = "WNDW",
     .message = [](Writer& writer, ErrorCode code) -> ErrorCodeOr<void> {
         String str {};
-        switch ((PuglStatus)code.code) {
-            case PUGL_SUCCESS: str = "success"; break;
-            case PUGL_FAILURE: str = "failure"; break;
-            case PUGL_UNKNOWN_ERROR: str = "unknown error"; break;
-            case PUGL_BAD_BACKEND: str = "bad backend"; break;
-            case PUGL_BAD_CONFIGURATION: str = "bad configuration"; break;
-            case PUGL_BAD_PARAMETER: str = "bad parameter"; break;
-            case PUGL_BACKEND_FAILED: str = "backend failed"; break;
-            case PUGL_REGISTRATION_FAILED: str = "registration failed"; break;
-            case PUGL_REALIZE_FAILED: str = "realize failed"; break;
-            case PUGL_SET_FORMAT_FAILED: str = "set format failed"; break;
-            case PUGL_CREATE_CONTEXT_FAILED: str = "create context failed"; break;
-            case PUGL_UNSUPPORTED: str = "unsupported"; break;
-            case PUGL_NO_MEMORY: str = "no memory"; break;
+        switch ((windowing::Status)code.code) {
+            case windowing::Status::Success: str = "success"; break;
+            case windowing::Status::Failure: str = "failure"; break;
+            case windowing::Status::UnknownError: str = "unknown error"; break;
+            case windowing::Status::BadBackend: str = "bad backend"; break;
+            case windowing::Status::BadConfiguration: str = "bad configuration"; break;
+            case windowing::Status::BadParameter: str = "bad parameter"; break;
+            case windowing::Status::BackendFailed: str = "backend failed"; break;
+            case windowing::Status::RegistrationFailed: str = "registration failed"; break;
+            case windowing::Status::RealizeFailed: str = "realize failed"; break;
+            case windowing::Status::SetFormatFailed: str = "set format failed"; break;
+            case windowing::Status::CreateContextFailed: str = "create context failed"; break;
+            case windowing::Status::Unsupported: str = "unsupported"; break;
+            case windowing::Status::NoMemory: str = "no memory"; break;
         }
         return writer.WriteChars(str);
     },
 };
-inline ErrorCodeCategory const& ErrorCategoryForEnum(PuglStatus) { return pugl_error_category; }
+namespace windowing {
+inline ErrorCodeCategory const& ErrorCategoryForEnum(Status) { return windowing_error_category; }
+} // namespace windowing
 
 constexpr u16 k_screenshot_default_width = 1800;
 
@@ -529,10 +532,10 @@ ErrorCodeCategory const standalone_error_category {
 };
 inline ErrorCodeCategory const& ErrorCategoryForEnum(StandaloneError) { return standalone_error_category; }
 
-#define TRY_PUGL(expression)                                                                                 \
+#define TRY_WINDOWING(expression)                                                                            \
     ({                                                                                                       \
-        const PuglStatus&& CONCAT(st, __LINE__) = (expression);                                              \
-        if (CONCAT(st, __LINE__) != PUGL_SUCCESS) return ErrorCode {CONCAT(st, __LINE__)};                   \
+        const windowing::Status&& CONCAT(st, __LINE__) = (expression);                                       \
+        if (CONCAT(st, __LINE__) != windowing::Status::Success) return ErrorCode {CONCAT(st, __LINE__)};     \
     })
 
 #define TRY_CLAP(expression)                                                                                 \
@@ -570,19 +573,22 @@ static ErrorCodeOr<ClapEntrySource> LoadClapEntry(Optional<String> dso_path, Are
 static ErrorCodeOr<void> CreateGuiWorldAndView(Standalone& standalone) {
     if (standalone.gui_world) return k_success;
 
-    standalone.gui_world = puglNewWorld(PUGL_PROGRAM, 0);
+    standalone.gui_world = windowing::NewWorld(windowing::WorldType::Program, 0);
     if (!standalone.gui_world) {
         LogError(ModuleName::Standalone, "Could not setup window state");
         return ErrorCode {StandaloneError::WindowError};
     }
-    TRY_PUGL(puglSetWorldString(standalone.gui_world, PUGL_CLASS_NAME, standalone.app_id));
+    TRY_WINDOWING(
+        windowing::SetWorldString(standalone.gui_world, windowing::StringHint::ClassName, standalone.app_id));
 
-    standalone.gui_view = puglNewView(standalone.gui_world);
-    TRY_PUGL(puglSetViewHint(standalone.gui_view, PUGL_CONTEXT_DEBUG, RUNTIME_SAFETY_CHECKS_ON));
-    TRY_PUGL(puglSetBackend(standalone.gui_view, puglStubBackend()));
-    puglSetHandle(standalone.gui_view, &standalone);
-    TRY_PUGL(puglSetEventFunc(standalone.gui_view, OnEvent));
-    TRY_PUGL(puglSetViewString(standalone.gui_view, PUGL_WINDOW_TITLE, "Floe"));
+    standalone.gui_view = windowing::NewView(standalone.gui_world);
+    TRY_WINDOWING(windowing::SetViewHint(standalone.gui_view,
+                                         windowing::ViewHint::ContextDebug,
+                                         RUNTIME_SAFETY_CHECKS_ON));
+    TRY_WINDOWING(windowing::SetBackend(standalone.gui_view, windowing::StubBackend()));
+    windowing::SetHandle(standalone.gui_view, &standalone);
+    TRY_WINDOWING(windowing::SetEventFunc(standalone.gui_view, OnEvent));
+    TRY_WINDOWING(windowing::SetViewString(standalone.gui_view, windowing::StringHint::WindowTitle, "Floe"));
     return k_success;
 }
 
@@ -699,7 +705,7 @@ static ErrorCodeOr<void> LoadPluginInstance(Standalone& standalone, Optional<Str
     }
 
     TRY(CreateGuiWorldAndView(standalone));
-    inst->floe_host_ext.pugl_world = standalone.gui_world;
+    inst->floe_host_ext.windowing_world = standalone.gui_world;
     inst->floe_host_ext.fixed_window_size = standalone.fixed_window_size.HasValue();
 
     TRY_CLAP(inst->gui->create(inst->plugin, k_supported_gui_api, false));
@@ -712,8 +718,8 @@ static ErrorCodeOr<void> LoadPluginInstance(Standalone& standalone, Optional<Str
     TRY_CLAP(inst->gui->get_size(inst->plugin, &clap_width, &clap_height));
 
     if (standalone.fixed_window_size) {
-        // Override the plugin's preferred size with our fixed value. PUGL_CONFIGURE will commit it
-        // via set_size once the parent view is mapped at the matching physical size below.
+        // Override the plugin's preferred size with our fixed value. The Configure event will commit
+        // it         // via set_size once the parent view is mapped at the matching physical size below.
         clap_width = standalone.fixed_window_size->width;
         clap_height = standalone.fixed_window_size->height;
     } else {
@@ -728,48 +734,51 @@ static ErrorCodeOr<void> LoadPluginInstance(Standalone& standalone, Optional<Str
 
     if (!standalone.view_realized) {
         auto const size = *ClapPixelsToPhysicalPixels(standalone.gui_view, clap_width, clap_height);
-        TRY_PUGL(puglSetSizeHint(standalone.gui_view,
-                                 PUGL_DEFAULT_SIZE,
-                                 (PuglSpan)size.width,
-                                 (PuglSpan)size.height));
-        puglSetSizeHint(standalone.gui_view, PUGL_CURRENT_SIZE, (PuglSpan)size.width, (PuglSpan)size.height);
+        TRY_WINDOWING(windowing::SetSizeHint(standalone.gui_view,
+                                             windowing::SizeHint::Default,
+                                             (u16)size.width,
+                                             (u16)size.height));
+        windowing::SetSizeHint(standalone.gui_view,
+                               windowing::SizeHint::Current,
+                               (u16)size.width,
+                               (u16)size.height);
 
         if (standalone.fixed_window_size) {
-            TRY_PUGL(puglSetViewHint(standalone.gui_view, PUGL_RESIZABLE, false));
-            TRY_PUGL(puglSetSizeHint(standalone.gui_view,
-                                     PUGL_MIN_SIZE,
-                                     (PuglSpan)size.width,
-                                     (PuglSpan)size.height));
-            TRY_PUGL(puglSetSizeHint(standalone.gui_view,
-                                     PUGL_MAX_SIZE,
-                                     (PuglSpan)size.width,
-                                     (PuglSpan)size.height));
+            TRY_WINDOWING(windowing::SetViewHint(standalone.gui_view, windowing::ViewHint::Resizable, false));
+            TRY_WINDOWING(windowing::SetSizeHint(standalone.gui_view,
+                                                 windowing::SizeHint::Min,
+                                                 (u16)size.width,
+                                                 (u16)size.height));
+            TRY_WINDOWING(windowing::SetSizeHint(standalone.gui_view,
+                                                 windowing::SizeHint::Max,
+                                                 (u16)size.width,
+                                                 (u16)size.height));
         } else {
             clap_gui_resize_hints resize_hints;
             TRY_CLAP(inst->gui->get_resize_hints(inst->plugin, &resize_hints));
             if (resize_hints.can_resize_vertically && resize_hints.can_resize_horizontally) {
-                TRY_PUGL(puglSetViewHint(standalone.gui_view,
-                                         PUGL_RESIZABLE,
-                                         inst->gui->can_resize(inst->plugin)));
+                TRY_WINDOWING(windowing::SetViewHint(standalone.gui_view,
+                                                     windowing::ViewHint::Resizable,
+                                                     inst->gui->can_resize(inst->plugin)));
                 if (resize_hints.preserve_aspect_ratio)
-                    TRY_PUGL(puglSetSizeHint(standalone.gui_view,
-                                             PUGL_FIXED_ASPECT,
-                                             (PuglSpan)resize_hints.aspect_ratio_width,
-                                             (PuglSpan)resize_hints.aspect_ratio_height));
+                    TRY_WINDOWING(windowing::SetSizeHint(standalone.gui_view,
+                                                         windowing::SizeHint::FixedAspect,
+                                                         (u16)resize_hints.aspect_ratio_width,
+                                                         (u16)resize_hints.aspect_ratio_height));
             }
         }
 
-        TRY_PUGL(puglRealize(standalone.gui_view));
+        TRY_WINDOWING(windowing::Realize(standalone.gui_view));
         standalone.view_realized = true;
     }
 
     clap_window const clap_window = {
         .api = k_supported_gui_api,
-        .ptr = (void*)puglGetNativeView(standalone.gui_view),
+        .ptr = (void*)windowing::GetNativeView(standalone.gui_view),
     };
     TRY_CLAP(inst->gui->set_parent(inst->plugin, &clap_window));
 
-    TRY_PUGL(puglShow(standalone.gui_view, PUGL_SHOW_RAISE));
+    TRY_WINDOWING(windowing::Show(standalone.gui_view, windowing::ShowCommand::Raise));
     TRY_CLAP(inst->gui->show(inst->plugin));
 
     if (standalone.ui_dump_path) {
@@ -1282,9 +1291,9 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
     standalone.app_id =
         options.app_id ? NullTerminated(*options.app_id, arena) : k_floe_standalone_default_app_id;
     DEFER {
-        if (standalone.gui_view && standalone.view_realized) puglUnrealize(standalone.gui_view);
-        if (standalone.gui_view) puglFreeView(standalone.gui_view);
-        if (standalone.gui_world) puglFreeWorld(standalone.gui_world);
+        if (standalone.gui_view && standalone.view_realized) windowing::Unrealize(standalone.gui_view);
+        if (standalone.gui_view) windowing::FreeView(standalone.gui_view);
+        if (standalone.gui_world) windowing::FreeWorld(standalone.gui_world);
     };
 
     // Load plugin (first time)
@@ -1389,16 +1398,18 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
                 clap_gui_resize_hints resize_hints;
                 if (inst->gui->get_resize_hints(inst->plugin, &resize_hints)) {
                     if (resize_hints.can_resize_vertically && resize_hints.can_resize_horizontally) {
-                        if (puglSetViewHint(standalone.gui_view,
-                                            PUGL_RESIZABLE,
-                                            inst->gui->can_resize(inst->plugin)) != PUGL_SUCCESS) {
+                        if (windowing::SetViewHint(standalone.gui_view,
+                                                   windowing::ViewHint::Resizable,
+                                                   inst->gui->can_resize(inst->plugin)) !=
+                            windowing::Status::Success) {
                             PanicIfReached();
                         };
                         if (resize_hints.preserve_aspect_ratio)
-                            if (puglSetSizeHint(standalone.gui_view,
-                                                PUGL_FIXED_ASPECT,
-                                                (PuglSpan)resize_hints.aspect_ratio_width,
-                                                (PuglSpan)resize_hints.aspect_ratio_height) != PUGL_SUCCESS) {
+                            if (windowing::SetSizeHint(standalone.gui_view,
+                                                       windowing::SizeHint::FixedAspect,
+                                                       (u16)resize_hints.aspect_ratio_width,
+                                                       (u16)resize_hints.aspect_ratio_height) !=
+                                windowing::Status::Success) {
                                 PanicIfReached();
                             };
                     }
@@ -1416,10 +1427,10 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
                          "Handling resize request, setting parent window to: {} x {}",
                          physical_pixels.width,
                          physical_pixels.height);
-                puglSetSizeHint(standalone.gui_view,
-                                PUGL_CURRENT_SIZE,
-                                physical_pixels.width,
-                                physical_pixels.height);
+                windowing::SetSizeHint(standalone.gui_view,
+                                       windowing::SizeHint::Current,
+                                       physical_pixels.width,
+                                       physical_pixels.height);
             }
         }
 
@@ -1469,7 +1480,7 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
             SleepThisThread(16);
         } else {
             auto const st = UpdateGuiWorld(standalone.gui_world);
-            if (st != PUGL_SUCCESS && st != PUGL_FAILURE) return ErrorCode {st};
+            if (st != windowing::Status::Success && st != windowing::Status::Failure) return ErrorCode {st};
         }
 
         scratch_arena.Reset();

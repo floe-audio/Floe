@@ -260,32 +260,32 @@ static bool ReportIfError(ErrorCodeOr<void> const& ec, String name) {
     return true;
 }
 
-char const* PuglEventString(PuglEventType type) {
+char const* WindowEventString(windowing::EventType type) {
     switch (type) {
-        case PUGL_CLOSE: return "PUGL_CLOSE";
-        case PUGL_CONFIGURE: return "PUGL_CONFIGURE";
-        case PUGL_FOCUS_IN: return "PUGL_FOCUS_IN";
-        case PUGL_FOCUS_OUT: return "PUGL_FOCUS_OUT";
-        case PUGL_NOTHING: return "PUGL_NOTHING";
-        case PUGL_REALIZE: return "PUGL_REALIZE";
-        case PUGL_UNREALIZE: return "PUGL_UNREALIZE";
-        case PUGL_UPDATE: return "PUGL_UPDATE";
-        case PUGL_EXPOSE: return "PUGL_EXPOSE";
-        case PUGL_KEY_PRESS: return "PUGL_KEY_PRESS";
-        case PUGL_KEY_RELEASE: return "PUGL_KEY_RELEASE";
-        case PUGL_TEXT: return "PUGL_TEXT";
-        case PUGL_POINTER_IN: return "PUGL_POINTER_IN";
-        case PUGL_POINTER_OUT: return "PUGL_POINTER_OUT";
-        case PUGL_BUTTON_PRESS: return "PUGL_BUTTON_PRESS";
-        case PUGL_BUTTON_RELEASE: return "PUGL_BUTTON_RELEASE";
-        case PUGL_MOTION: return "PUGL_MOTION";
-        case PUGL_SCROLL: return "PUGL_SCROLL";
-        case PUGL_CLIENT: return "PUGL_CLIENT";
-        case PUGL_TIMER: return "PUGL_TIMER";
-        case PUGL_LOOP_ENTER: return "PUGL_LOOP_ENTER";
-        case PUGL_LOOP_LEAVE: return "PUGL_LOOP_LEAVE";
-        case PUGL_DATA_OFFER: return "PUGL_DATA_OFFER";
-        case PUGL_DATA: return "PUGL_DATA";
+        case windowing::EventType::Close: return "Close";
+        case windowing::EventType::Configure: return "Configure";
+        case windowing::EventType::FocusIn: return "FocusIn";
+        case windowing::EventType::FocusOut: return "FocusOut";
+        case windowing::EventType::Nothing: return "Nothing";
+        case windowing::EventType::Realize: return "Realize";
+        case windowing::EventType::Unrealize: return "Unrealize";
+        case windowing::EventType::Update: return "Update";
+        case windowing::EventType::Expose: return "Expose";
+        case windowing::EventType::KeyPress: return "KeyPress";
+        case windowing::EventType::KeyRelease: return "KeyRelease";
+        case windowing::EventType::Text: return "Text";
+        case windowing::EventType::PointerIn: return "PointerIn";
+        case windowing::EventType::PointerOut: return "PointerOut";
+        case windowing::EventType::ButtonPress: return "ButtonPress";
+        case windowing::EventType::ButtonRelease: return "ButtonRelease";
+        case windowing::EventType::Motion: return "Motion";
+        case windowing::EventType::Scroll: return "Scroll";
+        case windowing::EventType::Client: return "Client";
+        case windowing::EventType::Timer: return "Timer";
+        case windowing::EventType::LoopEnter: return "LoopEnter";
+        case windowing::EventType::LoopLeave: return "LoopLeave";
+        case windowing::EventType::DataOffer: return "DataOffer";
+        case windowing::EventType::Data: return "Data";
     }
     return "";
 }

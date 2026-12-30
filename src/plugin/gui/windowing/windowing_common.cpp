@@ -1,40 +1,42 @@
 // Copyright 2012-2023 David Robillard <d@drobilla.net>
+// Copyright 2026 Sam Windell
 // SPDX-License-Identifier: ISC
+
+// Derived from pugl (https://github.com/lv2/pugl).
 
 #include "windowing_internal.hpp"
 
-// Common implementations of public API functions in the core library
-
-
-
+#include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-PuglWorld*
-puglNewWorld(PuglWorldType type, PuglWorldFlags flags)
+using namespace windowing;
+
+World*
+windowing::NewWorld(WorldType type, WorldFlags flags)
 {
-  PuglWorld* world = (PuglWorld*)calloc(1, sizeof(PuglWorld));
-  if (!world || !(world->impl = puglInitWorldInternals(type, flags))) {
+  World* world = (World*)calloc(1, sizeof(World));
+  if (!world || !(world->impl = InitWorldInternals(type, flags))) {
     free(world);
     return NULL;
   }
 
-  world->startTime = puglGetTime(world);
+  world->start_time = GetTime(world);
   world->type      = type;
 
-  puglSetString(&world->strings[PUGL_CLASS_NAME], "Pugl");
+  SetString(&world->strings[ToInt(StringHint::ClassName)], "Floe");
 
   return world;
 }
 
 void
-puglFreeWorld(PuglWorld* const world)
+windowing::FreeWorld(World* const world)
 {
-  puglFreeWorldInternals(world);
+  FreeWorldInternals(world);
 
-  for (size_t i = 0; i < PUGL_NUM_STRING_HINTS; ++i) {
+  for (size_t i = 0; i < ToInt(StringHint::Count); ++i) {
     free(world->strings[i]);
   }
 
@@ -42,66 +44,66 @@ puglFreeWorld(PuglWorld* const world)
   free(world);
 }
 
-PuglStatus
-puglSetWorldString(PuglWorld* const     world,
-                   const PuglStringHint key,
+Status
+windowing::SetWorldString(World* const     world,
+                   const StringHint key,
                    const char* const    value)
 {
-  if ((unsigned)key >= PUGL_NUM_STRING_HINTS) {
-    return PUGL_BAD_PARAMETER;
+  if ((unsigned)key >= ToInt(StringHint::Count)) {
+    return Status::BadParameter;
   }
 
-  puglSetString(&world->strings[key], value);
-  return PUGL_SUCCESS;
+  SetString(&world->strings[ToInt(key)], value);
+  return Status::Success;
 }
 
 static void
-puglSetDefaultHints(PuglView* const view)
+SetDefaultHints(View* const view)
 {
-  view->hints[PUGL_CONTEXT_API]           = PUGL_OPENGL_API;
-  view->hints[PUGL_CONTEXT_VERSION_MAJOR] = 2;
-  view->hints[PUGL_CONTEXT_VERSION_MINOR] = 0;
-  view->hints[PUGL_CONTEXT_PROFILE]       = PUGL_OPENGL_CORE_PROFILE;
-  view->hints[PUGL_CONTEXT_DEBUG]         = PUGL_FALSE;
-  view->hints[PUGL_RED_BITS]              = 8;
-  view->hints[PUGL_GREEN_BITS]            = 8;
-  view->hints[PUGL_BLUE_BITS]             = 8;
-  view->hints[PUGL_ALPHA_BITS]            = 8;
-  view->hints[PUGL_DEPTH_BITS]            = 0;
-  view->hints[PUGL_STENCIL_BITS]          = 0;
-  view->hints[PUGL_SAMPLE_BUFFERS]        = PUGL_DONT_CARE;
-  view->hints[PUGL_SAMPLES]               = 0;
-  view->hints[PUGL_DOUBLE_BUFFER]         = PUGL_TRUE;
-  view->hints[PUGL_SWAP_INTERVAL]         = PUGL_DONT_CARE;
-  view->hints[PUGL_RESIZABLE]             = PUGL_FALSE;
+  view->hints[ToInt(ViewHint::ContextApi)]           = k_hint_opengl_api;
+  view->hints[ToInt(ViewHint::ContextVersionMajor)] = 2;
+  view->hints[ToInt(ViewHint::ContextVersionMinor)] = 0;
+  view->hints[ToInt(ViewHint::ContextProfile)]       = k_hint_opengl_core_profile;
+  view->hints[ToInt(ViewHint::ContextDebug)]         = k_hint_false;
+  view->hints[ToInt(ViewHint::RedBits)]              = 8;
+  view->hints[ToInt(ViewHint::GreenBits)]            = 8;
+  view->hints[ToInt(ViewHint::BlueBits)]             = 8;
+  view->hints[ToInt(ViewHint::AlphaBits)]            = 8;
+  view->hints[ToInt(ViewHint::DepthBits)]            = 0;
+  view->hints[ToInt(ViewHint::StencilBits)]          = 0;
+  view->hints[ToInt(ViewHint::SampleBuffers)]        = k_hint_dont_care;
+  view->hints[ToInt(ViewHint::Samples)]               = 0;
+  view->hints[ToInt(ViewHint::DoubleBuffer)]         = k_hint_true;
+  view->hints[ToInt(ViewHint::SwapInterval)]         = k_hint_dont_care;
+  view->hints[ToInt(ViewHint::Resizable)]             = k_hint_false;
 
-  for (unsigned i = 0U; i < PUGL_NUM_POSITION_HINTS; ++i) {
-    view->positionHints[i].x = INT16_MIN;
-    view->positionHints[i].y = INT16_MIN;
+  for (unsigned i = 0U; i < ToInt(PositionHint::Count); ++i) {
+    view->position_hints[i].x = INT16_MIN;
+    view->position_hints[i].y = INT16_MIN;
   }
 
-  for (unsigned i = 0U; i < PUGL_NUM_SIZE_HINTS; ++i) {
-    view->sizeHints[i].width  = 0U;
-    view->sizeHints[i].height = 0U;
+  for (unsigned i = 0U; i < ToInt(SizeHint::Count); ++i) {
+    view->size_hints[i].width  = 0U;
+    view->size_hints[i].height = 0U;
   }
 }
 
-PuglView*
-puglNewView(PuglWorld* const world)
+View*
+windowing::NewView(World* const world)
 {
-  PuglView* view = (PuglView*)calloc(1, sizeof(PuglView));
-  if (!view || !(view->impl = puglInitViewInternals(world))) {
+  View* view = (View*)calloc(1, sizeof(View));
+  if (!view || !(view->impl = InitViewInternals(world))) {
     free(view);
     return NULL;
   }
 
   view->world = world;
-  puglSetDefaultHints(view);
+  SetDefaultHints(view);
 
   // Enlarge world view list
-  const size_t     newNumViews = world->numViews + 1U;
-  PuglView** const views =
-    (PuglView**)realloc(world->views, newNumViews * sizeof(PuglView*));
+  const size_t     newNumViews = world->num_views + 1U;
+  View** const views =
+    (View**)realloc(world->views, newNumViews * sizeof(View*));
 
   if (!views) {
     free(view);
@@ -110,193 +112,179 @@ puglNewView(PuglWorld* const world)
 
   // Add to world view list
   world->views                  = views;
-  world->views[world->numViews] = view;
-  world->numViews               = newNumViews;
+  world->views[world->num_views] = view;
+  world->num_views               = newNumViews;
 
   return view;
 }
 
 void
-puglFreeView(PuglView* view)
+windowing::FreeView(View* view)
 {
   // Remove from world view list
-  PuglWorld* world = view->world;
-  for (size_t i = 0; i < world->numViews; ++i) {
+  World* world = view->world;
+  for (size_t i = 0; i < world->num_views; ++i) {
     if (world->views[i] == view) {
-      if (i == world->numViews - 1) {
+      if (i == world->num_views - 1) {
         world->views[i] = NULL;
       } else {
         memmove(world->views + i,
                 world->views + i + 1,
-                sizeof(PuglView*) * (world->numViews - i - 1));
-        world->views[world->numViews - 1] = NULL;
+                sizeof(View*) * (world->num_views - i - 1));
+        world->views[world->num_views - 1] = NULL;
       }
-      --world->numViews;
+      --world->num_views;
     }
   }
 
-  for (size_t i = 0; i < PUGL_NUM_STRING_HINTS; ++i) {
+  for (size_t i = 0; i < ToInt(StringHint::Count); ++i) {
     free(view->strings[i]);
   }
 
-  puglFreeViewInternals(view);
+  FreeViewInternals(view);
   free(view);
 }
 
-PuglWorld*
-puglGetWorld(PuglView* view)
+World*
+windowing::GetWorld(View* view)
 {
   return view->world;
 }
 
 void
-puglSetHandle(PuglView* view, PuglHandle handle)
+windowing::SetHandle(View* view, void* handle)
 {
   view->handle = handle;
 }
 
-PuglHandle
-puglGetHandle(PuglView* view)
+void*
+windowing::GetHandle(View* view)
 {
   return view->handle;
 }
 
-PuglStatus
-puglSetBackend(PuglView* view, const PuglBackend* backend)
+Status
+windowing::SetBackend(View* view, const Backend* backend)
 {
   view->backend = backend;
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PuglStatus
-puglSetEventFunc(PuglView* view, PuglEventFunc eventFunc)
+Status
+windowing::SetEventFunc(View* view, EventFunc eventFunc)
 {
-  view->eventFunc = eventFunc;
-  return PUGL_SUCCESS;
+  view->event_func = eventFunc;
+  return Status::Success;
 }
 
-PuglStatus
-puglSetViewHint(PuglView* view, PuglViewHint hint, int value)
+Status
+windowing::SetViewHint(View* view, ViewHint hint, int value)
 {
-  if (value == PUGL_DONT_CARE) {
+  if (value == k_hint_dont_care) {
     switch (hint) {
-    case PUGL_CONTEXT_API:
-    case PUGL_CONTEXT_VERSION_MAJOR:
-    case PUGL_CONTEXT_VERSION_MINOR:
-    case PUGL_CONTEXT_PROFILE:
-    case PUGL_CONTEXT_DEBUG:
-    case PUGL_SWAP_INTERVAL:
-      return PUGL_BAD_PARAMETER;
+    case ViewHint::ContextApi:
+    case ViewHint::ContextVersionMajor:
+    case ViewHint::ContextVersionMinor:
+    case ViewHint::ContextProfile:
+    case ViewHint::ContextDebug:
+    case ViewHint::SwapInterval:
+      return Status::BadParameter;
     default:
       break;
     }
   }
 
-  if ((unsigned)hint < PUGL_NUM_VIEW_HINTS) {
-    view->hints[hint] = value;
-    return PUGL_SUCCESS;
+  if ((unsigned)hint < ToInt(ViewHint::Count)) {
+    view->hints[ToInt(hint)] = value;
+    return Status::Success;
   }
 
-  return PUGL_BAD_PARAMETER;
+  return Status::BadParameter;
 }
 
-PuglStatus
-puglSetViewString(PuglView* const      view,
-                  const PuglStringHint key,
+Status
+windowing::SetViewString(View* const      view,
+                  const StringHint key,
                   const char* const    value)
 {
-  if ((unsigned)key >= PUGL_NUM_STRING_HINTS) {
-    return PUGL_BAD_PARAMETER;
+  if ((unsigned)key >= ToInt(StringHint::Count)) {
+    return Status::BadParameter;
   }
 
-  puglSetString(&view->strings[key], value);
-  return puglViewStringChanged(view, key, view->strings[key]);
+  SetString(&view->strings[ToInt(key)], value);
+  return ViewStringChanged(view, key, view->strings[ToInt(key)]);
 }
 
-PuglStatus
-puglSetParent(PuglView* view, PuglNativeView parent)
+Status
+windowing::SetParent(View* view, NativeView parent)
 {
   view->parent = parent;
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PuglNativeView
-puglGetParent(const PuglView* const view)
+NativeView
+windowing::GetParent(const View* const view)
 {
   return view->parent;
 }
 
 bool
-puglGetVisible(const PuglView* view)
+windowing::GetVisible(const View* view)
 {
-  return (view->lastConfigure.style & PUGL_VIEW_STYLE_MAPPED) &&
-         !(view->lastConfigure.style & PUGL_VIEW_STYLE_HIDDEN);
+  return (view->last_configure.style & k_view_style_mapped) &&
+         !(view->last_configure.style & k_view_style_hidden);
 }
 
-// ===== from pugl internal.c =====
-
-// Copyright 2012-2023 David Robillard <d@drobilla.net>
-// SPDX-License-Identifier: ISC
-
-
-
-
-#include <assert.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include <stdlib.h>
-#include <string.h>
-
-static PuglPoint
-make_point(const PuglCoord x, const PuglCoord y)
+static Point
+make_point(const s16 x, const s16 y)
 {
-  const PuglPoint point = {x, y};
+  const Point point = {x, y};
   return point;
 }
 
 bool
-puglIsValidPosition(const int x, const int y)
+windowing::IsValidPosition(const int x, const int y)
 {
   // INT16_MIN is a sentinel, INT16_MAX is impossible with non-zero size
   return x > INT16_MIN && x < INT16_MAX && y > INT16_MIN && y < INT16_MAX;
 }
 
 bool
-puglIsValidSize(const unsigned width, const unsigned height)
+windowing::IsValidSize(const unsigned width, const unsigned height)
 {
   return width && height && width <= INT16_MAX && height <= INT16_MAX;
 }
 
 bool
-puglIsValidArea(const PuglArea size)
+windowing::IsValidArea(const Area size)
 {
   return size.width && size.height;
 }
 
-PuglArea
-puglGetInitialSize(const PuglView* const view)
+Area
+windowing::GetInitialSize(const View* const view)
 {
-  if (view->lastConfigure.type == PUGL_CONFIGURE) {
+  if (view->last_configure.type == EventType::Configure) {
     // Use the last configured size
-    const PuglConfigureEvent config = view->lastConfigure;
-    const PuglArea           size   = {config.width, config.height};
+    const ConfigureEvent config = view->last_configure;
+    const Area           size   = {config.width, config.height};
     return size;
   }
 
   // Use the default size hint set by the application
-  return view->sizeHints[PUGL_DEFAULT_SIZE];
+  return view->size_hints[ToInt(SizeHint::Default)];
 }
 
-PuglPoint
-puglGetInitialPosition(const PuglView* const view, const PuglArea size)
+Point
+windowing::GetInitialPosition(const View* const view, const Area size)
 {
-  if (view->lastConfigure.type == PUGL_CONFIGURE) {
+  if (view->last_configure.type == EventType::Configure) {
     // Use the last configured frame
-    return make_point(view->lastConfigure.x, view->lastConfigure.y);
+    return make_point(view->last_configure.x, view->last_configure.y);
   }
 
-  const PuglPoint defaultPos = view->positionHints[PUGL_DEFAULT_POSITION];
-  if (puglIsValidPosition(defaultPos.x, defaultPos.y)) {
+  const Point defaultPos = view->position_hints[ToInt(PositionHint::Default)];
+  if (IsValidPosition(defaultPos.x, defaultPos.y)) {
     // Use the default position hint set by the application
     return make_point(defaultPos.x, defaultPos.y);
   }
@@ -307,21 +295,21 @@ puglGetInitialPosition(const PuglView* const view, const PuglArea size)
   }
 
   // Center frame on a transient ancestor, or failing that, the screen
-  const PuglPoint center = puglGetAncestorCenter(view);
-  const PuglPoint pos    = {(PuglCoord)(center.x - (size.width / 2)),
-                            (PuglCoord)(center.y - (size.height / 2))};
+  const Point center = GetAncestorCenter(view);
+  const Point pos    = {(s16)(center.x - (size.width / 2)),
+                            (s16)(center.y - (size.height / 2))};
   return pos;
 }
 
-PuglStatus
-puglSetBlob(PuglBlob* const dest, const void* const data, const size_t len)
+Status
+windowing::SetBlob(Blob* const dest, const void* const data, const size_t len)
 {
   if (data) {
     void* const newData = realloc(dest->data, len + 1);
     if (!newData) {
       free(dest->data);
       dest->len = 0;
-      return PUGL_NO_MEMORY;
+      return Status::NoMemory;
     }
 
     memcpy(newData, data, len);
@@ -334,11 +322,11 @@ puglSetBlob(PuglBlob* const dest, const void* const data, const size_t len)
     dest->data = NULL;
   }
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
 void
-puglSetString(char** dest, const char* string)
+windowing::SetString(char** dest, const char* string)
 {
   if (*dest == string) {
     return;
@@ -355,23 +343,23 @@ puglSetString(char** dest, const char* string)
   }
 }
 
-PuglStatus
-puglStoreSizeHint(PuglView* const    view,
-                  const PuglSizeHint hint,
+Status
+windowing::StoreSizeHint(View* const    view,
+                  const SizeHint hint,
                   const unsigned     width,
                   const unsigned     height)
 {
-  if (!puglIsValidSize(width, height)) {
-    return PUGL_BAD_PARAMETER;
+  if (!IsValidSize(width, height)) {
+    return Status::BadParameter;
   }
 
-  view->sizeHints[hint].width  = (PuglSpan)width;
-  view->sizeHints[hint].height = (PuglSpan)height;
-  return PUGL_SUCCESS;
+  view->size_hints[ToInt(hint)].width  = (u16)width;
+  view->size_hints[ToInt(hint)].height = (u16)height;
+  return Status::Success;
 }
 
 uint32_t
-puglDecodeUTF8(const uint8_t* buf)
+windowing::DecodeUtf8(const uint8_t* buf)
 {
 #define FAIL_IF(cond) \
   do {                \
@@ -418,28 +406,28 @@ puglDecodeUTF8(const uint8_t* buf)
   return 0xFFFD;
 }
 
-PuglMods
-puglFilterMods(const PuglMods state, const PuglKey key)
+Mods
+windowing::FilterMods(const Mods state, const Key key)
 {
   switch (key) {
-  case PUGL_KEY_SHIFT_L:
-  case PUGL_KEY_SHIFT_R:
-    return state & ~(PuglMods)PUGL_MOD_SHIFT;
-  case PUGL_KEY_CTRL_L:
-  case PUGL_KEY_CTRL_R:
-    return state & ~(PuglMods)PUGL_MOD_CTRL;
-  case PUGL_KEY_ALT_L:
-  case PUGL_KEY_ALT_R:
-    return state & ~(PuglMods)PUGL_MOD_ALT;
-  case PUGL_KEY_SUPER_L:
-  case PUGL_KEY_SUPER_R:
-    return state & ~(PuglMods)PUGL_MOD_SUPER;
-  case PUGL_KEY_NUM_LOCK:
-    return state & ~(PuglMods)PUGL_MOD_NUM_LOCK;
-  case PUGL_KEY_SCROLL_LOCK:
-    return state & ~(PuglMods)PUGL_MOD_SCROLL_LOCK;
-  case PUGL_KEY_CAPS_LOCK:
-    return state & ~(PuglMods)PUGL_MOD_CAPS_LOCK;
+  case k_key_shift_l:
+  case k_key_shift_r:
+    return state & ~(Mods)k_mod_shift;
+  case k_key_ctrl_l:
+  case k_key_ctrl_r:
+    return state & ~(Mods)k_mod_ctrl;
+  case k_key_alt_l:
+  case k_key_alt_r:
+    return state & ~(Mods)k_mod_alt;
+  case k_key_super_l:
+  case k_key_super_r:
+    return state & ~(Mods)k_mod_super;
+  case k_key_num_lock:
+    return state & ~(Mods)k_mod_num_lock;
+  case k_key_scroll_lock:
+    return state & ~(Mods)k_mod_scroll_lock;
+  case k_key_caps_lock:
+    return state & ~(Mods)k_mod_caps_lock;
   default:
     break;
   }
@@ -447,109 +435,109 @@ puglFilterMods(const PuglMods state, const PuglKey key)
   return state;
 }
 
-PuglStatus
-puglPreRealize(PuglView* const view)
+Status
+windowing::PreRealize(View* const view)
 {
   // Ensure that a backend with at least a configure method has been set
   if (!view->backend || !view->backend->configure) {
-    return PUGL_BAD_BACKEND;
+    return Status::BadBackend;
   }
 
   // Ensure that the view has an event handler
-  if (!view->eventFunc) {
-    return PUGL_BAD_CONFIGURATION;
+  if (!view->event_func) {
+    return Status::BadConfiguration;
   }
 
   // Ensure that the default size is set to a valid size
-  if (!puglIsValidArea(view->sizeHints[PUGL_DEFAULT_SIZE])) {
-    return PUGL_BAD_CONFIGURATION;
+  if (!IsValidArea(view->size_hints[ToInt(SizeHint::Default)])) {
+    return Status::BadConfiguration;
   }
 
-  return PUGL_SUCCESS;
+  return Status::Success;
 }
 
-PuglStatus
-puglDispatchSimpleEvent(PuglView* view, const PuglEventType type)
+Status
+windowing::DispatchSimpleEvent(View* view, const EventType type)
 {
-  assert(type == PUGL_REALIZE || type == PUGL_UNREALIZE ||
-         type == PUGL_UPDATE || type == PUGL_CLOSE || type == PUGL_LOOP_ENTER ||
-         type == PUGL_LOOP_LEAVE);
+  assert(type == EventType::Realize || type == EventType::Unrealize ||
+         type == EventType::Update || type == EventType::Close || type == EventType::LoopEnter ||
+         type == EventType::LoopLeave);
 
-  const PuglEvent event = {{type, 0U}};
-  return puglDispatchEvent(view, &event);
+  const Event event = {{type, 0U}};
+  return DispatchEvent(view, &event);
 }
 
 static inline bool
-puglMustConfigure(PuglView* view, const PuglConfigureEvent* configure)
+MustConfigure(View* view, const ConfigureEvent* configure)
 {
-  return !!memcmp(configure, &view->lastConfigure, sizeof(PuglConfigureEvent));
+  return !!memcmp(configure, &view->last_configure, sizeof(ConfigureEvent));
 }
 
-PuglStatus
-puglConfigure(PuglView* view, const PuglEvent* event)
+Status
+windowing::Configure(View* view, const Event* event)
 {
-  PuglStatus st = PUGL_SUCCESS;
+  Status st = Status::Success;
 
-  assert(event->type == PUGL_CONFIGURE);
-  if (puglMustConfigure(view, &event->configure)) {
-    st                  = view->eventFunc(view, event);
-    view->lastConfigure = event->configure;
+  assert(event->type == EventType::Configure);
+  if (MustConfigure(view, &event->configure)) {
+    st                  = view->event_func(view, event);
+    view->last_configure = event->configure;
   }
 
   return st;
 }
 
-PuglStatus
-puglDispatchEvent(PuglView* view, const PuglEvent* event)
+Status
+windowing::DispatchEvent(View* view, const Event* event)
 {
-  PuglStatus st0 = PUGL_SUCCESS;
-  PuglStatus st1 = PUGL_SUCCESS;
+  Status st0 = Status::Success;
+  Status st1 = Status::Success;
 
   switch (event->type) {
-  case PUGL_NOTHING:
+  case EventType::Nothing:
     break;
 
-  case PUGL_REALIZE:
-    assert(view->stage == PUGL_VIEW_STAGE_ALLOCATED);
-    if (!(st0 = view->backend->enter(view, NULL))) {
-      st0 = view->eventFunc(view, event);
+  case EventType::Realize:
+    assert(view->stage == ViewStage::Allocated);
+    if ((st0 = view->backend->enter(view, NULL)) == Status::Success) {
+      st0 = view->event_func(view, event);
       st1 = view->backend->leave(view, NULL);
     }
-    view->stage = PUGL_VIEW_STAGE_REALIZED;
+    view->stage = ViewStage::Realized;
     break;
 
-  case PUGL_UNREALIZE:
-    assert(view->stage >= PUGL_VIEW_STAGE_REALIZED);
-    if (!(st0 = view->backend->enter(view, NULL))) {
-      st0 = view->eventFunc(view, event);
+  case EventType::Unrealize:
+    assert(view->stage >= ViewStage::Realized);
+    if ((st0 = view->backend->enter(view, NULL)) == Status::Success) {
+      st0 = view->event_func(view, event);
       st1 = view->backend->leave(view, NULL);
     }
-    view->stage = PUGL_VIEW_STAGE_ALLOCATED;
+    view->stage = ViewStage::Allocated;
     break;
 
-  case PUGL_CONFIGURE:
-    if (puglMustConfigure(view, &event->configure)) {
-      if (!(st0 = view->backend->enter(view, NULL))) {
-        st0 = puglConfigure(view, event);
+  case EventType::Configure:
+    if (MustConfigure(view, &event->configure)) {
+      if ((st0 = view->backend->enter(view, NULL)) == Status::Success) {
+        st0 = Configure(view, event);
         st1 = view->backend->leave(view, NULL);
       }
     }
-    if (view->stage == PUGL_VIEW_STAGE_REALIZED) {
-      view->stage = PUGL_VIEW_STAGE_CONFIGURED;
+    if (view->stage == ViewStage::Realized) {
+      view->stage = ViewStage::Configured;
     }
     break;
 
-  case PUGL_EXPOSE:
-    assert(view->stage == PUGL_VIEW_STAGE_CONFIGURED);
-    if (!(st0 = view->backend->enter(view, &event->expose))) {
-      st0 = view->eventFunc(view, event);
+  case EventType::Expose:
+    assert(view->stage == ViewStage::Configured);
+    if ((st0 = view->backend->enter(view, &event->expose)) == Status::Success) {
+      st0 = view->event_func(view, event);
       st1 = view->backend->leave(view, &event->expose);
     }
     break;
 
   default:
-    st0 = view->eventFunc(view, event);
+    st0 = view->event_func(view, event);
   }
 
-  return st0 ? st0 : st1;
+  return st0 != Status::Success ? st0 : st1;
 }

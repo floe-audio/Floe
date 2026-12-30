@@ -1,1504 +1,684 @@
 // Copyright 2012-2022 David Robillard <d@drobilla.net>
+// Copyright 2012-2023 David Robillard <d@drobilla.net>
+// Copyright 2019-2023 David Robillard <d@drobilla.net>
+// Copyright 2026 Sam Windell
 // SPDX-License-Identifier: ISC
+
+// Derived from pugl (https://github.com/lv2/pugl).
 
 #pragma once
 
-// GCC function attributes
-#if defined(__GNUC__)
-#  define PUGL_CONST_FUNC __attribute__((const))
-#  define PUGL_MALLOC_FUNC __attribute__((malloc))
-#else
-#  define PUGL_CONST_FUNC  ///< Only reads its parameters
-#  define PUGL_MALLOC_FUNC ///< Allocates memory
-#endif
-
-// ===== from pugl pugl.h =====
-
-// Copyright 2012-2023 David Robillard <d@drobilla.net>
-// SPDX-License-Identifier: ISC
-
-#include <stddef.h>
-#include <stdint.h>
-
-/**
-   @defgroup pugl Pugl C API
-   Pugl C API.
-   @{
-*/
-
-/**
-   @defgroup pugl_geometry_types Geometry Types
-   @{
-*/
-
-/**
-   A pixel coordinate within/of a view.
-
-   This is relative to the top left corner of the view's parent, or to the top
-   left corner of the view itself, depending on the context.
-
-   There are platform-imposed limits on window positions.  For portability,
-   applications should keep coordinates between -16000 and 16000.  Note that
-   negative frame coordinates are possible, for example with multiple screens.
-*/
-typedef int16_t PuglCoord;
-
-/**
-   A pixel span (width or height) within/of a view.
-
-   Due to platform limits, the span of a view in either dimension should be
-   between 1 and 10000.
-*/
-typedef uint16_t PuglSpan;
-
-/// A 2-dimensional position within/of a view
-typedef struct {
-  PuglCoord x;
-  PuglCoord y;
-} PuglPoint;
-
-/// A 2-dimensional size within/of a view
-typedef struct {
-  PuglSpan width;
-  PuglSpan height;
-} PuglArea;
-
-/// A string property for configuration
-typedef enum {
-  /**
-     The application class name.
-
-     This is a stable identifier for the application, which should be a short
-     camel-case name like "MyApp".  This should be the same for every instance
-     of the application, but different from any other application.  On X11 and
-     Windows, it is used to set the class name of windows (that underlie
-     realized views), which is used for things like loading configuration, or
-     custom window management rules.
-  */
-  PUGL_CLASS_NAME = 1U,
-
-  /**
-     The title of the window or application.
-
-     This is used by the system to display a title for the application or
-     window, for example in title bars or window/application switchers.  It is
-     only used to display a label to the user, not as an identifier, and can
-     change over time to reflect the current state of the application.  For
-     example, it is common for programs to add the name of the current
-     document, like "myfile.txt - Fancy Editor".
-  */
-  PUGL_WINDOW_TITLE,
-} PuglStringHint;
-
-/// The number of #PuglStringHint values
-#define PUGL_NUM_STRING_HINTS ((unsigned)PUGL_WINDOW_TITLE + 1U)
-
-/**
-   @}
-   @defgroup pugl_events Events
-
-   All updates to the view happen via events, which are dispatched to the
-   view's event function.  An event is a tagged union with a type, and a set of
-   more specific fields depending on the type.
-
-   @{
-*/
-
-/// The type of a PuglEvent
-typedef enum {
-  PUGL_NOTHING,        ///< No event
-  PUGL_REALIZE,        ///< View realized, a #PuglRealizeEvent
-  PUGL_UNREALIZE,      ///< View unrealizeed, a #PuglUnrealizeEvent
-  PUGL_CONFIGURE,      ///< View configured, a #PuglConfigureEvent
-  PUGL_UPDATE,         ///< View ready to draw, a #PuglUpdateEvent
-  PUGL_EXPOSE,         ///< View must be drawn, a #PuglExposeEvent
-  PUGL_CLOSE,          ///< View will be closed, a #PuglCloseEvent
-  PUGL_FOCUS_IN,       ///< Keyboard focus entered view, a #PuglFocusEvent
-  PUGL_FOCUS_OUT,      ///< Keyboard focus left view, a #PuglFocusEvent
-  PUGL_KEY_PRESS,      ///< Key pressed, a #PuglKeyEvent
-  PUGL_KEY_RELEASE,    ///< Key released, a #PuglKeyEvent
-  PUGL_TEXT,           ///< Character entered, a #PuglTextEvent
-  PUGL_POINTER_IN,     ///< Pointer entered view, a #PuglCrossingEvent
-  PUGL_POINTER_OUT,    ///< Pointer left view, a #PuglCrossingEvent
-  PUGL_BUTTON_PRESS,   ///< Mouse button pressed, a #PuglButtonEvent
-  PUGL_BUTTON_RELEASE, ///< Mouse button released, a #PuglButtonEvent
-  PUGL_MOTION,         ///< Pointer moved, a #PuglMotionEvent
-  PUGL_SCROLL,         ///< Scrolled, a #PuglScrollEvent
-  PUGL_CLIENT,         ///< Custom client message, a #PuglClientEvent
-  PUGL_TIMER,          ///< Timer triggered, a #PuglTimerEvent
-  PUGL_LOOP_ENTER,     ///< Recursive loop entered, a #PuglLoopEnterEvent
-  PUGL_LOOP_LEAVE,     ///< Recursive loop left, a #PuglLoopLeaveEvent
-  PUGL_DATA_OFFER,     ///< Data offered from clipboard, a #PuglDataOfferEvent
-  PUGL_DATA,           ///< Data available from clipboard, a #PuglDataEvent
-} PuglEventType;
-
-/// Common flags for all event types
-typedef enum {
-  PUGL_IS_SEND_EVENT = 1U << 0U, ///< Event is synthetic
-  PUGL_IS_HINT       = 1U << 1U, ///< Event is a hint (not direct user input)
-} PuglEventFlag;
-
-/// Bitwise OR of #PuglEventFlag values
-typedef uint32_t PuglEventFlags;
-
-/// Reason for a PuglCrossingEvent
-typedef enum {
-  PUGL_CROSSING_NORMAL, ///< Crossing due to pointer motion
-  PUGL_CROSSING_GRAB,   ///< Crossing due to a grab
-  PUGL_CROSSING_UNGRAB, ///< Crossing due to a grab release
-} PuglCrossingMode;
-
-/// Common header for all event structs
-typedef struct {
-  PuglEventType  type;  ///< Event type
-  PuglEventFlags flags; ///< Bitwise OR of #PuglEventFlag values
-} PuglAnyEvent;
-
-/**
-   @defgroup pugl_management_events Management Events
-   @{
-*/
-
-/**
-   View style flags.
-
-   Style flags reflect special modes and states supported by the window system.
-   Applications should ideally use a single main view, but can monitor or
-   manipulate style flags to better integrate with the window system.
-*/
-typedef enum {
-  /// View is mapped to a real window and potentially visible
-  PUGL_VIEW_STYLE_MAPPED = 1U << 0U,
-
-  /// View is modal, typically a dialog box of its transient parent
-  PUGL_VIEW_STYLE_MODAL = 1U << 1U,
-
-  /// View should be above most others
-  PUGL_VIEW_STYLE_ABOVE = 1U << 2U,
-
-  /// View should be below most others
-  PUGL_VIEW_STYLE_BELOW = 1U << 3U,
-
-  /// View is minimized, shaded, or otherwise invisible
-  PUGL_VIEW_STYLE_HIDDEN = 1U << 4U,
-
-  /// View is maximized to fill the screen vertically
-  PUGL_VIEW_STYLE_TALL = 1U << 5U,
-
-  /// View is maximized to fill the screen horizontally
-  PUGL_VIEW_STYLE_WIDE = 1U << 6U,
-
-  /// View is enlarged to fill the entire screen with no decorations
-  PUGL_VIEW_STYLE_FULLSCREEN = 1U << 7U,
-
-  /// View is being resized
-  PUGL_VIEW_STYLE_RESIZING = 1U << 8U,
-
-  /// View is ready for input or otherwise demanding attention
-  PUGL_VIEW_STYLE_DEMANDING = 1U << 9U,
-} PuglViewStyleFlag;
-
-/// Bitwise OR of #PuglViewStyleFlag values
-typedef uint32_t PuglViewStyleFlags;
-
-/**
-   View realize event.
-
-   This event is sent when a view is realized before it is first displayed,
-   with the graphics context entered.  This is typically used for setting up
-   the graphics system, for example by loading OpenGL extensions.
-
-   This event type has no extra fields.
-*/
-typedef PuglAnyEvent PuglRealizeEvent;
-
-/**
-   View unrealize event.
-
-   This event is the counterpart to #PuglRealizeEvent, and is sent when the
-   view will no longer be displayed.  This is typically used for tearing down
-   the graphics system, or otherwise freeing any resources allocated when the
-   realize event was handled.
-
-   This event type has no extra fields.
-*/
-typedef PuglAnyEvent PuglUnrealizeEvent;
-
-/**
-   View resize or move event.
-
-   A configure event is sent whenever the view is resized or moved.  When a
-   configure event is received, the graphics context is active but not set up
-   for drawing.  For example, it is valid to adjust the OpenGL viewport or
-   otherwise configure the context, but not to draw anything.
-*/
-typedef struct {
-  PuglEventType      type;   ///< #PUGL_CONFIGURE
-  PuglEventFlags     flags;  ///< Bitwise OR of #PuglEventFlag values
-  PuglCoord          x;      ///< Parent-relative X coordinate of view
-  PuglCoord          y;      ///< Parent-relative Y coordinate of view
-  PuglSpan           width;  ///< Width of view
-  PuglSpan           height; ///< Height of view
-  PuglViewStyleFlags style;  ///< Bitwise OR of #PuglViewStyleFlag flags
-} PuglConfigureEvent;
-
-/**
-   Recursive loop enter event.
-
-   This event is sent when the window system enters a recursive loop.  The main
-   loop will be stalled and no expose events will be received while in the
-   recursive loop.  To give the application full control, Pugl does not do any
-   special handling of this situation, but this event can be used to install a
-   timer to perform continuous actions (such as drawing) on platforms that do
-   this.
-
-   - MacOS: A recursive loop is entered while the window is being live resized.
-
-   - Windows: A recursive loop is entered while the window is being live
-     resized or the menu is shown.
-
-   - X11: A recursive loop is never entered and the event loop runs as usual
-     while the view is being resized.
-
-   This event type has no extra fields.
-*/
-typedef PuglAnyEvent PuglLoopEnterEvent;
-
-/**
-   Recursive loop leave event.
-
-   This event is sent after a loop enter event when the recursive loop is
-   finished and normal iteration will continue.
-
-   This event type has no extra fields.
-*/
-typedef PuglAnyEvent PuglLoopLeaveEvent;
-
-/**
-   View close event.
-
-   This event is sent when the view is to be closed, for example when the user
-   clicks the close button.
-
-   This event type has no extra fields.
-*/
-typedef PuglAnyEvent PuglCloseEvent;
-
-/**
-   @}
-   @defgroup pugl_update_events Update Events
-   @{
-*/
-
-/**
-   View update event.
-
-   This event is sent to every view near the end of a main loop iteration when
-   any pending exposures are about to be redrawn.  It is typically used to mark
-   regions to expose with puglObscureView().  For
-   example, to continuously animate, obscure the view when an update event is
-   received, and it will receive an expose event shortly afterwards.
-*/
-typedef PuglAnyEvent PuglUpdateEvent;
-
-/**
-   Expose event for when a region must be redrawn.
-
-   When an expose event is received, the graphics context is active, and the
-   view must draw the entire specified region.  The contents of the region are
-   undefined, there is no preservation of anything drawn previously.
-*/
-typedef struct {
-  PuglEventType  type;   ///< #PUGL_EXPOSE
-  PuglEventFlags flags;  ///< Bitwise OR of #PuglEventFlag values
-  PuglCoord      x;      ///< View-relative top-left X coordinate of region
-  PuglCoord      y;      ///< View-relative top-left Y coordinate of region
-  PuglSpan       width;  ///< Width of exposed region
-  PuglSpan       height; ///< Height of exposed region
-} PuglExposeEvent;
-
-/**
-   @}
-   @defgroup pugl_keyboard_events Keyboard Events
-   @{
-*/
-
-/**
-   Keyboard key codepoints.
-
-   All keys are identified by a Unicode code point in PuglKeyEvent::key.  This
-   enumeration defines constants for special keys that do not have a standard
-   code point, and some convenience constants for control characters.  Note
-   that all keys are handled in the same way, this enumeration is just for
-   convenience when writing hard-coded key bindings.
-
-   Keys that do not have a standard code point use values in the Private Use
-   Area in the Basic Multilingual Plane (`U+E000` to `U+F8FF`).  Applications
-   must take care to not interpret these values beyond key detection, the
-   mapping used here is arbitrary and specific to Pugl.
-*/
-typedef enum {
-  PUGL_KEY_NONE          = 0U,      ///< Sentinel value for no key
-  PUGL_KEY_BACKSPACE     = 0x0008U, ///< Backspace
-  PUGL_KEY_TAB           = 0x0009U, ///< Tab
-  PUGL_KEY_ENTER         = 0x000DU, ///< Enter
-  PUGL_KEY_ESCAPE        = 0x001BU, ///< Escape
-  PUGL_KEY_DELETE        = 0x007FU, ///< Delete
-  PUGL_KEY_SPACE         = 0x0020U, ///< Space
-  PUGL_KEY_F1            = 0xE000U, ///< F1
-  PUGL_KEY_F2            = 0xE001U, ///< F2
-  PUGL_KEY_F3            = 0xE002U, ///< F3
-  PUGL_KEY_F4            = 0xE003U, ///< F4
-  PUGL_KEY_F5            = 0xE004U, ///< F5
-  PUGL_KEY_F6            = 0xE005U, ///< F6
-  PUGL_KEY_F7            = 0xE006U, ///< F7
-  PUGL_KEY_F8            = 0xE007U, ///< F8
-  PUGL_KEY_F9            = 0xE008U, ///< F9
-  PUGL_KEY_F10           = 0xE009U, ///< F10
-  PUGL_KEY_F11           = 0xE010U, ///< F11
-  PUGL_KEY_F12           = 0xE011U, ///< F12
-  PUGL_KEY_PAGE_UP       = 0xE031U, ///< Page Up
-  PUGL_KEY_PAGE_DOWN     = 0xE032U, ///< Page Down
-  PUGL_KEY_END           = 0xE033U, ///< End
-  PUGL_KEY_HOME          = 0xE034U, ///< Home
-  PUGL_KEY_LEFT          = 0xE035U, ///< Left
-  PUGL_KEY_UP            = 0xE036U, ///< Up
-  PUGL_KEY_RIGHT         = 0xE037U, ///< Right
-  PUGL_KEY_DOWN          = 0xE038U, ///< Down
-  PUGL_KEY_PRINT_SCREEN  = 0xE041U, ///< Print Screen
-  PUGL_KEY_INSERT        = 0xE042U, ///< Insert
-  PUGL_KEY_PAUSE         = 0xE043U, ///< Pause/Break
-  PUGL_KEY_MENU          = 0xE044U, ///< Menu
-  PUGL_KEY_NUM_LOCK      = 0xE045U, ///< Num Lock
-  PUGL_KEY_SCROLL_LOCK   = 0xE046U, ///< Scroll Lock
-  PUGL_KEY_CAPS_LOCK     = 0xE047U, ///< Caps Lock
-  PUGL_KEY_SHIFT_L       = 0xE051U, ///< Left Shift
-  PUGL_KEY_SHIFT_R       = 0xE052U, ///< Right Shift
-  PUGL_KEY_CTRL_L        = 0xE053U, ///< Left Control
-  PUGL_KEY_CTRL_R        = 0xE054U, ///< Right Control
-  PUGL_KEY_ALT_L         = 0xE055U, ///< Left Alt
-  PUGL_KEY_ALT_R         = 0xE056U, ///< Right Alt / AltGr
-  PUGL_KEY_SUPER_L       = 0xE057U, ///< Left Super
-  PUGL_KEY_SUPER_R       = 0xE058U, ///< Right Super
-  PUGL_KEY_PAD_0         = 0xE060U, ///< Keypad 0
-  PUGL_KEY_PAD_1         = 0xE061U, ///< Keypad 1
-  PUGL_KEY_PAD_2         = 0xE062U, ///< Keypad 2
-  PUGL_KEY_PAD_3         = 0xE063U, ///< Keypad 3
-  PUGL_KEY_PAD_4         = 0xE064U, ///< Keypad 4
-  PUGL_KEY_PAD_5         = 0xE065U, ///< Keypad 5
-  PUGL_KEY_PAD_6         = 0xE066U, ///< Keypad 6
-  PUGL_KEY_PAD_7         = 0xE067U, ///< Keypad 7
-  PUGL_KEY_PAD_8         = 0xE068U, ///< Keypad 8
-  PUGL_KEY_PAD_9         = 0xE069U, ///< Keypad 9
-  PUGL_KEY_PAD_ENTER     = 0xE070U, ///< Keypad Enter
-  PUGL_KEY_PAD_PAGE_UP   = 0xE071U, ///< Keypad Page Up
-  PUGL_KEY_PAD_PAGE_DOWN = 0xE072U, ///< Keypad Page Down
-  PUGL_KEY_PAD_END       = 0xE073U, ///< Keypad End
-  PUGL_KEY_PAD_HOME      = 0xE074U, ///< Keypad Home
-  PUGL_KEY_PAD_LEFT      = 0xE075U, ///< Keypad Left
-  PUGL_KEY_PAD_UP        = 0xE076U, ///< Keypad Up
-  PUGL_KEY_PAD_RIGHT     = 0xE077U, ///< Keypad Right
-  PUGL_KEY_PAD_DOWN      = 0xE078U, ///< Keypad Down
-  PUGL_KEY_PAD_CLEAR     = 0xE09DU, ///< Keypad Clear/Begin
-  PUGL_KEY_PAD_INSERT    = 0xE09EU, ///< Keypad Insert
-  PUGL_KEY_PAD_DELETE    = 0xE09FU, ///< Keypad Delete
-  PUGL_KEY_PAD_EQUAL     = 0xE0A0U, ///< Keypad Equal
-  PUGL_KEY_PAD_MULTIPLY  = 0xE0AAU, ///< Keypad Multiply
-  PUGL_KEY_PAD_ADD       = 0xE0ABU, ///< Keypad Add
-  PUGL_KEY_PAD_SEPARATOR = 0xE0ACU, ///< Keypad Separator
-  PUGL_KEY_PAD_SUBTRACT  = 0xE0ADU, ///< Keypad Subtract
-  PUGL_KEY_PAD_DECIMAL   = 0xE0AEU, ///< Keypad Decimal
-  PUGL_KEY_PAD_DIVIDE    = 0xE0AFU, ///< Keypad Divide
-} PuglKey;
-
-/// Keyboard modifier flags
-typedef enum {
-  PUGL_MOD_SHIFT       = 1U << 0U, ///< Shift pressed
-  PUGL_MOD_CTRL        = 1U << 1U, ///< Control pressed
-  PUGL_MOD_ALT         = 1U << 2U, ///< Alt/Option pressed
-  PUGL_MOD_SUPER       = 1U << 3U, ///< Super/Command/Windows pressed
-  PUGL_MOD_NUM_LOCK    = 1U << 4U, ///< Num lock enabled
-  PUGL_MOD_SCROLL_LOCK = 1U << 5U, ///< Scroll lock enabled
-  PUGL_MOD_CAPS_LOCK   = 1U << 6U, ///< Caps lock enabled
-} PuglMod;
-
-/// Bitwise OR of #PuglMod values
-typedef uint32_t PuglMods;
-
-/**
-   Keyboard focus event.
-
-   This event is sent whenever the view gains or loses the keyboard focus.  The
-   view with the keyboard focus will receive any key press or release events.
-*/
-typedef struct {
-  PuglEventType    type;  ///< #PUGL_FOCUS_IN or #PUGL_FOCUS_OUT
-  PuglEventFlags   flags; ///< Bitwise OR of #PuglEventFlag values
-  PuglCrossingMode mode;  ///< Reason for focus change
-} PuglFocusEvent;
-
-/**
-   Key press or release event.
-
-   This event represents low-level key presses and releases.  This can be used
-   for "direct" keyboard handling like key bindings, but must not be
-   interpreted as text input.
-
-   Keys are represented portably as Unicode code points, using the "natural"
-   code point for the key where possible (see #PuglKey for details).  The `key`
-   field is the code for the pressed key, without any modifiers applied.  For
-   example, a press or release of the 'A' key will have `key` 97 ('a')
-   regardless of whether shift or control are being held.
-
-   Alternatively, the raw `keycode` can be used to work directly with physical
-   keys, but note that this value is not portable and differs between platforms
-   and hardware.
-*/
-typedef struct {
-  PuglEventType  type;    ///< #PUGL_KEY_PRESS or #PUGL_KEY_RELEASE
-  PuglEventFlags flags;   ///< Bitwise OR of #PuglEventFlag values
-  double         time;    ///< Time in seconds
-  double         x;       ///< View-relative X coordinate
-  double         y;       ///< View-relative Y coordinate
-  double         xRoot;   ///< Root-relative X coordinate
-  double         yRoot;   ///< Root-relative Y coordinate
-  PuglMods       state;   ///< Bitwise OR of #PuglMod flags
-  uint32_t       keycode; ///< Raw key code
-  uint32_t       key;     ///< Unshifted Unicode character code, or 0
-} PuglKeyEvent;
-
-/**
-   Character input event.
-
-   This event represents text input, usually as the result of a key press.  The
-   text is given both as a Unicode character code and a UTF-8 string.
-
-   Note that this event is generated by the platform's input system, so there
-   is not necessarily a direct correspondence between text events and physical
-   key presses.  For example, with some input methods a sequence of several key
-   presses will generate a single character.
-*/
-typedef struct {
-  PuglEventType  type;      ///< #PUGL_TEXT
-  PuglEventFlags flags;     ///< Bitwise OR of #PuglEventFlag values
-  double         time;      ///< Time in seconds
-  double         x;         ///< View-relative X coordinate
-  double         y;         ///< View-relative Y coordinate
-  double         xRoot;     ///< Root-relative X coordinate
-  double         yRoot;     ///< Root-relative Y coordinate
-  PuglMods       state;     ///< Bitwise OR of #PuglMod flags
-  uint32_t       keycode;   ///< Raw key code
-  uint32_t       character; ///< Unicode character code
-  char           string[8]; ///< UTF-8 string
-} PuglTextEvent;
-
-/**
-   @}
-   @defgroup pugl_pointer_events Pointer Events
-   @{
-*/
-
-/**
-   Scroll direction.
-
-   Describes the direction of a #PuglScrollEvent along with whether the scroll
-   is a "smooth" scroll.  The discrete directions are for devices like mouse
-   wheels with constrained axes, while a smooth scroll is for those with
-   arbitrary scroll direction freedom, like some touchpads.
-*/
-typedef enum {
-  PUGL_SCROLL_UP,     ///< Scroll up
-  PUGL_SCROLL_DOWN,   ///< Scroll down
-  PUGL_SCROLL_LEFT,   ///< Scroll left
-  PUGL_SCROLL_RIGHT,  ///< Scroll right
-  PUGL_SCROLL_SMOOTH, ///< Smooth scroll in any direction
-} PuglScrollDirection;
-
-/**
-   Pointer enter or leave event.
-
-   This event is sent when the pointer enters or leaves the view.  This can
-   happen for several reasons (not just the user dragging the pointer over the
-   window edge), as described by the `mode` field.
-*/
-typedef struct {
-  PuglEventType    type;  ///< #PUGL_POINTER_IN or #PUGL_POINTER_OUT
-  PuglEventFlags   flags; ///< Bitwise OR of #PuglEventFlag values
-  double           time;  ///< Time in seconds
-  double           x;     ///< View-relative X coordinate
-  double           y;     ///< View-relative Y coordinate
-  double           xRoot; ///< Root-relative X coordinate
-  double           yRoot; ///< Root-relative Y coordinate
-  PuglMods         state; ///< Bitwise OR of #PuglMod flags
-  PuglCrossingMode mode;  ///< Reason for crossing
-} PuglCrossingEvent;
-
-/**
-   Button press or release event.
-
-   Button numbers start from 0, and are ordered: primary, secondary, middle.
-   So, on a typical right-handed mouse, the button numbers are:
-
-   Left: 0
-   Right: 1
-   Middle (often a wheel): 2
-
-   Higher button numbers are reported in the same order they are represented on
-   the system.  There is no universal standard here, but buttons 3 and 4 are
-   typically a pair of buttons or a rocker, which are usually bound to "back"
-   and "forward" operations.
-
-   Note that these numbers may differ from those used on the underlying
-   platform, since they are manipulated to provide a consistent portable API.
-*/
-typedef struct {
-  PuglEventType  type;   ///< #PUGL_BUTTON_PRESS or #PUGL_BUTTON_RELEASE
-  PuglEventFlags flags;  ///< Bitwise OR of #PuglEventFlag values
-  double         time;   ///< Time in seconds
-  double         x;      ///< View-relative X coordinate
-  double         y;      ///< View-relative Y coordinate
-  double         xRoot;  ///< Root-relative X coordinate
-  double         yRoot;  ///< Root-relative Y coordinate
-  PuglMods       state;  ///< Bitwise OR of #PuglMod flags
-  uint32_t       button; ///< Button number starting from 0
-} PuglButtonEvent;
-
-/**
-   Pointer motion event.
-*/
-typedef struct {
-  PuglEventType  type;  ///< #PUGL_MOTION
-  PuglEventFlags flags; ///< Bitwise OR of #PuglEventFlag values
-  double         time;  ///< Time in seconds
-  double         x;     ///< View-relative X coordinate
-  double         y;     ///< View-relative Y coordinate
-  double         xRoot; ///< Root-relative X coordinate
-  double         yRoot; ///< Root-relative Y coordinate
-  PuglMods       state; ///< Bitwise OR of #PuglMod flags
-} PuglMotionEvent;
-
-/**
-   Scroll event.
-
-   The scroll distance is expressed in "lines", an arbitrary unit that
-   corresponds to a single tick of a detented mouse wheel.  For example, `dy` =
-   1.0 scrolls 1 line up.  Some systems and devices support finer resolution
-   and/or higher values for fast scrolls, so programs should handle any value
-   gracefully.
-*/
-typedef struct {
-  PuglEventType       type;      ///< #PUGL_SCROLL
-  PuglEventFlags      flags;     ///< Bitwise OR of #PuglEventFlag values
-  double              time;      ///< Time in seconds
-  double              x;         ///< View-relative X coordinate
-  double              y;         ///< View-relative Y coordinate
-  double              xRoot;     ///< Root-relative X coordinate
-  double              yRoot;     ///< Root-relative Y coordinate
-  PuglMods            state;     ///< Bitwise OR of #PuglMod flags
-  PuglScrollDirection direction; ///< Scroll direction
-  double              dx;        ///< Scroll X distance in lines
-  double              dy;        ///< Scroll Y distance in lines
-} PuglScrollEvent;
-
-/**
-   @}
-   @defgroup pugl_custom_events Custom Events
-   @{
-*/
-
-/**
-   Custom client message event.
-
-   This can be used to send a custom message to a view, which is delivered via
-   the window system and processed in the event loop as usual.  Among other
-   things, this makes it possible to wake up the event loop for any reason.
-*/
-typedef struct {
-  PuglEventType  type;  ///< #PUGL_CLIENT
-  PuglEventFlags flags; ///< Bitwise OR of #PuglEventFlag values
-  uintptr_t      data1; ///< Client-specific data
-  uintptr_t      data2; ///< Client-specific data
-} PuglClientEvent;
-
-/**
-   Timer event.
-
-   This event is sent at the regular interval specified in the call to
-   puglStartTimer() that activated it.
-
-   The `id` is the application-specific ID given to puglStartTimer() which
-   distinguishes this timer from others.  It should always be checked in the
-   event handler, even in applications that register only one timer.
-*/
-typedef struct {
-  PuglEventType  type;  ///< #PUGL_TIMER
-  PuglEventFlags flags; ///< Bitwise OR of #PuglEventFlag values
-  uintptr_t      id;    ///< Timer ID
-} PuglTimerEvent;
-
-/**
-   @}
-   @defgroup pugl_clipboard_events Clipboard Events
-   @{
-*/
-
-/**
-   Clipboard data offer event.
-
-   This event is sent when a clipboard has data present, possibly with several
-   datatypes.  While handling this event, the types can be investigated with
-   puglGetClipboardType() to decide whether to accept the offer with
-   puglAcceptOffer().
-*/
-typedef struct {
-  PuglEventType  type;  ///< #PUGL_DATA_OFFER
-  PuglEventFlags flags; ///< Bitwise OR of #PuglEventFlag values
-  double         time;  ///< Time in seconds
-} PuglDataOfferEvent;
-
-/**
-   Clipboard data event.
-
-   This event is sent after accepting a data offer when the data has been
-   retrieved and converted.  While handling this event, the data can be
-   accessed with puglGetClipboard().
-*/
-typedef struct {
-  PuglEventType  type;      ///< #PUGL_DATA
-  PuglEventFlags flags;     ///< Bitwise OR of #PuglEventFlag values
-  double         time;      ///< Time in seconds
-  uint32_t       typeIndex; ///< Index of datatype
-} PuglDataEvent;
-
-/**
-   @}
-*/
-
-/**
-   View event.
-
-   This is a union of all event types.  The type must be checked to determine
-   which fields are safe to access.  A pointer to PuglEvent can either be cast
-   to the appropriate type, or the union members used.
-
-   The graphics system may only be accessed when handling certain events.  The
-   graphics context is active for #PUGL_REALIZE, #PUGL_UNREALIZE,
-   #PUGL_CONFIGURE, and #PUGL_EXPOSE, but only enabled for drawing for
-   #PUGL_EXPOSE.
-*/
-typedef union {
-  PuglAnyEvent       any;       ///< Valid for all event types
-  PuglEventType      type;      ///< Event type
-  PuglButtonEvent    button;    ///< #PUGL_BUTTON_PRESS, #PUGL_BUTTON_RELEASE
-  PuglConfigureEvent configure; ///< #PUGL_CONFIGURE
-  PuglExposeEvent    expose;    ///< #PUGL_EXPOSE
-  PuglKeyEvent       key;       ///< #PUGL_KEY_PRESS, #PUGL_KEY_RELEASE
-  PuglTextEvent      text;      ///< #PUGL_TEXT
-  PuglCrossingEvent  crossing;  ///< #PUGL_POINTER_IN, #PUGL_POINTER_OUT
-  PuglMotionEvent    motion;    ///< #PUGL_MOTION
-  PuglScrollEvent    scroll;    ///< #PUGL_SCROLL
-  PuglFocusEvent     focus;     ///< #PUGL_FOCUS_IN, #PUGL_FOCUS_OUT
-  PuglClientEvent    client;    ///< #PUGL_CLIENT
-  PuglTimerEvent     timer;     ///< #PUGL_TIMER
-  PuglDataOfferEvent offer;     ///< #PUGL_DATA_OFFER
-  PuglDataEvent      data;      ///< #PUGL_DATA
-} PuglEvent;
-
-/**
-   @}
-   @defgroup pugl_status Status
-
-   Most functions return a status code which can be used to check for errors.
-
-   @{
-*/
-
-/// Return status code
-typedef enum {
-  PUGL_SUCCESS,               ///< Success
-  PUGL_FAILURE,               ///< Non-fatal failure
-  PUGL_UNKNOWN_ERROR,         ///< Unknown system error
-  PUGL_BAD_BACKEND,           ///< Invalid or missing backend
-  PUGL_BAD_CONFIGURATION,     ///< Invalid view configuration
-  PUGL_BAD_PARAMETER,         ///< Invalid parameter
-  PUGL_BACKEND_FAILED,        ///< Backend initialization failed
-  PUGL_REGISTRATION_FAILED,   ///< Class registration failed
-  PUGL_REALIZE_FAILED,        ///< System view realization failed
-  PUGL_SET_FORMAT_FAILED,     ///< Failed to set pixel format
-  PUGL_CREATE_CONTEXT_FAILED, ///< Failed to create drawing context
-  PUGL_UNSUPPORTED,           ///< Unsupported operation
-  PUGL_NO_MEMORY,             ///< Failed to allocate memory
-} PuglStatus;
-
-/**
-   @}
-   @defgroup pugl_world World
-
-   The top-level context of a Pugl application or plugin.
-
-   The world contains all library-wide state.  There is no static data in Pugl,
-   so it is safe to use multiple worlds in a single process.  This is to
-   facilitate plugins or other situations where it is not possible to share a
-   world, but a single world should be shared for all views where possible.
-
-   @{
-*/
-
-/**
-   The "world" of application state.
-
-   The world represents everything that is not associated with a particular
-   view.  Several worlds can be created in a single process, but code using
-   different worlds must be isolated so they are never mixed.  Views are
-   strongly associated with the world they were created in.
-*/
-typedef struct PuglWorldImpl PuglWorld;
-
-/// The type of a World
-typedef enum {
-  PUGL_PROGRAM, ///< Top-level application
-  PUGL_MODULE,  ///< Plugin or module within a larger application
-} PuglWorldType;
-
-/// World flags
-typedef enum {
-  /**
-     Set up support for threads if necessary.
-
-     X11: Calls XInitThreads() which is required for some drivers.
-  */
-  PUGL_WORLD_THREADS = 1U << 0U,
-} PuglWorldFlag;
-
-/// Bitwise OR of #PuglWorldFlag values
-typedef uint32_t PuglWorldFlags;
-
-/**
-   Create a new world.
-
-   @param type The type, which dictates what this world is responsible for.
-   @param flags Flags to control world features.
-   @return A new world, which must be later freed with puglFreeWorld().
-*/
-PUGL_MALLOC_FUNC PuglWorld*
-puglNewWorld(PuglWorldType type, PuglWorldFlags flags);
-
-/// Free a world allocated with puglNewWorld()
-void
-puglFreeWorld(PuglWorld* world);
-
-/**
-   Return a pointer to the native handle of the world.
-
-   X11: Returns a pointer to the `Display`.
-
-   MacOS: Returns a pointer to the `NSApplication`.
-
-   Windows: Returns the `HMODULE` of the calling process.
-*/
-void*
-puglGetNativeWorld(PuglWorld* world);
-
-/**
-   Set a string property to configure the world or application.
-
-   The string value only needs to be valid for the duration of this call, it
-   will be copied if necessary.
-*/
-PuglStatus
-puglSetWorldString(PuglWorld* world, PuglStringHint key, const char* value);
-
-/**
-   Update by processing events from the window system.
-
-   This function is a single iteration of the main loop, and should be called
-   repeatedly to update all views.
-
-   If `timeout` is zero, then this function will not block.  Plugins should
-   always use a timeout of zero to avoid blocking the host.
-
-   If a positive `timeout` is given, then events will be processed for that
-   amount of time, starting from when this function was called.
-
-   If a negative `timeout` is given, this function will block indefinitely
-   until an event occurs.
-
-   For continuously animating programs, a timeout that is a reasonable fraction
-   of the ideal frame period should be used, to minimize input latency by
-   ensuring that as many input events are consumed as possible before drawing.
-
-   @return #PUGL_SUCCESS if events are read, #PUGL_FAILURE if no events are
-   read, or an error.
-*/
-PuglStatus
-puglUpdate(PuglWorld* world, double timeout);
-
-/**
-   @}
-   @defgroup pugl_view View
-
-   A drawable region that receives events.
-
-   A view can be thought of as a window, but does not necessarily correspond to
-   a top-level window in a desktop environment.  For example, a view can be
-   embedded in some other window, or represent an embedded system where there
-   is no concept of multiple windows at all.
-
-   @{
-*/
-
-/// A drawable region that receives events
-typedef struct PuglViewImpl PuglView;
-
-/**
-   A graphics backend.
-
-   The backend dictates how graphics are set up for a view, and how drawing is
-   performed.  A backend must be set by calling puglSetBackend() before
-   realising a view.
-
-   If you are using a local copy of Pugl, it is possible to implement a custom
-   backend.  See the definition of `PuglBackendImpl` in the source code for
-   details.
-*/
-typedef struct PuglBackendImpl PuglBackend;
-
-/**
-   A native view handle.
-
-   X11: This is a `Window`.
-
-   MacOS: This is a pointer to an `NSView*`.
-
-   Windows: This is a `HWND`.
-*/
-typedef uintptr_t PuglNativeView;
-
-/// Handle for a view's opaque user data
-typedef void* PuglHandle;
-
-/// An integer hint for configuring a view
-typedef enum {
-  PUGL_CONTEXT_API,           ///< OpenGL render API (GL/GLES)
-  PUGL_CONTEXT_VERSION_MAJOR, ///< OpenGL context major version
-  PUGL_CONTEXT_VERSION_MINOR, ///< OpenGL context minor version
-  PUGL_CONTEXT_PROFILE,       ///< OpenGL context profile (core/compatibility)
-  PUGL_CONTEXT_DEBUG,         ///< OpenGL context debugging enabled
-  PUGL_RED_BITS,              ///< Number of bits for red channel
-  PUGL_GREEN_BITS,            ///< Number of bits for green channel
-  PUGL_BLUE_BITS,             ///< Number of bits for blue channel
-  PUGL_ALPHA_BITS,            ///< Number of bits for alpha channel
-  PUGL_DEPTH_BITS,            ///< Number of bits for depth buffer
-  PUGL_STENCIL_BITS,          ///< Number of bits for stencil buffer
-  PUGL_SAMPLE_BUFFERS,        ///< Number of sample buffers (AA)
-  PUGL_SAMPLES,               ///< Number of samples per pixel (AA)
-  PUGL_DOUBLE_BUFFER,         ///< True if double buffering should be used
-  PUGL_SWAP_INTERVAL,         ///< Number of frames between buffer swaps
-  PUGL_RESIZABLE,             ///< True if view should be resizable
-} PuglViewHint;
-
-/// The number of #PuglViewHint values
-#define PUGL_NUM_VIEW_HINTS ((unsigned)PUGL_RESIZABLE + 1U)
-
-/// A special view hint value
-typedef enum {
-  PUGL_DONT_CARE                    = -1, ///< Generic trinary: unset
-  PUGL_FALSE                        = 0,  ///< Generic trinary: false
-  PUGL_TRUE                         = 1,  ///< Generic trinary: true
-  PUGL_OPENGL_API                   = 2,  ///< For #PUGL_CONTEXT_API
-  PUGL_OPENGL_ES_API                = 3,  ///< For #PUGL_CONTEXT_API
-  PUGL_OPENGL_CORE_PROFILE          = 4,  ///< For #PUGL_CONTEXT_PROFILE
-  PUGL_OPENGL_COMPATIBILITY_PROFILE = 5,  ///< For #PUGL_CONTEXT_PROFILE
-} PuglViewHintValue;
-
-/**
-   A hint for configuring/constraining the position of a view.
-
-   The system will attempt to make the view's window adhere to these, but they
-   are suggestions, not hard constraints.  Applications should handle any view
-   position gracefully.
-
-   An unset position has `INT16_MIN` (-32768) for both `x` and `y`.  In
-   practice, set positions should be between -16000 and 16000 for portability.
-   Usually, the origin is the top left of the display, although negative
-   coordinates are possible, particularly on multi-display system.
-*/
-typedef enum {
-  /**
-     Default position.
-
-     This is used as the position during window creation as a default, if no
-     other position is specified.  It isn't necessary to set a default position
-     (unlike the default size, which is required).  If not even a default
-     position is set, then the window will be created at an arbitrary position.
-     This position is a best-effort attempt to do the most reasonable thing for
-     the initial display of the window, for example, by centering.  Note that
-     it is implementation-defined, subject to change, platform-specific, and
-     for embedded views, may no longer make sense if the parent's size is
-     adjusted.  Code that wants to make assumptions about the initial position
-     must set the default to a specific valid one, such as `{0, 0}`.
-  */
-  PUGL_DEFAULT_POSITION,
-} PuglPositionHint;
-
-/// The number of #PuglPositionHint values
-#define PUGL_NUM_POSITION_HINTS ((unsigned)PUGL_DEFAULT_POSITION + 1U)
-
-/**
-   A hint for configuring/constraining the size of a view.
-
-   The system will attempt to make the view's window adhere to these, but they
-   are suggestions, not hard constraints.  Applications should handle any view
-   size gracefully.
-*/
-typedef enum {
-  /**
-     Default size.
-
-     This is used as the size during window creation as a default, if no other
-     size is specified.
-  */
-  PUGL_DEFAULT_SIZE,
-
-  /**
-     Current size.
-
-     This reflects the current size of the view, which may be different from
-     the default size if the view is resizable.  Typically, it overrides the
-     default size.
-  */
-  PUGL_CURRENT_SIZE,
-
-  /**
-     Minimum size.
-
-     If set, the view's size should be constrained to be at least this large.
-  */
-  PUGL_MIN_SIZE,
-
-  /**
-     Maximum size.
-
-     If set, the view's size should be constrained to be at most this large.
-  */
-  PUGL_MAX_SIZE,
-
-  /**
-     Fixed aspect ratio.
-
-     If set, the view's size should be constrained to this aspect ratio.
-  */
-  PUGL_FIXED_ASPECT,
-} PuglSizeHint;
-
-/// The number of #PuglSizeHint values
-#define PUGL_NUM_SIZE_HINTS ((unsigned)PUGL_FIXED_ASPECT + 1U)
-
-/// A function called when an event occurs
-typedef PuglStatus (*PuglEventFunc)(PuglView* view, const PuglEvent* event);
-
-/**
-   @defgroup pugl_setup Setup
-   Functions for creating and destroying a view.
-   @{
-*/
-
-/**
-   Create a new view.
-
-   A newly created view does not correspond to a real system view or window.
-   It must first be configured, then the system view can be created with
-   puglRealize().
-*/
-PUGL_MALLOC_FUNC PuglView*
-puglNewView(PuglWorld* world);
-
-/// Free a view created with puglNewView()
-void
-puglFreeView(PuglView* view);
-
-/// Return the world that `view` is a part of
-PuglWorld*
-puglGetWorld(PuglView* view);
-
-/**
-   Set the user data for a view.
-
-   This is usually a pointer to a struct that contains all the state which must
-   be accessed by a view.  Everything needed to process events should be stored
-   here, not in static variables.
-
-   The handle is opaque to Pugl and is not interpreted in any way.
-*/
-void
-puglSetHandle(PuglView* view, PuglHandle handle);
-
-/// Get the user data for a view
-PuglHandle
-puglGetHandle(PuglView* view);
-
-/**
-   Set the graphics backend to use for a view.
-
-   This must be called once to set the graphics backend before calling
-   puglRealize().
-
-   Pugl includes the following backends:
-
-   - puglCairoBackend()
-   - puglGlBackend()
-   - puglVulkanBackend()
-
-   Note that backends are modular and not compiled into the main Pugl library
-   to avoid unnecessary dependencies.  To use a particular backend,
-   applications must link against the appropriate backend library, or be sure
-   to compile in the appropriate code if using a local copy of Pugl.
-*/
-PuglStatus
-puglSetBackend(PuglView* view, const PuglBackend* backend);
-
-/// Set the function to call when an event occurs
-PuglStatus
-puglSetEventFunc(PuglView* view, PuglEventFunc eventFunc);
-
-/**
-   Set a hint to configure view properties.
-
-   This only has an effect when called before puglRealize().
-*/
-PuglStatus
-puglSetViewHint(PuglView* view, PuglViewHint hint, int value);
-
-/**
-   Set a string property to configure view properties.
-
-   This is similar to puglSetViewHint() but sets hints with string values.  The
-   string value only needs to be valid for the duration of this call, it will
-   be copied if necessary.
-*/
-PuglStatus
-puglSetViewString(PuglView* view, PuglStringHint key, const char* value);
-
-/**
-   Return the scale factor of the view.
-
-   This factor describe how large UI elements (especially text) should be
-   compared to "normal".  For example, 2.0 means the UI should be drawn twice
-   as large.
-
-   "Normal" is loosely defined, but means a good size on a "standard DPI"
-   display (around 96 DPI).  In other words, the scale 1.0 should have text
-   that is reasonably sized on a 96 DPI display, and the scale 2.0 should have
-   text twice that large.
-*/
-double
-puglGetScaleFactor(const PuglView* view);
-
-/**
-   @}
-   @defgroup pugl_frame Frame
-   Functions for working with the position and size of a view.
-   @{
-*/
-
-/**
-   Set a position hint for the view.
-
-   This can be used to set the default or current position of a view.
-
-   This should be called before puglRealize() so the initial window for the
-   view can be configured correctly.  It may also be used dynamically after the
-   window is realized, for some hints.
-
-   @return An error code on failure, but always succeeds if the view is not yet
-   realized.
-*/
-PuglStatus
-puglSetPositionHint(PuglView* view, PuglPositionHint hint, int x, int y);
-
-/**
-   Set a size hint for the view.
-
-   This can be used to set the default, current, minimum, and maximum size of a
-   view, as well as the supported range of aspect ratios.
-
-   This should be called before puglRealize() so the initial window for the
-   view can be configured correctly.  It may also be used dynamically after the
-   window is realized, for some hints.
-
-   @return An error code on failure, but always succeeds if the view is not yet
-   realized.
-*/
-PuglStatus
-puglSetSizeHint(PuglView*    view,
-                PuglSizeHint hint,
-                unsigned     width,
-                unsigned     height);
-
-/**
-   @}
-   @defgroup pugl_window Window
-   Functions to control the top-level window of a view.
-   @{
-*/
-
-/**
-   Set the parent for embedding a view in an existing window.
-
-   This must be called before puglRealize(), reparenting is not supported.
-*/
-PuglStatus
-puglSetParent(PuglView* view, PuglNativeView parent);
-
-/// Return the parent window this view is embedded in, or null
-PuglNativeView
-puglGetParent(const PuglView* view);
-
-/**
-   Realize a view by creating a corresponding system view or window.
-
-   After this call, the (initially invisible) underlying system view exists and
-   can be accessed with puglGetNativeView().
-
-   The view should be fully configured using the above functions before this is
-   called.  This function may only be called once per view.
-*/
-PuglStatus
-puglRealize(PuglView* view);
-
-/**
-   Unrealize a view by destroying the corresponding system view or window.
-
-   This is the inverse of puglRealize().  After this call, the view no longer
-   corresponds to a real system view, and can be realized again later.
-*/
-PuglStatus
-puglUnrealize(PuglView* view);
-
-/// A command to control the behaviour of puglShow()
-typedef enum {
-  /**
-     Realize and show the window without intentionally raising it.
-
-     This will weakly "show" the window but without making any effort to raise
-     it.  Depending on the platform or system configuration, the window may be
-     raised above some others regardless.
-  */
-  PUGL_SHOW_PASSIVE,
-
-  /**
-     Raise the window to the top of the application's stack.
-
-     This is the normal "well-behaved" way to show and raise the window, which
-     should be used in most cases.
-  */
-  PUGL_SHOW_RAISE,
-} PuglShowCommand;
-
-/**
-   Show the view.
-
-   If the view has not yet been realized, the first call to this function will
-   do so automatically.
-
-   If the view is currently hidden, it will be shown and possibly raised to the
-   top depending on the platform.
-*/
-PuglStatus
-puglShow(PuglView* view, PuglShowCommand command);
-
-/// Hide the current window
-PuglStatus
-puglHide(PuglView* view);
-
-/// Return true iff the view is currently visible
-bool
-puglGetVisible(const PuglView* view);
-
-/// Return the native window handle
-PuglNativeView
-puglGetNativeView(PuglView* view);
-
-/**
-   @}
-   @defgroup pugl_graphics Graphics
-   Functions for working with the graphics context and scheduling redisplays.
-   @{
-*/
-
-/**
-   Request a redisplay for the entire view.
-
-   This will cause an expose event to be dispatched later.  If called from
-   within the event handler, the expose should arrive at the end of the current
-   event loop iteration, though this is not strictly guaranteed on all
-   platforms.  If called elsewhere, an expose will be enqueued to be processed
-   in the next event loop iteration.
-*/
-PuglStatus
-puglObscureView(PuglView* view);
-
-/**
-   @}
-   @defgroup pugl_interaction Interaction
-   Functions for interacting with the user and window system.
-   @{
-*/
-
-/**
-   A mouse cursor type.
-
-   This is a portable subset of mouse cursors that exist on X11, MacOS, and
-   Windows.
-*/
-typedef enum {
-  PUGL_CURSOR_ARROW,              ///< Default pointing arrow
-  PUGL_CURSOR_CARET,              ///< Caret (I-Beam) for text entry
-  PUGL_CURSOR_CROSSHAIR,          ///< Cross-hair
-  PUGL_CURSOR_HAND,               ///< Hand with a pointing finger
-  PUGL_CURSOR_NO,                 ///< Operation not allowed
-  PUGL_CURSOR_LEFT_RIGHT,         ///< Left/right arrow for horizontal resize
-  PUGL_CURSOR_UP_DOWN,            ///< Up/down arrow for vertical resize
-  PUGL_CURSOR_UP_LEFT_DOWN_RIGHT, ///< Diagonal arrow for down/right resize
-  PUGL_CURSOR_UP_RIGHT_DOWN_LEFT, ///< Diagonal arrow for down/left resize
-  PUGL_CURSOR_ALL_SCROLL,         ///< Omnidirectional "arrow" for scrolling
-} PuglCursor;
-
-/// The number of #PuglCursor values
-#define PUGL_NUM_CURSORS ((unsigned)PUGL_CURSOR_ALL_SCROLL + 1U)
-
-/**
-   Return true if the event is wanted. Will either be a PUGL_TEXT or PUGL_KEY_*.
-*/
-typedef bool (*PuglKeyboardEventFilter)(PuglView* view, const PuglEvent* event);
-
-/**
-   Request all keyboard input events.
-
-   This tries to ensure that the view receives keyboard events even when they
-   might normally be intercepted or consumed by the system or other handlers.
-   This is particularly useful for audio plugins when the host blocks key
-   events from reaching the plugin.
-
-   Use the filter function to allow the exact events that you directly need,
-   allowing other handlers on the system to consume them if not.
-
-   Note that this will fail if the view is not mapped and so should not, for
-   example, be called immediately after puglShow().
-
-   @return #PUGL_SUCCESS if the focus was successfully grabbed, or an error.
-*/
-PuglStatus
-puglSetWantsAllKeyboardEvents(PuglView*               view,
-                              bool                    wantsEvents,
-                              PuglKeyboardEventFilter filterFunction);
-
-/**
-   Request data from the general copy/paste clipboard.
-
-   A #PUGL_DATA_OFFER event will be sent if data is available.
-*/
-PuglStatus
-puglPaste(PuglView* view);
-
-/**
-   Return the number of types available for the data in a clipboard.
-
-   Returns zero if the clipboard is empty.
-*/
-uint32_t
-puglGetNumClipboardTypes(const PuglView* view);
-
-/**
-   Return the identifier of a type available in a clipboard.
-
-   This is usually a MIME type, but may also be another platform-specific type
-   identifier.  Applications must ignore any type they do not recognize.
-
-   Returns null if `typeIndex` is out of bounds according to
-   puglGetNumClipboardTypes().
-*/
-const char*
-puglGetClipboardType(const PuglView* view, uint32_t typeIndex);
-
-/**
-   Accept data offered from a clipboard.
-
-   To accept data, this must be called while handling a #PUGL_DATA_OFFER event.
-   Doing so will request the data from the source as the specified type.  When
-   the data is available, a #PUGL_DATA event will be sent to the view which can
-   then retrieve the data with puglGetClipboard().
-
-   @param view The view.
-
-   @param offer The data offer event.
-
-   @param typeIndex The index of the type that the view will accept.  This is
-   the `typeIndex` argument to the call of puglGetClipboardType() that returned
-   the accepted type.
-*/
-PuglStatus
-puglAcceptOffer(PuglView*                 view,
-                const PuglDataOfferEvent* offer,
-                uint32_t                  typeIndex);
-
-/**
-   Set the clipboard contents.
-
-   This sets the system clipboard contents, which can be retrieved with
-   puglGetClipboard() or pasted into other applications.
-
-   @param view The view.
-   @param type The MIME type of the data, "text/plain" is assumed if `NULL`.
-   @param data The data to copy to the clipboard.
-   @param len The length of data in bytes (including terminator if necessary).
-*/
-PuglStatus
-puglSetClipboard(PuglView*   view,
-                 const char* type,
-                 const void* data,
-                 size_t      len);
-
-/**
-   Get the clipboard contents.
-
-   This gets the system clipboard contents, which may have been set with
-   puglSetClipboard() or copied from another application.
-
-   @param view The view.
-   @param typeIndex Index of the data type to get the item as.
-   @param[out] len Set to the length of the data in bytes.
-   @return The clipboard contents, or null.
-*/
-const void*
-puglGetClipboard(PuglView* view, uint32_t typeIndex, size_t* len);
-
-/**
-   Set the mouse cursor.
-
-   This changes the system cursor that is displayed when the pointer is inside
-   the view.  May fail if setting the cursor is not supported on this system,
-   for example if compiled on X11 without Xcursor support.
-
-   @return #PUGL_BAD_PARAMETER if the given cursor is invalid,
-   #PUGL_UNSUPPORTED if setting the cursor is not supported on this system, or
-   another error if the cursor is known but loading it fails.
-*/
-PuglStatus
-puglSetCursor(PuglView* view, PuglCursor cursor);
-
-/**
-   Activate a repeating timer event.
-
-   This starts a timer which will send a #PuglTimerEvent to `view` every
-   `timeout` seconds.  This can be used to perform some action in a view at a
-   regular interval with relatively low frequency.  Note that the frequency of
-   timer events may be limited by how often puglUpdate() is called.
-
-   If the given timer already exists, it is replaced.
-
-   @param view The view to begin sending #PUGL_TIMER events to.
-
-   @param id The identifier for this timer.  This is an application-specific ID
-   that should be a low number, typically the value of a constant or `enum`
-   that starts from 0.  There is a platform-specific limit to the number of
-   supported timers, and overhead associated with each, so applications should
-   create only a few timers and perform several tasks in one if necessary.
-
-   @param timeout The period, in seconds, of this timer.  This is not
-   guaranteed to have a resolution better than 10ms (the maximum timer
-   resolution on Windows) and may be rounded up if it is too short.  On X11 and
-   MacOS, a resolution of about 1ms can usually be relied on.
-
-   @return #PUGL_FAILURE if timers are not supported by the system,
-   #PUGL_UNKNOWN_ERROR if setting the timer failed.
-*/
-PuglStatus
-puglStartTimer(PuglView* view, uintptr_t id, double timeout);
-
-/**
-   Stop an active timer.
-
-   @param view The view that the timer is set for.
-   @param id The ID previously passed to puglStartTimer().
-
-   @return #PUGL_FAILURE if timers are not supported by this system,
-   #PUGL_UNKNOWN_ERROR if stopping the timer failed.
-*/
-PuglStatus
-puglStopTimer(PuglView* view, uintptr_t id);
-
-/**
-   Send an event to a view via the window system.
-
-   If supported, the event will be delivered to the view via the event loop
-   like other events.  Note that this function only works for certain event
-   types.
-
-   Currently, only #PUGL_CLIENT events are supported on all platforms.
-
-   X11: A #PUGL_EXPOSE event can be sent, which is similar to calling
-   puglObscureView(), but will always send a message to the X server, even
-   when called in an event handler.
-
-   @return #PUGL_UNSUPPORTED if sending events of this type is not supported,
-   #PUGL_UNKNOWN_ERROR if sending the event failed.
-*/
-PuglStatus
-puglSendEvent(PuglView* view, const PuglEvent* event);
-
-/**
-   @}
-   @}
-   @}
-*/
-
-// ===== from pugl gl.h =====
-
-// Copyright 2012-2023 David Robillard <d@drobilla.net>
-// SPDX-License-Identifier: ISC
-
-/**
-   @defgroup pugl_gl OpenGL
-   OpenGL graphics support.
-   @ingroup pugl
-   @{
-*/
-
-/**
-   OpenGL graphics backend.
-
-   Pass the returned value to puglSetBackend() to draw to a view with OpenGL.
-*/
-PUGL_CONST_FUNC const PuglBackend*
-puglGlBackend(void);
-
-/**
-   @}
-*/
-
-// ===== from pugl stub.h =====
-
-// Copyright 2019-2023 David Robillard <d@drobilla.net>
-// SPDX-License-Identifier: ISC
-
-/**
-   @defgroup pugl_stub Stub
-   Native graphics support.
-   @ingroup pugl
-   @{
-*/
-
-/**
-   Stub graphics backend accessor.
-
-   This backend just creates a simple native window without setting up any
-   portable graphics API.
-*/
-PUGL_CONST_FUNC const PuglBackend*
-puglStubBackend(void);
-
-/**
-   @}
-*/
-
+#include "base/foundation/foundation.hpp"
+
+// Cross-platform windows, input events and graphics-context setup. All sizes and positions are in physical
+// pixels. There is no static data: everything hangs off a World, so several worlds can exist in one process
+// (as happens with plugins) so long as they are never mixed.
+
+namespace windowing {
+
+// Positions are relative to the top-left of the view's parent, or of the view itself, depending on context.
+// They can be negative (multiple screens). For portability keep them between -16000 and 16000.
+struct Point {
+    s16 x;
+    s16 y;
+};
+
+// For portability keep each dimension between 1 and 10000.
+struct Area {
+    u16 width;
+    u16 height;
+};
+
+enum class StringHint : u8 {
+    // A stable identifier for the application such as "MyApp", the same for every instance. On X11 and
+    // Windows it's the class name of the windows.
+    ClassName = 1,
+
+    // Displayed to the user, in title bars and window switchers for example.
+    WindowTitle,
+
+    Count,
+};
+
+// =========================================================================================================
+// Events
+// =========================================================================================================
+
+// u32 rather than u8 so that the event structs have no padding: they are compared bytewise.
+enum class EventType : u32 {
+    Nothing,
+
+    // AnyEvent. Sent when the view is realized, before it's first displayed, with the graphics context
+    // entered.
+    Realize,
+
+    // AnyEvent. Counterpart to Realize, for freeing what was set up there. The graphics context is entered.
+    Unrealize,
+
+    Configure, // ConfigureEvent.
+
+    // AnyEvent. Sent to every view near the end of a main loop iteration, just before pending exposures are
+    // redrawn. Calling ObscureView() here gives an Expose shortly afterwards.
+    Update,
+
+    Expose, // ExposeEvent.
+    Close, // AnyEvent. The view is to be closed, for example by the user clicking the close button.
+    FocusIn, // FocusEvent.
+    FocusOut, // FocusEvent.
+    KeyPress, // KeyEvent.
+    KeyRelease, // KeyEvent.
+    Text, // TextEvent.
+    PointerIn, // CrossingEvent.
+    PointerOut, // CrossingEvent.
+    ButtonPress, // ButtonEvent.
+    ButtonRelease, // ButtonEvent.
+    Motion, // MotionEvent.
+    Scroll, // ScrollEvent.
+    Client, // ClientEvent.
+    Timer, // TimerEvent.
+
+    // AnyEvent. The window system has entered a recursive loop: the main loop is stalled and no Expose
+    // events arrive until LoopLeave. A timer can be started here to keep drawing.
+    // - macOS: while the window is being live resized.
+    // - Windows: while the window is being live resized or a menu is shown.
+    // - X11: never.
+    LoopEnter,
+
+    LoopLeave, // AnyEvent.
+    DataOffer, // DataOfferEvent.
+    Data, // DataEvent.
+};
+
+using EventFlags = u32;
+constexpr EventFlags k_event_flag_is_send_event = 1u << 0; // event is synthetic
+constexpr EventFlags k_event_flag_is_hint = 1u << 1; // event is a hint (not direct user input)
+
+enum class CrossingMode : u32 {
+    Normal, // due to pointer motion
+    Grab,
+    Ungrab,
+};
+
+// Common header for all event structs.
+struct AnyEvent {
+    EventType type;
+    EventFlags flags;
+};
+
+// Special modes and states supported by the window system.
+using ViewStyleFlags = u32;
+constexpr ViewStyleFlags k_view_style_mapped = 1u << 0; // mapped to a real window and potentially visible
+constexpr ViewStyleFlags k_view_style_modal = 1u << 1; // typically a dialog box of its transient parent
+constexpr ViewStyleFlags k_view_style_above = 1u << 2; // should be above most others
+constexpr ViewStyleFlags k_view_style_below = 1u << 3; // should be below most others
+constexpr ViewStyleFlags k_view_style_hidden = 1u << 4; // minimized, shaded, or otherwise invisible
+constexpr ViewStyleFlags k_view_style_tall = 1u << 5; // maximized to fill the screen vertically
+constexpr ViewStyleFlags k_view_style_wide = 1u << 6; // maximized to fill the screen horizontally
+constexpr ViewStyleFlags k_view_style_fullscreen = 1u << 7; // fills the entire screen with no decorations
+constexpr ViewStyleFlags k_view_style_resizing = 1u << 8; // being resized
+constexpr ViewStyleFlags k_view_style_demanding = 1u << 9; // ready for input or demanding attention
+
+// Sent whenever the view is resized or moved. The graphics context is active but not set up for drawing: it's
+// valid to adjust the OpenGL viewport for example, but not to draw anything.
+struct ConfigureEvent {
+    EventType type;
+    EventFlags flags;
+    s16 x; // parent-relative
+    s16 y;
+    u16 width;
+    u16 height;
+    ViewStyleFlags style;
+};
+
+// The graphics context is active, and the view must draw the entire region. The contents of the region are
+// undefined: nothing drawn previously is preserved.
+struct ExposeEvent {
+    EventType type;
+    EventFlags flags;
+    s16 x; // view-relative top-left of the region
+    s16 y;
+    u16 width;
+    u16 height;
+};
+
+// All keys are identified by a Unicode code point. These constants are for special keys that have no standard
+// code point, plus a few control characters for convenience. The special keys use values in the Private Use
+// Area of the Basic Multilingual Plane (U+E000 to U+F8FF): the mapping is arbitrary and specific to us, so
+// these values must not be interpreted beyond key detection.
+using Key = u32;
+constexpr Key k_key_none = 0;
+constexpr Key k_key_backspace = 0x0008;
+constexpr Key k_key_tab = 0x0009;
+constexpr Key k_key_enter = 0x000D;
+constexpr Key k_key_escape = 0x001B;
+constexpr Key k_key_delete = 0x007F;
+constexpr Key k_key_space = 0x0020;
+constexpr Key k_key_f1 = 0xE000;
+constexpr Key k_key_f2 = 0xE001;
+constexpr Key k_key_f3 = 0xE002;
+constexpr Key k_key_f4 = 0xE003;
+constexpr Key k_key_f5 = 0xE004;
+constexpr Key k_key_f6 = 0xE005;
+constexpr Key k_key_f7 = 0xE006;
+constexpr Key k_key_f8 = 0xE007;
+constexpr Key k_key_f9 = 0xE008;
+constexpr Key k_key_f10 = 0xE009;
+constexpr Key k_key_f11 = 0xE010;
+constexpr Key k_key_f12 = 0xE011;
+constexpr Key k_key_page_up = 0xE031;
+constexpr Key k_key_page_down = 0xE032;
+constexpr Key k_key_end = 0xE033;
+constexpr Key k_key_home = 0xE034;
+constexpr Key k_key_left = 0xE035;
+constexpr Key k_key_up = 0xE036;
+constexpr Key k_key_right = 0xE037;
+constexpr Key k_key_down = 0xE038;
+constexpr Key k_key_print_screen = 0xE041;
+constexpr Key k_key_insert = 0xE042;
+constexpr Key k_key_pause = 0xE043;
+constexpr Key k_key_menu = 0xE044;
+constexpr Key k_key_num_lock = 0xE045;
+constexpr Key k_key_scroll_lock = 0xE046;
+constexpr Key k_key_caps_lock = 0xE047;
+constexpr Key k_key_shift_l = 0xE051;
+constexpr Key k_key_shift_r = 0xE052;
+constexpr Key k_key_ctrl_l = 0xE053;
+constexpr Key k_key_ctrl_r = 0xE054;
+constexpr Key k_key_alt_l = 0xE055;
+constexpr Key k_key_alt_r = 0xE056; // right Alt / AltGr
+constexpr Key k_key_super_l = 0xE057;
+constexpr Key k_key_super_r = 0xE058;
+constexpr Key k_key_pad_0 = 0xE060;
+constexpr Key k_key_pad_1 = 0xE061;
+constexpr Key k_key_pad_2 = 0xE062;
+constexpr Key k_key_pad_3 = 0xE063;
+constexpr Key k_key_pad_4 = 0xE064;
+constexpr Key k_key_pad_5 = 0xE065;
+constexpr Key k_key_pad_6 = 0xE066;
+constexpr Key k_key_pad_7 = 0xE067;
+constexpr Key k_key_pad_8 = 0xE068;
+constexpr Key k_key_pad_9 = 0xE069;
+constexpr Key k_key_pad_enter = 0xE070;
+constexpr Key k_key_pad_page_up = 0xE071;
+constexpr Key k_key_pad_page_down = 0xE072;
+constexpr Key k_key_pad_end = 0xE073;
+constexpr Key k_key_pad_home = 0xE074;
+constexpr Key k_key_pad_left = 0xE075;
+constexpr Key k_key_pad_up = 0xE076;
+constexpr Key k_key_pad_right = 0xE077;
+constexpr Key k_key_pad_down = 0xE078;
+constexpr Key k_key_pad_clear = 0xE09D; // keypad Clear/Begin
+constexpr Key k_key_pad_insert = 0xE09E;
+constexpr Key k_key_pad_delete = 0xE09F;
+constexpr Key k_key_pad_equal = 0xE0A0;
+constexpr Key k_key_pad_multiply = 0xE0AA;
+constexpr Key k_key_pad_add = 0xE0AB;
+constexpr Key k_key_pad_separator = 0xE0AC;
+constexpr Key k_key_pad_subtract = 0xE0AD;
+constexpr Key k_key_pad_decimal = 0xE0AE;
+constexpr Key k_key_pad_divide = 0xE0AF;
+
+// Keyboard modifier flags.
+using Mods = u32;
+constexpr Mods k_mod_shift = 1u << 0;
+constexpr Mods k_mod_ctrl = 1u << 1;
+constexpr Mods k_mod_alt = 1u << 2; // Alt/Option
+constexpr Mods k_mod_super = 1u << 3; // Super/Command/Windows
+constexpr Mods k_mod_num_lock = 1u << 4; // enabled, rather than pressed
+constexpr Mods k_mod_scroll_lock = 1u << 5;
+constexpr Mods k_mod_caps_lock = 1u << 6;
+
+// Sent whenever the view gains or loses the keyboard focus.
+struct FocusEvent {
+    EventType type;
+    EventFlags flags;
+    CrossingMode mode;
+};
+
+// A low-level key press or release, for things like key bindings. It must not be interpreted as text input.
+struct KeyEvent {
+    EventType type;
+    EventFlags flags;
+    f64 time; // seconds
+    f64 x; // view-relative
+    f64 y;
+    f64 x_root; // root-relative
+    f64 y_root;
+    Mods state;
+
+    // Raw code of the physical key. Not portable: it differs between platforms and hardware.
+    u32 keycode;
+
+    // Unicode code point of the key without any modifiers applied, a k_key_ value, or 0. The 'A' key is 'a'
+    // (97) regardless of whether shift or control are held.
+    u32 key;
+};
+
+// Text input, usually as the result of a key press. It's generated by the platform's input system, so there's
+// not necessarily a direct correspondence with physical key presses: with some input methods a sequence of
+// several key presses generates a single character.
+struct TextEvent {
+    EventType type;
+    EventFlags flags;
+    f64 time; // seconds
+    f64 x; // view-relative
+    f64 y;
+    f64 x_root; // root-relative
+    f64 y_root;
+    Mods state;
+    u32 keycode;
+    u32 character; // Unicode code point
+    char string[8]; // UTF-8
+};
+
+// The discrete directions are for devices with constrained axes like mouse wheels. Smooth is for those with
+// arbitrary scroll direction freedom, like some touchpads.
+enum class ScrollDirection : u32 {
+    Up,
+    Down,
+    Left,
+    Right,
+    Smooth,
+};
+
+// The pointer has entered or left the view.
+struct CrossingEvent {
+    EventType type;
+    EventFlags flags;
+    f64 time; // seconds
+    f64 x; // view-relative
+    f64 y;
+    f64 x_root; // root-relative
+    f64 y_root;
+    Mods state;
+    CrossingMode mode;
+};
+
+struct ButtonEvent {
+    EventType type;
+    EventFlags flags;
+    f64 time; // seconds
+    f64 x; // view-relative
+    f64 y;
+    f64 x_root; // root-relative
+    f64 y_root;
+    Mods state;
+
+    // Starts from 0, in the order: primary (left), secondary (right), middle. Higher numbers are in the
+    // order that the system has them; 3 and 4 are typically "back" and "forward". These can differ from the
+    // numbers that the platform uses.
+    u32 button;
+};
+
+struct MotionEvent {
+    EventType type;
+    EventFlags flags;
+    f64 time; // seconds
+    f64 x; // view-relative
+    f64 y;
+    f64 x_root; // root-relative
+    f64 y_root;
+    Mods state;
+};
+
+// The distance is in "lines", an arbitrary unit that corresponds to a single tick of a detented mouse wheel:
+// dy = 1.0 scrolls 1 line up. Some systems and devices give finer resolution, or higher values for fast
+// scrolls.
+struct ScrollEvent {
+    EventType type;
+    EventFlags flags;
+    f64 time; // seconds
+    f64 x; // view-relative
+    f64 y;
+    f64 x_root; // root-relative
+    f64 y_root;
+    Mods state;
+    ScrollDirection direction;
+    f64 dx; // lines
+    f64 dy;
+};
+
+// A custom message to a view, delivered via the window system and processed in the event loop as usual. Among
+// other things this makes it possible to wake up the event loop.
+struct ClientEvent {
+    EventType type;
+    EventFlags flags;
+    uintptr data1;
+    uintptr data2;
+};
+
+// Sent at the interval given to StartTimer().
+struct TimerEvent {
+    EventType type;
+    EventFlags flags;
+    uintptr id; // the id given to StartTimer()
+};
+
+// The clipboard has data present, possibly in several datatypes. While handling this event, the types can be
+// investigated with GetClipboardType() to decide whether to accept the offer with AcceptOffer().
+struct DataOfferEvent {
+    EventType type;
+    EventFlags flags;
+    f64 time; // seconds
+};
+
+// Sent after accepting a data offer, when the data has been retrieved and converted. While handling this
+// event, the data can be accessed with GetClipboard().
+struct DataEvent {
+    EventType type;
+    EventFlags flags;
+    f64 time; // seconds
+    u32 type_index;
+};
+
+// The type says which member is valid.
+//
+// The graphics context is active for Realize, Unrealize, Configure and Expose events, but only enabled for
+// drawing for Expose.
+union Event {
+    AnyEvent any;
+    EventType type;
+    ButtonEvent button; // ButtonPress, ButtonRelease
+    ConfigureEvent configure;
+    ExposeEvent expose;
+    KeyEvent key; // KeyPress, KeyRelease
+    TextEvent text;
+    CrossingEvent crossing; // PointerIn, PointerOut
+    MotionEvent motion;
+    ScrollEvent scroll;
+    FocusEvent focus; // FocusIn, FocusOut
+    ClientEvent client;
+    TimerEvent timer;
+    DataOfferEvent offer;
+    DataEvent data;
+};
+
+// =========================================================================================================
+// Status
+// =========================================================================================================
+
+enum class Status : u8 {
+    Success,
+    Failure, // non-fatal
+    UnknownError, // unknown system error
+    BadBackend, // invalid or missing backend
+    BadConfiguration, // invalid view configuration
+    BadParameter,
+    BackendFailed, // backend initialization failed
+    RegistrationFailed, // class registration failed
+    RealizeFailed, // system view realization failed
+    SetFormatFailed, // failed to set pixel format
+    CreateContextFailed, // failed to create drawing context
+    Unsupported, // unsupported operation
+    NoMemory,
+};
+
+// =========================================================================================================
+// World
+// =========================================================================================================
+
+// Everything that is not associated with a particular view. A single world should be shared for all views
+// where possible. Views are strongly associated with the world they were created in.
+struct World;
+
+// Dictates what a world is responsible for.
+enum class WorldType : u8 {
+    Program, // top-level application
+    Module, // plugin or module within a larger application
+};
+
+using WorldFlags = u32;
+// Set up support for threads if necessary. X11: calls XInitThreads(), which is required for some drivers.
+constexpr WorldFlags k_world_flag_threads = 1u << 0;
+
+// Returns null on failure. Free with FreeWorld().
+World* NewWorld(WorldType type, WorldFlags flags);
+void FreeWorld(World* world);
+
+// - X11: a pointer to the Display.
+// - macOS: a pointer to the NSApplication.
+// - Windows: the HMODULE of the calling process.
+void* GetNativeWorld(World* world);
+
+// The value is copied.
+Status SetWorldString(World* world, StringHint key, char const* value);
+
+// A single iteration of the main loop: processes events from the window system, updating all views.
+//
+// - timeout == 0: doesn't block. Plugins should always use this, to avoid blocking the host.
+// - timeout > 0: events are processed for that many seconds, starting from when this was called.
+// - timeout < 0: blocks indefinitely until an event occurs.
+//
+// Returns Success if events are read, Failure if no events are read, or an error.
+Status Update(World* world, f64 timeout);
+
+// =========================================================================================================
+// View
+// =========================================================================================================
+
+// A drawable region that receives events. It can be thought of as a window, but it doesn't necessarily
+// correspond to a top-level window: it can be embedded in some other window.
+struct View;
+
+// Dictates how graphics are set up for a view. One must be set with SetBackend() before realizing a view.
+struct Backend;
+
+// - X11: a Window.
+// - macOS: a pointer to an NSView.
+// - Windows: a HWND.
+using NativeView = uintptr;
+
+// An integer hint for configuring a view.
+enum class ViewHint : u8 {
+    ContextApi, // OpenGL render API (GL/GLES)
+    ContextVersionMajor, // OpenGL context major version
+    ContextVersionMinor, // OpenGL context minor version
+    ContextProfile, // OpenGL context profile (core/compatibility)
+    ContextDebug, // OpenGL context debugging enabled
+    RedBits, // number of bits for red channel
+    GreenBits,
+    BlueBits,
+    AlphaBits,
+    DepthBits, // number of bits for depth buffer
+    StencilBits, // number of bits for stencil buffer
+    SampleBuffers, // number of sample buffers (AA)
+    Samples, // number of samples per pixel (AA)
+    DoubleBuffer, // true if double buffering should be used
+    SwapInterval, // number of frames between buffer swaps
+    Resizable, // true if view should be resizable
+    Count,
+};
+
+// Special view hint values.
+constexpr int k_hint_dont_care = -1; // generic trinary: unset
+constexpr int k_hint_false = 0;
+constexpr int k_hint_true = 1;
+constexpr int k_hint_opengl_api = 2; // for ViewHint::ContextApi
+constexpr int k_hint_opengl_es_api = 3; // for ViewHint::ContextApi
+constexpr int k_hint_opengl_core_profile = 4; // for ViewHint::ContextProfile
+constexpr int k_hint_opengl_compatibility_profile = 5; // for ViewHint::ContextProfile
+
+// Position hints are suggestions to the system, not hard constraints: any view position should be handled
+// gracefully. An unset position has -32768 for both x and y. The origin is usually the top left of the
+// display.
+enum class PositionHint : u8 {
+    // The position during window creation, if no other position is specified. If it's not set, the window is
+    // created at a best-effort position (by centering for example) that is platform-specific and subject to
+    // change, and for embedded views may no longer make sense if the parent's size is adjusted.
+    Default,
+
+    Count,
+};
+
+// Size hints are suggestions to the system, not hard constraints: any view size should be handled gracefully.
+enum class SizeHint : u8 {
+    // The size during window creation, if no other size is specified. Required before Realize().
+    Default,
+
+    // The current size of the view, which may be different from the default if the view is resizable.
+    // Typically, it overrides the default size.
+    Current,
+
+    Min,
+    Max,
+
+    // The view's size should be constrained to this aspect ratio.
+    FixedAspect,
+
+    Count,
+};
+
+using EventFunc = Status (*)(View* view, Event const* event);
+
+// A new view doesn't correspond to a real system view or window. It must first be configured, then the system
+// view can be created with Realize(). Returns null on failure. Free with FreeView().
+View* NewView(World* world);
+void FreeView(View* view);
+
+World* GetWorld(View* view);
+
+// The handle is opaque user data: it's not interpreted in any way.
+void SetHandle(View* view, void* handle);
+void* GetHandle(View* view);
+
+// Must be called before Realize().
+Status SetBackend(View* view, Backend const* backend);
+
+Status SetEventFunc(View* view, EventFunc event_func);
+
+// Only has an effect when called before Realize().
+Status SetViewHint(View* view, ViewHint hint, int value);
+
+// The value is copied.
+Status SetViewString(View* view, StringHint key, char const* value);
+
+// How large UI elements (especially text) should be compared to "normal": 2.0 means the UI should be drawn
+// twice as large. "Normal" is loosely a good size on a display of around 96 DPI.
+f64 GetScaleFactor(View const* view);
+
+// Should be called before Realize() so that the initial window can be configured correctly. Some hints can
+// also be set after the window is realized. Always succeeds if the view is not yet realized.
+Status SetPositionHint(View* view, PositionHint hint, int x, int y);
+Status SetSizeHint(View* view, SizeHint hint, u32 width, u32 height);
+
+// Embeds the view in an existing window. Must be called before Realize(): reparenting is not supported.
+Status SetParent(View* view, NativeView parent);
+
+// Returns the parent window that this view is embedded in, or 0.
+NativeView GetParent(View const* view);
+
+// Creates the corresponding (initially invisible) system view or window, after which GetNativeView() can be
+// used. The view should be fully configured before this is called.
+Status Realize(View* view);
+
+// The inverse of Realize(). The view can be realized again later.
+Status Unrealize(View* view);
+
+enum class ShowCommand : u8 {
+    // Realize and show the window without intentionally raising it. Depending on the platform or system
+    // configuration, the window may be raised above some others regardless.
+    Passive,
+
+    // Raise the window to the top of the application's stack. This is the normal way to show a window.
+    Raise,
+};
+
+// Realizes the view first if that's not yet been done.
+Status Show(View* view, ShowCommand command);
+Status Hide(View* view);
+bool GetVisible(View const* view);
+
+// Returns 0 if the view is not realized.
+NativeView GetNativeView(View* view);
+
+// Requests a redisplay of the entire view: an Expose event will be dispatched later. If called from within
+// the event handler, the expose should arrive at the end of the current event loop iteration, though this is
+// not strictly guaranteed on all platforms. If called elsewhere, it arrives in the next iteration.
+Status ObscureView(View* view);
+
+// A portable subset of the mouse cursors that exist on X11, macOS and Windows.
+enum class CursorType : u8 {
+    Arrow,
+    Caret, // I-beam for text entry
+    Crosshair,
+    Hand, // hand with a pointing finger
+    No, // operation not allowed
+    LeftRight, // horizontal resize
+    UpDown, // vertical resize
+    UpLeftDownRight, // diagonal arrow for down/right resize
+    UpRightDownLeft, // diagonal arrow for down/left resize
+    AllScroll, // omnidirectional "arrow" for scrolling
+    Count,
+};
+
+// Returns true if the event is wanted. The event is either a Text, KeyPress or KeyRelease.
+using KeyboardEventFilter = bool (*)(View* view, Event const* event);
+
+// Tries to ensure that the view receives keyboard events even when they might normally be intercepted or
+// consumed by the system or other handlers, such as a plugin host. Use the filter to take only the events
+// that are needed, leaving the rest for other handlers on the system.
+//
+// Fails if the view is not mapped, so it shouldn't be called immediately after Show() for example.
+Status SetWantsAllKeyboardEvents(View* view, bool wants_events, KeyboardEventFilter filter_function);
+
+// Requests data from the general copy/paste clipboard. A DataOffer event is sent if data is available.
+Status Paste(View* view);
+
+// Returns zero if the clipboard is empty.
+u32 GetNumClipboardTypes(View const* view);
+
+// The type is usually a MIME type, but may also be another platform-specific type identifier. Returns null if
+// type_index is out of bounds.
+char const* GetClipboardType(View const* view, u32 type_index);
+
+// Must be called while handling a DataOffer event. Requests the data from the source as the type that
+// GetClipboardType() returned for type_index. When the data is available, a Data event is sent.
+Status AcceptOffer(View* view, DataOfferEvent const* offer, u32 type_index);
+
+// Sets the system clipboard contents. type is the MIME type of the data: "text/plain" is assumed if it's
+// null. len is in bytes, including the terminator if necessary.
+Status SetClipboard(View* view, char const* type, void const* data, usize len);
+
+// Returns the system clipboard contents or null, with len set to the length of the data in bytes.
+void const* GetClipboard(View* view, u32 type_index, usize* len);
+
+// Changes the system cursor that is displayed when the pointer is inside the view. Returns BadParameter if
+// the cursor is invalid, Unsupported if setting the cursor is not supported on this system, or another error
+// if the cursor is known but loading it fails.
+Status SetCursor(View* view, CursorType cursor);
+
+// Starts a repeating timer that sends a TimerEvent to the view every timeout seconds. If the timer already
+// exists, it is replaced. The frequency of timer events may be limited by how often Update() is called.
+//
+// id is application-specific and should be a low number. There's a platform-specific limit to the number of
+// timers, and overhead associated with each.
+//
+// timeout is not guaranteed to have a resolution better than 10ms (the maximum timer resolution on Windows)
+// and may be rounded up if it is too short. On X11 and macOS, about 1ms can usually be relied on.
+//
+// Returns Failure if timers are not supported by the system, UnknownError if setting the timer failed.
+Status StartTimer(View* view, uintptr id, f64 timeout);
+
+// Returns Failure if timers are not supported by the system, UnknownError if stopping the timer failed.
+Status StopTimer(View* view, uintptr id);
+
+// Sends an event to a view via the window system, to be delivered via the event loop like other events. Only
+// Client events are supported on all platforms.
+//
+// X11: an Expose event can be sent, which is similar to calling ObscureView() but always sends a message to
+// the X server, even when called in an event handler.
+//
+// Returns Unsupported if sending events of this type is not supported, UnknownError if sending failed.
+Status SendEvent(View* view, Event const* event);
+
+// =========================================================================================================
+// Backends
+// =========================================================================================================
+
+// Pass to SetBackend() to draw to a view with OpenGL.
+Backend const* GlBackend();
+
+// Just creates a native window, without setting up any portable graphics API.
+Backend const* StubBackend();
+
+} // namespace windowing
