@@ -454,7 +454,8 @@ struct BgfxRenderer : public Renderer {
         if (offscreen) return true;
 
         if (g_frame_tracker.RequestRedrawWhenFinished(window) || AnotherWindowIsNext()) {
-            if (!waiting_since) waiting_since = TimePoint::Now();
+            last_wait_time = TimePoint::Now();
+            if (!waiting_since) waiting_since = last_wait_time;
             return false;
         }
         waiting_since = k_nullopt;
@@ -464,13 +465,13 @@ struct BgfxRenderer : public Renderer {
     // All windows share the one render thread. They take turns, otherwise a busy window could keep the others
     // from ever drawing.
     bool AnotherWindowIsNext() const {
-        // A window can stop wanting to draw, if it's hidden for example.
-        constexpr f64 k_max_turn_wait_seconds = 0.05;
+        // A window can stop asking to draw, if it's hidden for example.
+        constexpr f64 k_max_seconds_between_asks = 0.05;
         auto const now = TimePoint::Now();
         for (auto const* other : g_window_renderers) {
             if (other == this || !other->waiting_since) continue;
             if (waiting_since && *waiting_since <= *other->waiting_since) continue;
-            if (now - *other->waiting_since < k_max_turn_wait_seconds) return true;
+            if (now - other->last_wait_time < k_max_seconds_between_asks) return true;
         }
         return false;
     }
@@ -826,6 +827,7 @@ struct BgfxRenderer : public Renderer {
     bool offscreen {};
     void* window {};
     Optional<TimePoint> waiting_since {}; // Set if the last ReadyForFrame returned false.
+    TimePoint last_wait_time {}; // When ReadyForFrame last returned false.
     Optional<TimePoint> last_render_time {};
     bool acquired_shared_renderer {};
     bgfx::FrameBufferHandle window_framebuffer = BGFX_INVALID_HANDLE;
