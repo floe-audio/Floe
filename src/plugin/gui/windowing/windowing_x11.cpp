@@ -750,6 +750,9 @@ SetClipboardFormats(View* view, X11Clipboard* board, unsigned long num_formats, 
 
     board->num_formats = 0;
 
+    // realloc() to a size of zero frees the block and returns null.
+    if (!num_formats) return Status::Success;
+
     auto const new_formats = (Atom*)realloc(board->formats, num_formats * sizeof(Atom));
     if (!new_formats) return Status::NoMemory;
 
