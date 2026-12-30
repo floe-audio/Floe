@@ -197,14 +197,13 @@ struct TestResults {
         usize num_tests;
         usize num_failures;
         usize num_errors;
-        usize num_skipped;
         usize num_assertions;
         f64 time_seconds;
         DateAndTime timestamp;
-        ArenaList<Case> test_cases;
+        ArrayList<Case> test_cases;
     };
 
-    ArenaList<Suite> suites;
+    Span<Suite> suites;
 };
 
 static String EscapeXmlAttribute(Arena& arena, String input) {
@@ -242,6 +241,20 @@ static String StripAnsiCodes(Arena& arena, String input) {
     return result.ToOwnedString();
 }
 
+// A CDATA section can't contain "]]>", so it's split across 2 sections.
+static ErrorCodeOr<void> WriteXmlCData(Writer& writer, String text) {
+    constexpr auto k_cdata_end = "]]>"_s;
+    TRY(writer.WriteChars("<![CDATA["));
+    while (auto const end_index = FindSpan(text, k_cdata_end)) {
+        TRY(writer.WriteChars(text.SubSpan(0, *end_index)));
+        TRY(writer.WriteChars("]]]]><![CDATA[>"));
+        text = text.SubSpan(*end_index + k_cdata_end.size);
+    }
+    TRY(writer.WriteChars(text));
+    TRY(writer.WriteChars("]]>"));
+    return k_success;
+}
+
 static ErrorCodeOr<void>
 WriteJUnitXmlTestResults(Tester& tester, Writer& writer, TestResults const& results) {
     TRY(writer.WriteChars("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"));
@@ -250,7 +263,6 @@ WriteJUnitXmlTestResults(Tester& tester, Writer& writer, TestResults const& resu
     usize total_tests = 0;
     usize total_failures = 0;
     usize total_errors = 0;
-    usize total_skipped = 0;
     usize total_assertions = 0;
     f64 total_time = 0;
 
@@ -258,7 +270,6 @@ WriteJUnitXmlTestResults(Tester& tester, Writer& writer, TestResults const& resu
         total_tests += suite.num_tests;
         total_failures += suite.num_failures;
         total_errors += suite.num_errors;
-        total_skipped += suite.num_skipped;
         total_assertions += suite.num_assertions;
         total_time += suite.time_seconds;
     }
@@ -268,12 +279,11 @@ WriteJUnitXmlTestResults(Tester& tester, Writer& writer, TestResults const& resu
     // Write testsuites root element
     TRY(writer.WriteChars(Format(tester.scratch_arena,
                                  "<testsuites name=\"Floe Tests\" tests=\"{}\" failures=\"{}\" "
-                                 "errors=\"{}\" skipped=\"{}\" assertions=\"{}\" "
+                                 "errors=\"{}\" assertions=\"{}\" "
                                  "time=\"{.6}\" timestamp=\"{t}\">\n",
                                  total_tests,
                                  total_failures,
                                  total_errors,
-                                 total_skipped,
                                  total_assertions,
                                  total_time,
                                  now)));
@@ -284,13 +294,12 @@ WriteJUnitXmlTestResults(Tester& tester, Writer& writer, TestResults const& resu
         // IMPROVE: Add file="" attribute when we track source file locations
         TRY(writer.WriteChars(Format(tester.scratch_arena,
                                      "  <testsuite name=\"{}\" tests=\"{}\" failures=\"{}\" "
-                                     "errors=\"{}\" skipped=\"{}\" assertions=\"{}\" "
+                                     "errors=\"{}\" assertions=\"{}\" "
                                      "time=\"{.6}\" timestamp=\"{t}\">\n",
                                      suite.name,
                                      suite.num_tests,
                                      suite.num_failures,
                                      suite.num_errors,
-                                     suite.num_skipped,
                                      suite.num_assertions,
                                      suite.time_seconds,
                                      suite.timestamp)));
@@ -380,9 +389,9 @@ WriteJUnitXmlTestResults(Tester& tester, Writer& writer, TestResults const& resu
                 // Add log content as system-err if present
                 if (test_case.log_content.size) {
                     auto cleaned_log = StripAnsiCodes(tester.scratch_arena, test_case.log_content);
-                    TRY(writer.WriteChars("      <system-err><![CDATA["));
-                    TRY(writer.WriteChars(cleaned_log));
-                    TRY(writer.WriteChars("]]></system-err>\n"));
+                    TRY(writer.WriteChars("      <system-err>"));
+                    TRY(WriteXmlCData(writer, cleaned_log));
+                    TRY(writer.WriteChars("</system-err>\n"));
                 }
 
                 TRY(writer.WriteChars("    </testcase>\n"));
@@ -463,7 +472,7 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
         }
     }
 
-    TestResults test_results {};
+    TestResults test_results {.suites = tester.arena.NewMultiple<TestResults::Suite>(tester.repeat_tests)};
 
     tester.log.Info("Running tests ...");
     tester.log.Info("Valgrind: {}", RUNNING_ON_VALGRIND);
@@ -485,20 +494,14 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
 
     for (auto const run_index : Range(tester.repeat_tests)) {
         Stopwatch const run_stopwatch;
-        auto suite = test_results.suites.PrependUninitialised(tester.arena);
-        PLACEMENT_NEW(suite)
-        TestResults::Suite {
-            .name = Format(tester.arena, "Floe Tests Run {}", run_index + 1),
-            .num_tests = tester.test_cases.size,
-            .timestamp = UtcTimeNow(),
-        };
+        auto const suite = &test_results.suites[run_index];
+        suite->name = Format(tester.arena, "Floe Tests Run {}", run_index + 1);
+        suite->timestamp = UtcTimeNow();
         DEFER { suite->time_seconds = run_stopwatch.SecondsElapsed(); };
 
         for (auto& test_case : tester.test_cases) {
-            if (!TestMatchesFilters(test_case, config.filter_patterns)) {
-                ++suite->num_skipped;
-                continue;
-            }
+            if (!TestMatchesFilters(test_case, config.filter_patterns)) continue;
+            ++suite->num_tests;
 
             tester.current_test_case = &test_case;
             tester.log.Debug("Running ...");
@@ -513,12 +516,13 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
             AllocatingWriter output_writer {tester.arena};
             tester.log.output_writer = &output_writer.writer;
 
-            auto case_entry = suite->test_cases.PrependUninitialised(tester.arena);
-            PLACEMENT_NEW(case_entry)
-            TestResults::Case {
-                .name = test_case.title,
-                .classname = "Tests"_s,
-            };
+            Append(suite->test_cases,
+                   tester.arena,
+                   TestResults::Case {
+                       .name = test_case.title,
+                       .classname = "Tests"_s,
+                   });
+            auto const case_entry = &Last(suite->test_cases);
             DEFER {
                 case_entry->num_assertions = tester.current_test_num_assertions;
                 case_entry->time_seconds = stopwatch.SecondsElapsed();
@@ -760,4 +764,21 @@ TEST_CASE(TestFilteringTests) {
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterTestFrameworkTests) { REGISTER_TEST(TestFilteringTests); }
+TEST_CASE(TestXmlCData) {
+    auto const cdata = [&](String text) {
+        AllocatingWriter output {tester.scratch_arena};
+        REQUIRE(tests::WriteXmlCData(output.writer, text).Succeeded());
+        return output.ToOwnedString();
+    };
+
+    CHECK_EQ(cdata(""), "<![CDATA[]]>"_s);
+    CHECK_EQ(cdata("a < b"), "<![CDATA[a < b]]>"_s);
+    CHECK_EQ(cdata("a]]>b"), "<![CDATA[a]]]]><![CDATA[>b]]>"_s);
+    CHECK_EQ(cdata("]]>]]>"), "<![CDATA[]]]]><![CDATA[>]]]]><![CDATA[>]]>"_s);
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterTestFrameworkTests) {
+    REGISTER_TEST(TestFilteringTests);
+    REGISTER_TEST(TestXmlCData);
+}
