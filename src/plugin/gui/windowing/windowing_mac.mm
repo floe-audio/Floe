@@ -119,6 +119,10 @@ static NSString* UtiForMimeType(NSString* mime_type) {
     return uti ? (NSString*)CFBridgingRelease(uti) : nullptr;
 }
 
+// Global coordinates have their origin at the bottom-left of the primary screen, which is always the first
+// one. The main screen is something else: the one with the key window.
+static f64 PrimaryScreenHeight() { return [[[NSScreen screens] firstObject] frame].size.height; }
+
 static NSRect RectToScreen(NSScreen* screen, NSRect rect) {
     f64 const screen_height = [screen frame].size.height;
 
@@ -454,7 +458,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
                 .x = window_location.x,
                 .y = window_location.y,
                 .x_root = root_location.x,
-                .y_root = [[NSScreen mainScreen] frame].size.height - root_location.y,
+                .y_root = PrimaryScreenHeight() - root_location.y,
                 .state = GetModifiers(event),
                 .mode = CrossingMode::Normal,
             },
@@ -492,7 +496,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
                 .x = window_location.x,
                 .y = window_location.y,
                 .x_root = root_location.x,
-                .y_root = [[NSScreen mainScreen] frame].size.height - root_location.y,
+                .y_root = PrimaryScreenHeight() - root_location.y,
                 .state = GetModifiers(event),
             },
     };
@@ -525,7 +529,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
                 .x = window_location.x,
                 .y = window_location.y,
                 .x_root = root_location.x,
-                .y_root = [[NSScreen mainScreen] frame].size.height - root_location.y,
+                .y_root = PrimaryScreenHeight() - root_location.y,
                 .state = GetModifiers(event),
                 .button = (u32)[event buttonNumber],
             },
@@ -547,7 +551,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
                 .x = window_location.x,
                 .y = window_location.y,
                 .x_root = root_location.x,
-                .y_root = [[NSScreen mainScreen] frame].size.height - root_location.y,
+                .y_root = PrimaryScreenHeight() - root_location.y,
                 .state = GetModifiers(event),
                 .button = (u32)[event buttonNumber],
             },
@@ -598,7 +602,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
                 .x = window_location.x,
                 .y = window_location.y,
                 .x_root = root_location.x,
-                .y_root = [[NSScreen mainScreen] frame].size.height - root_location.y,
+                .y_root = PrimaryScreenHeight() - root_location.y,
                 .state = GetModifiers(event),
                 .direction = direction,
                 .dx = dx,
@@ -632,7 +636,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
                 .x = window_location.x,
                 .y = window_location.y,
                 .x_root = root_location.x,
-                .y_root = [[NSScreen mainScreen] frame].size.height - root_location.y,
+                .y_root = PrimaryScreenHeight() - root_location.y,
                 .state = FilterMods(GetModifiers(event), special),
                 .keycode = [event keyCode],
                 .key = (code != 0xFFFD) ? code : 0u,
@@ -665,7 +669,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
                 .x = window_location.x,
                 .y = window_location.y,
                 .x_root = root_location.x,
-                .y_root = [[NSScreen mainScreen] frame].size.height - root_location.y,
+                .y_root = PrimaryScreenHeight() - root_location.y,
                 .state = FilterMods(GetModifiers(event), special),
                 .keycode = [event keyCode],
                 .key = (code != 0xFFFD) ? code : 0u,
@@ -742,7 +746,7 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
                     .x = window_location.x,
                     .y = window_location.y,
                     .x_root = root_location.x,
-                    .y_root = [[NSScreen mainScreen] frame].size.height - root_location.y,
+                    .y_root = PrimaryScreenHeight() - root_location.y,
                     .state = GetModifiers(event),
                     .keycode = [event keyCode],
                     .character = 0,
@@ -807,7 +811,7 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
                     .x = window_location.x,
                     .y = window_location.y,
                     .x_root = root_location.x,
-                    .y_root = [[NSScreen mainScreen] frame].size.height - root_location.y,
+                    .y_root = PrimaryScreenHeight() - root_location.y,
                     .state = FilterMods(mods, special),
                     .keycode = [event keyCode],
                     .key = special,
@@ -1359,7 +1363,7 @@ static NSEvent* HandleMonitoredKeyEvent(View* view, NSEvent* event) {
                 .x = window_location.x,
                 .y = window_location.y,
                 .x_root = root_location.x,
-                .y_root = [[NSScreen mainScreen] frame].size.height - root_location.y,
+                .y_root = PrimaryScreenHeight() - root_location.y,
                 .state = FilterMods(GetModifiers(event), special),
                 .keycode = [event keyCode],
                 .key = (code != 0xFFFD) ? code : 0u,
