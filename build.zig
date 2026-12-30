@@ -2002,10 +2002,11 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                 }).flags.items,
             });
 
-            // Not yet up to the standard of our usual warnings. It manages Objective-C object lifetimes by
-            // hand, so it must stay non-ARC.
+            // The windowing code manages Objective-C object lifetimes by hand, so it must stay non-ARC. No
+            // UBSan for the same reason as windowing_flags.
             const windowing_mac_flags = flags: {
                 var builder = FlagsBuilder.init(ctx, cfg, .{
+                    .all_warnings = true,
                     .objcpp = true,
                     .gen_cdb_fragments = true,
                 });
@@ -2017,10 +2018,6 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                 .files = &.{"gui/windowing/windowing_mac.mm"},
                 .flags = windowing_mac_flags,
             });
-            lib.root_module.addCMacro("PuglWindow", ctx.b.fmt("PuglWindow{d}", .{ctx.floe_version_hash}));
-            lib.root_module.addCMacro("PuglWindowDelegate", ctx.b.fmt("PuglWindowDelegate{d}", .{ctx.floe_version_hash}));
-            lib.root_module.addCMacro("PuglWrapperView", ctx.b.fmt("PuglWrapperView{d}", .{ctx.floe_version_hash}));
-            lib.root_module.addCMacro("PuglOpenGLView", ctx.b.fmt("PuglOpenGLView{d}", .{ctx.floe_version_hash}));
             lib.root_module.linkFramework("OpenGL", .{});
             lib.root_module.linkFramework("CoreVideo", .{});
         },
