@@ -1438,6 +1438,8 @@ windowing::SetWantsAllKeyboardEvents(View* view, bool wants_events, KeyboardEven
 // =========================================================================================================
 
 Status windowing::StartTimer(View* view, uintptr timer_id, f64 timeout) {
+    if (!view->impl->wrapper_view) return Status::UnknownError;
+
     StopTimer(view, timer_id);
 
     auto const id_number = [NSNumber numberWithUnsignedLong:timer_id];
@@ -1456,6 +1458,8 @@ Status windowing::StartTimer(View* view, uintptr timer_id, f64 timeout) {
 }
 
 Status windowing::StopTimer(View* view, uintptr timer_id) {
+    if (!view->impl->wrapper_view) return Status::UnknownError;
+
     auto const id_number = [NSNumber numberWithUnsignedLong:timer_id];
     NSTimer* const timer = view->impl->wrapper_view->user_timers[id_number];
 
