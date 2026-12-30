@@ -27,10 +27,6 @@ struct NativeFilePicker {
 
 struct NativeAppWindowState {
     Optional<NativeFilePicker> picker {};
-
-    // Keyboard focus.
-    HWND last_focus {};
-    HHOOK keyboard_hook {};
 };
 
 namespace native {
