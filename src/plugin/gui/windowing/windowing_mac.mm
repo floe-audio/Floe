@@ -361,10 +361,6 @@ static bool FlagDiffers(u32 lhs, u32 rhs, u32 mask) { return (lhs & mask) != (rh
     NSTrackingArea* tracking_area;
     NSMutableAttributedString* marked_text;
     NSMutableDictionary* user_timers;
-    id<NSDraggingInfo> drag_source;
-    NSDragOperation drag_operation;
-    usize drag_type_index;
-    NSString* dropped_uri_list;
     bool reshaped;
 }
 
@@ -1688,15 +1684,11 @@ char const* windowing::GetClipboardType(View const*, u32 type_index) {
 }
 
 Status windowing::AcceptOffer(View* view, DataOfferEvent const*, u32 type_index) {
-    auto const wrapper_view = view->impl->wrapper_view;
     auto const pasteboard = [NSPasteboard generalPasteboard];
     if (!pasteboard) return Status::BadParameter;
 
     auto const types = [pasteboard types];
     if (type_index >= [types count]) return Status::BadParameter;
-
-    wrapper_view->drag_operation = NSDragOperationCopy;
-    wrapper_view->drag_type_index = type_index;
 
     Event const data_event {
         .data =
@@ -1712,7 +1704,7 @@ Status windowing::AcceptOffer(View* view, DataOfferEvent const*, u32 type_index)
     return Status::Success;
 }
 
-void const* windowing::GetClipboard(View* view, u32 type_index, usize* len) {
+void const* windowing::GetClipboard(View*, u32 type_index, usize* len) {
     *len = 0;
 
     auto const pasteboard = [NSPasteboard generalPasteboard];
@@ -1722,12 +1714,6 @@ void const* windowing::GetClipboard(View* view, u32 type_index, usize* len) {
     if (type_index >= [types count]) return nullptr;
 
     NSString* const uti = [types objectAtIndex:type_index];
-    if ([uti isEqualToString:@"public.file-url"] ||
-        [uti isEqualToString:@"com.apple.pasteboard.promised-file-url"]) {
-        *len = [view->impl->wrapper_view->dropped_uri_list length];
-        return [view->impl->wrapper_view->dropped_uri_list UTF8String];
-    }
-
     auto const data = [pasteboard dataForType:uti];
 
     *len = [data length];
