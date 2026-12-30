@@ -202,6 +202,10 @@ WorldInternals* windowing::InitWorldInternals(WorldType type, WorldFlags flags) 
     if (!display) return nullptr;
 
     auto const impl = (WorldInternals*)calloc(1, sizeof(WorldInternals));
+    if (!impl) {
+        XCloseDisplay(display);
+        return nullptr;
+    }
 
     impl->display = display;
     impl->scale_factor = DisplayScaleFactor(display);
@@ -250,6 +254,7 @@ void* windowing::GetNativeWorld(World* world) { return world->impl->display; }
 
 ViewInternals* windowing::InitViewInternals(World* world) {
     auto const impl = (ViewInternals*)calloc(1, sizeof(ViewInternals));
+    if (!impl) return nullptr;
 
     impl->clipboard.selection = world->impl->atoms.clipboard;
     impl->clipboard.property = XA_PRIMARY;
@@ -772,6 +777,10 @@ SetClipboardFormats(View* view, X11Clipboard* board, unsigned long num_formats, 
             if (type) {
                 auto const type_len = strlen(type);
                 auto const format_string = (char*)calloc(type_len + 1, 1);
+                if (!format_string) {
+                    XFree(name);
+                    return Status::NoMemory;
+                }
 
                 memcpy(format_string, type, type_len + 1);
 
@@ -1804,6 +1813,7 @@ static Status GlxConfigure(View* view) {
     auto const display = view->world->impl->display;
 
     auto const surface = (GlxSurface*)calloc(1, sizeof(GlxSurface));
+    if (!surface) return Status::NoMemory;
     impl->surface = surface;
 
     int const attributes[] = {
