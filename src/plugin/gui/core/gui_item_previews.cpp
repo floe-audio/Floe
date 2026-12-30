@@ -215,25 +215,48 @@ static ErrorCodeOr<ItemPreviewShape> AnalyseLibraryFile(ItemPreviewAnalysis cons
     return AnalyseAudioForPreview(mono, audio.sample_rate);
 }
 
-constexpr f32 k_preset_analysis_sample_rate = 44100;
+constexpr f32 k_render_analysis_sample_rate = 44100;
 
-static Optional<PresetRender> RenderPresetForPreview(ItemPreviewSource const& source,
-                                                     sample_lib_server::Server& server,
-                                                     f32 sample_rate,
-                                                     ItemPreviewCancellation const& cancellation) {
-    return RenderPreset({
-        .preset_path = source.path,
-        .sample_library_server = server,
-        .sample_rate = sample_rate,
-        .is_cancelled = [&cancellation]() { return cancellation.IsCancelled(); },
-    });
+// Needs an AudioProcessor to know what it sounds like, rather than only its own data.
+static bool IsRendered(ItemPreviewSourceType type) {
+    switch (type) {
+        case ItemPreviewSourceType::None:
+        case ItemPreviewSourceType::LibraryFile:
+        case ItemPreviewSourceType::Waveform: return false;
+        case ItemPreviewSourceType::Instrument:
+        case ItemPreviewSourceType::Preset: return true;
+    }
+    return false;
 }
 
-static Optional<ItemPreviewShape> AnalysePreset(ItemPreviewAnalysis const& request) {
-    auto const render = RenderPresetForPreview(request.source,
-                                               *request.server,
-                                               k_preset_analysis_sample_rate,
-                                               request.cancellation);
+static Optional<PresetRender> RenderForPreview(ItemPreviewSource const& source,
+                                               sample_lib_server::Server& server,
+                                               f32 sample_rate,
+                                               ItemPreviewCancellation const& cancellation) {
+    auto const is_cancelled = [&cancellation]() { return cancellation.IsCancelled(); };
+    PresetRenderOptions const options {
+        .sample_library_server = server,
+        .sample_rate = sample_rate,
+        .is_cancelled = is_cancelled,
+    };
+    switch (source.type) {
+        case ItemPreviewSourceType::Preset: return RenderPreset(source.path, options);
+        case ItemPreviewSourceType::Instrument:
+            return RenderState(StateForInstrument({.library = source.library, .inst_id {source.path}}),
+                               options);
+        case ItemPreviewSourceType::None:
+        case ItemPreviewSourceType::LibraryFile:
+        case ItemPreviewSourceType::Waveform: break;
+    }
+    PanicIfReached();
+    return k_nullopt;
+}
+
+static Optional<ItemPreviewShape> AnalyseRender(ItemPreviewAnalysis const& request) {
+    auto const render = RenderForPreview(request.source,
+                                         *request.server,
+                                         k_render_analysis_sample_rate,
+                                         request.cancellation);
     if (!render) return k_nullopt;
     DEFER { PageAllocator::Instance().Free(render->frames.ToByteSpan()); };
 
@@ -254,7 +277,8 @@ Optional<ItemPreviewShape> RunItemPreviewAnalysis(ItemPreviewAnalysis const& req
                 if (outcome.HasError()) return k_nullopt;
                 return outcome.Value();
             }
-            case ItemPreviewSourceType::Preset: return AnalysePreset(request);
+            case ItemPreviewSourceType::Instrument:
+            case ItemPreviewSourceType::Preset: return AnalyseRender(request);
         }
     } catch (PanicException) {
     }
@@ -267,6 +291,7 @@ static u64 SourceKey(ItemPreviewSource const& source) {
     switch (source.type) {
         case ItemPreviewSourceType::None: break;
         case ItemPreviewSourceType::LibraryFile:
+        case ItemPreviewSourceType::Instrument:
             HashUpdate(hash, source.library);
             HashUpdate(hash, source.path);
             break;
@@ -291,11 +316,11 @@ static u64 SourceKey(ItemPreviewSource const& source) {
 constexpr u32 k_max_concurrent_analyses = 6;
 
 // Each loads every sample of up to 3 instruments, so more at once would be a lot of memory.
-constexpr u32 k_max_concurrent_preset_analyses = 1;
+constexpr u32 k_max_concurrent_render_analyses = 1;
 
 static ThreadPool& StartedRenderThreadPool(ItemPreviewsTable& table) {
     if (!Exchange(table.render_threads_started, true))
-        table.render_thread_pool.Init("previews", k_max_concurrent_preset_analyses + 1);
+        table.render_thread_pool.Init("previews", k_max_concurrent_render_analyses + 1);
     return table.render_thread_pool;
 }
 
@@ -314,12 +339,12 @@ ItemPreviewShape const* GetItemPreviewShape(ItemPreviewsTable& table, ItemPrevie
         case ItemPreview::Status::Waiting: break;
     }
 
-    auto const is_preset = source.type == ItemPreviewSourceType::Preset;
-    if (is_preset) {
-        if (table.num_analysing_presets >= k_max_concurrent_preset_analyses) return nullptr;
+    auto const is_render = IsRendered(source.type);
+    if (is_render) {
+        if (table.num_analysing_renders >= k_max_concurrent_render_analyses) return nullptr;
         // Something the user is waiting to hear comes first.
         if (table.audition_state == ItemAuditionState::Loading) return nullptr;
-        ++table.num_analysing_presets;
+        ++table.num_analysing_renders;
     } else {
         if (table.num_analysing >= k_max_concurrent_analyses) return nullptr;
         ++table.num_analysing;
@@ -340,7 +365,7 @@ ItemPreviewShape const* GetItemPreviewShape(ItemPreviewsTable& table, ItemPrevie
     pending.request.source.path = pending.arena.Clone(source.path);
     // The Concurrent policy starts it straight away, so each request can choose its pool.
     ASSERT(table.analyses.policy == AsyncOperationPolicy::Concurrent);
-    Submit(table.analyses, is_preset ? StartedRenderThreadPool(table) : table.thread_pool, pending);
+    Submit(table.analyses, is_render ? StartedRenderThreadPool(table) : table.thread_pool, pending);
     return nullptr;
 }
 
@@ -397,11 +422,12 @@ bool DecodeItemForAudition(ItemAuditionDecode const& request) {
                 *request.audio = outcome.Value();
                 return request.audio->frames.size != 0;
             }
+            case ItemPreviewSourceType::Instrument:
             case ItemPreviewSourceType::Preset: {
-                auto const render = RenderPresetForPreview(request.source,
-                                                           *request.server,
-                                                           request.preset_sample_rate,
-                                                           request.cancellation);
+                auto const render = RenderForPreview(request.source,
+                                                     *request.server,
+                                                     request.render_sample_rate,
+                                                     request.cancellation);
                 if (!render) return false;
                 *request.audio = {.frames = render->frames, .sample_rate = render->sample_rate};
                 return true;
@@ -462,7 +488,7 @@ void StartItemAudition(ItemPreviewsTable& table, ItemPreviewSource const& source
         .key = table.audition_key,
         .source = source,
         .server = &table.server,
-        .preset_sample_rate = table.processor->audio_processing_context.sample_rate,
+        .render_sample_rate = table.processor->audio_processing_context.sample_rate,
         .cancellation =
             {
                 .current_generation = &table.auditions_generation,
@@ -521,9 +547,8 @@ void StartFrame(ItemPreviewsTable& table) {
     UpdateAudition(table);
 
     while (auto analysed = TryCollect(table.analyses, table.thread_pool)) {
-        auto& num_analysing = analysed->request.source.type == ItemPreviewSourceType::Preset
-                                  ? table.num_analysing_presets
-                                  : table.num_analysing;
+        auto& num_analysing =
+            IsRendered(analysed->request.source.type) ? table.num_analysing_renders : table.num_analysing;
         ASSERT(num_analysing);
         --num_analysing;
         auto const slot = table.table.Find(analysed->request.key);
@@ -547,7 +572,7 @@ void Shutdown(ItemPreviewsTable& table) {
     table.render_threads_started = false;
     table.table.DeleteAll();
     table.num_analysing = 0;
-    table.num_analysing_presets = 0;
+    table.num_analysing_renders = 0;
 }
 
 //=================================================
@@ -685,16 +710,16 @@ TEST_CASE(TestItemPreviewsTable) {
         SUBCASE("analysed one at a time, and again when the content changes") {
             CHECK(!GetItemPreviewShape(table, source));
             CHECK(!GetItemPreviewShape(table, other_content));
-            CHECK_EQ(table.num_analysing_presets, 1u);
+            CHECK_EQ(table.num_analysing_renders, 1u);
             CHECK_EQ(table.num_analysing, 0u);
             wait_for_analyses();
-            CHECK_EQ(table.num_analysing_presets, 0u);
+            CHECK_EQ(table.num_analysing_renders, 0u);
 
             auto const shape = GetItemPreviewShape(table, source);
             REQUIRE(shape);
             CHECK(shape->seconds > 1);
             CHECK(!GetItemPreviewShape(table, other_content));
-            CHECK_EQ(table.num_analysing_presets, 1u);
+            CHECK_EQ(table.num_analysing_renders, 1u);
         }
 
         SUBCASE("decoded for auditioning") {
@@ -702,7 +727,7 @@ TEST_CASE(TestItemPreviewsTable) {
             ItemAuditionDecode const request {
                 .source = source,
                 .server = &server,
-                .preset_sample_rate = 48000,
+                .render_sample_rate = 48000,
                 .audio = &audio,
             };
             Thread thread;
@@ -751,7 +776,7 @@ TEST_CASE(TestItemPreviewsTable) {
 
             // An analysis waits for the audition.
             CHECK(!GetItemPreviewShape(table, source));
-            CHECK_EQ(table.num_analysing_presets, 0u);
+            CHECK_EQ(table.num_analysing_renders, 0u);
 
             auto const start_time = TimePoint::Now();
             while (GetItemAudition(table, source).state == ItemAuditionState::Loading &&
@@ -775,6 +800,25 @@ TEST_CASE(TestItemPreviewsTable) {
         }
 
         SUBCASE("shutting down cancels an analysis") { CHECK(!GetItemPreviewShape(table, source)); }
+    }
+
+    SUBCASE("an instrument is previewed as it plays, not as its audio file") {
+        sample_lib_server::SetExtraScanFolders(
+            server,
+            Array {
+                (String)path::Join(tester.scratch_arena,
+                                   Array {TestFilesFolder(tester), tests::k_libraries_test_files_subdir})});
+        ItemPreviewSource const source {
+            .type = ItemPreviewSourceType::Instrument,
+            .library = sample_lib::IdFromAuthorAndName("Tester", "Test Lua"),
+            .path = "Single Sample"_s,
+        };
+        CHECK(!GetItemPreviewShape(table, source));
+        CHECK_EQ(table.num_analysing_renders, 1u);
+        wait_for_analyses();
+        auto const shape = GetItemPreviewShape(table, source);
+        REQUIRE(shape);
+        CHECK(shape->seconds > 0);
     }
 
     SUBCASE("no source has no shape") { CHECK(!GetItemPreviewShape(table, {})); }

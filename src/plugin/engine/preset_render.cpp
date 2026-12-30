@@ -246,16 +246,23 @@ static usize SizeWithoutTrailingSilence(Span<f32x2 const> frames) {
     return size;
 }
 
-Optional<PresetRender> RenderPreset(PresetRenderOptions const& options) {
+Optional<PresetRender> RenderPreset(String preset_path, PresetRenderOptions const& options) {
+    ZoneScoped;
+    Arena scratch_arena {PageAllocator::Instance(), Kb(16)};
+    auto const outcome = LoadPresetFile(preset_path, scratch_arena);
+    if (outcome.HasError()) return k_nullopt;
+    return RenderState(outcome.Value(), options);
+}
+
+StateSnapshot StateForInstrument(sample_lib::InstrumentId const& id) {
+    auto state = DefaultStateSnapshot();
+    state.inst_ids[0] = id;
+    return state;
+}
+
+Optional<PresetRender> RenderState(StateSnapshot const& state, PresetRenderOptions const& options) {
     ZoneScoped;
     ASSERT(options.sample_rate > 0);
-
-    auto const state = ({
-        Arena scratch_arena {PageAllocator::Instance(), Kb(16)};
-        auto outcome = LoadPresetFile(options.preset_path, scratch_arena);
-        if (outcome.HasError()) return k_nullopt;
-        outcome.ReleaseValue();
-    });
 
     // Declared before the processor because the processor uses them until it's destroyed.
     PresetResources resources {};
@@ -341,12 +348,12 @@ TEST_CASE(TestRenderPreset) {
         Thread thread;
         thread.Start(
             [&]() {
-                result = RenderPreset({
-                    .preset_path = path,
-                    .sample_library_server = server,
-                    .sample_rate = 44100,
-                    .is_cancelled = is_cancelled,
-                });
+                result = RenderPreset(path,
+                                      {
+                                          .sample_library_server = server,
+                                          .sample_rate = 44100,
+                                          .is_cancelled = is_cancelled,
+                                      });
             },
             "render");
         thread.Join();
@@ -396,6 +403,13 @@ TEST_CASE(TestRenderPreset) {
         state.LinearParam(ParamIndexFromLayerParamIndex(0, LayerParamIndex::KeyRangeHigh)) = 40;
         CHECK_EQ(NoteToPlay(state, Array<Instrument, 1> {WaveformType::Sine}), 40);
         auto const result = render(save_preset(state), never_cancelled);
+        DEFER { free_render(result); };
+        CHECK(result);
+    }
+
+    SUBCASE("an instrument on its own") {
+        auto const path = save_preset(StateForInstrument(single_sample));
+        auto const result = render(path, never_cancelled);
         DEFER { free_render(result); };
         CHECK(result);
     }

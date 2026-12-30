@@ -459,10 +459,10 @@ static void InstBrowserItems(GuiBuilder& builder, InstBrowserContext& context, I
                     .preview_source = FunctionRef<ItemPreviewSource()>([&]() -> ItemPreviewSource {
                         return {
                             .type = inst.audio_file_path_for_waveform.str.size
-                                        ? ItemPreviewSourceType::LibraryFile
+                                        ? ItemPreviewSourceType::Instrument
                                         : ItemPreviewSourceType::None,
                             .library = lib.id,
-                            .path = inst.audio_file_path_for_waveform.str,
+                            .path = inst.id,
                         };
                     }),
                 });

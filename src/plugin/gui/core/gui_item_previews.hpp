@@ -14,16 +14,18 @@
 
 struct AudioProcessor;
 
-// Pictures of what a browser item sounds like, made without loading the item: one audio file is decoded, or a
-// preset is rendered playing a note, on a worker thread and reduced to a few kilobytes describing its shape.
-// The audio itself isn't kept.
+// Pictures of what a browser item sounds like, made without loading the item: one audio file is decoded, or
+// an instrument or preset is rendered playing a note, on a worker thread and reduced to a few kilobytes
+// describing its shape. The audio itself isn't kept.
 
-enum class ItemPreviewSourceType : u8 { None, LibraryFile, Waveform, Preset };
+enum class ItemPreviewSourceType : u8 { None, LibraryFile, Waveform, Instrument, Preset };
 
 struct ItemPreviewSource {
     ItemPreviewSourceType type {};
-    sample_lib::LibraryId library {}; // LibraryFile.
-    String path {}; // LibraryFile, Preset. Only needs to last for the call it's passed to.
+    sample_lib::LibraryId library {}; // LibraryFile, Instrument.
+    // LibraryFile, Preset. For Instrument it's the instrument's ID. Only needs to last for the call it's
+    // passed to.
+    String path {};
     WaveformType waveform {}; // Waveform.
     u64 content_hash {}; // Preset. Presets get saved over, which makes them a different sound.
 };
@@ -70,7 +72,7 @@ struct ItemPreview {
     ItemPreviewShape shape {};
 };
 
-// Auditioning: hearing an item without loading it. The file is decoded, or the preset rendered, on a worker
+// Auditioning: hearing an item without loading it. The file is decoded, or the item rendered, on a worker
 // thread and handed to the processor's SamplePreview, which plays it as it is.
 
 struct ItemAuditionAudio {
@@ -82,7 +84,7 @@ struct ItemAuditionDecode {
     u64 key {};
     ItemPreviewSource source {};
     sample_lib_server::Server* server {};
-    f32 preset_sample_rate {};
+    f32 render_sample_rate {};
     ItemPreviewCancellation cancellation {};
     ItemAuditionAudio* audio {}; // Filled in by the worker.
 };
@@ -103,14 +105,14 @@ struct ItemPreviewsTable {
     AsyncOperation<ItemPreviewAnalysis, Optional<ItemPreviewShape>> analyses;
     Arena arena {PageAllocator::Instance()};
     HashTable<u64, ItemPreview*> table {};
-    u32 num_analysing {}; // Not including presets.
-    u32 num_analysing_presets {};
+    u32 num_analysing {}; // Not including renders.
+    u32 num_analysing_renders {};
     Atomic<u32> analyses_generation {};
     Atomic<u32> auditions_generation {};
 
-    // A preset waits for its samples to load on thread_pool, so it can't be rendered there itself. Every
-    // audition runs here too, with a thread to spare so that it doesn't wait for a preset's analysis. The
-    // threads are started when they're first needed.
+    // A render waits for its samples to load on thread_pool, so it can't run there itself. Every
+    // audition runs here too, with a thread to spare so that it doesn't wait for the analysis of a render.
+    // The threads are started when they're first needed.
     ThreadPool render_thread_pool {};
     bool render_threads_started {};
 
