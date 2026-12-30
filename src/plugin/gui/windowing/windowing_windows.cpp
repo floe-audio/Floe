@@ -966,9 +966,12 @@ Status windowing::SetClipboard(View* view, char const* type, void const* data, u
     MultiByteToWideChar(CP_UTF8, 0, string, (int)len, wide_string, wide_len);
     wide_string[wide_len] = 0;
     GlobalUnlock(global_memory);
-    SetClipboardData(CF_UNICODETEXT, global_memory);
+
+    // The system owns the memory only if this succeeds.
+    auto const status = StatusFromBool(!!SetClipboardData(CF_UNICODETEXT, global_memory));
+    if (status != Status::Success) GlobalFree(global_memory);
     CloseClipboard();
-    return Status::Success;
+    return status;
 }
 
 Status windowing::Paste(View* view) {
