@@ -1441,8 +1441,8 @@ Status windowing::StopTimer(View* view, uintptr timer_id) {
     NSTimer* const timer = view->impl->wrapper_view->user_timers[id_number];
 
     if (timer) {
-        [view->impl->wrapper_view->user_timers removeObjectForKey:timer];
         [timer invalidate];
+        [view->impl->wrapper_view->user_timers removeObjectForKey:id_number];
         return Status::Success;
     }
 
