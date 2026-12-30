@@ -1090,7 +1090,7 @@ Point windowing::GetAncestorCenter(View const*) {
                            window_rect.bottom - window_rect.top,
                            (HWND)parent,
                            nullptr,
-                           nullptr,
+                           ModuleContainingThisCode(),
                            nullptr);
     FreeArgString(title_arg);
     FreeArgString(class_name_arg);
