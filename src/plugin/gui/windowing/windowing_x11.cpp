@@ -772,6 +772,8 @@ SetClipboardFormats(View* view, X11Clipboard* board, unsigned long num_formats, 
     for (auto const format_index : Range(num_formats)) {
         if (formats[format_index]) {
             auto const name = XGetAtomName(view->world->impl->display, formats[format_index]);
+            if (!name) continue;
+
             char const* type = nullptr;
 
             if (has_utf8_string && !strcmp(name, "text/plain")) {
