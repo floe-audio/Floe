@@ -51,6 +51,37 @@ void ThreadPool::AddJob(FunctionType f, JobPriority priority) {
     m_cond_var.WakeOne();
 }
 
+void ThreadPool::ParallelFor(ParallelForOptions options, FunctionRef<void(u32 item_index)> function) {
+    ZoneScoped;
+    if (options.num_items == 0) return;
+
+    ParallelLoop loop {
+        .function = function,
+        .num_items = options.num_items,
+        .num_helpers_wanted = Min(options.max_helpers, m_num_workers, options.num_items - 1),
+    };
+
+    auto const num_to_wake = loop.num_helpers_wanted;
+    if (num_to_wake) {
+        {
+            ScopedMutexLock const lock(m_mutex);
+            DoublyLinkedListAppend(m_parallel_loops, &loop);
+        }
+        for (auto const _ : Range(num_to_wake))
+            m_cond_var.WakeOne();
+    }
+
+    loop.DoItems();
+
+    if (num_to_wake) {
+        ScopedMutexLock lock(m_mutex);
+        // Once it's removed no more workers can join, so only those already doing an item need waiting for.
+        DoublyLinkedListRemove(m_parallel_loops, &loop);
+        while (loop.num_helpers_active)
+            m_parallel_loop_helpers_done.Wait(lock);
+    }
+}
+
 void ThreadPool::WorkerProc(ThreadPool* thread_pool) {
     ZoneScoped;
     ArenaStartingFixed<4000> scratch_arena {Malloc::Instance()};
@@ -59,13 +90,24 @@ void ThreadPool::WorkerProc(ThreadPool* thread_pool) {
         {
             ScopedMutexLock lock(thread_pool->m_mutex);
             while (AllQueuesEmpty(thread_pool->m_job_queues) &&
+                   !LoopWantingHelp(thread_pool->m_parallel_loops) &&
                    !thread_pool->m_thread_stop_requested.Load(LoadMemoryOrder::Acquire))
                 thread_pool->m_cond_var.Wait(lock);
 
-            // Check queues in priority order: High, Normal, Low
-            for (auto& queue : thread_pool->m_job_queues) {
-                f = queue.TryPop(scratch_arena);
-                if (f) break;
+            if (auto const loop = LoopWantingHelp(thread_pool->m_parallel_loops)) {
+                --loop->num_helpers_wanted;
+                ++loop->num_helpers_active;
+                thread_pool->m_mutex.Unlock();
+                loop->DoItems();
+                thread_pool->m_mutex.Lock();
+                // The caller's stack frame may be gone as soon as the mutex is unlocked.
+                if (--loop->num_helpers_active == 0) thread_pool->m_parallel_loop_helpers_done.WakeAll();
+            } else {
+                // Check queues in priority order: High, Normal, Low
+                for (auto& queue : thread_pool->m_job_queues) {
+                    f = queue.TryPop(scratch_arena);
+                    if (f) break;
+                }
             }
         }
         if (f) (*f)();
@@ -387,4 +429,96 @@ TEST_CASE(TestAsync) {
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterThreadPoolTests) { REGISTER_TEST(TestAsync); }
+TEST_CASE(TestParallelFor) {
+    ThreadPool pool;
+    pool.Init("test", 3u);
+
+    SUBCASE("each item is done exactly once") {
+        for (auto const max_helpers : Array {0u, 1u, 100u}) {
+            for (auto const num_items : Array {0u, 1u, 2u, 1000u}) {
+                Array<Atomic<u32>, 1000> counts {};
+                pool.ParallelFor({.num_items = num_items, .max_helpers = max_helpers}, [&](u32 item_index) {
+                    counts[item_index].FetchAdd(1, RmwMemoryOrder::Relaxed);
+                });
+                for (auto const [index, count] : Enumerate(counts))
+                    REQUIRE_EQ(count.Load(LoadMemoryOrder::Relaxed), index < num_items ? 1u : 0u);
+            }
+        }
+    }
+
+    SUBCASE("workers help") {
+        // Neither item can finish until both have started.
+        AtomicCountdown both_started {2};
+        pool.ParallelFor({.num_items = 2}, [&](u32) {
+            both_started.CountDown();
+            both_started.WaitUntilZero();
+        });
+        CHECK(both_started.TryWait());
+    }
+
+    SUBCASE("doesn't wait for unrelated jobs") {
+        AtomicCountdown workers_blocked {3};
+        AtomicCountdown unblock {1};
+        for (auto const _ : Range(3))
+            pool.AddJob([&]() {
+                workers_blocked.CountDown();
+                unblock.WaitUntilZero();
+            });
+        workers_blocked.WaitUntilZero();
+
+        auto const caller_thread_id = CurrentThreadId();
+        u32 num_done = 0;
+        bool all_on_caller = true;
+        pool.ParallelFor({.num_items = 50}, [&](u32) {
+            ++num_done;
+            all_on_caller = all_on_caller && CurrentThreadId() == caller_thread_id;
+        });
+        CHECK_EQ(num_done, 50u);
+        CHECK(all_on_caller);
+
+        unblock.CountDown();
+    }
+
+    SUBCASE("many short loops from several threads, alongside jobs") {
+        constexpr u32 k_num_loops = 500;
+        constexpr u32 k_num_items = 20;
+        Array<Thread, 3> callers;
+        Atomic<u32> num_items_done {0};
+        Atomic<u32> num_jobs_done {0};
+        for (auto& caller : callers)
+            caller.Start(
+                [&]() {
+                    for (auto const _ : Range(k_num_loops)) {
+                        pool.AddJob([&]() { num_jobs_done.FetchAdd(1, RmwMemoryOrder::Relaxed); });
+                        // Not atomic: checks that everything is visible to the caller afterwards.
+                        Array<u32, k_num_items> results {};
+                        pool.ParallelFor({.num_items = k_num_items},
+                                         [&](u32 item_index) { results[item_index] = item_index + 1; });
+                        for (auto const [index, result] : Enumerate<u32>(results))
+                            if (result == index + 1) num_items_done.FetchAdd(1, RmwMemoryOrder::Relaxed);
+                    }
+                },
+                "caller");
+        for (auto& caller : callers)
+            caller.Join();
+        CHECK_EQ(num_items_done.Load(LoadMemoryOrder::Relaxed),
+                 (u32)callers.size * k_num_loops * k_num_items);
+        while (num_jobs_done.Load(LoadMemoryOrder::Relaxed) != callers.size * k_num_loops)
+            YieldThisThread();
+    }
+
+    SUBCASE("nested") {
+        Atomic<u32> num_done {0};
+        pool.ParallelFor({.num_items = 8}, [&](u32) {
+            pool.ParallelFor({.num_items = 8}, [&](u32) { num_done.FetchAdd(1, RmwMemoryOrder::Relaxed); });
+        });
+        CHECK_EQ(num_done.Load(LoadMemoryOrder::Relaxed), 64u);
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterThreadPoolTests) {
+    REGISTER_TEST(TestAsync);
+    REGISTER_TEST(TestParallelFor);
+}

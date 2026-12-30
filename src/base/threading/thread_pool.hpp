@@ -21,6 +21,17 @@ struct ThreadPool {
 
     void AddJob(FunctionType f, JobPriority priority = JobPriority::Normal);
 
+    struct ParallelForOptions {
+        u32 num_items;
+        u32 max_helpers = LargestRepresentableValue<u32>();
+    };
+
+    // Calls function(item_index) once for every item, in any order and from multiple threads, returning when
+    // all are done. For short work that the caller needs now: the calling thread does items itself, and
+    // workers that are free help, ahead of any queued jobs. It never waits for unrelated jobs: if every
+    // worker is busy, the calling thread does everything.
+    void ParallelFor(ParallelForOptions options, FunctionRef<void(u32 item_index)> function);
+
     struct AsyncNoOp {
         void operator()() const {}
     };
@@ -74,6 +85,36 @@ struct ThreadPool {
     }
 
   private:
+    // Lives on the stack of the thread that called ParallelFor. All but next_item are guarded by m_mutex.
+    struct ParallelLoop {
+        void DoItems() {
+            while (true) {
+                auto const item_index = next_item.FetchAdd(1, RmwMemoryOrder::Relaxed);
+                if (item_index >= num_items) return;
+                function(item_index);
+            }
+        }
+
+        FunctionRef<void(u32)> function;
+        u32 num_items;
+        u32 num_helpers_wanted;
+        u32 num_helpers_active {};
+        Atomic<u32> next_item {0};
+        ParallelLoop* prev {};
+        ParallelLoop* next {};
+    };
+
+    struct ParallelLoopList {
+        ParallelLoop* first {};
+        ParallelLoop* last {};
+    };
+
+    static ParallelLoop* LoopWantingHelp(ParallelLoopList const& loops) {
+        for (auto loop = loops.first; loop; loop = loop->next)
+            if (loop->num_helpers_wanted) return loop;
+        return nullptr;
+    }
+
     static bool AllQueuesEmpty(Array<FunctionQueue<>, 3>& queues) {
         for (auto& queue : queues)
             if (!queue.Empty()) return false;
@@ -87,6 +128,8 @@ struct ThreadPool {
     Atomic<bool> m_thread_stop_requested {};
     Mutex m_mutex {};
     ConditionVariable m_cond_var {};
+    ParallelLoopList m_parallel_loops {};
+    ConditionVariable m_parallel_loop_helpers_done {};
     Array<FunctionQueue<>, 3> m_job_queues {FunctionQueue<> {.arena = Malloc::Instance()},
                                             FunctionQueue<> {.arena = Malloc::Instance()},
                                             FunctionQueue<> {.arena = Malloc::Instance()}};
