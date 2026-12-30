@@ -1352,6 +1352,13 @@ static Status HandleSelectionNotify(World const* world, View* view, XSelectionEv
     return DispatchEvent(view, &event);
 }
 
+static bool ClipboardHasFormat(X11Clipboard const* board, Atom format) {
+    for (auto const format_index : Range(board->num_formats))
+        if (board->formats[format_index] == format) return true;
+
+    return false;
+}
+
 static Status HandleSelectionRequest(World const* world, View* view, XSelectionRequestEvent const* request) {
     auto const display = world->impl->display;
     auto const atoms = &world->impl->atoms;
@@ -1371,7 +1378,7 @@ static Status HandleSelectionRequest(World const* world, View* view, XSelectionR
                         PropModeReplace,
                         (u8 const*)board->formats,
                         (int)board->num_formats);
-    } else {
+    } else if (ClipboardHasFormat(board, request->target)) {
         XChangeProperty(world->impl->display,
                         request->requestor,
                         request->property,
@@ -1380,6 +1387,8 @@ static Status HandleSelectionRequest(World const* world, View* view, XSelectionR
                         PropModeReplace,
                         (u8 const*)board->data.data,
                         (int)board->data.len);
+    } else {
+        property = k_x11_none;
     }
 
     XSelectionEvent note {
