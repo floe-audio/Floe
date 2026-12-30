@@ -39,6 +39,13 @@ struct Renderer {
     virtual ErrorCodeOr<void> Init(UiSize size, void* native_window, void* native_display) = 0;
     virtual void Deinit() = 0;
 
+    // False while the window's previous frame is unfinished, when Render would have to wait for it. Check
+    // this before consuming input, so that a skipped frame doesn't lose any and the next one has the latest.
+    virtual bool ReadyForFrame() { return true; }
+
+    // True if the last frame never reached the window, in which case it needs drawing again.
+    virtual bool FrameWasLost() { return false; }
+
     virtual void OnResize(UiSize size, void* native_display) = 0;
 
     // The application must build the font atlas first, and then call this.
@@ -104,9 +111,16 @@ struct Renderer {
     MallocArrayList<IdAndTexture> textures {};
 };
 
+struct ScissorRect {
+    bool IsEmpty() const { return w == 0 || h == 0; }
+    u16 x, y, w, h;
+};
+
+ScissorRect ScissorForClipRect(f32x4 clip_rect, UiSize framebuffer_size);
+
 // Call delete on the result.
 Renderer* CreateNewRendererBgfx();
 Renderer* CreateNewRendererOpenGl();
 Renderer* CreateNewRendererDirect3D9();
-enum class RendererBackend : u8 { Bgfx, OpenGl, Direct3D9, Count };
+enum class RendererBackend : u8 { Bgfx, OpenGl, Direct3D9, Native, Count };
 Renderer* CreateNewRenderer(RendererBackend backend);

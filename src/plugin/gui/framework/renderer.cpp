@@ -9,6 +9,8 @@
 
 #include "base/foundation/foundation.hpp"
 
+#include "renderer_native.hpp"
+
 Optional<Renderer::ScreenshotPixels> Renderer::Screenshot(Span<DrawList*> draw_lists,
                                                           Optional<Rect> region,
                                                           UiSize window_size,
@@ -44,11 +46,22 @@ void Renderer::DestroyAllTextures() {
     Clear(textures);
 }
 
+// Layout rounds rects to the nearest pixel, so we do too.
+ScissorRect ScissorForClipRect(f32x4 clip_rect, UiSize framebuffer_size) {
+    auto const to_pixel = [](f32 v, u16 max) { return (u16)Clamp(Round(v), 0.0f, (f32)max); };
+    auto const left = to_pixel(clip_rect.x, framebuffer_size.width);
+    auto const top = to_pixel(clip_rect.y, framebuffer_size.height);
+    auto const right = Max(left, to_pixel(clip_rect.z, framebuffer_size.width));
+    auto const bottom = Max(top, to_pixel(clip_rect.w, framebuffer_size.height));
+    return {.x = left, .y = top, .w = (u16)(right - left), .h = (u16)(bottom - top)};
+}
+
 Renderer* CreateNewRenderer(RendererBackend backend) {
     switch (backend) {
         case RendererBackend::Bgfx: return CreateNewRendererBgfx();
         case RendererBackend::OpenGl: return CreateNewRendererOpenGl();
         case RendererBackend::Direct3D9: return CreateNewRendererDirect3D9();
+        case RendererBackend::Native: return CreateNativeRenderer();
         case RendererBackend::Count: PanicIfReached();
     }
     PanicIfReached();

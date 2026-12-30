@@ -14,6 +14,8 @@ pub const BuildMode = enum {
 
 pub const BgfxApi = enum { vulkan, direct3d11, metal };
 
+pub const GuiRenderer = enum { legacy, bgfx, native };
+
 pub const Options = struct {
     build_mode: BuildMode,
     windows_installer_require_admin: bool,
@@ -26,7 +28,7 @@ pub const Options = struct {
     no_runtime_safety_checks: bool,
     include_git_hash: ?bool,
     use_system_pluginval: bool,
-    bgfx_renderer: bool,
+    renderer: GuiRenderer,
     split_debug_symbols: ?bool,
     targets: ?[]const u8,
     screenshot_presets: ?[]const u8,
@@ -111,6 +113,7 @@ pub const TopLevelSteps = struct {
     close_released_issues: *std.Build.Step,
     upload_errors: *std.Build.Step,
     shaderc: *std.Build.Step,
+    gpu_shaders: *std.Build.Step,
     website_gen: *std.Build.Step,
     website_build: *std.Build.Step,
     website_dev: *std.Build.Step,
@@ -145,7 +148,7 @@ pub const TargetConfig = struct {
             hasher.update(std.mem.asBytes(&options.sanitize_thread));
             hasher.update(std.mem.asBytes(&options.windows_installer_require_admin));
             hasher.update(std.mem.asBytes(&options.no_runtime_safety_checks));
-            hasher.update(std.mem.asBytes(&options.bgfx_renderer));
+            hasher.update(@tagName(options.renderer));
             break :blk hasher.final();
         };
 
@@ -191,7 +194,8 @@ pub const TargetConfig = struct {
                 .FLOE_PROJECT_CACHE_PATH = std_extras.pathFromRoot(ctx.b, constants.floe_cache_relative),
                 .FLOE_VENDOR = constants.floe_vendor,
                 .FLOE_CLAP_ID = constants.floe_clap_id,
-                .FLOE_USE_BGFX_RENDERER = options.bgfx_renderer,
+                .FLOE_RENDERER_BGFX = options.renderer == .bgfx,
+                .FLOE_RENDERER_NATIVE = options.renderer == .native,
                 .FLOE_BGFX_API_METAL = bgfx_api == .metal,
                 .FLOE_BGFX_API_VULKAN = bgfx_api == .vulkan,
                 .FLOE_BGFX_API_DIRECT3D11 = bgfx_api == .direct3d11,

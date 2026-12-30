@@ -22,6 +22,7 @@
 #include "gui/core/gui_prefs.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui_frame.hpp"
+#include "renderer_native.hpp"
 
 ErrorCodeCategory const app_window_error_code {
     .category_id = "APPW",
@@ -215,6 +216,8 @@ static bool IsUpdateNeeded(AppWindow& window) {
     if (window.gui && ConsumeGuiUpdateRequest(window.gui->engine.instance_index)) update_needed = true;
 
     if (window.deferred_mouse_events.size) update_needed = true;
+
+    if (window.frame_skipped || (window.renderer && window.renderer->FrameWasLost())) update_needed = true;
 
     if (window.last_result.wants.update_interval > GuiFrameOutput::UpdateInterval::Sleep)
         update_needed = true;
@@ -699,6 +702,13 @@ static void UpdateAndRender(AppWindow& window) {
         return;
     }
 
+    // The timer tries again shortly.
+    if (!window.renderer->ReadyForFrame()) {
+        window.frame_skipped = true;
+        return;
+    }
+    window.frame_skipped = false;
+
     auto const native_window = window.offscreen ? nullptr : (void*)puglGetNativeView(window.view);
 
     if (window.frame_state.window_size != window_size) {
@@ -1180,29 +1190,25 @@ bool SyncSizeWithScaleFactor(AppWindow& window) {
     return true;
 }
 
-static RendererBackend ChooseRendererBackend() {
-    RendererBackend b {};
+constexpr auto k_legacy_renderer_backend = IS_WINDOWS ? RendererBackend::Direct3D9 : RendererBackend::OpenGl;
 
-    if constexpr (FLOE_USE_BGFX_RENDERER) {
-        if constexpr (IS_WINDOWS) b = RendererBackend::Bgfx;
-        if constexpr (IS_LINUX) b = RendererBackend::Bgfx;
+static RendererBackend ChooseRendererBackend(bool offscreen) {
+    if constexpr (FLOE_RENDERER_NATIVE)
+        return NativeRendererSupported(offscreen) ? RendererBackend::Native : k_legacy_renderer_backend;
+
+    if constexpr (FLOE_RENDERER_BGFX) {
         if constexpr (IS_MACOS) {
             // bgfx only supports macOS 13 (Darwin version 22) and above. We use our old OpenGL backend
             // for older systems. We've only ever seen kernel_version in the format x.x.x, so we can
             // reasonably assume that this simple parsing will work. If it doesn't, it's likely something
             // newer.
             auto const darwin_version = ParseInt(GetOsInfo().kernel_version, ParseIntBase::Decimal);
-            if (!darwin_version || darwin_version.Value() >= 22)
-                b = RendererBackend::Bgfx;
-            else
-                b = RendererBackend::OpenGl;
+            if (darwin_version && darwin_version.Value() < 22) return k_legacy_renderer_backend;
         }
-    } else {
-        if constexpr (IS_WINDOWS) b = RendererBackend::Direct3D9;
-        if constexpr (IS_MACOS) b = RendererBackend::OpenGl;
-        if constexpr (IS_LINUX) b = RendererBackend::OpenGl;
+        return RendererBackend::Bgfx;
     }
-    return b;
+
+    return k_legacy_renderer_backend;
 }
 
 ErrorCodeOr<void> Init(AppWindow& window) {
@@ -1246,7 +1252,7 @@ ErrorCodeOr<void> Init(AppWindow& window) {
     puglSetHandle(window.view, &window);
     TRY(Required(puglSetEventFunc(window.view, EventHandler)));
 
-    window.renderer_backend = ChooseRendererBackend();
+    window.renderer_backend = ChooseRendererBackend(false);
 
     LogInfo(ModuleName::Gui, "Selected backend {}", EnumToString(window.renderer_backend));
 
@@ -1265,6 +1271,7 @@ ErrorCodeOr<void> Init(AppWindow& window) {
             break;
         }
         case RendererBackend::Bgfx:
+        case RendererBackend::Native:
         case RendererBackend::Direct3D9: {
             TRY(Required(puglSetBackend(window.view, puglStubBackend())));
             break;
@@ -1327,8 +1334,9 @@ void Deinit(AppWindow& window) {
 }
 
 bool OffscreenSupported() {
-    switch (ChooseRendererBackend()) {
-        case RendererBackend::Bgfx: return true;
+    switch (ChooseRendererBackend(true)) {
+        case RendererBackend::Bgfx:
+        case RendererBackend::Native: return true;
         case RendererBackend::OpenGl:
         case RendererBackend::Direct3D9: return false;
         case RendererBackend::Count: PanicIfReached();
@@ -1345,7 +1353,7 @@ ErrorCodeOr<void> InitOffscreen(AppWindow& window) {
     ASSERT(!window.gui);
     ASSERT(OffscreenSupported());
 
-    window.renderer_backend = ChooseRendererBackend();
+    window.renderer_backend = ChooseRendererBackend(true);
     window.offscreen = true;
     window.offscreen_size = PreferredClapSize(window);
     native::InitNativeState(window);

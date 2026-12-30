@@ -83,6 +83,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterMemoryTests)                                                                                   \
     X(RegisterMidiNoteStateTests)                                                                            \
     X(RegisterMiscTests)                                                                                     \
+    X(RegisterNativeRendererTests)                                                                           \
     X(RegisterMpeTests)                                                                                      \
     X(RegisterOfflineRenderTests)                                                                            \
     X(RegisterOptionalTests)                                                                                 \

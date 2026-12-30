@@ -287,21 +287,6 @@ struct SharedRendererState {
 
 [[clang::no_destroy]] SharedRendererState g_shared_renderer {};
 
-struct ScissorRect {
-    bool IsEmpty() const { return w == 0 || h == 0; }
-    u16 x, y, w, h;
-};
-
-// Layout rounds rects to the nearest pixel, so we do too.
-static ScissorRect ScissorForClipRect(f32x4 clip_rect, UiSize window_size) {
-    auto const to_pixel = [](f32 v, u16 max) { return (u16)Clamp(Round(v), 0.0f, (f32)max); };
-    auto const left = to_pixel(clip_rect.x, window_size.width);
-    auto const top = to_pixel(clip_rect.y, window_size.height);
-    auto const right = Max(left, to_pixel(clip_rect.z, window_size.width));
-    auto const bottom = Max(top, to_pixel(clip_rect.w, window_size.height));
-    return {.x = left, .y = top, .w = (u16)(right - left), .h = (u16)(bottom - top)};
-}
-
 struct BgfxRenderer : public Renderer {
     BgfxRenderer() : Renderer((TextureHandle)BGFX_INVALID_HANDLE) {}
 

@@ -11,6 +11,7 @@ const check_steps = @import("src/build/check_steps.zig");
 const configure_binaries = @import("src/build/configure_binaries.zig");
 const release_artifacts = @import("src/build/release_artifacts.zig");
 const bgfx_shaderc = @import("src/build/bgfx_shaderc.zig");
+const gpu_shaders = @import("src/build/gpu_shaders.zig");
 const build_context = @import("src/build/context.zig");
 
 const BuildContext = build_context.BuildContext;
@@ -558,11 +559,11 @@ pub fn build(b: *std.Build) void {
             "use-system-pluginval",
             "Use a pluginval found on PATH rather than the build.zig.zon release artifact",
         ) orelse onNixOS(b.graph.io),
-        .bgfx_renderer = b.option(
-            bool,
-            "bgfx-renderer",
-            "Use the bgfx GUI renderer rather than OpenGL/Direct3D 9",
-        ) orelse true,
+        .renderer = b.option(
+            build_context.GuiRenderer,
+            "renderer",
+            "The GUI renderer. legacy: OpenGL/Direct3D 9, which is what we release. bgfx: Vulkan/Metal/Direct3D 11 through bgfx. native: our own Vulkan/Metal/Direct3D 11 renderer",
+        ) orelse .bgfx,
         .split_debug_symbols = b.option(
             bool,
             "split-debug-symbols",
@@ -683,6 +684,7 @@ pub fn build(b: *std.Build) void {
         .close_released_issues = b.step("script:close-released-issues", "After a release: comment on, unlabel and close GitHub issues labelled awaiting-release"),
         .upload_errors = b.step("script:upload-errors", "Upload error reports to Sentry"),
         .shaderc = b.step("script:shaderc", "Compile shaders in src/plugin/gui/shaders into .bin.h"),
+        .gpu_shaders = b.step("script:gpu-shaders", "Compile the shaders of our own GPU renderer (needs slangc and vkd3d-compiler)"),
         .website_gen = b.step("script:website-generate", "Generate the static JSON for the website"),
         .website_build = b.step("script:website-build", "Build the website"),
         .website_dev = b.step("script:website-dev", "Start website dev build locally"),
@@ -808,6 +810,7 @@ pub fn build(b: *std.Build) void {
         const run = bgfx_shaderc.shaderCRunSteps(&ctx, target.result, shaderc);
         top_level_steps.shaderc.dependOn(run);
     }
+    gpu_shaders.addCompileStep(b, top_level_steps.gpu_shaders);
 
     // Make release artifacts
     {
@@ -1983,6 +1986,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "gui/framework/image.cpp",
             "gui/framework/layout.cpp",
             "gui/framework/renderer.cpp",
+            "gui/framework/renderer_native.cpp",
             "gui/framework/renderer_bgfx.cpp",
             "clap_interface/hosting_tests.cpp",
             "clap_interface/plugin.cpp",
@@ -2036,11 +2040,13 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                 .files = &[_][]const u8{
                     "gui/framework/app_window_windows.cpp",
                     "gui/framework/renderer_direct3d9.cpp",
+                    "gui/framework/renderer_direct3d11.cpp",
                     "gui/framework/renderer_bgfx_init_window_windows.cpp",
                 },
                 .flags = flags,
             });
             lib.root_module.linkSystemLibrary("d3d9", .{});
+            lib.root_module.linkSystemLibrary("d3d11", .{});
         },
         .linux => {
             lib.root_module.addCSourceFiles(.{
@@ -2049,6 +2055,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                     "gui/framework/app_window_linux.cpp",
                     "gui/framework/renderer_opengl.cpp",
                     "gui/framework/renderer_bgfx_init_window_linux.cpp",
+                    "gui/framework/renderer_vulkan.cpp",
                 },
                 .flags = flags,
             });
@@ -2060,6 +2067,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                     "gui/framework/app_window_mac.mm",
                     "gui/framework/renderer_opengl.cpp",
                     "gui/framework/renderer_bgfx_init_window_macos.mm",
+                    "gui/framework/renderer_metal.mm",
                 },
                 .flags = FlagsBuilder.init(ctx, cfg, .{
                     .all_warnings = true,
@@ -2068,6 +2076,8 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                     .gen_cdb_fragments = true,
                 }).flags.items,
             });
+            lib.root_module.linkFramework("Metal", .{});
+            lib.root_module.linkFramework("QuartzCore", .{});
         },
         else => {
             unreachable;

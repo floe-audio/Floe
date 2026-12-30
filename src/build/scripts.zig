@@ -701,7 +701,7 @@ fn tryRunZigBuild(ci_report: *CiReport, args: []const []const u8) !void {
             full_args[pos] = arg;
             pos += 1;
         }
-        full_args[pos] = "-Dbgfx-renderer=false";
+        full_args[pos] = "-Drenderer=legacy";
         pos += 1;
         if (gha_out_file) |path| {
             full_args[pos] = "--";
@@ -1140,7 +1140,7 @@ fn runBenchmarkCi(context: *Context) !u8 {
         const targets_arg = native_glibc_target_arg orelse "-Dtargets=native";
 
         const result = try std.process.run(allocator, io, .{
-            .argv = &.{ zig_exe, "build", "install:all", targets_arg, "-Dbuild-mode=performance_profiling", "-Dbgfx-renderer=false" },
+            .argv = &.{ zig_exe, "build", "install:all", targets_arg, "-Dbuild-mode=performance_profiling", "-Drenderer=legacy" },
         });
 
         if (result.term != .exited or result.term.exited != 0) {

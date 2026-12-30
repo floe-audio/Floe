@@ -40,3 +40,8 @@ SPDX-License-Identifier = "CC0-1.0"
 path = "third_party_libs/stb_textedit/stb_textedit.h"
 SPDX-FileCopyrightText = "2017 Sean Barrett"
 SPDX-License-Identifier = "MIT OR Unlicense"
+
+[[annotations]]
+path = "src/plugin/gui/shaders/generated/**"
+SPDX-FileCopyrightText = "2026 Sam Windell"
+SPDX-License-Identifier = "GPL-3.0-or-later"
