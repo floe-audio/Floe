@@ -1304,10 +1304,9 @@ static Status HandleSelectionNotify(World const* world, View* view, XSelectionEv
             };
             board->accepted_format_index = k_no_accepted_format;
             board->accepted_format = k_x11_none;
-
-            XFree(formats);
         }
 
+        XFree(formats);
     } else if (selection_event->selection == atoms->clipboard && selection_event->property == XA_PRIMARY &&
                board->accepted_format_index < board->num_formats) {
         // Notification of data from the clipboard.
