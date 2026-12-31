@@ -96,9 +96,6 @@ Status PreRealize(View const& view);
 // Dispatches an event that has no fields other than its type.
 Status DispatchSimpleEvent(View& view, EventType type);
 
-// Processes a configure event while already in the graphics context.
-[[nodiscard]] Status Configure(View& view, Event const& event);
-
 // Dispatches an event to the view, entering the graphics context if necessary.
 Status DispatchEvent(View& view, Event const& event);
 

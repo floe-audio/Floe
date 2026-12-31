@@ -1153,6 +1153,55 @@ TEST_CASE(TestHostingClap) {
                         REQUIRE(gui->hide(plugin));
                     }
                 }
+
+                // Hosts are meant to destroy the GUI first. An X error exits the process.
+                SUBCASE("gui survives the host destroying its window first") {
+                    auto const gui = (clap_plugin_gui const*)plugin->get_extension(plugin, CLAP_EXT_GUI);
+                    REQUIRE(gui);
+                    if (!tester.allow_windows_on_screen) {
+                        tester.log.Info("Skipping: needs --allow-windows-on-screen");
+                    } else {
+                        auto const display = XOpenDisplay(nullptr);
+                        REQUIRE(display);
+                        DEFER { XCloseDisplay(display); };
+                        auto const parent = XCreateSimpleWindow(display,
+                                                                DefaultRootWindow(display),
+                                                                0,
+                                                                0,
+                                                                1000,
+                                                                700,
+                                                                0,
+                                                                0,
+                                                                0);
+                        XMapWindow(display, parent);
+                        XSync(display, False);
+
+                        REQUIRE(gui->create(plugin, CLAP_WINDOW_API_X11, false));
+                        DEFER { gui->destroy(plugin); };
+                        auto const timer_ext =
+                            (clap_plugin_timer_support const*)plugin->get_extension(plugin,
+                                                                                    CLAP_EXT_TIMER_SUPPORT);
+                        REQUIRE(timer_ext);
+                        auto const run_timers = [&]() {
+                            for (auto _ : Range(10)) {
+                                auto const timer_ids = test_host.timer_ids;
+                                for (auto const timer_id : timer_ids)
+                                    timer_ext->on_timer(plugin, timer_id);
+                                SleepThisThread(10);
+                            }
+                        };
+
+                        clap_window_t const parent_window {.api = CLAP_WINDOW_API_X11, .x11 = parent};
+                        REQUIRE(gui->set_parent(plugin, &parent_window));
+                        REQUIRE(gui->show(plugin));
+                        run_timers();
+
+                        XDestroyWindow(display, parent);
+                        XSync(display, False);
+                        run_timers();
+                        gui->hide(plugin);
+                    }
+                }
 #endif
 
                 SUBCASE("gui basic") {

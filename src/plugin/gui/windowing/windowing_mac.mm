@@ -244,6 +244,7 @@ static Key KeySymToSpecial(NSEvent* event) {
             case NSHomeFunctionKey: return k_key_home;
             case NSEndFunctionKey: return k_key_end;
             case NSInsertFunctionKey: return k_key_insert;
+            case NSHelpFunctionKey: return k_key_insert; // what the insert key of a PC keyboard sends
             case NSMenuFunctionKey: return k_key_menu;
             case NSScrollLockFunctionKey: return k_key_scroll_lock;
             case NSClearLineFunctionKey: return k_key_num_lock;
@@ -784,23 +785,30 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
 - (void)flagsChanged:(NSEvent*)event {
     auto const mods = GetModifiers(event);
     auto special = k_key_none;
+    Mods changed_mod = 0;
 
     u16 const key_code = [event keyCode];
-    if (FlagDiffers(mods, windowing_view->impl->mods, k_mod_shift))
+    if (FlagDiffers(mods, windowing_view->impl->mods, k_mod_shift)) {
+        changed_mod = k_mod_shift;
         special = (key_code == 0x3C) ? k_key_shift_r : k_key_shift_l;
-    else if (FlagDiffers(mods, windowing_view->impl->mods, k_mod_ctrl))
+    } else if (FlagDiffers(mods, windowing_view->impl->mods, k_mod_ctrl)) {
+        changed_mod = k_mod_ctrl;
         special = (key_code == 0x3E) ? k_key_ctrl_r : k_key_ctrl_l;
-    else if (FlagDiffers(mods, windowing_view->impl->mods, k_mod_alt))
+    } else if (FlagDiffers(mods, windowing_view->impl->mods, k_mod_alt)) {
+        changed_mod = k_mod_alt;
         special = (key_code == 0x3D) ? k_key_alt_r : k_key_alt_l;
-    else if (FlagDiffers(mods, windowing_view->impl->mods, k_mod_super))
+    } else if (FlagDiffers(mods, windowing_view->impl->mods, k_mod_super)) {
+        changed_mod = k_mod_super;
         special = k_key_super_l; // left and right command are identical
-    else if (FlagDiffers(mods, windowing_view->impl->mods, k_mod_caps_lock))
+    } else if (FlagDiffers(mods, windowing_view->impl->mods, k_mod_caps_lock)) {
+        changed_mod = k_mod_caps_lock;
         special = k_key_caps_lock;
+    }
 
     if (special != 0) {
         auto const window_location = [self eventLocation:event];
         auto const root_location = [NSEvent mouseLocation];
-        bool const release = [event type] == NSEventTypeKeyUp;
+        bool const release = !(mods & changed_mod);
 
         Event const key_event {
             .key =
@@ -1183,26 +1191,34 @@ Status windowing::Realize(View& view) {
     [impl.wrapper_view setAutoresizesSubviews:YES];
     [impl.wrapper_view initWithFrame:frame_pt];
 
+    // The hints are in pixels but constraints are in points.
+    auto const size_hint_points = [&](SizeHint hint) {
+        auto const& hint_px = view.size_hints[ToInt(hint)];
+        return NSMakeSize(hint_px.width / scale_factor, hint_px.height / scale_factor);
+    };
+    auto const min_size_pt = size_hint_points(SizeHint::Min);
+    auto const max_size_pt = size_hint_points(SizeHint::Max);
+
     [impl.wrapper_view addConstraint:FixedSizeConstraint(impl.wrapper_view,
                                                          NSLayoutAttributeWidth,
                                                          NSLayoutRelationGreaterThanOrEqual,
-                                                         view.size_hints[ToInt(SizeHint::Min)].width)];
+                                                         (f32)min_size_pt.width)];
 
     [impl.wrapper_view addConstraint:FixedSizeConstraint(impl.wrapper_view,
                                                          NSLayoutAttributeHeight,
                                                          NSLayoutRelationGreaterThanOrEqual,
-                                                         view.size_hints[ToInt(SizeHint::Min)].height)];
+                                                         (f32)min_size_pt.height)];
 
     if (IsValidArea(view.size_hints[ToInt(SizeHint::Max)])) {
         [impl.wrapper_view addConstraint:FixedSizeConstraint(impl.wrapper_view,
                                                              NSLayoutAttributeWidth,
                                                              NSLayoutRelationLessThanOrEqual,
-                                                             view.size_hints[ToInt(SizeHint::Max)].width)];
+                                                             (f32)max_size_pt.width)];
 
         [impl.wrapper_view addConstraint:FixedSizeConstraint(impl.wrapper_view,
                                                              NSLayoutAttributeHeight,
                                                              NSLayoutRelationLessThanOrEqual,
-                                                             view.size_hints[ToInt(SizeHint::Max)].height)];
+                                                             (f32)max_size_pt.height)];
     }
 
     // The backend creates the draw view that is rendered to.
@@ -1881,6 +1897,11 @@ static void EnsureHint(View& view, ViewHint hint, int value) {
     return self;
 }
 
+// So that a click on an inactive window isn't used up by making it active.
+- (BOOL)acceptsFirstMouse:(NSEvent*)event {
+    return YES;
+}
+
 - (void)reshape {
     auto const wrapper_view = (WRAPPER_VIEW_CLASS*)[self superview];
 
@@ -1960,6 +1981,11 @@ Backend const& windowing::GlBackend() {
 @implementation STUB_VIEW_CLASS {
   @public
     View* windowing_view;
+}
+
+// So that a click on an inactive window isn't used up by making it active.
+- (BOOL)acceptsFirstMouse:(NSEvent*)event {
+    return YES;
 }
 
 - (void)resizeWithOldSuperviewSize:(NSSize)old_size {

@@ -58,7 +58,8 @@ enum class EventType : u32 {
     // entered.
     Realize,
 
-    // AnyEvent. Counterpart to Realize, for freeing what was set up there. The graphics context is entered.
+    // AnyEvent. Counterpart to Realize, for freeing what was set up there. The graphics context is entered,
+    // unless the window no longer exists (X11 only: a host destroyed the window that we're embedded in).
     Unrealize,
 
     Configure, // ConfigureEvent.
@@ -124,8 +125,7 @@ constexpr ViewStyleFlags k_view_style_fullscreen = 1u << 7; // fills the entire 
 constexpr ViewStyleFlags k_view_style_resizing = 1u << 8; // being resized
 constexpr ViewStyleFlags k_view_style_demanding = 1u << 9; // ready for input or demanding attention
 
-// Sent whenever the view is resized or moved. The graphics context is active but not set up for drawing: it's
-// valid to adjust the OpenGL viewport for example, but not to draw anything.
+// Sent whenever the view is resized or moved. The graphics context is not entered.
 struct ConfigureEvent {
     EventType type;
     EventFlags flags;
@@ -393,8 +393,8 @@ struct DataEvent {
 
 // The type says which member is valid.
 //
-// The graphics context is active for Realize, Unrealize, Configure and Expose events, but only enabled for
-// drawing for Expose.
+// The graphics context is active for Realize, Unrealize and Expose events, but only enabled for drawing for
+// Expose.
 union Event {
     AnyEvent any;
     EventType type;
@@ -531,7 +531,8 @@ void FreeView(View& view);
 // - timeout > 0: events are processed for that many seconds, starting from when this was called.
 // - timeout < 0: blocks indefinitely until an event occurs.
 //
-// macOS: if the view isn't embedded, this processes the events of the whole application.
+// macOS and Windows: if the view isn't embedded, this processes the events of the whole application (on
+// Windows, of the calling thread).
 Status Update(View& view, f64 timeout);
 
 // X11: a pointer to the view's Display. Each view has its own connection to the X server.

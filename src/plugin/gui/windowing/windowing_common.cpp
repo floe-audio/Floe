@@ -25,7 +25,8 @@ static void SetDefaultHints(View& view) {
     view.hints[ToInt(ViewHint::RedBits)] = 8;
     view.hints[ToInt(ViewHint::GreenBits)] = 8;
     view.hints[ToInt(ViewHint::BlueBits)] = 8;
-    view.hints[ToInt(ViewHint::AlphaBits)] = 8;
+    // The window is opaque. With alpha, compositors can let what's behind show through where we've blended.
+    view.hints[ToInt(ViewHint::AlphaBits)] = 0;
     view.hints[ToInt(ViewHint::DepthBits)] = 0;
     view.hints[ToInt(ViewHint::StencilBits)] = 0;
     view.hints[ToInt(ViewHint::SampleBuffers)] = k_hint_dont_care;
@@ -351,15 +352,6 @@ static bool MustConfigure(View const& view, ConfigureEvent const& configure) {
     return !MemoryIsEqual(&configure, &view.last_configure, sizeof(ConfigureEvent));
 }
 
-Status Configure(View& view, Event const& event) {
-    ASSERT(event.type == EventType::Configure);
-    if (!MustConfigure(view, event.configure)) return Status::Success;
-
-    auto const status = view.event_func(view, event);
-    view.last_configure = event.configure;
-    return status;
-}
-
 // The stage checks are for development only: this is called from OS callbacks, which a panic mustn't
 // unwind through.
 Status DispatchEvent(View& view, Event const& event) {
@@ -380,19 +372,20 @@ Status DispatchEvent(View& view, Event const& event) {
 
         case EventType::Unrealize:
             ASSERT_HOT(view.stage >= ViewStage::Realized);
-            if ((event_status = view.backend->enter(view, nullptr)) == Status::Success) {
+            // Sent even if there's no context to enter, because the handler has other things to free.
+            if (view.backend->enter(view, nullptr) == Status::Success) {
                 event_status = view.event_func(view, event);
                 leave_status = view.backend->leave(view, nullptr);
+            } else {
+                event_status = view.event_func(view, event);
             }
             view.stage = ViewStage::Allocated;
             break;
 
         case EventType::Configure:
             if (MustConfigure(view, event.configure)) {
-                if ((event_status = view.backend->enter(view, nullptr)) == Status::Success) {
-                    event_status = Configure(view, event);
-                    leave_status = view.backend->leave(view, nullptr);
-                }
+                event_status = view.event_func(view, event);
+                view.last_configure = event.configure;
             }
             if (view.stage == ViewStage::Realized) view.stage = ViewStage::Configured;
             break;

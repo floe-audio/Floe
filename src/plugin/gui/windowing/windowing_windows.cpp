@@ -253,6 +253,7 @@ Status windowing::Show(View& view, ShowCommand command) {
 }
 
 Status windowing::Hide(View& view) {
+    if (!view.impl->hwnd) return Status::Success;
     ShowWindow(view.impl->hwnd, SW_HIDE);
     return Status::Success;
 }
@@ -726,6 +727,9 @@ static LRESULT HandleMessage(View& view, UINT message, WPARAM w_param, LPARAM l_
 }
 
 Status windowing::StartTimer(View& view, uintptr id, f64 timeout) {
+    // Without a window, this would make a timer that we can't stop.
+    if (!view.impl->hwnd) return Status::Failure;
+
     auto const milliseconds = (UINT)Floor(timeout * 1000.0);
 
     SetTimer(view.impl->hwnd, k_user_timer_min + id, milliseconds, nullptr);
@@ -733,10 +737,14 @@ Status windowing::StartTimer(View& view, uintptr id, f64 timeout) {
 }
 
 Status windowing::StopTimer(View& view, uintptr id) {
+    if (!view.impl->hwnd) return Status::Failure;
     return StatusFromBool(KillTimer(view.impl->hwnd, k_user_timer_min + id));
 }
 
 Status windowing::SendEvent(View& view, Event const& event) {
+    // Without a window, this would post to the thread.
+    if (!view.impl->hwnd) return Status::Failure;
+
     if (event.type == EventType::Close) return StatusFromBool(PostMessage(view.impl->hwnd, WM_CLOSE, 0, 0));
 
     if (event.type == EventType::Client) {
@@ -755,12 +763,17 @@ static Status DispatchViewEvents(View& view) {
     // work around this, we post a message to ourselves before starting, record its time when it is received,
     // then break the loop on the first message that was created afterwards.
 
-    PostMessage(view.impl->hwnd, k_local_mark_message, 0, 0);
+    auto const hwnd = view.impl->hwnd;
+    PostMessage(hwnd, k_local_mark_message, 0, 0);
+
+    // If we're not embedded, we're the message loop for every window of this thread, including those that
+    // other things make, such as input methods and COM. If we're embedded, those are the host's to process.
+    auto const hwnd_filter = view.parent ? hwnd : nullptr;
 
     LONG mark_time = 0;
     MSG message;
-    while (PeekMessage(&message, view.impl->hwnd, 0, 0, PM_REMOVE)) {
-        if (message.message == k_local_mark_message) {
+    while (PeekMessage(&message, hwnd_filter, 0, 0, PM_REMOVE)) {
+        if (message.hwnd == hwnd && message.message == k_local_mark_message) {
             mark_time = GetMessageTime();
         } else {
             TranslateMessage(&message);
@@ -774,6 +787,7 @@ static Status DispatchViewEvents(View& view) {
 
 Status windowing::Update(View& view, f64 timeout) {
     constexpr f64 k_min_wait_seconds = 0.002;
+    if (!view.impl->hwnd) return Status::Failure;
 
     auto const start_time = GetTime();
     auto status = Status::Success;
@@ -822,6 +836,9 @@ f64 windowing::GetTime() {
 }
 
 Status windowing::ObscureView(View& view) {
+    // Without a window, this would redraw every window on the screen.
+    if (!view.impl->hwnd) return Status::Failure;
+
     return StatusFromBool(InvalidateRect(view.impl->hwnd, nullptr, FALSE));
 }
 
@@ -858,6 +875,8 @@ f64 windowing::GetScaleFactor(View const& view) {
 }
 
 static Status SetWindowSize(View const& view, u32 width, u32 height) {
+    if (!view.impl->hwnd) return Status::Success;
+
     auto const rect =
         AdjustedWindowRect(view, view.last_configure.x, view.last_configure.y, (long)width, (long)height);
 

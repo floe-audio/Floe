@@ -70,6 +70,8 @@ struct X11Atoms {
     Atom net_wm_window_type;
     Atom net_wm_window_type_normal;
     Atom targets;
+    Atom text_plain;
+    Atom text_plain_utf8;
     Atom text_uri_list;
     Atom xdnd_action_copy;
     Atom xdnd_aware;
@@ -127,23 +129,28 @@ struct windowing::ViewInternals {
     f64 drag_x; // view-relative
     f64 drag_y;
     int screen;
-    char const* cursor_name;
+    CursorType cursor;
     bool mapped;
 };
 
 constexpr u32 k_no_accepted_format = LargestRepresentableValue<u32>();
 
-constexpr Array<char const*, ToInt(CursorType::Count)> k_cursor_names = {
-    "default", // Arrow
-    "text", // Caret
-    "crosshair", // Crosshair
-    "pointer", // Hand
-    "not-allowed", // No
-    "sb_h_double_arrow", // LeftRight
-    "sb_v_double_arrow", // UpDown
-    "size_fdiag", // UpLeftDownRight
-    "size_bdiag", // UpRightDownLeft
-    "all-scroll", // AllScroll
+struct CursorNames {
+    char const* name;
+    char const* traditional_name; // from the original X11 set, for minimal cursor themes
+};
+
+constexpr Array<CursorNames, ToInt(CursorType::Count)> k_cursor_names = {
+    CursorNames {"default", "left_ptr"}, // Arrow
+    CursorNames {"text", "xterm"}, // Caret
+    CursorNames {"crosshair", "crosshair"}, // Crosshair
+    CursorNames {"pointer", "hand2"}, // Hand
+    CursorNames {"not-allowed", "X_cursor"}, // No
+    CursorNames {"sb_h_double_arrow", "sb_h_double_arrow"}, // LeftRight
+    CursorNames {"sb_v_double_arrow", "sb_v_double_arrow"}, // UpDown
+    CursorNames {"size_fdiag", "bottom_right_corner"}, // UpLeftDownRight
+    CursorNames {"size_bdiag", "bottom_left_corner"}, // UpRightDownLeft
+    CursorNames {"all-scroll", "fleur"}, // AllScroll
 };
 
 // Careful, Xlib returns are wildly inconsistent, often undocumented, and sometimes even use misleading types
@@ -237,6 +244,8 @@ ViewInternals* windowing::InitViewInternals() {
     impl->atoms.net_wm_window_type = XInternAtom(display, "_NET_WM_WINDOW_TYPE", False);
     impl->atoms.net_wm_window_type_normal = XInternAtom(display, "_NET_WM_WINDOW_TYPE_NORMAL", False);
     impl->atoms.targets = XInternAtom(display, "TARGETS", False);
+    impl->atoms.text_plain = XInternAtom(display, "text/plain", False);
+    impl->atoms.text_plain_utf8 = XInternAtom(display, "text/plain;charset=utf-8", False);
     impl->atoms.text_uri_list = XInternAtom(display, "text/uri-list", False);
     impl->atoms.xdnd_action_copy = XInternAtom(display, "XdndActionCopy", False);
     impl->atoms.xdnd_aware = XInternAtom(display, "XdndAware", False);
@@ -265,7 +274,7 @@ ViewInternals* windowing::InitViewInternals() {
     impl->drag.selection = impl->atoms.xdnd_selection;
     impl->drag.property = impl->atoms.xdnd_selection;
 
-    impl->cursor_name = k_cursor_names[ToInt(CursorType::Arrow)];
+    impl->cursor = CursorType::Arrow;
 
     return impl;
 }
@@ -352,7 +361,7 @@ static Status UpdateSizeHints(View const& view) {
     return Status::Success;
 }
 
-static Status DefineCursorName(View const& view, char const* name) {
+static Status DefineCursor(View const& view, CursorType cursor_type) {
     auto& impl = *view.impl;
     auto const display = view.impl->display;
 
@@ -361,7 +370,9 @@ static Status DefineCursorName(View const& view, char const* name) {
     if (!theme) theme = "default";
 
     auto const size = XcursorGetDefaultSize(display);
-    auto const image = XcursorLibraryLoadImage(name, theme, size);
+    auto const& names = k_cursor_names[ToInt(cursor_type)];
+    auto image = XcursorLibraryLoadImage(names.name, theme, size);
+    if (!image) image = XcursorLibraryLoadImage(names.traditional_name, theme, size);
     if (!image) return Status::BadParameter;
 
     auto const cursor = XcursorImageLoadCursor(display, image);
@@ -407,8 +418,8 @@ Status windowing::Realize(View& view) {
     auto const parent = view.parent ? (Window)view.parent : root;
     XSetWindowAttributes attributes {};
 
-    // Ensure that we're unrealized.
-    if (impl.window) return Status::Failure;
+    // Ensure that we're unrealized. If our window was destroyed by someone else, we still need to be.
+    if (impl.window || view.stage != ViewStage::Allocated) return Status::Failure;
 
     if (auto const status = PreRealize(view); status != Status::Success) return status;
 
@@ -522,7 +533,7 @@ Status windowing::Realize(View& view) {
     auto const status = DispatchSimpleEvent(view, EventType::Realize);
 
     // Arrow is the recorded cursor from creation, but it has to be applied to the new window.
-    DefineCursorName(view, impl.cursor_name);
+    DefineCursor(view, impl.cursor);
 
     // CLAP hosts embed us using the XEMBED protocol.
     if (view.parent) {
@@ -549,7 +560,9 @@ Status windowing::Realize(View& view) {
 
 Status windowing::Unrealize(View& view) {
     auto& impl = *view.impl;
-    if (!impl.window) return Status::Failure;
+
+    // The window might have already been destroyed by someone else.
+    if (!impl.window && view.stage == ViewStage::Allocated) return Status::Failure;
 
     DispatchSimpleEvent(view, EventType::Unrealize);
     ClearClipboard(impl.clipboard);
@@ -562,12 +575,13 @@ Status windowing::Unrealize(View& view) {
 
     if (view.backend) view.backend->destroy(view);
 
-    if (view.impl->display && impl.window) {
-        XDestroyWindow(view.impl->display, impl.window);
+    if (impl.window) {
+        XDestroyWindow(impl.display, impl.window);
         impl.window = k_x11_none;
-        XFreeColormap(view.impl->display, impl.colormap);
-        impl.colormap = k_x11_none;
     }
+    XFreeColormap(impl.display, impl.colormap);
+    impl.colormap = k_x11_none;
+    impl.mapped = false;
 
     XFree(impl.visual_info);
     impl.visual_info = nullptr;
@@ -575,8 +589,6 @@ Status windowing::Unrealize(View& view) {
     view.last_configure = {};
     ZeroMemory(&view.impl->pending_configure, sizeof(Event));
     ZeroMemory(&view.impl->pending_expose, sizeof(Event));
-
-    if (impl.mapped) view.impl->pending_configure.configure.style |= k_view_style_mapped;
 
     return Status::Success;
 }
@@ -597,7 +609,7 @@ Status windowing::Show(View& view, ShowCommand command) {
 }
 
 Status windowing::Hide(View& view) {
-    XUnmapWindow(view.impl->display, view.impl->window);
+    if (view.impl->window) XUnmapWindow(view.impl->display, view.impl->window);
     return Status::Success;
 }
 
@@ -774,11 +786,20 @@ static Status SetClipboardFormats(View const& view, X11Clipboard& board, Span<At
 
     board.format_strings = new_format_strings;
 
-    // Both UTF8_STRING and a bare "text/plain" target are exposed as "text/plain", but sources like GTK
-    // serve the bare target as ASCII (with \uXXXX escapes), so drop it when the UTF-8 one is available.
-    auto has_utf8_string = false;
-    for (auto const format : formats)
-        if (format == view.impl->atoms.utf8_string) has_utf8_string = true;
+    // UTF8_STRING, "text/plain;charset=utf-8" and a bare "text/plain" target are all text, but sources like
+    // GTK and XWayland serve the bare target as ASCII (with \uXXXX escapes). We expose only the best one that
+    // is available, as "text/plain".
+    auto const& atoms = view.impl->atoms;
+    auto const text_format = ({
+        Atom best = k_x11_none;
+        for (auto const candidate : Array {atoms.utf8_string, atoms.text_plain_utf8, atoms.text_plain}) {
+            if (Contains(formats, candidate)) {
+                best = candidate;
+                break;
+            }
+        }
+        best;
+    });
 
     for (auto const format : formats) {
         if (format) {
@@ -787,13 +808,13 @@ static Status SetClipboardFormats(View const& view, X11Clipboard& board, Span<At
 
             char const* type = nullptr;
 
-            if (has_utf8_string && NullTermStringsEqual(name, "text/plain")) {
+            if (format == text_format) {
+                type = "text/plain";
+            } else if (format == atoms.text_plain_utf8 || format == atoms.text_plain) {
                 type = nullptr;
             } else if (Contains(FromNullTerminated(name), '/')) {
                 // MIME type (hopefully).
                 type = name;
-            } else if (NullTermStringsEqual(name, "UTF8_STRING")) {
-                type = "text/plain";
             }
 
             if (type) {
@@ -897,12 +918,18 @@ static Event CurrentConfiguration(View const& view) {
     return configure_event;
 }
 
+// Every change is sent to us as an event, so we only need to ask the server if we haven't been configured
+// yet. Besides being slow, asking is fatal if the window has been destroyed (by our host destroying its
+// window) and we haven't processed the event for that yet: Xlib's default error handler exits the process.
 static Event MakeConfigureEvent(View const& view) {
     auto event = view.impl->pending_configure;
 
-    if (event.type != EventType::Configure)
-        event = CurrentConfiguration(view);
-    else if (view.impl->mapped)
+    if (event.type != EventType::Configure) {
+        if (view.last_configure.type != EventType::Configure) return CurrentConfiguration(view);
+        event.configure = view.last_configure;
+    }
+
+    if (view.impl->mapped)
         event.configure.style |= k_view_style_mapped;
     else
         event.configure.style &= ~k_view_style_mapped;
@@ -917,7 +944,7 @@ static Event TranslatePropertyNotify(View const& view, XPropertyEvent message) {
     if (message.atom == atoms.net_wm_state) {
         // Make a configure event based on the current configuration to update.
         event = MakeConfigureEvent(view);
-        event.configure.style = CurrentViewStyleFlags(view); // FIXME: necessary?
+        event.configure.style = CurrentViewStyleFlags(view);
     }
 
     return event;
@@ -1617,9 +1644,8 @@ static Status HandleSelectionRequest(View& view, XSelectionRequestEvent const& r
 
 // Flushes the pending configure and expose events.
 [[nodiscard]] static Status FlushExposures(View& view) {
-    auto enter_status = Status::Success;
+    auto configure_status = Status::Success;
     auto expose_status = Status::Success;
-    auto leave_status = Status::Success;
 
     // Send an update event so the application can trigger redraws.
     if (GetVisible(view)) DispatchSimpleEvent(view, EventType::Update);
@@ -1631,21 +1657,26 @@ static Status HandleSelectionRequest(View& view, XSelectionRequestEvent const& r
     view.impl->pending_configure.type = EventType::Nothing;
     view.impl->pending_expose.type = EventType::Nothing;
 
-    if (expose.type != EventType::Nothing || configure.type != EventType::Nothing) {
-        auto const expose_event = expose.type != EventType::Nothing ? &expose.expose : nullptr;
+    if (configure.type != EventType::Nothing) configure_status = DispatchEvent(view, configure);
 
-        if ((enter_status = view.backend->enter(view, expose_event)) == Status::Success) {
-            if (configure.type != EventType::Nothing) enter_status = Configure(view, configure);
+    if (expose.type != EventType::Nothing && view.impl->window && view.stage == ViewStage::Configured)
+        expose_status = DispatchEvent(view, expose);
 
-            if (expose.type != EventType::Nothing) expose_status = view.event_func(view, expose);
-        }
+    return configure_status != Status::Success ? configure_status : expose_status;
+}
 
-        leave_status = view.backend->leave(view, expose_event);
-    }
-
-    return enter_status != Status::Success    ? enter_status
-           : expose_status != Status::Success ? expose_status
-                                              : leave_status;
+// A window is destroyed along with its parent, so this happens if a host destroys the window that we're
+// embedded in before it's finished with us. Using the window after this would be an X11 error, which by
+// default exits the process. What we've allocated is still there until Unrealize().
+static void HandleWindowDestroyed(View& view) {
+    auto& impl = *view.impl;
+    impl.window = k_x11_none;
+    impl.mapped = false;
+    impl.pending_configure.type = EventType::Nothing;
+    impl.pending_expose.type = EventType::Nothing;
+    view.last_configure.style &= ~k_view_style_mapped;
+    ClearClipboard(impl.clipboard);
+    ClearClipboard(impl.drag);
 }
 
 static bool HandleTimerEvent(View& view, XEvent xevent) {
@@ -1680,7 +1711,12 @@ static Status DispatchX11Events(View& view) {
 
         if (HandleTimerEvent(view, xevent)) continue;
 
-        if (xevent.xany.window != view.impl->window) continue;
+        if (view.impl->window == k_x11_none || xevent.xany.window != view.impl->window) continue;
+
+        if (xevent.type == DestroyNotify) {
+            HandleWindowDestroyed(view);
+            continue;
+        }
 
         if (xevent.type == ClientMessage) {
             if (auto const xdnd_status = HandleXdndMessage(view, xevent.xclient)) {
@@ -1919,6 +1955,7 @@ Status windowing::Paste(View& view) {
     auto const display = view.impl->display;
     auto const& atoms = view.impl->atoms;
     auto& board = view.impl->clipboard;
+    if (!view.impl->window) return Status::Failure;
 
     // Request a SelectionNotify for TARGETS (the available datatypes).
     XConvertSelection(display,
@@ -1945,6 +1982,8 @@ Status windowing::SetClipboard(View& view, char const* type, Span<u8 const> data
     auto& impl = *view.impl;
     auto const display = view.impl->display;
     auto& board = view.impl->clipboard;
+    if (!impl.window) return Status::Failure;
+
     auto status = SetBlob(board.data, data);
 
     if (status == Status::Success) {
@@ -1957,8 +1996,8 @@ Status windowing::SetClipboard(View& view, char const* type, Span<u8 const> data
             NullTermStringsEqual(mime_type, "text/plain;charset=utf-8")) {
             Atom const formats[] = {
                 view.impl->atoms.utf8_string,
-                XInternAtom(display, "text/plain;charset=utf-8", False),
-                XInternAtom(display, "text/plain", False),
+                view.impl->atoms.text_plain_utf8,
+                view.impl->atoms.text_plain,
             };
 
             status = SetClipboardFormats(view, board, formats);
@@ -1980,12 +2019,11 @@ Status windowing::SetCursor(View& view, CursorType cursor) {
     auto& impl = *view.impl;
     if (ToInt(cursor) >= k_cursor_names.size) return Status::BadParameter;
 
-    auto const name = k_cursor_names[ToInt(cursor)];
-    if (!impl.window || impl.cursor_name == name) return Status::Success;
+    if (!impl.window || impl.cursor == cursor) return Status::Success;
 
-    impl.cursor_name = name;
+    impl.cursor = cursor;
 
-    return DefineCursorName(view, impl.cursor_name);
+    return DefineCursor(view, cursor);
 }
 
 // =========================================================================================================
@@ -2062,7 +2100,7 @@ static Status GlxConfigure(View& view) {
 
     auto num_fb_configs = 0;
     auto const fb_configs = glXChooseFBConfig(display, screen, attributes, &num_fb_configs);
-    if (num_fb_configs <= 0) return Status::CreateContextFailed;
+    if (num_fb_configs <= 0) return Status::SetFormatFailed;
 
     surface->fb_config = fb_configs[0];
     impl.visual_info = glXGetVisualFromFBConfig(display, fb_configs[0]);
@@ -2087,7 +2125,7 @@ static Status GlxConfigure(View& view) {
 [[nodiscard]] static Status GlxEnter(View& view, ExposeEvent const*) {
     auto const surface = view.impl->surface;
     auto const display = view.impl->display;
-    if (!surface || !surface->context) return Status::Failure;
+    if (!surface || !surface->context || !view.impl->window) return Status::Failure;
 
     return glXMakeCurrent(display, view.impl->window, surface->context) ? Status::Success : Status::Failure;
 }
@@ -2202,10 +2240,12 @@ struct TestDropTarget {
     f64 x;
     f64 y;
     BoundedString<128> uri_list;
+    bool unrealized;
 };
 
 static Status TestDropTargetEventHandler(View& view, Event const& event) {
     auto& target = *(TestDropTarget*)GetHandle(view);
+    if (event.type == EventType::Unrealize) target.unrealized = true;
     if (event.type == EventType::DataOffer && event.offer.clipboard == Clipboard::Drag) {
         ++target.num_offers;
         target.x = event.offer.x;
@@ -2397,6 +2437,33 @@ TEST_CASE(TestX11Windowing) {
             CHECK_EQ(GetNumClipboardTypes(view, Clipboard::Drag), 0u);
             CHECK_EQ(target.num_data, 0u);
         }
+    }
+
+    SUBCASE("the host destroys its window first") {
+        XDestroyWindow(source.display, host_window);
+        XSync(source.display, False);
+        for (auto _ : Range(200)) {
+            Update(view, 0.0);
+            if (!GetNativeView(view)) break;
+            SleepThisThread(5);
+        }
+        CHECK(!GetNativeView(view));
+
+        // An X error would exit the process.
+        CHECK(Hide(view) == Status::Success);
+        SetSizeHint(view, SizeHint::Current, 100, 100);
+        SetCursor(view, CursorType::Hand);
+        CHECK(SetAcceptsFileDrops(view, true) == Status::Failure);
+        Paste(view);
+        Update(view, 0.0);
+        XSync(view.impl->display, False);
+        CHECK(Realize(view) == Status::Failure);
+
+        CHECK(!target.unrealized);
+        CHECK(Unrealize(view) == Status::Success);
+        CHECK(target.unrealized);
+        CHECK(Unrealize(view) == Status::Failure);
+        XSync(view.impl->display, False);
     }
 
     return k_success;
