@@ -15,7 +15,7 @@ namespace windowing {
 // Defined once per platform.
 struct ViewInternals;
 
-using Hints = int[ToInt(ViewHint::Count)];
+using Hints = Array<int, ToInt(ViewHint::Count)>;
 
 // Stage of a view along its lifespan.
 enum class ViewStage : u8 {
@@ -32,9 +32,9 @@ struct View {
     NativeView parent;
     ConfigureEvent last_configure;
     Hints hints;
-    Point position_hints[ToInt(PositionHint::Count)];
-    Area size_hints[ToInt(SizeHint::Count)];
-    char* strings[ToInt(StringHint::Count)];
+    Array<Point, ToInt(PositionHint::Count)> position_hints;
+    Array<Area, ToInt(SizeHint::Count)> size_hints;
+    Array<char*, ToInt(StringHint::Count)> strings; // allocated with malloc
     ViewStage stage;
     bool resizing;
 };

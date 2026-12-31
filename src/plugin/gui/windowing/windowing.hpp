@@ -38,7 +38,7 @@ struct Area {
 enum class StringHint : u8 {
     // A stable identifier for the application such as "MyApp", the same for every instance. On X11 and
     // Windows it's the class name of the windows.
-    ClassName = 1,
+    ClassName,
 
     // Displayed to the user, in title bars and window switchers for example.
     WindowTitle,
@@ -274,7 +274,7 @@ struct TextEvent {
     Mods state;
     u32 keycode;
     u32 character; // Unicode code point
-    char string[8]; // UTF-8
+    Array<char, 8> string; // null-terminated UTF-8
 };
 
 // The discrete directions are for devices with constrained axes like mouse wheels. Smooth is for those with

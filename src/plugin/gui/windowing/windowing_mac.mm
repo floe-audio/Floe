@@ -753,8 +753,8 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
         };
 
         NSUInteger utf8_size = 0;
-        [characters getBytes:text_event.text.string
-                   maxLength:sizeof(text_event.text.string) - 1
+        [characters getBytes:text_event.text.string.data
+                   maxLength:text_event.text.string.size - 1
                   usedLength:&utf8_size
                     encoding:NSUTF8StringEncoding
                      options:0
@@ -764,7 +764,7 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
         // An unpaired surrogate has no UTF-8 encoding.
         if (!utf8_size) continue;
 
-        text_event.text.character = DecodeUtf8((u8 const*)text_event.text.string);
+        text_event.text.character = DecodeUtf8((u8 const*)text_event.text.string.data);
 
         DispatchEvent(*wrapper_view->windowing_view, text_event);
     }

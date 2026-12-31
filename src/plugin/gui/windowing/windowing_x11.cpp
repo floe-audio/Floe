@@ -121,7 +121,7 @@ struct GlxSurface {
 
 constexpr u32 k_no_accepted_format = LargestRepresentableValue<u32>();
 
-constexpr char const* k_cursor_names[ToInt(CursorType::Count)] = {
+constexpr Array<char const*, ToInt(CursorType::Count)> k_cursor_names = {
     "default", // Arrow
     "text", // Caret
     "crosshair", // Crosshair
@@ -629,13 +629,15 @@ static Key KeySymToSpecialKey(KeySym sym) {
     return k_key_none;
 }
 
-static int LookupString(XIC xic, XEvent& xevent, char* str, KeySym& sym) {
+static int LookupString(XIC xic, XEvent& xevent, Array<char, 8>& string, KeySym& sym) {
     auto status = 0;
 
 #ifdef X_HAVE_UTF8_STRING
-    auto const num_bytes = Xutf8LookupString(xic, &xevent.xkey, str, 7, &sym, &status);
+    auto const num_bytes =
+        Xutf8LookupString(xic, &xevent.xkey, string.data, (int)string.size - 1, &sym, &status);
 #else
-    auto const num_bytes = XmbLookupString(xic, &xevent.xkey, str, 7, &sym, &status);
+    auto const num_bytes =
+        XmbLookupString(xic, &xevent.xkey, string.data, (int)string.size - 1, &sym, &status);
 #endif
 
     return status == XBufferOverflow ? 0 : num_bytes;
@@ -651,30 +653,31 @@ static void TranslateKey(View& view, XEvent& xevent, Event& event) {
     xevent.xkey.state = xevent.xkey.state & ~(unsigned)(ControlMask | ShiftMask);
 
     // Lookup the unshifted key.
-    char unshifted_string[8] = {};
+    Array<char, 8> unshifted_string {};
     KeySym sym = 0;
-    auto const unshifted_found = XLookupString(&xevent.xkey, unshifted_string, 8, &sym, nullptr);
+    auto const unshifted_found =
+        XLookupString(&xevent.xkey, unshifted_string.data, (int)unshifted_string.size, &sym, nullptr);
     auto const special = KeySymToSpecialKey(sym);
     if (special) {
         event.key.state = FilterMods(event.key.state, special);
         event.key.key = special;
     } else if (unshifted_found > 0) {
-        event.key.key = (Key)DecodeUtf8((u8 const*)unshifted_string);
+        event.key.key = (Key)DecodeUtf8((u8 const*)unshifted_string.data);
     }
 
     if (xevent.type == k_x11_key_press && !filter && !(special && unshifted_found <= 0) && view.impl->xic) {
         // Lookup the shifted key for a possible text event.
         xevent.xkey.state = state;
 
-        char shifted_string[8] = {};
+        Array<char, 8> shifted_string {};
         auto const shifted_found = LookupString(view.impl->xic, xevent, shifted_string, sym);
         if (shifted_found > 0) {
             // Dispatch the key event now, and "return" a text event in its place.
             DispatchEvent(view, event);
 
             event.text.type = EventType::Text;
-            event.text.character = DecodeUtf8((u8 const*)shifted_string);
-            memcpy(event.text.string, shifted_string, sizeof(shifted_string));
+            event.text.character = DecodeUtf8((u8 const*)shifted_string.data);
+            event.text.string = shifted_string;
         }
     }
 }
@@ -1714,14 +1717,12 @@ Status windowing::SetClipboard(View& view, char const* type, Span<u8 const> data
 
 Status windowing::SetCursor(View& view, CursorType cursor) {
     auto& impl = *view.impl;
-    auto const index = (u32)cursor;
-    auto const count = (u32)(sizeof(k_cursor_names) / sizeof(k_cursor_names[0]));
-    if (index >= count) return Status::BadParameter;
+    if (ToInt(cursor) >= k_cursor_names.size) return Status::BadParameter;
 
-    auto const name = k_cursor_names[index];
+    auto const name = k_cursor_names[ToInt(cursor)];
     if (!impl.window || impl.cursor_name == name) return Status::Success;
 
-    impl.cursor_name = k_cursor_names[index];
+    impl.cursor_name = name;
 
     return DefineCursorName(view, impl.cursor_name);
 }

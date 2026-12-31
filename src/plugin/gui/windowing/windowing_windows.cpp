@@ -453,8 +453,15 @@ static bool InitCharEvent(Event& event, View& view, WPARAM w_param, LPARAM l_par
     event.type = EventType::Text;
     event.text.character = DecodeUtf16(utf16, 2);
 
-    memset(event.text.string, 0, 8);
-    WideCharToMultiByte(CP_UTF8, 0, utf16, completes_pair ? 2 : 1, event.text.string, 7, nullptr, nullptr);
+    event.text.string = {};
+    WideCharToMultiByte(CP_UTF8,
+                        0,
+                        utf16,
+                        completes_pair ? 2 : 1,
+                        event.text.string.data,
+                        (int)event.text.string.size - 1,
+                        nullptr,
+                        nullptr);
     return true;
 }
 
@@ -980,7 +987,7 @@ Status windowing::SetCursor(View& view, CursorType cursor) {
 // Window creation, used by the backends
 // =========================================================================================================
 
-static PIXELFORMATDESCRIPTOR PixelFormatDescriptor(Hints const hints) {
+static PIXELFORMATDESCRIPTOR PixelFormatDescriptor(Hints const& hints) {
     auto const rgb_bits = hints[ToInt(ViewHint::RedBits)] + hints[ToInt(ViewHint::GreenBits)] +
                           hints[ToInt(ViewHint::BlueBits)];
 
