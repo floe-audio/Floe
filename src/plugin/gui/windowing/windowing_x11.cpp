@@ -11,6 +11,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "base/testing/test_framework.hpp"
+
 #include "windowing_internal.hpp"
 
 // Xlib's KeyCode and Font collide with ours.
@@ -69,6 +71,16 @@ struct X11Atoms {
     Atom net_wm_window_type_normal;
     Atom targets;
     Atom text_uri_list;
+    Atom xdnd_action_copy;
+    Atom xdnd_aware;
+    Atom xdnd_drop;
+    Atom xdnd_enter;
+    Atom xdnd_finished;
+    Atom xdnd_leave;
+    Atom xdnd_position;
+    Atom xdnd_selection;
+    Atom xdnd_status;
+    Atom xdnd_type_list;
 };
 
 struct X11Timer {
@@ -111,6 +123,9 @@ struct windowing::ViewInternals {
     Event pending_configure;
     Event pending_expose;
     X11Clipboard clipboard;
+    X11Clipboard drag;
+    f64 drag_x; // view-relative
+    f64 drag_y;
     int screen;
     char const* cursor_name;
     bool mapped;
@@ -223,6 +238,16 @@ ViewInternals* windowing::InitViewInternals() {
     impl->atoms.net_wm_window_type_normal = XInternAtom(display, "_NET_WM_WINDOW_TYPE_NORMAL", False);
     impl->atoms.targets = XInternAtom(display, "TARGETS", False);
     impl->atoms.text_uri_list = XInternAtom(display, "text/uri-list", False);
+    impl->atoms.xdnd_action_copy = XInternAtom(display, "XdndActionCopy", False);
+    impl->atoms.xdnd_aware = XInternAtom(display, "XdndAware", False);
+    impl->atoms.xdnd_drop = XInternAtom(display, "XdndDrop", False);
+    impl->atoms.xdnd_enter = XInternAtom(display, "XdndEnter", False);
+    impl->atoms.xdnd_finished = XInternAtom(display, "XdndFinished", False);
+    impl->atoms.xdnd_leave = XInternAtom(display, "XdndLeave", False);
+    impl->atoms.xdnd_position = XInternAtom(display, "XdndPosition", False);
+    impl->atoms.xdnd_selection = XInternAtom(display, "XdndSelection", False);
+    impl->atoms.xdnd_status = XInternAtom(display, "XdndStatus", False);
+    impl->atoms.xdnd_type_list = XInternAtom(display, "XdndTypeList", False);
 
     // Open the input method.
     XSetLocaleModifiers("");
@@ -237,6 +262,8 @@ ViewInternals* windowing::InitViewInternals() {
 
     impl->clipboard.selection = impl->atoms.clipboard;
     impl->clipboard.property = XA_PRIMARY;
+    impl->drag.selection = impl->atoms.xdnd_selection;
+    impl->drag.property = impl->atoms.xdnd_selection;
 
     impl->cursor_name = k_cursor_names[ToInt(CursorType::Arrow)];
 
@@ -526,6 +553,7 @@ Status windowing::Unrealize(View& view) {
 
     DispatchSimpleEvent(view, EventType::Unrealize);
     ClearClipboard(impl.clipboard);
+    ClearClipboard(impl.drag);
 
     if (impl.xic) {
         XDestroyIC(impl.xic);
@@ -578,9 +606,11 @@ void windowing::FreeViewInternals(View& view) {
     if (view.impl->xim) XCloseIM(view.impl->xim);
     XCloseDisplay(view.impl->display);
     free(view.impl->timers.data);
-    free(view.impl->clipboard.data.data);
-    free(view.impl->clipboard.formats);
-    free(view.impl->clipboard.format_strings);
+    for (auto const board : Array {&view.impl->clipboard, &view.impl->drag}) {
+        free(board->data.data);
+        free(board->formats);
+        free(board->format_strings);
+    }
     free(view.impl);
 }
 
@@ -713,6 +743,14 @@ static Optional<Span<Atom>> GetAtomProperty(View const& view, Window window, Ato
 
 static X11Clipboard* SelectionClipboard(View& view, Atom selection) {
     return (selection == view.impl->atoms.clipboard) ? &view.impl->clipboard : nullptr;
+}
+
+static X11Clipboard& ClipboardBoard(View const& view, Clipboard clipboard) {
+    switch (clipboard) {
+        case Clipboard::General: break;
+        case Clipboard::Drag: return view.impl->drag;
+    }
+    return view.impl->clipboard;
 }
 
 static Status SetClipboardFormats(View const& view, X11Clipboard& board, Span<Atom const> formats) {
@@ -1284,6 +1322,9 @@ static Status HandleSelectionNotify(View& view, XSelectionEvent const& selection
                     .type = EventType::DataOffer,
                     .flags = 0,
                     .time = (f64)selection_event.time / 1e3,
+                    .x = 0,
+                    .y = 0,
+                    .clipboard = Clipboard::General,
                 };
                 board->accepted_format_index = k_no_accepted_format;
                 board->accepted_format = k_x11_none;
@@ -1302,6 +1343,9 @@ static Status HandleSelectionNotify(View& view, XSelectionEvent const& selection
                 .type = EventType::Data,
                 .flags = 0,
                 .time = (f64)selection_event.time / 1e3,
+                .x = 0,
+                .y = 0,
+                .clipboard = Clipboard::General,
                 .type_index = board->accepted_format_index,
             };
         }
@@ -1309,6 +1353,211 @@ static Status HandleSelectionNotify(View& view, XSelectionEvent const& selection
 
     return DispatchEvent(view, event);
 }
+
+static XEvent MakeClientMessage(View const& view, Window window, Atom message_type, Array<long, 5> data) {
+    XEvent xevent {.type = ClientMessage};
+    xevent.xclient.display = view.impl->display;
+    xevent.xclient.window = window;
+    xevent.xclient.message_type = message_type;
+    xevent.xclient.format = 32;
+    for (auto const data_index : Range(data.size))
+        xevent.xclient.data.l[data_index] = data[data_index];
+    return xevent;
+}
+
+// =========================================================================================================
+// Drag and drop, using the XDND protocol: https://www.freedesktop.org/wiki/Specifications/XDND
+//
+// The source sends us Enter, then Position as the drag moves, each of which we answer with Status. It ends
+// with either Leave or Drop. After Drop we retrieve the data like it's a clipboard, then send Finished.
+// =========================================================================================================
+
+constexpr long k_xdnd_version = 5;
+
+static void SendXdndFinished(View& view, bool accepted) {
+    auto const& atoms = view.impl->atoms;
+    auto xevent = MakeClientMessage(view,
+                                    view.impl->drag.source,
+                                    atoms.xdnd_finished,
+                                    {(long)view.impl->window,
+                                     accepted ? 1l : 0l,
+                                     accepted ? (long)atoms.xdnd_action_copy : (long)k_x11_none,
+                                     0l,
+                                     0l});
+    XSendEvent(view.impl->display, view.impl->drag.source, False, NoEventMask, &xevent);
+}
+
+static void HandleXdndEnter(View& view, XClientMessageEvent const& message) {
+    auto& drag = view.impl->drag;
+    ClearClipboard(drag);
+    drag.source = (Window)message.data.l[0];
+
+    bool const has_more_than_3_formats = message.data.l[1] & 1;
+    if (has_more_than_3_formats) {
+        if (auto const formats = GetAtomProperty(view, drag.source, view.impl->atoms.xdnd_type_list)) {
+            SetClipboardFormats(view, drag, *formats);
+            XFree(formats->data);
+        }
+    } else {
+        Atom const formats[] = {
+            (Atom)message.data.l[2],
+            (Atom)message.data.l[3],
+            (Atom)message.data.l[4],
+        };
+        SetClipboardFormats(view, drag, formats);
+    }
+}
+
+static Status HandleXdndPosition(View& view, XClientMessageEvent const& message) {
+    auto& impl = *view.impl;
+
+    auto const x_root = (int)((message.data.l[2] >> 16) & 0xFFFF);
+    auto const y_root = (int)(message.data.l[2] & 0xFFFF);
+    auto x = 0;
+    auto y = 0;
+    Window ignored_child = 0;
+    XTranslateCoordinates(impl.display,
+                          RootWindow(impl.display, impl.screen),
+                          impl.window,
+                          x_root,
+                          y_root,
+                          &x,
+                          &y,
+                          &ignored_child);
+    impl.drag_x = x;
+    impl.drag_y = y;
+
+    // The handler accepts it with AcceptOffer().
+    impl.drag.accepted_format_index = k_no_accepted_format;
+    impl.drag.accepted_format = k_x11_none;
+    Event const event {
+        .offer =
+            {
+                .type = EventType::DataOffer,
+                .flags = 0,
+                .time = (f64)message.data.l[3] / 1e3,
+                .x = impl.drag_x,
+                .y = impl.drag_y,
+                .clipboard = Clipboard::Drag,
+            },
+    };
+    auto const status = DispatchEvent(view, event);
+
+    // We leave the rectangle that this answer is valid for empty, so that we're sent every movement.
+    auto const accepted = impl.drag.accepted_format != k_x11_none;
+    auto xevent = MakeClientMessage(view,
+                                    impl.drag.source,
+                                    impl.atoms.xdnd_status,
+                                    {(long)impl.window,
+                                     accepted ? 1l : 0l,
+                                     0l,
+                                     0l,
+                                     accepted ? (long)impl.atoms.xdnd_action_copy : (long)k_x11_none});
+    XSendEvent(impl.display, impl.drag.source, False, NoEventMask, &xevent);
+
+    return status;
+}
+
+static void HandleXdndDrop(View& view, XClientMessageEvent const& message) {
+    auto& impl = *view.impl;
+
+    if (impl.drag.accepted_format == k_x11_none) {
+        SendXdndFinished(view, false);
+        ClearClipboard(impl.drag);
+        return;
+    }
+
+    // This is answered with a SelectionNotify.
+    XConvertSelection(impl.display,
+                      impl.drag.selection,
+                      impl.drag.accepted_format,
+                      impl.drag.property,
+                      impl.window,
+                      (Time)message.data.l[2]);
+}
+
+static Status HandleXdndSelectionNotify(View& view, XSelectionEvent const& selection_event) {
+    auto& impl = *view.impl;
+    auto& drag = impl.drag;
+    if (drag.source == k_x11_none || drag.accepted_format == k_x11_none) return Status::Success;
+
+    auto status = Status::Success;
+    if (selection_event.property != k_x11_none) {
+        status = RetrieveSelection(view, selection_event.property, drag.accepted_format, drag.data);
+        XDeleteProperty(impl.display, impl.window, selection_event.property);
+    }
+
+    auto const has_data = drag.data.size != 0;
+    SendXdndFinished(view, has_data);
+
+    if (has_data) {
+        Event const event {
+            .data =
+                {
+                    .type = EventType::Data,
+                    .flags = 0,
+                    .time = (f64)selection_event.time / 1e3,
+                    .x = impl.drag_x,
+                    .y = impl.drag_y,
+                    .clipboard = Clipboard::Drag,
+                    .type_index = drag.accepted_format_index,
+                },
+        };
+        status = DispatchEvent(view, event);
+    }
+
+    ClearClipboard(drag);
+    return status;
+}
+
+// Returns null if the message isn't about drag and drop.
+static Optional<Status> HandleXdndMessage(View& view, XClientMessageEvent const& message) {
+    auto const& atoms = view.impl->atoms;
+
+    if (message.message_type == atoms.xdnd_enter) {
+        HandleXdndEnter(view, message);
+        return Status::Success;
+    }
+
+    if (message.message_type != atoms.xdnd_position && message.message_type != atoms.xdnd_leave &&
+        message.message_type != atoms.xdnd_drop)
+        return k_nullopt;
+
+    auto& drag = view.impl->drag;
+    if (drag.source == k_x11_none || drag.source != (Window)message.data.l[0]) return Status::Success;
+
+    if (message.message_type == atoms.xdnd_position) return HandleXdndPosition(view, message);
+
+    if (message.message_type == atoms.xdnd_drop)
+        HandleXdndDrop(view, message);
+    else
+        ClearClipboard(drag);
+    return Status::Success;
+}
+
+Status windowing::SetAcceptsFileDrops(View& view, bool accepts_file_drops) {
+    auto& impl = *view.impl;
+    if (!impl.window) return Status::Failure;
+
+    if (accepts_file_drops) {
+        XChangeProperty(impl.display,
+                        impl.window,
+                        impl.atoms.xdnd_aware,
+                        XA_ATOM,
+                        32,
+                        PropModeReplace,
+                        (u8 const*)&k_xdnd_version,
+                        1);
+    } else {
+        XDeleteProperty(impl.display, impl.window, impl.atoms.xdnd_aware);
+    }
+
+    return Status::Success;
+}
+
+// =========================================================================================================
+// Clipboard requests from other programs
+// =========================================================================================================
 
 static bool ClipboardHasFormat(X11Clipboard const& board, Atom format) {
     for (auto const format_index : Range(board.num_formats))
@@ -1433,11 +1682,19 @@ static Status DispatchX11Events(View& view) {
 
         if (xevent.xany.window != view.impl->window) continue;
 
-        if (xevent.type == SelectionClear) {
+        if (xevent.type == ClientMessage) {
+            if (auto const xdnd_status = HandleXdndMessage(view, xevent.xclient)) {
+                status = *xdnd_status;
+                if (status != Status::Success) break;
+                continue;
+            }
+        } else if (xevent.type == SelectionClear) {
             auto const board = SelectionClipboard(view, xevent.xselectionclear.selection);
             if (board) ClearClipboard(*board);
         } else if (xevent.type == SelectionNotify) {
-            status = HandleSelectionNotify(view, xevent.xselection);
+            status = (xevent.xselection.selection == view.impl->atoms.xdnd_selection)
+                         ? HandleXdndSelectionNotify(view, xevent.xselection)
+                         : HandleSelectionNotify(view, xevent.xselection);
         } else if (xevent.type == SelectionRequest) {
             status = HandleSelectionRequest(view, xevent.xselectionrequest);
         }
@@ -1517,6 +1774,9 @@ Status windowing::Update(View& view, f64 timeout) {
     auto const flush_status = FlushExposures(view);
 
     view.impl->dispatching_events = false;
+
+    // It could be a while until the next update, and other programs might be waiting for our replies.
+    XFlush(view.impl->display);
 
     return dispatch_status != Status::Success ? dispatch_status : flush_status;
 }
@@ -1618,11 +1878,12 @@ Status windowing::SetSizeHint(View& view, SizeHint hint, u32 width, u32 height) 
     return (hint == SizeHint::Current) ? SetWindowSize(view, width, height) : UpdateSizeHints(view);
 }
 
-Span<u8 const> windowing::GetClipboard(View& view, u32 type_index) {
+Span<u8 const> windowing::GetClipboard(View& view, Clipboard clipboard, u32 type_index) {
     auto const display = view.impl->display;
-    auto& board = view.impl->clipboard;
+    auto& board = ClipboardBoard(view, clipboard);
 
     if (type_index != board.accepted_format_index) return {};
+    if (clipboard == Clipboard::Drag) return board.data;
 
     auto const owner = XGetSelectionOwner(display, board.selection);
     if (!owner || owner != board.source) return {};
@@ -1630,15 +1891,18 @@ Span<u8 const> windowing::GetClipboard(View& view, u32 type_index) {
     return board.data;
 }
 
-Status windowing::AcceptOffer(View& view, DataOfferEvent const&, u32 type_index) {
+Status windowing::AcceptOffer(View& view, DataOfferEvent const& offer, u32 type_index) {
     auto& impl = *view.impl;
     auto const display = view.impl->display;
-    auto& board = view.impl->clipboard;
+    auto& board = ClipboardBoard(view, offer.clipboard);
 
     if (type_index >= board.num_formats) return Status::BadParameter;
 
     board.accepted_format_index = type_index;
     board.accepted_format = board.formats[type_index];
+
+    // The data is requested when it's dropped.
+    if (offer.clipboard == Clipboard::Drag) return Status::Success;
 
     // Request the data in the specified type from the general clipboard.
     XConvertSelection(display,
@@ -1667,10 +1931,12 @@ Status windowing::Paste(View& view) {
     return Status::Success;
 }
 
-u32 windowing::GetNumClipboardTypes(View const& view) { return (u32)view.impl->clipboard.num_formats; }
+u32 windowing::GetNumClipboardTypes(View const& view, Clipboard clipboard) {
+    return (u32)ClipboardBoard(view, clipboard).num_formats;
+}
 
-char const* windowing::GetClipboardType(View const& view, u32 type_index) {
-    auto& board = view.impl->clipboard;
+char const* windowing::GetClipboardType(View const& view, Clipboard clipboard, u32 type_index) {
+    auto& board = ClipboardBoard(view, clipboard);
 
     return type_index < board.num_formats ? board.format_strings[type_index] : nullptr;
 }
@@ -1923,3 +2189,217 @@ Backend const& windowing::GlBackend() {
 
     return k_backend;
 }
+
+// =========================================================================================================
+// Tests
+// =========================================================================================================
+
+struct TestDropTarget {
+    View* view;
+    bool accepts;
+    u32 num_offers;
+    u32 num_data;
+    f64 x;
+    f64 y;
+    BoundedString<128> uri_list;
+};
+
+static Status TestDropTargetEventHandler(View& view, Event const& event) {
+    auto& target = *(TestDropTarget*)GetHandle(view);
+    if (event.type == EventType::DataOffer && event.offer.clipboard == Clipboard::Drag) {
+        ++target.num_offers;
+        target.x = event.offer.x;
+        target.y = event.offer.y;
+        if (target.accepts)
+            for (auto const type_index : Range(GetNumClipboardTypes(view, Clipboard::Drag)))
+                if (NullTermStringsEqual(GetClipboardType(view, Clipboard::Drag, type_index),
+                                         "text/uri-list"))
+                    return AcceptOffer(view, event.offer, type_index);
+    }
+    if (event.type == EventType::Data && event.data.clipboard == Clipboard::Drag) {
+        ++target.num_data;
+        auto const data = GetClipboard(view, Clipboard::Drag, event.data.type_index);
+        AssignTruncating(target.uri_list, String {(char const*)data.data, data.size});
+    }
+    return Status::Success;
+}
+
+// Plays the part of another program: it has its own connection to the display.
+struct TestDragSource {
+    Display* display;
+    Window window;
+    Window target;
+};
+
+static void SendFromTestSource(TestDragSource const& source, char const* type, Array<long, 5> data) {
+    XEvent xevent {.type = ClientMessage};
+    xevent.xclient.window = source.target;
+    xevent.xclient.message_type = XInternAtom(source.display, type, False);
+    xevent.xclient.format = 32;
+    for (auto const data_index : Range(data.size))
+        xevent.xclient.data.l[data_index] = data[data_index];
+    XSendEvent(source.display, source.target, False, NoEventMask, &xevent);
+    XSync(source.display, False);
+}
+
+// Updates the view until the source gets an event of the type.
+static Optional<XEvent> WaitForTestSourceEvent(TestDragSource const& source, View& view, int type) {
+    for (auto _ : Range(200)) {
+        Update(view, 0.0);
+        XSync(source.display, False);
+        XEvent xevent;
+        if (XCheckTypedWindowEvent(source.display, source.window, type, &xevent)) return xevent;
+        SleepThisThread(5);
+    }
+    return k_nullopt;
+}
+
+// The windows are never shown, so this doesn't get in the way of anyone who is using the computer.
+TEST_CASE(TestX11Windowing) {
+    TestDragSource source {};
+    if (GetEnvironmentVariable("DISPLAY"_s, tester.scratch_arena)) {
+        // Xvfb resets when its last client leaves, which we are at the end of each subcase. It refuses
+        // connections until that's done.
+        for (auto _ : Range(20)) {
+            source.display = XOpenDisplay(nullptr);
+            if (source.display) break;
+            SleepThisThread(50);
+        }
+    }
+    if (!source.display) {
+        tester.log.Info("Skipping: there's no X display");
+        return k_success;
+    }
+    DEFER { XCloseDisplay(source.display); };
+
+    auto const root = DefaultRootWindow(source.display);
+    source.window = XCreateSimpleWindow(source.display, root, 0, 0, 10, 10, 0, 0, 0);
+    auto const host_window = XCreateSimpleWindow(source.display, root, 30, 40, 200, 200, 0, 0, 0);
+    XSync(source.display, False);
+
+    TestDropTarget target {.view = NewView(), .accepts = true};
+    REQUIRE(target.view);
+    auto& view = *target.view;
+    DEFER { FreeView(view); };
+    SetHandle(view, &target);
+    SetBackend(view, StubBackend());
+    SetEventFunc(view, TestDropTargetEventHandler);
+    SetViewString(view, StringHint::ClassName, "FloeWindowingTest");
+    SetSizeHint(view, SizeHint::Default, 200, 200);
+    SetPositionHint(view, PositionHint::Default, 0, 0);
+    REQUIRE(SetParent(view, (NativeView)host_window) == Status::Success);
+    CHECK(SetAcceptsFileDrops(view, true) == Status::Failure);
+    REQUIRE(Realize(view) == Status::Success);
+    source.target = (Window)GetNativeView(view);
+
+    SUBCASE("drag and drop") {
+        CHECK(SetAcceptsFileDrops(view, true) == Status::Success);
+        XSync(view.impl->display, False);
+
+        auto const atom = [&](char const* name) { return (long)XInternAtom(source.display, name, False); };
+        auto const enter = [&]() {
+            SendFromTestSource(source,
+                               "XdndEnter",
+                               {(long)source.window, 5l << 24, atom("text/html"), atom("text/uri-list"), 0l});
+        };
+        auto const move_and_get_status = [&](long x, long y) {
+            SendFromTestSource(source,
+                               "XdndPosition",
+                               {(long)source.window, 0l, (x << 16) | y, 1000l, atom("XdndActionMove")});
+            return WaitForTestSourceEvent(source, view, ClientMessage);
+        };
+        auto const drop = [&]() {
+            SendFromTestSource(source, "XdndDrop", {(long)source.window, 0l, (long)CurrentTime, 0l, 0l});
+        };
+
+        SUBCASE("accepted") {
+            enter();
+            auto const status_event = move_and_get_status(35, 47);
+            REQUIRE(status_event);
+            auto const& status = *status_event;
+            CHECK_EQ((long)status.xclient.message_type, atom("XdndStatus"));
+            CHECK_EQ((Window)status.xclient.data.l[0], source.target);
+            CHECK_EQ(status.xclient.data.l[1] & 1, 1l);
+            CHECK_EQ(status.xclient.data.l[4], atom("XdndActionCopy"));
+            CHECK_EQ(target.x, 5.0);
+            CHECK_EQ(target.y, 7.0);
+
+            // Nothing is sent until it's dropped.
+            CHECK_EQ(target.num_offers, 1u);
+            CHECK_EQ(target.num_data, 0u);
+
+            constexpr auto k_uris = "file:///a%20b\r\n"_s;
+            XSetSelectionOwner(source.display,
+                               XInternAtom(source.display, "XdndSelection", False),
+                               source.window,
+                               CurrentTime);
+            drop();
+            auto const request_event = WaitForTestSourceEvent(source, view, SelectionRequest);
+            REQUIRE(request_event);
+            auto const& request = *request_event;
+            CHECK_EQ((long)request.xselectionrequest.target, atom("text/uri-list"));
+
+            bool has_data = true;
+            SUBCASE("with data") {}
+            SUBCASE("source can't convert") { has_data = false; }
+
+            auto const& r = request.xselectionrequest;
+            if (has_data)
+                XChangeProperty(source.display,
+                                r.requestor,
+                                r.property,
+                                r.target,
+                                8,
+                                PropModeReplace,
+                                (u8 const*)k_uris.data,
+                                (int)k_uris.size);
+            XEvent reply {.type = SelectionNotify};
+            reply.xselection.requestor = r.requestor;
+            reply.xselection.selection = r.selection;
+            reply.xselection.target = r.target;
+            reply.xselection.property = has_data ? r.property : k_x11_none;
+            reply.xselection.time = r.time;
+            XSendEvent(source.display, r.requestor, False, NoEventMask, &reply);
+
+            auto const finished_event = WaitForTestSourceEvent(source, view, ClientMessage);
+            REQUIRE(finished_event);
+            auto const& finished = *finished_event;
+            CHECK_EQ((long)finished.xclient.message_type, atom("XdndFinished"));
+            CHECK_EQ(finished.xclient.data.l[1] & 1, has_data ? 1l : 0l);
+            CHECK_EQ(finished.xclient.data.l[2], has_data ? atom("XdndActionCopy") : 0l);
+            CHECK_EQ(target.num_data, has_data ? 1u : 0u);
+            if (has_data) CHECK_EQ(String {target.uri_list}, k_uris);
+        }
+
+        SUBCASE("each position is a new decision, and a refused drop is answered") {
+            enter();
+            REQUIRE(move_and_get_status(35, 47).HasValue());
+            target.accepts = false;
+            auto const status_event = move_and_get_status(36, 47);
+            REQUIRE(status_event);
+            auto const& status = *status_event;
+            CHECK_EQ(status.xclient.data.l[1] & 1, 0l);
+            CHECK_EQ(status.xclient.data.l[4], 0l);
+            drop();
+            auto const finished_event = WaitForTestSourceEvent(source, view, ClientMessage);
+            REQUIRE(finished_event);
+            auto const& finished = *finished_event;
+            CHECK_EQ((long)finished.xclient.message_type, atom("XdndFinished"));
+            CHECK_EQ(finished.xclient.data.l[1] & 1, 0l);
+            CHECK_EQ(target.num_data, 0u);
+        }
+
+        SUBCASE("leaving ends the drag") {
+            enter();
+            REQUIRE(move_and_get_status(35, 47).HasValue());
+            SendFromTestSource(source, "XdndLeave", {(long)source.window, 0l, 0l, 0l, 0l});
+            Update(view, 0.0);
+            CHECK_EQ(GetNumClipboardTypes(view, Clipboard::Drag), 0u);
+            CHECK_EQ(target.num_data, 0u);
+        }
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterX11WindowingTests) { REGISTER_TEST(TestX11Windowing); }

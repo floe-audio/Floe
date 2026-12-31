@@ -1225,6 +1225,7 @@ fn buildBase(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
             lib.root_module.linkSystemLibrary("dbghelp", .{});
             lib.root_module.linkSystemLibrary("shlwapi", .{});
             lib.root_module.linkSystemLibrary("ole32", .{});
+            lib.root_module.linkSystemLibrary("shell32", .{});
             lib.root_module.linkSystemLibrary("crypt32", .{});
             lib.root_module.linkSystemLibrary("uuid", .{});
             lib.root_module.linkSystemLibrary("winhttp", .{});

@@ -360,20 +360,34 @@ struct TimerEvent {
     uintptr id; // the id given to StartTimer()
 };
 
-// The clipboard has data present, possibly in several datatypes. While handling this event, the types can be
+enum class Clipboard : u32 {
+    General, // copy and paste
+    Drag, // drag and drop
+};
+
+// A clipboard has data present, possibly in several datatypes. While handling this event, the types can be
 // investigated with GetClipboardType() to decide whether to accept the offer with AcceptOffer().
+//
+// For a drag, this is sent repeatedly as it moves over the view, and each offer is a new decision: it's
+// refused unless it's accepted. On Windows it's only sent once, when the data is dropped.
 struct DataOfferEvent {
     EventType type;
     EventFlags flags;
     f64 time; // seconds
+    f64 x; // view-relative position of a drag
+    f64 y;
+    Clipboard clipboard;
 };
 
 // Sent after accepting a data offer, when the data has been retrieved and converted. While handling this
-// event, the data can be accessed with GetClipboard().
+// event, the data can be accessed with GetClipboard(). For a drag, this means that the data was dropped.
 struct DataEvent {
     EventType type;
     EventFlags flags;
     f64 time; // seconds
+    f64 x; // view-relative position of a drop
+    f64 y;
+    Clipboard clipboard;
     u32 type_index;
 };
 
@@ -611,23 +625,36 @@ Status SetWantsAllKeyboardEvents(View& view, bool wants_events, KeyboardEventFil
 // Requests data from the general copy/paste clipboard. A DataOffer event is sent if data is available.
 Status Paste(View& view);
 
+// Sets whether files can be dragged from other programs and dropped on the view, which is off by default. The
+// view must be realized. When it's on, DataOffer events are sent for Clipboard::Drag.
+//
+// While it's off, drags over the view are left for whatever is behind it, such as a plugin host.
+//
+// X11: a drag goes to the outermost window that supports drag and drop, so an embedded view gets nothing if
+// the host's own window supports it.
+Status SetAcceptsFileDrops(View& view, bool accepts_file_drops);
+
 // Returns zero if the clipboard is empty.
-u32 GetNumClipboardTypes(View const& view);
+u32 GetNumClipboardTypes(View const& view, Clipboard clipboard);
 
 // The type is usually a MIME type, but may also be another platform-specific type identifier. Returns null if
-// type_index is out of bounds.
-char const* GetClipboardType(View const& view, u32 type_index);
+// type_index is out of bounds. Dropped files are "text/uri-list": see FilePathsFromUriList().
+char const* GetClipboardType(View const& view, Clipboard clipboard, u32 type_index);
 
 // Must be called while handling a DataOffer event. Requests the data from the source as the type that
-// GetClipboardType() returned for type_index. When the data is available, a Data event is sent.
+// GetClipboardType() returned for type_index. When the data is available, a Data event is sent: for a drag,
+// that's if and when it's dropped. Dropped data is always copied, rather than moved from its source.
 Status AcceptOffer(View& view, DataOfferEvent const& offer, u32 type_index);
 
-// Sets the system clipboard contents. type is the MIME type of the data: "text/plain" is assumed if it's
-// null. data includes the terminator if necessary.
+// Sets the contents of the general clipboard. type is the MIME type of the data: "text/plain" is assumed if
+// it's null. data includes the terminator if necessary.
 Status SetClipboard(View& view, char const* type, Span<u8 const> data);
 
-// Returns the system clipboard contents, or an empty span.
-Span<u8 const> GetClipboard(View& view, u32 type_index);
+// Returns the clipboard contents, or an empty span. For a drag, must be called while handling a Data event.
+Span<u8 const> GetClipboard(View& view, Clipboard clipboard, u32 type_index);
+
+// Returns the paths of the local files in the contents of a "text/uri-list".
+Span<String> FilePathsFromUriList(String uri_list, Arena& arena, path::Format format = path::Format::Native);
 
 // Changes the system cursor that is displayed when the pointer is inside the view. Returns BadParameter if
 // the cursor is invalid, Unsupported if setting the cursor is not supported on this system, or another error

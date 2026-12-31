@@ -56,6 +56,8 @@ struct windowing::ViewInternals {
     bool mouse_tracked;
     id key_event_monitor;
     KeyboardEventFilter keyboard_event_filter;
+    bool drag_accepted;
+    Span<u8 const> dropped_uri_list; // only set while handling a drop
 };
 
 struct Datatype {
@@ -854,6 +856,74 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
     DispatchEvent(*windowing_view, timer_event);
 }
 
+- (NSDragOperation)offerDrag:(id<NSDraggingInfo>)sender {
+    // We're only a destination after SetAcceptsFileDrops(), and only for files.
+    windowing_view->impl->drag_accepted = false;
+    if (!([sender draggingSourceOperationMask] & NSDragOperationCopy)) return NSDragOperationNone;
+
+    auto const position =
+        NsPointFromPoints(*windowing_view, [self convertPoint:[sender draggingLocation] fromView:nil]);
+    Event const offer_event {
+        .offer =
+            {
+                .type = EventType::DataOffer,
+                .flags = 0,
+                .time = GetTime(),
+                .x = position.x,
+                .y = position.y,
+                .clipboard = Clipboard::Drag,
+            },
+    };
+    DispatchEvent(*windowing_view, offer_event);
+
+    return windowing_view->impl->drag_accepted ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    return [self offerDrag:sender];
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+    return [self offerDrag:sender];
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    auto& impl = *windowing_view->impl;
+    if (!impl.drag_accepted) return NO;
+    impl.drag_accepted = false;
+
+    // There's an item on the pasteboard for each file. They can be references to a file by its ID rather than
+    // its path, which -filePathURL converts.
+    NSArray* const urls =
+        [[sender draggingPasteboard] readObjectsForClasses:@[ [NSURL class] ]
+                                                   options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+    MallocArrayList<char> uri_list {};
+    for (NSURL* url in urls)
+        if (auto const path = [[[url filePathURL] path] UTF8String])
+            AppendFileUri(uri_list, FromNullTerminated(path));
+    if (!uri_list.size) return NO;
+
+    impl.dropped_uri_list = uri_list.Items().ToByteSpan();
+    DEFER { impl.dropped_uri_list = {}; };
+
+    auto const position =
+        NsPointFromPoints(*windowing_view, [self convertPoint:[sender draggingLocation] fromView:nil]);
+    Event const data_event {
+        .data =
+            {
+                .type = EventType::Data,
+                .flags = 0,
+                .time = GetTime(),
+                .x = position.x,
+                .y = position.y,
+                .clipboard = Clipboard::Drag,
+                .type_index = 0,
+            },
+    };
+    DispatchEvent(*windowing_view, data_event);
+    return YES;
+}
+
 @end
 
 // =========================================================================================================
@@ -1629,6 +1699,9 @@ Status windowing::Paste(View& view) {
                 .type = EventType::DataOffer,
                 .flags = 0,
                 .time = GetTime(),
+                .x = 0,
+                .y = 0,
+                .clipboard = Clipboard::General,
             },
     };
 
@@ -1636,13 +1709,28 @@ Status windowing::Paste(View& view) {
     return Status::Success;
 }
 
-u32 windowing::GetNumClipboardTypes(View const&) {
+Status windowing::SetAcceptsFileDrops(View& view, bool accepts_file_drops) {
+    auto const wrapper_view = view.impl->wrapper_view;
+    if (!wrapper_view) return Status::Failure;
+
+    if (accepts_file_drops)
+        [wrapper_view registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
+    else
+        [wrapper_view unregisterDraggedTypes];
+    return Status::Success;
+}
+
+u32 windowing::GetNumClipboardTypes(View const&, Clipboard clipboard) {
+    if (clipboard == Clipboard::Drag) return 1;
+
     auto const pasteboard = [NSPasteboard generalPasteboard];
 
     return pasteboard ? (u32)[[pasteboard types] count] : 0;
 }
 
-char const* windowing::GetClipboardType(View const&, u32 type_index) {
+char const* windowing::GetClipboardType(View const&, Clipboard clipboard, u32 type_index) {
+    if (clipboard == Clipboard::Drag) return type_index == 0 ? "text/uri-list" : nullptr;
+
     auto const pasteboard = [NSPasteboard generalPasteboard];
     if (!pasteboard) return nullptr;
 
@@ -1656,7 +1744,14 @@ char const* windowing::GetClipboardType(View const&, u32 type_index) {
     return mime_type ? [mime_type UTF8String] : [uti UTF8String];
 }
 
-Status windowing::AcceptOffer(View& view, DataOfferEvent const&, u32 type_index) {
+Status windowing::AcceptOffer(View& view, DataOfferEvent const& offer, u32 type_index) {
+    // The data is sent when it's dropped.
+    if (offer.clipboard == Clipboard::Drag) {
+        if (type_index != 0) return Status::BadParameter;
+        view.impl->drag_accepted = true;
+        return Status::Success;
+    }
+
     auto const pasteboard = [NSPasteboard generalPasteboard];
     if (!pasteboard) return Status::BadParameter;
 
@@ -1669,6 +1764,9 @@ Status windowing::AcceptOffer(View& view, DataOfferEvent const&, u32 type_index)
                 .type = EventType::Data,
                 .flags = 0,
                 .time = GetTime(),
+                .x = 0,
+                .y = 0,
+                .clipboard = Clipboard::General,
                 .type_index = type_index,
             },
     };
@@ -1677,7 +1775,10 @@ Status windowing::AcceptOffer(View& view, DataOfferEvent const&, u32 type_index)
     return Status::Success;
 }
 
-Span<u8 const> windowing::GetClipboard(View&, u32 type_index) {
+Span<u8 const> windowing::GetClipboard(View& view, Clipboard clipboard, u32 type_index) {
+    if (clipboard == Clipboard::Drag)
+        return type_index == 0 ? view.impl->dropped_uri_list : Span<u8 const> {};
+
     auto const pasteboard = [NSPasteboard generalPasteboard];
     if (!pasteboard) return {};
 

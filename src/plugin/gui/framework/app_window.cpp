@@ -522,9 +522,11 @@ static void DestroyRenderer(AppWindow& window) {
 
 // Data offer is where we decide if we want to accept data from the OS.
 static bool EventDataOffer(AppWindow& window, windowing::DataOfferEvent const& data_offer) {
+    if (data_offer.clipboard != windowing::Clipboard::General) return false;
+
     bool result = false;
-    for (auto const type_index : Range(windowing::GetNumClipboardTypes(*window.view))) {
-        auto const type = windowing::GetClipboardType(*window.view, type_index);
+    for (auto const type_index : Range(windowing::GetNumClipboardTypes(*window.view, data_offer.clipboard))) {
+        auto const type = windowing::GetClipboardType(*window.view, data_offer.clipboard, type_index);
         LogDebug(ModuleName::Gui,
                  "clipboard data is being offered, type: {}, time: {}",
                  type,
@@ -540,10 +542,10 @@ static bool EventDataOffer(AppWindow& window, windowing::DataOfferEvent const& d
 // After we've accepted an offer, we get the data.
 static bool EventData(AppWindow& window, windowing::DataEvent const& data_event) {
     auto const type_index = data_event.type_index;
-    auto const type = windowing::GetClipboardType(*window.view, type_index);
+    auto const type = windowing::GetClipboardType(*window.view, data_event.clipboard, type_index);
     LogDebug(ModuleName::Gui, "clipboard data received, type: {}, time: {}", type, data_event.time);
     if (NullTermStringsEqual(type, "text/plain")) {
-        auto const data = windowing::GetClipboard(*window.view, type_index);
+        auto const data = windowing::GetClipboard(*window.view, data_event.clipboard, type_index);
         if (data.size) {
             Assign(window.frame_state.clipboard_text, String {(char const*)data.data, data.size});
             return true;

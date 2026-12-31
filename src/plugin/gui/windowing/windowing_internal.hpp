@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include "base/os/misc.hpp"
+
 #include "windowing.hpp"
 
 // Shared by the common code and the platform implementations.
@@ -78,6 +80,9 @@ void SetString(char*& dest, char const* string);
 
 // Stores width and height as the current value of a size hint.
 Status StoreSizeHint(View& view, SizeHint hint, u32 width, u32 height);
+
+// Appends a line of a "text/uri-list" for an absolute path.
+void AppendFileUri(MallocArrayList<char>& uri_list, String path, path::Format format = path::Format::Native);
 
 // Returns the Unicode code point for buf, or the replacement character.
 u32 DecodeUtf8(u8 const* buf);

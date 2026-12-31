@@ -10,6 +10,7 @@
 
 #include <windows.h>
 //
+#include <shellapi.h>
 #include <stdlib.h>
 #include <windowsx.h>
 
@@ -28,6 +29,8 @@ struct windowing::ViewInternals {
     HDC hdc;
     PAINTSTRUCT paint;
     Span<u8> clipboard; // allocated with malloc
+    Span<u8 const> dropped_uri_list; // only set while handling a drop
+    bool drop_accepted;
     f64 scale_factor;
     bool mapped;
     bool mouse_tracked;
@@ -504,6 +507,53 @@ static void HandleCrossing(View& view, EventType type, POINT position) {
     DispatchEvent(view, crossing_event);
 }
 
+static void HandleDroppedFiles(View& view, HDROP drop) {
+    auto& impl = *view.impl;
+
+    MallocArrayList<char> uri_list {};
+    MallocArrayList<wchar_t> wide_path {};
+    for (auto const file_index : Range(DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0))) {
+        Resize(wide_path, (usize)DragQueryFileW(drop, file_index, nullptr, 0) + 1);
+        if (!DragQueryFileW(drop, file_index, wide_path.data, (UINT)wide_path.size)) continue;
+
+        auto const path = WideCharToUtf8(wide_path.data);
+        if (path.size) AppendFileUri(uri_list, path);
+        free(path.data);
+    }
+
+    POINT position = {0, 0};
+    DragQueryPoint(drop, &position);
+    DragFinish(drop);
+    if (!uri_list.size) return;
+
+    impl.dropped_uri_list = uri_list.Items().ToByteSpan();
+    impl.drop_accepted = false;
+    DEFER { impl.dropped_uri_list = {}; };
+
+    Event event {};
+    event.offer = {
+        .type = EventType::DataOffer,
+        .flags = 0,
+        .time = MessageTimeSeconds(),
+        .x = (f64)position.x,
+        .y = (f64)position.y,
+        .clipboard = Clipboard::Drag,
+    };
+    DispatchEvent(view, event);
+    if (!impl.drop_accepted) return;
+
+    event.data = {
+        .type = EventType::Data,
+        .flags = 0,
+        .time = MessageTimeSeconds(),
+        .x = (f64)position.x,
+        .y = (f64)position.y,
+        .clipboard = Clipboard::Drag,
+        .type_index = 0,
+    };
+    DispatchEvent(view, event);
+}
+
 static LRESULT HandleMessage(View& view, UINT message, WPARAM w_param, LPARAM l_param) {
     auto& impl = *view.impl;
     Event event {.any = {.type = EventType::Nothing, .flags = 0}};
@@ -584,6 +634,7 @@ static LRESULT HandleMessage(View& view, UINT message, WPARAM w_param, LPARAM l_
             break;
         }
         case WM_ERASEBKGND: return TRUE;
+        case WM_DROPFILES: HandleDroppedFiles(view, (HDROP)w_param); return 0;
         case WM_MOUSEMOVE: {
             POINT position = {GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param)};
 
@@ -838,29 +889,54 @@ Status windowing::SetSizeHint(View& view, SizeHint hint, u32 width, u32 height) 
 // Clipboard
 // =========================================================================================================
 
-u32 windowing::GetNumClipboardTypes(View const&) {
-    return IsClipboardFormatAvailable(CF_UNICODETEXT) ? 1u : 0u;
+Status windowing::SetAcceptsFileDrops(View& view, bool accepts_file_drops) {
+    if (!view.impl->hwnd) return Status::Failure;
+
+    DragAcceptFiles(view.impl->hwnd, accepts_file_drops);
+    return Status::Success;
 }
 
-char const* windowing::GetClipboardType(View const&, u32 type_index) {
-    return (type_index == 0 && IsClipboardFormatAvailable(CF_UNICODETEXT)) ? "text/plain" : nullptr;
+u32 windowing::GetNumClipboardTypes(View const& view, Clipboard clipboard) {
+    return GetClipboardType(view, clipboard, 0) ? 1u : 0u;
 }
 
-Status windowing::AcceptOffer(View& view, DataOfferEvent const&, u32 type_index) {
+char const* windowing::GetClipboardType(View const& view, Clipboard clipboard, u32 type_index) {
+    if (type_index != 0) return nullptr;
+
+    switch (clipboard) {
+        case Clipboard::General: return IsClipboardFormatAvailable(CF_UNICODETEXT) ? "text/plain" : nullptr;
+        case Clipboard::Drag: return view.impl->dropped_uri_list.size ? "text/uri-list" : nullptr;
+    }
+
+    return nullptr;
+}
+
+Status windowing::AcceptOffer(View& view, DataOfferEvent const& offer, u32 type_index) {
     if (type_index != 0) return Status::Unsupported;
+
+    // The data is sent when the offer has been handled.
+    if (offer.clipboard == Clipboard::Drag) {
+        view.impl->drop_accepted = true;
+        return Status::Success;
+    }
 
     Event data_event;
     data_event.data = {
         .type = EventType::Data,
         .flags = 0,
         .time = MessageTimeSeconds(),
+        .x = 0,
+        .y = 0,
+        .clipboard = Clipboard::General,
         .type_index = 0,
     };
     return DispatchEvent(view, data_event);
 }
 
-Span<u8 const> windowing::GetClipboard(View& view, u32 type_index) {
+Span<u8 const> windowing::GetClipboard(View& view, Clipboard clipboard, u32 type_index) {
     auto& impl = *view.impl;
+
+    if (clipboard == Clipboard::Drag) return type_index == 0 ? impl.dropped_uri_list : Span<u8 const> {};
 
     if (type_index > 0u || !IsClipboardFormatAvailable(CF_UNICODETEXT)) return {};
 
@@ -940,6 +1016,9 @@ Status windowing::Paste(View& view) {
         .type = EventType::DataOffer,
         .flags = 0,
         .time = MessageTimeSeconds(),
+        .x = 0,
+        .y = 0,
+        .clipboard = Clipboard::General,
     };
     return DispatchEvent(view, offer_event);
 }

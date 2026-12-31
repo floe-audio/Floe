@@ -132,15 +132,20 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterVolumeFadeTests)                                                                               \
     X(RegisterWaveformImagesTests)                                                                           \
     X(RegisterWebTests)                                                                                      \
+    X(RegisterWindowingTests)                                                                                \
     X(RegisterWriterTests)
 
 #define WINDOWS_FP_TEST_REGISTER_FUNCTIONS X(RegisterWindowsSpecificTests)
+#define LINUX_TEST_REGISTER_FUNCTIONS      X(RegisterX11WindowingTests)
 
 // Declare the test functions
 #define X(fn) void fn(tests::Tester&);
 TEST_REGISTER_FUNCTIONS
 #if _WIN32
 WINDOWS_FP_TEST_REGISTER_FUNCTIONS
+#endif
+#if __linux__
+LINUX_TEST_REGISTER_FUNCTIONS
 #endif
 #undef X
 
@@ -270,6 +275,9 @@ ErrorCodeOr<int> Main(ArgsCstr args) {
     TEST_REGISTER_FUNCTIONS
 #if _WIN32
     WINDOWS_FP_TEST_REGISTER_FUNCTIONS
+#endif
+#if __linux__
+    LINUX_TEST_REGISTER_FUNCTIONS
 #endif
 #undef X
 
