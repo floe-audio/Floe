@@ -6,7 +6,6 @@
 #include <clap/ext/posix-fd-support.h>
 #include <clap/ext/timer-support.h>
 #include <clap/host.h>
-#include <pugl/pugl.h>
 
 #include "base/foundation/foundation.hpp"
 
@@ -14,6 +13,7 @@
 #include "aspect_ratio.hpp"
 #include "engine/engine.hpp"
 #include "gui/core/gui_state.hpp"
+#include "gui/windowing/windowing.hpp"
 #include "gui_frame.hpp"
 
 constexpr bool k_debug_app_window = false;
@@ -25,19 +25,18 @@ constexpr f32 k_max_gui_size_screen_fraction = 0.6f;
 struct NativeAppWindowState;
 
 struct DeferredMouseEvent {
-    PuglEvent event;
+    windowing::Event event;
     TimePoint time;
 };
 
 struct AppWindow {
-    static constexpr uintptr k_pugl_timer_id = 200;
+    static constexpr uintptr k_update_timer_id = 200;
     static constexpr char const* k_window_class_name = "FloeSampler";
 
     clap_host const& host;
     prefs::Preferences& prefs;
 
-    PuglWorld* world {};
-    PuglView* view {};
+    windowing::View* view {};
     CursorType current_cursor {CursorType::Default};
     RendererBackend renderer_backend {};
     Renderer* renderer {};
@@ -48,8 +47,8 @@ struct AppWindow {
     Optional<GuiState> gui {};
     Optional<clap_id> clap_timer_id {};
     Optional<int> clap_posix_fd {};
-    bool pugl_timer_running {};
-    // No pugl world or view: the GUI renders into a framebuffer.
+    bool update_timer_running {};
+    // No windowing view: the GUI renders into a framebuffer.
     bool offscreen {};
     UiSize offscreen_size {};
     bool inside_update {};
@@ -125,7 +124,7 @@ UiSize GetSize(AppWindow& window);
 
 ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine);
 
-// We mostly use pugl to abstract away OS-specific windowing, however we sometimes still need some
+// We mostly use the windowing layer to abstract away the OS, however we sometimes still need some
 // particulars. Internal only.
 namespace native {
 
@@ -151,15 +150,11 @@ f64 ScaleFactor(AppWindow const& window, void* native_parent_hint);
 // CLAP pixels. native_window is a best-effort hint for which monitor; may be null.
 UiSize DefaultClapSize(void* native_window);
 
-// Called after a size has been given to Pugl for a realised view.
-void OnSizeApplied(AppWindow& window);
-
-// CLAP pixels. native_window is a best-effort hint for which monitor; may be null.
-Optional<UiSize> ScreenSizeClapPixels(PuglWorld* world, void* native_window);
+// CLAP pixels. native_window is a best-effort hint for which monitor; may be null. So may view.
+Optional<UiSize> ScreenSizeClapPixels(windowing::View* view, void* native_window);
 
 // Linux only
-int FdFromPuglWorld(PuglWorld* world);
-void X11SetParent(PuglView* view, uintptr parent);
+int DisplayFd(windowing::View* view);
 
 } // namespace native
 

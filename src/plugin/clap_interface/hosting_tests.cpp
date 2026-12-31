@@ -1040,11 +1040,11 @@ TEST_CASE(TestHostingClap) {
                 SUBCASE("gui window follows the scale factor") {
                     auto const gui = (clap_plugin_gui const*)plugin->get_extension(plugin, CLAP_EXT_GUI);
                     REQUIRE(gui);
-                    auto const display =
-                        GetEnvironmentVariable("FLOE_TEST_WINDOWED_GUI", tester.scratch_arena)
-                            ? XOpenDisplay(nullptr)
-                            : nullptr;
-                    if (display) {
+                    if (!tester.allow_windows_on_screen) {
+                        tester.log.Info("Skipping: needs --allow-windows-on-screen");
+                    } else {
+                        auto const display = XOpenDisplay(nullptr);
+                        REQUIRE(display);
                         DEFER { XCloseDisplay(display); };
                         auto const parent = XCreateSimpleWindow(display,
                                                                 DefaultRootWindow(display),

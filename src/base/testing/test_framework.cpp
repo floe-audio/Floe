@@ -603,6 +603,8 @@ int RunAllTests(Tester& tester, RunTestConfig const& config) {
             tester.test_files_folder = SearchUpwardsFromExeForTestFilesFolder(tester);
         }
 
+        tester.allow_windows_on_screen = config.allow_windows_on_screen;
+
         if (config.clap_plugin_path.HasValue()) {
             tester.clap_plugin_path = *config.clap_plugin_path;
         } else if (auto const path = GetEnvironmentVariable("FLOE_CLAP_PLUGIN_PATH", tester.arena);

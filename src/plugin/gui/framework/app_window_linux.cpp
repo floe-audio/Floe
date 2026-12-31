@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <errno.h>
-#include <pugl/gl.h>
 #include <stdio.h>
 
 #include "app_window.hpp"
@@ -29,12 +28,10 @@ f64 DoubleClickTimeMs(AppWindow const&) {
     return 300.0;
 }
 
-// Set once, from the Xft.dpi resource, when the Pugl world is created.
+// Set once, from the Xft.dpi resource, when the view is created.
 f64 ScaleFactor(AppWindow const& window, void*) {
-    return window.view ? puglGetScaleFactor(window.view) : 1.0;
+    return window.view ? windowing::GetScaleFactor(window.view) : 1.0;
 }
-
-void OnSizeApplied(AppWindow&) {}
 
 UiSize DefaultClapSize(void*) {
     return SizeWithAspectRatio(CheckedCast<u16>(k_default_gui_width_inches * k_default_dpi),
@@ -43,10 +40,9 @@ UiSize DefaultClapSize(void*) {
 
 // NOTE: this is the X11 virtual screen, which spans all monitors in a multi-monitor setup. Per-monitor
 // bounds would need XRandR.
-Optional<UiSize> ScreenSizeClapPixels(PuglWorld* world, void*) {
-    if (!world) return k_nullopt;
-    auto display = (Display*)puglGetNativeWorld(world);
-    if (!display) return k_nullopt;
+Optional<UiSize> ScreenSizeClapPixels(windowing::View* view, void*) {
+    if (!view) return k_nullopt;
+    auto display = (Display*)windowing::GetNativeDisplay(view);
 
     auto const width = DisplayWidth(display, DefaultScreen(display));
     auto const height = DisplayHeight(display, DefaultScreen(display));
@@ -159,32 +155,9 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
     return k_success;
 }
 
-int FdFromPuglWorld(PuglWorld* world) {
-    auto display = (Display*)puglGetNativeWorld(world);
+int DisplayFd(windowing::View* view) {
+    auto display = (Display*)windowing::GetNativeDisplay(view);
     return ConnectionNumber(display);
-}
-
-// The CLAP API says that we need to use XEMBED protocol. Pugl doesn't do that so we need to do it ourselves.
-void X11SetParent(PuglView* view, uintptr parent) {
-    auto display = (Display*)puglGetNativeWorld(puglGetWorld(view));
-    auto window = (Window)puglGetNativeView(view);
-    ASSERT(window);
-
-    XReparentWindow(display, window, (Window)parent, 0, 0);
-    XFlush(display);
-
-    Atom embed_info_atom = XInternAtom(display, "_XEMBED_INFO", 0);
-    constexpr u32 k_xembed_protocol_version = 0;
-    constexpr u32 k_xembed_flags = 0;
-    u32 embed_info_data[2] = {k_xembed_protocol_version, k_xembed_flags};
-    XChangeProperty(display,
-                    window,
-                    embed_info_atom,
-                    embed_info_atom,
-                    sizeof(embed_info_data[0]) * 8,
-                    PropModeReplace,
-                    (u8*)embed_info_data,
-                    ArraySize(embed_info_data));
 }
 
 void InitNativeState(AppWindow& window) { window.native_state = new NativeAppWindowState {}; }

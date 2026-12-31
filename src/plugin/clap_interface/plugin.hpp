@@ -12,7 +12,7 @@
 #include "clap/ext/gui.h"
 #include "clap/ext/thread-check.h"
 #include "config.h"
-#include "pugl/pugl.h"
+#include "plugin/gui/windowing/windowing.hpp"
 
 constexpr char const* k_supported_gui_api =
     IS_WINDOWS ? CLAP_WINDOW_API_WIN32 : (IS_MACOS ? CLAP_WINDOW_API_COCOA : CLAP_WINDOW_API_X11);
@@ -21,15 +21,15 @@ constexpr char const* k_supported_gui_api =
 // parent; the host drives updates via timer-support.
 constexpr char const* k_floe_offscreen_gui_api = "floe-offscreen";
 
-// CLAP uses logical pixels on macOS or physical pixel on Windows/Linux. Pugl always uses physical pixels, so
-// a host that sizes a Pugl view (our standalone) needs to convert. The plugin itself uses the functions in
-// app_window_sizes.hpp. See gui.h definitions of CLAP_WINDOW_API_WIN32, CLAP_WINDOW_API_COCOA,
-// CLAP_WINDOW_API_X11.
-PUBLIC UiSize PhysicalPixelsToClapPixels(PuglView* view, UiSize size) {
+// CLAP uses logical pixels on macOS or physical pixel on Windows/Linux. The windowing layer always uses
+// physical pixels, so a host that sizes one of its views (our standalone) needs to convert. The plugin itself
+// uses the functions in app_window_sizes.hpp. See gui.h definitions of CLAP_WINDOW_API_WIN32,
+// CLAP_WINDOW_API_COCOA, CLAP_WINDOW_API_X11.
+PUBLIC UiSize PhysicalPixelsToClapPixels(windowing::View* view, UiSize size) {
     ASSERT(g_is_logical_main_thread);
     ASSERT(view);
     if constexpr (IS_MACOS) {
-        auto scale_factor = puglGetScaleFactor(view);
+        auto scale_factor = windowing::GetScaleFactor(view);
         if (scale_factor > 0) {
             size.width = CheckedCast<u16>(Round(size.width / scale_factor));
             size.height = CheckedCast<u16>(Round(size.height / scale_factor));
@@ -38,11 +38,11 @@ PUBLIC UiSize PhysicalPixelsToClapPixels(PuglView* view, UiSize size) {
     return size;
 }
 
-PUBLIC Optional<UiSize> ClapPixelsToPhysicalPixels(PuglView* view, u32 width, u32 height) {
+PUBLIC Optional<UiSize> ClapPixelsToPhysicalPixels(windowing::View* view, u32 width, u32 height) {
     ASSERT(g_is_logical_main_thread);
     ASSERT(view);
     if constexpr (IS_MACOS) {
-        auto scale_factor = puglGetScaleFactor(view);
+        auto scale_factor = windowing::GetScaleFactor(view);
         if (scale_factor > 0) {
             width = u32(Round(width * scale_factor));
             height = u32(Round(height * scale_factor));
@@ -73,8 +73,6 @@ struct HostDeviceInfo {
 };
 
 struct FloeClapExtensionHost {
-    // Optional. If null, the plugin creates its own.
-    void* pugl_world;
     void* context;
 
     // The host has fixed the window size: don't shrink it to fit the screen or resize it from preferences.
@@ -155,4 +153,4 @@ void RequestGuiUpdate(FloeInstanceIndex index);
 bool ConsumeGuiUpdateRequest(FloeInstanceIndex index);
 void OnPreferenceChanged(FloeInstanceIndex index, prefs::Key const& key, prefs::Value const* value);
 
-char const* PuglEventString(PuglEventType type);
+char const* WindowEventString(windowing::EventType type);

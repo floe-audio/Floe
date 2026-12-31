@@ -249,10 +249,6 @@ const FlagsBuilder = struct {
             "-DFLAC__NO_DLL",
         });
 
-        try self.flags.appendSlice(self.allocator, &.{
-            "-DPUGL_DISABLE_DEPRECATED",
-            "-DPUGL_STATIC",
-        });
 
         try self.flags.appendSlice(self.allocator, &.{
             "-DMINIZ_USE_UNALIGNED_LOADS_AND_STORES=0",
@@ -329,8 +325,6 @@ fn applyUniversalSettings(
     step.root_module.addIncludePath(ctx.dep_dr_libs.path(""));
     step.root_module.addIncludePath(ctx.dep_flac.path("include"));
     step.root_module.addIncludePath(ctx.dep_lua.path(""));
-    step.root_module.addIncludePath(ctx.dep_pugl.path("include"));
-    step.root_module.addIncludePath(ctx.dep_pugl.path("src"));
     step.root_module.addIncludePath(ctx.dep_clap_wrapper.path("include"));
     step.root_module.addIncludePath(ctx.dep_tracy.path("public"));
     step.root_module.addIncludePath(ctx.dep_valgrind_h.path(""));
@@ -654,7 +648,6 @@ pub fn build(b: *std.Build) void {
         .dep_miniz = b.dependency("miniz", .{}),
         .dep_pdfgen = b.dependency("pdfgen", .{}),
         .dep_lua = b.dependency("lua", .{}),
-        .dep_pugl = b.dependency("pugl", .{}),
         .dep_pffft = b.dependency("pffft", .{}),
         .dep_valgrind_h = b.dependency("valgrind_h", .{}),
         .dep_portmidi = b.dependency("portmidi", .{}),
@@ -1113,93 +1106,6 @@ fn buildVitfx(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Ste
     lib.root_module.link_libcpp = true;
 
     lib.root_module.addIncludePath(ctx.dep_tracy.path("public"));
-
-    return lib;
-}
-
-fn buildPugl(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const lib = ctx.b.addLibrary(.{
-        .linkage = .static,
-        .name = "pugl",
-        .root_module = ctx.b.createModule(cfg.module_options),
-    });
-    const src_path = ctx.dep_pugl.path("src");
-    const pugl_ver_hash = std.hash.Fnv1a_32.hash(ctx.dep_pugl.builder.pkg_hash);
-
-    const pugl_flags = FlagsBuilder.init(ctx, cfg, .{
-        .gen_cdb_fragments = true,
-        .minimise_windows = false,
-    }).flags.items;
-
-    lib.root_module.addCSourceFiles(.{
-        .root = src_path,
-        .files = &.{
-            "common.c",
-            "internal.c",
-            "internal.c",
-        },
-        .flags = pugl_flags,
-    });
-
-    switch (cfg.target.os.tag) {
-        .windows => {
-            lib.root_module.addCSourceFiles(.{
-                .root = src_path,
-                .files = &.{
-                    "win.c",
-                    "win_stub.c",
-                },
-                .flags = pugl_flags,
-            });
-            lib.root_module.linkSystemLibrary("opengl32", .{});
-            lib.root_module.linkSystemLibrary("gdi32", .{});
-            lib.root_module.linkSystemLibrary("dwmapi", .{});
-        },
-        .macos => {
-            lib.root_module.addCSourceFiles(.{
-                .root = src_path,
-                .files = &.{
-                    "mac.m",
-                    "mac_gl.m",
-                    "mac_stub.m",
-                },
-                .flags = pugl_flags,
-            });
-            lib.root_module.addCMacro("PuglWindow", ctx.b.fmt("PuglWindow{d}", .{pugl_ver_hash}));
-            lib.root_module.addCMacro("PuglWindowDelegate", ctx.b.fmt("PuglWindowDelegate{d}", .{pugl_ver_hash}));
-            lib.root_module.addCMacro("PuglWrapperView", ctx.b.fmt("PuglWrapperView{d}", .{pugl_ver_hash}));
-            lib.root_module.addCMacro("PuglOpenGLView", ctx.b.fmt("PuglOpenGLView{d}", .{pugl_ver_hash}));
-
-            lib.root_module.linkFramework("OpenGL", .{});
-            lib.root_module.linkFramework("CoreVideo", .{});
-        },
-        .linux => {
-            lib.root_module.addCSourceFiles(.{
-                .root = src_path,
-                .files = &[_][]const u8{
-                    "x11.c",
-                    "x11_stub.c",
-                    "x11_gl.c",
-                },
-                .flags = pugl_flags,
-            });
-            lib.root_module.addCMacro("USE_XRANDR", "0");
-            lib.root_module.addCMacro("USE_XSYNC", "1");
-            lib.root_module.addCMacro("USE_XCURSOR", "1");
-
-            lib.root_module.linkSystemLibrary("gl", .{ .use_pkg_config = linux_use_pkg_config });
-            lib.root_module.linkSystemLibrary("glx", .{ .use_pkg_config = linux_use_pkg_config });
-            lib.root_module.linkSystemLibrary("x11", .{ .use_pkg_config = linux_use_pkg_config });
-            lib.root_module.linkSystemLibrary("xcursor", .{ .use_pkg_config = linux_use_pkg_config });
-            lib.root_module.linkSystemLibrary("xext", .{ .use_pkg_config = linux_use_pkg_config });
-        },
-        else => {},
-    }
-
-    lib.root_module.addCMacro("PUGL_DISABLE_DEPRECATED", "1");
-    lib.root_module.addCMacro("PUGL_STATIC", "1");
-
-    applyUniversalSettings(ctx, lib);
 
     return lib;
 }
@@ -1732,7 +1638,6 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
     fft_convolver: *std.Build.Step.Compile,
     embedded_files: *std.Build.Step.Compile,
     tracy: *std.Build.Step.Compile,
-    pugl: *std.Build.Step.Compile,
     stb_image: *std.Build.Step.Compile,
     vitfx: *std.Build.Step.Compile,
     foundation_pch: ?PrecompiledHeader = null,
@@ -1835,6 +1740,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "gui/framework/image.cpp",
             "gui/framework/layout.cpp",
             "gui/framework/renderer.cpp",
+            "gui/windowing/windowing_common.cpp",
             "gui/framework/renderer_native.cpp",
             "clap_interface/hosting_tests.cpp",
             "clap_interface/plugin.cpp",
@@ -1881,6 +1787,19 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
         .flags = flags,
     });
 
+    // The windowing code mostly runs inside OS callbacks, which a panic from UBSan mustn't unwind through.
+    // Without UBSan it can't share the precompiled header.
+    const windowing_flags = flags: {
+        var builder = FlagsBuilder.init(ctx, cfg, .{
+            .all_warnings = true,
+            .cpp = true,
+            .gen_cdb_fragments = true,
+        });
+        // Zig passes -fno-rtlib-defaultlib for Windows, which goes unused with the sanitiser off.
+        builder.addFlag("-Wno-unused-command-line-argument");
+        break :flags builder.flags.items;
+    };
+
     switch (cfg.target.os.tag) {
         .windows => {
             lib.root_module.addCSourceFiles(.{
@@ -1892,6 +1811,12 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                 },
                 .flags = flags,
             });
+            lib.root_module.addCSourceFiles(.{
+                .root = src_root,
+                .files = &.{"gui/windowing/windowing_windows.cpp"},
+                .flags = windowing_flags,
+            });
+            lib.root_module.linkSystemLibrary("gdi32", .{});
             lib.root_module.linkSystemLibrary("d3d9", .{});
             lib.root_module.linkSystemLibrary("d3d11", .{});
         },
@@ -1905,6 +1830,16 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                 },
                 .flags = flags,
             });
+            lib.root_module.addCSourceFiles(.{
+                .root = src_root,
+                .files = &.{"gui/windowing/windowing_x11.cpp"},
+                .flags = windowing_flags,
+            });
+            lib.root_module.linkSystemLibrary("gl", .{ .use_pkg_config = linux_use_pkg_config });
+            lib.root_module.linkSystemLibrary("glx", .{ .use_pkg_config = linux_use_pkg_config });
+            lib.root_module.linkSystemLibrary("x11", .{ .use_pkg_config = linux_use_pkg_config });
+            lib.root_module.linkSystemLibrary("xcursor", .{ .use_pkg_config = linux_use_pkg_config });
+            lib.root_module.linkSystemLibrary("xext", .{ .use_pkg_config = linux_use_pkg_config });
             // Headers only: the renderer loads these libraries at runtime rather than linking them.
             addPkgConfigIncludePaths(ctx.b, lib.root_module, &.{ "vulkan", "xcb" });
         },
@@ -1923,6 +1858,25 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
                     .gen_cdb_fragments = true,
                 }).flags.items,
             });
+
+            // The windowing code manages Objective-C object lifetimes by hand, so it must stay non-ARC. No
+            // UBSan for the same reason as windowing_flags.
+            const windowing_mac_flags = flags: {
+                var builder = FlagsBuilder.init(ctx, cfg, .{
+                    .all_warnings = true,
+                    .objcpp = true,
+                    .gen_cdb_fragments = true,
+                });
+                builder.addFlag("-fno-objc-arc");
+                break :flags builder.flags.items;
+            };
+            lib.root_module.addCSourceFiles(.{
+                .root = src_root,
+                .files = &.{"gui/windowing/windowing_mac.mm"},
+                .flags = windowing_mac_flags,
+            });
+            lib.root_module.linkFramework("OpenGL", .{});
+            lib.root_module.linkFramework("CoreVideo", .{});
             lib.root_module.linkFramework("Metal", .{});
             lib.root_module.linkFramework("QuartzCore", .{});
         },
@@ -1985,7 +1939,6 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
     lib.root_module.linkLibrary(deps.fft_convolver);
     lib.root_module.addObject(deps.embedded_files);
     lib.root_module.linkLibrary(deps.tracy);
-    lib.root_module.linkLibrary(deps.pugl);
     lib.root_module.addObject(deps.stb_image);
     lib.root_module.linkLibrary(deps.vitfx);
     applyUniversalSettings(ctx, lib);
@@ -3142,7 +3095,6 @@ fn doTarget(
     const xxhash = buildXxhash(ctx, cfg);
     const tracy = buildTracy(ctx, cfg);
     const vitfx = buildVitfx(ctx, cfg);
-    const pugl = buildPugl(ctx, cfg);
     const debug_info_lib = buildDebugInfo(ctx, cfg);
     const stb_image = buildStbImage(ctx, cfg);
     const dr_wav = buildDrWav(ctx, cfg);
@@ -3184,7 +3136,6 @@ fn doTarget(
         .fft_convolver = fft_convolver,
         .embedded_files = embedded_files,
         .tracy = tracy,
-        .pugl = pugl,
         .stb_image = stb_image,
         .vitfx = vitfx,
         .foundation_pch = foundation_pch,

@@ -43,6 +43,8 @@ Time: anything that affects what's drawn (animations, timeouts, auto-dismissing)
 
 To see GUI work, take a screenshot: `zig build screenshot` (options in `zig build --help`).
 
+To also run tests that open real windows: `zig build test -- --allow-windows-on-screen`.
+
 Style guidelines:
 - Use colours from the defined set: colours.hpp (ToU32)
 - Consider beautiful, minimal, UX-friendly design

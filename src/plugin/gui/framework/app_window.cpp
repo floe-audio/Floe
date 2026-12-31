@@ -6,8 +6,6 @@
 #include <clap/ext/posix-fd-support.h>
 #include <clap/ext/timer-support.h>
 #include <clap/host.h>
-#include <pugl/pugl.h>
-#include <pugl/stub.h>
 #include <stb_image_write.h>
 
 #include "base/foundation/foundation.hpp"
@@ -21,6 +19,7 @@
 #include "engine/engine.hpp"
 #include "gui/core/gui_prefs.hpp"
 #include "gui/core/gui_state.hpp"
+#include "gui/windowing/windowing.hpp"
 #include "gui_frame.hpp"
 #include "renderer_native.hpp"
 
@@ -41,24 +40,25 @@ ErrorCodeCategory const app_window_error_code {
     },
 };
 
-static ErrorCodeOr<void> Required(PuglStatus status) {
+static ErrorCodeOr<void> Required(windowing::Status status) {
     switch (status) {
-        case PUGL_SUCCESS: return k_success;
+        case windowing::Status::Success: return k_success;
 
-        case PUGL_UNSUPPORTED: return ErrorCode {AppWindowErrorCode::Unsupported};
-        case PUGL_FAILURE:
-        case PUGL_UNKNOWN_ERROR: return ErrorCode {AppWindowErrorCode::UnknownError};
-        case PUGL_BACKEND_FAILED: return ErrorCode {AppWindowErrorCode::BackendFailed};
-        case PUGL_REGISTRATION_FAILED: return ErrorCode {AppWindowErrorCode::RegistrationFailed};
-        case PUGL_REALIZE_FAILED: return ErrorCode {AppWindowErrorCode::RealizeFailed};
-        case PUGL_SET_FORMAT_FAILED: return ErrorCode {AppWindowErrorCode::SetFormatFailed};
-        case PUGL_CREATE_CONTEXT_FAILED: return ErrorCode {AppWindowErrorCode::CreateContextFailed};
+        case windowing::Status::Unsupported: return ErrorCode {AppWindowErrorCode::Unsupported};
+        case windowing::Status::Failure:
+        case windowing::Status::UnknownError: return ErrorCode {AppWindowErrorCode::UnknownError};
+        case windowing::Status::BackendFailed: return ErrorCode {AppWindowErrorCode::BackendFailed};
+        case windowing::Status::RegistrationFailed: return ErrorCode {AppWindowErrorCode::RegistrationFailed};
+        case windowing::Status::RealizeFailed: return ErrorCode {AppWindowErrorCode::RealizeFailed};
+        case windowing::Status::SetFormatFailed: return ErrorCode {AppWindowErrorCode::SetFormatFailed};
+        case windowing::Status::CreateContextFailed:
+            return ErrorCode {AppWindowErrorCode::CreateContextFailed};
 
         // Bugs
-        case PUGL_BAD_BACKEND: Panic("Invalid or missing backend");
-        case PUGL_BAD_CONFIGURATION: Panic("Invalid view configuration");
-        case PUGL_BAD_PARAMETER: Panic("Invalid parameter");
-        case PUGL_NO_MEMORY: Panic("Failed to allocate memory");
+        case windowing::Status::BadBackend: Panic("Invalid or missing backend");
+        case windowing::Status::BadConfiguration: Panic("Invalid view configuration");
+        case windowing::Status::BadParameter: Panic("Invalid parameter");
+        case windowing::Status::NoMemory: Panic("Failed to allocate memory");
     }
     return k_success;
 }
@@ -90,8 +90,6 @@ UiSize DefaultUiSizeInternal(UiSize screen_size, f32 dpi) {
     return result;
 }
 
-extern "C" PuglBackend const* puglGlBackend(); // NOLINT
-
 enum class SetTimerType : u8 { Start, Stop };
 
 static void RegisterClapTimer(AppWindow& window) {
@@ -119,21 +117,24 @@ static void SetTimers(AppWindow& window, SetTimerType type) {
             }
 
             // Set the timer if not already running.
-            if (!window.pugl_timer_running) {
-                if (auto const status =
-                        puglStartTimer(window.view, window.k_pugl_timer_id, 1.0 / (f64)k_gui_refresh_rate_hz);
-                    status == PUGL_SUCCESS) {
-                    window.pugl_timer_running = true;
+            if (!window.update_timer_running) {
+                if (auto const status = windowing::StartTimer(window.view,
+                                                              window.k_update_timer_id,
+                                                              1.0 / (f64)k_gui_refresh_rate_hz);
+                    status == windowing::Status::Success) {
+                    window.update_timer_running = true;
                 } else {
                     ReportError(ErrorLevel::Warning,
                                 SourceLocationHash(),
-                                "Failed to start Pugl timer: {}",
+                                "Failed to start update timer: {}",
                                 ({
                                     String s {};
                                     switch (status) {
-                                        case PUGL_FAILURE: s = "timers not supported by system"; break;
-                                        case PUGL_UNKNOWN_ERROR: s = "unknown failure"; break;
-                                        default: Panic("unexpected pugl status");
+                                        case windowing::Status::Failure:
+                                            s = "timers not supported by system";
+                                            break;
+                                        case windowing::Status::UnknownError: s = "unknown failure"; break;
+                                        default: Panic("unexpected windowing status");
                                     }
                                     s;
                                 }));
@@ -148,7 +149,7 @@ static void SetTimers(AppWindow& window, SetTimerType type) {
                             (clap_host_posix_fd_support const*)
                                 window.host.get_extension(&window.host, CLAP_EXT_POSIX_FD_SUPPORT);
                         posix_fd_extension && posix_fd_extension->register_fd) {
-                        auto const fd = native::FdFromPuglWorld(window.world);
+                        auto const fd = native::DisplayFd(window.view);
                         ASSERT(fd != -1);
                         if (posix_fd_extension->register_fd(&window.host, fd, CLAP_POSIX_FD_READ))
                             window.clap_posix_fd = fd;
@@ -187,9 +188,9 @@ static void SetTimers(AppWindow& window, SetTimerType type) {
             }
 
             if (window.view) {
-                if (window.pugl_timer_running) {
-                    puglStopTimer(window.view, window.k_pugl_timer_id);
-                    window.pugl_timer_running = false;
+                if (window.update_timer_running) {
+                    windowing::StopTimer(window.view, window.k_update_timer_id);
+                    window.update_timer_running = false;
                 }
             }
             break;
@@ -233,20 +234,21 @@ static bool IsUpdateNeeded(AppWindow& window) {
     return update_needed;
 }
 
-static ModifierFlags CreateModifierFlags(u32 pugl_mod_flags) {
+static ModifierFlags CreateModifierFlags(u32 mod_flags) {
     ModifierFlags result {};
-    if (pugl_mod_flags & PUGL_MOD_SHIFT) result.Set(ModifierKey::Shift);
-    if (pugl_mod_flags & PUGL_MOD_CTRL) result.Set(ModifierKey::Ctrl);
-    if (pugl_mod_flags & PUGL_MOD_ALT) result.Set(ModifierKey::Alt);
-    if (pugl_mod_flags & PUGL_MOD_SUPER) result.Set(ModifierKey::Super);
+    if (mod_flags & windowing::k_mod_shift) result.Set(ModifierKey::Shift);
+    if (mod_flags & windowing::k_mod_ctrl) result.Set(ModifierKey::Ctrl);
+    if (mod_flags & windowing::k_mod_alt) result.Set(ModifierKey::Alt);
+    if (mod_flags & windowing::k_mod_super) result.Set(ModifierKey::Super);
     return result;
 }
 
-static bool EventWheel(AppWindow& window, PuglScrollEvent const& scroll_event) {
+static bool EventWheel(AppWindow& window, windowing::ScrollEvent const& scroll_event) {
     window.frame_state.modifiers = CreateModifierFlags(scroll_event.state);
 
     // IMPROVE: support horizontal scrolling
-    // Don't check the direction: a trackpad swipe that's not perfectly vertical is PUGL_SCROLL_SMOOTH.
+    // Don't check the direction: a trackpad swipe that's not perfectly vertical is
+    // ScrollDirection::Smooth.
     if (scroll_event.dy == 0) return false;
 
     auto const delta_lines = (f32)scroll_event.dy;
@@ -255,7 +257,7 @@ static bool EventWheel(AppWindow& window, PuglScrollEvent const& scroll_event) {
     return false;
 }
 
-static bool EventMotion(AppWindow& window, PuglMotionEvent const& motion_event) {
+static bool EventMotion(AppWindow& window, windowing::MotionEvent const& motion_event) {
     window.frame_state.modifiers = CreateModifierFlags(motion_event.state);
 
     auto const new_cursor_pos = f32x2 {(f32)motion_event.x, (f32)motion_event.y};
@@ -295,7 +297,7 @@ static bool EventMotion(AppWindow& window, PuglMotionEvent const& motion_event) 
     return result;
 }
 
-static bool EventPointerIn(AppWindow& window, PuglCrossingEvent const& crossing_event) {
+static bool EventPointerIn(AppWindow& window, windowing::CrossingEvent const& crossing_event) {
     window.frame_state.modifiers = CreateModifierFlags(crossing_event.state);
 
     auto const new_cursor_pos = f32x2 {(f32)crossing_event.x, (f32)crossing_event.y};
@@ -327,8 +329,10 @@ static Optional<MouseButton> RemapMouseButton(u32 button) {
     return k_nullopt;
 }
 
-static bool
-EventMouseButton(AppWindow& window, PuglButtonEvent const& button_event, bool is_down, TimePoint time) {
+static bool EventMouseButton(AppWindow& window,
+                             windowing::ButtonEvent const& button_event,
+                             bool is_down,
+                             TimePoint time) {
     window.frame_state.modifiers = CreateModifierFlags(button_event.state);
 
     auto const button = RemapMouseButton(button_event.button);
@@ -368,13 +372,16 @@ EventMouseButton(AppWindow& window, PuglButtonEvent const& button_event, bool is
 static bool ApplyMouseEvent(AppWindow& window, DeferredMouseEvent const& mouse_event) {
     auto const& event = mouse_event.event;
     switch (event.type) {
-        case PUGL_BUTTON_PRESS:
-        case PUGL_BUTTON_RELEASE:
-            return EventMouseButton(window, event.button, event.type == PUGL_BUTTON_PRESS, mouse_event.time);
-        case PUGL_MOTION: return EventMotion(window, event.motion);
-        case PUGL_SCROLL: return EventWheel(window, event.scroll);
-        case PUGL_POINTER_IN: return EventPointerIn(window, event.crossing);
-        case PUGL_POINTER_OUT: return EventPointerOut(window);
+        case windowing::EventType::ButtonPress:
+        case windowing::EventType::ButtonRelease:
+            return EventMouseButton(window,
+                                    event.button,
+                                    event.type == windowing::EventType::ButtonPress,
+                                    mouse_event.time);
+        case windowing::EventType::Motion: return EventMotion(window, event.motion);
+        case windowing::EventType::Scroll: return EventWheel(window, event.scroll);
+        case windowing::EventType::PointerIn: return EventPointerIn(window, event.crossing);
+        case windowing::EventType::PointerOut: return EventPointerOut(window);
         default: PanicIfReached();
     }
     return false;
@@ -382,18 +389,19 @@ static bool ApplyMouseEvent(AppWindow& window, DeferredMouseEvent const& mouse_e
 
 // A frame only sees the current is_down state of each button, so a press and its release arriving before the
 // same frame would cancel out.
-static bool ConflictsWithUnprocessedInput(GuiFrameInput const& frame_state, PuglEvent const& event) {
-    if (event.type != PUGL_BUTTON_PRESS && event.type != PUGL_BUTTON_RELEASE) return false;
+static bool ConflictsWithUnprocessedInput(GuiFrameInput const& frame_state, windowing::Event const& event) {
+    if (event.type != windowing::EventType::ButtonPress && event.type != windowing::EventType::ButtonRelease)
+        return false;
 
     auto const button = RemapMouseButton(event.button.button);
     if (!button) return false;
     auto const& btn = frame_state.Mouse(*button);
 
-    if (event.type == PUGL_BUTTON_RELEASE) return btn.presses.size != 0;
+    if (event.type == windowing::EventType::ButtonRelease) return btn.presses.size != 0;
     return btn.releases.size != 0;
 }
 
-static bool ApplyOrDeferMouseEvent(AppWindow& window, PuglEvent const& event) {
+static bool ApplyOrDeferMouseEvent(AppWindow& window, windowing::Event const& event) {
     DeferredMouseEvent const mouse_event {.event = event, .time = TimePoint::Now()};
 
     // Once one event is deferred, all following ones must be too to keep them in order.
@@ -435,26 +443,26 @@ static bool EventKeyRegular(AppWindow& window, KeyCode key_code, bool is_down, M
     return false;
 }
 
-static Optional<KeyCode> RemapKeyCode(u32 pugl_key) {
-    switch (pugl_key) {
-        case PUGL_KEY_TAB: return KeyCode::Tab;
-        case PUGL_KEY_LEFT: return KeyCode::LeftArrow;
-        case PUGL_KEY_RIGHT: return KeyCode::RightArrow;
-        case PUGL_KEY_UP: return KeyCode::UpArrow;
-        case PUGL_KEY_DOWN: return KeyCode::DownArrow;
-        case PUGL_KEY_PAGE_UP: return KeyCode::PageUp;
-        case PUGL_KEY_PAGE_DOWN: return KeyCode::PageDown;
-        case PUGL_KEY_HOME: return KeyCode::Home;
-        case PUGL_KEY_END: return KeyCode::End;
-        case PUGL_KEY_DELETE: return KeyCode::Delete;
-        case PUGL_KEY_BACKSPACE: return KeyCode::Backspace;
-        case PUGL_KEY_ENTER: return KeyCode::Enter;
-        case PUGL_KEY_ESCAPE: return KeyCode::Escape;
-        case PUGL_KEY_F1: return KeyCode::F1;
-        case PUGL_KEY_F2: return KeyCode::F2;
-        case PUGL_KEY_F3: return KeyCode::F3;
-        case PUGL_KEY_SHIFT_L: return KeyCode::ShiftL;
-        case PUGL_KEY_SHIFT_R: return KeyCode::ShiftR;
+static Optional<KeyCode> RemapKeyCode(u32 key) {
+    switch (key) {
+        case windowing::k_key_tab: return KeyCode::Tab;
+        case windowing::k_key_left: return KeyCode::LeftArrow;
+        case windowing::k_key_right: return KeyCode::RightArrow;
+        case windowing::k_key_up: return KeyCode::UpArrow;
+        case windowing::k_key_down: return KeyCode::DownArrow;
+        case windowing::k_key_page_up: return KeyCode::PageUp;
+        case windowing::k_key_page_down: return KeyCode::PageDown;
+        case windowing::k_key_home: return KeyCode::Home;
+        case windowing::k_key_end: return KeyCode::End;
+        case windowing::k_key_delete: return KeyCode::Delete;
+        case windowing::k_key_backspace: return KeyCode::Backspace;
+        case windowing::k_key_enter: return KeyCode::Enter;
+        case windowing::k_key_escape: return KeyCode::Escape;
+        case windowing::k_key_f1: return KeyCode::F1;
+        case windowing::k_key_f2: return KeyCode::F2;
+        case windowing::k_key_f3: return KeyCode::F3;
+        case windowing::k_key_shift_l: return KeyCode::ShiftL;
+        case windowing::k_key_shift_r: return KeyCode::ShiftR;
         case 'a': return KeyCode::A;
         case 'c': return KeyCode::C;
         case 'v': return KeyCode::V;
@@ -466,7 +474,7 @@ static Optional<KeyCode> RemapKeyCode(u32 pugl_key) {
     return k_nullopt;
 }
 
-static bool EventKey(AppWindow& window, PuglKeyEvent const& key_event, bool is_down) {
+static bool EventKey(AppWindow& window, windowing::KeyEvent const& key_event, bool is_down) {
     LogDebug(ModuleName::Gui,
              "key event: key: {}, state: {}, is_down: {}",
              key_event.key,
@@ -478,7 +486,7 @@ static bool EventKey(AppWindow& window, PuglKeyEvent const& key_event, bool is_d
     return false;
 }
 
-static bool EventText(AppWindow& window, PuglTextEvent const& text_event) {
+static bool EventText(AppWindow& window, windowing::TextEvent const& text_event) {
     LogDebug(ModuleName::Gui, "char event: {}", text_event.character);
     window.frame_state.modifiers = CreateModifierFlags(text_event.state);
     AppendOrDrop(window.frame_state.input_utf32_chars, text_event.character);
@@ -492,8 +500,8 @@ static void CreateRenderer(AppWindow& window) {
 
     auto const outcome = window.offscreen ? renderer->Init(GetSize(window), nullptr, nullptr)
                                           : renderer->Init(GetSize(window),
-                                                           (void*)puglGetNativeView(window.view),
-                                                           puglGetNativeWorld(puglGetWorld(window.view)));
+                                                           (void*)windowing::GetNativeView(window.view),
+                                                           windowing::GetNativeDisplay(window.view));
     if (outcome.HasError()) {
         LogError(ModuleName::Gui, "Failed to init renderer: {}", outcome.Error());
         delete renderer;
@@ -513,16 +521,16 @@ static void DestroyRenderer(AppWindow& window) {
 }
 
 // Data offer is where we decide if we want to accept data from the OS.
-static bool EventDataOffer(AppWindow& window, PuglDataOfferEvent const& data_offer) {
+static bool EventDataOffer(AppWindow& window, windowing::DataOfferEvent const& data_offer) {
     bool result = false;
-    for (auto const type_index : Range(puglGetNumClipboardTypes(window.view))) {
-        auto const type = puglGetClipboardType(window.view, type_index);
+    for (auto const type_index : Range(windowing::GetNumClipboardTypes(window.view))) {
+        auto const type = windowing::GetClipboardType(window.view, type_index);
         LogDebug(ModuleName::Gui,
                  "clipboard data is being offered, type: {}, time: {}",
                  type,
                  data_offer.time);
         if (NullTermStringsEqual(type, "text/plain")) {
-            puglAcceptOffer(window.view, &data_offer, type_index);
+            windowing::AcceptOffer(window.view, &data_offer, type_index);
             result = true;
         }
     }
@@ -530,13 +538,13 @@ static bool EventDataOffer(AppWindow& window, PuglDataOfferEvent const& data_off
 }
 
 // After we've accepted an offer, we get the data.
-static bool EventData(AppWindow& window, PuglDataEvent const& data_event) {
-    auto const type_index = data_event.typeIndex;
-    auto const type = puglGetClipboardType(window.view, type_index);
+static bool EventData(AppWindow& window, windowing::DataEvent const& data_event) {
+    auto const type_index = data_event.type_index;
+    auto const type = windowing::GetClipboardType(window.view, type_index);
     LogDebug(ModuleName::Gui, "clipboard data received, type: {}, time: {}", type, data_event.time);
     if (NullTermStringsEqual(type, "text/plain")) {
         usize size = 0;
-        void const* data = puglGetClipboard(window.view, type_index, &size);
+        void const* data = windowing::GetClipboard(window.view, type_index, &size);
         if (data && size) {
             Assign(window.frame_state.clipboard_text, String {(char const*)data, size});
             return true;
@@ -603,15 +611,15 @@ static bool WantsKeyboardFocus(GuiFrameOutput& frame_output) {
 }
 
 static void RequestAllKeyboardEvents(AppWindow& window, bool wants_focus) {
-    puglSetWantsAllKeyboardEvents(
+    windowing::SetWantsAllKeyboardEvents(
         window.view,
         wants_focus,
-        [](PuglView* view, PuglEvent const* event) -> bool {
-            auto& window = *(AppWindow*)puglGetHandle(view);
+        [](windowing::View* view, windowing::Event const* event) -> bool {
+            auto& window = *(AppWindow*)windowing::GetHandle(view);
             switch (event->type) {
-                case PUGL_TEXT: return window.last_result.wants.text_input;
-                case PUGL_KEY_PRESS:
-                case PUGL_KEY_RELEASE:
+                case windowing::EventType::Text: return window.last_result.wants.text_input;
+                case windowing::EventType::KeyPress:
+                case windowing::EventType::KeyRelease:
                     if (window.last_result.wants.text_input) return true;
                     if (auto const key_code = RemapKeyCode(event->key.key);
                         key_code && window.last_result.wants.keyboard_keys.Get(ToInt(*key_code)))
@@ -628,22 +636,28 @@ static void HandlePostUpdateRequests(AppWindow& window) {
 
     if (window.last_result.wants.cursor_type != window.current_cursor) {
         window.current_cursor = window.last_result.wants.cursor_type;
-        puglSetCursor(window.view, ({
-                          PuglCursor cursor = PUGL_CURSOR_ARROW;
-                          switch (window.last_result.wants.cursor_type) {
-                              case CursorType::Default: cursor = PUGL_CURSOR_ARROW; break;
-                              case CursorType::Hand: cursor = PUGL_CURSOR_HAND; break;
-                              case CursorType::IBeam: cursor = PUGL_CURSOR_CARET; break;
-                              case CursorType::AllArrows: cursor = PUGL_CURSOR_ALL_SCROLL; break;
-                              case CursorType::HorizontalArrows: cursor = PUGL_CURSOR_LEFT_RIGHT; break;
-                              case CursorType::VerticalArrows: cursor = PUGL_CURSOR_UP_DOWN; break;
-                              case CursorType::UpLeftDownRight:
-                                  cursor = PUGL_CURSOR_UP_LEFT_DOWN_RIGHT;
-                                  break;
-                              case CursorType::Count: break;
-                          }
-                          cursor;
-                      }));
+        windowing::SetCursor(window.view, ({
+                                 windowing::CursorType cursor = windowing::CursorType::Arrow;
+                                 switch (window.last_result.wants.cursor_type) {
+                                     case CursorType::Default: cursor = windowing::CursorType::Arrow; break;
+                                     case CursorType::Hand: cursor = windowing::CursorType::Hand; break;
+                                     case CursorType::IBeam: cursor = windowing::CursorType::Caret; break;
+                                     case CursorType::AllArrows:
+                                         cursor = windowing::CursorType::AllScroll;
+                                         break;
+                                     case CursorType::HorizontalArrows:
+                                         cursor = windowing::CursorType::LeftRight;
+                                         break;
+                                     case CursorType::VerticalArrows:
+                                         cursor = windowing::CursorType::UpDown;
+                                         break;
+                                     case CursorType::UpLeftDownRight:
+                                         cursor = windowing::CursorType::UpLeftDownRight;
+                                         break;
+                                     case CursorType::Count: break;
+                                 }
+                                 cursor;
+                             }));
     }
 
     auto const wants_focus = WantsKeyboardFocus(window.last_result);
@@ -654,13 +668,13 @@ static void HandlePostUpdateRequests(AppWindow& window) {
         LogDebug(ModuleName::Gui, "requesting OS to give us clipboard");
         // IMPORTANT: this will call into our event handler function right from here rather than queue things
         // up.
-        puglPaste(window.view);
+        windowing::Paste(window.view);
     }
 
     if (window.last_result.set_clipboard_text.size) {
         auto& cb = window.last_result.set_clipboard_text;
         LogDebug(ModuleName::Gui, "requesting copy into OS clipboard, size: {}", cb.size);
-        puglSetClipboard(window.view, IS_LINUX ? "UTF8_STRING" : "text/plain", cb.data, cb.size);
+        windowing::SetClipboard(window.view, IS_LINUX ? "UTF8_STRING" : "text/plain", cb.data, cb.size);
     }
 
     if (window.last_result.file_picker_dialog)
@@ -687,7 +701,7 @@ static void FinishScreenshotRequest(AppWindow& window, bool failed) {
 static void UpdateAndRender(AppWindow& window) {
     if (!window.renderer) return;
     if constexpr (!IS_MACOS) // Doesn't seem to work on macOS.
-        if (!window.offscreen && !puglGetVisible(window.view)) return;
+        if (!window.offscreen && !windowing::GetVisible(window.view)) return;
 
     Stopwatch sw {};
     DEFER {
@@ -709,7 +723,7 @@ static void UpdateAndRender(AppWindow& window) {
     }
     window.frame_skipped = false;
 
-    auto const native_window = window.offscreen ? nullptr : (void*)puglGetNativeView(window.view);
+    auto const native_window = window.offscreen ? nullptr : (void*)windowing::GetNativeView(window.view);
 
     if (window.frame_state.window_size != window_size) {
         // When Floe resizes, all graphics scale up. Resizing is really 'rescaling'. Therefore, we delete our
@@ -719,15 +733,14 @@ static void UpdateAndRender(AppWindow& window) {
         window.renderer->DestroyFontTexture();
 
         // We notify the renderer of the resize here because it gives the renderer freer scope in this
-        // PUGL_EXPOSE event rather than in a PUGL_CONFIGURE event (where some graphics usage might be
-        // invalid).
+        // Expose event rather than in a Configure event (where some graphics usage might be invalid).
         window.renderer->OnResize(window_size, native_window);
     }
 
     window.frame_state.renderer = window.renderer;
     window.frame_state.native_window = native_window;
     window.frame_state.window_size = window_size;
-    window.frame_state.pugl_view = window.view;
+    window.frame_state.windowing_view = window.view;
     window.frame_state.window_scale = {
         .scale_factor = window.size_state.configured_physical_size ? window.size_state.configured_scale_factor
                                                                    : ScaleFactor(window),
@@ -877,44 +890,44 @@ static void UpdateAndRender(AppWindow& window) {
 
 static void SaveWindowWidthPreference(AppWindow& window);
 
-static PuglStatus EventHandler(PuglView* view, PuglEvent const* event) {
+static windowing::Status EventHandler(windowing::View* view, windowing::Event const* event) {
     ZoneScoped;
-    ZoneNameF("%s", PuglEventString(event->type));
-    if (PanicOccurred()) return PUGL_FAILURE;
+    ZoneNameF("%s", WindowEventString(event->type));
+    if (PanicOccurred()) return windowing::Status::Failure;
 
-    if (!EnterLogicalMainThread()) return PUGL_FAILURE;
+    if (!EnterLogicalMainThread()) return windowing::Status::Failure;
     DEFER { LeaveLogicalMainThread(); };
 
     try {
-        auto& window = *(AppWindow*)puglGetHandle(view);
+        auto& window = *(AppWindow*)windowing::GetHandle(view);
 
         bool post_redisplay = false;
 
         switch (event->type) {
-            case PUGL_NOTHING: break;
+            case windowing::EventType::Nothing: break;
 
-            case PUGL_REALIZE: {
+            case windowing::EventType::Realize: {
                 LogDebug(ModuleName::Gui, "realize: {}", DumpStruct(event->any));
                 CreateRenderer(window);
                 window.frame_state.window_size = GetSize(window);
                 break;
             }
 
-            case PUGL_UNREALIZE: {
+            case windowing::EventType::Unrealize: {
                 LogDebug(ModuleName::Gui, "unrealize {}", DumpStruct(event->any));
                 DestroyRenderer(window);
                 break;
             }
 
             // resized or moved
-            case PUGL_CONFIGURE: {
+            case windowing::EventType::Configure: {
                 auto const& configure = event->configure;
 
                 // Despite our best efforts, the window size might not be ideal for us. The OS can allow
                 // windows to be resized to non-aspect-ratio sizes or tiny sizes. We need to handle this.
                 //
-                // The scale factor is read now rather than cached because it's the one that Pugl and the
-                // OS used to arrive at this physical size.
+                // The scale factor is read now rather than cached because it's the one that the windowing
+                // layer and the OS used to arrive at this physical size.
                 OnWindowConfigured(window.size_state,
                                    {(u16)configure.width, (u16)configure.height},
                                    ScaleFactor(window));
@@ -922,13 +935,13 @@ static PuglStatus EventHandler(PuglView* view, PuglEvent const* event) {
                 break;
             }
 
-            case PUGL_UPDATE: {
+            case windowing::EventType::Update: {
                 break;
             }
 
-            case PUGL_EXPOSE: {
+            case windowing::EventType::Expose: {
                 // On Windows, this event handler might be called from inside itself.
-                if (window.inside_update) return PUGL_SUCCESS;
+                if (window.inside_update) return windowing::Status::Success;
 
                 window.inside_update = true;
                 UpdateAndRender(window);
@@ -936,48 +949,48 @@ static PuglStatus EventHandler(PuglView* view, PuglEvent const* event) {
                 break;
             }
 
-            case PUGL_CLOSE: {
+            case windowing::EventType::Close: {
                 // If we support floating windows, we might need to call the host's closed() function here.
                 LogDebug(ModuleName::Gui, "close event");
                 break;
             }
 
-            case PUGL_FOCUS_IN: break;
-            case PUGL_FOCUS_OUT: {
+            case windowing::EventType::FocusIn: break;
+            case windowing::EventType::FocusOut: {
                 window.frame_state.keys = {};
                 window.frame_state.modifiers = {};
                 break;
             }
 
-            case PUGL_KEY_PRESS: {
+            case windowing::EventType::KeyPress: {
                 post_redisplay = EventKey(window, event->key, true);
                 break;
             }
 
-            case PUGL_KEY_RELEASE: {
+            case windowing::EventType::KeyRelease: {
                 post_redisplay = EventKey(window, event->key, false);
                 break;
             }
 
-            case PUGL_TEXT: {
+            case windowing::EventType::Text: {
                 post_redisplay = EventText(window, event->text);
                 break;
             }
 
-            case PUGL_BUTTON_PRESS:
-            case PUGL_BUTTON_RELEASE:
+            case windowing::EventType::ButtonPress:
+            case windowing::EventType::ButtonRelease:
                 if (WantsKeyboardFocus(window.last_result)) RequestAllKeyboardEvents(window, true);
                 [[fallthrough]];
-            case PUGL_POINTER_IN:
-            case PUGL_POINTER_OUT:
-            case PUGL_MOTION:
-            case PUGL_SCROLL: {
+            case windowing::EventType::PointerIn:
+            case windowing::EventType::PointerOut:
+            case windowing::EventType::Motion:
+            case windowing::EventType::Scroll: {
                 post_redisplay = ApplyOrDeferMouseEvent(window, *event);
                 break;
             }
 
-            case PUGL_TIMER: {
-                if (event->timer.id == window.k_pugl_timer_id) {
+            case windowing::EventType::Timer: {
+                if (event->timer.id == window.k_update_timer_id) {
                     post_redisplay = IsUpdateNeeded(window);
                     // There's no reliable notification for the scale factor changing (the window moving
                     // to another display, or first appearing on one) across all platforms and hosts, and
@@ -988,41 +1001,36 @@ static PuglStatus EventHandler(PuglView* view, PuglEvent const* event) {
                 break;
             }
 
-            case PUGL_DATA_OFFER: {
+            case windowing::EventType::DataOffer: {
                 post_redisplay = EventDataOffer(window, event->offer);
                 break;
             }
 
-            case PUGL_DATA: {
+            case windowing::EventType::Data: {
                 post_redisplay = EventData(window, event->data);
                 break;
             }
 
-            case PUGL_CLIENT: {
+            case windowing::EventType::Client: {
                 post_redisplay =
                     native::NativeFilePickerOnClientMessage(window, event->client.data1, event->client.data2);
                 break;
             }
 
-            case PUGL_LOOP_ENTER: {
+            case windowing::EventType::LoopEnter: {
                 break;
             }
-            case PUGL_LOOP_LEAVE: {
+            case windowing::EventType::LoopLeave: {
                 break;
             }
         }
 
-        if (post_redisplay) puglObscureView(view);
+        if (post_redisplay) windowing::ObscureView(view);
 
-        return PUGL_SUCCESS;
+        return windowing::Status::Success;
     } catch (PanicException) {
-        return PUGL_FAILURE;
+        return windowing::Status::Failure;
     }
-}
-
-static bool HostProvidesWorld(AppWindow const& window) {
-    auto const floe_host = CustomFloeHost(window.host);
-    return floe_host && floe_host->pugl_world;
 }
 
 // Always from the OS, for the display the window is on. A host can tell us a scale factor through CLAP's
@@ -1045,12 +1053,14 @@ static bool HostFixesWindowSize(AppWindow const& window) {
     return floe_host && floe_host->fixed_window_size;
 }
 
-static bool ViewIsRealised(AppWindow const& window) { return window.view && puglGetNativeView(window.view); }
+static bool ViewIsRealised(AppWindow const& window) {
+    return window.view && windowing::GetNativeView(window.view);
+}
 
 static void* NativeHandleForScreen(AppWindow& window, void* native_parent_hint) {
-    void* handle = window.view ? (void*)puglGetNativeView(window.view) : nullptr;
+    void* handle = window.view ? (void*)windowing::GetNativeView(window.view) : nullptr;
     if (!handle) handle = native_parent_hint;
-    if (!handle && window.view) handle = (void*)puglGetParent(window.view);
+    if (!handle && window.view) handle = (void*)windowing::GetParent(window.view);
     return handle;
 }
 
@@ -1059,7 +1069,7 @@ UiSize DefaultClapSize(AppWindow& window, void* native_parent_hint) {
 }
 
 Optional<UiSize> ScreenSizeForWindow(AppWindow& window, void* native_handle_hint) {
-    return native::ScreenSizeClapPixels(window.world, NativeHandleForScreen(window, native_handle_hint));
+    return native::ScreenSizeClapPixels(window.view, NativeHandleForScreen(window, native_handle_hint));
 }
 
 UiSize PreferredClapSize(AppWindow& window, void* native_parent_hint) {
@@ -1089,17 +1099,21 @@ static bool ApplyClapSizeToView(AppWindow& window, UiSize clap_size) {
     auto const physical_size = PhysicalSizeFromClapSize(clap_size, ScaleOfWindow(window));
     if (!ViewIsRealised(window)) {
         // The size the view is created with.
-        return puglSetSizeHint(window.view, PUGL_DEFAULT_SIZE, physical_size.width, physical_size.height) ==
-               PUGL_SUCCESS;
+        return windowing::SetSizeHint(window.view,
+                                      windowing::SizeHint::Default,
+                                      physical_size.width,
+                                      physical_size.height) == windowing::Status::Success;
     }
-    // With no usable scale factor (the host's window is off every screen, say) Pugl can't size the view.
+    // With no usable scale factor (the host's window is off every screen, say) the view can't be
+    // sized.
     // The size is kept in requested_clap_size and applied by SyncSizeWithScaleFactor once there is one.
     if (!IsUsableScaleFactor(native::ScaleFactor(window, nullptr))) return true;
 
-    auto const status =
-        puglSetSizeHint(window.view, PUGL_CURRENT_SIZE, physical_size.width, physical_size.height);
-    native::OnSizeApplied(window);
-    return status == PUGL_SUCCESS;
+    auto const status = windowing::SetSizeHint(window.view,
+                                               windowing::SizeHint::Current,
+                                               physical_size.width,
+                                               physical_size.height);
+    return status == windowing::Status::Success;
 }
 
 bool SetClapSize(AppWindow& window, UiSize new_size) {
@@ -1202,43 +1216,39 @@ static RendererBackend ChooseRendererBackend(bool offscreen) {
 ErrorCodeOr<void> Init(AppWindow& window) {
     Trace(ModuleName::Gui);
 
-    ASSERT(window.world == nullptr);
     ASSERT(window.view == nullptr);
     ASSERT(window.renderer == nullptr);
     ASSERT(!window.gui);
     ASSERT(!window.clap_timer_id);
     ASSERT(!window.clap_posix_fd);
 
-    if (HostProvidesWorld(window)) {
-        window.world = (PuglWorld*)CustomFloeHost(window.host)->pugl_world;
-    } else {
-        window.world = puglNewWorld(PUGL_MODULE, 0);
-        if (window.world == nullptr) return ErrorCode {AppWindowErrorCode::UnknownError};
-        puglSetWorldString(window.world, PUGL_CLASS_NAME, AppWindow::k_window_class_name);
-        window.world = window.world;
-        LogInfo(ModuleName::Gui, "creating new world");
-    }
+    window.view = windowing::NewView();
+    if (window.view == nullptr) return ErrorCode {AppWindowErrorCode::UnknownError};
+    windowing::SetViewString(window.view, windowing::StringHint::ClassName, AppWindow::k_window_class_name);
 
-    window.view = puglNewView(window.world);
-    if (window.view == nullptr) Panic("out of memory");
-
-    puglSetViewHint(window.view, PUGL_RESIZABLE, true);
-    puglSetPositionHint(window.view, PUGL_DEFAULT_POSITION, 0, 0);
+    windowing::SetViewHint(window.view, windowing::ViewHint::Resizable, true);
+    windowing::SetPositionHint(window.view, windowing::PositionHint::Default, 0, 0);
 
     auto const default_size = PhysicalSizeFromClapSize(DefaultClapSize(window), ScaleOfWindow(window));
-    puglSetSizeHint(window.view, PUGL_DEFAULT_SIZE, default_size.width, default_size.height);
+    windowing::SetSizeHint(window.view,
+                           windowing::SizeHint::Default,
+                           default_size.width,
+                           default_size.height);
 
     auto const min_size = SizeWithAspectRatio(k_min_gui_width, k_gui_aspect_ratio);
     ASSERT(min_size.width >= k_min_gui_width);
-    puglSetSizeHint(window.view, PUGL_MIN_SIZE, min_size.width, min_size.height);
+    windowing::SetSizeHint(window.view, windowing::SizeHint::Min, min_size.width, min_size.height);
 
     auto const max_size = SizeWithAspectRatio(k_max_gui_width, k_gui_aspect_ratio);
-    puglSetSizeHint(window.view, PUGL_MAX_SIZE, max_size.width, max_size.height);
+    windowing::SetSizeHint(window.view, windowing::SizeHint::Max, max_size.width, max_size.height);
 
-    puglSetSizeHint(window.view, PUGL_FIXED_ASPECT, k_gui_aspect_ratio.width, k_gui_aspect_ratio.height);
+    windowing::SetSizeHint(window.view,
+                           windowing::SizeHint::FixedAspect,
+                           k_gui_aspect_ratio.width,
+                           k_gui_aspect_ratio.height);
 
-    puglSetHandle(window.view, &window);
-    TRY(Required(puglSetEventFunc(window.view, EventHandler)));
+    windowing::SetHandle(window.view, &window);
+    TRY(Required(windowing::SetEventFunc(window.view, EventHandler)));
 
     window.renderer_backend = ChooseRendererBackend(false);
 
@@ -1247,12 +1257,17 @@ ErrorCodeOr<void> Init(AppWindow& window) {
     switch (window.renderer_backend) {
         case RendererBackend::OpenGl: {
             if constexpr (!IS_WINDOWS) {
-                TRY(Required(puglSetBackend(window.view, puglGlBackend())));
-                TRY(Required(puglSetViewHint(window.view, PUGL_CONTEXT_VERSION_MAJOR, 3)));
-                TRY(Required(puglSetViewHint(window.view, PUGL_CONTEXT_VERSION_MINOR, 3)));
+                TRY(Required(windowing::SetBackend(window.view, windowing::GlBackend())));
                 TRY(Required(
-                    puglSetViewHint(window.view, PUGL_CONTEXT_PROFILE, PUGL_OPENGL_COMPATIBILITY_PROFILE)));
-                puglSetViewHint(window.view, PUGL_CONTEXT_DEBUG, RUNTIME_SAFETY_CHECKS_ON);
+                    windowing::SetViewHint(window.view, windowing::ViewHint::ContextVersionMajor, 3)));
+                TRY(Required(
+                    windowing::SetViewHint(window.view, windowing::ViewHint::ContextVersionMinor, 3)));
+                TRY(Required(windowing::SetViewHint(window.view,
+                                                    windowing::ViewHint::ContextProfile,
+                                                    windowing::k_hint_opengl_compatibility_profile)));
+                windowing::SetViewHint(window.view,
+                                       windowing::ViewHint::ContextDebug,
+                                       RUNTIME_SAFETY_CHECKS_ON);
             } else {
                 Panic("Bug: OpenGL is not supported on Windows");
             }
@@ -1260,7 +1275,7 @@ ErrorCodeOr<void> Init(AppWindow& window) {
         }
         case RendererBackend::Native:
         case RendererBackend::Direct3D9: {
-            TRY(Required(puglSetBackend(window.view, puglStubBackend())));
+            TRY(Required(windowing::SetBackend(window.view, windowing::StubBackend())));
             break;
         }
         case RendererBackend::Count: PanicIfReached();
@@ -1280,13 +1295,13 @@ void Deinit(AppWindow& window) {
         window.native_state = nullptr;
     }
 
-    // puglUnrealize can synchronously dispatch events, so it must happen before clearing GUI state.
+    // Unrealize can synchronously dispatch events, so it must happen before clearing GUI state.
     if (window.view) {
-        if (window.pugl_timer_running) {
-            puglStopTimer(window.view, window.k_pugl_timer_id);
-            window.pugl_timer_running = false;
+        if (window.update_timer_running) {
+            windowing::StopTimer(window.view, window.k_update_timer_id);
+            window.update_timer_running = false;
         }
-        puglUnrealize(window.view);
+        windowing::Unrealize(window.view);
     }
 
     SetTimers(window, SetTimerType::Stop);
@@ -1300,7 +1315,7 @@ void Deinit(AppWindow& window) {
     }
 
     if (window.view) {
-        puglFreeView(window.view);
+        windowing::FreeView(window.view);
         window.view = nullptr;
     }
 
@@ -1308,16 +1323,7 @@ void Deinit(AppWindow& window) {
     window.first_update_made = false;
     window.wanted_focus_last_update = false;
 
-    if (window.offscreen) {
-        window.offscreen = false;
-        return;
-    }
-
-    if (!HostProvidesWorld(window)) {
-        LogInfo(ModuleName::Gui, "freeing world");
-        puglFreeWorld(window.world);
-        window.world = nullptr;
-    }
+    window.offscreen = false;
 }
 
 bool OffscreenSupported() {
@@ -1333,7 +1339,6 @@ bool OffscreenSupported() {
 ErrorCodeOr<void> InitOffscreen(AppWindow& window) {
     Trace(ModuleName::Gui);
 
-    ASSERT(window.world == nullptr);
     ASSERT(window.view == nullptr);
     ASSERT(window.renderer == nullptr);
     ASSERT(!window.gui);
@@ -1356,7 +1361,7 @@ void OnClapTimer(AppWindow& window, clap_id timer_id) {
                 window.inside_update = false;
             }
         } else {
-            puglUpdate(window.world, 0);
+            windowing::Update(window.view, 0);
         }
     }
     LogIfSlow(stopwatch, "OnClapTimer");
@@ -1364,7 +1369,7 @@ void OnClapTimer(AppWindow& window, clap_id timer_id) {
 
 void OnPosixFd(AppWindow& window, int fd) {
     Stopwatch stopwatch {};
-    if (window.clap_posix_fd && fd == *window.clap_posix_fd) puglUpdate(window.world, 0);
+    if (window.clap_posix_fd && fd == *window.clap_posix_fd) windowing::Update(window.view, 0);
     LogIfSlow(stopwatch, "OnPosixFd");
 }
 
@@ -1372,7 +1377,7 @@ ErrorCodeOr<void> SetParent(AppWindow& window, clap_window_t const& new_parent) 
     ASSERT(window.view);
     ASSERT(new_parent.ptr);
 
-    auto const parent = puglGetParent(window.view);
+    auto const parent = windowing::GetParent(window.view);
     LogDebug(ModuleName::Gui, "SetParent, current: {}, new: {}", parent, new_parent.ptr);
 
     if (new_parent.ptr == (void*)parent) return k_success;
@@ -1389,13 +1394,19 @@ ErrorCodeOr<void> SetParent(AppWindow& window, clap_window_t const& new_parent) 
     {
         auto const clap_size = GetClapSize(window, new_parent.ptr);
         auto const physical_size = PhysicalSizeFromClapSize(clap_size, ScaleOfWindow(window, new_parent.ptr));
-        puglSetSizeHint(window.view, PUGL_DEFAULT_SIZE, physical_size.width, physical_size.height);
-        puglSetSizeHint(window.view, PUGL_CURRENT_SIZE, physical_size.width, physical_size.height);
+        windowing::SetSizeHint(window.view,
+                               windowing::SizeHint::Default,
+                               physical_size.width,
+                               physical_size.height);
+        windowing::SetSizeHint(window.view,
+                               windowing::SizeHint::Current,
+                               physical_size.width,
+                               physical_size.height);
     }
 
-    ASSERT(!puglGetNativeView(window.view), "SetParent called after window realised");
-    // NOTE: "This must be called before puglRealize(), re-parenting is not supported"
-    TRY(Required(puglSetParent(window.view, (uintptr)new_parent.ptr)));
+    ASSERT(!windowing::GetNativeView(window.view), "SetParent called after window realised");
+    // NOTE: this must be called before Realize(), re-parenting is not supported.
+    TRY(Required(windowing::SetParent(window.view, (uintptr)new_parent.ptr)));
 
     return k_success;
 }
@@ -1407,27 +1418,20 @@ ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine) {
         if (window.offscreen) {
             if (!window.renderer) CreateRenderer(window);
             if (!window.renderer) return ErrorCode {AppWindowErrorCode::BackendFailed};
-        } else if (!puglGetNativeView(window.view)) {
+        } else if (!windowing::GetNativeView(window.view)) {
             // Realise if not already done.
-            TRY(Required(puglRealize(window.view)));
+            TRY(Required(windowing::Realize(window.view)));
             if constexpr (IS_MACOS) {
-                // Pugl's macOS child views only dispatch PUGL_CONFIGURE once the draw view is reshaped.
-                // NSOpenGLView reshapes on init, but the stub view (used by the native renderer) doesn't, so
-                // the first drawRect would dispatch PUGL_EXPOSE before any configure and trip pugl's stage
-                // assertion. Setting the current size dispatches the configure. It also sizes the view for
-                // the display it's actually on: Pugl realises it using the scale factor of whichever screen
-                // has keyboard focus.
+                // The windowing layer's macOS child views only dispatch Configure once the draw view is
+                // reshaped. NSOpenGLView reshapes on init, but the stub view (used by the native renderer)
+                // doesn't, so the first drawRect would dispatch Expose before any configure and trip the
+                // view-stage assertion. Setting the current size dispatches the configure. It also sizes the
+                // view for the display it's actually on: it is realised using the scale factor of whichever
+                // screen has keyboard focus.
                 if (!ApplyClapSizeToView(window, GetClapSize(window)))
                     return ErrorCode {AppWindowErrorCode::UnknownError};
             }
             window.double_click_time_ms = native::DoubleClickTimeMs(window);
-            if constexpr (IS_LINUX) {
-                native::X11SetParent(window.view, puglGetParent(window.view));
-                // Force pugl to actually apply the cursor to the window: it records arrow at creation without
-                // applying it, and skips requests that match the recorded cursor.
-                puglSetCursor(window.view, PUGL_CURSOR_CARET);
-                puglSetCursor(window.view, PUGL_CURSOR_ARROW);
-            }
         }
 
         // Start timers if needed.
@@ -1445,15 +1449,15 @@ ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine) {
 
     if (window.offscreen) return k_success;
 
-    if (puglGetVisible(window.view) == visible) {
+    if (windowing::GetVisible(window.view) == visible) {
         LogInfo(ModuleName::Gui, "SetVisible called with same visibility state, ignoring");
         return k_success;
     }
 
     if (visible)
-        TRY(Required(puglShow(window.view, PUGL_SHOW_PASSIVE)));
+        TRY(Required(windowing::Show(window.view, windowing::ShowCommand::Passive)));
     else
-        TRY(Required(puglHide(window.view)));
+        TRY(Required(windowing::Hide(window.view)));
 
     return k_success;
 }

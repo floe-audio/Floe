@@ -197,10 +197,9 @@ void SwapRedAndBlue(Span<u8> rgba) {
 // Tests
 // ============================================================
 
-#include <pugl/pugl.h>
-#include <pugl/stub.h>
-
 #include "base/testing/test_framework.hpp"
+
+#include "gui/windowing/windowing.hpp"
 
 static constexpr UiSize k_test_window_size {640, 400};
 
@@ -390,7 +389,8 @@ TEST_CASE(TestNativeRenderer) {
 }
 
 struct TestWindow {
-    PuglView* view;
+    windowing::View* view;
+    UiSize size;
     NativeRenderer* renderer;
     TestScene* scene;
     u32 num_frames;
@@ -402,42 +402,43 @@ struct TestWindow {
     bool waiting_for_redraw;
 };
 
-static UiSize TestWindowSize(TestWindow const& window) {
-    auto const size = puglGetSizeHint(window.view, PUGL_CURRENT_SIZE);
-    return {size.width, size.height};
-}
-
 // Draws to real windows, which the other tests can't do. It's off by default because the windows are in the
 // way of whoever is using the computer.
 TEST_CASE(TestNativeRendererWindows) {
     auto& arena = tester.scratch_arena;
-    if (!GetEnvironmentVariable("FLOE_TEST_WINDOWS"_s, arena)) {
-        tester.log.Info("Skipping: FLOE_TEST_WINDOWS isn't set");
+    if (!tester.allow_windows_on_screen) {
+        tester.log.Info("Skipping: needs --allow-windows-on-screen");
         return k_success;
     }
 
-    auto* world = puglNewWorld(PUGL_PROGRAM, 0);
-    REQUIRE(world);
-    DEFER { puglFreeWorld(world); };
-    puglSetWorldString(world, PUGL_CLASS_NAME, "FloeRendererTest");
+    windowing::InitApplication();
 
     Array<TestWindow, 2> windows {};
     for (auto& window : windows) {
-        window.view = puglNewView(world);
-        puglSetHandle(window.view, &window);
-        puglSetBackend(window.view, puglStubBackend());
-        puglSetEventFunc(window.view, [](PuglView* view, PuglEvent const* event) {
-            if (event->type == PUGL_EXPOSE) ((TestWindow*)puglGetHandle(view))->exposed = true;
-            return PUGL_SUCCESS;
+        window.view = windowing::NewView();
+        REQUIRE(window.view);
+        window.size = k_test_window_size;
+        windowing::SetViewString(window.view, windowing::StringHint::ClassName, "FloeRendererTest");
+        windowing::SetHandle(window.view, &window);
+        windowing::SetBackend(window.view, windowing::StubBackend());
+        windowing::SetEventFunc(window.view, [](windowing::View* view, windowing::Event const* event) {
+            auto& test_window = *(TestWindow*)windowing::GetHandle(view);
+            if (event->type == windowing::EventType::Expose) test_window.exposed = true;
+            if (event->type == windowing::EventType::Configure)
+                test_window.size = {event->configure.width, event->configure.height};
+            return windowing::Status::Success;
         });
-        puglSetViewHint(window.view, PUGL_RESIZABLE, true);
-        puglSetSizeHint(window.view, PUGL_DEFAULT_SIZE, k_test_window_size.width, k_test_window_size.height);
-        REQUIRE_EQ(puglRealize(window.view), PUGL_SUCCESS);
-        REQUIRE_EQ(puglShow(window.view, PUGL_SHOW_RAISE), PUGL_SUCCESS);
+        windowing::SetViewHint(window.view, windowing::ViewHint::Resizable, true);
+        windowing::SetSizeHint(window.view,
+                               windowing::SizeHint::Default,
+                               k_test_window_size.width,
+                               k_test_window_size.height);
+        REQUIRE(windowing::Realize(window.view) == windowing::Status::Success);
+        REQUIRE(windowing::Show(window.view, windowing::ShowCommand::Raise) == windowing::Status::Success);
         window.renderer = CreateNativeRenderer();
         TRY(window.renderer->Init(k_test_window_size,
-                                  (void*)puglGetNativeView(window.view),
-                                  puglGetNativeWorld(world)));
+                                  (void*)windowing::GetNativeView(window.view),
+                                  windowing::GetNativeDisplay(window.view)));
         window.scene = new TestScene {*window.renderer, arena};
     }
     DEFER {
@@ -445,8 +446,8 @@ TEST_CASE(TestNativeRendererWindows) {
             delete window.scene;
             window.renderer->Deinit();
             delete window.renderer;
-            puglUnrealize(window.view);
-            puglFreeView(window.view);
+            windowing::Unrealize(window.view);
+            windowing::FreeView(window.view);
         }
     };
 
@@ -471,13 +472,13 @@ TEST_CASE(TestNativeRendererWindows) {
         u32 step = 0;
         while (stopwatch.SecondsElapsed() < k_phase_seconds) {
             ++step;
-            puglUpdate(world, 0.002);
             for (auto& window : windows) {
+                windowing::Update(window.view, 0.001);
                 if (phase == Phase::Resizing && step % 8 == 0)
-                    puglSetSizeHint(window.view,
-                                    PUGL_CURRENT_SIZE,
-                                    640 + ((step * 3) % 300),
-                                    400 + ((step * 2) % 200));
+                    windowing::SetSizeHint(window.view,
+                                           windowing::SizeHint::Current,
+                                           640 + ((step * 3) % 300),
+                                           400 + ((step * 2) % 200));
                 if (phase == Phase::Redraws && window.waiting_for_redraw && !window.exposed) continue;
                 window.exposed = false;
                 if (!window.renderer->ReadyForFrame()) {
@@ -486,7 +487,7 @@ TEST_CASE(TestNativeRendererWindows) {
                     continue;
                 }
                 window.waiting_for_redraw = false;
-                auto const size = TestWindowSize(window);
+                auto const size = window.size;
                 if (phase == Phase::Resizing) window.renderer->DestroyAllTextures();
                 if (!window.renderer->DeviceIsLost())
                     TRY(DrawTestScene(*window.scene, *window.renderer, arena));
