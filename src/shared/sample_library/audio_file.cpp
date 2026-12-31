@@ -58,6 +58,12 @@ ALWAYS_INLINE static void WriteInt24(u8* destination, s32 value) {
     destination[2] = (u8)(value >> 16);
 }
 
+static bool IsAllZeros(Span<u8 const> bytes) {
+    for (auto const byte : bytes)
+        if (byte) return false;
+    return true;
+}
+
 static ErrorCodeOr<AudioData> DecodeFlac(Reader& reader, Allocator& allocator) {
     auto decoder = FLAC__stream_decoder_new();
     if (decoder == nullptr) Panic("out of memory");
@@ -66,7 +72,7 @@ static ErrorCodeOr<AudioData> DecodeFlac(Reader& reader, Allocator& allocator) {
     struct Context {
         Reader& reader;
         Allocator& allocator;
-        u64 hash {};
+        Optional<u64> hash {};
         u8 channels {};
         f32 sample_rate {};
         u32 num_frames {};
@@ -280,7 +286,9 @@ static ErrorCodeOr<AudioData> DecodeFlac(Reader& reader, Allocator& allocator) {
 
             context.bits_per_sample = info.bits_per_sample;
 
-            context.hash = Hash(Span<u8 const> {info.md5sum, sizeof(info.md5sum)});
+            // The MD5 is optional: it's all zeros when the encoder didn't write one.
+            if (!IsAllZeros({info.md5sum, sizeof(info.md5sum)}))
+                context.hash = Hash(Span<u8 const> {info.md5sum, sizeof(info.md5sum)});
             context.sample_rate = (f32)info.sample_rate;
             context.channels = CheckedCast<u8>(info.channels);
             context.num_frames = CheckedCast<u32>(info.total_samples);
@@ -323,8 +331,10 @@ static ErrorCodeOr<AudioData> DecodeFlac(Reader& reader, Allocator& allocator) {
                          "FLAC__stream_decoder_process_until_end_of_stream");
     }
 
+    auto const num_sample_bytes =
+        (usize)context.num_frames * context.channels * BytesPerSample(context.format);
     return AudioData {
-        .hash = context.hash,
+        .hash = context.hash.ValueOr(XXH3_64bits(context.interleaved_samples.data, num_sample_bytes)),
         .channels = context.channels,
         .sample_rate = context.sample_rate,
         .num_frames = context.num_frames,
@@ -589,6 +599,22 @@ TEST_CASE(TestAudioFormats) {
                 CHECK(false);
                 break;
             }
+    }
+
+    SUBCASE("FLACs without an MD5 are hashed by their audio") {
+        auto const hash_without_md5 = [&](String filename) -> ErrorCodeOr<u64> {
+            auto const p = path::Join(a, Array {dir, filename});
+            auto const file_data = TRY(ReadEntireFile(p, a));
+            // The marker, the metadata block header, then the STREAMINFO fields that come before the MD5.
+            constexpr usize k_md5_offset = 4 + 4 + 18;
+            FillMemory(file_data.SubSpan(k_md5_offset, 16).ToByteSpan(), 0);
+            auto reader = Reader::FromMemory(file_data.ToConstByteSpan());
+            return TRY(DecodeAudioFile(reader, p, a)).hash;
+        };
+
+        auto const mono = TRY(hash_without_md5("16bit-mono.flac"_s));
+        CHECK_EQ(mono, TRY(hash_without_md5("16bit-mono.flac"_s)));
+        CHECK_NEQ(mono, TRY(hash_without_md5("16bit-stereo.flac"_s)));
     }
 
     SUBCASE("FLAC with wrong STREAMINFO total samples") {
