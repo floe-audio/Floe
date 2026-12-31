@@ -75,6 +75,8 @@ enum class KeytrackRequirement : u8 { Default, Always, Never, Count };
 
 // start and end can be negative meaning they're indexed from the end of the sample.
 struct BuiltinLoop {
+    bool operator==(BuiltinLoop const&) const = default;
+
     s64 start_frame {};
     s64 end_frame {};
     u32 crossfade_frames {};
@@ -85,15 +87,21 @@ struct BuiltinLoop {
 };
 
 struct Region {
+    bool operator==(Region const&) const = default;
+
     LibraryPath path {};
     u8 root_key {};
 
     struct Loop {
+        bool operator==(Loop const&) const = default;
+
         Optional<BuiltinLoop> builtin_loop {};
         LoopRequirement loop_requirement {LoopRequirement::Default};
     } loop;
 
     struct TriggerCriteria {
+        bool operator==(TriggerCriteria const&) const = default;
+
         TriggerEvent trigger_event {TriggerEvent::NoteOn};
         Range<u8> key_range {0, 128};
         Range<u16> velocity_range {0, 1000};
@@ -129,6 +137,8 @@ struct Region {
     } trigger;
 
     struct AudioProperties {
+        bool operator==(AudioProperties const&) const = default;
+
         f32 gain_db {0};
         f32 pan {0}; // -1 is hard left, 1 is hard right
         f32 tune_cents {0};
@@ -145,18 +155,24 @@ struct Region {
     } audio_props;
 
     struct Playback {
+        bool operator==(Playback const&) const = default;
+
         KeytrackRequirement keytrack_requirement {KeytrackRequirement::Default};
         // IMPROVE: add monophonic_requirement: enum: default, always, never
         // IMPROVE: add volume_envelope_requirement?
     } playback;
 
     struct TimbreLayering {
+        bool operator==(TimbreLayering const&) const = default;
+
         Optional<Range<u8>> layer_range {};
         Optional<Range<u8>> layer_range_2 {};
         // IMPROVE: add layer_range_curve: enum: equal-power, quarter-sine, linear
     } timbre_layering;
 
     struct Slice {
+        bool operator==(Slice const&) const = default;
+
         u32 start_frame {};
         u32 length_proportion {};
     };
@@ -168,6 +184,8 @@ struct Region {
     // The region only uses this part of the audio file. Every other frame value in the region is relative
     // to the trimmed audio.
     struct Trim {
+        bool operator==(Trim const&) const = default;
+
         u32 start_frame {};
         Optional<u32> end_frame {}; // Exclusive. nullopt = end of the file.
     };
@@ -231,6 +249,8 @@ struct RoundRobinGroup {
 constexpr auto k_max_round_robin_sequence_groups = 64;
 
 struct NamedKeyRange {
+    bool operator==(NamedKeyRange const&) const = default;
+
     String name {};
     Range<u8> key_range {};
 };
@@ -279,6 +299,8 @@ struct ImpulseResponse {
     Optional<String> description {};
 
     struct AudioProperties {
+        bool operator==(AudioProperties const&) const = default;
+
         f32 gain_db {0};
     } audio_props;
 };
@@ -306,6 +328,8 @@ using FileFormatSpecifics = TaggedUnion<FileFormat,
                                         TypeAndTag<LuaSpecifics, FileFormat::Lua>>;
 
 struct FileAttribution {
+    bool operator==(FileAttribution const&) const = default;
+
     String title {}; // title of the work
     String license_name {};
     String license_url {};
@@ -371,6 +395,11 @@ struct Library {
     ErrorCodeOr<Reader> (*create_file_reader)(Library const&, LibraryPath path) {};
     FileFormatSpecifics file_format_specifics;
 };
+
+// Whether it makes no difference which of the two is used, such as when a library has been read again after
+// changing something unrelated. They can be from different reads of the same library.
+bool IsEquivalent(LoadedInstrument const& a, LoadedInstrument const& b);
+bool IsEquivalent(LoadedIr const& a, LoadedIr const& b);
 
 String IdStringFromAuthorAndNameAlloc(String author, String name, Allocator& allocator);
 LibraryId IdFromAuthorAndName(String author, String name);

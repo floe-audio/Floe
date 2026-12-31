@@ -6,6 +6,8 @@
 #include <clap/ext/params.h>
 
 #include "base/foundation/foundation.hpp"
+#include "base/os/filesystem.hpp"
+#include "base/testing/test_framework.hpp"
 
 #include "shared/app/common_errors.hpp"
 #include "shared/app/engine_prefs.hpp"
@@ -258,19 +260,39 @@ IrFromPendingState(Engine::PendingStateChange const& pending_state_change) {
     return {};
 }
 
+// Setting an instrument ends the layer's voices, and setting an IR restarts the reverb. When a library is
+// read again we get new objects for everything in it, but most are usually the same as what we already have.
+static bool IsAlreadyInUse(LayerProcessor const& layer, sample_lib::LoadedInstrument const& inst) {
+    auto const current =
+        layer.instrument.TryGet<sample_lib_server::ResourcePointer<sample_lib::LoadedInstrument>>();
+    return current && sample_lib::IsEquivalent(**current, inst);
+}
+
+static bool IsAlreadyInUse(Engine const& engine, sample_lib::LoadedIr const& ir) {
+    return engine.loaded_ir && sample_lib::IsEquivalent(*engine.loaded_ir, ir);
+}
+
 static void CompletePendingStateLoad(Engine& engine) {
     ZoneScoped;
     ASSERT(g_is_logical_main_thread);
 
     auto& pending_state_change = *engine.pending_state_change;
 
-    for (auto const layer_index : Range(k_num_layers))
+    for (auto const layer_index : Range(k_num_layers)) {
+        auto const& layer = engine.processor.layer_processors[layer_index];
+        auto instrument = InstrumentFromPendingState(pending_state_change, layer_index);
+        if (auto const loaded_inst =
+                instrument.TryGet<sample_lib_server::ResourcePointer<sample_lib::LoadedInstrument>>();
+            loaded_inst && IsAlreadyInUse(layer, **loaded_inst))
+            instrument = layer.instrument;
         SetInstrument(
             engine.processor,
             layer_index,
-            InstrumentFromPendingState(pending_state_change, layer_index),
+            instrument,
             {.wipe_arp_slice_config = pending_state_change.source == StateSource::GeneratedVariation});
-    SetConvolutionIr(engine, IrFromPendingState(pending_state_change));
+    }
+    if (auto const ir = IrFromPendingState(pending_state_change); !ir || !IsAlreadyInUse(engine, *ir))
+        SetConvolutionIr(engine, ir);
     engine.state_metadata = pending_state_change.snapshot.metadata;
     engine.macro_names = pending_state_change.snapshot.macro_names;
     engine.fx_visible = pending_state_change.snapshot.fx_visible;
@@ -291,18 +313,35 @@ static void CompletePendingStateLoad(Engine& engine) {
     AfterStateChanged(engine);
 }
 
+static void RequestInstrument(Engine& engine, u32 layer_index, sample_lib::InstrumentId const& inst_id) {
+    SendAsyncLoadRequest(engine.shared_engine_systems.sample_library_server,
+                         engine.sample_lib_server_async_channel,
+                         sample_lib_server::LoadRequestInstrumentIdWithLayer {
+                             .id = inst_id,
+                             .layer_index = layer_index,
+                         });
+}
+
+static void RequestConvolutionIr(Engine& engine, sample_lib::IrId const& ir_id) {
+    SendAsyncLoadRequest(engine.shared_engine_systems.sample_library_server,
+                         engine.sample_lib_server_async_channel,
+                         ir_id);
+}
+
+// Requests new versions of whatever we're using from the library. This isn't an edit that the user made, so
+// it isn't an undoable step.
 static void SampleLibraryChanged(Engine& engine, sample_lib::LibraryId library_id) {
     ZoneScoped;
     ASSERT(g_is_logical_main_thread);
 
     auto const current_ir_id = engine.processor.convo.ir_id;
     if (current_ir_id.HasValue()) {
-        if (current_ir_id->library == library_id) LoadConvolutionIr(engine, *current_ir_id);
+        if (current_ir_id->library == library_id) RequestConvolutionIr(engine, *current_ir_id);
     }
 
     for (auto [layer_index, l] : Enumerate<u32>(engine.processor.layer_processors)) {
         if (auto const i = l.instrument_id.TryGet<sample_lib::InstrumentId>()) {
-            if (i->library == library_id) LoadInstrument(engine, layer_index, *i);
+            if (i->library == library_id) RequestInstrument(engine, layer_index, *i);
         }
     }
 }
@@ -340,7 +379,7 @@ static void SampleLibraryResourceLoaded(Engine& engine, sample_lib_server::LoadR
 
                     for (auto [layer_index, l] : Enumerate<u32>(engine.processor.layer_processors)) {
                         if (auto const i = l.instrument_id.TryGet<sample_lib::InstrumentId>()) {
-                            if (*i == *loaded_inst)
+                            if (*i == *loaded_inst && !IsAlreadyInUse(l, *loaded_inst))
                                 SetInstrument(engine.processor,
                                               layer_index,
                                               loaded_inst,
@@ -355,7 +394,8 @@ static void SampleLibraryResourceLoaded(Engine& engine, sample_lib_server::LoadR
 
                     auto const current_ir_id = engine.processor.convo.ir_id;
                     if (current_ir_id.HasValue()) {
-                        if (*current_ir_id == *loaded_ir) SetConvolutionIr(engine, loaded_ir);
+                        if (*current_ir_id == *loaded_ir && !IsAlreadyInUse(engine, *loaded_ir))
+                            SetConvolutionIr(engine, loaded_ir);
                     }
                     break;
                 }
@@ -633,9 +673,7 @@ void LoadConvolutionIr(Engine& engine, Optional<sample_lib::IrId> ir_id) {
     engine.processor.convo.ir_id = ir_id;
 
     if (ir_id)
-        SendAsyncLoadRequest(engine.shared_engine_systems.sample_library_server,
-                             engine.sample_lib_server_async_channel,
-                             *ir_id);
+        RequestConvolutionIr(engine, *ir_id);
     else {
         MarkNeedsAttributionTextUpdate(engine.attribution_requirements);
         engine.host.request_callback(&engine.host);
@@ -652,12 +690,7 @@ void LoadInstrument(Engine& engine, u32 layer_index, InstrumentId inst_id) {
 
     switch (inst_id.tag) {
         case InstrumentType::Sampler:
-            SendAsyncLoadRequest(engine.shared_engine_systems.sample_library_server,
-                                 engine.sample_lib_server_async_channel,
-                                 sample_lib_server::LoadRequestInstrumentIdWithLayer {
-                                     .id = inst_id.GetFromTag<InstrumentType::Sampler>(),
-                                     .layer_index = layer_index,
-                                 });
+            RequestInstrument(engine, layer_index, inst_id.GetFromTag<InstrumentType::Sampler>());
             break;
         case InstrumentType::None: {
             MarkNeedsAttributionTextUpdate(engine.attribution_requirements);
@@ -1294,3 +1327,187 @@ void Redo(Engine& engine) {
               {.source = StateSource::InMemorySource, .update_pinned_snapshot = false});
     RestorePinnedSnapshotFromAnchor(engine);
 }
+
+//=================================================
+//  _______        _
+// |__   __|      | |
+//    | | ___  ___| |_ ___
+//    | |/ _ \/ __| __/ __|
+//    | |  __/\__ \ |_\__ \
+//    |_|\___||___/\__|___/
+//
+//=================================================
+
+TEST_CASE(TestSampleLibraryReload) {
+    auto& arena = tester.scratch_arena;
+
+    auto const libraries_folder = tests::TempFolderUnique(tester);
+    auto const library_folder = path::Join(arena, Array {libraries_folder, "Reload Test"_s});
+    auto const lua_path = path::Join(arena, Array {(String)library_folder, "floe.lua"_s});
+    auto const audio_path = path::Join(arena, Array {(String)library_folder, "sample.flac"_s});
+    TRY(CreateDirectory(library_folder, {.create_intermediate_directories = true}));
+
+    auto const test_audio = [&](String filename) {
+        return path::Join(arena, Array {TestFilesFolder(tester), "audio"_s, filename});
+    };
+    TRY(CopyFile(test_audio("16bit-mono.flac"_s), audio_path, ExistingDestinationHandling::Overwrite));
+
+    struct LibraryOptions {
+        u8 root_key = 60;
+        bool extra_instrument = false;
+        f32 ir_gain_db = 0;
+    };
+    auto const write_library = [&](LibraryOptions const& options) -> ErrorCodeOr<void> {
+        auto const lua = Format(arena,
+                                R"aaa(
+local library = floe.new_library({{
+    name = "Reload Test",
+    tagline = "Tagline",
+    author = "Tester",
+}})
+local function add(name, root_key)
+    local instrument = floe.new_instrument(library, {{ name = name }})
+    floe.add_region(instrument, {{ path = "sample.flac", root_key = root_key }})
+end
+add("Main", {})
+{}
+floe.add_ir(library, {{ name = "Ir", path = "sample.flac", audio_properties = {{ gain_db = {} }} }})
+return library
+)aaa",
+                                options.root_key,
+                                options.extra_instrument ? "add(\"Extra\", 60)"_s : ""_s,
+                                options.ir_gain_db);
+        TRY(WriteFileAtomically(lua_path, lua));
+        return k_success;
+    };
+    TRY(write_library({}));
+
+    clap_host const host {
+        .clap_version = CLAP_VERSION,
+        .name = "Test Host",
+        .vendor = "Tester",
+        .url = "",
+        .version = "1",
+        .get_extension = [](clap_host const*, char const*) -> void const* { return nullptr; },
+        .request_restart = [](clap_host const*) {},
+        .request_process = [](clap_host const*) {},
+        .request_callback = [](clap_host const*) {},
+    };
+
+    REQUIRE(EnterLogicalMainThread());
+    DEFER { LeaveLogicalMainThread(); };
+
+    auto shared_engine_systems = Malloc::Instance().New<SharedEngineSystems>();
+    DEFER { Malloc::Instance().Delete(shared_engine_systems); };
+    auto& server = shared_engine_systems->sample_library_server;
+    // We trigger the reads ourselves so that there's exactly one for each change.
+    server.disable_file_watching.Store(true, StoreMemoryOrder::Relaxed);
+    sample_lib_server::SetExtraScanFolders(server, Array {(String)libraries_folder});
+
+    auto engine_ptr = Malloc::Instance().New<Engine>(host, *shared_engine_systems, (FloeInstanceIndex)0);
+    DEFER { Malloc::Instance().Delete(engine_ptr); };
+    auto& engine = *engine_ptr;
+
+    auto const run_until = [&](auto&& condition) {
+        auto const start = TimePoint::Now();
+        while (start.SecondsFromNow() < 30) {
+            OnMainThread(engine);
+            if (condition()) return true;
+            SleepThisThread(5);
+        }
+        return false;
+    };
+
+    using InstrumentPointer = sample_lib_server::ResourcePointer<sample_lib::LoadedInstrument>;
+    auto const current_instrument = [&]() -> sample_lib::LoadedInstrument const* {
+        auto const inst = engine.Layer(0).instrument.TryGet<InstrumentPointer>();
+        return inst ? inst->resource : nullptr;
+    };
+
+    auto const library_id = sample_lib::IdFromAuthorAndName("Tester", "Reload Test");
+    LoadInstrument(engine, 0, sample_lib::InstrumentId {.library = library_id, .inst_id = "Main"});
+    LoadConvolutionIr(engine, sample_lib::IrId {.library = library_id, .ir_id = "Ir"});
+    REQUIRE(run_until([&]() { return current_instrument() && engine.loaded_ir; }));
+
+    auto const original_instrument = current_instrument();
+    auto const original_ir = engine.loaded_ir.resource;
+    auto const original_undo_size = engine.undo_history.size;
+
+    auto& slice_start_offset = engine.Layer(0).arp_state.slice_start_offset;
+    slice_start_offset.Store(3, StoreMemoryOrder::Relaxed);
+
+    // Waits for the new version of the library, and for the engine to have dealt with the resulting loads.
+    auto const reload_library = [&]() {
+        auto const library_file_hash = [&]() {
+            auto lib = sample_lib_server::FindLibraryRetained(server, library_id);
+            DEFER { lib.Release(); };
+            return lib ? lib->file_hash : 0;
+        };
+        auto const previous_hash = library_file_hash();
+        auto const previous_request_id = server.request_id_counter.Load(LoadMemoryOrder::Relaxed);
+        sample_lib_server::RescanFolder(server, libraries_folder);
+        // The engine requests both its instrument and its IR.
+        if (!run_until([&]() {
+                return library_file_hash() != previous_hash &&
+                       server.request_id_counter.Load(LoadMemoryOrder::Relaxed) >= previous_request_id + 2;
+            }))
+            return false;
+        // Nothing observable happens when the engine keeps what it has, so give it time to do otherwise.
+        auto const requested_at = TimePoint::Now();
+        return run_until([&]() { return requested_at.SecondsFromNow() > 0.3; });
+    };
+
+    SUBCASE("unrelated change keeps what is loaded") {
+        TRY(write_library({.extra_instrument = true}));
+        REQUIRE(reload_library());
+        CHECK(current_instrument() == original_instrument);
+        CHECK(engine.loaded_ir.resource == original_ir);
+        CHECK_EQ(slice_start_offset.Load(LoadMemoryOrder::Relaxed), 3u);
+        CHECK_EQ(engine.undo_history.size, original_undo_size);
+
+        // Loading a state gives us the new library's objects too.
+        LoadState(engine,
+                  CurrentStateSnapshot(engine),
+                  {.source = StateSource::InMemorySource, .update_pinned_snapshot = false});
+        REQUIRE(run_until([&]() { return !engine.pending_state_change; }));
+        CHECK(current_instrument() == original_instrument);
+        CHECK(engine.loaded_ir.resource == original_ir);
+    }
+
+    SUBCASE("changed instrument is replaced") {
+        TRY(write_library({.root_key = 72}));
+        REQUIRE(reload_library());
+        REQUIRE(run_until([&]() { return current_instrument() != original_instrument; }));
+        CHECK_EQ(current_instrument()->instrument.regions[0].root_key, 72);
+        CHECK(engine.loaded_ir.resource == original_ir);
+        CHECK_EQ(engine.undo_history.size, original_undo_size);
+    }
+
+    SUBCASE("changed IR is replaced") {
+        TRY(write_library({.ir_gain_db = -6}));
+        REQUIRE(reload_library());
+        CHECK(run_until([&]() { return engine.loaded_ir.resource != original_ir; }));
+        CHECK(current_instrument() == original_instrument);
+    }
+
+    SUBCASE("changed audio is replaced") {
+        TRY(CopyFile(test_audio("16bit-stereo.flac"_s), audio_path, ExistingDestinationHandling::Overwrite));
+        // The server only reads libraries again if their Lua has changed.
+        TRY(write_library({.extra_instrument = true}));
+        REQUIRE(reload_library());
+        REQUIRE(run_until([&]() { return current_instrument() != original_instrument; }));
+        CHECK_EQ(current_instrument()->audio_datas[0]->channels, 2);
+        CHECK(run_until([&]() { return engine.loaded_ir.resource != original_ir; }));
+    }
+
+    SUBCASE("reloading keeps the modifications that are set aside while viewing the pinned snapshot") {
+        engine.stashed_modifications.Emplace(CurrentStateSnapshot(engine));
+        TRY(write_library({.root_key = 72}));
+        REQUIRE(reload_library());
+        CHECK(ViewingPinnedSnapshot(engine));
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterEngineTests) { REGISTER_TEST(TestSampleLibraryReload); }

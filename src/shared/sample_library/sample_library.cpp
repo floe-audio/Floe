@@ -205,6 +205,60 @@ LibraryPtrOrError Read(Reader& reader,
     PanicIfReached();
 }
 
+static bool IsEquivalent(AudioData const& a, AudioData const& b) {
+    return a.hash == b.hash && a.channels == b.channels && a.sample_rate == b.sample_rate &&
+           a.num_frames == b.num_frames && a.format == b.format;
+}
+
+static bool IsEquivalent(FolderNode const* a, FolderNode const* b) {
+    for (; a && b; a = a->parent, b = b->parent)
+        if (a->name != b->name) return false;
+    return a == b;
+}
+
+// Only what can be reached from an instrument or IR that's in use.
+static bool HasEquivalentDetails(Library const& a, Library const& b) {
+    if (a.id != b.id || a.name != b.name || a.author != b.author || a.path != b.path) return false;
+
+    if (a.files_requiring_attribution.size != b.files_requiring_attribution.size) return false;
+    for (auto const& [path, attribution, _] : a.files_requiring_attribution) {
+        auto const other = b.files_requiring_attribution.Find(path);
+        if (!other || *other != attribution) return false;
+    }
+    return true;
+}
+
+bool IsEquivalent(LoadedInstrument const& loaded_a, LoadedInstrument const& loaded_b) {
+    if (&loaded_a == &loaded_b) return true;
+
+    // Fields that are worked out from the regions don't need checking.
+    auto const& a = loaded_a.instrument;
+    auto const& b = loaded_b.instrument;
+    if (a.id != b.id || a.name != b.name || a.description != b.description || a.tags != b.tags ||
+        a.audio_file_path_for_waveform != b.audio_file_path_for_waveform || a.regions != b.regions ||
+        a.named_key_ranges != b.named_key_ranges)
+        return false;
+    if (!IsEquivalent(a.folder, b.folder)) return false;
+    if (!HasEquivalentDetails(a.library, b.library)) return false;
+
+    if (loaded_a.audio_datas.size != loaded_b.audio_datas.size) return false;
+    for (auto const region_index : ::Range(loaded_a.audio_datas.size))
+        if (!IsEquivalent(*loaded_a.audio_datas[region_index], *loaded_b.audio_datas[region_index]))
+            return false;
+    return true;
+}
+
+bool IsEquivalent(LoadedIr const& loaded_a, LoadedIr const& loaded_b) {
+    if (&loaded_a == &loaded_b) return true;
+
+    auto const& a = loaded_a.ir;
+    auto const& b = loaded_b.ir;
+    return a.id == b.id && a.name == b.name && a.path == b.path && a.tags == b.tags &&
+           a.description == b.description && a.audio_props == b.audio_props &&
+           IsEquivalent(a.folder, b.folder) && HasEquivalentDetails(a.library, b.library) &&
+           IsEquivalent(*loaded_a.audio_data, *loaded_b.audio_data);
+}
+
 AudioData TrimmedAudioData(AudioData const& whole, Region::Trim trim) {
     ASSERT(whole.num_frames);
     auto const start_frame = Min(trim.start_frame, whole.num_frames - 1);
