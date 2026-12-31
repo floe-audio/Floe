@@ -657,6 +657,9 @@ static void TranslateKey(View& view, XEvent& xevent, Event& event) {
     if (special) {
         event.key.state = FilterMods(event.key.state, special);
         event.key.key = special;
+    } else if (sym >= XK_nobreakspace && sym <= XK_ydiaeresis) {
+        // XLookupString() gives these as Latin-1 rather than UTF-8, but the keysym is the code point.
+        event.key.key = (Key)sym;
     } else if (unshifted_found > 0) {
         event.key.key = (Key)DecodeUtf8((u8 const*)unshifted_string.data);
     }
