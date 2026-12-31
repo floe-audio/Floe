@@ -408,7 +408,7 @@ static void InitKeyEvent(KeyEvent& event, View const& view, bool press, WPARAM w
 
     auto const virtual_scan_code = MapVirtualKey(virtual_key, MAPVK_VK_TO_VSC);
     auto const key_char = MapVirtualKey(virtual_key, MAPVK_VK_TO_CHAR);
-    auto const dead = ((key_char >> (sizeof(UINT) * 8u - 1u)) & 1u) != 0;
+    auto const dead = ((key_char >> ((sizeof(UINT) * 8u) - 1u)) & 1u) != 0;
     auto const extended = (l_param & 0x01000000) != 0;
 
     event.type = press ? EventType::KeyPress : EventType::KeyRelease;

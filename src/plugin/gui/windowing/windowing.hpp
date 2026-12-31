@@ -51,7 +51,7 @@ enum class StringHint : u8 {
 // =========================================================================================================
 
 // u32 rather than u8 so that the event structs have no padding: they are compared bytewise.
-enum class EventType : u32 {
+enum class EventType : u8 {
     Nothing,
 
     // AnyEvent. Sent when the view is realized, before it's first displayed, with the graphics context
@@ -100,7 +100,7 @@ using EventFlags = u32;
 constexpr EventFlags k_event_flag_is_send_event = 1u << 0; // event is synthetic
 constexpr EventFlags k_event_flag_is_hint = 1u << 1; // event is a hint (not direct user input)
 
-enum class CrossingMode : u32 {
+enum class CrossingMode : u8 {
     Normal, // due to pointer motion
     Grab,
     Ungrab,
@@ -279,7 +279,7 @@ struct TextEvent {
 
 // The discrete directions are for devices with constrained axes like mouse wheels. Smooth is for those with
 // arbitrary scroll direction freedom, like some touchpads.
-enum class ScrollDirection : u32 {
+enum class ScrollDirection : u8 {
     Up,
     Down,
     Left,
@@ -360,7 +360,7 @@ struct TimerEvent {
     uintptr id; // the id given to StartTimer()
 };
 
-enum class Clipboard : u32 {
+enum class Clipboard : u8 {
     General, // copy and paste
     Drag, // drag and drop
 };
