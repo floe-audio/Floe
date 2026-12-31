@@ -154,7 +154,7 @@ UiSize DefaultClapSize(void* native_window);
 Optional<UiSize> ScreenSizeClapPixels(windowing::View* view, void* native_window);
 
 // Linux only
-int DisplayFd(windowing::View* view);
+int DisplayFd(windowing::View& view);
 
 } // namespace native
 

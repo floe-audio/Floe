@@ -503,13 +503,13 @@ enum class SizeHint : u8 {
     Count,
 };
 
-using EventFunc = Status (*)(View* view, Event const* event);
+using EventFunc = Status (*)(View& view, Event const& event);
 
 // A new view doesn't correspond to a real system view or window. It must first be configured, then the system
 // view can be created with Realize(). Returns null on failure: on X11 this includes failing to connect to the
 // display. Free with FreeView().
 View* NewView();
-void FreeView(View* view);
+void FreeView(View& view);
 
 // A single iteration of the main loop: processes the view's events from the window system.
 //
@@ -518,48 +518,48 @@ void FreeView(View* view);
 // - timeout < 0: blocks indefinitely until an event occurs.
 //
 // macOS: if the view isn't embedded, this processes the events of the whole application.
-Status Update(View* view, f64 timeout);
+Status Update(View& view, f64 timeout);
 
 // X11: a pointer to the view's Display. Each view has its own connection to the X server.
 // Other platforms: null.
-void* GetNativeDisplay(View* view);
+void* GetNativeDisplay(View& view);
 
 // The handle is opaque user data: it's not interpreted in any way.
-void SetHandle(View* view, void* handle);
-void* GetHandle(View* view);
+void SetHandle(View& view, void* handle);
+void* GetHandle(View& view);
 
 // Must be called before Realize().
-Status SetBackend(View* view, Backend const* backend);
+Status SetBackend(View& view, Backend const& backend);
 
-Status SetEventFunc(View* view, EventFunc event_func);
+Status SetEventFunc(View& view, EventFunc event_func);
 
 // Only has an effect when called before Realize().
-Status SetViewHint(View* view, ViewHint hint, int value);
+Status SetViewHint(View& view, ViewHint hint, int value);
 
 // The value is copied.
-Status SetViewString(View* view, StringHint key, char const* value);
+Status SetViewString(View& view, StringHint key, char const* value);
 
 // How large UI elements (especially text) should be compared to "normal": 2.0 means the UI should be drawn
 // twice as large. "Normal" is loosely a good size on a display of around 96 DPI.
-f64 GetScaleFactor(View const* view);
+f64 GetScaleFactor(View const& view);
 
 // Should be called before Realize() so that the initial window can be configured correctly. Some hints can
 // also be set after the window is realized. Always succeeds if the view is not yet realized.
-Status SetPositionHint(View* view, PositionHint hint, int x, int y);
-Status SetSizeHint(View* view, SizeHint hint, u32 width, u32 height);
+Status SetPositionHint(View& view, PositionHint hint, int x, int y);
+Status SetSizeHint(View& view, SizeHint hint, u32 width, u32 height);
 
 // Embeds the view in an existing window. Must be called before Realize(): reparenting is not supported.
-Status SetParent(View* view, NativeView parent);
+Status SetParent(View& view, NativeView parent);
 
 // Returns the parent window that this view is embedded in, or 0.
-NativeView GetParent(View const* view);
+NativeView GetParent(View const& view);
 
 // Creates the corresponding (initially invisible) system view or window, after which GetNativeView() can be
 // used. The view should be fully configured before this is called.
-Status Realize(View* view);
+Status Realize(View& view);
 
 // The inverse of Realize(). The view can be realized again later.
-Status Unrealize(View* view);
+Status Unrealize(View& view);
 
 enum class ShowCommand : u8 {
     // Realize and show the window without intentionally raising it. Depending on the platform or system
@@ -571,17 +571,17 @@ enum class ShowCommand : u8 {
 };
 
 // Realizes the view first if that's not yet been done.
-Status Show(View* view, ShowCommand command);
-Status Hide(View* view);
-bool GetVisible(View const* view);
+Status Show(View& view, ShowCommand command);
+Status Hide(View& view);
+bool GetVisible(View const& view);
 
 // Returns 0 if the view is not realized.
-NativeView GetNativeView(View* view);
+NativeView GetNativeView(View& view);
 
 // Requests a redisplay of the entire view: an Expose event will be dispatched later. If called from within
 // the event handler, the expose should arrive at the end of the current event loop iteration, though this is
 // not strictly guaranteed on all platforms. If called elsewhere, it arrives in the next iteration.
-Status ObscureView(View* view);
+Status ObscureView(View& view);
 
 // A portable subset of the mouse cursors that exist on X11, macOS and Windows.
 enum class CursorType : u8 {
@@ -599,40 +599,40 @@ enum class CursorType : u8 {
 };
 
 // Returns true if the event is wanted. The event is either a Text, KeyPress or KeyRelease.
-using KeyboardEventFilter = bool (*)(View* view, Event const* event);
+using KeyboardEventFilter = bool (*)(View& view, Event const& event);
 
 // Tries to ensure that the view receives keyboard events even when they might normally be intercepted or
 // consumed by the system or other handlers, such as a plugin host. Use the filter to take only the events
 // that are needed, leaving the rest for other handlers on the system.
 //
 // Fails if the view is not mapped, so it shouldn't be called immediately after Show() for example.
-Status SetWantsAllKeyboardEvents(View* view, bool wants_events, KeyboardEventFilter filter_function);
+Status SetWantsAllKeyboardEvents(View& view, bool wants_events, KeyboardEventFilter filter_function);
 
 // Requests data from the general copy/paste clipboard. A DataOffer event is sent if data is available.
-Status Paste(View* view);
+Status Paste(View& view);
 
 // Returns zero if the clipboard is empty.
-u32 GetNumClipboardTypes(View const* view);
+u32 GetNumClipboardTypes(View const& view);
 
 // The type is usually a MIME type, but may also be another platform-specific type identifier. Returns null if
 // type_index is out of bounds.
-char const* GetClipboardType(View const* view, u32 type_index);
+char const* GetClipboardType(View const& view, u32 type_index);
 
 // Must be called while handling a DataOffer event. Requests the data from the source as the type that
 // GetClipboardType() returned for type_index. When the data is available, a Data event is sent.
-Status AcceptOffer(View* view, DataOfferEvent const* offer, u32 type_index);
+Status AcceptOffer(View& view, DataOfferEvent const& offer, u32 type_index);
 
 // Sets the system clipboard contents. type is the MIME type of the data: "text/plain" is assumed if it's
 // null. len is in bytes, including the terminator if necessary.
-Status SetClipboard(View* view, char const* type, void const* data, usize len);
+Status SetClipboard(View& view, char const* type, void const* data, usize len);
 
 // Returns the system clipboard contents or null, with len set to the length of the data in bytes.
-void const* GetClipboard(View* view, u32 type_index, usize* len);
+void const* GetClipboard(View& view, u32 type_index, usize* len);
 
 // Changes the system cursor that is displayed when the pointer is inside the view. Returns BadParameter if
 // the cursor is invalid, Unsupported if setting the cursor is not supported on this system, or another error
 // if the cursor is known but loading it fails.
-Status SetCursor(View* view, CursorType cursor);
+Status SetCursor(View& view, CursorType cursor);
 
 // Starts a repeating timer that sends a TimerEvent to the view every timeout seconds. If the timer already
 // exists, it is replaced. The frequency of timer events may be limited by how often Update() is called.
@@ -644,10 +644,10 @@ Status SetCursor(View* view, CursorType cursor);
 // and may be rounded up if it is too short. On X11 and macOS, about 1ms can usually be relied on.
 //
 // Returns Failure if timers are not supported by the system, UnknownError if setting the timer failed.
-Status StartTimer(View* view, uintptr id, f64 timeout);
+Status StartTimer(View& view, uintptr id, f64 timeout);
 
 // Returns Failure if timers are not supported by the system, UnknownError if stopping the timer failed.
-Status StopTimer(View* view, uintptr id);
+Status StopTimer(View& view, uintptr id);
 
 // Sends an event to a view via the window system, to be delivered via the event loop like other events. Only
 // Client events are supported on all platforms.
@@ -656,16 +656,16 @@ Status StopTimer(View* view, uintptr id);
 // the X server, even when called in an event handler.
 //
 // Returns Unsupported if sending events of this type is not supported, UnknownError if sending failed.
-Status SendEvent(View* view, Event const* event);
+Status SendEvent(View& view, Event const& event);
 
 // =========================================================================================================
 // Backends
 // =========================================================================================================
 
 // Pass to SetBackend() to draw to a view with OpenGL.
-Backend const* GlBackend();
+Backend const& GlBackend();
 
 // Just creates a native window, without setting up any portable graphics API.
-Backend const* StubBackend();
+Backend const& StubBackend();
 
 } // namespace windowing

@@ -418,27 +418,27 @@ TEST_CASE(TestNativeRendererWindows) {
         window.view = windowing::NewView();
         REQUIRE(window.view);
         window.size = k_test_window_size;
-        windowing::SetViewString(window.view, windowing::StringHint::ClassName, "FloeRendererTest");
-        windowing::SetHandle(window.view, &window);
-        windowing::SetBackend(window.view, windowing::StubBackend());
-        windowing::SetEventFunc(window.view, [](windowing::View* view, windowing::Event const* event) {
+        windowing::SetViewString(*window.view, windowing::StringHint::ClassName, "FloeRendererTest");
+        windowing::SetHandle(*window.view, &window);
+        windowing::SetBackend(*window.view, windowing::StubBackend());
+        windowing::SetEventFunc(*window.view, [](windowing::View& view, windowing::Event const& event) {
             auto& test_window = *(TestWindow*)windowing::GetHandle(view);
-            if (event->type == windowing::EventType::Expose) test_window.exposed = true;
-            if (event->type == windowing::EventType::Configure)
-                test_window.size = {event->configure.width, event->configure.height};
+            if (event.type == windowing::EventType::Expose) test_window.exposed = true;
+            if (event.type == windowing::EventType::Configure)
+                test_window.size = {event.configure.width, event.configure.height};
             return windowing::Status::Success;
         });
-        windowing::SetViewHint(window.view, windowing::ViewHint::Resizable, true);
-        windowing::SetSizeHint(window.view,
+        windowing::SetViewHint(*window.view, windowing::ViewHint::Resizable, true);
+        windowing::SetSizeHint(*window.view,
                                windowing::SizeHint::Default,
                                k_test_window_size.width,
                                k_test_window_size.height);
-        REQUIRE(windowing::Realize(window.view) == windowing::Status::Success);
-        REQUIRE(windowing::Show(window.view, windowing::ShowCommand::Raise) == windowing::Status::Success);
+        REQUIRE(windowing::Realize(*window.view) == windowing::Status::Success);
+        REQUIRE(windowing::Show(*window.view, windowing::ShowCommand::Raise) == windowing::Status::Success);
         window.renderer = CreateNativeRenderer();
         TRY(window.renderer->Init(k_test_window_size,
-                                  (void*)windowing::GetNativeView(window.view),
-                                  windowing::GetNativeDisplay(window.view)));
+                                  (void*)windowing::GetNativeView(*window.view),
+                                  windowing::GetNativeDisplay(*window.view)));
         window.scene = new TestScene {*window.renderer, arena};
     }
     DEFER {
@@ -446,8 +446,8 @@ TEST_CASE(TestNativeRendererWindows) {
             delete window.scene;
             window.renderer->Deinit();
             delete window.renderer;
-            windowing::Unrealize(window.view);
-            windowing::FreeView(window.view);
+            windowing::Unrealize(*window.view);
+            windowing::FreeView(*window.view);
         }
     };
 
@@ -473,9 +473,9 @@ TEST_CASE(TestNativeRendererWindows) {
         while (stopwatch.SecondsElapsed() < k_phase_seconds) {
             ++step;
             for (auto& window : windows) {
-                windowing::Update(window.view, 0.001);
+                windowing::Update(*window.view, 0.001);
                 if (phase == Phase::Resizing && step % 8 == 0)
-                    windowing::SetSizeHint(window.view,
+                    windowing::SetSizeHint(*window.view,
                                            windowing::SizeHint::Current,
                                            640 + ((step * 3) % 300),
                                            400 + ((step * 2) % 200));

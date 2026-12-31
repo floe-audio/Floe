@@ -30,7 +30,7 @@ f64 DoubleClickTimeMs(AppWindow const&) {
 
 // Set once, from the Xft.dpi resource, when the view is created.
 f64 ScaleFactor(AppWindow const& window, void*) {
-    return window.view ? windowing::GetScaleFactor(window.view) : 1.0;
+    return window.view ? windowing::GetScaleFactor(*window.view) : 1.0;
 }
 
 UiSize DefaultClapSize(void*) {
@@ -42,7 +42,7 @@ UiSize DefaultClapSize(void*) {
 // bounds would need XRandR.
 Optional<UiSize> ScreenSizeClapPixels(windowing::View* view, void*) {
     if (!view) return k_nullopt;
-    auto display = (Display*)windowing::GetNativeDisplay(view);
+    auto display = (Display*)windowing::GetNativeDisplay(*view);
 
     auto const width = DisplayWidth(display, DefaultScreen(display));
     auto const height = DisplayHeight(display, DefaultScreen(display));
@@ -155,7 +155,7 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
     return k_success;
 }
 
-int DisplayFd(windowing::View* view) {
+int DisplayFd(windowing::View& view) {
     auto display = (Display*)windowing::GetNativeDisplay(view);
     return ConnectionNumber(display);
 }

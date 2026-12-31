@@ -399,14 +399,14 @@ static void ActivateAfterDeviceSwap(void* ctx, f64 sample_rate, u32 period_frame
     standalone.plugin_instance_state.Store(PluginInstanceState::Active, StoreMemoryOrder::Release);
 }
 
-static windowing::Status OnEvent(windowing::View* view, windowing::Event const* event) {
+static windowing::Status OnEvent(windowing::View& view, windowing::Event const& event) {
     ZoneScoped;
-    ZoneNameF("Standalone: %s", WindowEventString(event->type));
+    ZoneNameF("Standalone: %s", WindowEventString(event.type));
 
     auto& standalone = *(Standalone*)windowing::GetHandle(view);
     if (PanicOccurred()) return windowing::Status::UnknownError;
 
-    switch (event->type) {
+    switch (event.type) {
         case windowing::EventType::Close: {
             standalone.quit = true;
             break;
@@ -419,13 +419,13 @@ static windowing::Status OnEvent(windowing::View* view, windowing::Event const* 
 
             LogDebug(ModuleName::Standalone,
                      "Parent configure: {}x{}, {}x{}, mapped: {}, resizing: {}",
-                     event->configure.x,
-                     event->configure.y,
-                     event->configure.width,
-                     event->configure.height,
-                     event->configure.style & windowing::k_view_style_mapped,
-                     event->configure.style & windowing::k_view_style_resizing);
-            if (event->configure.style & windowing::k_view_style_mapped) {
+                     event.configure.x,
+                     event.configure.y,
+                     event.configure.width,
+                     event.configure.height,
+                     event.configure.style & windowing::k_view_style_mapped,
+                     event.configure.style & windowing::k_view_style_resizing);
+            if (event.configure.style & windowing::k_view_style_mapped) {
                 ASSERT(inst->gui);
                 if (standalone.fixed_window_size) {
                     // Commit the size as-is: adjust_size would shrink it to fit the screen.
@@ -433,22 +433,22 @@ static windowing::Status OnEvent(windowing::View* view, windowing::Event const* 
                     inst->gui->set_size(inst->plugin, fixed.width, fixed.height);
 
                     auto const expected = *ClapPixelsToPhysicalPixels(view, fixed.width, fixed.height);
-                    if ((event->configure.width != expected.width ||
-                         event->configure.height != expected.height) &&
+                    if ((event.configure.width != expected.width ||
+                         event.configure.height != expected.height) &&
                         !Exchange(standalone.warned_fixed_window_size_mismatch, true)) {
                         StdPrintF(StdStream::Err,
                                   "Warning: --fixed-window-size requested {}x{} but the window is {}x{}; the "
                                   "window manager may have limited it to the screen\n",
                                   expected.width,
                                   expected.height,
-                                  event->configure.width,
-                                  event->configure.height);
+                                  event.configure.width,
+                                  event.configure.height);
                     }
                 } else if (inst->gui->can_resize(inst->plugin)) {
                     // CLAP always wants window sizes in the OS's pixel units.
                     auto const scale_factor = windowing::GetScaleFactor(view);
-                    auto width = (u32)(event->configure.width / scale_factor);
-                    auto height = (u32)(event->configure.height / scale_factor);
+                    auto width = (u32)(event.configure.width / scale_factor);
+                    auto height = (u32)(event.configure.height / scale_factor);
                     if (inst->gui->adjust_size(inst->plugin, &width, &height))
                         inst->gui->set_size(inst->plugin, width, height);
                 }
@@ -586,14 +586,14 @@ static ErrorCodeOr<void> CreateGuiView(Standalone& standalone) {
         return ErrorCode {StandaloneError::WindowError};
     }
     TRY_WINDOWING(
-        windowing::SetViewString(standalone.gui_view, windowing::StringHint::ClassName, standalone.app_id));
-    TRY_WINDOWING(windowing::SetViewHint(standalone.gui_view,
+        windowing::SetViewString(*standalone.gui_view, windowing::StringHint::ClassName, standalone.app_id));
+    TRY_WINDOWING(windowing::SetViewHint(*standalone.gui_view,
                                          windowing::ViewHint::ContextDebug,
                                          RUNTIME_SAFETY_CHECKS_ON));
-    TRY_WINDOWING(windowing::SetBackend(standalone.gui_view, windowing::StubBackend()));
-    windowing::SetHandle(standalone.gui_view, &standalone);
-    TRY_WINDOWING(windowing::SetEventFunc(standalone.gui_view, OnEvent));
-    TRY_WINDOWING(windowing::SetViewString(standalone.gui_view, windowing::StringHint::WindowTitle, "Floe"));
+    TRY_WINDOWING(windowing::SetBackend(*standalone.gui_view, windowing::StubBackend()));
+    windowing::SetHandle(*standalone.gui_view, &standalone);
+    TRY_WINDOWING(windowing::SetEventFunc(*standalone.gui_view, OnEvent));
+    TRY_WINDOWING(windowing::SetViewString(*standalone.gui_view, windowing::StringHint::WindowTitle, "Floe"));
     return k_success;
 }
 
@@ -737,23 +737,24 @@ static ErrorCodeOr<void> LoadPluginInstance(Standalone& standalone, Optional<Str
     }
 
     if (!standalone.view_realized) {
-        auto const size = *ClapPixelsToPhysicalPixels(standalone.gui_view, clap_width, clap_height);
-        TRY_WINDOWING(windowing::SetSizeHint(standalone.gui_view,
+        auto const size = *ClapPixelsToPhysicalPixels(*standalone.gui_view, clap_width, clap_height);
+        TRY_WINDOWING(windowing::SetSizeHint(*standalone.gui_view,
                                              windowing::SizeHint::Default,
                                              (u16)size.width,
                                              (u16)size.height));
-        windowing::SetSizeHint(standalone.gui_view,
+        windowing::SetSizeHint(*standalone.gui_view,
                                windowing::SizeHint::Current,
                                (u16)size.width,
                                (u16)size.height);
 
         if (standalone.fixed_window_size) {
-            TRY_WINDOWING(windowing::SetViewHint(standalone.gui_view, windowing::ViewHint::Resizable, false));
-            TRY_WINDOWING(windowing::SetSizeHint(standalone.gui_view,
+            TRY_WINDOWING(
+                windowing::SetViewHint(*standalone.gui_view, windowing::ViewHint::Resizable, false));
+            TRY_WINDOWING(windowing::SetSizeHint(*standalone.gui_view,
                                                  windowing::SizeHint::Min,
                                                  (u16)size.width,
                                                  (u16)size.height));
-            TRY_WINDOWING(windowing::SetSizeHint(standalone.gui_view,
+            TRY_WINDOWING(windowing::SetSizeHint(*standalone.gui_view,
                                                  windowing::SizeHint::Max,
                                                  (u16)size.width,
                                                  (u16)size.height));
@@ -761,28 +762,28 @@ static ErrorCodeOr<void> LoadPluginInstance(Standalone& standalone, Optional<Str
             clap_gui_resize_hints resize_hints;
             TRY_CLAP(inst->gui->get_resize_hints(inst->plugin, &resize_hints));
             if (resize_hints.can_resize_vertically && resize_hints.can_resize_horizontally) {
-                TRY_WINDOWING(windowing::SetViewHint(standalone.gui_view,
+                TRY_WINDOWING(windowing::SetViewHint(*standalone.gui_view,
                                                      windowing::ViewHint::Resizable,
                                                      inst->gui->can_resize(inst->plugin)));
                 if (resize_hints.preserve_aspect_ratio)
-                    TRY_WINDOWING(windowing::SetSizeHint(standalone.gui_view,
+                    TRY_WINDOWING(windowing::SetSizeHint(*standalone.gui_view,
                                                          windowing::SizeHint::FixedAspect,
                                                          (u16)resize_hints.aspect_ratio_width,
                                                          (u16)resize_hints.aspect_ratio_height));
             }
         }
 
-        TRY_WINDOWING(windowing::Realize(standalone.gui_view));
+        TRY_WINDOWING(windowing::Realize(*standalone.gui_view));
         standalone.view_realized = true;
     }
 
     clap_window const clap_window = {
         .api = k_supported_gui_api,
-        .ptr = (void*)windowing::GetNativeView(standalone.gui_view),
+        .ptr = (void*)windowing::GetNativeView(*standalone.gui_view),
     };
     TRY_CLAP(inst->gui->set_parent(inst->plugin, &clap_window));
 
-    TRY_WINDOWING(windowing::Show(standalone.gui_view, windowing::ShowCommand::Raise));
+    TRY_WINDOWING(windowing::Show(*standalone.gui_view, windowing::ShowCommand::Raise));
     TRY_CLAP(inst->gui->show(inst->plugin));
 
     if (standalone.ui_dump_path) {
@@ -844,7 +845,7 @@ static windowing::Status UpdateGui(Standalone& standalone) {
     // On X11, Update only draws once its whole timeout has passed, which would delay the response to
     // every input. It also doesn't know about the plugin's own connection. So we do the waiting ourselves.
     auto* const inst = standalone.plugin_instance;
-    auto const display = (Display*)windowing::GetNativeDisplay(standalone.gui_view);
+    auto const display = (Display*)windowing::GetNativeDisplay(*standalone.gui_view);
 
     BoundedArray<pollfd, 5> poll_fds {};
     Append(poll_fds, {.fd = ConnectionNumber(display), .events = POLLIN, .revents = 0});
@@ -864,9 +865,9 @@ static windowing::Status UpdateGui(Standalone& standalone) {
                 fd_ext->on_fd(inst->plugin, poll_fd.fd, CLAP_POSIX_FD_READ);
         }
     }
-    return windowing::Update(standalone.gui_view, 0);
+    return windowing::Update(*standalone.gui_view, 0);
 #else
-    return windowing::Update(standalone.gui_view, k_max_wait_seconds);
+    return windowing::Update(*standalone.gui_view, k_max_wait_seconds);
 #endif
 }
 
@@ -1328,8 +1329,8 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
     standalone.app_id =
         options.app_id ? NullTerminated(*options.app_id, arena) : k_floe_standalone_default_app_id;
     DEFER {
-        if (standalone.gui_view && standalone.view_realized) windowing::Unrealize(standalone.gui_view);
-        if (standalone.gui_view) windowing::FreeView(standalone.gui_view);
+        if (standalone.gui_view && standalone.view_realized) windowing::Unrealize(*standalone.gui_view);
+        if (standalone.gui_view) windowing::FreeView(*standalone.gui_view);
     };
 
     // Load plugin (first time)
@@ -1434,14 +1435,14 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
                 clap_gui_resize_hints resize_hints;
                 if (inst->gui->get_resize_hints(inst->plugin, &resize_hints)) {
                     if (resize_hints.can_resize_vertically && resize_hints.can_resize_horizontally) {
-                        if (windowing::SetViewHint(standalone.gui_view,
+                        if (windowing::SetViewHint(*standalone.gui_view,
                                                    windowing::ViewHint::Resizable,
                                                    inst->gui->can_resize(inst->plugin)) !=
                             windowing::Status::Success) {
                             PanicIfReached();
                         };
                         if (resize_hints.preserve_aspect_ratio)
-                            if (windowing::SetSizeHint(standalone.gui_view,
+                            if (windowing::SetSizeHint(*standalone.gui_view,
                                                        windowing::SizeHint::FixedAspect,
                                                        (u16)resize_hints.aspect_ratio_width,
                                                        (u16)resize_hints.aspect_ratio_height) !=
@@ -1456,14 +1457,14 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
                     inst->requested_resize.Exchange(k_invalid_ui_size, RmwMemoryOrder::AcquireRelease);
                 requested_clap_size != k_invalid_ui_size && standalone.gui_view &&
                 !standalone.fixed_window_size) {
-                auto const physical_pixels = *ClapPixelsToPhysicalPixels(standalone.gui_view,
+                auto const physical_pixels = *ClapPixelsToPhysicalPixels(*standalone.gui_view,
                                                                          requested_clap_size.width,
                                                                          requested_clap_size.height);
                 LogDebug(ModuleName::Standalone,
                          "Handling resize request, setting parent window to: {} x {}",
                          physical_pixels.width,
                          physical_pixels.height);
-                windowing::SetSizeHint(standalone.gui_view,
+                windowing::SetSizeHint(*standalone.gui_view,
                                        windowing::SizeHint::Current,
                                        physical_pixels.width,
                                        physical_pixels.height);

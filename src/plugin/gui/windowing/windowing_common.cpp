@@ -15,28 +15,28 @@ namespace windowing {
 constexpr s16 k_s16_min = SmallestRepresentableValue<s16>();
 constexpr s16 k_s16_max = LargestRepresentableValue<s16>();
 
-static void SetDefaultHints(View* view) {
-    view->hints[ToInt(ViewHint::ContextApi)] = k_hint_opengl_api;
-    view->hints[ToInt(ViewHint::ContextVersionMajor)] = 2;
-    view->hints[ToInt(ViewHint::ContextVersionMinor)] = 0;
-    view->hints[ToInt(ViewHint::ContextProfile)] = k_hint_opengl_core_profile;
-    view->hints[ToInt(ViewHint::ContextDebug)] = k_hint_false;
-    view->hints[ToInt(ViewHint::RedBits)] = 8;
-    view->hints[ToInt(ViewHint::GreenBits)] = 8;
-    view->hints[ToInt(ViewHint::BlueBits)] = 8;
-    view->hints[ToInt(ViewHint::AlphaBits)] = 8;
-    view->hints[ToInt(ViewHint::DepthBits)] = 0;
-    view->hints[ToInt(ViewHint::StencilBits)] = 0;
-    view->hints[ToInt(ViewHint::SampleBuffers)] = k_hint_dont_care;
-    view->hints[ToInt(ViewHint::Samples)] = 0;
-    view->hints[ToInt(ViewHint::DoubleBuffer)] = k_hint_true;
-    view->hints[ToInt(ViewHint::SwapInterval)] = k_hint_dont_care;
-    view->hints[ToInt(ViewHint::Resizable)] = k_hint_false;
+static void SetDefaultHints(View& view) {
+    view.hints[ToInt(ViewHint::ContextApi)] = k_hint_opengl_api;
+    view.hints[ToInt(ViewHint::ContextVersionMajor)] = 2;
+    view.hints[ToInt(ViewHint::ContextVersionMinor)] = 0;
+    view.hints[ToInt(ViewHint::ContextProfile)] = k_hint_opengl_core_profile;
+    view.hints[ToInt(ViewHint::ContextDebug)] = k_hint_false;
+    view.hints[ToInt(ViewHint::RedBits)] = 8;
+    view.hints[ToInt(ViewHint::GreenBits)] = 8;
+    view.hints[ToInt(ViewHint::BlueBits)] = 8;
+    view.hints[ToInt(ViewHint::AlphaBits)] = 8;
+    view.hints[ToInt(ViewHint::DepthBits)] = 0;
+    view.hints[ToInt(ViewHint::StencilBits)] = 0;
+    view.hints[ToInt(ViewHint::SampleBuffers)] = k_hint_dont_care;
+    view.hints[ToInt(ViewHint::Samples)] = 0;
+    view.hints[ToInt(ViewHint::DoubleBuffer)] = k_hint_true;
+    view.hints[ToInt(ViewHint::SwapInterval)] = k_hint_dont_care;
+    view.hints[ToInt(ViewHint::Resizable)] = k_hint_false;
 
-    for (auto& position : view->position_hints)
+    for (auto& position : view.position_hints)
         position = {.x = k_s16_min, .y = k_s16_min};
 
-    for (auto& size : view->size_hints)
+    for (auto& size : view.size_hints)
         size = {.width = 0, .height = 0};
 }
 
@@ -47,36 +47,36 @@ View* NewView() {
         return nullptr;
     }
 
-    SetDefaultHints(view);
-    SetString(&view->strings[ToInt(StringHint::ClassName)], "Floe");
+    SetDefaultHints(*view);
+    SetString(view->strings[ToInt(StringHint::ClassName)], "Floe");
 
     return view;
 }
 
-void FreeView(View* view) {
+void FreeView(View& view) {
     FreeViewInternals(view);
 
-    for (auto const string : view->strings)
+    for (auto const string : view.strings)
         free(string);
 
-    free(view);
+    free(&view);
 }
 
-void SetHandle(View* view, void* handle) { view->handle = handle; }
+void SetHandle(View& view, void* handle) { view.handle = handle; }
 
-void* GetHandle(View* view) { return view->handle; }
+void* GetHandle(View& view) { return view.handle; }
 
-Status SetBackend(View* view, Backend const* backend) {
-    view->backend = backend;
+Status SetBackend(View& view, Backend const& backend) {
+    view.backend = &backend;
     return Status::Success;
 }
 
-Status SetEventFunc(View* view, EventFunc event_func) {
-    view->event_func = event_func;
+Status SetEventFunc(View& view, EventFunc event_func) {
+    view.event_func = event_func;
     return Status::Success;
 }
 
-Status SetViewHint(View* view, ViewHint hint, int value) {
+Status SetViewHint(View& view, ViewHint hint, int value) {
     if (value == k_hint_dont_care) {
         switch (hint) {
             case ViewHint::ContextApi:
@@ -101,27 +101,27 @@ Status SetViewHint(View* view, ViewHint hint, int value) {
 
     if (ToInt(hint) >= ToInt(ViewHint::Count)) return Status::BadParameter;
 
-    view->hints[ToInt(hint)] = value;
+    view.hints[ToInt(hint)] = value;
     return Status::Success;
 }
 
-Status SetViewString(View* view, StringHint key, char const* value) {
+Status SetViewString(View& view, StringHint key, char const* value) {
     if (ToInt(key) >= ToInt(StringHint::Count)) return Status::BadParameter;
 
-    SetString(&view->strings[ToInt(key)], value);
-    return ViewStringChanged(view, key, view->strings[ToInt(key)]);
+    SetString(view.strings[ToInt(key)], value);
+    return ViewStringChanged(view, key, view.strings[ToInt(key)]);
 }
 
-Status SetParent(View* view, NativeView parent) {
-    view->parent = parent;
+Status SetParent(View& view, NativeView parent) {
+    view.parent = parent;
     return Status::Success;
 }
 
-NativeView GetParent(View const* view) { return view->parent; }
+NativeView GetParent(View const& view) { return view.parent; }
 
-bool GetVisible(View const* view) {
-    return (view->last_configure.style & k_view_style_mapped) &&
-           !(view->last_configure.style & k_view_style_hidden);
+bool GetVisible(View const& view) {
+    return (view.last_configure.style & k_view_style_mapped) &&
+           !(view.last_configure.style & k_view_style_hidden);
 }
 
 bool IsValidPosition(int x, int y) {
@@ -134,22 +134,22 @@ bool IsValidSize(u32 width, u32 height) {
 
 bool IsValidArea(Area size) { return size.width && size.height; }
 
-Area GetInitialSize(View const* view) {
-    if (view->last_configure.type == EventType::Configure)
-        return {.width = view->last_configure.width, .height = view->last_configure.height};
+Area GetInitialSize(View const& view) {
+    if (view.last_configure.type == EventType::Configure)
+        return {.width = view.last_configure.width, .height = view.last_configure.height};
 
-    return view->size_hints[ToInt(SizeHint::Default)];
+    return view.size_hints[ToInt(SizeHint::Default)];
 }
 
-Point GetInitialPosition(View const* view, Area size) {
-    if (view->last_configure.type == EventType::Configure)
-        return {.x = view->last_configure.x, .y = view->last_configure.y};
+Point GetInitialPosition(View const& view, Area size) {
+    if (view.last_configure.type == EventType::Configure)
+        return {.x = view.last_configure.x, .y = view.last_configure.y};
 
-    auto const default_position = view->position_hints[ToInt(PositionHint::Default)];
+    auto const default_position = view.position_hints[ToInt(PositionHint::Default)];
     if (IsValidPosition(default_position.x, default_position.y)) return default_position;
 
     // Default to the top/left origin of the parent.
-    if (view->parent) return {.x = 0, .y = 0};
+    if (view.parent) return {.x = 0, .y = 0};
 
     // Center the frame on a transient ancestor, or failing that, the screen.
     auto const center = GetAncestorCenter(view);
@@ -159,51 +159,51 @@ Point GetInitialPosition(View const* view, Area size) {
     };
 }
 
-Status SetBlob(Blob* dest, void const* data, usize len) {
+Status SetBlob(Blob& dest, void const* data, usize len) {
     if (!data) {
-        free(dest->data);
-        dest->len = 0;
-        dest->data = nullptr;
+        free(dest.data);
+        dest.len = 0;
+        dest.data = nullptr;
         return Status::Success;
     }
 
-    auto const new_data = realloc(dest->data, len + 1);
+    auto const new_data = realloc(dest.data, len + 1);
     if (!new_data) {
-        free(dest->data);
-        dest->data = nullptr;
-        dest->len = 0;
+        free(dest.data);
+        dest.data = nullptr;
+        dest.len = 0;
         return Status::NoMemory;
     }
 
     memcpy(new_data, data, len);
     ((char*)new_data)[len] = 0;
 
-    dest->len = len;
-    dest->data = new_data;
+    dest.len = len;
+    dest.data = new_data;
     return Status::Success;
 }
 
-void SetString(char** dest, char const* string) {
-    if (*dest == string) return;
+void SetString(char*& dest, char const* string) {
+    if (dest == string) return;
 
     auto const len = string ? strlen(string) : 0;
     if (!len) {
-        free(*dest);
-        *dest = nullptr;
+        free(dest);
+        dest = nullptr;
         return;
     }
 
-    auto const new_string = (char*)realloc(*dest, len + 1);
+    auto const new_string = (char*)realloc(dest, len + 1);
     if (!new_string) return;
 
-    *dest = new_string;
-    strncpy(*dest, string, len + 1);
+    dest = new_string;
+    strncpy(dest, string, len + 1);
 }
 
-Status StoreSizeHint(View* view, SizeHint hint, u32 width, u32 height) {
+Status StoreSizeHint(View& view, SizeHint hint, u32 width, u32 height) {
     if (!IsValidSize(width, height)) return Status::BadParameter;
 
-    view->size_hints[ToInt(hint)] = {.width = (u16)width, .height = (u16)height};
+    view.size_hints[ToInt(hint)] = {.width = (u16)width, .height = (u16)height};
     return Status::Success;
 }
 
@@ -256,76 +256,76 @@ Mods FilterMods(Mods state, Key key) {
     }
 }
 
-Status PreRealize(View* view) {
-    if (!view->backend || !view->backend->configure) return Status::BadBackend;
-    if (!view->event_func) return Status::BadConfiguration;
-    if (!IsValidArea(view->size_hints[ToInt(SizeHint::Default)])) return Status::BadConfiguration;
+Status PreRealize(View& view) {
+    if (!view.backend || !view.backend->configure) return Status::BadBackend;
+    if (!view.event_func) return Status::BadConfiguration;
+    if (!IsValidArea(view.size_hints[ToInt(SizeHint::Default)])) return Status::BadConfiguration;
     return Status::Success;
 }
 
-Status DispatchSimpleEvent(View* view, EventType type) {
+Status DispatchSimpleEvent(View& view, EventType type) {
     ASSERT(type == EventType::Realize || type == EventType::Unrealize || type == EventType::Update ||
            type == EventType::Close || type == EventType::LoopEnter || type == EventType::LoopLeave);
 
     Event const event {.any = {.type = type, .flags = 0}};
-    return DispatchEvent(view, &event);
+    return DispatchEvent(view, event);
 }
 
-static bool MustConfigure(View* view, ConfigureEvent const* configure) {
-    return memcmp(configure, &view->last_configure, sizeof(ConfigureEvent)) != 0;
+static bool MustConfigure(View& view, ConfigureEvent const& configure) {
+    return memcmp(&configure, &view.last_configure, sizeof(ConfigureEvent)) != 0;
 }
 
-Status Configure(View* view, Event const* event) {
-    ASSERT(event->type == EventType::Configure);
-    if (!MustConfigure(view, &event->configure)) return Status::Success;
+Status Configure(View& view, Event const& event) {
+    ASSERT(event.type == EventType::Configure);
+    if (!MustConfigure(view, event.configure)) return Status::Success;
 
-    auto const status = view->event_func(view, event);
-    view->last_configure = event->configure;
+    auto const status = view.event_func(view, event);
+    view.last_configure = event.configure;
     return status;
 }
 
 // The stage checks are for development only: this is called from OS callbacks, which a panic mustn't
 // unwind through.
-Status DispatchEvent(View* view, Event const* event) {
+Status DispatchEvent(View& view, Event const& event) {
     auto event_status = Status::Success;
     auto leave_status = Status::Success;
 
-    switch (event->type) {
+    switch (event.type) {
         case EventType::Nothing: break;
 
         case EventType::Realize:
-            ASSERT_HOT(view->stage == ViewStage::Allocated);
-            if ((event_status = view->backend->enter(view, nullptr)) == Status::Success) {
-                event_status = view->event_func(view, event);
-                leave_status = view->backend->leave(view, nullptr);
+            ASSERT_HOT(view.stage == ViewStage::Allocated);
+            if ((event_status = view.backend->enter(view, nullptr)) == Status::Success) {
+                event_status = view.event_func(view, event);
+                leave_status = view.backend->leave(view, nullptr);
             }
-            view->stage = ViewStage::Realized;
+            view.stage = ViewStage::Realized;
             break;
 
         case EventType::Unrealize:
-            ASSERT_HOT(view->stage >= ViewStage::Realized);
-            if ((event_status = view->backend->enter(view, nullptr)) == Status::Success) {
-                event_status = view->event_func(view, event);
-                leave_status = view->backend->leave(view, nullptr);
+            ASSERT_HOT(view.stage >= ViewStage::Realized);
+            if ((event_status = view.backend->enter(view, nullptr)) == Status::Success) {
+                event_status = view.event_func(view, event);
+                leave_status = view.backend->leave(view, nullptr);
             }
-            view->stage = ViewStage::Allocated;
+            view.stage = ViewStage::Allocated;
             break;
 
         case EventType::Configure:
-            if (MustConfigure(view, &event->configure)) {
-                if ((event_status = view->backend->enter(view, nullptr)) == Status::Success) {
+            if (MustConfigure(view, event.configure)) {
+                if ((event_status = view.backend->enter(view, nullptr)) == Status::Success) {
                     event_status = Configure(view, event);
-                    leave_status = view->backend->leave(view, nullptr);
+                    leave_status = view.backend->leave(view, nullptr);
                 }
             }
-            if (view->stage == ViewStage::Realized) view->stage = ViewStage::Configured;
+            if (view.stage == ViewStage::Realized) view.stage = ViewStage::Configured;
             break;
 
         case EventType::Expose:
-            ASSERT_HOT(view->stage == ViewStage::Configured);
-            if ((event_status = view->backend->enter(view, &event->expose)) == Status::Success) {
-                event_status = view->event_func(view, event);
-                leave_status = view->backend->leave(view, &event->expose);
+            ASSERT_HOT(view.stage == ViewStage::Configured);
+            if ((event_status = view.backend->enter(view, &event.expose)) == Status::Success) {
+                event_status = view.event_func(view, event);
+                leave_status = view.backend->leave(view, &event.expose);
             }
             break;
 
@@ -347,7 +347,7 @@ Status DispatchEvent(View* view, Event const* event) {
         case EventType::LoopEnter:
         case EventType::LoopLeave:
         case EventType::DataOffer:
-        case EventType::Data: event_status = view->event_func(view, event); break;
+        case EventType::Data: event_status = view.event_func(view, event); break;
     }
 
     return event_status != Status::Success ? event_status : leave_status;

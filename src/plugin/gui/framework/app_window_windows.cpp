@@ -73,9 +73,9 @@ static f32 DpiOfWindowCoordinates(void* native_window) {
 
 f64 ScaleFactor(AppWindow const& window, void* native_parent_hint) {
     auto const hwnd = ({
-        void* h = window.view ? (void*)windowing::GetNativeView(window.view) : nullptr;
+        void* h = window.view ? (void*)windowing::GetNativeView(*window.view) : nullptr;
         if (!h) h = native_parent_hint;
-        if (!h && window.view) h = (void*)windowing::GetParent(window.view);
+        if (!h && window.view) h = (void*)windowing::GetParent(*window.view);
         h;
     });
     return (f64)DpiOfWindowCoordinates(hwnd) / (f64)k_default_dpi;
@@ -346,7 +346,7 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
     native_file_picker.running = true;
     native_file_picker.thread_arena.Reset();
     native_file_picker.args = args.Clone(native_file_picker.thread_arena);
-    native_file_picker.parent = (HWND)windowing::GetNativeView(window.view);
+    native_file_picker.parent = (HWND)windowing::GetNativeView(*window.view);
     native_file_picker.thread = CreateThread(
         nullptr,
         0,
@@ -383,7 +383,7 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
                 // problem. It just means the file picker result won't be processed. I think this occurs when
                 // the GUI is being destroyed - a case where we don't care about the file picker result
                 // anyways.
-                windowing::SendEvent(window.view, &event);
+                windowing::SendEvent(*window.view, event);
 
                 return 0;
             } catch (PanicException) {

@@ -25,9 +25,8 @@ constexpr char const* k_floe_offscreen_gui_api = "floe-offscreen";
 // physical pixels, so a host that sizes one of its views (our standalone) needs to convert. The plugin itself
 // uses the functions in app_window_sizes.hpp. See gui.h definitions of CLAP_WINDOW_API_WIN32,
 // CLAP_WINDOW_API_COCOA, CLAP_WINDOW_API_X11.
-PUBLIC UiSize PhysicalPixelsToClapPixels(windowing::View* view, UiSize size) {
+PUBLIC UiSize PhysicalPixelsToClapPixels(windowing::View const& view, UiSize size) {
     ASSERT(g_is_logical_main_thread);
-    ASSERT(view);
     if constexpr (IS_MACOS) {
         auto scale_factor = windowing::GetScaleFactor(view);
         if (scale_factor > 0) {
@@ -38,9 +37,8 @@ PUBLIC UiSize PhysicalPixelsToClapPixels(windowing::View* view, UiSize size) {
     return size;
 }
 
-PUBLIC Optional<UiSize> ClapPixelsToPhysicalPixels(windowing::View* view, u32 width, u32 height) {
+PUBLIC Optional<UiSize> ClapPixelsToPhysicalPixels(windowing::View const& view, u32 width, u32 height) {
     ASSERT(g_is_logical_main_thread);
-    ASSERT(view);
     if constexpr (IS_MACOS) {
         auto scale_factor = windowing::GetScaleFactor(view);
         if (scale_factor > 0) {

@@ -118,7 +118,7 @@ static void SetTimers(AppWindow& window, SetTimerType type) {
 
             // Set the timer if not already running.
             if (!window.update_timer_running) {
-                if (auto const status = windowing::StartTimer(window.view,
+                if (auto const status = windowing::StartTimer(*window.view,
                                                               window.k_update_timer_id,
                                                               1.0 / (f64)k_gui_refresh_rate_hz);
                     status == windowing::Status::Success) {
@@ -149,7 +149,7 @@ static void SetTimers(AppWindow& window, SetTimerType type) {
                             (clap_host_posix_fd_support const*)
                                 window.host.get_extension(&window.host, CLAP_EXT_POSIX_FD_SUPPORT);
                         posix_fd_extension && posix_fd_extension->register_fd) {
-                        auto const fd = native::DisplayFd(window.view);
+                        auto const fd = native::DisplayFd(*window.view);
                         ASSERT(fd != -1);
                         if (posix_fd_extension->register_fd(&window.host, fd, CLAP_POSIX_FD_READ))
                             window.clap_posix_fd = fd;
@@ -189,7 +189,7 @@ static void SetTimers(AppWindow& window, SetTimerType type) {
 
             if (window.view) {
                 if (window.update_timer_running) {
-                    windowing::StopTimer(window.view, window.k_update_timer_id);
+                    windowing::StopTimer(*window.view, window.k_update_timer_id);
                     window.update_timer_running = false;
                 }
             }
@@ -500,8 +500,8 @@ static void CreateRenderer(AppWindow& window) {
 
     auto const outcome = window.offscreen ? renderer->Init(GetSize(window), nullptr, nullptr)
                                           : renderer->Init(GetSize(window),
-                                                           (void*)windowing::GetNativeView(window.view),
-                                                           windowing::GetNativeDisplay(window.view));
+                                                           (void*)windowing::GetNativeView(*window.view),
+                                                           windowing::GetNativeDisplay(*window.view));
     if (outcome.HasError()) {
         LogError(ModuleName::Gui, "Failed to init renderer: {}", outcome.Error());
         delete renderer;
@@ -523,14 +523,14 @@ static void DestroyRenderer(AppWindow& window) {
 // Data offer is where we decide if we want to accept data from the OS.
 static bool EventDataOffer(AppWindow& window, windowing::DataOfferEvent const& data_offer) {
     bool result = false;
-    for (auto const type_index : Range(windowing::GetNumClipboardTypes(window.view))) {
-        auto const type = windowing::GetClipboardType(window.view, type_index);
+    for (auto const type_index : Range(windowing::GetNumClipboardTypes(*window.view))) {
+        auto const type = windowing::GetClipboardType(*window.view, type_index);
         LogDebug(ModuleName::Gui,
                  "clipboard data is being offered, type: {}, time: {}",
                  type,
                  data_offer.time);
         if (NullTermStringsEqual(type, "text/plain")) {
-            windowing::AcceptOffer(window.view, &data_offer, type_index);
+            windowing::AcceptOffer(*window.view, data_offer, type_index);
             result = true;
         }
     }
@@ -540,11 +540,11 @@ static bool EventDataOffer(AppWindow& window, windowing::DataOfferEvent const& d
 // After we've accepted an offer, we get the data.
 static bool EventData(AppWindow& window, windowing::DataEvent const& data_event) {
     auto const type_index = data_event.type_index;
-    auto const type = windowing::GetClipboardType(window.view, type_index);
+    auto const type = windowing::GetClipboardType(*window.view, type_index);
     LogDebug(ModuleName::Gui, "clipboard data received, type: {}, time: {}", type, data_event.time);
     if (NullTermStringsEqual(type, "text/plain")) {
         usize size = 0;
-        void const* data = windowing::GetClipboard(window.view, type_index, &size);
+        void const* data = windowing::GetClipboard(*window.view, type_index, &size);
         if (data && size) {
             Assign(window.frame_state.clipboard_text, String {(char const*)data, size});
             return true;
@@ -612,16 +612,16 @@ static bool WantsKeyboardFocus(GuiFrameOutput& frame_output) {
 
 static void RequestAllKeyboardEvents(AppWindow& window, bool wants_focus) {
     windowing::SetWantsAllKeyboardEvents(
-        window.view,
+        *window.view,
         wants_focus,
-        [](windowing::View* view, windowing::Event const* event) -> bool {
+        [](windowing::View& view, windowing::Event const& event) -> bool {
             auto& window = *(AppWindow*)windowing::GetHandle(view);
-            switch (event->type) {
+            switch (event.type) {
                 case windowing::EventType::Text: return window.last_result.wants.text_input;
                 case windowing::EventType::KeyPress:
                 case windowing::EventType::KeyRelease:
                     if (window.last_result.wants.text_input) return true;
-                    if (auto const key_code = RemapKeyCode(event->key.key);
+                    if (auto const key_code = RemapKeyCode(event.key.key);
                         key_code && window.last_result.wants.keyboard_keys.Get(ToInt(*key_code)))
                         return true;
                     return false;
@@ -636,28 +636,20 @@ static void HandlePostUpdateRequests(AppWindow& window) {
 
     if (window.last_result.wants.cursor_type != window.current_cursor) {
         window.current_cursor = window.last_result.wants.cursor_type;
-        windowing::SetCursor(window.view, ({
-                                 windowing::CursorType cursor = windowing::CursorType::Arrow;
-                                 switch (window.last_result.wants.cursor_type) {
-                                     case CursorType::Default: cursor = windowing::CursorType::Arrow; break;
-                                     case CursorType::Hand: cursor = windowing::CursorType::Hand; break;
-                                     case CursorType::IBeam: cursor = windowing::CursorType::Caret; break;
-                                     case CursorType::AllArrows:
-                                         cursor = windowing::CursorType::AllScroll;
-                                         break;
-                                     case CursorType::HorizontalArrows:
-                                         cursor = windowing::CursorType::LeftRight;
-                                         break;
-                                     case CursorType::VerticalArrows:
-                                         cursor = windowing::CursorType::UpDown;
-                                         break;
-                                     case CursorType::UpLeftDownRight:
-                                         cursor = windowing::CursorType::UpLeftDownRight;
-                                         break;
-                                     case CursorType::Count: break;
-                                 }
-                                 cursor;
-                             }));
+        windowing::SetCursor(*window.view, ({
+            windowing::CursorType cursor = windowing::CursorType::Arrow;
+            switch (window.last_result.wants.cursor_type) {
+                case CursorType::Default: cursor = windowing::CursorType::Arrow; break;
+                case CursorType::Hand: cursor = windowing::CursorType::Hand; break;
+                case CursorType::IBeam: cursor = windowing::CursorType::Caret; break;
+                case CursorType::AllArrows: cursor = windowing::CursorType::AllScroll; break;
+                case CursorType::HorizontalArrows: cursor = windowing::CursorType::LeftRight; break;
+                case CursorType::VerticalArrows: cursor = windowing::CursorType::UpDown; break;
+                case CursorType::UpLeftDownRight: cursor = windowing::CursorType::UpLeftDownRight; break;
+                case CursorType::Count: break;
+            }
+            cursor;
+        }));
     }
 
     auto const wants_focus = WantsKeyboardFocus(window.last_result);
@@ -668,13 +660,13 @@ static void HandlePostUpdateRequests(AppWindow& window) {
         LogDebug(ModuleName::Gui, "requesting OS to give us clipboard");
         // IMPORTANT: this will call into our event handler function right from here rather than queue things
         // up.
-        windowing::Paste(window.view);
+        windowing::Paste(*window.view);
     }
 
     if (window.last_result.set_clipboard_text.size) {
         auto& cb = window.last_result.set_clipboard_text;
         LogDebug(ModuleName::Gui, "requesting copy into OS clipboard, size: {}", cb.size);
-        windowing::SetClipboard(window.view, IS_LINUX ? "UTF8_STRING" : "text/plain", cb.data, cb.size);
+        windowing::SetClipboard(*window.view, IS_LINUX ? "UTF8_STRING" : "text/plain", cb.data, cb.size);
     }
 
     if (window.last_result.file_picker_dialog)
@@ -701,7 +693,7 @@ static void FinishScreenshotRequest(AppWindow& window, bool failed) {
 static void UpdateAndRender(AppWindow& window) {
     if (!window.renderer) return;
     if constexpr (!IS_MACOS) // Doesn't seem to work on macOS.
-        if (!window.offscreen && !windowing::GetVisible(window.view)) return;
+        if (!window.offscreen && !windowing::GetVisible(*window.view)) return;
 
     Stopwatch sw {};
     DEFER {
@@ -723,7 +715,7 @@ static void UpdateAndRender(AppWindow& window) {
     }
     window.frame_skipped = false;
 
-    auto const native_window = window.offscreen ? nullptr : (void*)windowing::GetNativeView(window.view);
+    auto const native_window = window.offscreen ? nullptr : (void*)windowing::GetNativeView(*window.view);
 
     if (window.frame_state.window_size != window_size) {
         // When Floe resizes, all graphics scale up. Resizing is really 'rescaling'. Therefore, we delete our
@@ -890,9 +882,9 @@ static void UpdateAndRender(AppWindow& window) {
 
 static void SaveWindowWidthPreference(AppWindow& window);
 
-static windowing::Status EventHandler(windowing::View* view, windowing::Event const* event) {
+static windowing::Status EventHandler(windowing::View& view, windowing::Event const& event) {
     ZoneScoped;
-    ZoneNameF("%s", WindowEventString(event->type));
+    ZoneNameF("%s", WindowEventString(event.type));
     if (PanicOccurred()) return windowing::Status::Failure;
 
     if (!EnterLogicalMainThread()) return windowing::Status::Failure;
@@ -903,25 +895,25 @@ static windowing::Status EventHandler(windowing::View* view, windowing::Event co
 
         bool post_redisplay = false;
 
-        switch (event->type) {
+        switch (event.type) {
             case windowing::EventType::Nothing: break;
 
             case windowing::EventType::Realize: {
-                LogDebug(ModuleName::Gui, "realize: {}", DumpStruct(event->any));
+                LogDebug(ModuleName::Gui, "realize: {}", DumpStruct(event.any));
                 CreateRenderer(window);
                 window.frame_state.window_size = GetSize(window);
                 break;
             }
 
             case windowing::EventType::Unrealize: {
-                LogDebug(ModuleName::Gui, "unrealize {}", DumpStruct(event->any));
+                LogDebug(ModuleName::Gui, "unrealize {}", DumpStruct(event.any));
                 DestroyRenderer(window);
                 break;
             }
 
             // resized or moved
             case windowing::EventType::Configure: {
-                auto const& configure = event->configure;
+                auto const& configure = event.configure;
 
                 // Despite our best efforts, the window size might not be ideal for us. The OS can allow
                 // windows to be resized to non-aspect-ratio sizes or tiny sizes. We need to handle this.
@@ -963,17 +955,17 @@ static windowing::Status EventHandler(windowing::View* view, windowing::Event co
             }
 
             case windowing::EventType::KeyPress: {
-                post_redisplay = EventKey(window, event->key, true);
+                post_redisplay = EventKey(window, event.key, true);
                 break;
             }
 
             case windowing::EventType::KeyRelease: {
-                post_redisplay = EventKey(window, event->key, false);
+                post_redisplay = EventKey(window, event.key, false);
                 break;
             }
 
             case windowing::EventType::Text: {
-                post_redisplay = EventText(window, event->text);
+                post_redisplay = EventText(window, event.text);
                 break;
             }
 
@@ -985,12 +977,12 @@ static windowing::Status EventHandler(windowing::View* view, windowing::Event co
             case windowing::EventType::PointerOut:
             case windowing::EventType::Motion:
             case windowing::EventType::Scroll: {
-                post_redisplay = ApplyOrDeferMouseEvent(window, *event);
+                post_redisplay = ApplyOrDeferMouseEvent(window, event);
                 break;
             }
 
             case windowing::EventType::Timer: {
-                if (event->timer.id == window.k_update_timer_id) {
+                if (event.timer.id == window.k_update_timer_id) {
                     post_redisplay = IsUpdateNeeded(window);
                     // There's no reliable notification for the scale factor changing (the window moving
                     // to another display, or first appearing on one) across all platforms and hosts, and
@@ -1002,18 +994,18 @@ static windowing::Status EventHandler(windowing::View* view, windowing::Event co
             }
 
             case windowing::EventType::DataOffer: {
-                post_redisplay = EventDataOffer(window, event->offer);
+                post_redisplay = EventDataOffer(window, event.offer);
                 break;
             }
 
             case windowing::EventType::Data: {
-                post_redisplay = EventData(window, event->data);
+                post_redisplay = EventData(window, event.data);
                 break;
             }
 
             case windowing::EventType::Client: {
                 post_redisplay =
-                    native::NativeFilePickerOnClientMessage(window, event->client.data1, event->client.data2);
+                    native::NativeFilePickerOnClientMessage(window, event.client.data1, event.client.data2);
                 break;
             }
 
@@ -1054,13 +1046,13 @@ static bool HostFixesWindowSize(AppWindow const& window) {
 }
 
 static bool ViewIsRealised(AppWindow const& window) {
-    return window.view && windowing::GetNativeView(window.view);
+    return window.view && windowing::GetNativeView(*window.view);
 }
 
 static void* NativeHandleForScreen(AppWindow& window, void* native_parent_hint) {
-    void* handle = window.view ? (void*)windowing::GetNativeView(window.view) : nullptr;
+    void* handle = window.view ? (void*)windowing::GetNativeView(*window.view) : nullptr;
     if (!handle) handle = native_parent_hint;
-    if (!handle && window.view) handle = (void*)windowing::GetParent(window.view);
+    if (!handle && window.view) handle = (void*)windowing::GetParent(*window.view);
     return handle;
 }
 
@@ -1099,7 +1091,7 @@ static bool ApplyClapSizeToView(AppWindow& window, UiSize clap_size) {
     auto const physical_size = PhysicalSizeFromClapSize(clap_size, ScaleOfWindow(window));
     if (!ViewIsRealised(window)) {
         // The size the view is created with.
-        return windowing::SetSizeHint(window.view,
+        return windowing::SetSizeHint(*window.view,
                                       windowing::SizeHint::Default,
                                       physical_size.width,
                                       physical_size.height) == windowing::Status::Success;
@@ -1109,7 +1101,7 @@ static bool ApplyClapSizeToView(AppWindow& window, UiSize clap_size) {
     // The size is kept in requested_clap_size and applied by SyncSizeWithScaleFactor once there is one.
     if (!IsUsableScaleFactor(native::ScaleFactor(window, nullptr))) return true;
 
-    auto const status = windowing::SetSizeHint(window.view,
+    auto const status = windowing::SetSizeHint(*window.view,
                                                windowing::SizeHint::Current,
                                                physical_size.width,
                                                physical_size.height);
@@ -1224,31 +1216,31 @@ ErrorCodeOr<void> Init(AppWindow& window) {
 
     window.view = windowing::NewView();
     if (window.view == nullptr) return ErrorCode {AppWindowErrorCode::UnknownError};
-    windowing::SetViewString(window.view, windowing::StringHint::ClassName, AppWindow::k_window_class_name);
+    windowing::SetViewString(*window.view, windowing::StringHint::ClassName, AppWindow::k_window_class_name);
 
-    windowing::SetViewHint(window.view, windowing::ViewHint::Resizable, true);
-    windowing::SetPositionHint(window.view, windowing::PositionHint::Default, 0, 0);
+    windowing::SetViewHint(*window.view, windowing::ViewHint::Resizable, true);
+    windowing::SetPositionHint(*window.view, windowing::PositionHint::Default, 0, 0);
 
     auto const default_size = PhysicalSizeFromClapSize(DefaultClapSize(window), ScaleOfWindow(window));
-    windowing::SetSizeHint(window.view,
+    windowing::SetSizeHint(*window.view,
                            windowing::SizeHint::Default,
                            default_size.width,
                            default_size.height);
 
     auto const min_size = SizeWithAspectRatio(k_min_gui_width, k_gui_aspect_ratio);
     ASSERT(min_size.width >= k_min_gui_width);
-    windowing::SetSizeHint(window.view, windowing::SizeHint::Min, min_size.width, min_size.height);
+    windowing::SetSizeHint(*window.view, windowing::SizeHint::Min, min_size.width, min_size.height);
 
     auto const max_size = SizeWithAspectRatio(k_max_gui_width, k_gui_aspect_ratio);
-    windowing::SetSizeHint(window.view, windowing::SizeHint::Max, max_size.width, max_size.height);
+    windowing::SetSizeHint(*window.view, windowing::SizeHint::Max, max_size.width, max_size.height);
 
-    windowing::SetSizeHint(window.view,
+    windowing::SetSizeHint(*window.view,
                            windowing::SizeHint::FixedAspect,
                            k_gui_aspect_ratio.width,
                            k_gui_aspect_ratio.height);
 
-    windowing::SetHandle(window.view, &window);
-    TRY(Required(windowing::SetEventFunc(window.view, EventHandler)));
+    windowing::SetHandle(*window.view, &window);
+    TRY(Required(windowing::SetEventFunc(*window.view, EventHandler)));
 
     window.renderer_backend = ChooseRendererBackend(false);
 
@@ -1257,15 +1249,15 @@ ErrorCodeOr<void> Init(AppWindow& window) {
     switch (window.renderer_backend) {
         case RendererBackend::OpenGl: {
             if constexpr (!IS_WINDOWS) {
-                TRY(Required(windowing::SetBackend(window.view, windowing::GlBackend())));
+                TRY(Required(windowing::SetBackend(*window.view, windowing::GlBackend())));
                 TRY(Required(
-                    windowing::SetViewHint(window.view, windowing::ViewHint::ContextVersionMajor, 3)));
+                    windowing::SetViewHint(*window.view, windowing::ViewHint::ContextVersionMajor, 3)));
                 TRY(Required(
-                    windowing::SetViewHint(window.view, windowing::ViewHint::ContextVersionMinor, 3)));
-                TRY(Required(windowing::SetViewHint(window.view,
+                    windowing::SetViewHint(*window.view, windowing::ViewHint::ContextVersionMinor, 3)));
+                TRY(Required(windowing::SetViewHint(*window.view,
                                                     windowing::ViewHint::ContextProfile,
                                                     windowing::k_hint_opengl_compatibility_profile)));
-                windowing::SetViewHint(window.view,
+                windowing::SetViewHint(*window.view,
                                        windowing::ViewHint::ContextDebug,
                                        RUNTIME_SAFETY_CHECKS_ON);
             } else {
@@ -1275,7 +1267,7 @@ ErrorCodeOr<void> Init(AppWindow& window) {
         }
         case RendererBackend::Native:
         case RendererBackend::Direct3D9: {
-            TRY(Required(windowing::SetBackend(window.view, windowing::StubBackend())));
+            TRY(Required(windowing::SetBackend(*window.view, windowing::StubBackend())));
             break;
         }
         case RendererBackend::Count: PanicIfReached();
@@ -1298,10 +1290,10 @@ void Deinit(AppWindow& window) {
     // Unrealize can synchronously dispatch events, so it must happen before clearing GUI state.
     if (window.view) {
         if (window.update_timer_running) {
-            windowing::StopTimer(window.view, window.k_update_timer_id);
+            windowing::StopTimer(*window.view, window.k_update_timer_id);
             window.update_timer_running = false;
         }
-        windowing::Unrealize(window.view);
+        windowing::Unrealize(*window.view);
     }
 
     SetTimers(window, SetTimerType::Stop);
@@ -1315,7 +1307,7 @@ void Deinit(AppWindow& window) {
     }
 
     if (window.view) {
-        windowing::FreeView(window.view);
+        windowing::FreeView(*window.view);
         window.view = nullptr;
     }
 
@@ -1361,7 +1353,7 @@ void OnClapTimer(AppWindow& window, clap_id timer_id) {
                 window.inside_update = false;
             }
         } else {
-            windowing::Update(window.view, 0);
+            windowing::Update(*window.view, 0);
         }
     }
     LogIfSlow(stopwatch, "OnClapTimer");
@@ -1369,7 +1361,7 @@ void OnClapTimer(AppWindow& window, clap_id timer_id) {
 
 void OnPosixFd(AppWindow& window, int fd) {
     Stopwatch stopwatch {};
-    if (window.clap_posix_fd && fd == *window.clap_posix_fd) windowing::Update(window.view, 0);
+    if (window.clap_posix_fd && fd == *window.clap_posix_fd) windowing::Update(*window.view, 0);
     LogIfSlow(stopwatch, "OnPosixFd");
 }
 
@@ -1377,7 +1369,7 @@ ErrorCodeOr<void> SetParent(AppWindow& window, clap_window_t const& new_parent) 
     ASSERT(window.view);
     ASSERT(new_parent.ptr);
 
-    auto const parent = windowing::GetParent(window.view);
+    auto const parent = windowing::GetParent(*window.view);
     LogDebug(ModuleName::Gui, "SetParent, current: {}, new: {}", parent, new_parent.ptr);
 
     if (new_parent.ptr == (void*)parent) return k_success;
@@ -1394,19 +1386,19 @@ ErrorCodeOr<void> SetParent(AppWindow& window, clap_window_t const& new_parent) 
     {
         auto const clap_size = GetClapSize(window, new_parent.ptr);
         auto const physical_size = PhysicalSizeFromClapSize(clap_size, ScaleOfWindow(window, new_parent.ptr));
-        windowing::SetSizeHint(window.view,
+        windowing::SetSizeHint(*window.view,
                                windowing::SizeHint::Default,
                                physical_size.width,
                                physical_size.height);
-        windowing::SetSizeHint(window.view,
+        windowing::SetSizeHint(*window.view,
                                windowing::SizeHint::Current,
                                physical_size.width,
                                physical_size.height);
     }
 
-    ASSERT(!windowing::GetNativeView(window.view), "SetParent called after window realised");
+    ASSERT(!windowing::GetNativeView(*window.view), "SetParent called after window realised");
     // NOTE: this must be called before Realize(), re-parenting is not supported.
-    TRY(Required(windowing::SetParent(window.view, (uintptr)new_parent.ptr)));
+    TRY(Required(windowing::SetParent(*window.view, (uintptr)new_parent.ptr)));
 
     return k_success;
 }
@@ -1418,9 +1410,9 @@ ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine) {
         if (window.offscreen) {
             if (!window.renderer) CreateRenderer(window);
             if (!window.renderer) return ErrorCode {AppWindowErrorCode::BackendFailed};
-        } else if (!windowing::GetNativeView(window.view)) {
+        } else if (!windowing::GetNativeView(*window.view)) {
             // Realise if not already done.
-            TRY(Required(windowing::Realize(window.view)));
+            TRY(Required(windowing::Realize(*window.view)));
             if constexpr (IS_MACOS) {
                 // The windowing layer's macOS child views only dispatch Configure once the draw view is
                 // reshaped. NSOpenGLView reshapes on init, but the stub view (used by the native renderer)
@@ -1449,15 +1441,15 @@ ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine) {
 
     if (window.offscreen) return k_success;
 
-    if (windowing::GetVisible(window.view) == visible) {
+    if (windowing::GetVisible(*window.view) == visible) {
         LogInfo(ModuleName::Gui, "SetVisible called with same visibility state, ignoring");
         return k_success;
     }
 
     if (visible)
-        TRY(Required(windowing::Show(window.view, windowing::ShowCommand::Passive)));
+        TRY(Required(windowing::Show(*window.view, windowing::ShowCommand::Passive)));
     else
-        TRY(Required(windowing::Hide(window.view)));
+        TRY(Required(windowing::Hide(*window.view)));
 
     return k_success;
 }

@@ -186,7 +186,7 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
         };
 
         if (NSWindow* parent_window =
-                ((__bridge NSView*)(void*)windowing::GetNativeView(window.view)).window) {
+                ((__bridge NSView*)(void*)windowing::GetNativeView(*window.view)).window) {
             [panel beginSheetModalForWindow:parent_window completionHandler:completion_handler];
         } else {
             [panel setLevel:NSModalPanelWindowLevel];
@@ -311,11 +311,11 @@ UiSize DefaultClapSize(void* native_window) {
 f64 ScaleFactor(AppWindow const& window, void* native_parent_hint) {
     // Once realised we must use the same scale factor as the windowing layer does, because it uses it to
     // convert the physical sizes we give it into the view's frame, and to convert mouse positions.
-    if (window.view && windowing::GetNativeView(window.view)) return windowing::GetScaleFactor(window.view);
+    if (window.view && windowing::GetNativeView(*window.view)) return windowing::GetScaleFactor(*window.view);
 
     auto const parent = native_parent_hint
                             ? native_parent_hint
-                            : (window.view ? (void*)windowing::GetParent(window.view) : nullptr);
+                            : (window.view ? (void*)windowing::GetParent(*window.view) : nullptr);
     auto const screen = ResolveScreen(parent);
     return screen ? [screen backingScaleFactor] : 1.0;
 }

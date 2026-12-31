@@ -135,13 +135,13 @@ static NSRect RectToScreen(NSRect rect) {
 // height. It's a separate function so that the direction of each conversion is clear.
 static NSRect RectFromScreen(NSRect rect) { return RectToScreen(rect); }
 
-static NSScreen* ViewScreen(View const* view) {
-    return view->impl->window                  ? [view->impl->window screen]
-           : [view->impl->wrapper_view window] ? [[view->impl->wrapper_view window] screen]
-                                               : [NSScreen mainScreen];
+static NSScreen* ViewScreen(View const& view) {
+    return view.impl->window                  ? [view.impl->window screen]
+           : [view.impl->wrapper_view window] ? [[view.impl->wrapper_view window] screen]
+                                              : [NSScreen mainScreen];
 }
 
-static NSRect NsRectToPoints(View const* view, NSRect rect) {
+static NSRect NsRectToPoints(View const& view, NSRect rect) {
     f64 const scale_factor = [ViewScreen(view) backingScaleFactor];
 
     return NSMakeRect(rect.origin.x / scale_factor,
@@ -150,7 +150,7 @@ static NSRect NsRectToPoints(View const* view, NSRect rect) {
                       rect.size.height / scale_factor);
 }
 
-static NSRect NsRectFromPoints(View const* view, NSRect rect) {
+static NSRect NsRectFromPoints(View const& view, NSRect rect) {
     f64 const scale_factor = [ViewScreen(view) backingScaleFactor];
 
     return NSMakeRect(rect.origin.x * scale_factor,
@@ -159,29 +159,29 @@ static NSRect NsRectFromPoints(View const* view, NSRect rect) {
                       rect.size.height * scale_factor);
 }
 
-static NSPoint NsPointFromPoints(View const* view, NSPoint point) {
+static NSPoint NsPointFromPoints(View const& view, NSPoint point) {
     f64 const scale_factor = [ViewScreen(view) backingScaleFactor];
 
     return NSMakePoint(point.x * scale_factor, point.y * scale_factor);
 }
 
-static NSSize SizePoints(View* view, u16 width, u16 height) {
+static NSSize SizePoints(View& view, u16 width, u16 height) {
     f64 const scale_factor = [ViewScreen(view) backingScaleFactor];
 
     return NSMakeSize(width / scale_factor, height / scale_factor);
 }
 
-static ViewStyleFlags CurrentViewStyleFlags(View* view) {
-    auto const is_resizing = view->resizing;
+static ViewStyleFlags CurrentViewStyleFlags(View& view) {
+    auto const is_resizing = view.resizing;
 
-    if (!view->impl->window) return is_resizing ? k_view_style_resizing : 0u;
+    if (!view.impl->window) return is_resizing ? k_view_style_resizing : 0u;
 
-    auto const style_mask = [view->impl->window styleMask];
+    auto const style_mask = [view.impl->window styleMask];
 
     bool const is_fullscreen = (style_mask & NSWindowStyleMaskFullScreen) != 0;
-    bool const is_miniaturized = [view->impl->window isMiniaturized];
-    bool const is_zoomed = [view->impl->window isZoomed];
-    bool const is_visible = [view->impl->window isVisible];
+    bool const is_miniaturized = [view.impl->window isMiniaturized];
+    bool const is_zoomed = [view.impl->window isZoomed];
+    bool const is_visible = [view.impl->window isVisible];
 
     return (is_visible ? k_view_style_mapped : 0u) | (is_fullscreen ? k_view_style_fullscreen : 0u) |
            (is_miniaturized ? k_view_style_hidden : 0u) |
@@ -189,11 +189,11 @@ static ViewStyleFlags CurrentViewStyleFlags(View* view) {
            (is_resizing ? k_view_style_resizing : 0u);
 }
 
-static Status DispatchCurrentChildViewConfiguration(View* view) {
-    auto const frame_pt = [view->impl->wrapper_view frame];
+static Status DispatchCurrentChildViewConfiguration(View& view) {
+    auto const frame_pt = [view.impl->wrapper_view frame];
     auto const frame_px = NsRectFromPoints(view, frame_pt);
 
-    if (view->stage < ViewStage::Realized) return Status::Success;
+    if (view.stage < ViewStage::Realized) return Status::Success;
 
     Event const configure_event {
         .configure =
@@ -208,7 +208,7 @@ static Status DispatchCurrentChildViewConfiguration(View* view) {
             },
     };
 
-    return DispatchEvent(view, &configure_event);
+    return DispatchEvent(view, configure_event);
 }
 
 static u32 GetModifiers(NSEvent* event) {
@@ -309,7 +309,7 @@ static bool FlagDiffers(u32 lhs, u32 rhs, u32 mask) { return (lhs & mask) != (rh
 
     auto const frame_pt = [self frame];
     auto const content_pt = RectFromScreen([self contentRectForFrameRect:frame_pt]);
-    auto const content_px = NsRectFromPoints(windowing_view, content_pt);
+    auto const content_px = NsRectFromPoints(*windowing_view, content_pt);
 
     Event const configure_event {
         .configure =
@@ -320,11 +320,11 @@ static bool FlagDiffers(u32 lhs, u32 rhs, u32 mask) { return (lhs & mask) != (rh
                 .y = ClampToS16(content_px.origin.y),
                 .width = ClampToU16(content_px.size.width),
                 .height = ClampToU16(content_px.size.height),
-                .style = CurrentViewStyleFlags(windowing_view),
+                .style = CurrentViewStyleFlags(*windowing_view),
             },
     };
 
-    return DispatchEvent(windowing_view, &configure_event);
+    return DispatchEvent(*windowing_view, configure_event);
 }
 
 - (BOOL)canBecomeKeyWindow {
@@ -374,13 +374,13 @@ static bool FlagDiffers(u32 lhs, u32 rhs, u32 mask) { return (lhs & mask) != (rh
 }
 
 - (void)dispatchExpose:(NSRect)rect {
-    f64 const scale_factor = [ViewScreen(windowing_view) backingScaleFactor];
+    f64 const scale_factor = [ViewScreen(*windowing_view) backingScaleFactor];
 
     if (reshaped) {
         if (windowing_view->impl->window)
             [windowing_view->impl->window dispatchCurrentConfiguration];
         else
-            DispatchCurrentChildViewConfiguration(windowing_view);
+            DispatchCurrentChildViewConfiguration(*windowing_view);
         reshaped = false;
     }
 
@@ -401,13 +401,13 @@ static bool FlagDiffers(u32 lhs, u32 rhs, u32 mask) { return (lhs & mask) != (rh
             },
     };
 
-    DispatchEvent(windowing_view, &expose_event);
+    DispatchEvent(*windowing_view, expose_event);
 }
 
 - (NSSize)intrinsicContentSize {
     auto const default_size = windowing_view->size_hints[ToInt(SizeHint::Default)];
 
-    return IsValidArea(default_size) ? SizePoints(windowing_view, default_size.width, default_size.height)
+    return IsValidArea(default_size) ? SizePoints(*windowing_view, default_size.width, default_size.height)
                                      : NSMakeSize(NSViewNoInstrinsicMetric, NSViewNoInstrinsicMetric);
 }
 
@@ -440,7 +440,7 @@ static bool FlagDiffers(u32 lhs, u32 rhs, u32 mask) { return (lhs & mask) != (rh
 }
 
 - (NSPoint)eventLocation:(NSEvent*)event {
-    return NsPointFromPoints(windowing_view, [self convertPoint:[event locationInWindow] fromView:nil]);
+    return NsPointFromPoints(*windowing_view, [self convertPoint:[event locationInWindow] fromView:nil]);
 }
 
 static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, EventType type) {
@@ -462,7 +462,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
             },
     };
 
-    DispatchEvent(wrapper_view->windowing_view, &crossing_event);
+    DispatchEvent(*wrapper_view->windowing_view, crossing_event);
 }
 
 - (void)mouseEntered:(NSEvent*)event {
@@ -499,7 +499,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
             },
     };
 
-    DispatchEvent(windowing_view, &motion_event);
+    DispatchEvent(*windowing_view, motion_event);
 }
 
 - (void)mouseDragged:(NSEvent*)event {
@@ -533,7 +533,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
             },
     };
 
-    DispatchEvent(windowing_view, &press_event);
+    DispatchEvent(*windowing_view, press_event);
 }
 
 - (void)mouseUp:(NSEvent*)event {
@@ -555,7 +555,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
             },
     };
 
-    DispatchEvent(windowing_view, &release_event);
+    DispatchEvent(*windowing_view, release_event);
 }
 
 - (void)rightMouseDown:(NSEvent*)event {
@@ -608,7 +608,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
             },
     };
 
-    DispatchEvent(windowing_view, &scroll_event);
+    DispatchEvent(*windowing_view, scroll_event);
 }
 
 - (void)keyDown:(NSEvent*)event {
@@ -641,7 +641,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
             },
     };
 
-    DispatchEvent(windowing_view, &press_event);
+    DispatchEvent(*windowing_view, press_event);
 
     if (!special) [self interpretKeyEvents:@[ event ]];
 }
@@ -674,7 +674,7 @@ static void HandleCrossing(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event, Eve
             },
     };
 
-    DispatchEvent(windowing_view, &release_event);
+    DispatchEvent(*windowing_view, release_event);
 }
 
 - (BOOL)hasMarkedText {
@@ -766,7 +766,7 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
 
         text_event.text.character = DecodeUtf8((u8 const*)text_event.text.string);
 
-        DispatchEvent(wrapper_view->windowing_view, &text_event);
+        DispatchEvent(*wrapper_view->windowing_view, text_event);
     }
 }
 
@@ -816,7 +816,7 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
                 },
         };
 
-        DispatchEvent(windowing_view, &key_event);
+        DispatchEvent(*windowing_view, key_event);
     }
 
     windowing_view->impl->mods = mods;
@@ -827,15 +827,15 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
 }
 
 - (void)viewWillStartLiveResize {
-    DispatchSimpleEvent(windowing_view, EventType::LoopEnter);
+    DispatchSimpleEvent(*windowing_view, EventType::LoopEnter);
 }
 
 - (void)viewDidEndLiveResize {
-    DispatchSimpleEvent(windowing_view, EventType::LoopLeave);
+    DispatchSimpleEvent(*windowing_view, EventType::LoopLeave);
 }
 
 - (void)viewWillDraw {
-    DispatchSimpleEvent(windowing_view, EventType::Update);
+    DispatchSimpleEvent(*windowing_view, EventType::Update);
     [super viewWillDraw];
 }
 
@@ -851,7 +851,7 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
             },
     };
 
-    DispatchEvent(windowing_view, &timer_event);
+    DispatchEvent(*windowing_view, timer_event);
 }
 
 @end
@@ -889,7 +889,7 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
 }
 
 - (BOOL)windowShouldClose:(id)sender {
-    DispatchSimpleEvent(window->windowing_view, EventType::Close);
+    DispatchSimpleEvent(*window->windowing_view, EventType::Close);
     return YES;
 }
 
@@ -906,7 +906,7 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
                 .mode = CrossingMode::Normal,
             },
     };
-    DispatchEvent(window->windowing_view, &focus_event);
+    DispatchEvent(*window->windowing_view, focus_event);
 }
 
 - (void)windowDidResignKey:(NSNotification*)notification {
@@ -918,7 +918,7 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
                 .mode = CrossingMode::Normal,
             },
     };
-    DispatchEvent(window->windowing_view, &focus_event);
+    DispatchEvent(*window->windowing_view, focus_event);
 }
 
 - (void)windowWillStartLiveResize:(NSNotification*)notification {
@@ -974,7 +974,7 @@ void windowing::InitApplication() {
     [[NSApplication sharedApplication] setActivationPolicy:NSApplicationActivationPolicyRegular];
 }
 
-void* windowing::GetNativeDisplay(View*) { return nullptr; }
+void* windowing::GetNativeDisplay(View&) { return nullptr; }
 
 f64 windowing::GetTime() {
     mach_timebase_info_data_t base;
@@ -985,10 +985,10 @@ f64 windowing::GetTime() {
     return (f64)mach_absolute_time() * period;
 }
 
-Status windowing::Update(View* view, f64 timeout) {
+Status windowing::Update(View& view, f64 timeout) {
     @autoreleasepool {
         // If we're embedded, the application's events are the host's to process.
-        if (!view->parent) {
+        if (!view.parent) {
             auto const app = [NSApplication sharedApplication];
             auto date =
                 (timeout < 0) ? [NSDate distantFuture] : [NSDate dateWithTimeIntervalSinceNow:timeout];
@@ -1004,9 +1004,9 @@ Status windowing::Update(View* view, f64 timeout) {
             }
         }
 
-        if ([[view->impl->draw_view window] isVisible]) DispatchSimpleEvent(view, EventType::Update);
+        if ([[view.impl->draw_view window] isVisible]) DispatchSimpleEvent(view, EventType::Update);
 
-        [view->impl->draw_view displayIfNeeded];
+        [view.impl->draw_view displayIfNeeded];
     }
 
     return Status::Success;
@@ -1036,21 +1036,21 @@ FixedSizeConstraint(id item, NSLayoutAttribute attribute, NSLayoutRelation relat
                                          constant:(CGFloat)constant];
 }
 
-static Status UpdateSizeHint(View* view, SizeHint hint) {
-    auto const width = view->size_hints[ToInt(hint)].width;
-    auto const height = view->size_hints[ToInt(hint)].height;
-    if (!IsValidArea(view->size_hints[ToInt(hint)])) return Status::Failure;
+static Status UpdateSizeHint(View& view, SizeHint hint) {
+    auto const width = view.size_hints[ToInt(hint)].width;
+    auto const height = view.size_hints[ToInt(hint)].height;
+    if (!IsValidArea(view.size_hints[ToInt(hint)])) return Status::Failure;
 
     switch (hint) {
         case SizeHint::Default:
         case SizeHint::Current: break;
 
-        case SizeHint::Min: [view->impl->window setContentMinSize:SizePoints(view, width, height)]; break;
+        case SizeHint::Min: [view.impl->window setContentMinSize:SizePoints(view, width, height)]; break;
 
-        case SizeHint::Max: [view->impl->window setContentMaxSize:SizePoints(view, width, height)]; break;
+        case SizeHint::Max: [view.impl->window setContentMaxSize:SizePoints(view, width, height)]; break;
 
         case SizeHint::FixedAspect:
-            [view->impl->window setContentAspectRatio:SizePoints(view, width, height)];
+            [view.impl->window setContentAspectRatio:SizePoints(view, width, height)];
             break;
 
         case SizeHint::Count: break;
@@ -1059,7 +1059,7 @@ static Status UpdateSizeHint(View* view, SizeHint hint) {
     return Status::Success;
 }
 
-static void UpdateSizeHints(View* view) {
+static void UpdateSizeHints(View& view) {
     for (auto const hint_index : Range(ToInt(SizeHint::Count)))
         UpdateSizeHint(view, (SizeHint)hint_index);
 }
@@ -1074,7 +1074,7 @@ static void SetWindowTitle(NSWindow* window, char const* title) {
     [title_string release];
 }
 
-windowing::Point windowing::GetAncestorCenter(View const* view) {
+windowing::Point windowing::GetAncestorCenter(View const& view) {
     auto const screen = ViewScreen(view);
     auto const bounds_pt = RectFromScreen([screen frame]);
 
@@ -1085,11 +1085,11 @@ windowing::Point windowing::GetAncestorCenter(View const* view) {
     };
 }
 
-Status windowing::Realize(View* view) {
-    auto const impl = view->impl;
+Status windowing::Realize(View& view) {
+    auto& impl = *view.impl;
 
     // Ensure that we're unrealized.
-    if (impl->wrapper_view) return Status::Failure;
+    if (impl.wrapper_view) return Status::Failure;
 
     if (auto const status = PreRealize(view); status != Status::Success) return status;
 
@@ -1106,51 +1106,51 @@ Status windowing::Realize(View* view) {
                                      frame_px.size.height / scale_factor);
 
     // The wrapper view handles input.
-    impl->wrapper_view = [WRAPPER_VIEW_CLASS alloc];
-    impl->wrapper_view->windowing_view = view;
-    impl->wrapper_view->user_timers = [[NSMutableDictionary alloc] init];
-    impl->wrapper_view->marked_text = [[NSMutableAttributedString alloc] init];
-    [impl->wrapper_view setAutoresizesSubviews:YES];
-    [impl->wrapper_view initWithFrame:frame_pt];
+    impl.wrapper_view = [WRAPPER_VIEW_CLASS alloc];
+    impl.wrapper_view->windowing_view = &view;
+    impl.wrapper_view->user_timers = [[NSMutableDictionary alloc] init];
+    impl.wrapper_view->marked_text = [[NSMutableAttributedString alloc] init];
+    [impl.wrapper_view setAutoresizesSubviews:YES];
+    [impl.wrapper_view initWithFrame:frame_pt];
 
-    [impl->wrapper_view addConstraint:FixedSizeConstraint(impl->wrapper_view,
-                                                          NSLayoutAttributeWidth,
-                                                          NSLayoutRelationGreaterThanOrEqual,
-                                                          view->size_hints[ToInt(SizeHint::Min)].width)];
+    [impl.wrapper_view addConstraint:FixedSizeConstraint(impl.wrapper_view,
+                                                         NSLayoutAttributeWidth,
+                                                         NSLayoutRelationGreaterThanOrEqual,
+                                                         view.size_hints[ToInt(SizeHint::Min)].width)];
 
-    [impl->wrapper_view addConstraint:FixedSizeConstraint(impl->wrapper_view,
-                                                          NSLayoutAttributeHeight,
-                                                          NSLayoutRelationGreaterThanOrEqual,
-                                                          view->size_hints[ToInt(SizeHint::Min)].height)];
+    [impl.wrapper_view addConstraint:FixedSizeConstraint(impl.wrapper_view,
+                                                         NSLayoutAttributeHeight,
+                                                         NSLayoutRelationGreaterThanOrEqual,
+                                                         view.size_hints[ToInt(SizeHint::Min)].height)];
 
-    if (IsValidArea(view->size_hints[ToInt(SizeHint::Max)])) {
-        [impl->wrapper_view addConstraint:FixedSizeConstraint(impl->wrapper_view,
-                                                              NSLayoutAttributeWidth,
-                                                              NSLayoutRelationLessThanOrEqual,
-                                                              view->size_hints[ToInt(SizeHint::Max)].width)];
+    if (IsValidArea(view.size_hints[ToInt(SizeHint::Max)])) {
+        [impl.wrapper_view addConstraint:FixedSizeConstraint(impl.wrapper_view,
+                                                             NSLayoutAttributeWidth,
+                                                             NSLayoutRelationLessThanOrEqual,
+                                                             view.size_hints[ToInt(SizeHint::Max)].width)];
 
-        [impl->wrapper_view addConstraint:FixedSizeConstraint(impl->wrapper_view,
-                                                              NSLayoutAttributeHeight,
-                                                              NSLayoutRelationLessThanOrEqual,
-                                                              view->size_hints[ToInt(SizeHint::Max)].height)];
+        [impl.wrapper_view addConstraint:FixedSizeConstraint(impl.wrapper_view,
+                                                             NSLayoutAttributeHeight,
+                                                             NSLayoutRelationLessThanOrEqual,
+                                                             view.size_hints[ToInt(SizeHint::Max)].height)];
     }
 
     // The backend creates the draw view that is rendered to.
-    if (auto const status = view->backend->configure(view); status != Status::Success) return status;
-    if (auto const status = view->backend->create(view); status != Status::Success) return status;
+    if (auto const status = view.backend->configure(view); status != Status::Success) return status;
+    if (auto const status = view.backend->create(view); status != Status::Success) return status;
 
-    [impl->wrapper_view addSubview:impl->draw_view];
-    [impl->wrapper_view setHidden:NO];
-    [impl->draw_view setHidden:NO];
+    [impl.wrapper_view addSubview:impl.draw_view];
+    [impl.wrapper_view setHidden:NO];
+    [impl.draw_view setHidden:NO];
 
-    if (view->parent) {
-        auto const parent_view = (NSView*)view->parent;
-        [parent_view addSubview:impl->wrapper_view];
-        [impl->draw_view setHidden:NO];
-        [[impl->draw_view window] makeFirstResponder:impl->wrapper_view];
+    if (view.parent) {
+        auto const parent_view = (NSView*)view.parent;
+        [parent_view addSubview:impl.wrapper_view];
+        [impl.draw_view setHidden:NO];
+        [[impl.draw_view window] makeFirstResponder:impl.wrapper_view];
     } else {
         NSWindowStyleMask style = NSClosableWindowMask | NSTitledWindowMask | NSMiniaturizableWindowMask;
-        if (view->hints[ToInt(ViewHint::Resizable)]) style |= NSResizableWindowMask;
+        if (view.hints[ToInt(ViewHint::Resizable)]) style |= NSResizableWindowMask;
 
         // Retained twice: AppKit releases a window when it's closed, and we release it ourselves too.
         auto const window = [[[WINDOW_CLASS alloc] initWithContentRect:RectToScreen(frame_pt)
@@ -1158,35 +1158,35 @@ Status windowing::Realize(View* view) {
                                                                backing:NSBackingStoreBuffered
                                                                  defer:NO] retain];
 
-        window->windowing_view = view;
-        impl->window = window;
+        window->windowing_view = &view;
+        impl.window = window;
         [window setContentSize:frame_pt.size];
 
-        auto const title = view->strings[ToInt(StringHint::WindowTitle)];
+        auto const title = view.strings[ToInt(StringHint::WindowTitle)];
         if (title) SetWindowTitle(window, title);
 
         ((NSWindow*)window).delegate = [[WINDOW_DELEGATE_CLASS alloc] initWithWindowingWindow:window];
 
         auto const screen_pt = RectToScreen(frame_pt);
-        auto const window_frame = [impl->window frameRectForContentRect:screen_pt];
-        [impl->window setFrame:window_frame display:NO];
+        auto const window_frame = [impl.window frameRectForContentRect:screen_pt];
+        [impl.window setFrame:window_frame display:NO];
 
         // Resize the views and move them to (0, 0).
         NSRect const size_px = {{0, 0}, {frame_px.size.width, frame_px.size.height}};
-        auto const size_pt = [impl->draw_view convertRectFromBacking:size_px];
-        [impl->wrapper_view setFrame:size_pt];
-        [impl->draw_view setFrame:size_pt];
+        auto const size_pt = [impl.draw_view convertRectFromBacking:size_px];
+        [impl.wrapper_view setFrame:size_pt];
+        [impl.draw_view setFrame:size_pt];
 
         UpdateSizeHints(view);
 
-        [window setContentView:impl->wrapper_view];
+        [window setContentView:impl.wrapper_view];
         [[NSApplication sharedApplication] activateIgnoringOtherApps:YES];
-        [window makeFirstResponder:impl->wrapper_view];
+        [window makeFirstResponder:impl.wrapper_view];
         [window makeKeyAndOrderFront:window];
-        [impl->window setIsVisible:NO];
+        [impl.window setIsVisible:NO];
     }
 
-    [impl->wrapper_view updateTrackingAreas];
+    [impl.wrapper_view updateTrackingAreas];
 
     return DispatchSimpleEvent(view, EventType::Realize);
 }
@@ -1208,86 +1208,82 @@ static void ReleaseWindow(WINDOW_CLASS* window) {
     [window release];
 }
 
-Status windowing::Unrealize(View* view) {
-    auto const impl = view->impl;
-    if (!impl || !impl->wrapper_view) return Status::Failure;
+Status windowing::Unrealize(View& view) {
+    auto& impl = *view.impl;
+    if (!impl.wrapper_view) return Status::Failure;
 
     DispatchSimpleEvent(view, EventType::Unrealize);
 
-    if (view->backend) view->backend->destroy(view);
+    if (view.backend) view.backend->destroy(view);
 
-    if (impl->wrapper_view) [impl->wrapper_view removeFromSuperview];
+    if (impl.wrapper_view) [impl.wrapper_view removeFromSuperview];
 
-    if (impl->window) [impl->window close];
+    if (impl.window) [impl.window close];
 
-    if (impl->wrapper_view) {
-        StopAllTimers(impl->wrapper_view);
-        [impl->wrapper_view release];
-        impl->wrapper_view = nullptr;
+    if (impl.wrapper_view) {
+        StopAllTimers(impl.wrapper_view);
+        [impl.wrapper_view release];
+        impl.wrapper_view = nullptr;
     }
 
-    if (impl->window) {
-        ReleaseWindow(impl->window);
-        impl->window = nullptr;
+    if (impl.window) {
+        ReleaseWindow(impl.window);
+        impl.window = nullptr;
     }
 
-    memset(&view->last_configure, 0, sizeof(ConfigureEvent));
+    memset(&view.last_configure, 0, sizeof(ConfigureEvent));
     return Status::Success;
 }
 
-Status windowing::Show(View* view, ShowCommand command) {
-    if (!view->impl->wrapper_view)
+Status windowing::Show(View& view, ShowCommand command) {
+    if (!view.impl->wrapper_view)
         if (auto const status = Realize(view); status != Status::Success) return status;
 
-    auto const window = [view->impl->wrapper_view window];
+    auto const window = [view.impl->wrapper_view window];
     if (![window isVisible]) {
         [window setIsVisible:YES];
-        [view->impl->draw_view setNeedsDisplay:YES];
+        [view.impl->draw_view setNeedsDisplay:YES];
     }
 
     switch (command) {
         case ShowCommand::Passive: break;
-        case ShowCommand::Raise: [window orderFront:view->impl->wrapper_view]; break;
+        case ShowCommand::Raise: [window orderFront:view.impl->wrapper_view]; break;
     }
 
     return Status::Success;
 }
 
-Status windowing::Hide(View* view) {
-    [view->impl->window setIsVisible:NO];
+Status windowing::Hide(View& view) {
+    [view.impl->window setIsVisible:NO];
     return Status::Success;
 }
 
-void windowing::FreeViewInternals(View* view) {
-    if (!view) return;
+void windowing::FreeViewInternals(View& view) {
+    if (view.backend) view.backend->destroy(view);
 
-    if (view->backend) view->backend->destroy(view);
-
-    if (!view->impl) return;
-
-    if (view->impl->key_event_monitor) {
-        [NSEvent removeMonitor:view->impl->key_event_monitor];
-        [view->impl->key_event_monitor release];
-        view->impl->key_event_monitor = nil;
+    if (view.impl->key_event_monitor) {
+        [NSEvent removeMonitor:view.impl->key_event_monitor];
+        [view.impl->key_event_monitor release];
+        view.impl->key_event_monitor = nil;
     }
 
-    if (view->impl->wrapper_view) {
-        [view->impl->wrapper_view removeFromSuperview];
-        view->impl->wrapper_view->windowing_view = nullptr;
+    if (view.impl->wrapper_view) {
+        [view.impl->wrapper_view removeFromSuperview];
+        view.impl->wrapper_view->windowing_view = nullptr;
     }
 
-    if (view->impl->window) [view->impl->window close];
+    if (view.impl->window) [view.impl->window close];
 
-    if (view->impl->wrapper_view) {
-        StopAllTimers(view->impl->wrapper_view);
-        [view->impl->wrapper_view release];
+    if (view.impl->wrapper_view) {
+        StopAllTimers(view.impl->wrapper_view);
+        [view.impl->wrapper_view release];
     }
 
-    if (view->impl->window) ReleaseWindow(view->impl->window);
+    if (view.impl->window) ReleaseWindow(view.impl->window);
 
-    [view->impl->cursor release];
+    [view.impl->cursor release];
 
-    free(view->impl);
+    free(view.impl);
 }
 
 // =========================================================================================================
@@ -1316,9 +1312,9 @@ static void DispatchMonitoredText(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* eve
     DispatchTextEvents(wrapper_view, event, characters);
 }
 
-static NSEvent* HandleMonitoredKeyEvent(View* view, NSEvent* event) {
-    auto const wrapper_view = view->impl->wrapper_view;
-    auto const filter = view->impl->keyboard_event_filter;
+static NSEvent* HandleMonitoredKeyEvent(View& view, NSEvent* event) {
+    auto const wrapper_view = view.impl->wrapper_view;
+    auto const filter = view.impl->keyboard_event_filter;
     if (!wrapper_view || !filter) return event;
 
     bool const is_down = [event type] == NSEventTypeKeyDown;
@@ -1346,9 +1342,9 @@ static NSEvent* HandleMonitoredKeyEvent(View* view, NSEvent* event) {
 
     // Ask whether this event is wanted. If not, return it so that it flows on through the responder chain to
     // the host (transport shortcuts etc.).
-    if (!filter(view, &key_event)) return event;
+    if (!filter(view, key_event)) return event;
 
-    DispatchEvent(view, &key_event);
+    DispatchEvent(view, key_event);
 
     // Only generate text while our window is key, i.e. the user is typing into us rather than into another
     // window in the host process.
@@ -1361,7 +1357,7 @@ static NSEvent* HandleMonitoredKeyEvent(View* view, NSEvent* event) {
 }
 
 Status
-windowing::SetWantsAllKeyboardEvents(View* view, bool wants_events, KeyboardEventFilter filter_function) {
+windowing::SetWantsAllKeyboardEvents(View& view, bool wants_events, KeyboardEventFilter filter_function) {
     // Captures keyboard input for a plugin window without stealing it from the host. Two mechanisms combine
     // (technique adapted from CPLUG, link below):
     //
@@ -1379,26 +1375,25 @@ windowing::SetWantsAllKeyboardEvents(View* view, bool wants_events, KeyboardEven
     // shortcuts keep working.
     //
     // https://github.com/Tremus/CPLUG/blob/master/src/cplug_extensions/window_osx.m
-    auto const impl = view->impl;
+    auto& impl = *view.impl;
 
-    if (impl->key_event_monitor) {
-        [NSEvent removeMonitor:impl->key_event_monitor];
-        [impl->key_event_monitor release];
-        impl->key_event_monitor = nil;
+    if (impl.key_event_monitor) {
+        [NSEvent removeMonitor:impl.key_event_monitor];
+        [impl.key_event_monitor release];
+        impl.key_event_monitor = nil;
     }
 
-    auto const window = [impl->wrapper_view window];
+    auto const window = [impl.wrapper_view window];
 
     if (!wants_events || !filter_function) {
-        impl->keyboard_event_filter = nullptr;
-        if (window && [window firstResponder] == impl->wrapper_view) [window makeFirstResponder:nil];
+        impl.keyboard_event_filter = nullptr;
+        if (window && [window firstResponder] == impl.wrapper_view) [window makeFirstResponder:nil];
         return Status::Success;
     }
 
-    impl->keyboard_event_filter = filter_function;
+    impl.keyboard_event_filter = filter_function;
 
-    if (window && [window firstResponder] != impl->wrapper_view)
-        [window makeFirstResponder:impl->wrapper_view];
+    if (window && [window firstResponder] != impl.wrapper_view) [window makeFirstResponder:impl.wrapper_view];
 
     NSEventMask const mask = NSEventMaskKeyDown | NSEventMaskKeyUp;
     id monitor = [NSEvent addLocalMonitorForEventsMatchingMask:mask
@@ -1406,7 +1401,7 @@ windowing::SetWantsAllKeyboardEvents(View* view, bool wants_events, KeyboardEven
                                                          return HandleMonitoredKeyEvent(view, event);
                                                        }];
 
-    impl->key_event_monitor = [monitor retain];
+    impl.key_event_monitor = [monitor retain];
     return Status::Success;
 }
 
@@ -1414,45 +1409,45 @@ windowing::SetWantsAllKeyboardEvents(View* view, bool wants_events, KeyboardEven
 // Timers and events
 // =========================================================================================================
 
-Status windowing::StartTimer(View* view, uintptr timer_id, f64 timeout) {
-    if (!view->impl->wrapper_view) return Status::UnknownError;
+Status windowing::StartTimer(View& view, uintptr timer_id, f64 timeout) {
+    if (!view.impl->wrapper_view) return Status::UnknownError;
 
     StopTimer(view, timer_id);
 
     auto const id_number = [NSNumber numberWithUnsignedLong:timer_id];
 
     auto const timer = [NSTimer timerWithTimeInterval:timeout
-                                               target:view->impl->wrapper_view
+                                               target:view.impl->wrapper_view
                                              selector:@selector(timerTick:)
                                              userInfo:id_number
                                               repeats:YES];
 
     [[NSRunLoop currentRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
 
-    view->impl->wrapper_view->user_timers[id_number] = timer;
+    view.impl->wrapper_view->user_timers[id_number] = timer;
 
     return Status::Success;
 }
 
-Status windowing::StopTimer(View* view, uintptr timer_id) {
-    if (!view->impl->wrapper_view) return Status::UnknownError;
+Status windowing::StopTimer(View& view, uintptr timer_id) {
+    if (!view.impl->wrapper_view) return Status::UnknownError;
 
     auto const id_number = [NSNumber numberWithUnsignedLong:timer_id];
-    NSTimer* const timer = view->impl->wrapper_view->user_timers[id_number];
+    NSTimer* const timer = view.impl->wrapper_view->user_timers[id_number];
 
     if (timer) {
         [timer invalidate];
-        [view->impl->wrapper_view->user_timers removeObjectForKey:id_number];
+        [view.impl->wrapper_view->user_timers removeObjectForKey:id_number];
         return Status::Success;
     }
 
     return Status::UnknownError;
 }
 
-Status windowing::SendEvent(View* view, Event const* event) {
-    switch (event->type) {
+Status windowing::SendEvent(View& view, Event const& event) {
+    switch (event.type) {
         case EventType::Client: {
-            auto const copied_event = *event;
+            auto const copied_event = event;
 
             auto const observer =
                 CFRunLoopObserverCreateWithHandler(nullptr,
@@ -1460,7 +1455,7 @@ Status windowing::SendEvent(View* view, Event const* event) {
                                                    false,
                                                    0,
                                                    ^(CFRunLoopObserverRef, CFRunLoopActivity) {
-                                                     DispatchEvent(view, &copied_event);
+                                                     DispatchEvent(view, copied_event);
                                                    });
 
             CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
@@ -1468,7 +1463,7 @@ Status windowing::SendEvent(View* view, Event const* event) {
             return Status::Success;
         }
 
-        case EventType::Close: [view->impl->window close]; return Status::Success;
+        case EventType::Close: [view.impl->window close]; return Status::Success;
 
         case EventType::Nothing:
         case EventType::Realize:
@@ -1501,22 +1496,22 @@ Status windowing::SendEvent(View* view, Event const* event) {
 // View properties
 // =========================================================================================================
 
-Status windowing::ObscureView(View* view) {
-    [view->impl->draw_view setNeedsDisplay:YES];
+Status windowing::ObscureView(View& view) {
+    [view.impl->draw_view setNeedsDisplay:YES];
     return Status::Success;
 }
 
-NativeView windowing::GetNativeView(View* view) { return (NativeView)view->impl->wrapper_view; }
+NativeView windowing::GetNativeView(View& view) { return (NativeView)view.impl->wrapper_view; }
 
-Status windowing::ViewStringChanged(View* view, StringHint key, char const* value) {
-    if (!view->impl->window) return Status::Success;
+Status windowing::ViewStringChanged(View& view, StringHint key, char const* value) {
+    if (!view.impl->window) return Status::Success;
 
     switch (key) {
         case StringHint::ClassName: return Status::Unsupported;
 
         case StringHint::WindowTitle:
             // An empty string is stored as null.
-            SetWindowTitle(view->impl->window, value ? value : "");
+            SetWindowTitle(view.impl->window, value ? value : "");
             break;
 
         case StringHint::Count: break;
@@ -1525,28 +1520,28 @@ Status windowing::ViewStringChanged(View* view, StringHint key, char const* valu
     return Status::Success;
 }
 
-f64 windowing::GetScaleFactor(View const* view) { return [ViewScreen(view) backingScaleFactor]; }
+f64 windowing::GetScaleFactor(View const& view) { return [ViewScreen(view) backingScaleFactor]; }
 
-static Status SetWindowSize(View* view, u32 width, u32 height) {
-    auto const impl = view->impl;
+static Status SetWindowSize(View& view, u32 width, u32 height) {
+    auto& impl = *view.impl;
 
     f64 const scale_factor = [ViewScreen(view) backingScaleFactor];
     CGSize const frame_size_pt = {width / scale_factor, height / scale_factor};
-    [impl->wrapper_view setFrameSize:frame_size_pt];
+    [impl.wrapper_view setFrameSize:frame_size_pt];
 
     auto const draw_px = NSMakeRect(0, 0, width, height);
-    auto const draw_pt = [impl->draw_view convertRectFromBacking:draw_px];
-    [impl->draw_view setFrameSize:draw_pt.size];
+    auto const draw_pt = [impl.draw_view convertRectFromBacking:draw_px];
+    [impl.draw_view setFrameSize:draw_pt.size];
 
-    if (impl->window) {
-        auto const frame_px = NSMakeRect(view->last_configure.x, view->last_configure.y, width, height);
+    if (impl.window) {
+        auto const frame_px = NSMakeRect(view.last_configure.x, view.last_configure.y, width, height);
         auto const frame_pt = NsRectToPoints(view, frame_px);
         auto const screen_pt = RectToScreen(frame_pt);
 
         // Resize the window to fit the new content rect.
-        auto const window_frame = [impl->window frameRectForContentRect:screen_pt];
-        [impl->window setFrame:window_frame display:NO];
-        [impl->window dispatchCurrentConfiguration];
+        auto const window_frame = [impl.window frameRectForContentRect:screen_pt];
+        [impl.window setFrame:window_frame display:NO];
+        [impl.window dispatchCurrentConfiguration];
     }
 
     auto const status = DispatchCurrentChildViewConfiguration(view);
@@ -1555,25 +1550,25 @@ static Status SetWindowSize(View* view, u32 width, u32 height) {
     // When those disagree (the view isn't in a window yet, or its window is between displays) the draw view
     // would be a different size to the wrapper: the GUI is drawn zoomed-in and cropped, or shrunk into a
     // corner, and autoresizing then preserves the difference. The draw view should always fill the wrapper.
-    if (impl->wrapper_view && impl->draw_view &&
-        !NSEqualRects([impl->draw_view frame], [impl->wrapper_view bounds]))
-        [impl->draw_view setFrame:[impl->wrapper_view bounds]];
+    if (impl.wrapper_view && impl.draw_view &&
+        !NSEqualRects([impl.draw_view frame], [impl.wrapper_view bounds]))
+        [impl.draw_view setFrame:[impl.wrapper_view bounds]];
 
     return status;
 }
 
-Status windowing::SetPositionHint(View* view, PositionHint hint, int x, int y) {
+Status windowing::SetPositionHint(View& view, PositionHint hint, int x, int y) {
     constexpr int k_s16_min = SmallestRepresentableValue<s16>();
     constexpr int k_s16_max = LargestRepresentableValue<s16>();
     if (x <= k_s16_min || x > k_s16_max || y <= k_s16_min || y > k_s16_max) return Status::BadParameter;
 
-    view->position_hints[ToInt(hint)].x = (s16)x;
-    view->position_hints[ToInt(hint)].y = (s16)y;
+    view.position_hints[ToInt(hint)].x = (s16)x;
+    view.position_hints[ToInt(hint)].y = (s16)y;
 
     return Status::Success;
 }
 
-Status windowing::SetSizeHint(View* view, SizeHint hint, u32 width, u32 height) {
+Status windowing::SetSizeHint(View& view, SizeHint hint, u32 width, u32 height) {
     if (auto const status = StoreSizeHint(view, hint, width, height); status != Status::Success)
         return status;
 
@@ -1609,16 +1604,16 @@ static NSCursor* NsCursorForType(CursorType cursor) {
     return nullptr;
 }
 
-Status windowing::SetCursor(View* view, CursorType cursor) {
-    auto const impl = view->impl;
+Status windowing::SetCursor(View& view, CursorType cursor) {
+    auto& impl = *view.impl;
     auto const ns_cursor = NsCursorForType(cursor);
     if (!ns_cursor) return Status::Failure;
 
     [ns_cursor retain];
-    [impl->cursor release];
-    impl->cursor = ns_cursor;
+    [impl.cursor release];
+    impl.cursor = ns_cursor;
 
-    if (impl->mouse_tracked) [ns_cursor set];
+    if (impl.mouse_tracked) [ns_cursor set];
 
     return Status::Success;
 }
@@ -1627,7 +1622,7 @@ Status windowing::SetCursor(View* view, CursorType cursor) {
 // Clipboard
 // =========================================================================================================
 
-Status windowing::Paste(View* view) {
+Status windowing::Paste(View& view) {
     Event const offer_event {
         .offer =
             {
@@ -1637,17 +1632,17 @@ Status windowing::Paste(View* view) {
             },
     };
 
-    DispatchEvent(view, &offer_event);
+    DispatchEvent(view, offer_event);
     return Status::Success;
 }
 
-u32 windowing::GetNumClipboardTypes(View const*) {
+u32 windowing::GetNumClipboardTypes(View const&) {
     auto const pasteboard = [NSPasteboard generalPasteboard];
 
     return pasteboard ? (u32)[[pasteboard types] count] : 0;
 }
 
-char const* windowing::GetClipboardType(View const*, u32 type_index) {
+char const* windowing::GetClipboardType(View const&, u32 type_index) {
     auto const pasteboard = [NSPasteboard generalPasteboard];
     if (!pasteboard) return nullptr;
 
@@ -1661,7 +1656,7 @@ char const* windowing::GetClipboardType(View const*, u32 type_index) {
     return mime_type ? [mime_type UTF8String] : [uti UTF8String];
 }
 
-Status windowing::AcceptOffer(View* view, DataOfferEvent const*, u32 type_index) {
+Status windowing::AcceptOffer(View& view, DataOfferEvent const&, u32 type_index) {
     auto const pasteboard = [NSPasteboard generalPasteboard];
     if (!pasteboard) return Status::BadParameter;
 
@@ -1678,11 +1673,11 @@ Status windowing::AcceptOffer(View* view, DataOfferEvent const*, u32 type_index)
             },
     };
 
-    DispatchEvent(view, &data_event);
+    DispatchEvent(view, data_event);
     return Status::Success;
 }
 
-void const* windowing::GetClipboard(View*, u32 type_index, usize* len) {
+void const* windowing::GetClipboard(View&, u32 type_index, usize* len) {
     *len = 0;
 
     auto const pasteboard = [NSPasteboard generalPasteboard];
@@ -1698,7 +1693,7 @@ void const* windowing::GetClipboard(View*, u32 type_index, usize* len) {
     return [data bytes];
 }
 
-Status windowing::SetClipboard(View*, char const* type, void const* data, usize len) {
+Status windowing::SetClipboard(View&, char const* type, void const* data, usize len) {
     auto const pasteboard = [NSPasteboard generalPasteboard];
     auto const mime_type = [NSString stringWithUTF8String:type ? type : "text/plain"];
     if (!mime_type) return Status::BadParameter;
@@ -1719,8 +1714,8 @@ Status windowing::SetClipboard(View*, char const* type, void const* data, usize 
 // OpenGL backend
 // =========================================================================================================
 
-static void EnsureHint(View* view, ViewHint hint, int value) {
-    if (view->hints[ToInt(hint)] == k_hint_dont_care) view->hints[ToInt(hint)] = value;
+static void EnsureHint(View& view, ViewHint hint, int value) {
+    if (view.hints[ToInt(hint)] == k_hint_dont_care) view.hints[ToInt(hint)] = value;
 }
 
 @interface OPENGL_VIEW_CLASS : NSOpenGLView
@@ -1743,12 +1738,12 @@ static void EnsureHint(View* view, ViewHint hint, int value) {
                                                                            : NSOpenGLProfileVersion3_2Core));
 
     // Unset attributes get a default: there's no GLX_DONT_CARE equivalent on macOS.
-    EnsureHint(windowing_view, ViewHint::DepthBits, 0);
-    EnsureHint(windowing_view, ViewHint::StencilBits, 0);
-    EnsureHint(windowing_view, ViewHint::Samples, 1);
-    EnsureHint(windowing_view, ViewHint::SampleBuffers, windowing_view->hints[ToInt(ViewHint::Samples)] > 0);
-    EnsureHint(windowing_view, ViewHint::DoubleBuffer, 1);
-    EnsureHint(windowing_view, ViewHint::SwapInterval, 1);
+    EnsureHint(*windowing_view, ViewHint::DepthBits, 0);
+    EnsureHint(*windowing_view, ViewHint::StencilBits, 0);
+    EnsureHint(*windowing_view, ViewHint::Samples, 1);
+    EnsureHint(*windowing_view, ViewHint::SampleBuffers, windowing_view->hints[ToInt(ViewHint::Samples)] > 0);
+    EnsureHint(*windowing_view, ViewHint::DoubleBuffer, 1);
+    EnsureHint(*windowing_view, ViewHint::SwapInterval, 1);
 
     auto const color_size = (u32)(windowing_view->hints[ToInt(ViewHint::RedBits)] +
                                   windowing_view->hints[ToInt(ViewHint::BlueBits)] +
@@ -1802,41 +1797,41 @@ static void EnsureHint(View* view, ViewHint hint, int value) {
 
 @end
 
-static Status GlCreate(View* view) {
-    auto const impl = view->impl;
+static Status GlCreate(View& view) {
+    auto& impl = *view.impl;
 
     // The ivar is set before the view is initialised because -initWithFrame: reads it.
     auto const draw_view = [OPENGL_VIEW_CLASS alloc];
-    draw_view->windowing_view = view;
-    [draw_view initWithFrame:[impl->wrapper_view bounds]];
-    if (view->hints[ToInt(ViewHint::Resizable)])
+    draw_view->windowing_view = &view;
+    [draw_view initWithFrame:[impl.wrapper_view bounds]];
+    if (view.hints[ToInt(ViewHint::Resizable)])
         [draw_view setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
     else
         [draw_view setAutoresizingMask:NSViewNotSizable];
 
-    impl->draw_view = draw_view;
+    impl.draw_view = draw_view;
     return Status::Success;
 }
 
-static void GlDestroy(View* view) {
-    auto const draw_view = (OPENGL_VIEW_CLASS*)view->impl->draw_view;
+static void GlDestroy(View& view) {
+    auto const draw_view = (OPENGL_VIEW_CLASS*)view.impl->draw_view;
 
     [draw_view removeFromSuperview];
     [draw_view release];
 
-    view->impl->draw_view = nil;
+    view.impl->draw_view = nil;
 }
 
-static Status GlEnter(View* view, ExposeEvent const*) {
-    auto const draw_view = (OPENGL_VIEW_CLASS*)view->impl->draw_view;
+static Status GlEnter(View& view, ExposeEvent const*) {
+    auto const draw_view = (OPENGL_VIEW_CLASS*)view.impl->draw_view;
     if (!draw_view) return Status::Failure;
 
     [[draw_view openGLContext] makeCurrentContext];
     return Status::Success;
 }
 
-static Status GlLeave(View* view, ExposeEvent const* expose) {
-    auto const draw_view = (OPENGL_VIEW_CLASS*)view->impl->draw_view;
+static Status GlLeave(View& view, ExposeEvent const* expose) {
+    auto const draw_view = (OPENGL_VIEW_CLASS*)view.impl->draw_view;
 
     if (expose) [[draw_view openGLContext] flushBuffer];
 
@@ -1845,7 +1840,7 @@ static Status GlLeave(View* view, ExposeEvent const* expose) {
     return Status::Success;
 }
 
-Backend const* windowing::GlBackend() {
+Backend const& windowing::GlBackend() {
     static constexpr Backend k_backend {
         .configure = StubConfigure,
         .create = GlCreate,
@@ -1854,7 +1849,7 @@ Backend const* windowing::GlBackend() {
         .leave = GlLeave,
     };
 
-    return &k_backend;
+    return k_backend;
 }
 
 // =========================================================================================================
@@ -1884,32 +1879,32 @@ Backend const* windowing::GlBackend() {
 
 @end
 
-static Status StubViewCreate(View* view) {
-    auto const impl = view->impl;
+static Status StubViewCreate(View& view) {
+    auto& impl = *view.impl;
     auto const draw_view = [STUB_VIEW_CLASS alloc];
 
-    draw_view->windowing_view = view;
-    [draw_view initWithFrame:NSMakeRect(0, 0, view->last_configure.width, view->last_configure.height)];
+    draw_view->windowing_view = &view;
+    [draw_view initWithFrame:NSMakeRect(0, 0, view.last_configure.width, view.last_configure.height)];
 
-    if (view->hints[ToInt(ViewHint::Resizable)])
+    if (view.hints[ToInt(ViewHint::Resizable)])
         [draw_view setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
     else
         [draw_view setAutoresizingMask:NSViewNotSizable];
 
-    impl->draw_view = draw_view;
+    impl.draw_view = draw_view;
     return Status::Success;
 }
 
-static void StubViewDestroy(View* view) {
-    auto const draw_view = (STUB_VIEW_CLASS*)view->impl->draw_view;
+static void StubViewDestroy(View& view) {
+    auto const draw_view = (STUB_VIEW_CLASS*)view.impl->draw_view;
 
     [draw_view removeFromSuperview];
     [draw_view release];
 
-    view->impl->draw_view = nil;
+    view.impl->draw_view = nil;
 }
 
-Backend const* windowing::StubBackend() {
+Backend const& windowing::StubBackend() {
     static constexpr Backend k_backend {
         .configure = StubConfigure,
         .create = StubViewCreate,
@@ -1918,5 +1913,5 @@ Backend const* windowing::StubBackend() {
         .leave = StubLeave,
     };
 
-    return &k_backend;
+    return k_backend;
 }
