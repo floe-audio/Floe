@@ -589,7 +589,7 @@ struct D3d11Renderer : public NativeRenderer {
         auto& renderer = *(D3d11Renderer*)context;
         renderer.can_start_frame.Store(1, StoreMemoryOrder::SequentiallyConsistent);
         WakeWaitingThreads(renderer.can_start_frame, NumWaitingThreads::All);
-        // The windowing library draws when Windows asks it to paint.
+        // The windowing layer draws when Windows asks it to paint.
         if (renderer.redraw_wanted.Exchange(0, RmwMemoryOrder::SequentiallyConsistent))
             InvalidateRect(renderer.window, nullptr, FALSE);
     }

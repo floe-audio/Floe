@@ -25,7 +25,7 @@
 //
 #include <vulkan/vulkan_xcb.h>
 
-// The windowing library's connection, which created the window. X11's headers define lots of common names.
+// The windowing layer's connection, which created the window. X11's headers define lots of common names.
 using Display = struct _XDisplay; // NOLINT(bugprone-reserved-identifier)
 extern "C" int XSync(Display*, int discard);
 
@@ -202,7 +202,7 @@ static ErrorCodeOr<void> Check(VulkanDevice& device, VkResult result, char const
 
 // Can be called from any thread.
 static void RequestWindowRedraw(VulkanDevice& device, xcb_window_t window) {
-    // The windowing library draws when it gets an Expose event. Events are always sent as 32 bytes.
+    // The windowing layer draws when it gets an Expose event. Events are always sent as 32 bytes.
     alignas(xcb_expose_event_t) Array<u8, 32> event {};
     static_assert(sizeof(xcb_expose_event_t) <= sizeof(event));
     *(xcb_expose_event_t*)(void*)event.data = {
