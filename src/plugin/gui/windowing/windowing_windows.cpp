@@ -10,7 +10,6 @@
 
 #include <windows.h>
 //
-#include <math.h>
 #include <stdlib.h>
 #include <windowsx.h>
 
@@ -676,7 +675,7 @@ static LRESULT HandleMessage(View& view, UINT message, WPARAM w_param, LPARAM l_
 }
 
 Status windowing::StartTimer(View& view, uintptr id, f64 timeout) {
-    auto const milliseconds = (UINT)floor(timeout * 1000.0);
+    auto const milliseconds = (UINT)Floor(timeout * 1000.0);
 
     SetTimer(view.impl->hwnd, k_user_timer_min + id, milliseconds, nullptr);
     return Status::Success;

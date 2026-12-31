@@ -6,8 +6,6 @@
 
 // Derived from pugl (https://github.com/lv2/pugl).
 
-#include <limits.h>
-#include <math.h>
 #include <stdlib.h>
 #include <sys/select.h>
 #include <time.h>
@@ -173,9 +171,8 @@ static f64 DisplayScaleFactor(Display* display) {
             char* type = nullptr;
             if (XrmGetResource(database, "Xft.dpi", "Xft.Dpi", &type, &value)) {
                 if (!type || NullTermStringsEqual(type, "String")) {
-                    char* end = nullptr;
-                    auto const xft_dpi = strtod(value.addr, &end);
-                    if (xft_dpi > 0.0 && xft_dpi < HUGE_VAL) dpi = xft_dpi;
+                    auto const xft_dpi = ParseFloat(FromNullTerminated(value.addr));
+                    if (xft_dpi && *xft_dpi > 0.0) dpi = *xft_dpi;
                 }
             }
 
@@ -700,7 +697,7 @@ static Optional<Span<Atom>> GetAtomProperty(View const& view, Window window, Ato
                            window,
                            property,
                            0,
-                           LONG_MAX,
+                           LargestRepresentableValue<long>(),
                            False,
                            XA_ATOM,
                            &actual_type,
@@ -1066,7 +1063,7 @@ Status windowing::SetWantsAllKeyboardEvents(View& view, bool wants_events, Keybo
 Status windowing::StartTimer(View& view, uintptr id, f64 timeout) {
     if (view.impl->sync_supported) {
         XSyncValue value;
-        XSyncIntToValue(&value, (int)floor(timeout * 1000.0));
+        XSyncIntToValue(&value, (int)Floor(timeout * 1000.0));
 
         auto& impl = *view.impl;
         auto const display = impl.display;
@@ -1138,10 +1135,10 @@ static XEvent EventToXEvent(View const& view, Event const& event) {
 
     switch (event.type) {
         case EventType::Expose: {
-            auto const x = floor((f64)event.expose.x);
-            auto const y = floor((f64)event.expose.y);
-            auto const width = ceil((f64)(event.expose.x + event.expose.width)) - x;
-            auto const height = ceil((f64)(event.expose.y + event.expose.height)) - y;
+            auto const x = Floor((f64)event.expose.x);
+            auto const y = Floor((f64)event.expose.y);
+            auto const width = Ceil((f64)(event.expose.x + event.expose.width)) - x;
+            auto const height = Ceil((f64)(event.expose.y + event.expose.height)) - y;
 
             xevent.xexpose.type = k_x11_expose;
             xevent.xexpose.serial = 0;
