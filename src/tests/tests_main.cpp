@@ -162,6 +162,7 @@ ErrorCodeOr<int> Main(ArgsCstr args) {
         GithubActionsAnnotationsOutputPath,
         TestFilesFolderPath,
         ClapPluginPath,
+        AllowWindowsOnScreen,
         Count,
     };
 
@@ -224,6 +225,15 @@ ErrorCodeOr<int> Main(ArgsCstr args) {
             .required = false,
             .num_values = 1,
         },
+        {
+            .id = (u32)CommandLineArgId::AllowWindowsOnScreen,
+            .key = "allow-windows-on-screen",
+            .description =
+                "Also run the tests that open real windows. They're skipped by default because they get in the way of whoever is using the computer, and need a working display and graphics driver.",
+            .value_type = "flag",
+            .required = false,
+            .num_values = 0,
+        },
     });
 
     ArenaStartingFixed<1000> arena {PageAllocator::Instance()};
@@ -269,6 +279,7 @@ ErrorCodeOr<int> Main(ArgsCstr args) {
                 cli_args[ToInt(CommandLineArgId::GithubActionsAnnotationsOutputPath)].Value(),
             .test_files_folder = cli_args[ToInt(CommandLineArgId::TestFilesFolderPath)].Value(),
             .clap_plugin_path = cli_args[ToInt(CommandLineArgId::ClapPluginPath)].Value(),
+            .allow_windows_on_screen = cli_args[ToInt(CommandLineArgId::AllowWindowsOnScreen)].was_provided,
         });
 }
 

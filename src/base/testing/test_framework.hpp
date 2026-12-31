@@ -200,6 +200,7 @@ struct Tester {
     CaptureScope* last_capture {};
     u64 random_seed = RandomSeed();
     String clap_plugin_path {};
+    bool allow_windows_on_screen {}; // If false, skip tests that open real windows.
 
     // private
     Arena arena {PageAllocator::Instance()};
@@ -250,6 +251,7 @@ struct RunTestConfig {
     Optional<String> gha_annotations_output_path;
     Optional<String> test_files_folder;
     Optional<String> clap_plugin_path;
+    bool allow_windows_on_screen;
 };
 int RunAllTests(Tester& tester, RunTestConfig const& config);
 void Check(Tester& tester,
