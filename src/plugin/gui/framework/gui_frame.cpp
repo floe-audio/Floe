@@ -13,6 +13,7 @@ void GuiFrameInput::Reset() {
     keys = {};
     Clear(clipboard_text);
     Clear(input_utf32_chars);
+    dropped_files.Clear();
 }
 
 FilePickerDialogOptions::FileFilter FilePickerDialogOptions::FileFilter::Clone(Allocator& a) const {

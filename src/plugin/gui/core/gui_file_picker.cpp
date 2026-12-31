@@ -203,6 +203,14 @@ ErrorCodeOr<OwnedString> ReadLicenseFile(LicenseFileRead const& request) {
     return OwnedString::FromOwnedAllocation(TRY(file.ReadWholeFile(Malloc::Instance())));
 }
 
+void RequestLicenseFileRead(LicenseFileReadOperation& license_file_read,
+                            ThreadPool& thread_pool,
+                            String path) {
+    auto& pending = NewRequest(license_file_read);
+    pending.request = {.path = pending.arena.Clone(path)};
+    Submit(license_file_read, thread_pool, pending);
+}
+
 void ApplyLicenseFileOnceRead(LicenseFileReadOperation& license_file_read,
                               package::InstallJobs& package_install_jobs,
                               ThreadPool& thread_pool) {
@@ -244,9 +252,7 @@ void CheckForFilePickerResults(GuiFrameInput const& frame_input,
         }
         case FilePickerStateType::LoadLicenseFile: {
             auto const& license_path = frame_input.file_picker_results.First();
-            auto& pending = NewRequest(context.license_file_read);
-            pending.request = {.path = pending.arena.Clone(license_path)};
-            Submit(context.license_file_read, context.thread_pool, pending);
+            RequestLicenseFileRead(context.license_file_read, context.thread_pool, license_path);
             RememberPickedFileFolder(store, k_load_license_last_path_store_id, license_path);
             break;
         }

@@ -148,6 +148,10 @@ struct GuiFrameInput {
     // was set to.
     ArenaAppendList<String> file_picker_results {};
 
+    // Paths of the files and folders that were dropped on the window from another program. Cleared every
+    // frame.
+    ArenaAppendList<String> dropped_files {};
+
     BoundedString<64> requested_screenshot_id_name {};
     BoundedString<256> requested_screenshot_output_path {};
     bool requested_screenshot_full_window {};

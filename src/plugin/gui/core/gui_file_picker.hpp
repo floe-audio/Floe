@@ -46,6 +46,10 @@ using LicenseFileReadOperation = AsyncOperation<LicenseFileRead, ErrorCodeOr<Own
 
 ErrorCodeOr<OwnedString> ReadLicenseFile(LicenseFileRead const& request);
 
+void RequestLicenseFileRead(LicenseFileReadOperation& license_file_read,
+                            ThreadPool& thread_pool,
+                            String path);
+
 void ApplyLicenseFileOnceRead(LicenseFileReadOperation& license_file_read,
                               package::InstallJobs& package_install_jobs,
                               ThreadPool& thread_pool);

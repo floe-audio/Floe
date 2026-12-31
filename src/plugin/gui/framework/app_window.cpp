@@ -522,7 +522,17 @@ static void DestroyRenderer(AppWindow& window) {
 
 // Data offer is where we decide if we want to accept data from the OS.
 static bool EventDataOffer(AppWindow& window, windowing::DataOfferEvent const& data_offer) {
-    if (data_offer.clipboard != windowing::Clipboard::General) return false;
+    if (data_offer.clipboard == windowing::Clipboard::Drag) {
+        // We don't find out which files they are until they're dropped, so we accept any. This is called for
+        // every movement of the drag, and nothing we draw depends on it, so there's no need for a new frame.
+        for (auto const type_index :
+             Range(windowing::GetNumClipboardTypes(*window.view, data_offer.clipboard)))
+            if (NullTermStringsEqual(
+                    windowing::GetClipboardType(*window.view, data_offer.clipboard, type_index),
+                    "text/uri-list"))
+                windowing::AcceptOffer(*window.view, data_offer, type_index);
+        return false;
+    }
 
     bool result = false;
     for (auto const type_index : Range(windowing::GetNumClipboardTypes(*window.view, data_offer.clipboard))) {
@@ -550,6 +560,12 @@ static bool EventData(AppWindow& window, windowing::DataEvent const& data_event)
             Assign(window.frame_state.clipboard_text, String {(char const*)data.data, data.size});
             return true;
         }
+    } else if (NullTermStringsEqual(type, "text/uri-list")) {
+        auto const data = windowing::GetClipboard(*window.view, data_event.clipboard, type_index);
+        auto& arena = window.frame_state.event_arena;
+        for (auto const path : windowing::FilePathsFromUriList({(char const*)data.data, data.size}, arena))
+            window.frame_state.dropped_files.Append(arena, path);
+        return window.frame_state.dropped_files.size != 0;
     }
     return false;
 }
@@ -591,6 +607,7 @@ static void ClearImpermanentState(GuiFrameInput& frame_state) {
     }
 
     frame_state.file_picker_results.Clear();
+    frame_state.dropped_files.Clear();
     frame_state.input_utf32_chars = {};
     frame_state.mouse_scroll_delta_in_lines = 0;
     Clear(frame_state.clipboard_text);
@@ -1427,6 +1444,10 @@ ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine) {
                     return ErrorCode {AppWindowErrorCode::UnknownError};
             }
             window.double_click_time_ms = native::DoubleClickTimeMs(window);
+
+            if (auto const status = windowing::SetAcceptsFileDrops(*window.view, true);
+                status != windowing::Status::Success)
+                LogWarning(ModuleName::Gui, "File drops are unavailable: {}", ToInt(status));
         }
 
         // Start timers if needed.

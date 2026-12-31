@@ -15,6 +15,7 @@
 #include "clap_interface/plugin.hpp"
 #include "engine/engine.hpp"
 #include "gui/core/custom_icons.hpp"
+#include "gui/core/gui_dropped_files.hpp"
 #include "gui/core/gui_file_picker.hpp"
 #include "gui/core/gui_frame_context.hpp"
 #include "gui/core/gui_library_images.hpp"
@@ -480,6 +481,14 @@ void GuiUpdate(GuiState& g) {
                                   .notifications = g.notifications,
                                   .save_preset_panel_state = g.save_preset_panel_state,
                               });
+
+    HandleDroppedFiles(frame_input.dropped_files,
+                       {
+                           .engine = g.engine,
+                           .prefs = g.prefs,
+                           .license_file_read = g.license_file_read,
+                           .notifications = g.notifications,
+                       });
 
     CreateFontsIfNeeded(g.fonts.atlas, g.shared_engine_systems.thread_pool);
 

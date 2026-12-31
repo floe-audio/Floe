@@ -1692,6 +1692,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "gui/controls/gui_spectrum.cpp",
             "gui/controls/gui_waveform.cpp",
             "gui/core/gui_actions.cpp",
+            "gui/core/gui_dropped_files.cpp",
             "gui/core/gui_file_picker.cpp",
             "gui/core/gui_library_images.cpp",
             "gui/core/gui_prefs.cpp",

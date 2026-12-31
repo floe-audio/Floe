@@ -43,6 +43,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterDebugTests)                                                                                    \
     X(RegisterDefaultPresetTests)                                                                            \
     X(RegisterDistortionTests)                                                                               \
+    X(RegisterDroppedFilesTests)                                                                             \
     X(RegisterUndoHistoryTests)                                                                              \
     X(RegisterEncryptedPackageTests)                                                                         \
     X(RegisterEngineTests)                                                                                   \
