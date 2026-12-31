@@ -188,7 +188,7 @@ void windowing::InitApplication() {
     FreeLibrary(user32);
 }
 
-void* windowing::GetNativeDisplay(View&) { return nullptr; }
+void* windowing::GetNativeDisplay(View const&) { return nullptr; }
 
 ViewInternals* windowing::InitViewInternals() { return (ViewInternals*)calloc(1, sizeof(ViewInternals)); }
 
@@ -340,7 +340,7 @@ static Mods CurrentMods() {
 
 static f64 MessageTimeSeconds() { return (f64)GetMessageTime() / 1e3; }
 
-static void InitMouseEvent(Event& event, View& view, u32 button, bool press, LPARAM l_param) {
+static void InitMouseEvent(Event& event, View const& view, u32 button, bool press, LPARAM l_param) {
     POINT root_position = {GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param)};
     ClientToScreen(view.impl->hwnd, &root_position);
 
@@ -359,7 +359,7 @@ static void InitMouseEvent(Event& event, View& view, u32 button, bool press, LPA
     event.button.button = button;
 }
 
-static void InitScrollEvent(Event& event, View& view, LPARAM l_param) {
+static void InitScrollEvent(Event& event, View const& view, LPARAM l_param) {
     POINT position = {GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param)};
     ScreenToClient(view.impl->hwnd, &position);
 
@@ -394,7 +394,7 @@ static u32 DecodeUtf16(wchar_t const* buf, int len) {
     return first_unit;
 }
 
-static void InitKeyEvent(KeyEvent& event, View& view, bool press, WPARAM w_param, LPARAM l_param) {
+static void InitKeyEvent(KeyEvent& event, View const& view, bool press, WPARAM w_param, LPARAM l_param) {
     POINT client_position = {0, 0};
     GetCursorPos(&client_position);
 
@@ -457,7 +457,7 @@ static bool InitCharEvent(Event& event, View& view, WPARAM w_param, LPARAM l_par
     return true;
 }
 
-static RECT HandleConfigure(View& view, Event& event) {
+static RECT HandleConfigure(View const& view, Event& event) {
     RECT rect;
     GetClientRect(view.impl->hwnd, &rect);
     MapWindowPoints(view.impl->hwnd, view.parent ? (HWND)view.parent : HWND_DESKTOP, (LPPOINT)&rect, 2);
@@ -770,7 +770,7 @@ Status windowing::ObscureView(View& view) {
     return StatusFromBool(InvalidateRect(view.impl->hwnd, nullptr, FALSE));
 }
 
-NativeView windowing::GetNativeView(View& view) { return (NativeView)view.impl->hwnd; }
+NativeView windowing::GetNativeView(View const& view) { return (NativeView)view.impl->hwnd; }
 
 Status windowing::ViewStringChanged(View& view, StringHint key, char const* value) {
     if (!view.impl->hwnd) return Status::Success;
@@ -789,7 +789,7 @@ Status windowing::ViewStringChanged(View& view, StringHint key, char const* valu
     return Status::Success;
 }
 
-static RECT AdjustedWindowRect(View& view, long x, long y, long width, long height) {
+static RECT AdjustedWindowRect(View const& view, long x, long y, long width, long height) {
     auto const flags = WindowFlags(view);
     auto const ex_flags = WindowExFlags(view);
 
@@ -802,7 +802,7 @@ f64 windowing::GetScaleFactor(View const& view) {
     return view.impl->scale_factor > 0.0 ? view.impl->scale_factor : ViewScaleFactor(view);
 }
 
-static Status SetWindowSize(View& view, u32 width, u32 height) {
+static Status SetWindowSize(View const& view, u32 width, u32 height) {
     auto const rect =
         AdjustedWindowRect(view, view.last_configure.x, view.last_configure.y, (long)width, (long)height);
 

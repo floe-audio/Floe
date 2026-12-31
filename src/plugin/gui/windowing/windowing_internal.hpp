@@ -94,7 +94,7 @@ u32 DecodeUtf8(u8 const* buf);
 Mods FilterMods(Mods state, Key key);
 
 // Checks that a view is ready to be realized by the platform implementation.
-Status PreRealize(View& view);
+Status PreRealize(View const& view);
 
 // Dispatches an event that has no fields other than its type.
 Status DispatchSimpleEvent(View& view, EventType type);

@@ -165,13 +165,13 @@ static NSPoint NsPointFromPoints(View const& view, NSPoint point) {
     return NSMakePoint(point.x * scale_factor, point.y * scale_factor);
 }
 
-static NSSize SizePoints(View& view, u16 width, u16 height) {
+static NSSize SizePoints(View const& view, u16 width, u16 height) {
     f64 const scale_factor = [ViewScreen(view) backingScaleFactor];
 
     return NSMakeSize(width / scale_factor, height / scale_factor);
 }
 
-static ViewStyleFlags CurrentViewStyleFlags(View& view) {
+static ViewStyleFlags CurrentViewStyleFlags(View const& view) {
     auto const is_resizing = view.resizing;
 
     if (!view.impl->window) return is_resizing ? k_view_style_resizing : 0u;
@@ -974,7 +974,7 @@ void windowing::InitApplication() {
     [[NSApplication sharedApplication] setActivationPolicy:NSApplicationActivationPolicyRegular];
 }
 
-void* windowing::GetNativeDisplay(View&) { return nullptr; }
+void* windowing::GetNativeDisplay(View const&) { return nullptr; }
 
 f64 windowing::GetTime() {
     mach_timebase_info_data_t base;
@@ -1501,7 +1501,7 @@ Status windowing::ObscureView(View& view) {
     return Status::Success;
 }
 
-NativeView windowing::GetNativeView(View& view) { return (NativeView)view.impl->wrapper_view; }
+NativeView windowing::GetNativeView(View const& view) { return (NativeView)view.impl->wrapper_view; }
 
 Status windowing::ViewStringChanged(View& view, StringHint key, char const* value) {
     if (!view.impl->window) return Status::Success;

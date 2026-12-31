@@ -250,9 +250,9 @@ ViewInternals* windowing::InitViewInternals() {
     return impl;
 }
 
-void* windowing::GetNativeDisplay(View& view) { return view.impl->display; }
+void* windowing::GetNativeDisplay(View const& view) { return view.impl->display; }
 
-static Status PollX11Socket(View& view, f64 timeout) {
+static Status PollX11Socket(View const& view, f64 timeout) {
     if (XPending(view.impl->display) > 0) return Status::Success;
 
     auto const fd = ConnectionNumber(view.impl->display);
@@ -332,7 +332,7 @@ static Status UpdateSizeHints(View const& view) {
     return Status::Success;
 }
 
-static Status DefineCursorName(View& view, char const* name) {
+static Status DefineCursorName(View const& view, char const* name) {
     auto& impl = *view.impl;
     auto const display = view.impl->display;
 
@@ -688,7 +688,7 @@ static Mods TranslateModifiers(unsigned x_state) {
 }
 
 static Status
-GetAtomProperty(View& view, Window window, Atom property, unsigned long* num_values, Atom** values) {
+GetAtomProperty(View const& view, Window window, Atom property, unsigned long* num_values, Atom** values) {
     Atom actual_type = 0;
     auto actual_format = 0;
     unsigned long bytes_after = 0;
@@ -714,7 +714,7 @@ static X11Clipboard* SelectionClipboard(View& view, Atom selection) {
 }
 
 static Status
-SetClipboardFormats(View& view, X11Clipboard& board, unsigned long num_formats, Atom const* formats) {
+SetClipboardFormats(View const& view, X11Clipboard& board, unsigned long num_formats, Atom const* formats) {
     for (auto const format_index : Range(board.num_formats)) {
         free(board.format_strings[format_index]);
         board.format_strings[format_index] = nullptr;
@@ -779,7 +779,7 @@ SetClipboardFormats(View& view, X11Clipboard& board, unsigned long num_formats, 
     return Status::Success;
 }
 
-static Event TranslateClientMessage(View& view, XClientMessageEvent message) {
+static Event TranslateClientMessage(View const& view, XClientMessageEvent message) {
     auto const display = view.impl->display;
     auto const& atoms = view.impl->atoms;
     Event event {.any = {.type = EventType::Nothing, .flags = 0}};
@@ -804,7 +804,7 @@ static Event TranslateClientMessage(View& view, XClientMessageEvent message) {
     return event;
 }
 
-static ViewStyleFlags CurrentViewStyleFlags(View& view) {
+static ViewStyleFlags CurrentViewStyleFlags(View const& view) {
     auto const& atoms = view.impl->atoms;
 
     unsigned long num_hints = 0;
@@ -839,7 +839,7 @@ static ViewStyleFlags CurrentViewStyleFlags(View& view) {
     return state;
 }
 
-static Event CurrentConfiguration(View& view) {
+static Event CurrentConfiguration(View const& view) {
     auto const display = view.impl->display;
 
     XWindowAttributes attributes;
@@ -862,7 +862,7 @@ static Event CurrentConfiguration(View& view) {
     return configure_event;
 }
 
-static Event MakeConfigureEvent(View& view) {
+static Event MakeConfigureEvent(View const& view) {
     auto event = view.impl->pending_configure;
 
     if (event.type != EventType::Configure)
@@ -875,7 +875,7 @@ static Event MakeConfigureEvent(View& view) {
     return event;
 }
 
-static Event TranslatePropertyNotify(View& view, XPropertyEvent message) {
+static Event TranslatePropertyNotify(View const& view, XPropertyEvent message) {
     auto const& atoms = view.impl->atoms;
     Event event {.any = {.type = EventType::Nothing, .flags = 0}};
 
@@ -1036,7 +1036,7 @@ static Event TranslateEvent(View& view, XEvent xevent) {
     return event;
 }
 
-static Status GrabFocus(View& view) {
+static Status GrabFocus(View const& view) {
     auto& impl = *view.impl;
     auto const display = view.impl->display;
     XWindowAttributes attributes {};
@@ -1133,7 +1133,7 @@ Status windowing::StopTimer(View& view, uintptr id) {
     return Status::Failure;
 }
 
-static XEvent EventToXEvent(View& view, Event const& event) {
+static XEvent EventToXEvent(View const& view, Event const& event) {
     XEvent xevent {};
     xevent.xany.send_event = True;
 
@@ -1242,7 +1242,7 @@ static void MergeExposeEvents(ExposeEvent& dst, ExposeEvent const& src) {
     }
 }
 
-static Status RetrieveSelection(View& view, Atom property, Atom type, Blob& result) {
+static Status RetrieveSelection(View const& view, Atom property, Atom type, Blob& result) {
     unsigned char* value = nullptr;
     Atom actual_type = 0;
     auto actual_format = 0;
@@ -1572,7 +1572,7 @@ Status windowing::ObscureView(View& view) {
     return ObscureRegion(view, 0, 0, view.last_configure.width, view.last_configure.height);
 }
 
-NativeView windowing::GetNativeView(View& view) { return (NativeView)view.impl->window; }
+NativeView windowing::GetNativeView(View const& view) { return (NativeView)view.impl->window; }
 
 Status windowing::ViewStringChanged(View& view, StringHint key, char const* value) {
     auto const display = view.impl->display;
@@ -1604,7 +1604,7 @@ Status windowing::ViewStringChanged(View& view, StringHint key, char const* valu
 
 f64 windowing::GetScaleFactor(View const& view) { return view.impl->scale_factor; }
 
-static Status SetWindowSize(View& view, u32 width, u32 height) {
+static Status SetWindowSize(View const& view, u32 width, u32 height) {
     return !view.impl->window ? Status::Success
                               : StatusFromXlibReturnCode(
                                     XResizeWindow(view.impl->display, view.impl->window, width, height));

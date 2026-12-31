@@ -40,7 +40,7 @@ UiSize DefaultClapSize(void*) {
 
 // NOTE: this is the X11 virtual screen, which spans all monitors in a multi-monitor setup. Per-monitor
 // bounds would need XRandR.
-Optional<UiSize> ScreenSizeClapPixels(windowing::View* view, void*) {
+Optional<UiSize> ScreenSizeClapPixels(windowing::View const* view, void*) {
     if (!view) return k_nullopt;
     auto display = (Display*)windowing::GetNativeDisplay(*view);
 
@@ -155,7 +155,7 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
     return k_success;
 }
 
-int DisplayFd(windowing::View& view) {
+int DisplayFd(windowing::View const& view) {
     auto display = (Display*)windowing::GetNativeDisplay(view);
     return ConnectionNumber(display);
 }

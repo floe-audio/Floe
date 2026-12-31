@@ -151,10 +151,10 @@ f64 ScaleFactor(AppWindow const& window, void* native_parent_hint);
 UiSize DefaultClapSize(void* native_window);
 
 // CLAP pixels. native_window is a best-effort hint for which monitor; may be null. So may view.
-Optional<UiSize> ScreenSizeClapPixels(windowing::View* view, void* native_window);
+Optional<UiSize> ScreenSizeClapPixels(windowing::View const* view, void* native_window);
 
 // Linux only
-int DisplayFd(windowing::View& view);
+int DisplayFd(windowing::View const& view);
 
 } // namespace native
 

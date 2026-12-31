@@ -522,11 +522,11 @@ Status Update(View& view, f64 timeout);
 
 // X11: a pointer to the view's Display. Each view has its own connection to the X server.
 // Other platforms: null.
-void* GetNativeDisplay(View& view);
+void* GetNativeDisplay(View const& view);
 
 // The handle is opaque user data: it's not interpreted in any way.
 void SetHandle(View& view, void* handle);
-void* GetHandle(View& view);
+void* GetHandle(View const& view);
 
 // Must be called before Realize().
 Status SetBackend(View& view, Backend const& backend);
@@ -576,7 +576,7 @@ Status Hide(View& view);
 bool GetVisible(View const& view);
 
 // Returns 0 if the view is not realized.
-NativeView GetNativeView(View& view);
+NativeView GetNativeView(View const& view);
 
 // Requests a redisplay of the entire view: an Expose event will be dispatched later. If called from within
 // the event handler, the expose should arrive at the end of the current event loop iteration, though this is

@@ -64,7 +64,7 @@ void FreeView(View& view) {
 
 void SetHandle(View& view, void* handle) { view.handle = handle; }
 
-void* GetHandle(View& view) { return view.handle; }
+void* GetHandle(View const& view) { return view.handle; }
 
 Status SetBackend(View& view, Backend const& backend) {
     view.backend = &backend;
@@ -256,7 +256,7 @@ Mods FilterMods(Mods state, Key key) {
     }
 }
 
-Status PreRealize(View& view) {
+Status PreRealize(View const& view) {
     if (!view.backend || !view.backend->configure) return Status::BadBackend;
     if (!view.event_func) return Status::BadConfiguration;
     if (!IsValidArea(view.size_hints[ToInt(SizeHint::Default)])) return Status::BadConfiguration;
@@ -271,7 +271,7 @@ Status DispatchSimpleEvent(View& view, EventType type) {
     return DispatchEvent(view, event);
 }
 
-static bool MustConfigure(View& view, ConfigureEvent const& configure) {
+static bool MustConfigure(View const& view, ConfigureEvent const& configure) {
     return memcmp(&configure, &view.last_configure, sizeof(ConfigureEvent)) != 0;
 }
 
