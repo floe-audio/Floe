@@ -1677,23 +1677,20 @@ Status windowing::AcceptOffer(View& view, DataOfferEvent const&, u32 type_index)
     return Status::Success;
 }
 
-void const* windowing::GetClipboard(View&, u32 type_index, usize* len) {
-    *len = 0;
-
+Span<u8 const> windowing::GetClipboard(View&, u32 type_index) {
     auto const pasteboard = [NSPasteboard generalPasteboard];
-    if (!pasteboard) return nullptr;
+    if (!pasteboard) return {};
 
     auto const types = [pasteboard types];
-    if (type_index >= [types count]) return nullptr;
+    if (type_index >= [types count]) return {};
 
     NSString* const uti = [types objectAtIndex:type_index];
     auto const data = [pasteboard dataForType:uti];
 
-    *len = [data length];
-    return [data bytes];
+    return {(u8 const*)[data bytes], [data length]};
 }
 
-Status windowing::SetClipboard(View&, char const* type, void const* data, usize len) {
+Status windowing::SetClipboard(View&, char const* type, Span<u8 const> data) {
     auto const pasteboard = [NSPasteboard generalPasteboard];
     auto const mime_type = [NSString stringWithUTF8String:type ? type : "text/plain"];
     if (!mime_type) return Status::BadParameter;
@@ -1701,7 +1698,7 @@ Status windowing::SetClipboard(View&, char const* type, void const* data, usize 
     auto const uti = UtiForMimeType(mime_type);
     if (!uti) return Status::Unsupported;
 
-    auto const blob = [NSData dataWithBytes:data length:len];
+    auto const blob = [NSData dataWithBytes:data.data length:data.size];
 
     [pasteboard declareTypes:[NSArray arrayWithObjects:uti, nil] owner:nil];
 

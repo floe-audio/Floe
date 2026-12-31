@@ -623,11 +623,11 @@ char const* GetClipboardType(View const& view, u32 type_index);
 Status AcceptOffer(View& view, DataOfferEvent const& offer, u32 type_index);
 
 // Sets the system clipboard contents. type is the MIME type of the data: "text/plain" is assumed if it's
-// null. len is in bytes, including the terminator if necessary.
-Status SetClipboard(View& view, char const* type, void const* data, usize len);
+// null. data includes the terminator if necessary.
+Status SetClipboard(View& view, char const* type, Span<u8 const> data);
 
-// Returns the system clipboard contents or null, with len set to the length of the data in bytes.
-void const* GetClipboard(View& view, u32 type_index, usize* len);
+// Returns the system clipboard contents, or an empty span.
+Span<u8 const> GetClipboard(View& view, u32 type_index);
 
 // Changes the system cursor that is displayed when the pointer is inside the view. Returns BadParameter if
 // the cursor is invalid, Unsupported if setting the cursor is not supported on this system, or another error

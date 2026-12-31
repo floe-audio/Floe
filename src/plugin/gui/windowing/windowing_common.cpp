@@ -159,27 +159,24 @@ Point GetInitialPosition(View const& view, Area size) {
     };
 }
 
-Status SetBlob(Blob& dest, void const* data, usize len) {
-    if (!data) {
+Status SetBlob(Span<u8>& dest, Span<u8 const> data) {
+    if (!data.data) {
         free(dest.data);
-        dest.len = 0;
-        dest.data = nullptr;
+        dest = {};
         return Status::Success;
     }
 
-    auto const new_data = realloc(dest.data, len + 1);
+    auto const new_data = (u8*)realloc(dest.data, data.size + 1);
     if (!new_data) {
         free(dest.data);
-        dest.data = nullptr;
-        dest.len = 0;
+        dest = {};
         return Status::NoMemory;
     }
 
-    memcpy(new_data, data, len);
-    ((char*)new_data)[len] = 0;
+    memcpy(new_data, data.data, data.size);
+    new_data[data.size] = 0;
 
-    dest.len = len;
-    dest.data = new_data;
+    dest = {new_data, data.size};
     return Status::Success;
 }
 

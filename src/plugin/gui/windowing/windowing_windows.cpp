@@ -29,7 +29,7 @@ struct windowing::ViewInternals {
     HCURSOR cursor;
     HDC hdc;
     PAINTSTRUCT paint;
-    Blob clipboard;
+    Span<u8> clipboard; // allocated with malloc
     f64 scale_factor;
     bool mapped;
     bool mouse_tracked;
@@ -76,16 +76,17 @@ static ArgStringChar* NewArgString(char const* utf8) {
 
 static void FreeArgString(ArgStringChar* arg_string) { free(arg_string); }
 
-static char* WideCharToUtf8(wchar_t const* wide_string, usize* len) {
+// The result is allocated with malloc. It's null-terminated, but the size doesn't include the terminator.
+static MutableString WideCharToUtf8(wchar_t const* wide_string) {
     auto const num_bytes = WideCharToMultiByte(CP_UTF8, 0, wide_string, -1, nullptr, 0, nullptr, nullptr);
     if (num_bytes > 0) {
         auto const result = (char*)calloc((usize)num_bytes, sizeof(char));
+        if (!result) return {};
         WideCharToMultiByte(CP_UTF8, 0, wide_string, -1, result, num_bytes, nullptr, nullptr);
-        *len = (usize)num_bytes - 1;
-        return result;
+        return {result, (usize)num_bytes - 1};
     }
 
-    return nullptr;
+    return {};
 }
 
 static Status StatusFromBool(BOOL success) { return success ? Status::Success : Status::UnknownError; }
@@ -855,10 +856,10 @@ Status windowing::AcceptOffer(View& view, DataOfferEvent const&, u32 type_index)
     return DispatchEvent(view, data_event);
 }
 
-void const* windowing::GetClipboard(View& view, u32 type_index, usize* len) {
+Span<u8 const> windowing::GetClipboard(View& view, u32 type_index) {
     auto& impl = *view.impl;
 
-    if (type_index > 0u || !IsClipboardFormatAvailable(CF_UNICODETEXT)) return nullptr;
+    if (type_index > 0u || !IsClipboardFormatAvailable(CF_UNICODETEXT)) return {};
 
     // Try to open the clipboard several times since others may have locked it.
     constexpr u32 k_max_tries = 16;
@@ -869,31 +870,30 @@ void const* windowing::GetClipboard(View& view, u32 type_index, usize* len) {
         Sleep(0);
     }
 
-    if (!opened) return nullptr;
+    if (!opened) return {};
 
     auto const global_memory = GetClipboardData(CF_UNICODETEXT);
     auto const wide_string = global_memory ? (wchar_t*)GlobalLock(global_memory) : nullptr;
     if (!wide_string) {
         CloseClipboard();
-        return nullptr;
+        return {};
     }
 
     free(impl.clipboard.data);
-    impl.clipboard.data = WideCharToUtf8(wide_string, &impl.clipboard.len);
+    impl.clipboard = WideCharToUtf8(wide_string).ToByteSpan();
 
     GlobalUnlock(global_memory);
     CloseClipboard();
 
-    *len = impl.clipboard.len;
-    return impl.clipboard.data;
+    return impl.clipboard;
 }
 
-Status windowing::SetClipboard(View& view, char const* type, void const* data, usize len) {
+Status windowing::SetClipboard(View& view, char const* type, Span<u8 const> data) {
     auto& impl = *view.impl;
 
     if (type && !!strcmp(type, "text/plain")) return Status::Unsupported;
 
-    if (auto const status = SetBlob(impl.clipboard, data, len); status != Status::Success) return status;
+    if (auto const status = SetBlob(impl.clipboard, data); status != Status::Success) return status;
 
     if (!OpenClipboard(impl.hwnd)) return Status::UnknownError;
 
@@ -904,8 +904,8 @@ Status windowing::SetClipboard(View& view, char const* type, void const* data, u
     }
 
     // Measure the string and allocate global memory for the clipboard.
-    auto const string = (char const*)data;
-    auto const wide_len = MultiByteToWideChar(CP_UTF8, 0, string, (int)len, nullptr, 0);
+    auto const string = (char const*)data.data;
+    auto const wide_len = MultiByteToWideChar(CP_UTF8, 0, string, (int)data.size, nullptr, 0);
     auto const global_memory = GlobalAlloc(GMEM_MOVEABLE, (usize)(wide_len + 1) * sizeof(wchar_t));
     if (!global_memory) {
         CloseClipboard();
@@ -920,7 +920,7 @@ Status windowing::SetClipboard(View& view, char const* type, void const* data, u
     }
 
     // Convert the string into the global memory and set it as the clipboard data.
-    MultiByteToWideChar(CP_UTF8, 0, string, (int)len, wide_string, wide_len);
+    MultiByteToWideChar(CP_UTF8, 0, string, (int)data.size, wide_string, wide_len);
     wide_string[wide_len] = 0;
     GlobalUnlock(global_memory);
 

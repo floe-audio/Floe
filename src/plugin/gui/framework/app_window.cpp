@@ -543,10 +543,9 @@ static bool EventData(AppWindow& window, windowing::DataEvent const& data_event)
     auto const type = windowing::GetClipboardType(*window.view, type_index);
     LogDebug(ModuleName::Gui, "clipboard data received, type: {}, time: {}", type, data_event.time);
     if (NullTermStringsEqual(type, "text/plain")) {
-        usize size = 0;
-        void const* data = windowing::GetClipboard(*window.view, type_index, &size);
-        if (data && size) {
-            Assign(window.frame_state.clipboard_text, String {(char const*)data, size});
+        auto const data = windowing::GetClipboard(*window.view, type_index);
+        if (data.size) {
+            Assign(window.frame_state.clipboard_text, String {(char const*)data.data, data.size});
             return true;
         }
     }
@@ -666,7 +665,9 @@ static void HandlePostUpdateRequests(AppWindow& window) {
     if (window.last_result.set_clipboard_text.size) {
         auto& cb = window.last_result.set_clipboard_text;
         LogDebug(ModuleName::Gui, "requesting copy into OS clipboard, size: {}", cb.size);
-        windowing::SetClipboard(*window.view, IS_LINUX ? "UTF8_STRING" : "text/plain", cb.data, cb.size);
+        windowing::SetClipboard(*window.view,
+                                IS_LINUX ? "UTF8_STRING" : "text/plain",
+                                cb.Items().ToConstByteSpan());
     }
 
     if (window.last_result.file_picker_dialog)

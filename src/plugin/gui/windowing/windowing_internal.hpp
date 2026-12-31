@@ -17,11 +17,6 @@ struct ViewInternals;
 
 using Hints = int[ToInt(ViewHint::Count)];
 
-struct Blob {
-    void* data; // allocated with malloc
-    usize len; // bytes
-};
-
 // Stage of a view along its lifespan.
 enum class ViewStage : u8 {
     Allocated,
@@ -78,8 +73,8 @@ Area GetInitialSize(View const& view);
 // Returns the initial position of a view if known, or an invalid position.
 Point GetInitialPosition(View const& view, Area size);
 
-// Sets dest to a copy of data, reallocating if necessary.
-Status SetBlob(Blob& dest, void const* data, usize len);
+// Sets dest to a copy of data, reallocating if necessary. dest is allocated with malloc.
+Status SetBlob(Span<u8>& dest, Span<u8 const> data);
 
 // Reallocates and sets dest to a copy of string.
 void SetString(char*& dest, char const* string);

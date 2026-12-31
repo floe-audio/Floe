@@ -85,10 +85,10 @@ struct X11Clipboard {
     Window source;
     Atom* formats;
     char** format_strings;
-    unsigned long num_formats;
+    usize num_formats;
     u32 accepted_format_index;
     Atom accepted_format;
-    Blob data;
+    Span<u8> data; // allocated with malloc
 };
 
 struct windowing::ViewInternals {
@@ -96,8 +96,7 @@ struct windowing::ViewInternals {
     X11Atoms atoms;
     XIM xim;
     f64 scale_factor;
-    X11Timer* timers;
-    usize num_timers;
+    Span<X11Timer> timers; // allocated with malloc
     XID server_time_counter;
     int sync_event_base;
     bool sync_supported;
@@ -363,7 +362,7 @@ static void ClearClipboard(X11Clipboard& board) {
     board.num_formats = 0;
     board.accepted_format_index = k_no_accepted_format;
     board.accepted_format = k_x11_none;
-    board.data.len = 0;
+    board.data.size = 0;
 }
 
 Point windowing::GetAncestorCenter(View const& view) {
@@ -585,7 +584,7 @@ void windowing::FreeViewInternals(View& view) {
     Unrealize(view);
     if (view.impl->xim) XCloseIM(view.impl->xim);
     XCloseDisplay(view.impl->display);
-    free(view.impl->timers);
+    free(view.impl->timers.data);
     free(view.impl->clipboard.data.data);
     free(view.impl->clipboard.formats);
     free(view.impl->clipboard.format_strings);
@@ -687,34 +686,37 @@ static Mods TranslateModifiers(unsigned x_state) {
            ((x_state & LockMask) ? k_mod_caps_lock : 0u);
 }
 
-static Status
-GetAtomProperty(View const& view, Window window, Atom property, unsigned long* num_values, Atom** values) {
+// The result must be freed with XFree().
+static Optional<Span<Atom>> GetAtomProperty(View const& view, Window window, Atom property) {
+    unsigned char* values = nullptr;
     Atom actual_type = 0;
     auto actual_format = 0;
+    unsigned long num_values = 0;
     unsigned long bytes_after = 0;
 
-    return (XGetWindowProperty(view.impl->display,
-                               window,
-                               property,
-                               0,
-                               LONG_MAX,
-                               False,
-                               XA_ATOM,
-                               &actual_type,
-                               &actual_format,
-                               num_values,
-                               &bytes_after,
-                               (unsigned char**)values) == k_x11_success)
-               ? Status::Success
-               : Status::Failure;
+    if (XGetWindowProperty(view.impl->display,
+                           window,
+                           property,
+                           0,
+                           LONG_MAX,
+                           False,
+                           XA_ATOM,
+                           &actual_type,
+                           &actual_format,
+                           &num_values,
+                           &bytes_after,
+                           &values) != k_x11_success) {
+        return k_nullopt;
+    }
+
+    return Span<Atom> {(Atom*)(void*)values, num_values};
 }
 
 static X11Clipboard* SelectionClipboard(View& view, Atom selection) {
     return (selection == view.impl->atoms.clipboard) ? &view.impl->clipboard : nullptr;
 }
 
-static Status
-SetClipboardFormats(View const& view, X11Clipboard& board, unsigned long num_formats, Atom const* formats) {
+static Status SetClipboardFormats(View const& view, X11Clipboard& board, Span<Atom const> formats) {
     for (auto const format_index : Range(board.num_formats)) {
         free(board.format_strings[format_index]);
         board.format_strings[format_index] = nullptr;
@@ -723,14 +725,14 @@ SetClipboardFormats(View const& view, X11Clipboard& board, unsigned long num_for
     board.num_formats = 0;
 
     // realloc() to a size of zero frees the block and returns null.
-    if (!num_formats) return Status::Success;
+    if (!formats.size) return Status::Success;
 
-    auto const new_formats = (Atom*)realloc(board.formats, num_formats * sizeof(Atom));
+    auto const new_formats = (Atom*)realloc(board.formats, formats.size * sizeof(Atom));
     if (!new_formats) return Status::NoMemory;
 
     board.formats = new_formats;
 
-    auto const new_format_strings = (char**)realloc(board.format_strings, num_formats * sizeof(char*));
+    auto const new_format_strings = (char**)realloc(board.format_strings, formats.size * sizeof(char*));
     if (!new_format_strings) return Status::NoMemory;
 
     board.format_strings = new_format_strings;
@@ -738,12 +740,12 @@ SetClipboardFormats(View const& view, X11Clipboard& board, unsigned long num_for
     // Both UTF8_STRING and a bare "text/plain" target are exposed as "text/plain", but sources like GTK
     // serve the bare target as ASCII (with \uXXXX escapes), so drop it when the UTF-8 one is available.
     auto has_utf8_string = false;
-    for (auto const format_index : Range(num_formats))
-        if (formats[format_index] == view.impl->atoms.utf8_string) has_utf8_string = true;
+    for (auto const format : formats)
+        if (format == view.impl->atoms.utf8_string) has_utf8_string = true;
 
-    for (auto const format_index : Range(num_formats)) {
-        if (formats[format_index]) {
-            auto const name = XGetAtomName(view.impl->display, formats[format_index]);
+    for (auto const format : formats) {
+        if (format) {
+            auto const name = XGetAtomName(view.impl->display, format);
             if (!name) continue;
 
             char const* type = nullptr;
@@ -767,7 +769,7 @@ SetClipboardFormats(View const& view, X11Clipboard& board, unsigned long num_for
 
                 memcpy(format_string, type, type_len + 1);
 
-                board.formats[board.num_formats] = formats[format_index];
+                board.formats[board.num_formats] = format;
                 board.format_strings[board.num_formats] = format_string;
                 ++board.num_formats;
             }
@@ -807,12 +809,9 @@ static Event TranslateClientMessage(View const& view, XClientMessageEvent messag
 static ViewStyleFlags CurrentViewStyleFlags(View const& view) {
     auto const& atoms = view.impl->atoms;
 
-    unsigned long num_hints = 0;
-    Atom* hints = nullptr;
     ViewStyleFlags state = 0;
-    if (GetAtomProperty(view, view.impl->window, atoms.net_wm_state, &num_hints, &hints) == Status::Success) {
-        for (auto const hint_index : Range(num_hints)) {
-            auto const hint = hints[hint_index];
+    if (auto const hints = GetAtomProperty(view, view.impl->window, atoms.net_wm_state)) {
+        for (auto const hint : *hints)
             if (hint == atoms.net_wm_state_maximized_vert)
                 state |= k_view_style_tall;
             else if (hint == atoms.net_wm_state_maximized_horz)
@@ -829,10 +828,9 @@ static ViewStyleFlags CurrentViewStyleFlags(View const& view) {
                 state |= k_view_style_below;
             else if (hint == atoms.net_wm_state_demands_attention)
                 state |= k_view_style_demanding;
-        }
-    }
 
-    XFree(hints);
+        XFree(hints->data);
+    }
 
     if (view.impl->mapped) state |= k_view_style_mapped;
 
@@ -1086,8 +1084,7 @@ Status windowing::StartTimer(View& view, uintptr id, f64 timeout) {
         X11Timer const timer {.alarm = alarm, .id = id};
 
         if (alarm != k_x11_none) {
-            for (auto const timer_index : Range(impl.num_timers)) {
-                auto& existing_timer = impl.timers[timer_index];
+            for (auto& existing_timer : impl.timers) {
                 if (existing_timer.id == id) {
                     XSyncDestroyAlarm(impl.display, existing_timer.alarm);
                     existing_timer = timer;
@@ -1095,11 +1092,11 @@ Status windowing::StartTimer(View& view, uintptr id, f64 timeout) {
                 }
             }
 
-            auto const size = (impl.num_timers + 1) * sizeof(timer);
-            auto const new_timers = (X11Timer*)realloc(impl.timers, size);
+            auto const num_timers = impl.timers.size + 1;
+            auto const new_timers = (X11Timer*)realloc(impl.timers.data, num_timers * sizeof(timer));
             if (new_timers) {
-                impl.timers = new_timers;
-                impl.timers[impl.num_timers++] = timer;
+                impl.timers = {new_timers, num_timers};
+                impl.timers[num_timers - 1] = timer;
                 return Status::Success;
             }
 
@@ -1113,19 +1110,19 @@ Status windowing::StartTimer(View& view, uintptr id, f64 timeout) {
 Status windowing::StopTimer(View& view, uintptr id) {
     auto& impl = *view.impl;
 
-    for (auto const timer_index : Range(impl.num_timers)) {
+    for (auto const timer_index : Range(impl.timers.size)) {
         if (impl.timers[timer_index].id == id) {
             XSyncDestroyAlarm(impl.display, impl.timers[timer_index].alarm);
 
-            if (timer_index != impl.num_timers - 1) {
-                memmove(impl.timers + timer_index,
-                        impl.timers + timer_index + 1,
-                        sizeof(X11Timer) * (impl.num_timers - timer_index - 1));
+            if (timer_index != impl.timers.size - 1) {
+                memmove(impl.timers.data + timer_index,
+                        impl.timers.data + timer_index + 1,
+                        sizeof(X11Timer) * (impl.timers.size - timer_index - 1));
             }
 
-            memset(&impl.timers[impl.num_timers - 1], 0, sizeof(X11Timer));
+            memset(&impl.timers[impl.timers.size - 1], 0, sizeof(X11Timer));
 
-            --impl.num_timers;
+            --impl.timers.size;
             return Status::Success;
         }
     }
@@ -1242,7 +1239,7 @@ static void MergeExposeEvents(ExposeEvent& dst, ExposeEvent const& src) {
     }
 }
 
-static Status RetrieveSelection(View const& view, Atom property, Atom type, Blob& result) {
+static Status RetrieveSelection(View const& view, Atom property, Atom type, Span<u8>& result) {
     unsigned char* value = nullptr;
     Atom actual_type = 0;
     auto actual_format = 0;
@@ -1264,7 +1261,7 @@ static Status RetrieveSelection(View const& view, Atom property, Atom type, Blob
         return Status::Failure;
     }
 
-    if (value && actual_format == 8 && bytes_after == 0) SetBlob(result, value, actual_num_items);
+    if (value && actual_format == 8 && bytes_after == 0) SetBlob(result, {value, actual_num_items});
 
     XFree(value);
     return Status::Success;
@@ -1282,24 +1279,19 @@ static Status HandleSelectionNotify(View& view, XSelectionEvent const& selection
 
     if (selection_event.target == atoms.targets) {
         // Notification of the available datatypes.
-        unsigned long num_formats = 0;
-        Atom* formats = nullptr;
-        if (GetAtomProperty(view,
-                            selection_event.requestor,
-                            selection_event.property,
-                            &num_formats,
-                            &formats) == Status::Success &&
-            SetClipboardFormats(view, *board, num_formats, formats) == Status::Success) {
-            event.offer = {
-                .type = EventType::DataOffer,
-                .flags = 0,
-                .time = (f64)selection_event.time / 1e3,
-            };
-            board->accepted_format_index = k_no_accepted_format;
-            board->accepted_format = k_x11_none;
-        }
+        if (auto const formats = GetAtomProperty(view, selection_event.requestor, selection_event.property)) {
+            if (SetClipboardFormats(view, *board, *formats) == Status::Success) {
+                event.offer = {
+                    .type = EventType::DataOffer,
+                    .flags = 0,
+                    .time = (f64)selection_event.time / 1e3,
+                };
+                board->accepted_format_index = k_no_accepted_format;
+                board->accepted_format = k_x11_none;
+            }
 
-        XFree(formats);
+            XFree(formats->data);
+        }
     } else if (selection_event.selection == atoms.clipboard && selection_event.property == XA_PRIMARY &&
                board->accepted_format_index < board->num_formats) {
         // Notification of data from the clipboard.
@@ -1354,8 +1346,8 @@ static Status HandleSelectionRequest(View& view, XSelectionRequestEvent const& r
                         request.target,
                         8,
                         PropModeReplace,
-                        (u8 const*)board->data.data,
-                        (int)board->data.len);
+                        board->data.data,
+                        (int)board->data.size);
     } else {
         property = k_x11_none;
     }
@@ -1415,7 +1407,7 @@ static bool HandleTimerEvent(View& view, XEvent xevent) {
     auto const& notify = *(XSyncAlarmNotifyEvent const*)&xevent;
 
     // Handlers can start and stop timers, so the count is read on every iteration.
-    for (usize timer_index = 0; timer_index < impl.num_timers; ++timer_index) {
+    for (usize timer_index = 0; timer_index < impl.timers.size; ++timer_index) {
         if (impl.timers[timer_index].alarm == notify.alarm) {
             Event event {.any = {.type = EventType::Timer, .flags = 0}};
             event.timer.id = impl.timers[timer_index].id;
@@ -1628,19 +1620,16 @@ Status windowing::SetSizeHint(View& view, SizeHint hint, u32 width, u32 height) 
     return (hint == SizeHint::Current) ? SetWindowSize(view, width, height) : UpdateSizeHints(view);
 }
 
-void const* windowing::GetClipboard(View& view, u32 type_index, usize* len) {
+Span<u8 const> windowing::GetClipboard(View& view, u32 type_index) {
     auto const display = view.impl->display;
     auto& board = view.impl->clipboard;
 
-    *len = 0;
-
-    if (type_index != board.accepted_format_index) return nullptr;
+    if (type_index != board.accepted_format_index) return {};
 
     auto const owner = XGetSelectionOwner(display, board.selection);
-    if (!owner || owner != board.source) return nullptr;
+    if (!owner || owner != board.source) return {};
 
-    *len = board.data.len;
-    return board.data.data;
+    return board.data;
 }
 
 Status windowing::AcceptOffer(View& view, DataOfferEvent const&, u32 type_index) {
@@ -1688,11 +1677,11 @@ char const* windowing::GetClipboardType(View const& view, u32 type_index) {
     return type_index < board.num_formats ? board.format_strings[type_index] : nullptr;
 }
 
-Status windowing::SetClipboard(View& view, char const* type, void const* data, usize len) {
+Status windowing::SetClipboard(View& view, char const* type, Span<u8 const> data) {
     auto& impl = *view.impl;
     auto const display = view.impl->display;
     auto& board = view.impl->clipboard;
-    auto status = SetBlob(board.data, data, len);
+    auto status = SetBlob(board.data, data);
 
     if (status == Status::Success) {
         auto const mime_type = type ? type : "text/plain";
@@ -1708,11 +1697,11 @@ Status windowing::SetClipboard(View& view, char const* type, void const* data, u
                 XInternAtom(display, "text/plain", False),
             };
 
-            status = SetClipboardFormats(view, board, sizeof(formats) / sizeof(formats[0]), formats);
+            status = SetClipboardFormats(view, board, formats);
         } else {
-            Atom const format = {XInternAtom(display, mime_type, False)};
+            Atom const formats[] = {XInternAtom(display, mime_type, False)};
 
-            status = SetClipboardFormats(view, board, 1, &format);
+            status = SetClipboardFormats(view, board, formats);
         }
 
         XSetSelectionOwner(display, board.selection, impl.window, CurrentTime);
