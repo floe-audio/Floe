@@ -1453,6 +1453,12 @@ void RescanFolder(Server& server, String path) {
             AsyncScanFolder(server.scan_folders, f, true);
 }
 
+void ReadLibrary(Server& server, String path) {
+    ASSERT(path::IsAbsolute(path));
+    ASSERT(sample_lib::DetermineFileFormat(path));
+    AsyncReadLibrary(server.scan_folders, path, true);
+}
+
 void RescanAllFolders(Server& server) {
     ArenaStartingFixed<4000> scratch_arena {PageAllocator::Instance()};
     for (auto const f : GetFolders(server.scan_folders, scratch_arena))
@@ -1944,6 +1950,62 @@ TEST_CASE(TestSampleLibraryServer) {
                 ++num_results;
             }
             REQUIRE_EQ(num_results, requests.size);
+        }
+    }
+
+    SUBCASE("a library can be loaded from as soon as reading it is requested") {
+        auto const folder = tests::TempFolderUnique(tester);
+        // It must be ReadLibrary that finds the library, not the watcher or the initial scan.
+        server.disable_file_watching.Store(true, StoreMemoryOrder::Relaxed);
+        SetExtraScanFolders(server, Array {folder});
+        RequestScanningOfUnscannedFolders(server);
+        REQUIRE(WaitIfLibrariesAreScanning(server, 10000u));
+
+        auto const library_folder = path::Join(scratch_arena, Array {folder, "New Library"_s});
+        TRY(CreateDirectory(library_folder, {.create_intermediate_directories = true}));
+        TRY(CopyFile(path::Join(scratch_arena, Array {TestFilesFolder(tester), "audio"_s, "16bit-mono.flac"_s}),
+                     path::Join(scratch_arena, Array {(String)library_folder, "sample.flac"_s}),
+                     ExistingDestinationHandling::Overwrite));
+
+        auto& channel = OpenAsyncCommsChannel(server, open_args);
+        DEFER { CloseAsyncCommsChannel(server, channel); };
+
+        auto const lua_path = path::Join(scratch_arena, Array {(String)library_folder, "floe.lua"_s});
+        // The second is for when the library exists already, but not the instrument.
+        for (auto const instrument_name : Array {"First"_s, "Second"_s}) {
+            CAPTURE(instrument_name);
+            TRY(WriteFileAtomically(lua_path,
+                                    Format(scratch_arena,
+                                           R"aaa(
+local library = floe.new_library({{ name = "New", tagline = "Tagline", author = "Tester" }})
+local instrument = floe.new_instrument(library, {{ name = "{}" }})
+floe.add_region(instrument, {{ path = "sample.flac", root_key = 60 }})
+return library
+)aaa",
+                                           instrument_name)));
+
+            ReadLibrary(server, lua_path);
+            LoadRequest const request = LoadRequestInstrumentIdWithLayer {
+                .id =
+                    {
+                        .library = sample_lib::IdFromAuthorAndName("Tester", "New"),
+                        .inst_id = BoundedString<k_max_instrument_id_size> {instrument_name},
+                    },
+                .layer_index = 0,
+            };
+            SendAsyncLoadRequest(server, channel, request);
+
+            Optional<LoadResult> result {};
+            auto const start = TimePoint::Now();
+            while (!result && start.SecondsFromNow() < 10) {
+                result = channel.results.TryPop();
+                if (!result) SleepThisThread(1);
+            }
+            REQUIRE(result);
+            DEFER { result->Release(); };
+            auto const inst =
+                ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(tester, *result, request);
+            CHECK_EQ(inst->instrument.name, instrument_name);
         }
     }
 

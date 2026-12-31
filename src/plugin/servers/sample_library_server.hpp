@@ -365,6 +365,12 @@ void RequestScanningOfUnscannedFolders(Server& server);
 // [threadsafe]
 void RescanFolder(Server& server, String folder);
 
+// Read a new or changed library straight away, rather than waiting for the file watcher to notice it. path is
+// the library's Lua or MDATA file, and must be inside a scan folder. Load requests sent after this wait for the
+// read to finish if their library or instrument isn't found, so you can request something from it immediately.
+// [threadsafe]
+void ReadLibrary(Server& server, String path);
+
 // Rescan every known scan folder.
 // [threadsafe]
 void RescanAllFolders(Server& server);
