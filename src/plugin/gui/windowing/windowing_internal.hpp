@@ -39,9 +39,6 @@ struct View {
     bool resizing;
 };
 
-// Opaque surface used by a graphics backend.
-using Surface = void;
-
 struct Backend {
     // Get visual information from display and set up the view as necessary.
     [[nodiscard]] Status (*configure)(View&);
@@ -121,14 +118,14 @@ Status ViewStringChanged(View& view, StringHint key, char const* value);
 // Default implementations for a Backend
 // =========================================================================================================
 
-static inline Status StubConfigure(View&) { return Status::Success; }
+inline Status StubConfigure(View&) { return Status::Success; }
 
-static inline Status StubCreate(View&) { return Status::Success; }
+inline Status StubCreate(View&) { return Status::Success; }
 
-static inline void StubDestroy(View&) {}
+inline void StubDestroy(View&) {}
 
-static inline Status StubEnter(View&, ExposeEvent const*) { return Status::Success; }
+inline Status StubEnter(View&, ExposeEvent const*) { return Status::Success; }
 
-static inline Status StubLeave(View&, ExposeEvent const*) { return Status::Success; }
+inline Status StubLeave(View&, ExposeEvent const*) { return Status::Success; }
 
 } // namespace windowing

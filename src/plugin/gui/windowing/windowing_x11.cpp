@@ -90,6 +90,11 @@ struct X11Clipboard {
     Span<u8> data; // allocated with malloc
 };
 
+struct GlxSurface {
+    GLXFBConfig fb_config;
+    GLXContext context;
+};
+
 struct windowing::ViewInternals {
     Display* display;
     X11Atoms atoms;
@@ -104,18 +109,13 @@ struct windowing::ViewInternals {
     Window window;
     Colormap colormap;
     XIC xic;
-    Surface* surface;
+    GlxSurface* surface;
     Event pending_configure;
     Event pending_expose;
     X11Clipboard clipboard;
     int screen;
     char const* cursor_name;
     bool mapped;
-};
-
-struct GlxSurface {
-    GLXFBConfig fb_config;
-    GLXContext context;
 };
 
 constexpr u32 k_no_accepted_format = LargestRepresentableValue<u32>();
@@ -141,7 +141,7 @@ static Status StatusFromXlibReturnCode(int return_code) {
     return return_code ? Status::Success : Status::UnknownError;
 }
 
-static bool InitXSync(ViewInternals& impl) {
+static void InitXSync(ViewInternals& impl) {
     auto sync_major = 0;
     auto sync_minor = 0;
     auto error_base = 0;
@@ -161,8 +161,6 @@ static bool InitXSync(ViewInternals& impl) {
 
         XSyncFreeSystemCounterList(counters);
     }
-
-    return false;
 }
 
 static f64 DisplayScaleFactor(Display* display) {
@@ -384,16 +382,15 @@ Status windowing::Realize(View& view) {
     auto const root = RootWindow(display, screen);
     auto const parent = view.parent ? (Window)view.parent : root;
     XSetWindowAttributes attributes {};
-    auto status = Status::Success;
 
     // Ensure that we're unrealized.
     if (impl.window) return Status::Failure;
 
-    if ((status = PreRealize(view)) != Status::Success) return status;
+    if (auto const status = PreRealize(view); status != Status::Success) return status;
 
     // Configure the backend to get the visual info.
     impl.screen = screen;
-    if ((status = view.backend->configure(view)) != Status::Success || !impl.visual_info) {
+    if (auto const status = view.backend->configure(view); status != Status::Success || !impl.visual_info) {
         view.backend->destroy(view);
         return status != Status::Success ? status : Status::BackendFailed;
     }
@@ -431,7 +428,7 @@ Status windowing::Realize(View& view) {
                                 &attributes);
 
     // Create the backend drawing context/surface.
-    if ((status = view.backend->create(view)) != Status::Success) {
+    if (auto const status = view.backend->create(view); status != Status::Success) {
         view.backend->destroy(view);
         XDestroyWindow(display, impl.window);
         impl.window = k_x11_none;
@@ -449,7 +446,7 @@ Status windowing::Realize(View& view) {
                     XA_ATOM,
                     32,
                     PropModeReplace,
-                    (unsigned char const*)&window_type,
+                    (u8 const*)&window_type,
                     1);
 
     auto const class_name = view.strings[ToInt(StringHint::ClassName)];
@@ -498,7 +495,7 @@ Status windowing::Realize(View& view) {
                              (XIM) nullptr);
     }
 
-    status = DispatchSimpleEvent(view, EventType::Realize);
+    auto const status = DispatchSimpleEvent(view, EventType::Realize);
 
     // Arrow is the recorded cursor from creation, but it has to be applied to the new window.
     DefineCursorName(view, impl.cursor_name);
@@ -649,7 +646,7 @@ static void TranslateKey(View& view, XEvent& xevent, Event& event) {
     event.key.keycode = xevent.xkey.keycode;
 
     // Mask off the control and shift bits to get the lowercase "main" symbol.
-    xevent.xkey.state = xevent.xkey.state & ~(unsigned)(ControlMask | ShiftMask);
+    xevent.xkey.state = xevent.xkey.state & ~(u32)(ControlMask | ShiftMask);
 
     // Lookup the unshifted key.
     Array<char, 8> unshifted_string {};
@@ -681,7 +678,7 @@ static void TranslateKey(View& view, XEvent& xevent, Event& event) {
     }
 }
 
-static Mods TranslateModifiers(unsigned x_state) {
+static Mods TranslateModifiers(u32 x_state) {
     return ((x_state & ShiftMask) ? k_mod_shift : 0u) | ((x_state & ControlMask) ? k_mod_ctrl : 0u) |
            ((x_state & Mod1Mask) ? k_mod_alt : 0u) | ((x_state & Mod4Mask) ? k_mod_super : 0u) |
            ((x_state & Mod2Mask) ? k_mod_num_lock : 0u) | ((x_state & Mod3Mask) ? k_mod_scroll_lock : 0u) |
@@ -1196,10 +1193,10 @@ static XEvent EventToXEvent(View const& view, Event const& event) {
 Status windowing::SendEvent(View& view, Event const& event) {
     auto& impl = *view.impl;
     auto const display = view.impl->display;
-    XEvent xevent {};
     if (!impl.window) return Status::Failure;
 
     if (event.type == EventType::Close) {
+        XEvent xevent {};
         xevent.xclient.type = ClientMessage;
         xevent.xclient.serial = 0;
         xevent.xclient.send_event = True;
@@ -1217,7 +1214,7 @@ Status windowing::SendEvent(View& view, Event const& event) {
                                                    &xevent));
     }
 
-    xevent = EventToXEvent(view, event);
+    auto xevent = EventToXEvent(view, event);
     if (xevent.type) return StatusFromXlibReturnCode(XSendEvent(display, impl.window, False, 0, &xevent));
 
     return Status::Unsupported;
@@ -1498,7 +1495,6 @@ static Status DispatchX11Events(View& view) {
 Status windowing::Update(View& view, f64 timeout) {
     auto const start_time = GetTime();
     auto dispatch_status = Status::Success;
-    auto flush_status = Status::Success;
 
     view.impl->dispatching_events = true;
 
@@ -1518,7 +1514,7 @@ Status windowing::Update(View& view, f64 timeout) {
         }
     }
 
-    flush_status = FlushExposures(view);
+    auto const flush_status = FlushExposures(view);
 
     view.impl->dispatching_events = false;
 
@@ -1749,7 +1745,7 @@ Status windowing::SetCursor(View& view, CursorType cursor) {
 }
 
 Backend const& windowing::StubBackend() {
-    static Backend const backend {
+    static constexpr Backend k_backend {
         .configure = StubBackendConfigure,
         .create = StubCreate,
         .destroy = StubDestroy,
@@ -1757,7 +1753,7 @@ Backend const& windowing::StubBackend() {
         .leave = StubLeave,
     };
 
-    return backend;
+    return k_backend;
 }
 
 // =========================================================================================================
@@ -1823,7 +1819,7 @@ static Status GlxConfigure(View& view) {
 }
 
 [[nodiscard]] static Status GlxEnter(View& view, ExposeEvent const*) {
-    auto const surface = (GlxSurface*)view.impl->surface;
+    auto const surface = view.impl->surface;
     auto const display = view.impl->display;
     if (!surface || !surface->context) return Status::Failure;
 
@@ -1840,10 +1836,9 @@ static Status GlxConfigure(View& view) {
 
 static Status GlxCreate(View& view) {
     auto& impl = *view.impl;
-    auto const surface = (GlxSurface*)impl.surface;
+    auto const surface = impl.surface;
     auto const display = view.impl->display;
     auto const fb_config = surface->fb_config;
-    auto status = Status::Success;
 
     int const context_attributes[] = {
         GLX_CONTEXT_MAJOR_VERSION_ARB,
@@ -1885,7 +1880,7 @@ static Status GlxCreate(View& view) {
             (PFNGLXSWAPINTERVALEXTPROC)glXGetProcAddress((u8 const*)"glXSwapIntervalEXT");
 
         // Some drivers (NVidia) require the context to be entered here.
-        if ((status = GlxEnter(view, nullptr)) != Status::Success) return status;
+        if (auto const status = GlxEnter(view, nullptr); status != Status::Success) return status;
 
         // Set the swap interval if a specific value was requested.
         if (view.hints[ToInt(ViewHint::SwapInterval)] != k_hint_dont_care)
@@ -1895,9 +1890,9 @@ static Status GlxCreate(View& view) {
         glXQueryDrawable(display,
                          impl.window,
                          GLX_SWAP_INTERVAL_EXT,
-                         (unsigned int*)&view.hints[ToInt(ViewHint::SwapInterval)]);
+                         (u32*)&view.hints[ToInt(ViewHint::SwapInterval)]);
 
-        if ((status = GlxLeave(view, nullptr)) != Status::Success) return status;
+        if (auto const status = GlxLeave(view, nullptr); status != Status::Success) return status;
     }
 
     return !glXGetConfig(display,
@@ -1909,7 +1904,7 @@ static Status GlxCreate(View& view) {
 }
 
 static void GlxDestroy(View& view) {
-    auto const surface = (GlxSurface*)view.impl->surface;
+    auto const surface = view.impl->surface;
     if (surface) {
         if (surface->context) glXDestroyContext(view.impl->display, surface->context);
         free(surface);
@@ -1918,7 +1913,7 @@ static void GlxDestroy(View& view) {
 }
 
 Backend const& windowing::GlBackend() {
-    static Backend const backend {
+    static constexpr Backend k_backend {
         .configure = GlxConfigure,
         .create = GlxCreate,
         .destroy = GlxDestroy,
@@ -1926,5 +1921,5 @@ Backend const& windowing::GlBackend() {
         .leave = GlxLeave,
     };
 
-    return backend;
+    return k_backend;
 }

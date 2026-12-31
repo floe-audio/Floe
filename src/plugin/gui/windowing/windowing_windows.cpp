@@ -52,7 +52,7 @@ constexpr LONG_PTR k_window_magic = (LONG_PTR)(0x464C4F45u ^ (u32)FLOE_VERSION_H
 constexpr int k_window_magic_offset = 0;
 constexpr int k_window_extra_size = (int)sizeof(LONG_PTR);
 
-using SetProcessDpiAwareFunction = BOOL(WINAPI*)(void);
+using SetProcessDpiAwareFunction = BOOL(WINAPI*)();
 using GetProcessDpiAwarenessFunction = HRESULT(WINAPI*)(HANDLE, DWORD*);
 using GetScaleFactorForMonitorFunction = HRESULT(WINAPI*)(HMONITOR, DWORD*);
 
@@ -60,9 +60,7 @@ static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPAR
 
 static void RemoveKeyboardHook(View& view);
 
-using ArgStringChar = wchar_t;
-
-static ArgStringChar* NewArgString(char const* utf8) {
+static wchar_t* NewArgString(char const* utf8) {
     auto const len = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, nullptr, 0);
     if (len > 0) {
         auto const result = (wchar_t*)calloc((usize)len, sizeof(wchar_t));
@@ -73,7 +71,7 @@ static ArgStringChar* NewArgString(char const* utf8) {
     return nullptr;
 }
 
-static void FreeArgString(ArgStringChar* arg_string) { free(arg_string); }
+static void FreeArgString(wchar_t* arg_string) { free(arg_string); }
 
 // The result is allocated with malloc. It's null-terminated, but the size doesn't include the terminator.
 static MutableString WideCharToUtf8(wchar_t const* wide_string) {
@@ -128,19 +126,19 @@ static bool RegisterWindowClass(char const* name) {
     return success;
 }
 
-static unsigned WindowFlags(View const& view) {
-    unsigned const common_flags = WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+static u32 WindowFlags(View const& view) {
+    u32 const common_flags = WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
     if (view.parent) return common_flags | WS_CHILD;
 
-    unsigned const type_flags = WS_POPUPWINDOW | WS_CAPTION | WS_MINIMIZEBOX;
+    u32 const type_flags = WS_POPUPWINDOW | WS_CAPTION | WS_MINIMIZEBOX;
 
     auto const resizable = !!view.hints[ToInt(ViewHint::Resizable)];
-    unsigned const size_flags = resizable ? (WS_SIZEBOX | WS_MAXIMIZEBOX) : 0u;
+    u32 const size_flags = resizable ? (WS_SIZEBOX | WS_MAXIMIZEBOX) : 0u;
 
     return common_flags | type_flags | size_flags;
 }
 
-static unsigned WindowExFlags(View const& view) {
+static u32 WindowExFlags(View const& view) {
     return WS_EX_NOINHERITLAYOUT | (view.parent ? 0u : WS_EX_APPWINDOW);
 }
 
@@ -328,7 +326,7 @@ static Key SpecialKeyFromVirtualKey(WPARAM virtual_key, bool extended) {
     return k_key_none;
 }
 
-static bool IsToggled(int virtual_key) { return (unsigned)GetKeyState(virtual_key) & 1u; }
+static bool IsToggled(int virtual_key) { return (u32)GetKeyState(virtual_key) & 1u; }
 
 static Mods CurrentMods() {
     return ((GetKeyState(VK_SHIFT) < 0) ? k_mod_shift : 0) |
@@ -403,7 +401,7 @@ static void InitKeyEvent(KeyEvent& event, View const& view, bool press, WPARAM w
 
     auto const scan_code = (u32)((l_param & 0xFF0000) >> 16);
     auto const virtual_key =
-        (w_param == VK_SHIFT) ? MapVirtualKey(scan_code, MAPVK_VSC_TO_VK_EX) : (unsigned)w_param;
+        (w_param == VK_SHIFT) ? MapVirtualKey(scan_code, MAPVK_VSC_TO_VK_EX) : (u32)w_param;
 
     auto const virtual_scan_code = MapVirtualKey(virtual_key, MAPVK_VK_TO_VSC);
     auto const key_char = MapVirtualKey(virtual_key, MAPVK_VK_TO_CHAR);
@@ -869,9 +867,9 @@ Span<u8 const> windowing::GetClipboard(View& view, u32 type_index) {
 
     // Try to open the clipboard several times since others may have locked it.
     constexpr u32 k_max_tries = 16;
-    auto opened = FALSE;
+    auto opened = false;
     for (auto _ : Range(k_max_tries)) {
-        opened = OpenClipboard(impl.hwnd);
+        opened = !!OpenClipboard(impl.hwnd);
         if (opened) break;
         Sleep(0);
     }
@@ -1019,7 +1017,7 @@ Point windowing::GetAncestorCenter(View const&) {
 }
 
 [[nodiscard]] static Status CreateViewWindow(View& view, char const* title, HWND& hwnd, HDC& hdc) {
-    auto const class_name = (char const*)view.strings[ToInt(StringHint::ClassName)];
+    auto const class_name = view.strings[ToInt(StringHint::ClassName)];
 
     // The meaning of "parent" depends on the window type (WS_CHILD).
     auto const parent = view.parent;

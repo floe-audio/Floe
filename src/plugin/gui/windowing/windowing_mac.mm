@@ -52,7 +52,7 @@ struct windowing::ViewInternals {
     NSView* draw_view;
     NSCursor* cursor;
     WINDOW_CLASS* window;
-    u32 mods;
+    Mods mods;
     bool mouse_tracked;
     id key_event_monitor;
     KeyboardEventFilter keyboard_event_filter;
@@ -211,7 +211,7 @@ static Status DispatchCurrentChildViewConfiguration(View& view) {
     return DispatchEvent(view, configure_event);
 }
 
-static u32 GetModifiers(NSEvent* event) {
+static Mods GetModifiers(NSEvent* event) {
     auto const modifier_flags = [event modifierFlags];
 
     return ((modifier_flags & NSShiftKeyMask) ? k_mod_shift : 0u) |
@@ -280,7 +280,7 @@ static u32 UnmodifiedKeyCodePoint(NSEvent* event) {
     return chars_utf8 ? DecodeUtf8((u8 const*)chars_utf8) : 0u;
 }
 
-static bool FlagDiffers(u32 lhs, u32 rhs, u32 mask) { return (lhs & mask) != (rhs & mask); }
+static bool FlagDiffers(Mods lhs, Mods rhs, Mods mask) { return (lhs & mask) != (rhs & mask); }
 
 // =========================================================================================================
 // Window
