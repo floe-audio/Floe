@@ -1,6 +1,4 @@
-// Copyright 2012-2020 David Robillard <d@drobilla.net>
-// Copyright 2012-2023 David Robillard <d@drobilla.net>
-// Copyright 2019-2022 David Robillard <d@drobilla.net>
+// Copyright 2011-2026 David Robillard <d@drobilla.net>
 // Copyright 2017 Hanspeter Portner <dev@open-music-kontrollers.ch>
 // Copyright 2026 Sam Windell
 // SPDX-License-Identifier: ISC

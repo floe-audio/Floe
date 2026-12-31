@@ -1,10 +1,13 @@
-// Copyright 2012-2022 David Robillard <d@drobilla.net>
-// Copyright 2012-2023 David Robillard <d@drobilla.net>
-// Copyright 2019-2023 David Robillard <d@drobilla.net>
+// Copyright 2011-2026 David Robillard <d@drobilla.net>
 // Copyright 2026 Sam Windell
 // SPDX-License-Identifier: ISC
 
 // Derived from pugl (https://github.com/lv2/pugl).
+//
+// Floe's needs were frequently diverging from upstream, and so the decision was made to pull the library into
+// our codebase and fully adapt it for Floe. We no longer need to consider the general use-case of a broader
+// library.
+// - Sam
 
 #pragma once
 
