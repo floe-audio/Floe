@@ -3,8 +3,6 @@
 
 #include "global.hpp"
 
-#include <signal.h>
-#include <stdlib.h>
 #include <valgrind/valgrind.h>
 
 #include "base/diagnostics/debug_info.h"

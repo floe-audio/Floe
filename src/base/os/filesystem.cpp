@@ -3,7 +3,6 @@
 
 #include "filesystem.hpp"
 
-#include <cerrno>
 #include <errno.h>
 #if !IS_WINDOWS
 #include <unistd.h>

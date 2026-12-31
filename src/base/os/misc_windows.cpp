@@ -4,7 +4,6 @@
 //
 #include <dbghelp.h>
 #include <errhandlingapi.h>
-#include <fcntl.h>
 #include <io.h>
 #include <process.h>
 #include <shellapi.h>
