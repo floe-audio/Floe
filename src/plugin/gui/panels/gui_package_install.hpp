@@ -44,6 +44,9 @@ struct PackageInstallPanelState {
     Arena paths_arena {Malloc::Instance()}; // Reset when successful_installs empties.
 };
 
+// Shows a notification and returns false if there are already as many installations as we support at once.
+bool TryInstallPackage(Engine& engine, prefs::Preferences& prefs, Notifications& notifications, String path);
+
 void DoPackageInstallNotifications(GuiBuilder& builder,
                                    Engine& engine,
                                    Notifications& notifications,

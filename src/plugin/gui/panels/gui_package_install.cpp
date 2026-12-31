@@ -778,6 +778,28 @@ static void PackageInstallSuccessPanel(GuiBuilder& builder,
     }
 }
 
+bool TryInstallPackage(Engine& engine, prefs::Preferences& prefs, Notifications& notifications, String path) {
+    ASSERT(g_is_logical_main_thread);
+    auto& jobs = engine.package_install_jobs;
+    if (jobs.Full()) {
+        auto& notification = notifications.AddOrUpdate(SourceLocationHash());
+        notification.icon = Notification::IconType::Error;
+        AssignTruncating(notification.title, "Too many packages at once"_s);
+        AssignTruncating(notification.message,
+                         "Some packages weren't installed. Install them once the others have finished."_s);
+        return false;
+    }
+
+    auto& shared_engine_systems = engine.shared_engine_systems;
+    package::AddJob(jobs,
+                    path,
+                    prefs,
+                    shared_engine_systems.paths,
+                    shared_engine_systems.sample_library_server,
+                    shared_engine_systems.preset_server);
+    return true;
+}
+
 void DoPackageInstallNotifications(GuiBuilder& builder,
                                    Engine& engine,
                                    Notifications& notifications,

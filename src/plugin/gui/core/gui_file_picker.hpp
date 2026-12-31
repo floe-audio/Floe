@@ -13,6 +13,7 @@
 #include "engine/package_installation.hpp"
 #include "gui/framework/gui_frame.hpp"
 
+struct Notifications;
 struct SavePresetPanelState;
 
 struct AddScanFolderFilePickerState {
@@ -53,12 +54,10 @@ void ApplyLicenseFileOnceRead(LicenseFileReadOperation& license_file_read,
 struct FilePickerContext {
     prefs::Preferences& prefs;
     FloePaths& paths;
-    package::InstallJobs& package_install_jobs;
     LicenseFileReadOperation& license_file_read;
     ThreadPool& thread_pool;
-    sample_lib_server::Server& sample_lib_server;
-    PresetServer& preset_server;
     Engine& engine;
+    Notifications& notifications;
     SavePresetPanelState& save_preset_panel_state;
 };
 

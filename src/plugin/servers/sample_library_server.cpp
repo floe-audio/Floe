@@ -1963,9 +1963,10 @@ TEST_CASE(TestSampleLibraryServer) {
 
         auto const library_folder = path::Join(scratch_arena, Array {folder, "New Library"_s});
         TRY(CreateDirectory(library_folder, {.create_intermediate_directories = true}));
-        TRY(CopyFile(path::Join(scratch_arena, Array {TestFilesFolder(tester), "audio"_s, "16bit-mono.flac"_s}),
-                     path::Join(scratch_arena, Array {(String)library_folder, "sample.flac"_s}),
-                     ExistingDestinationHandling::Overwrite));
+        TRY(CopyFile(
+            path::Join(scratch_arena, Array {TestFilesFolder(tester), "audio"_s, "16bit-mono.flac"_s}),
+            path::Join(scratch_arena, Array {(String)library_folder, "sample.flac"_s}),
+            ExistingDestinationHandling::Overwrite));
 
         auto& channel = OpenAsyncCommsChannel(server, open_args);
         DEFER { CloseAsyncCommsChannel(server, channel); };

@@ -7,6 +7,7 @@
 
 #include "shared/app/common_errors.hpp"
 
+#include "gui/panels/gui_package_install.hpp"
 #include "gui/panels/gui_save_preset_panel.hpp"
 
 constexpr u64 k_save_preset_last_path_store_id = HashFnv1a("file_picker.save_preset_last_path");
@@ -234,14 +235,8 @@ void CheckForFilePickerResults(GuiFrameInput const& frame_input,
             break;
         }
         case FilePickerStateType::InstallPackage: {
-            for (auto const path : frame_input.file_picker_results) {
-                package::AddJob(context.package_install_jobs,
-                                path,
-                                context.prefs,
-                                context.paths,
-                                context.sample_lib_server,
-                                context.preset_server);
-            }
+            for (auto const path : frame_input.file_picker_results)
+                if (!TryInstallPackage(context.engine, context.prefs, context.notifications, path)) break;
             RememberPickedFileFolder(store,
                                      k_install_package_last_path_store_id,
                                      frame_input.file_picker_results.First());

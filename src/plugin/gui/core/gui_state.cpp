@@ -474,12 +474,10 @@ void GuiUpdate(GuiState& g) {
                               {
                                   .prefs = g.prefs,
                                   .paths = g.shared_engine_systems.paths,
-                                  .package_install_jobs = g.engine.package_install_jobs,
                                   .license_file_read = g.license_file_read,
                                   .thread_pool = g.shared_engine_systems.thread_pool,
-                                  .sample_lib_server = g.shared_engine_systems.sample_library_server,
-                                  .preset_server = g.shared_engine_systems.preset_server,
                                   .engine = g.engine,
+                                  .notifications = g.notifications,
                                   .save_preset_panel_state = g.save_preset_panel_state,
                               });
 
