@@ -19,7 +19,6 @@
 #undef Delay
 
 #include <stdlib.h>
-#include <string.h>
 
 #include "base/foundation/foundation.hpp"
 
@@ -88,7 +87,8 @@ static NSString* MimeTypeForUti(NSString* uti) {
 
     // Our map comes first, to override types that the system won't convert sensibly.
     for (auto const& datatype : k_datatypes)
-        if (!strcmp(uti_string, datatype.uti)) return [NSString stringWithUTF8String:datatype.mime_type];
+        if (NullTermStringsEqual(uti_string, datatype.uti))
+            return [NSString stringWithUTF8String:datatype.mime_type];
 
     return (NSString*)CFBridgingRelease(
         UTTypeCopyPreferredTagWithClass((__bridge CFStringRef)uti, kUTTagClassMIMEType));
@@ -99,7 +99,7 @@ static NSString* UtiForMimeType(NSString* mime_type) {
 
     // Our map comes first, to override types that the system won't convert sensibly.
     for (auto const& datatype : k_datatypes)
-        if (!strcmp(mime_type_string, datatype.mime_type))
+        if (NullTermStringsEqual(mime_type_string, datatype.mime_type))
             return [NSString stringWithUTF8String:datatype.uti];
 
     auto const uti =
@@ -1066,7 +1066,7 @@ static void UpdateSizeHints(View& view) {
 
 static void SetWindowTitle(NSWindow* window, char const* title) {
     auto const title_string = [[NSString alloc] initWithBytes:title
-                                                       length:strlen(title)
+                                                       length:NullTerminatedSize(title)
                                                      encoding:NSUTF8StringEncoding];
 
     // Null if title isn't valid UTF-8, which -setTitle: would throw on.
@@ -1231,7 +1231,7 @@ Status windowing::Unrealize(View& view) {
         impl.window = nullptr;
     }
 
-    memset(&view.last_configure, 0, sizeof(ConfigureEvent));
+    view.last_configure = {};
     return Status::Success;
 }
 

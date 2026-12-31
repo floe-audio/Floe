@@ -9,7 +9,6 @@
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
-#include <string.h>
 #include <sys/select.h>
 #include <time.h>
 #include <unistd.h>
@@ -153,7 +152,7 @@ static bool InitXSync(ViewInternals& impl) {
         XSyncInitialize(impl.display, &sync_major, &sync_minor) &&
         (counters = XSyncListSystemCounters(impl.display, &num_counters))) {
         for (auto const counter_index : Range(num_counters)) {
-            if (!strcmp(counters[counter_index].name, "SERVERTIME")) {
+            if (NullTermStringsEqual(counters[counter_index].name, "SERVERTIME")) {
                 impl.server_time_counter = counters[counter_index].counter;
                 impl.sync_supported = true;
                 break;
@@ -175,7 +174,7 @@ static f64 DisplayScaleFactor(Display* display) {
             XrmValue value {.size = 0, .addr = nullptr};
             char* type = nullptr;
             if (XrmGetResource(database, "Xft.dpi", "Xft.Dpi", &type, &value)) {
-                if (!type || !strcmp(type, "String")) {
+                if (!type || NullTermStringsEqual(type, "String")) {
                     char* end = nullptr;
                     auto const xft_dpi = strtod(value.addr, &end);
                     if (xft_dpi > 0.0 && xft_dpi < HUGE_VAL) dpi = xft_dpi;
@@ -471,7 +470,7 @@ Status windowing::Realize(View& view) {
                         8,
                         PropModeReplace,
                         (u8 const*)hostname,
-                        (int)strlen(hostname));
+                        (int)NullTerminatedSize(hostname));
 
         XChangeProperty(display,
                         impl.window,
@@ -551,9 +550,9 @@ Status windowing::Unrealize(View& view) {
     XFree(impl.visual_info);
     impl.visual_info = nullptr;
 
-    memset(&view.last_configure, 0, sizeof(ConfigureEvent));
-    memset(&view.impl->pending_configure, 0, sizeof(Event));
-    memset(&view.impl->pending_expose, 0, sizeof(Event));
+    view.last_configure = {};
+    ZeroMemory(&view.impl->pending_configure, sizeof(Event));
+    ZeroMemory(&view.impl->pending_expose, sizeof(Event));
 
     if (impl.mapped) view.impl->pending_configure.configure.style |= k_view_style_mapped;
 
@@ -753,24 +752,24 @@ static Status SetClipboardFormats(View const& view, X11Clipboard& board, Span<At
 
             char const* type = nullptr;
 
-            if (has_utf8_string && !strcmp(name, "text/plain")) {
+            if (has_utf8_string && NullTermStringsEqual(name, "text/plain")) {
                 type = nullptr;
-            } else if (strchr(name, '/')) {
+            } else if (Contains(FromNullTerminated(name), '/')) {
                 // MIME type (hopefully).
                 type = name;
-            } else if (!strcmp(name, "UTF8_STRING")) {
+            } else if (NullTermStringsEqual(name, "UTF8_STRING")) {
                 type = "text/plain";
             }
 
             if (type) {
-                auto const type_len = strlen(type);
+                auto const type_len = NullTerminatedSize(type);
                 auto const format_string = (char*)calloc(type_len + 1, 1);
                 if (!format_string) {
                     XFree(name);
                     return Status::NoMemory;
                 }
 
-                memcpy(format_string, type, type_len + 1);
+                CopyMemory(format_string, type, type_len + 1);
 
                 board.formats[board.num_formats] = format;
                 board.format_strings[board.num_formats] = format_string;
@@ -1118,12 +1117,12 @@ Status windowing::StopTimer(View& view, uintptr id) {
             XSyncDestroyAlarm(impl.display, impl.timers[timer_index].alarm);
 
             if (timer_index != impl.timers.size - 1) {
-                memmove(impl.timers.data + timer_index,
-                        impl.timers.data + timer_index + 1,
-                        sizeof(X11Timer) * (impl.timers.size - timer_index - 1));
+                MoveMemory(impl.timers.data + timer_index,
+                           impl.timers.data + timer_index + 1,
+                           sizeof(X11Timer) * (impl.timers.size - timer_index - 1));
             }
 
-            memset(&impl.timers[impl.timers.size - 1], 0, sizeof(X11Timer));
+            impl.timers[impl.timers.size - 1] = {};
 
             --impl.timers.size;
             return Status::Success;
@@ -1589,7 +1588,7 @@ Status windowing::ViewStringChanged(View& view, StringHint key, char const* valu
                                 8,
                                 PropModeReplace,
                                 (u8 const*)value,
-                                (int)strlen(value));
+                                (int)NullTerminatedSize(value));
             }
             break;
     }
@@ -1692,8 +1691,8 @@ Status windowing::SetClipboard(View& view, char const* type, Span<u8 const> data
         // Wayland clients behind an X11 bridge (like xwayland-satellite) only see the advertised target
         // names as MIME types, while X11 clients expect UTF8_STRING, so advertise text under both
         // conventions.
-        if (!strcmp(mime_type, "UTF8_STRING") || !strcmp(mime_type, "text/plain") ||
-            !strcmp(mime_type, "text/plain;charset=utf-8")) {
+        if (NullTermStringsEqual(mime_type, "UTF8_STRING") || NullTermStringsEqual(mime_type, "text/plain") ||
+            NullTermStringsEqual(mime_type, "text/plain;charset=utf-8")) {
             Atom const formats[] = {
                 view.impl->atoms.utf8_string,
                 XInternAtom(display, "text/plain;charset=utf-8", False),
@@ -1865,10 +1864,10 @@ static Status GlxCreate(View& view) {
         0,
     };
 
-    auto const extensions = glXQueryExtensionsString(display, view.impl->screen);
+    auto const extensions = FromNullTerminated(glXQueryExtensionsString(display, view.impl->screen));
 
     // Try to create a modern context.
-    if (!!strstr(extensions, "GLX_ARB_create_context")) {
+    if (ContainsSpan(extensions, "GLX_ARB_create_context"_s)) {
         auto const create_context_attribs =
             (PFNGLXCREATECONTEXTATTRIBSARBPROC)glXGetProcAddress((u8 const*)"glXCreateContextAttribsARB");
 
@@ -1881,7 +1880,7 @@ static Status GlxCreate(View& view) {
 
     if (!surface->context) return Status::CreateContextFailed;
 
-    if (!!strstr(extensions, "GLX_EXT_swap_control")) {
+    if (ContainsSpan(extensions, "GLX_EXT_swap_control"_s)) {
         auto const swap_interval_ext =
             (PFNGLXSWAPINTERVALEXTPROC)glXGetProcAddress((u8 const*)"glXSwapIntervalEXT");
 

@@ -12,7 +12,6 @@
 //
 #include <math.h>
 #include <stdlib.h>
-#include <string.h>
 #include <windowsx.h>
 
 #include "base/os/undef_windows_macros.h"
@@ -228,7 +227,7 @@ Status windowing::Unrealize(View& view) {
     RemoveKeyboardHook(view);
     if (impl.last_focus) SetFocus(impl.last_focus);
 
-    memset(&view.last_configure, 0, sizeof(ConfigureEvent));
+    view.last_configure = {};
     ReleaseDC(impl.hwnd, impl.hdc);
     impl.hdc = nullptr;
 
@@ -898,7 +897,7 @@ Span<u8 const> windowing::GetClipboard(View& view, u32 type_index) {
 Status windowing::SetClipboard(View& view, char const* type, Span<u8 const> data) {
     auto& impl = *view.impl;
 
-    if (type && !!strcmp(type, "text/plain")) return Status::Unsupported;
+    if (type && !NullTermStringsEqual(type, "text/plain")) return Status::Unsupported;
 
     if (auto const status = SetBlob(impl.clipboard, data); status != Status::Success) return status;
 
@@ -993,8 +992,7 @@ static PIXELFORMATDESCRIPTOR PixelFormatDescriptor(Hints const& hints) {
 
     DWORD const double_buffer_flags = hints[ToInt(ViewHint::DoubleBuffer)] ? PFD_DOUBLEBUFFER : 0u;
 
-    PIXELFORMATDESCRIPTOR descriptor;
-    memset(&descriptor, 0, sizeof(descriptor));
+    PIXELFORMATDESCRIPTOR descriptor {};
     descriptor.nSize = sizeof(descriptor);
     descriptor.nVersion = 1;
     descriptor.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | double_buffer_flags;
@@ -1181,7 +1179,7 @@ static LRESULT CALLBACK KeyboardHookProc(int code, WPARAM w_param, LPARAM l_para
         if (view && view->impl->wants_all_keyboard_events) {
             if (HandleHookMessage(*view, *message, code, w_param)) {
                 // Scrub the message so no one else gets it.
-                memset(message, 0, sizeof(MSG));
+                *message = {};
                 message->message = WM_USER;
                 return 0;
             }

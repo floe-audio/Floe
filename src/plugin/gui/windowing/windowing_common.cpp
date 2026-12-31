@@ -5,7 +5,6 @@
 // Derived from pugl (https://github.com/lv2/pugl).
 
 #include <stdlib.h>
-#include <string.h>
 
 #include "windowing_internal.hpp"
 
@@ -173,7 +172,7 @@ Status SetBlob(Span<u8>& dest, Span<u8 const> data) {
         return Status::NoMemory;
     }
 
-    memcpy(new_data, data.data, data.size);
+    CopyMemory(new_data, data.data, data.size);
     new_data[data.size] = 0;
 
     dest = {new_data, data.size};
@@ -183,7 +182,7 @@ Status SetBlob(Span<u8>& dest, Span<u8 const> data) {
 void SetString(char*& dest, char const* string) {
     if (dest == string) return;
 
-    auto const len = string ? strlen(string) : 0;
+    auto const len = string ? NullTerminatedSize(string) : 0;
     if (!len) {
         free(dest);
         dest = nullptr;
@@ -194,7 +193,7 @@ void SetString(char*& dest, char const* string) {
     if (!new_string) return;
 
     dest = new_string;
-    strncpy(dest, string, len + 1);
+    CopyMemory(dest, string, len + 1);
 }
 
 Status StoreSizeHint(View& view, SizeHint hint, u32 width, u32 height) {
@@ -269,7 +268,7 @@ Status DispatchSimpleEvent(View& view, EventType type) {
 }
 
 static bool MustConfigure(View const& view, ConfigureEvent const& configure) {
-    return memcmp(&configure, &view.last_configure, sizeof(ConfigureEvent)) != 0;
+    return !MemoryIsEqual(&configure, &view.last_configure, sizeof(ConfigureEvent));
 }
 
 Status Configure(View& view, Event const& event) {
