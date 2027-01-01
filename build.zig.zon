@@ -46,8 +46,8 @@
             .hash = "N-V-__8AANSoJwBtwhAdfYsPFdKqN1pdw1XsAQ4q3JmrGok2",
         },
         .dr_libs = .{
-            .url = "git+https://github.com/mackron/dr_libs#dfbebc36e7a17a0f9511798c1bd77d96f0e74413",
-            .hash = "N-V-__8AAOM1GwBuN-Hmn39XgJrgp7gWL2F7pQKt-UnM-7OJ",
+            .url = "git+https://github.com/mackron/dr_libs#48837c8902700d847f791c08c3c865006380dba9",
+            .hash = "N-V-__8AAM45GwCOeYD55vHDKEJoPZuwGsbFi5Ba8qHdeCVT",
         },
         .flac = .{
             .url = "https://github.com/xiph/flac/releases/download/1.5.0/flac-1.5.0.tar.xz",

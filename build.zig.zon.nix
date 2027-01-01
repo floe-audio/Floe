@@ -69,11 +69,11 @@ let
       rev = "54d4219ec6484d88695d5393ebc1afb3c702671e";
       hash = "sha256-uxanSdZ1/Jp7Q1czaqp/VSgxucG2Fy8ovmZH0MbjLLg=";
     };
-    "N-V-__8AAOM1GwBuN-Hmn39XgJrgp7gWL2F7pQKt-UnM-7OJ" = fetchZigGit {
+    "N-V-__8AAM45GwCOeYD55vHDKEJoPZuwGsbFi5Ba8qHdeCVT" = fetchZigGit {
       name = "dr_libs";
       url = "https://github.com/mackron/dr_libs";
-      rev = "dfbebc36e7a17a0f9511798c1bd77d96f0e74413";
-      hash = "sha256-AbBnvCxz+JE93cTMrQm6Hcjs9b1XXwrsDZ4PMQWcAfQ=";
+      rev = "48837c8902700d847f791c08c3c865006380dba9";
+      hash = "sha256-RYtoSlSFJJNrd1Q1Aw9FESTHNW2kdvCK4vCD4KX4BGY=";
     };
     "N-V-__8AAHSrwgDkuwylGkEyZxj-_xKsppp8z8563UYjXs2B" = fetchzip {
       name = "flac";
