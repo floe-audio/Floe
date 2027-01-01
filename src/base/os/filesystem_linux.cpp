@@ -24,6 +24,37 @@
 
 #include "filesystem.hpp"
 
+ErrorCodeOr<MutableString> MappedFilePath(void const* address, Allocator& a) {
+    auto const maps = fopen("/proc/self/maps", "re");
+    if (!maps) return FilesystemErrnoErrorCode(errno, "fopen");
+    DEFER { fclose(maps); };
+
+    char* line_buffer = nullptr;
+    usize line_buffer_size = 0;
+    DEFER { free(line_buffer); };
+
+    while (true) {
+        auto const line_size = getline(&line_buffer, &line_buffer_size, maps);
+        if (line_size <= 0) return ErrorCode {FilesystemError::PathDoesNotExist};
+
+        // Lines look like this. The path can have spaces.
+        // 7f6bbc12e000-7f6bbc2bf000 r-xp 00000000 08:02 135522                     /usr/lib64/libglib-2.0.so
+        auto line = TrimEndIfMatches(String {line_buffer, (usize)line_size}, '\n');
+
+        auto const start = ParseIntTrimString(line, ParseIntBase::Hexadecimal, false);
+        if (!start || !StartsWith(line, '-')) continue;
+        line.RemovePrefix(1);
+        auto const end = ParseIntTrimString(line, ParseIntBase::Hexadecimal, false);
+        if (!end || (uintptr)address < (uintptr)*start || (uintptr)address >= (uintptr)*end) continue;
+
+        // There can't be a slash before the path.
+        auto const path_start = Find(line, '/');
+        if (!path_start) return ErrorCode {FilesystemError::PathDoesNotExist};
+        // The file might have been replaced by an update since it was loaded.
+        return a.Clone(TrimEndIfMatches(line.SubSpan(*path_start), " (deleted)"_s));
+    }
+}
+
 static ErrorCodeOr<ssize> CopyFile(char const* source, char const* destination) {
     int input;
     int output;

@@ -8,6 +8,11 @@
 #include <unistd.h>
 #endif
 
+#if __linux__
+#include <fcntl.h>
+#include <sys/mman.h>
+#endif
+
 #include "base/foundation/foundation.hpp"
 #include "base/os/misc.hpp"
 #include "base/testing/test_framework.hpp"
@@ -2013,6 +2018,40 @@ TEST_CASE(TestFilesystemApi) {
     return k_success;
 }
 
+#if IS_LINUX
+TEST_CASE(TestMappedFilePath) {
+    auto const folder = tests::TempFilename(tester);
+    TRY(CreateDirectory(folder));
+    // Resolved because the temporary folder could be a symlink.
+    auto const path =
+        path::Join(tester.scratch_arena,
+                   Array {(String)TRY(CanonicalizePath(tester.scratch_arena, folder)), "has a space.txt"_s});
+    TRY(WriteFile(path, "data"_s));
+
+    auto const fd = open(NullTerminated(path, tester.scratch_arena), O_RDONLY | O_CLOEXEC);
+    REQUIRE(fd != -1);
+    auto const mapping = mmap(nullptr, 4, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    REQUIRE(mapping != MAP_FAILED);
+    DEFER { munmap(mapping, 4); };
+
+    CHECK_EQ(TRY(MappedFilePath(mapping, tester.scratch_arena)), path);
+
+    TRY(Delete(path, {.type = DeleteOptions::Type::File}));
+    CHECK_EQ(TRY(MappedFilePath(mapping, tester.scratch_arena)), path);
+
+    int on_stack = 0;
+    CHECK(MappedFilePath(&on_stack, tester.scratch_arena).HasError());
+    CHECK(MappedFilePath(nullptr, tester.scratch_arena).HasError());
+
+    static constexpr int k_in_this_binary = 1;
+    CHECK_EQ(path::Filename(TRY(MappedFilePath(&k_in_this_binary, tester.scratch_arena))),
+             path::Filename(TRY(CurrentBinaryPath(tester.scratch_arena))));
+
+    return k_success;
+}
+#endif
+
 TEST_CASE(TestPathStackBuffers) {
     auto& scratch_arena = tester.scratch_arena;
 
@@ -2095,5 +2134,8 @@ TEST_REGISTRATION(RegisterFilesystemTests) {
     REGISTER_TEST(TestDirectoryWatcherErrors);
     REGISTER_TEST(TestFileApi);
     REGISTER_TEST(TestFilesystemApi);
+#if IS_LINUX
+    REGISTER_TEST(TestMappedFilePath);
+#endif
     REGISTER_TEST(TestPathStackBuffers);
 }

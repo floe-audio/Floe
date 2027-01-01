@@ -317,57 +317,13 @@ ErrorCodeOr<MutableString> CurrentBinaryPath(Allocator& a) {
     if (dladdr(&g_this_binary_symbol, &info) == 0) return FilesystemErrnoErrorCode(errno, "dladdr");
     auto const fname = FromNullTerminated(info.dli_fname);
 
-    MutableString result {};
-    if constexpr (IS_MACOS) {
-        // macOS seems to always return full paths
-        result = a.Clone(fname);
-    } else {
-        // on Linux, we might not have full paths
-        if (path::IsAbsolute(fname)) {
-            result = a.Clone(fname);
-        } else {
-            Array<char, Kb(32)> buffer {};
-            auto size = readlink("/proc/self/maps", buffer.data, buffer.size);
-            if (size != -1) {
-                if (size == buffer.size) {
-                    // truncated, we can't know if the path will be correct
-                    return ErrorCode {FilesystemError::PathDoesNotExist};
-                }
-
-                usize line_index = 0;
-                for (auto const line : SplitIterator {String {buffer.data, (usize)size}, '\n'}) {
-                    // lines look like this:
-                    // 7f6bbc12e000-7f6bbc2bf000 r-xp 00000000 08:02 135522 /usr/lib64/libglib-2.0.so.0.4400.1
-                    usize word_index = 0;
-                    for (auto const word : SplitIterator {line, ' ', true}) {
-                        if (word_index++ == 5) {
-                            auto const path = word;
-                            if (path::IsAbsolute(path)) {
-                                if (path::Equal(path::Filename(path), fname)) {
-                                    result = a.Clone(path);
-                                    break;
-                                }
-                            }
-                        }
-                        ASSERT(word_index < 100);
-                    }
-
-                    ++line_index;
-                    ASSERT(line_index < 20000);
-                }
-            } else {
-                size = readlink("/proc/self/exe", buffer.data, buffer.size);
-                if (size == -1) return FilesystemErrnoErrorCode(errno, "readlink");
-                if (size == buffer.size) {
-                    // truncated, we can't know if the path will be correct
-                    return ErrorCode {FilesystemError::PathDoesNotExist};
-                }
-                result = a.Clone(String {buffer.data, (usize)size});
-            }
-
-            if (result.size == 0) return ErrorCode {FilesystemError::PathDoesNotExist};
-        }
-    }
+#if IS_LINUX
+    // dladdr gives the path that the binary was loaded with, which can be relative to whatever the working
+    // directory was at the time.
+    auto const result = path::IsAbsolute(fname) ? a.Clone(fname) : TRY(MappedFilePath(info.dli_fbase, a));
+#else
+    auto const result = a.Clone(fname); // macOS seems to always return full paths.
+#endif
 
     ASSERT(path::IsAbsolute(result));
     ASSERT(IsValidUtf8(result));

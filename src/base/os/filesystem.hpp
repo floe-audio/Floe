@@ -403,6 +403,11 @@ Optional<Version> MacosBundleVersion(String path);
 // Path to the currently running executable or shared library
 ErrorCodeOr<MutableString> CurrentBinaryPath(Allocator& a);
 
+#if IS_LINUX
+// Path of the file that's mapped into memory at the address. Symlinks are resolved.
+ErrorCodeOr<MutableString> MappedFilePath(void const* address, Allocator& a);
+#endif
+
 Optional<String> SearchForExistingFolderUpwards(String dir, String folder_name_to_find, Allocator& allocator);
 
 // Manipulating the filesystem
