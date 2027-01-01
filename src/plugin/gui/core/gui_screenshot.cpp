@@ -3,6 +3,8 @@
 
 #include "gui/core/gui_screenshot.hpp"
 
+#include <stb_image_write.h>
+
 #include "base/foundation/foundation.hpp"
 #include "base/json/json_writer.hpp"
 #include "base/os/filesystem.hpp"
@@ -968,4 +970,81 @@ void MaybeWriteUiDump(GuiState& g) {
         LogError(ModuleName::Gui, "Failed to write UI dump: {}", w.Error());
     else if (auto const rn = Rename(temp_path, out_path); rn.HasError())
         LogError(ModuleName::Gui, "Failed to rename UI dump: {}", rn.Error());
+}
+
+static String NextFreeScreenshotPath(Arena& arena) {
+    auto const dir = KnownDirectoryWithSubdirectories(arena,
+                                                      KnownDirectoryType::Documents,
+                                                      Array {"Floe"_s, "Screenshots"},
+                                                      k_nullopt,
+                                                      {.create = true});
+    for (int file_number = 1;; ++file_number) {
+        String const path = Format(arena, "{}/floe-{}.png", dir, file_number);
+        auto const type = GetFileType(path);
+        if (!type.HasValue() || type.Value() != FileType::File) return path;
+    }
+}
+
+static ErrorCodeOr<void> WriteOverlaysJson(Writer& writer,
+                                           Renderer::ScreenshotPixels const& shot,
+                                           GuiFrameOutput::ScreenshotRequest const& request) {
+    json::WriteContext ctx {.out = writer, .add_whitespace = true};
+    TRY(json::WriteObjectBegin(ctx));
+    TRY(json::WriteKeyValue(ctx, "width", shot.size.width));
+    TRY(json::WriteKeyValue(ctx, "height", shot.size.height));
+    TRY(json::WriteKeyArrayBegin(ctx, "overlays"));
+    auto const inv_w = 1.0f / request.rect.w;
+    auto const inv_h = 1.0f / request.rect.h;
+    for (auto const& overlay : request.overlays) {
+        TRY(json::WriteObjectBegin(ctx));
+        TRY(json::WriteKeyValue(ctx, "name", overlay.name));
+        TRY(json::WriteKeyValue(ctx, "x", (overlay.rect.x - request.rect.x) * inv_w));
+        TRY(json::WriteKeyValue(ctx, "y", (overlay.rect.y - request.rect.y) * inv_h));
+        TRY(json::WriteKeyValue(ctx, "w", overlay.rect.w * inv_w));
+        TRY(json::WriteKeyValue(ctx, "h", overlay.rect.h * inv_h));
+        TRY(json::WriteObjectEnd(ctx));
+    }
+    TRY(json::WriteArrayEnd(ctx));
+    TRY(json::WriteObjectEnd(ctx));
+    return k_success;
+}
+
+bool WriteScreenshot(Renderer::ScreenshotPixels const& shot,
+                     GuiFrameOutput::ScreenshotRequest const& request,
+                     Arena& scratch_arena) {
+    auto const path =
+        request.output_path.size ? String {request.output_path} : NextFreeScreenshotPath(scratch_arena);
+
+    if (!stbi_write_png(NullTerminated(path, scratch_arena),
+                        shot.size.width,
+                        shot.size.height,
+                        3,
+                        shot.rgb.data,
+                        shot.size.width * 3)) {
+        LogError(ModuleName::Gui, "Failed to write the screenshot");
+        LogDebug(ModuleName::Gui, "Screenshot path: {}", path);
+        return false;
+    }
+    LogInfo(ModuleName::Gui, "Saved screenshot");
+
+    auto const ext = path::Extension(path);
+    auto const json_path =
+        FormatJoin(scratch_arena, Array {path.SubSpan(0, path.size - ext.size), ".json"_s});
+
+    if (!request.overlays.size) {
+        // A previous capture of this screenshot may have had overlays.
+        if (auto const o =
+                Delete(json_path, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false});
+            o.HasError())
+            LogError(ModuleName::Gui, "Failed to delete stale overlay JSON: {}", o.Error());
+        return true;
+    }
+
+    AllocatingWriter json_out {scratch_arena};
+    MUST(WriteOverlaysJson(json_out.writer, shot, request));
+    if (auto const o = WriteFile(json_path, json_out.WrittenString()); o.HasError())
+        LogError(ModuleName::Gui, "Failed to write overlay JSON: {}", o.Error());
+    else
+        LogInfo(ModuleName::Gui, "Saved overlay JSON");
+    return true;
 }

@@ -6,10 +6,8 @@
 #include <clap/ext/posix-fd-support.h>
 #include <clap/ext/timer-support.h>
 #include <clap/host.h>
-#include <stb_image_write.h>
 
 #include "base/foundation/foundation.hpp"
-#include "base/json/json_writer.hpp"
 #include "base/os/filesystem.hpp"
 
 #include "shared/app/error_reporting.hpp"
@@ -18,6 +16,7 @@
 #include "clap_interface/plugin.hpp"
 #include "engine/engine.hpp"
 #include "gui/core/gui_prefs.hpp"
+#include "gui/core/gui_screenshot.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/windowing/windowing.hpp"
 #include "gui_frame.hpp"
@@ -846,75 +845,7 @@ static void UpdateAndRender(AppWindow& window) {
                                                               req.rect,
                                                               window_size,
                                                               scratch)) {
-                auto const path = ({
-                    String candidate_path = req.output_path;
-                    if (!candidate_path.size) {
-                        auto const dir = KnownDirectoryWithSubdirectories(scratch,
-                                                                          KnownDirectoryType::Documents,
-                                                                          Array {"Floe"_s, "Screenshots"},
-                                                                          k_nullopt,
-                                                                          {.create = true});
-                        for (int file_number = 1;; ++file_number) {
-                            candidate_path = Format(scratch, "{}/floe-{}.png", dir, file_number);
-                            auto const t = GetFileType(candidate_path);
-                            if (!t.HasValue() || t.Value() != FileType::File) break;
-                        }
-                    }
-                    candidate_path;
-                });
-                if (!stbi_write_png(NullTerminated(path, scratch),
-                                    shot->size.width,
-                                    shot->size.height,
-                                    3,
-                                    shot->rgb.data,
-                                    shot->size.width * 3)) {
-                    LogError(ModuleName::Gui, "Failed to write the screenshot");
-                    LogDebug(ModuleName::Gui, "Screenshot path: {}", path);
-                    failed = true;
-                } else {
-                    LogInfo(ModuleName::Gui, "Saved screenshot");
-
-                    auto const ext = path::Extension(path);
-                    auto const json_path =
-                        FormatJoin(scratch, Array {path.SubSpan(0, path.size - ext.size), ".json"_s});
-
-                    if (!req.overlays.size) {
-                        // A previous capture of this screenshot may have had overlays.
-                        if (auto const d =
-                                Delete(json_path,
-                                       {.type = DeleteOptions::Type::File, .fail_if_not_exists = false});
-                            d.HasError())
-                            LogError(ModuleName::Gui, "Failed to delete stale overlay JSON: {}", d.Error());
-                    } else {
-                        AllocatingWriter json_out {scratch};
-                        json::WriteContext ctx {.out = json_out.writer, .add_whitespace = true};
-                        auto const write_json = [&]() -> ErrorCodeOr<void> {
-                            TRY(json::WriteObjectBegin(ctx));
-                            TRY(json::WriteKeyValue(ctx, "width", shot->size.width));
-                            TRY(json::WriteKeyValue(ctx, "height", shot->size.height));
-                            TRY(json::WriteKeyArrayBegin(ctx, "overlays"));
-                            auto const inv_w = 1.0f / req.rect.w;
-                            auto const inv_h = 1.0f / req.rect.h;
-                            for (auto const& o : req.overlays) {
-                                TRY(json::WriteObjectBegin(ctx));
-                                TRY(json::WriteKeyValue(ctx, "name", o.name));
-                                TRY(json::WriteKeyValue(ctx, "x", (o.rect.x - req.rect.x) * inv_w));
-                                TRY(json::WriteKeyValue(ctx, "y", (o.rect.y - req.rect.y) * inv_h));
-                                TRY(json::WriteKeyValue(ctx, "w", o.rect.w * inv_w));
-                                TRY(json::WriteKeyValue(ctx, "h", o.rect.h * inv_h));
-                                TRY(json::WriteObjectEnd(ctx));
-                            }
-                            TRY(json::WriteArrayEnd(ctx));
-                            TRY(json::WriteObjectEnd(ctx));
-                            return k_success;
-                        };
-                        MUST(write_json());
-                        if (auto const w = WriteFile(json_path, json_out.WrittenString()); w.HasError())
-                            LogError(ModuleName::Gui, "Failed to write overlay JSON: {}", w.Error());
-                        else
-                            LogInfo(ModuleName::Gui, "Saved overlay JSON");
-                    }
-                }
+                failed = !WriteScreenshot(*shot, req, scratch);
             } else {
                 LogError(ModuleName::Gui, "The renderer couldn't capture the screenshot");
                 failed = true;
