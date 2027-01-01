@@ -11,7 +11,7 @@ void GuiFrameInput::Reset() {
     mouse_buttons = {};
     modifiers = {};
     keys = {};
-    Clear(clipboard_text);
+    clipboard_text = {};
     Clear(input_utf32_chars);
     dropped_files.Clear();
 }

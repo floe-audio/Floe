@@ -4,10 +4,6 @@
 
 // Derived from pugl (https://github.com/lv2/pugl).
 
-#include <stdlib.h>
-
-#include "base/testing/test_framework.hpp"
-
 #include "windowing_internal.hpp"
 
 namespace windowing {
@@ -156,110 +152,11 @@ Point GetInitialPosition(View const& view, Area size) {
     };
 }
 
-Status SetBlob(Span<u8>& dest, Span<u8 const> data) {
-    if (!data.data) {
-        free(dest.data);
-        dest = {};
-        return Status::Success;
-    }
-
-    auto const new_data = (u8*)realloc(dest.data, data.size + 1);
-    if (!new_data) {
-        free(dest.data);
-        dest = {};
-        return Status::NoMemory;
-    }
-
-    CopyMemory(new_data, data.data, data.size);
-    new_data[data.size] = 0;
-
-    dest = {new_data, data.size};
-    return Status::Success;
-}
-
 Status StoreSizeHint(View& view, SizeHint hint, u32 width, u32 height) {
     if (!IsValidSize(width, height)) return Status::BadParameter;
 
     view.size_hints[ToInt(hint)] = {.width = (u16)width, .height = (u16)height};
     return Status::Success;
-}
-
-void AppendFileUri(MallocArrayList<char>& uri_list, String path, path::Format format) {
-    // A Windows network path (\\server\share) already starts with the separators for the URI's host.
-    auto const has_host = format == path::Format::Windows && StartsWithSpan(path, "\\\\"_s);
-    AppendSpan(uri_list, has_host ? "file:"_s : "file://"_s);
-    if (!has_host && !path::StartsWithDirectorySeparator(path, format)) Append(uri_list, '/');
-
-    for (auto const c : path) {
-        if (path::IsDirectorySeparator(c, format)) {
-            Append(uri_list, '/');
-        } else if (IsAlphanum(c) || Contains("-._~:"_s, c)) {
-            Append(uri_list, c);
-        } else {
-            constexpr auto k_hex_digits = "0123456789ABCDEF"_s;
-            Append(uri_list, '%');
-            Append(uri_list, k_hex_digits[(u8)c >> 4]);
-            Append(uri_list, k_hex_digits[(u8)c & 0xF]);
-        }
-    }
-
-    AppendSpan(uri_list, "\r\n"_s);
-}
-
-static Optional<String> FilePathFromUri(String uri, Arena& arena, path::Format format) {
-    constexpr auto k_scheme = "file:"_s;
-    if (!StartsWithCaseInsensitiveAscii(uri, k_scheme)) return k_nullopt;
-    auto encoded_path = uri.SubSpan(k_scheme.size);
-
-    String host {};
-    if (StartsWithSpan(encoded_path, "//"_s)) {
-        encoded_path = encoded_path.SubSpan(2);
-        auto const path_start = Find(encoded_path, '/');
-        if (!path_start) return k_nullopt;
-        host = encoded_path.SubSpan(0, *path_start);
-        encoded_path = encoded_path.SubSpan(*path_start);
-    }
-    if (!StartsWith(encoded_path, '/')) return k_nullopt;
-
-    // On X11 the host is the name of the computer that the file is on: we assume that it's this one.
-    auto const is_network_path =
-        format == path::Format::Windows && host.size && !IsEqualToCaseInsensitiveAscii(host, "localhost"_s);
-    if (format == path::Format::Windows && !is_network_path) encoded_path = encoded_path.SubSpan(1);
-
-    auto const result = arena.Alloc<char>(host.size + 2 + encoded_path.size);
-    usize size = 0;
-    if (is_network_path) {
-        result[size++] = '\\';
-        result[size++] = '\\';
-        for (auto const c : host)
-            result[size++] = c;
-    }
-
-    for (usize char_index = 0; char_index < encoded_path.size; ++char_index) {
-        auto c = encoded_path[char_index];
-        if (c == '%' && char_index + 2 < encoded_path.size && IsHexDigit(encoded_path[char_index + 1]) &&
-            IsHexDigit(encoded_path[char_index + 2])) {
-            c = (char)*ParseInt(encoded_path.SubSpan(char_index + 1, 2), ParseIntBase::Hexadecimal);
-            char_index += 2;
-        } else if (c == '/' && format == path::Format::Windows) {
-            c = '\\';
-        }
-        if (c == '\0') return k_nullopt;
-        result[size++] = c;
-    }
-
-    if (!size) return k_nullopt;
-    return String {result.data, size};
-}
-
-Span<String> FilePathsFromUriList(String uri_list, Arena& arena, path::Format format) {
-    ArrayList<String> paths {};
-    for (auto const line : SplitIterator {uri_list, '\n'}) {
-        // Lines that start with # are comments, which have no scheme so they're skipped too.
-        if (auto const path = FilePathFromUri(WhitespaceStripped(line), arena, format))
-            Append(paths, arena, *path);
-    }
-    return ToOwnedSpan(paths, arena);
 }
 
 u32 DecodeUtf8(u8 const* buf) {
@@ -401,67 +298,3 @@ Status DispatchEvent(View& view, Event const& event) {
 }
 
 } // namespace windowing
-
-TEST_CASE(TestFileUris) {
-    using namespace windowing;
-    auto& arena = tester.scratch_arena;
-
-    SUBCASE("decoding") {
-        auto const posix = [&](String list) {
-            return FilePathsFromUriList(list, arena, path::Format::Posix);
-        };
-        auto const windows = [&](String list) {
-            return FilePathsFromUriList(list, arena, path::Format::Windows);
-        };
-
-        auto const paths = posix("# comment\r\nfile:///a/b%20c.txt\r\nhttp://x.com/y\r\n"
-                                 "file://hostname/caf%C3%A9\r\nfile:/minimal\r\n"_s);
-        REQUIRE_EQ(paths.size, 3u);
-        CHECK_EQ(paths[0], "/a/b c.txt"_s);
-        CHECK_EQ(paths[1], "/caf\xC3\xA9"_s);
-        CHECK_EQ(paths[2], "/minimal"_s);
-
-        // Only newlines, and no newline at the end.
-        CHECK_EQ(posix("file:///a\nfile:///b"_s).size, 2u);
-
-        // Malformed escapes are kept as they are.
-        CHECK_EQ(posix("file:///100%"_s)[0], "/100%"_s);
-        CHECK_EQ(posix("file:///a%2"_s)[0], "/a%2"_s);
-        CHECK_EQ(posix("file:///a%zz"_s)[0], "/a%zz"_s);
-
-        for (auto const invalid : Array {""_s,
-                                         "\r\n"_s,
-                                         "file:"_s,
-                                         "file://"_s,
-                                         "file://host"_s,
-                                         "/a"_s,
-                                         "file:relative"_s,
-                                         "file:///a%00b"_s})
-            CHECK_EQ(posix(invalid).size, 0u);
-
-        CHECK_EQ(windows("file:///C:/My%20Files/a.zip"_s)[0], "C:\\My Files\\a.zip"_s);
-        CHECK_EQ(windows("file://localhost/C:/a"_s)[0], "C:\\a"_s);
-        CHECK_EQ(windows("file://server/share/a"_s)[0], "\\\\server\\share\\a"_s);
-        CHECK_EQ(windows("file:///"_s).size, 0u);
-    }
-
-    SUBCASE("encoding") {
-        MallocArrayList<char> list {};
-        AppendFileUri(list, "C:\\a b\\#1 100%.zip"_s, path::Format::Windows);
-        AppendFileUri(list, "\\\\server\\share\\caf\xC3\xA9"_s, path::Format::Windows);
-        CHECK_EQ(list.Items(), "file:///C:/a%20b/%231%20100%25.zip\r\nfile://server/share/caf%C3%A9\r\n"_s);
-
-        auto const paths = FilePathsFromUriList(list, arena, path::Format::Windows);
-        REQUIRE_EQ(paths.size, 2u);
-        CHECK_EQ(paths[0], "C:\\a b\\#1 100%.zip"_s);
-        CHECK_EQ(paths[1], "\\\\server\\share\\caf\xC3\xA9"_s);
-
-        Clear(list);
-        AppendFileUri(list, "/a/b\\c"_s, path::Format::Posix);
-        CHECK_EQ(list.Items(), "file:///a/b%5Cc\r\n"_s);
-    }
-
-    return k_success;
-}
-
-TEST_REGISTRATION(RegisterWindowingTests) { REGISTER_TEST(TestFileUris); }

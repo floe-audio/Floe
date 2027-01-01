@@ -58,7 +58,6 @@ static ErrorCodeOr<void> Required(windowing::Status status) {
         case windowing::Status::BadBackend: Panic("Invalid or missing backend");
         case windowing::Status::BadConfiguration: Panic("Invalid view configuration");
         case windowing::Status::BadParameter: Panic("Invalid parameter");
-        case windowing::Status::NoMemory: Panic("Failed to allocate memory");
     }
     return k_success;
 }
@@ -522,50 +521,30 @@ static void DestroyRenderer(AppWindow& window) {
 
 // Data offer is where we decide if we want to accept data from the OS.
 static bool EventDataOffer(AppWindow& window, windowing::DataOfferEvent const& data_offer) {
-    if (data_offer.clipboard == windowing::Clipboard::Drag) {
+    windowing::AcceptOffer(*window.view, data_offer);
+
+    switch (data_offer.clipboard) {
+        case windowing::Clipboard::General: return true;
+
         // We don't find out which files they are until they're dropped, so we accept any. This is called for
         // every movement of the drag, and nothing we draw depends on it, so there's no need for a new frame.
-        for (auto const type_index :
-             Range(windowing::GetNumClipboardTypes(*window.view, data_offer.clipboard)))
-            if (NullTermStringsEqual(
-                    windowing::GetClipboardType(*window.view, data_offer.clipboard, type_index),
-                    "text/uri-list"))
-                windowing::AcceptOffer(*window.view, data_offer, type_index);
-        return false;
+        case windowing::Clipboard::Drag: return false;
     }
-
-    bool result = false;
-    for (auto const type_index : Range(windowing::GetNumClipboardTypes(*window.view, data_offer.clipboard))) {
-        auto const type = windowing::GetClipboardType(*window.view, data_offer.clipboard, type_index);
-        LogDebug(ModuleName::Gui,
-                 "clipboard data is being offered, type: {}, time: {}",
-                 type,
-                 data_offer.time);
-        if (NullTermStringsEqual(type, "text/plain")) {
-            windowing::AcceptOffer(*window.view, data_offer, type_index);
-            result = true;
-        }
-    }
-    return result;
+    return false;
 }
 
 // After we've accepted an offer, we get the data.
 static bool EventData(AppWindow& window, windowing::DataEvent const& data_event) {
-    auto const type_index = data_event.type_index;
-    auto const type = windowing::GetClipboardType(*window.view, data_event.clipboard, type_index);
-    LogDebug(ModuleName::Gui, "clipboard data received, type: {}, time: {}", type, data_event.time);
-    if (NullTermStringsEqual(type, "text/plain")) {
-        auto const data = windowing::GetClipboard(*window.view, data_event.clipboard, type_index);
-        if (data.size) {
-            Assign(window.frame_state.clipboard_text, String {(char const*)data.data, data.size});
-            return true;
-        }
-    } else if (NullTermStringsEqual(type, "text/uri-list")) {
-        auto const data = windowing::GetClipboard(*window.view, data_event.clipboard, type_index);
-        auto& arena = window.frame_state.event_arena;
-        for (auto const path : windowing::FilePathsFromUriList({(char const*)data.data, data.size}, arena))
-            window.frame_state.dropped_files.Append(arena, path);
-        return window.frame_state.dropped_files.size != 0;
+    auto& frame_state = window.frame_state;
+    auto& arena = frame_state.event_arena;
+    switch (data_event.clipboard) {
+        case windowing::Clipboard::General:
+            frame_state.clipboard_text = windowing::GetPastedText(*window.view, arena);
+            return frame_state.clipboard_text.size != 0;
+        case windowing::Clipboard::Drag:
+            for (auto const path : windowing::GetDroppedFiles(*window.view, arena))
+                frame_state.dropped_files.Append(arena, path);
+            return frame_state.dropped_files.size != 0;
     }
     return false;
 }
@@ -610,7 +589,7 @@ static void ClearImpermanentState(GuiFrameInput& frame_state) {
     frame_state.dropped_files.Clear();
     frame_state.input_utf32_chars = {};
     frame_state.mouse_scroll_delta_in_lines = 0;
-    Clear(frame_state.clipboard_text);
+    frame_state.clipboard_text = {};
     frame_state.event_arena.Reset();
     ++frame_state.update_count;
 }
@@ -684,9 +663,7 @@ static void HandlePostUpdateRequests(AppWindow& window) {
     if (window.last_result.set_clipboard_text.size) {
         auto& cb = window.last_result.set_clipboard_text;
         LogDebug(ModuleName::Gui, "requesting copy into OS clipboard, size: {}", cb.size);
-        windowing::SetClipboard(*window.view,
-                                IS_LINUX ? "UTF8_STRING" : "text/plain",
-                                cb.Items().ToConstByteSpan());
+        windowing::SetClipboardText(*window.view, cb);
     }
 
     if (window.last_result.file_picker_dialog)

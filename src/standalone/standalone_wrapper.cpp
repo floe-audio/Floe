@@ -501,7 +501,6 @@ ErrorCodeCategory const windowing_error_category {
             case windowing::Status::SetFormatFailed: str = "set format failed"; break;
             case windowing::Status::CreateContextFailed: str = "create context failed"; break;
             case windowing::Status::Unsupported: str = "unsupported"; break;
-            case windowing::Status::NoMemory: str = "no memory"; break;
         }
         return writer.WriteChars(str);
     },

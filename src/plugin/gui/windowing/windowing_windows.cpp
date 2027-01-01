@@ -11,7 +11,6 @@
 #include <windows.h>
 //
 #include <shellapi.h>
-#include <stdlib.h>
 #include <windowsx.h>
 
 #include "base/os/undef_windows_macros.h"
@@ -28,8 +27,7 @@ struct windowing::ViewInternals {
     HCURSOR cursor;
     HDC hdc;
     PAINTSTRUCT paint;
-    Span<u8> clipboard; // allocated with malloc
-    Span<u8 const> dropped_uri_list; // only set while handling a drop
+    HDROP dropped_files; // only set while handling a drop
     bool drop_accepted;
     f64 scale_factor;
     bool mapped;
@@ -64,19 +62,6 @@ static void RemoveKeyboardHook(View& view);
 
 // For class names and window titles.
 using ScratchArena = ArenaStartingFixed<Kb(1)>;
-
-// The result is allocated with malloc. It's null-terminated, but the size doesn't include the terminator.
-static MutableString WideCharToUtf8(wchar_t const* wide_string) {
-    auto const num_bytes = WideCharToMultiByte(CP_UTF8, 0, wide_string, -1, nullptr, 0, nullptr, nullptr);
-    if (num_bytes > 0) {
-        auto const result = (char*)calloc((usize)num_bytes, sizeof(char));
-        if (!result) return {};
-        WideCharToMultiByte(CP_UTF8, 0, wide_string, -1, result, num_bytes, nullptr, nullptr);
-        return {result, (usize)num_bytes - 1};
-    }
-
-    return {};
-}
 
 static Status StatusFromBool(BOOL success) { return success ? Status::Success : Status::UnknownError; }
 
@@ -255,7 +240,6 @@ void windowing::FreeViewInternals(View& view) {
         ReleaseDC(view.impl->hwnd, view.impl->hdc);
         DestroyWindow(view.impl->hwnd);
     }
-    free(view.impl->clipboard.data);
     Malloc::Instance().Delete(view.impl);
 
     // This fails harmlessly if other views are still using the class.
@@ -499,25 +483,15 @@ static void HandleCrossing(View& view, EventType type, POINT position) {
 static void HandleDroppedFiles(View& view, HDROP drop) {
     auto& impl = *view.impl;
 
-    MallocArrayList<char> uri_list {};
-    MallocArrayList<wchar_t> wide_path {};
-    for (auto const file_index : Range(DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0))) {
-        Resize(wide_path, (usize)DragQueryFileW(drop, file_index, nullptr, 0) + 1);
-        if (!DragQueryFileW(drop, file_index, wide_path.data, (UINT)wide_path.size)) continue;
-
-        auto const path = WideCharToUtf8(wide_path.data);
-        if (path.size) AppendFileUri(uri_list, path);
-        free(path.data);
-    }
+    impl.dropped_files = drop;
+    impl.drop_accepted = false;
+    DEFER {
+        impl.dropped_files = nullptr;
+        DragFinish(drop);
+    };
 
     POINT position = {0, 0};
     DragQueryPoint(drop, &position);
-    DragFinish(drop);
-    if (!uri_list.size) return;
-
-    impl.dropped_uri_list = uri_list.Items().ToByteSpan();
-    impl.drop_accepted = false;
-    DEFER { impl.dropped_uri_list = {}; };
 
     Event event {};
     event.offer = {
@@ -538,7 +512,6 @@ static void HandleDroppedFiles(View& view, HDROP drop) {
         .x = (f64)position.x,
         .y = (f64)position.y,
         .clipboard = Clipboard::Drag,
-        .type_index = 0,
     };
     DispatchEvent(view, event);
 }
@@ -894,121 +867,111 @@ Status windowing::SetAcceptsFileDrops(View& view, bool accepts_file_drops) {
     return Status::Success;
 }
 
-u32 windowing::GetNumClipboardTypes(View const& view, Clipboard clipboard) {
-    return GetClipboardType(view, clipboard, 0) ? 1u : 0u;
-}
+Status windowing::AcceptOffer(View& view, DataOfferEvent const& offer) {
+    switch (offer.clipboard) {
+        case Clipboard::General: {
+            Event const data_event {
+                .data =
+                    {
+                        .type = EventType::Data,
+                        .flags = 0,
+                        .time = MessageTimeSeconds(),
+                        .x = 0,
+                        .y = 0,
+                        .clipboard = Clipboard::General,
+                    },
+            };
+            return DispatchEvent(view, data_event);
+        }
 
-char const* windowing::GetClipboardType(View const& view, Clipboard clipboard, u32 type_index) {
-    if (type_index != 0) return nullptr;
-
-    switch (clipboard) {
-        case Clipboard::General: return IsClipboardFormatAvailable(CF_UNICODETEXT) ? "text/plain" : nullptr;
-        case Clipboard::Drag: return view.impl->dropped_uri_list.size ? "text/uri-list" : nullptr;
+        // The data is sent when the offer has been handled.
+        case Clipboard::Drag: view.impl->drop_accepted = true; return Status::Success;
     }
 
-    return nullptr;
+    return Status::BadParameter;
 }
 
-Status windowing::AcceptOffer(View& view, DataOfferEvent const& offer, u32 type_index) {
-    if (type_index != 0) return Status::Unsupported;
+Span<String> windowing::GetDroppedFiles(View& view, Arena& arena) {
+    auto const drop = view.impl->dropped_files;
+    if (!drop) return {};
 
-    // The data is sent when the offer has been handled.
-    if (offer.clipboard == Clipboard::Drag) {
-        view.impl->drop_accepted = true;
-        return Status::Success;
+    auto const paths = arena.Alloc<String>(DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0));
+    usize num_paths = 0;
+    ArenaStartingFixed<2000> scratch_arena {Malloc::Instance()};
+    for (auto const file_index : Range((UINT)paths.size)) {
+        scratch_arena.Reset();
+        auto const wide_path =
+            scratch_arena.Alloc<wchar_t>((usize)DragQueryFileW(drop, file_index, nullptr, 0) + 1);
+        auto const size = DragQueryFileW(drop, file_index, wide_path.data, (UINT)wide_path.size);
+        if (!size) continue;
+        if (auto const path = Narrow(arena, wide_path.SubSpan(0, size))) paths[num_paths++] = *path;
     }
-
-    Event data_event;
-    data_event.data = {
-        .type = EventType::Data,
-        .flags = 0,
-        .time = MessageTimeSeconds(),
-        .x = 0,
-        .y = 0,
-        .clipboard = Clipboard::General,
-        .type_index = 0,
-    };
-    return DispatchEvent(view, data_event);
+    return paths.SubSpan(0, num_paths);
 }
 
-Span<u8 const> windowing::GetClipboard(View& view, Clipboard clipboard, u32 type_index) {
-    auto& impl = *view.impl;
-
-    if (clipboard == Clipboard::Drag) return type_index == 0 ? impl.dropped_uri_list : Span<u8 const> {};
-
-    if (type_index > 0u || !IsClipboardFormatAvailable(CF_UNICODETEXT)) return {};
-
-    // Try to open the clipboard several times since others may have locked it.
+// Other programs can have the clipboard open, so this tries a few times.
+static bool TryOpenClipboard(View const& view) {
     constexpr u32 k_max_tries = 16;
-    auto opened = false;
     for (auto _ : Range(k_max_tries)) {
-        opened = !!OpenClipboard(impl.hwnd);
-        if (opened) break;
+        if (OpenClipboard(view.impl->hwnd)) return true;
         Sleep(0);
     }
-
-    if (!opened) return {};
-
-    auto const global_memory = GetClipboardData(CF_UNICODETEXT);
-    auto const wide_string = global_memory ? (wchar_t*)GlobalLock(global_memory) : nullptr;
-    if (!wide_string) {
-        CloseClipboard();
-        return {};
-    }
-
-    free(impl.clipboard.data);
-    impl.clipboard = WideCharToUtf8(wide_string).ToByteSpan();
-
-    GlobalUnlock(global_memory);
-    CloseClipboard();
-
-    return impl.clipboard;
+    return false;
 }
 
-Status windowing::SetClipboard(View& view, char const* type, Span<u8 const> data) {
-    auto& impl = *view.impl;
+MutableString windowing::GetPastedText(View& view, Allocator& allocator) {
+    if (!TryOpenClipboard(view)) return {};
+    DEFER { CloseClipboard(); };
 
-    if (type && !NullTermStringsEqual(type, "text/plain")) return Status::Unsupported;
+    auto const global_memory = GetClipboardData(CF_UNICODETEXT);
+    if (!global_memory) return {};
+    auto const wide_data = (wchar_t const*)GlobalLock(global_memory);
+    if (!wide_data) return {};
+    DEFER { GlobalUnlock(global_memory); };
 
-    if (auto const status = SetBlob(impl.clipboard, data); status != Status::Success) return status;
+    // It should be null-terminated, but that's up to the program that it came from.
+    WString wide_text {wide_data, GlobalSize(global_memory) / sizeof(wchar_t)};
+    if (auto const terminator = Find(wide_text, L'\0')) wide_text.size = *terminator;
 
-    if (!OpenClipboard(impl.hwnd)) return Status::UnknownError;
+    // Unlike Narrow(), this replaces invalid characters rather than failing.
+    auto const size =
+        WideCharToMultiByte(CP_UTF8, 0, wide_text.data, (int)wide_text.size, nullptr, 0, nullptr, nullptr);
+    if (size <= 0) return {};
+    auto const result = allocator.Alloc<char>((usize)size);
+    WideCharToMultiByte(CP_UTF8, 0, wide_text.data, (int)wide_text.size, result.data, size, nullptr, nullptr);
+    return result;
+}
+
+Status windowing::SetClipboardText(View& view, String text) {
+    if (!TryOpenClipboard(view)) return Status::UnknownError;
+    DEFER { CloseClipboard(); };
 
     // Removes the previous owner's data in every format and makes us the owner.
-    if (!EmptyClipboard()) {
-        CloseClipboard();
-        return Status::UnknownError;
-    }
+    if (!EmptyClipboard()) return Status::UnknownError;
 
-    // Measure the string and allocate global memory for the clipboard.
-    auto const string = (char const*)data.data;
-    auto const wide_len = MultiByteToWideChar(CP_UTF8, 0, string, (int)data.size, nullptr, 0);
-    auto const global_memory = GlobalAlloc(GMEM_MOVEABLE, (usize)(wide_len + 1) * sizeof(wchar_t));
-    if (!global_memory) {
-        CloseClipboard();
-        return Status::UnknownError;
-    }
+    auto const wide_size = MultiByteToWideChar(CP_UTF8, 0, text.data, (int)text.size, nullptr, 0);
 
-    auto const wide_string = (wchar_t*)GlobalLock(global_memory);
-    if (!wide_string) {
-        GlobalFree(global_memory);
-        CloseClipboard();
-        return Status::UnknownError;
-    }
+    // The clipboard needs this kind of memory, and the system owns it once SetClipboardData() succeeds.
+    auto global_memory = GlobalAlloc(GMEM_MOVEABLE, (usize)(wide_size + 1) * sizeof(wchar_t));
+    if (!global_memory) return Status::UnknownError;
+    DEFER {
+        if (global_memory) GlobalFree(global_memory);
+    };
 
-    // Convert the string into the global memory and set it as the clipboard data.
-    MultiByteToWideChar(CP_UTF8, 0, string, (int)data.size, wide_string, wide_len);
-    wide_string[wide_len] = 0;
+    auto const wide_text = (wchar_t*)GlobalLock(global_memory);
+    if (!wide_text) return Status::UnknownError;
+    MultiByteToWideChar(CP_UTF8, 0, text.data, (int)text.size, wide_text, wide_size);
+    wide_text[wide_size] = 0;
     GlobalUnlock(global_memory);
 
-    // The system owns the memory only if this succeeds.
-    auto const status = StatusFromBool(!!SetClipboardData(CF_UNICODETEXT, global_memory));
-    if (status != Status::Success) GlobalFree(global_memory);
-    CloseClipboard();
-    return status;
+    if (!SetClipboardData(CF_UNICODETEXT, global_memory)) return Status::UnknownError;
+    global_memory = nullptr;
+    return Status::Success;
 }
 
 Status windowing::Paste(View& view) {
+    if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return Status::Success;
+
     Event offer_event;
     offer_event.offer = {
         .type = EventType::DataOffer,

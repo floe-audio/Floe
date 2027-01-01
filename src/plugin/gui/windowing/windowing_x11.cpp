@@ -6,7 +6,6 @@
 
 // Derived from pugl (https://github.com/lv2/pugl).
 
-#include <stdlib.h>
 #include <sys/select.h>
 #include <time.h>
 #include <unistd.h>
@@ -90,16 +89,13 @@ struct X11Timer {
     uintptr id;
 };
 
-struct X11Clipboard {
-    Atom selection;
-    Atom property;
+struct X11Drag {
     Window source;
-    Atom* formats;
-    char** format_strings;
-    usize num_formats;
-    u32 accepted_format_index;
-    Atom accepted_format;
-    Span<u8> data; // allocated with malloc
+    bool has_files;
+    bool accepted;
+    f64 x; // view-relative
+    f64 y;
+    String uri_list; // only set while handling a drop
 };
 
 struct GlxSurface {
@@ -124,16 +120,14 @@ struct windowing::ViewInternals {
     GlxSurface surface; // only set if it's the backend
     Event pending_configure;
     Event pending_expose;
-    X11Clipboard clipboard;
-    X11Clipboard drag;
-    f64 drag_x; // view-relative
-    f64 drag_y;
+    OwnedString clipboard_text; // what we've copied, for giving to other programs while we own the clipboard
+    Atom paste_format; // what we can ask the clipboard's owner for: only set while pasting
+    String pasted_text; // only set while handling a paste
+    X11Drag drag;
     int screen;
     CursorType cursor;
     bool mapped;
 };
-
-constexpr u32 k_no_accepted_format = LargestRepresentableValue<u32>();
 
 struct CursorNames {
     char const* name;
@@ -160,6 +154,9 @@ constexpr Array<CursorNames, ToInt(CursorType::Count)> k_cursor_names = {
 static Status StatusFromXlibReturnCode(int return_code) {
     return return_code ? Status::Success : Status::UnknownError;
 }
+
+// The property of our window that a clipboard's owner puts the data on.
+constexpr Atom k_paste_property = XA_PRIMARY;
 
 static void InitXSync(ViewInternals& impl) {
     auto sync_major = 0;
@@ -263,11 +260,6 @@ ViewInternals* windowing::InitViewInternals() {
     XrmInitialize();
     InitXSync(*impl);
     XFlush(display);
-
-    impl->clipboard.selection = impl->atoms.clipboard;
-    impl->clipboard.property = XA_PRIMARY;
-    impl->drag.selection = impl->atoms.xdnd_selection;
-    impl->drag.property = impl->atoms.xdnd_selection;
 
     impl->cursor = CursorType::Arrow;
 
@@ -379,17 +371,10 @@ static Status DefineCursor(View const& view, CursorType cursor_type) {
     return Status::Success;
 }
 
-static void ClearClipboard(X11Clipboard& board) {
-    for (auto const format_index : Range(board.num_formats)) {
-        free(board.format_strings[format_index]);
-        board.format_strings[format_index] = nullptr;
-    }
-
-    board.source = k_x11_none;
-    board.num_formats = 0;
-    board.accepted_format_index = k_no_accepted_format;
-    board.accepted_format = k_x11_none;
-    board.data.size = 0;
+static void ClearClipboardAndDrag(ViewInternals& impl) {
+    impl.clipboard_text.Free();
+    impl.paste_format = k_x11_none;
+    impl.drag = {};
 }
 
 Point windowing::GetAncestorCenter(View const& view) {
@@ -561,8 +546,7 @@ Status windowing::Unrealize(View& view) {
     if (!impl.window && view.stage == ViewStage::Allocated) return Status::Failure;
 
     DispatchSimpleEvent(view, EventType::Unrealize);
-    ClearClipboard(impl.clipboard);
-    ClearClipboard(impl.drag);
+    ClearClipboardAndDrag(impl);
 
     if (impl.xic) {
         XDestroyIC(impl.xic);
@@ -613,11 +597,6 @@ void windowing::FreeViewInternals(View& view) {
     Unrealize(view);
     if (view.impl->xim) XCloseIM(view.impl->xim);
     XCloseDisplay(view.impl->display);
-    for (auto const board : Array {&view.impl->clipboard, &view.impl->drag}) {
-        free(board->data.data);
-        free(board->formats);
-        free(board->format_strings);
-    }
     Malloc::Instance().Delete(view.impl);
 }
 
@@ -722,118 +701,55 @@ static Mods TranslateModifiers(u32 x_state) {
            ((x_state & LockMask) ? k_mod_caps_lock : 0u);
 }
 
-// The result must be freed with XFree().
-static Optional<Span<Atom>> GetAtomProperty(View const& view, Window window, Atom property) {
-    unsigned char* values = nullptr;
+// Returns an empty span if it can't be read as the type. Otherwise, the result must be freed with XFree().
+static Span<u8> GetWindowProperty(View const& view,
+                                  Window window,
+                                  Atom property,
+                                  Atom type,
+                                  int format,
+                                  bool delete_property) {
+    unsigned char* value = nullptr;
     Atom actual_type = 0;
     auto actual_format = 0;
-    unsigned long num_values = 0;
+    unsigned long num_items = 0;
     unsigned long bytes_after = 0;
 
     if (XGetWindowProperty(view.impl->display,
                            window,
                            property,
                            0,
-                           LargestRepresentableValue<long>(),
-                           False,
-                           XA_ATOM,
+                           0x1FFFFFFF,
+                           delete_property,
+                           type,
                            &actual_type,
                            &actual_format,
-                           &num_values,
+                           &num_items,
                            &bytes_after,
-                           &values) != k_x11_success) {
-        return k_nullopt;
+                           &value) != k_x11_success)
+        return {};
+
+    if (actual_type != type || actual_format != format || bytes_after || !num_items) {
+        XFree(value);
+        return {};
     }
 
-    if (actual_format != 32) num_values = 0;
-
-    return Span<Atom> {(Atom*)(void*)values, num_values};
+    // Xlib gives items of format 32 as longs.
+    return {value, num_items * (format == 32 ? sizeof(long) : sizeof(char))};
 }
 
-static X11Clipboard* SelectionClipboard(View& view, Atom selection) {
-    return (selection == view.impl->atoms.clipboard) ? &view.impl->clipboard : nullptr;
+static Span<Atom> GetAtomProperty(View const& view, Window window, Atom property, Arena& arena) {
+    auto const value = GetWindowProperty(view, window, property, XA_ATOM, 32, false);
+    if (!value.size) return {};
+    DEFER { XFree(value.data); };
+    return arena.Clone(Span<Atom const> {(Atom const*)(void const*)value.data, value.size / sizeof(Atom)});
 }
 
-static X11Clipboard& ClipboardBoard(View const& view, Clipboard clipboard) {
-    switch (clipboard) {
-        case Clipboard::General: break;
-        case Clipboard::Drag: return view.impl->drag;
-    }
-    return view.impl->clipboard;
-}
-
-static Status SetClipboardFormats(View const& view, X11Clipboard& board, Span<Atom const> formats) {
-    for (auto const format_index : Range(board.num_formats)) {
-        free(board.format_strings[format_index]);
-        board.format_strings[format_index] = nullptr;
-    }
-
-    board.num_formats = 0;
-
-    // realloc() to a size of zero frees the block and returns null.
-    if (!formats.size) return Status::Success;
-
-    auto const new_formats = (Atom*)realloc(board.formats, formats.size * sizeof(Atom));
-    if (!new_formats) return Status::NoMemory;
-
-    board.formats = new_formats;
-
-    auto const new_format_strings = (char**)realloc(board.format_strings, formats.size * sizeof(char*));
-    if (!new_format_strings) return Status::NoMemory;
-
-    board.format_strings = new_format_strings;
-
-    // UTF8_STRING, "text/plain;charset=utf-8" and a bare "text/plain" target are all text, but sources like
-    // GTK and XWayland serve the bare target as ASCII (with \uXXXX escapes). We expose only the best one that
-    // is available, as "text/plain".
+// The names that text goes by, best first. X11 programs expect UTF8_STRING. Wayland programs behind an X11
+// bridge (like xwayland-satellite) only see the names that are MIME types. Programs like GTK's and XWayland
+// give the bare text/plain as ASCII (with \uXXXX escapes).
+static Array<Atom, 3> TextFormats(View const& view) {
     auto const& atoms = view.impl->atoms;
-    auto const text_format = ({
-        Atom best = k_x11_none;
-        for (auto const candidate : Array {atoms.utf8_string, atoms.text_plain_utf8, atoms.text_plain}) {
-            if (Contains(formats, candidate)) {
-                best = candidate;
-                break;
-            }
-        }
-        best;
-    });
-
-    for (auto const format : formats) {
-        if (format) {
-            auto const name = XGetAtomName(view.impl->display, format);
-            if (!name) continue;
-
-            char const* type = nullptr;
-
-            if (format == text_format) {
-                type = "text/plain";
-            } else if (format == atoms.text_plain_utf8 || format == atoms.text_plain) {
-                type = nullptr;
-            } else if (Contains(FromNullTerminated(name), '/')) {
-                // MIME type (hopefully).
-                type = name;
-            }
-
-            if (type) {
-                auto const type_len = NullTerminatedSize(type);
-                auto const format_string = (char*)calloc(type_len + 1, 1);
-                if (!format_string) {
-                    XFree(name);
-                    return Status::NoMemory;
-                }
-
-                CopyMemory(format_string, type, type_len + 1);
-
-                board.formats[board.num_formats] = format;
-                board.format_strings[board.num_formats] = format_string;
-                ++board.num_formats;
-            }
-
-            XFree(name);
-        }
-    }
-
-    return Status::Success;
+    return {atoms.utf8_string, atoms.text_plain_utf8, atoms.text_plain};
 }
 
 static Event TranslateClientMessage(View const& view, XClientMessageEvent message) {
@@ -865,27 +781,24 @@ static ViewStyleFlags CurrentViewStyleFlags(View const& view) {
     auto const& atoms = view.impl->atoms;
 
     ViewStyleFlags state = 0;
-    if (auto const hints = GetAtomProperty(view, view.impl->window, atoms.net_wm_state)) {
-        for (auto const hint : *hints)
-            if (hint == atoms.net_wm_state_maximized_vert)
-                state |= k_view_style_tall;
-            else if (hint == atoms.net_wm_state_maximized_horz)
-                state |= k_view_style_wide;
-            else if (hint == atoms.net_wm_state_hidden)
-                state |= k_view_style_hidden;
-            else if (hint == atoms.net_wm_state_fullscreen)
-                state |= k_view_style_fullscreen;
-            else if (hint == atoms.net_wm_state_modal)
-                state |= k_view_style_modal;
-            else if (hint == atoms.net_wm_state_above)
-                state |= k_view_style_above;
-            else if (hint == atoms.net_wm_state_below)
-                state |= k_view_style_below;
-            else if (hint == atoms.net_wm_state_demands_attention)
-                state |= k_view_style_demanding;
-
-        XFree(hints->data);
-    }
+    ArenaStartingFixed<256> scratch_arena {Malloc::Instance()};
+    for (auto const hint : GetAtomProperty(view, view.impl->window, atoms.net_wm_state, scratch_arena))
+        if (hint == atoms.net_wm_state_maximized_vert)
+            state |= k_view_style_tall;
+        else if (hint == atoms.net_wm_state_maximized_horz)
+            state |= k_view_style_wide;
+        else if (hint == atoms.net_wm_state_hidden)
+            state |= k_view_style_hidden;
+        else if (hint == atoms.net_wm_state_fullscreen)
+            state |= k_view_style_fullscreen;
+        else if (hint == atoms.net_wm_state_modal)
+            state |= k_view_style_modal;
+        else if (hint == atoms.net_wm_state_above)
+            state |= k_view_style_above;
+        else if (hint == atoms.net_wm_state_below)
+            state |= k_view_style_below;
+        else if (hint == atoms.net_wm_state_demands_attention)
+            state |= k_view_style_demanding;
 
     if (view.impl->mapped) state |= k_view_style_mapped;
 
@@ -1274,83 +1187,63 @@ static void MergeExposeEvents(ExposeEvent& dst, ExposeEvent const& src) {
     }
 }
 
-static Status RetrieveSelection(View const& view, Atom property, Atom type, Span<u8>& result) {
-    unsigned char* value = nullptr;
-    Atom actual_type = 0;
-    auto actual_format = 0;
-    unsigned long actual_num_items = 0;
-    unsigned long bytes_after = 0;
-
-    if (XGetWindowProperty(view.impl->display,
-                           view.impl->window,
-                           property,
-                           0,
-                           0x1FFFFFFF,
-                           False,
-                           type,
-                           &actual_type,
-                           &actual_format,
-                           &actual_num_items,
-                           &bytes_after,
-                           &value) != k_x11_success) {
-        return Status::Failure;
-    }
-
-    // A large selection is sent in chunks (INCR), which we don't support.
-    result.size = 0;
-    if (value && actual_format == 8 && bytes_after == 0) SetBlob(result, {value, actual_num_items});
-
-    XFree(value);
-    return Status::Success;
-}
-
 static Status HandleSelectionNotify(View& view, XSelectionEvent const& selection_event) {
-    auto const& atoms = view.impl->atoms;
+    auto& impl = *view.impl;
+    if (selection_event.selection != impl.atoms.clipboard || selection_event.property == k_x11_none)
+        return Status::Success;
 
-    auto const display = view.impl->display;
-    auto const selection = selection_event.selection;
-    auto const board = SelectionClipboard(view, selection);
-    Event event {.any = {.type = EventType::Nothing, .flags = 0}};
+    if (selection_event.target == impl.atoms.targets) {
+        // We've been told what formats there are.
+        ArenaStartingFixed<1000> scratch_arena {Malloc::Instance()};
+        auto const formats = GetAtomProperty(view, impl.window, selection_event.property, scratch_arena);
+        impl.paste_format = k_x11_none;
+        for (auto const format : TextFormats(view)) {
+            if (Contains(formats, format)) {
+                impl.paste_format = format;
+                break;
+            }
+        }
+        if (impl.paste_format == k_x11_none) return Status::Success;
 
-    if (!board || selection_event.property == k_x11_none) return Status::Success;
-
-    if (selection_event.target == atoms.targets) {
-        // Notification of the available datatypes.
-        if (auto const formats = GetAtomProperty(view, selection_event.requestor, selection_event.property)) {
-            if (SetClipboardFormats(view, *board, *formats) == Status::Success) {
-                event.offer = {
+        Event const event {
+            .offer =
+                {
                     .type = EventType::DataOffer,
                     .flags = 0,
                     .time = (f64)selection_event.time / 1e3,
                     .x = 0,
                     .y = 0,
                     .clipboard = Clipboard::General,
-                };
-                board->accepted_format_index = k_no_accepted_format;
-                board->accepted_format = k_x11_none;
-            }
+                },
+        };
+        return DispatchEvent(view, event);
+    }
 
-            XFree(formats->data);
-        }
-    } else if (selection_event.selection == atoms.clipboard && selection_event.property == XA_PRIMARY &&
-               board->accepted_format_index < board->num_formats) {
-        // Notification of data from the clipboard.
-        if (RetrieveSelection(view, selection_event.property, selection_event.target, board->data) ==
-            Status::Success) {
-            board->source = XGetSelectionOwner(display, board->selection);
+    if (impl.paste_format == k_x11_none || selection_event.target != impl.paste_format)
+        return Status::Success;
+    impl.paste_format = k_x11_none;
 
-            event.data = {
+    // Empty for a large selection, because it's sent in chunks (INCR), which we don't support.
+    auto const text =
+        GetWindowProperty(view, impl.window, selection_event.property, selection_event.target, 8, true);
+    if (!text.size) return Status::Success;
+    impl.pasted_text = {(char const*)text.data, text.size};
+    DEFER {
+        impl.pasted_text = {};
+        XFree(text.data);
+    };
+
+    Event const event {
+        .data =
+            {
                 .type = EventType::Data,
                 .flags = 0,
                 .time = (f64)selection_event.time / 1e3,
                 .x = 0,
                 .y = 0,
                 .clipboard = Clipboard::General,
-                .type_index = board->accepted_format_index,
-            };
-        }
-    }
-
+            },
+    };
     return DispatchEvent(view, event);
 }
 
@@ -1389,22 +1282,17 @@ static void SendXdndFinished(View& view, bool accepted) {
 
 static void HandleXdndEnter(View& view, XClientMessageEvent const& message) {
     auto& drag = view.impl->drag;
-    ClearClipboard(drag);
-    drag.source = (Window)message.data.l[0];
+    drag = {.source = (Window)message.data.l[0]};
 
+    auto const uri_list = view.impl->atoms.text_uri_list;
     bool const has_more_than_3_formats = message.data.l[1] & 1;
     if (has_more_than_3_formats) {
-        if (auto const formats = GetAtomProperty(view, drag.source, view.impl->atoms.xdnd_type_list)) {
-            SetClipboardFormats(view, drag, *formats);
-            XFree(formats->data);
-        }
+        ArenaStartingFixed<1000> scratch_arena {Malloc::Instance()};
+        auto const formats =
+            GetAtomProperty(view, drag.source, view.impl->atoms.xdnd_type_list, scratch_arena);
+        drag.has_files = Contains(formats, uri_list);
     } else {
-        Atom const formats[] = {
-            (Atom)message.data.l[2],
-            (Atom)message.data.l[3],
-            (Atom)message.data.l[4],
-        };
-        SetClipboardFormats(view, drag, formats);
+        drag.has_files = Contains(Span {message.data.l}.SubSpan(2, 3), (long)uri_list);
     }
 }
 
@@ -1424,27 +1312,26 @@ static Status HandleXdndPosition(View& view, XClientMessageEvent const& message)
                           &x,
                           &y,
                           &ignored_child);
-    impl.drag_x = x;
-    impl.drag_y = y;
+    impl.drag.x = x;
+    impl.drag.y = y;
 
     // The handler accepts it with AcceptOffer().
-    impl.drag.accepted_format_index = k_no_accepted_format;
-    impl.drag.accepted_format = k_x11_none;
+    impl.drag.accepted = false;
     Event const event {
         .offer =
             {
                 .type = EventType::DataOffer,
                 .flags = 0,
                 .time = (f64)message.data.l[3] / 1e3,
-                .x = impl.drag_x,
-                .y = impl.drag_y,
+                .x = impl.drag.x,
+                .y = impl.drag.y,
                 .clipboard = Clipboard::Drag,
             },
     };
-    auto const status = DispatchEvent(view, event);
+    auto const status = impl.drag.has_files ? DispatchEvent(view, event) : Status::Success;
 
     // We leave the rectangle that this answer is valid for empty, so that we're sent every movement.
-    auto const accepted = impl.drag.accepted_format != k_x11_none;
+    auto const accepted = impl.drag.accepted;
     auto xevent = MakeClientMessage(view,
                                     impl.drag.source,
                                     impl.atoms.xdnd_status,
@@ -1461,17 +1348,17 @@ static Status HandleXdndPosition(View& view, XClientMessageEvent const& message)
 static void HandleXdndDrop(View& view, XClientMessageEvent const& message) {
     auto& impl = *view.impl;
 
-    if (impl.drag.accepted_format == k_x11_none) {
+    if (!impl.drag.accepted) {
         SendXdndFinished(view, false);
-        ClearClipboard(impl.drag);
+        impl.drag = {};
         return;
     }
 
     // This is answered with a SelectionNotify.
     XConvertSelection(impl.display,
-                      impl.drag.selection,
-                      impl.drag.accepted_format,
-                      impl.drag.property,
+                      impl.atoms.xdnd_selection,
+                      impl.atoms.text_uri_list,
+                      impl.atoms.xdnd_selection,
                       impl.window,
                       (Time)message.data.l[2]);
 }
@@ -1479,35 +1366,30 @@ static void HandleXdndDrop(View& view, XClientMessageEvent const& message) {
 static Status HandleXdndSelectionNotify(View& view, XSelectionEvent const& selection_event) {
     auto& impl = *view.impl;
     auto& drag = impl.drag;
-    if (drag.source == k_x11_none || drag.accepted_format == k_x11_none) return Status::Success;
+    if (drag.source == k_x11_none || !drag.accepted) return Status::Success;
+    DEFER { drag = {}; };
 
-    auto status = Status::Success;
-    if (selection_event.property != k_x11_none) {
-        status = RetrieveSelection(view, selection_event.property, drag.accepted_format, drag.data);
-        XDeleteProperty(impl.display, impl.window, selection_event.property);
-    }
+    Span<u8> uri_list {};
+    if (selection_event.property != k_x11_none)
+        uri_list =
+            GetWindowProperty(view, impl.window, selection_event.property, impl.atoms.text_uri_list, 8, true);
+    SendXdndFinished(view, uri_list.size != 0);
+    if (!uri_list.size) return Status::Success;
+    DEFER { XFree(uri_list.data); };
+    drag.uri_list = {(char const*)uri_list.data, uri_list.size};
 
-    auto const has_data = drag.data.size != 0;
-    SendXdndFinished(view, has_data);
-
-    if (has_data) {
-        Event const event {
-            .data =
-                {
-                    .type = EventType::Data,
-                    .flags = 0,
-                    .time = (f64)selection_event.time / 1e3,
-                    .x = impl.drag_x,
-                    .y = impl.drag_y,
-                    .clipboard = Clipboard::Drag,
-                    .type_index = drag.accepted_format_index,
-                },
-        };
-        status = DispatchEvent(view, event);
-    }
-
-    ClearClipboard(drag);
-    return status;
+    Event const event {
+        .data =
+            {
+                .type = EventType::Data,
+                .flags = 0,
+                .time = (f64)selection_event.time / 1e3,
+                .x = drag.x,
+                .y = drag.y,
+                .clipboard = Clipboard::Drag,
+            },
+    };
+    return DispatchEvent(view, event);
 }
 
 // Returns null if the message isn't about drag and drop.
@@ -1531,7 +1413,7 @@ static Optional<Status> HandleXdndMessage(View& view, XClientMessageEvent const&
     if (message.message_type == atoms.xdnd_drop)
         HandleXdndDrop(view, message);
     else
-        ClearClipboard(drag);
+        drag = {};
     return Status::Success;
 }
 
@@ -1562,38 +1444,32 @@ Status windowing::SetAcceptsFileDrops(View& view, bool accepts_file_drops) {
 static Status HandleSelectionRequest(View& view, XSelectionRequestEvent const& request) {
     auto const display = view.impl->display;
     auto const& atoms = view.impl->atoms;
-
-    auto const board = SelectionClipboard(view, request.selection);
-
-    // X11 programs expect UTF8_STRING. Wayland programs behind an X11 bridge (like xwayland-satellite) only
-    // see the names that are MIME types.
-    Array const text_targets {atoms.utf8_string, atoms.text_plain_utf8, atoms.text_plain};
+    auto const& text = view.impl->clipboard_text;
+    auto const text_formats = TextFormats(view);
 
     // Obsolete clients give no property, and are answered on the property named after the target.
     auto property = request.property != k_x11_none ? request.property : request.target;
 
-    if (!board) {
-        // A property of None tells the requestor that the request was refused.
-        property = k_x11_none;
-    } else if (request.target == atoms.targets) {
-        XChangeProperty(view.impl->display,
+    if (request.selection == atoms.clipboard && request.target == atoms.targets) {
+        XChangeProperty(display,
                         request.requestor,
                         property,
                         XA_ATOM,
                         32,
                         PropModeReplace,
-                        (u8 const*)text_targets.data,
-                        (int)text_targets.size);
-    } else if (Contains(text_targets, request.target)) {
-        XChangeProperty(view.impl->display,
+                        (u8 const*)text_formats.data,
+                        (int)text_formats.size);
+    } else if (request.selection == atoms.clipboard && Contains(text_formats, request.target)) {
+        XChangeProperty(display,
                         request.requestor,
                         property,
                         request.target,
                         8,
                         PropModeReplace,
-                        board->data.data,
-                        (int)board->data.size);
+                        (u8 const*)text.data,
+                        (int)text.size);
     } else {
+        // This tells the requestor that the request was refused.
         property = k_x11_none;
     }
 
@@ -1645,8 +1521,7 @@ static void HandleWindowDestroyed(View& view) {
     impl.pending_configure.type = EventType::Nothing;
     impl.pending_expose.type = EventType::Nothing;
     view.last_configure.style &= ~k_view_style_mapped;
-    ClearClipboard(impl.clipboard);
-    ClearClipboard(impl.drag);
+    ClearClipboardAndDrag(impl);
 }
 
 static bool HandleTimerEvent(View& view, XEvent xevent) {
@@ -1694,8 +1569,9 @@ static Status DispatchX11Events(View& view) {
                 continue;
             }
         } else if (xevent.type == SelectionClear) {
-            auto const board = SelectionClipboard(view, xevent.xselectionclear.selection);
-            if (board) ClearClipboard(*board);
+            // Another program has copied something.
+            if (xevent.xselectionclear.selection == view.impl->atoms.clipboard)
+                view.impl->clipboard_text.Free();
         } else if (xevent.type == SelectionNotify) {
             status = (xevent.xselection.selection == view.impl->atoms.xdnd_selection)
                          ? HandleXdndSelectionNotify(view, xevent.xselection)
@@ -1874,105 +1750,95 @@ Status windowing::SetSizeHint(View& view, SizeHint hint, u32 width, u32 height) 
     return (hint == SizeHint::Current) ? SetWindowSize(view, width, height) : UpdateSizeHints(view);
 }
 
-Span<u8 const> windowing::GetClipboard(View& view, Clipboard clipboard, u32 type_index) {
-    auto const display = view.impl->display;
-    auto& board = ClipboardBoard(view, clipboard);
-
-    if (type_index != board.accepted_format_index) return {};
-    if (clipboard == Clipboard::Drag) return board.data;
-
-    auto const owner = XGetSelectionOwner(display, board.selection);
-    if (!owner || owner != board.source) return {};
-
-    return board.data;
-}
-
-Status windowing::AcceptOffer(View& view, DataOfferEvent const& offer, u32 type_index) {
+Status windowing::AcceptOffer(View& view, DataOfferEvent const& offer) {
     auto& impl = *view.impl;
-    auto const display = view.impl->display;
-    auto& board = ClipboardBoard(view, offer.clipboard);
 
-    if (type_index >= board.num_formats) return Status::BadParameter;
+    switch (offer.clipboard) {
+        case Clipboard::General:
+            XConvertSelection(impl.display,
+                              impl.atoms.clipboard,
+                              impl.paste_format,
+                              k_paste_property,
+                              impl.window,
+                              CurrentTime);
+            return Status::Success;
 
-    board.accepted_format_index = type_index;
-    board.accepted_format = board.formats[type_index];
+        // The data is requested when it's dropped.
+        case Clipboard::Drag: impl.drag.accepted = true; return Status::Success;
+    }
 
-    // The data is requested when it's dropped.
-    if (offer.clipboard == Clipboard::Drag) return Status::Success;
-
-    // Request the data in the specified type from the general clipboard.
-    XConvertSelection(display,
-                      board.selection,
-                      board.accepted_format,
-                      board.property,
-                      impl.window,
-                      CurrentTime);
-
-    return Status::Success;
+    return Status::BadParameter;
 }
 
 Status windowing::Paste(View& view) {
     auto const display = view.impl->display;
     auto const& atoms = view.impl->atoms;
-    auto& board = view.impl->clipboard;
     if (!view.impl->window) return Status::Failure;
 
     // Request a SelectionNotify for TARGETS (the available datatypes).
     XConvertSelection(display,
-                      board.selection,
+                      atoms.clipboard,
                       atoms.targets,
-                      board.property,
+                      k_paste_property,
                       view.impl->window,
                       CurrentTime);
 
     return Status::Success;
 }
 
-u32 windowing::GetNumClipboardTypes(View const& view, Clipboard clipboard) {
-    return (u32)ClipboardBoard(view, clipboard).num_formats;
+MutableString windowing::GetPastedText(View& view, Allocator& allocator) {
+    return allocator.Clone(view.impl->pasted_text);
 }
 
-char const* windowing::GetClipboardType(View const& view, Clipboard clipboard, u32 type_index) {
-    auto& board = ClipboardBoard(view, clipboard);
+static Optional<String> FilePathFromUri(String uri, Arena& arena) {
+    constexpr auto k_scheme = "file:"_s;
+    if (!StartsWithCaseInsensitiveAscii(uri, k_scheme)) return k_nullopt;
+    auto encoded_path = uri.SubSpan(k_scheme.size);
 
-    return type_index < board.num_formats ? board.format_strings[type_index] : nullptr;
+    // The host is the name of the computer that the file is on: we assume that it's this one.
+    if (StartsWithSpan(encoded_path, "//"_s)) {
+        encoded_path = encoded_path.SubSpan(2);
+        auto const path_start = Find(encoded_path, '/');
+        if (!path_start) return k_nullopt;
+        encoded_path = encoded_path.SubSpan(*path_start);
+    }
+    if (!StartsWith(encoded_path, '/')) return k_nullopt;
+
+    auto const result = arena.Alloc<char>(encoded_path.size);
+    usize size = 0;
+    for (usize char_index = 0; char_index < encoded_path.size; ++char_index) {
+        auto c = encoded_path[char_index];
+        if (c == '%' && char_index + 2 < encoded_path.size && IsHexDigit(encoded_path[char_index + 1]) &&
+            IsHexDigit(encoded_path[char_index + 2])) {
+            c = (char)*ParseInt(encoded_path.SubSpan(char_index + 1, 2), ParseIntBase::Hexadecimal);
+            char_index += 2;
+        }
+        if (c == '\0') return k_nullopt;
+        result[size++] = c;
+    }
+    return String {result.data, size};
 }
 
-Status windowing::SetClipboard(View& view, char const* type, Span<u8 const> data) {
+static Span<String> FilePathsFromUriList(String uri_list, Arena& arena) {
+    ArrayList<String> paths {};
+    for (auto const line : SplitIterator {uri_list, '\n'}) {
+        // Lines that start with # are comments, which have no scheme so they're skipped too.
+        if (auto const path = FilePathFromUri(WhitespaceStripped(line), arena)) Append(paths, arena, *path);
+    }
+    return ToOwnedSpan(paths, arena);
+}
+
+Span<String> windowing::GetDroppedFiles(View& view, Arena& arena) {
+    return FilePathsFromUriList(view.impl->drag.uri_list, arena);
+}
+
+Status windowing::SetClipboardText(View& view, String text) {
     auto& impl = *view.impl;
-    auto const display = view.impl->display;
-    auto& board = view.impl->clipboard;
     if (!impl.window) return Status::Failure;
 
-    auto status = SetBlob(board.data, data);
-
-    if (status == Status::Success) {
-        auto const mime_type = type ? type : "text/plain";
-
-        // Wayland clients behind an X11 bridge (like xwayland-satellite) only see the advertised target
-        // names as MIME types, while X11 clients expect UTF8_STRING, so advertise text under both
-        // conventions.
-        if (NullTermStringsEqual(mime_type, "UTF8_STRING") || NullTermStringsEqual(mime_type, "text/plain") ||
-            NullTermStringsEqual(mime_type, "text/plain;charset=utf-8")) {
-            Atom const formats[] = {
-                view.impl->atoms.utf8_string,
-                view.impl->atoms.text_plain_utf8,
-                view.impl->atoms.text_plain,
-            };
-
-            status = SetClipboardFormats(view, board, formats);
-        } else {
-            Atom const formats[] = {XInternAtom(display, mime_type, False)};
-
-            status = SetClipboardFormats(view, board, formats);
-        }
-
-        XSetSelectionOwner(display, board.selection, impl.window, CurrentTime);
-
-        board.source = impl.window;
-    }
-
-    return status;
+    impl.clipboard_text = OwnedString::Clone(text);
+    XSetSelectionOwner(impl.display, impl.atoms.clipboard, impl.window, CurrentTime);
+    return Status::Success;
 }
 
 Status windowing::SetCursor(View& view, CursorType cursor) {
@@ -2191,7 +2057,7 @@ struct TestDropTarget {
     u32 num_data;
     f64 x;
     f64 y;
-    BoundedString<128> uri_list;
+    BoundedString<128> path;
     bool unrealized;
 };
 
@@ -2202,16 +2068,13 @@ static Status TestDropTargetEventHandler(View& view, Event const& event) {
         ++target.num_offers;
         target.x = event.offer.x;
         target.y = event.offer.y;
-        if (target.accepts)
-            for (auto const type_index : Range(GetNumClipboardTypes(view, Clipboard::Drag)))
-                if (NullTermStringsEqual(GetClipboardType(view, Clipboard::Drag, type_index),
-                                         "text/uri-list"))
-                    return AcceptOffer(view, event.offer, type_index);
+        if (target.accepts) return AcceptOffer(view, event.offer);
     }
     if (event.type == EventType::Data && event.data.clipboard == Clipboard::Drag) {
         ++target.num_data;
-        auto const data = GetClipboard(view, Clipboard::Drag, event.data.type_index);
-        AssignTruncating(target.uri_list, String {(char const*)data.data, data.size});
+        ArenaStartingFixed<1000> arena {Malloc::Instance()};
+        for (auto const path : GetDroppedFiles(view, arena))
+            AssignTruncating(target.path, path);
     }
     return Status::Success;
 }
@@ -2362,7 +2225,7 @@ TEST_CASE(TestX11Windowing) {
             CHECK_EQ(finished.xclient.data.l[1] & 1, has_data ? 1l : 0l);
             CHECK_EQ(finished.xclient.data.l[2], has_data ? atom("XdndActionCopy") : 0l);
             CHECK_EQ(target.num_data, has_data ? 1u : 0u);
-            if (has_data) CHECK_EQ(String {target.uri_list}, k_uris);
+            if (has_data) CHECK_EQ(String {target.path}, "/a b"_s);
         }
 
         SUBCASE("each position is a new decision, and a refused drop is answered") {
@@ -2383,12 +2246,43 @@ TEST_CASE(TestX11Windowing) {
             CHECK_EQ(target.num_data, 0u);
         }
 
+        SUBCASE("a drag without files is refused") {
+            SendFromTestSource(source,
+                               "XdndEnter",
+                               {(long)source.window, 5l << 24, atom("text/html"), 0l, 0l});
+            auto const status_event = move_and_get_status(35, 47);
+            REQUIRE(status_event);
+            auto const& status = *status_event;
+            CHECK_EQ(status.xclient.data.l[1] & 1, 0l);
+            CHECK_EQ(target.num_offers, 0u);
+        }
+
+        SUBCASE("more than 3 formats") {
+            Atom const formats[] = {(Atom)atom("text/html"),
+                                    (Atom)atom("text/plain"),
+                                    (Atom)atom("image/png"),
+                                    (Atom)atom("text/uri-list")};
+            XChangeProperty(source.display,
+                            source.window,
+                            (Atom)atom("XdndTypeList"),
+                            XA_ATOM,
+                            32,
+                            PropModeReplace,
+                            (u8 const*)formats,
+                            (int)ArraySize(formats));
+            SendFromTestSource(source, "XdndEnter", {(long)source.window, (5l << 24) | 1, 0l, 0l, 0l});
+            auto const status_event = move_and_get_status(35, 47);
+            REQUIRE(status_event);
+            auto const& status = *status_event;
+            CHECK_EQ(status.xclient.data.l[1] & 1, 1l);
+        }
+
         SUBCASE("leaving ends the drag") {
             enter();
             REQUIRE(move_and_get_status(35, 47).HasValue());
             SendFromTestSource(source, "XdndLeave", {(long)source.window, 0l, 0l, 0l, 0l});
             Update(view, 0.0);
-            CHECK_EQ(GetNumClipboardTypes(view, Clipboard::Drag), 0u);
+            CHECK(view.impl->drag.source == k_x11_none);
             CHECK_EQ(target.num_data, 0u);
         }
     }
@@ -2445,6 +2339,37 @@ TEST_CASE(TestX11Windowing) {
     return k_success;
 }
 
+TEST_CASE(TestFilePathsFromUriList) {
+    auto const parse = [&](String list) { return FilePathsFromUriList(list, tester.scratch_arena); };
+
+    auto const paths = parse("# comment\r\nfile:///a/b%20c.txt\r\nhttp://x.com/y\r\n"
+                             "file://hostname/caf%C3%A9\r\nfile:/minimal\r\n"_s);
+    REQUIRE_EQ(paths.size, 3u);
+    CHECK_EQ(paths[0], "/a/b c.txt"_s);
+    CHECK_EQ(paths[1], "/caf\xC3\xA9"_s);
+    CHECK_EQ(paths[2], "/minimal"_s);
+
+    // Only newlines, and no newline at the end.
+    CHECK_EQ(parse("file:///a\nfile:///b"_s).size, 2u);
+
+    // Malformed escapes are kept as they are.
+    CHECK_EQ(parse("file:///100%"_s)[0], "/100%"_s);
+    CHECK_EQ(parse("file:///a%2"_s)[0], "/a%2"_s);
+    CHECK_EQ(parse("file:///a%zz"_s)[0], "/a%zz"_s);
+
+    for (auto const invalid : Array {""_s,
+                                     "\r\n"_s,
+                                     "file:"_s,
+                                     "file://"_s,
+                                     "file://host"_s,
+                                     "/a"_s,
+                                     "file:relative"_s,
+                                     "file:///a%00b"_s})
+        CHECK_EQ(parse(invalid).size, 0u);
+
+    return k_success;
+}
+
 struct TestPasteTarget {
     BoundedString<128> text;
     u32 num_data;
@@ -2453,13 +2378,11 @@ struct TestPasteTarget {
 static Status TestPasteTargetEventHandler(View& view, Event const& event) {
     auto& target = *(TestPasteTarget*)GetHandle(view);
     if (event.type == EventType::DataOffer && event.offer.clipboard == Clipboard::General)
-        for (auto const type_index : Range(GetNumClipboardTypes(view, Clipboard::General)))
-            if (NullTermStringsEqual(GetClipboardType(view, Clipboard::General, type_index), "text/plain"))
-                return AcceptOffer(view, event.offer, type_index);
+        return AcceptOffer(view, event.offer);
     if (event.type == EventType::Data && event.data.clipboard == Clipboard::General) {
         ++target.num_data;
-        auto const data = GetClipboard(view, Clipboard::General, event.data.type_index);
-        AssignTruncating(target.text, String {(char const*)data.data, data.size});
+        ArenaStartingFixed<1000> arena {Malloc::Instance()};
+        AssignTruncating(target.text, GetPastedText(view, arena));
     }
     return Status::Success;
 }
@@ -2494,7 +2417,7 @@ TEST_CASE(TestX11Clipboard) {
 
     SUBCASE("copy") {
         constexpr auto k_text = "caf\xC3\xA9"_s;
-        REQUIRE(SetClipboard(view, "UTF8_STRING", k_text.ToConstByteSpan()) == Status::Success);
+        REQUIRE(SetClipboardText(view, k_text) == Status::Success);
         XSync(view.impl->display, False);
 
         auto const property = atom("FLOE_TEST");
@@ -2691,6 +2614,7 @@ TEST_CASE(TestX11Timers) {
 }
 
 TEST_REGISTRATION(RegisterX11WindowingTests) {
+    REGISTER_TEST(TestFilePathsFromUriList);
     REGISTER_TEST(TestX11Timers);
     REGISTER_TEST(TestX11Windowing);
     REGISTER_TEST(TestX11Clipboard);

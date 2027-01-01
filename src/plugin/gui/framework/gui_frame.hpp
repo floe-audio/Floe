@@ -139,8 +139,8 @@ struct GuiFrameInput {
     Array<MouseButtonState, ToInt(MouseButton::Count)> mouse_buttons {};
     Array<KeyState, ToInt(KeyCode::Count)> keys {};
     ModifierFlags modifiers {};
-    // may contain text from the OS clipboard if you requested it
-    PageArrayList<char> clipboard_text {};
+    // May contain text from the OS clipboard if you requested it. Cleared every frame.
+    String clipboard_text {};
     BoundedArray<u32, 16> input_utf32_chars {};
 
     // A list of filepaths that the user selected in the (now closed) file picker dialog. Cleared every frame.

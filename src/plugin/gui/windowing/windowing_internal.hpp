@@ -72,14 +72,8 @@ Area GetInitialSize(View const& view);
 // Returns the initial position of a view if known, or an invalid position.
 Point GetInitialPosition(View const& view, Area size);
 
-// Sets dest to a copy of data, reallocating if necessary. dest is allocated with malloc.
-Status SetBlob(Span<u8>& dest, Span<u8 const> data);
-
 // Stores width and height as the current value of a size hint.
 Status StoreSizeHint(View& view, SizeHint hint, u32 width, u32 height);
-
-// Appends a line of a "text/uri-list" for an absolute path.
-void AppendFileUri(MallocArrayList<char>& uri_list, String path, path::Format format = path::Format::Native);
 
 // Returns the Unicode code point for buf, or the replacement character.
 u32 DecodeUtf8(u8 const* buf);

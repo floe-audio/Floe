@@ -134,7 +134,6 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterVolumeFadeTests)                                                                               \
     X(RegisterWaveformImagesTests)                                                                           \
     X(RegisterWebTests)                                                                                      \
-    X(RegisterWindowingTests)                                                                                \
     X(RegisterWriterTests)
 
 #define WINDOWS_FP_TEST_REGISTER_FUNCTIONS X(RegisterWindowsSpecificTests)

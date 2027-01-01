@@ -55,60 +55,8 @@ struct windowing::ViewInternals {
     id key_event_monitor;
     KeyboardEventFilter keyboard_event_filter;
     bool drag_accepted;
-    Span<u8 const> dropped_uri_list; // only set while handling a drop
+    NSArray* dropped_urls; // only set while handling a drop
 };
-
-struct Datatype {
-    char const* uti;
-    char const* mime_type;
-};
-
-constexpr Datatype k_datatypes[] = {
-    {"com.apple.pasteboard.promised-file-url", "text/uri-list"},
-    {"org.7-zip.7-zip-archive", "application/x-7z-compressed"},
-    {"org.gnu.gnu-zip-tar-archive", "application/tar+gzip"},
-    {"public.7z-archive", "application/x-7z-compressed"},
-    {"public.cpio-archive", "application/x-cpio"},
-    {"public.deb-archive", "application/vnd.debian.binary-package"},
-    {"public.file-url", "text/uri-list"},
-    {"public.html", "text/html"},
-    {"public.png", "image/png"},
-    {"public.rar-archive", "application/x-rar-compressed"},
-    {"public.rpm-archive", "application/x-rpm"},
-    {"public.rtf", "text/rtf"},
-    {"public.url", "text/uri-list"},
-    {"public.utf8-plain-text", "text/plain"},
-    {"public.utf8-tab-separated-values-text", "text/tab-separated-values"},
-    {"public.xz-archive", "application/x-xz"},
-};
-
-static NSString* MimeTypeForUti(NSString* uti) {
-    auto const uti_string = [uti UTF8String];
-
-    // Our map comes first, to override types that the system won't convert sensibly.
-    for (auto const& datatype : k_datatypes)
-        if (NullTermStringsEqual(uti_string, datatype.uti))
-            return [NSString stringWithUTF8String:datatype.mime_type];
-
-    return (NSString*)CFBridgingRelease(
-        UTTypeCopyPreferredTagWithClass((__bridge CFStringRef)uti, kUTTagClassMIMEType));
-}
-
-static NSString* UtiForMimeType(NSString* mime_type) {
-    auto const mime_type_string = [mime_type UTF8String];
-
-    // Our map comes first, to override types that the system won't convert sensibly.
-    for (auto const& datatype : k_datatypes)
-        if (NullTermStringsEqual(mime_type_string, datatype.mime_type))
-            return [NSString stringWithUTF8String:datatype.uti];
-
-    auto const uti =
-        UTTypeCreatePreferredIdentifierForTag(kUTTagClassMIMEType, (__bridge CFStringRef)mime_type, nullptr);
-
-    // A dynamic UTI (for a MIME type that the system doesn't know) is fine too: MimeTypeForUti() converts it
-    // back.
-    return uti ? (NSString*)CFBridgingRelease(uti) : nullptr;
-}
 
 // Casting a float that's out of the integer's range, or NaN, is undefined behaviour.
 static s16 ClampToS16(f64 value) {
@@ -898,19 +846,14 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
     if (!impl.drag_accepted) return NO;
     impl.drag_accepted = false;
 
-    // There's an item on the pasteboard for each file. They can be references to a file by its ID rather than
-    // its path, which -filePathURL converts.
+    // There's an item on the pasteboard for each file.
     NSArray* const urls =
         [[sender draggingPasteboard] readObjectsForClasses:@[ [NSURL class] ]
                                                    options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
-    MallocArrayList<char> uri_list {};
-    for (NSURL* url in urls)
-        if (auto const path = [[[url filePathURL] path] UTF8String])
-            AppendFileUri(uri_list, FromNullTerminated(path));
-    if (!uri_list.size) return NO;
+    if (![urls count]) return NO;
 
-    impl.dropped_uri_list = uri_list.Items().ToByteSpan();
-    DEFER { impl.dropped_uri_list = {}; };
+    impl.dropped_urls = urls;
+    DEFER { impl.dropped_urls = nil; };
 
     auto const position =
         NsPointFromPoints(*windowing_view, [self convertPoint:[sender draggingLocation] fromView:nil]);
@@ -923,7 +866,6 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
                 .x = position.x,
                 .y = position.y,
                 .clipboard = Clipboard::Drag,
-                .type_index = 0,
             },
     };
     DispatchEvent(*windowing_view, data_event);
@@ -1689,6 +1631,9 @@ Status windowing::SetCursor(View& view, CursorType cursor) {
 // =========================================================================================================
 
 Status windowing::Paste(View& view) {
+    if (![[NSPasteboard generalPasteboard] availableTypeFromArray:@[ NSPasteboardTypeString ]])
+        return Status::Success;
+
     Event const offer_event {
         .offer =
             {
@@ -1716,92 +1661,57 @@ Status windowing::SetAcceptsFileDrops(View& view, bool accepts_file_drops) {
     return Status::Success;
 }
 
-u32 windowing::GetNumClipboardTypes(View const&, Clipboard clipboard) {
-    if (clipboard == Clipboard::Drag) return 1;
+Status windowing::AcceptOffer(View& view, DataOfferEvent const& offer) {
+    switch (offer.clipboard) {
+        case Clipboard::General: {
+            Event const data_event {
+                .data =
+                    {
+                        .type = EventType::Data,
+                        .flags = 0,
+                        .time = GetTime(),
+                        .x = 0,
+                        .y = 0,
+                        .clipboard = Clipboard::General,
+                    },
+            };
+            return DispatchEvent(view, data_event);
+        }
 
-    auto const pasteboard = [NSPasteboard generalPasteboard];
-
-    return pasteboard ? (u32)[[pasteboard types] count] : 0;
-}
-
-char const* windowing::GetClipboardType(View const&, Clipboard clipboard, u32 type_index) {
-    if (clipboard == Clipboard::Drag) return type_index == 0 ? "text/uri-list" : nullptr;
-
-    auto const pasteboard = [NSPasteboard generalPasteboard];
-    if (!pasteboard) return nullptr;
-
-    auto const types = [pasteboard types];
-    if (type_index >= [types count]) return nullptr;
-
-    NSString* const uti = [types objectAtIndex:type_index];
-    auto const mime_type = MimeTypeForUti(uti);
-
-    // The string only lives as long as the current autorelease pool.
-    return mime_type ? [mime_type UTF8String] : [uti UTF8String];
-}
-
-Status windowing::AcceptOffer(View& view, DataOfferEvent const& offer, u32 type_index) {
-    // The data is sent when it's dropped.
-    if (offer.clipboard == Clipboard::Drag) {
-        if (type_index != 0) return Status::BadParameter;
-        view.impl->drag_accepted = true;
-        return Status::Success;
+        // The data is sent when it's dropped.
+        case Clipboard::Drag: view.impl->drag_accepted = true; return Status::Success;
     }
 
-    auto const pasteboard = [NSPasteboard generalPasteboard];
-    if (!pasteboard) return Status::BadParameter;
-
-    auto const types = [pasteboard types];
-    if (type_index >= [types count]) return Status::BadParameter;
-
-    Event const data_event {
-        .data =
-            {
-                .type = EventType::Data,
-                .flags = 0,
-                .time = GetTime(),
-                .x = 0,
-                .y = 0,
-                .clipboard = Clipboard::General,
-                .type_index = type_index,
-            },
-    };
-
-    DispatchEvent(view, data_event);
-    return Status::Success;
+    return Status::BadParameter;
 }
 
-Span<u8 const> windowing::GetClipboard(View& view, Clipboard clipboard, u32 type_index) {
-    if (clipboard == Clipboard::Drag)
-        return type_index == 0 ? view.impl->dropped_uri_list : Span<u8 const> {};
-
-    auto const pasteboard = [NSPasteboard generalPasteboard];
-    if (!pasteboard) return {};
-
-    auto const types = [pasteboard types];
-    if (type_index >= [types count]) return {};
-
-    NSString* const uti = [types objectAtIndex:type_index];
-    auto const data = [pasteboard dataForType:uti];
-
-    return {(u8 const*)[data bytes], [data length]};
+MutableString windowing::GetPastedText(View&, Allocator& allocator) {
+    auto const text = [[[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString] UTF8String];
+    return text ? allocator.Clone(FromNullTerminated(text)) : MutableString {};
 }
 
-Status windowing::SetClipboard(View&, char const* type, Span<u8 const> data) {
+Span<String> windowing::GetDroppedFiles(View& view, Arena& arena) {
+    auto const urls = view.impl->dropped_urls;
+    auto const paths = arena.Alloc<String>([urls count]);
+    usize num_paths = 0;
+
+    // They can be references to a file by its ID rather than its path, which -filePathURL converts.
+    for (NSURL* url in urls)
+        if (auto const path = [[[url filePathURL] path] UTF8String])
+            paths[num_paths++] = arena.Clone(FromNullTerminated(path));
+    return paths.SubSpan(0, num_paths);
+}
+
+Status windowing::SetClipboardText(View&, String text) {
+    auto const string = [[NSString alloc] initWithBytes:text.data
+                                                 length:text.size
+                                               encoding:NSUTF8StringEncoding];
+    if (!string) return Status::BadParameter;
+    DEFER { [string release]; };
+
     auto const pasteboard = [NSPasteboard generalPasteboard];
-    auto const mime_type = [NSString stringWithUTF8String:type ? type : "text/plain"];
-    if (!mime_type) return Status::BadParameter;
-
-    auto const uti = UtiForMimeType(mime_type);
-    if (!uti) return Status::Unsupported;
-
-    auto const blob = [NSData dataWithBytes:data.data length:data.size];
-
-    [pasteboard declareTypes:[NSArray arrayWithObjects:uti, nil] owner:nil];
-
-    if ([pasteboard setData:blob forType:uti]) return Status::Success;
-
-    return Status::Failure;
+    [pasteboard clearContents];
+    return [pasteboard setString:string forType:NSPasteboardTypeString] ? Status::Success : Status::Failure;
 }
 
 // =========================================================================================================

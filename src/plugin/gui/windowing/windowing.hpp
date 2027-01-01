@@ -361,15 +361,14 @@ struct TimerEvent {
 };
 
 enum class Clipboard : u8 {
-    General, // copy and paste
-    Drag, // drag and drop
+    General, // copy and paste, which is always text
+    Drag, // drag and drop, which is always files
 };
 
-// A clipboard has data present, possibly in several datatypes. While handling this event, the types can be
-// investigated with GetClipboardType() to decide whether to accept the offer with AcceptOffer().
+// A clipboard has data of its kind present. While handling this event, it can be accepted with AcceptOffer().
 //
 // For a drag, this is sent repeatedly as it moves over the view, and each offer is a new decision: it's
-// refused unless it's accepted. On Windows it's only sent once, when the data is dropped.
+// refused unless it's accepted. On Windows it's only sent once, when the files are dropped.
 struct DataOfferEvent {
     EventType type;
     EventFlags flags;
@@ -379,8 +378,8 @@ struct DataOfferEvent {
     Clipboard clipboard;
 };
 
-// Sent after accepting a data offer, when the data has been retrieved and converted. While handling this
-// event, the data can be accessed with GetClipboard(). For a drag, this means that the data was dropped.
+// Sent after accepting a data offer, when the data is ready. It only lasts as long as this event is being
+// handled: get it with GetPastedText() or GetDroppedFiles().
 struct DataEvent {
     EventType type;
     EventFlags flags;
@@ -388,7 +387,6 @@ struct DataEvent {
     f64 x; // view-relative position of a drop
     f64 y;
     Clipboard clipboard;
-    u32 type_index;
 };
 
 // The type says which member is valid.
@@ -430,7 +428,6 @@ enum class Status : u8 {
     SetFormatFailed, // failed to set pixel format
     CreateContextFailed, // failed to create drawing context
     Unsupported, // unsupported operation
-    NoMemory,
 };
 
 // =========================================================================================================
@@ -625,7 +622,8 @@ using KeyboardEventFilter = bool (*)(View& view, Event const& event);
 // Fails if the view is not mapped, so it shouldn't be called immediately after Show() for example.
 Status SetWantsAllKeyboardEvents(View& view, bool wants_events, KeyboardEventFilter filter_function);
 
-// Requests data from the general copy/paste clipboard. A DataOffer event is sent if data is available.
+// Requests text from the general copy/paste clipboard. A DataOffer event is sent if there is any. Depending
+// on the platform, that can be before this returns.
 Status Paste(View& view);
 
 // Sets whether files can be dragged from other programs and dropped on the view, which is off by default. The
@@ -637,27 +635,19 @@ Status Paste(View& view);
 // the host's own window supports it.
 Status SetAcceptsFileDrops(View& view, bool accepts_file_drops);
 
-// Returns zero if the clipboard is empty.
-u32 GetNumClipboardTypes(View const& view, Clipboard clipboard);
+// Must be called while handling a DataOffer event. When the data is available, a Data event is sent: for a
+// drag, that's if and when it's dropped. Dropped files are always copied, rather than moved from their
+// source.
+Status AcceptOffer(View& view, DataOfferEvent const& offer);
 
-// The type is usually a MIME type, but may also be another platform-specific type identifier. Returns null if
-// type_index is out of bounds. Dropped files are "text/uri-list": see FilePathsFromUriList().
-char const* GetClipboardType(View const& view, Clipboard clipboard, u32 type_index);
+// Sets the contents of the general clipboard.
+Status SetClipboardText(View& view, String text);
 
-// Must be called while handling a DataOffer event. Requests the data from the source as the type that
-// GetClipboardType() returned for type_index. When the data is available, a Data event is sent: for a drag,
-// that's if and when it's dropped. Dropped data is always copied, rather than moved from its source.
-Status AcceptOffer(View& view, DataOfferEvent const& offer, u32 type_index);
+// Must be called while handling a Data event for Clipboard::General. Returns an empty string if it fails.
+MutableString GetPastedText(View& view, Allocator& allocator);
 
-// Sets the contents of the general clipboard. type is the MIME type of the data: "text/plain" is assumed if
-// it's null. data includes the terminator if necessary.
-Status SetClipboard(View& view, char const* type, Span<u8 const> data);
-
-// Returns the clipboard contents, or an empty span. For a drag, must be called while handling a Data event.
-Span<u8 const> GetClipboard(View& view, Clipboard clipboard, u32 type_index);
-
-// Returns the paths of the local files in the contents of a "text/uri-list".
-Span<String> FilePathsFromUriList(String uri_list, Arena& arena, path::Format format = path::Format::Native);
+// Must be called while handling a Data event for Clipboard::Drag. Returns the paths of the files and folders.
+Span<String> GetDroppedFiles(View& view, Arena& arena);
 
 // Changes the system cursor that is displayed when the pointer is inside the view. Returns BadParameter if
 // the cursor is invalid, Unsupported if setting the cursor is not supported on this system, or another error
