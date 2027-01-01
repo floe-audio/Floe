@@ -1582,7 +1582,11 @@ static bool ClapInit(const struct clap_plugin* plugin) {
             g_show_cutoff_in_semitones.Store(ShowCutoffInSemitones(g_shared_engine_systems->prefs),
                                              StoreMemoryOrder::Relaxed);
 
-            LogInfo(ModuleName::Clap, "host: {} {} {}", floe.host.vendor, floe.host.name, floe.host.version);
+            LogInfo(ModuleName::Clap,
+                    "host: {} {} {}",
+                    floe.host.vendor ? FromNullTerminated(floe.host.vendor) : "(no vendor)"_s,
+                    floe.host.name,
+                    floe.host.version);
         }
 
         floe.engine.Emplace(floe.host, *g_shared_engine_systems, floe.index);
