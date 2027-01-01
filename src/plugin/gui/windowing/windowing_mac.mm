@@ -1263,7 +1263,9 @@ Status windowing::Unrealize(View& view) {
     auto& impl = *view.impl;
     if (!impl.wrapper_view) return Status::Failure;
 
-    DispatchSimpleEvent(view, EventType::Unrealize);
+    // We can have native views without being realized: if Realize() failed part-way, or if AppKit threw an
+    // exception during a previous Unrealize(), as it does when a host closes us off the main thread (FLOE-F4).
+    if (view.stage >= ViewStage::Realized) DispatchSimpleEvent(view, EventType::Unrealize);
 
     if (view.backend) view.backend->destroy(view);
 

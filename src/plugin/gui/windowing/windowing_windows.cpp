@@ -194,7 +194,7 @@ Status windowing::Unrealize(View& view) {
     auto& impl = *view.impl;
     if (!impl.hwnd) return Status::Failure;
 
-    DispatchSimpleEvent(view, EventType::Unrealize);
+    if (view.stage >= ViewStage::Realized) DispatchSimpleEvent(view, EventType::Unrealize);
 
     if (view.backend) view.backend->destroy(view);
 

@@ -554,7 +554,7 @@ Status windowing::Unrealize(View& view) {
     // The window might have already been destroyed by someone else.
     if (!impl.window && view.stage == ViewStage::Allocated) return Status::Failure;
 
-    DispatchSimpleEvent(view, EventType::Unrealize);
+    if (view.stage >= ViewStage::Realized) DispatchSimpleEvent(view, EventType::Unrealize);
     ClearClipboardAndDrag(impl);
 
     if (impl.xic) {
@@ -2283,6 +2283,16 @@ TEST_CASE(TestX11Windowing) {
             CHECK(Unrealize(view) == Status::Success);
             REQUIRE(Realize(view) == Status::Success);
         }
+    }
+
+    SUBCASE("unrealizing after an interrupted unrealize") {
+        // The handler has been told, but the native window is still there.
+        view.stage = ViewStage::Allocated;
+        CHECK(Unrealize(view) == Status::Success);
+        CHECK(!target.unrealized);
+        CHECK(!GetNativeView(view));
+        CHECK(Unrealize(view) == Status::Failure);
+        REQUIRE(Realize(view) == Status::Success);
     }
 
     SUBCASE("strings") {
