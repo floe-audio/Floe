@@ -205,9 +205,27 @@ inline FloeClapExtensionHost const* CustomFloeHost(clap_host const& host) {
     return (FloeClapExtensionHost const*)host.get_extension(&host, k_floe_clap_extension_id);
 }
 
+// Every frame can be slow, which would push everything else out of the log's fixed-size buffer.
 static void LogIfSlow(Stopwatch& stopwatch, String message) {
+    ASSERT(g_is_logical_main_thread);
     auto const elapsed = stopwatch.MillisecondsElapsed();
-    if (elapsed > 10) LogWarning(ModuleName::Gui, "{} took {}ms", message, elapsed);
+    if (elapsed <= 10) return;
+
+    constexpr f64 k_min_seconds_between_logs = 10;
+    static Optional<TimePoint> last_log_time {};
+    static u32 num_not_logged = 0;
+    if (last_log_time && (TimePoint::Now() - *last_log_time) < k_min_seconds_between_logs) {
+        ++num_not_logged;
+        return;
+    }
+
+    LogWarning(ModuleName::Gui,
+               "{} took {}ms ({} other slow updates since last logged)",
+               message,
+               elapsed,
+               num_not_logged);
+    last_log_time = TimePoint::Now();
+    num_not_logged = 0;
 }
 
 // Animation frames come from the renderer or the display timer, in time with the display.
@@ -721,10 +739,7 @@ static void UpdateAndRender(AppWindow& window) {
         if (!window.offscreen && !windowing::GetVisible(*window.view)) return;
 
     Stopwatch sw {};
-    DEFER {
-        auto const elapsed = sw.MillisecondsElapsed();
-        if (elapsed > 10) LogWarning(ModuleName::Gui, "GUI update took {}ms", elapsed);
-    };
+    DEFER { LogIfSlow(sw, "GUI update"); };
 
     auto const window_size = GetSize(window);
     if (window_size.width < k_min_gui_width || window_size.width > k_max_gui_width) {
