@@ -325,7 +325,9 @@ ErrorCodeOr<ReadResult> ReadEntirePreferencesFile(String path, Arena& arena) {
                                  .win32_share = FileMode::Share::ReadWrite | FileMode::Share::DeleteRename,
                                  .creation = FileMode::Creation::OpenExisting,
                              }));
-    TRY(file.Lock({.type = FileLockOptions::Type::Shared}));
+    // Best-effort: some network filesystems don't support locks, and our writes replace the file atomically
+    // so we can't see a half-written one.
+    auto _ = file.Lock({.type = FileLockOptions::Type::Shared});
     DEFER { auto _ = file.Unlock(); };
 
     if (TRY(file.FileSize()) >= k_max_file_size) return ErrorCode {CommonError::InvalidFileFormat};
