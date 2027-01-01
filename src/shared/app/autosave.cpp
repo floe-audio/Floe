@@ -328,14 +328,6 @@ void QueueAutosave(AutosaveState& state, StateSnapshot const& snapshot) {
         case AutosaveState::State::Saved:
             // We only queue a new autosave if the snapshot has changed.
             if (state.snapshot != snapshot) {
-                if constexpr (!PRODUCTION_BUILD) {
-                    Array<char, Kb(4)> diff_storage;
-                    FixedWriter diff {diff_storage};
-                    AppendDiffDescription(diff, state.snapshot, snapshot);
-                    auto description = diff.WrittenString();
-                    if (EndsWith(description, '\n')) description.RemoveSuffix(1);
-                    LogDebug(ModuleName::Main, "Autosave diff: {}", description);
-                }
                 state.snapshot = snapshot;
                 state.state = AutosaveState::State::SaveRequested;
             }
