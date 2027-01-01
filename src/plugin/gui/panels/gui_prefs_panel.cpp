@@ -668,6 +668,17 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
                 context,
                 options_rhs_column,
                 PreferenceDescriptor(Preference::AbbreviatedParamNames));
+
+        if (TextButton(
+                builder,
+                options_rhs_column,
+                {
+                    .text = "Open Preferences File",
+                    .tooltip = "Open the file that these preferences are saved in, to edit it by hand"_s,
+                })) {
+            prefs::CreateFileIfNeeded(context.prefs);
+            OpenFileInDefaultApp(context.paths.preferences_path);
+        }
     }
 }
 

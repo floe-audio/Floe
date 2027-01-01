@@ -441,6 +441,9 @@ void OnFileWriteFinished(Preferences& preferences,
 
 void WriteIfNeeded(Preferences& preferences);
 
+// There might not be a file, if nothing has been changed from its default.
+void CreateFileIfNeeded(Preferences& preferences);
+
 struct PollForExternalChangesOptions {
     bool ignore_rate_limiting {};
     Optional<String> override_write_path {};

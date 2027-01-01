@@ -1245,6 +1245,10 @@ bool FileWriteDue(Preferences const& prefs) {
            prefs.last_write_error_time + k_file_write_retry_interval_seconds <= TimePoint::Now();
 }
 
+constexpr auto k_new_file_header =
+    "; Floe's preferences. You can edit this file while Floe is open. All the settings are listed here:\n"
+    "; https://floe.audio/docs/reference/preferences-file\n\n"_s;
+
 Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Arena& arena) {
     if (!FileWriteNeeded(prefs)) return k_nullopt;
     prefs.write_to_file_needed = false;
@@ -1269,6 +1273,7 @@ Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Arena& arena) {
     result.edits = edits;
 
     AllocatingWriter writer {arena};
+    MUST(writer.writer.WriteChars(k_new_file_header));
     MUST(WritePreferencesTable(prefs, writer.writer));
     result.data_for_new_file = writer.ToOwnedString();
     return result;
@@ -1349,6 +1354,15 @@ void OnFileWriteFinished(Preferences& prefs,
     prefs.write_to_file_needed = true;
     prefs.write_error = error;
     prefs.last_write_error_time = TimePoint::Now();
+}
+
+void CreateFileIfNeeded(Preferences& prefs) {
+    if (prefs.write_in_progress) return;
+    if (auto const type = GetFileType(PreferencesFilepath());
+        type.HasValue() || type.Error() != FilesystemError::PathDoesNotExist)
+        return;
+    prefs.write_to_file_needed = true;
+    WriteIfNeeded(prefs);
 }
 
 void WriteIfNeeded(Preferences& prefs) {
@@ -2177,7 +2191,8 @@ TEST_CASE(TestPreferences) {
             OnFileWriteFinished(prefs, *write, PerformFileWrite(*write));
             CHECK(!prefs.write_error);
             CHECK(!FileWriteNeeded(prefs));
-            CHECK_EQ(TRY(ReadEntireFile(filepath, tester.scratch_arena)), "key1 = value1\n"_s);
+            CHECK_EQ(TRY(ReadEntireFile(filepath, tester.scratch_arena)),
+                     Format(tester.scratch_arena, "{}key1 = value1\n"_s, k_new_file_header));
         }
 
         SUBCASE("changes made during the write are kept on top") {
@@ -2294,6 +2309,7 @@ TEST_CASE(TestPreferences) {
             CHECK(ContainsSpan(data, "shared = 1\n"_s));
             CHECK(ContainsSpan(data, "favourite = 2\n"_s));
             CHECK(!ContainsSpan(data, "favourite = 1\n"_s));
+            CHECK_EQ(FindPreferencesFileProblems(data, tester.scratch_arena).size, 0u);
         }
     }
 
