@@ -401,6 +401,11 @@ static void LegalInfoPanel(GuiBuilder& builder, InfoPanelContext&, InfoPanelStat
             .licence = {bsd_3_clause_license, bsd_3_clause_license_size},
         },
         {
+            .name = "stb libraries",
+            .copyright = "Copyright (c) 2017 Sean Barrett",
+            .licence = {mit_license, mit_license_size},
+        },
+        {
             .name = "Layout",
             .copyright =
                 "Copyright (c) 2016 Andrew Richards randrew@gmail.com\nCopyright (c) 2014 Leonard Ritter leonard.ritter@duangle.com",

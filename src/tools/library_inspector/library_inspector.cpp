@@ -9,6 +9,7 @@
 
 #include "shared/app/common_errors.hpp"
 #include "shared/app/global.hpp"
+#include "shared/sample_library/audio_file.hpp"
 #include "shared/sample_library/library_dump.hpp"
 #include "shared/sample_library/sample_library.hpp"
 
@@ -122,10 +123,7 @@ static ErrorCodeOr<int> Main(ArgsCstr args) {
                     auto const& entry = next.Value();
                     if (!entry) break;
                     if (entry->type == FileType::Directory) continue;
-                    auto const ext = path::Extension(entry->subpath);
-                    if (!IsEqualToCaseInsensitiveAscii(ext, ".flac"_s) &&
-                        !IsEqualToCaseInsensitiveAscii(ext, ".wav"_s))
-                        continue;
+                    if (!AudioFileFormatFromPath(entry->subpath)) continue;
                     auto normalised = arena.Clone(entry->subpath);
                     for (auto& c : normalised)
                         if (c == '\\') c = '/';

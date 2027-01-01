@@ -834,7 +834,7 @@ pub fn build(b: *std.Build) void {
             const native_target_cfg = TargetConfig.create(&ctx, b.graph.host, &options);
             break :blk buildDocsGenerator(&ctx, &native_target_cfg, .{
                 .shared = buildShared(&ctx, &native_target_cfg, .{
-                    .dr_wav = buildDrWav(&ctx, &native_target_cfg),
+                    .audio_decoders = buildAudioDecoders(&ctx, &native_target_cfg),
                     .flac = buildFlac(&ctx, &native_target_cfg),
                     .xxhash = buildXxhash(&ctx, &native_target_cfg),
                     .base = buildBase(&ctx, &native_target_cfg, .{
@@ -863,7 +863,7 @@ pub fn build(b: *std.Build) void {
             const native_target_cfg = TargetConfig.create(&ctx, b.graph.host, &options);
             const distortion_table_generator = buildDistortionTableGenerator(&ctx, &native_target_cfg, .{
                 .shared = buildShared(&ctx, &native_target_cfg, .{
-                    .dr_wav = buildDrWav(&ctx, &native_target_cfg),
+                    .audio_decoders = buildAudioDecoders(&ctx, &native_target_cfg),
                     .flac = buildFlac(&ctx, &native_target_cfg),
                     .xxhash = buildXxhash(&ctx, &native_target_cfg),
                     .base = buildBase(&ctx, &native_target_cfg, .{
@@ -1289,22 +1289,27 @@ fn buildStbImage(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.
     return obj;
 }
 
-fn buildDrWav(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
-    const obj = ctx.b.addObject(.{
-        .name = "dr_wav",
+fn buildAudioDecoders(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
+    const lib = ctx.b.addLibrary(.{
+        .linkage = .static,
+        .name = "audio_decoders",
         .root_module = ctx.b.createModule(cfg.module_options),
     });
-    obj.root_module.addCSourceFile(
-        .{
-            .file = ctx.b.path("third_party_libs/dr_wav_implementation.c"),
-            .flags = FlagsBuilder.init(ctx, cfg, .{
-                .gen_cdb_fragments = true,
-            }).flags.items,
+    lib.root_module.addCSourceFiles(.{
+        .root = ctx.b.path("third_party_libs"),
+        .files = &.{
+            "dr_mp3_implementation.c",
+            "dr_wav_implementation.c",
+            "stb_vorbis_implementation.c",
         },
-    );
-    obj.root_module.addIncludePath(ctx.dep_dr_libs.path(""));
-    obj.root_module.link_libc = true;
-    return obj;
+        .flags = FlagsBuilder.init(ctx, cfg, .{
+            .gen_cdb_fragments = true,
+        }).flags.items,
+    });
+    lib.root_module.addIncludePath(ctx.dep_dr_libs.path(""));
+    lib.root_module.addIncludePath(ctx.dep_stb.path(""));
+    lib.root_module.link_libc = true;
+    return lib;
 }
 
 fn buildMiniz(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Build.Step.Compile {
@@ -1493,7 +1498,7 @@ fn buildFftConvolver(ctx: *const BuildContext, cfg: *const TargetConfig) *std.Bu
 }
 
 fn buildShared(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct {
-    dr_wav: *std.Build.Step.Compile,
+    audio_decoders: *std.Build.Step.Compile,
     flac: *std.Build.Step.Compile,
     xxhash: *std.Build.Step.Compile,
     base: *std.Build.Step.Compile,
@@ -1586,7 +1591,7 @@ fn buildShared(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct 
     });
 
     lib.root_module.linkLibrary(lua);
-    lib.root_module.addObject(deps.dr_wav);
+    lib.root_module.linkLibrary(deps.audio_decoders);
     lib.root_module.linkLibrary(deps.flac);
     lib.root_module.addObject(deps.xxhash);
     lib.root_module.addConfigHeader(cfg.floe_config_h);
@@ -3099,7 +3104,7 @@ fn doTarget(
     const vitfx = buildVitfx(ctx, cfg);
     const debug_info_lib = buildDebugInfo(ctx, cfg);
     const stb_image = buildStbImage(ctx, cfg);
-    const dr_wav = buildDrWav(ctx, cfg);
+    const audio_decoders = buildAudioDecoders(ctx, cfg);
     const miniz = buildMiniz(ctx, cfg);
     const flac = buildFlac(ctx, cfg);
     const fft_convolver = buildFftConvolver(ctx, cfg);
@@ -3124,7 +3129,7 @@ fn doTarget(
 
 
     const shared = buildShared(ctx, cfg, .{
-        .dr_wav = dr_wav,
+        .audio_decoders = audio_decoders,
         .flac = flac,
         .base = base,
         .miniz = miniz,

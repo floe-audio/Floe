@@ -10,6 +10,7 @@
 #include "base/os/filesystem.hpp"
 #include "base/testing/test_framework.hpp"
 
+#include "shared/sample_library/audio_file.hpp"
 #include "shared/sample_library/sample_library.hpp"
 
 #include "checksum_crc32_file.hpp"
@@ -112,6 +113,20 @@ void WriterAddParentFolders(mz_zip_archive& zip, String path) {
     WriterAddParentFolders(zip, *parent_path);
 }
 
+static bool IsAlreadyCompressed(String path) {
+    if (IsEqualToCaseInsensitiveAscii(path::Extension(path), ".mdata"_s)) return true;
+    if (auto const format = AudioFileFormatFromPath(path)) {
+        switch (*format) {
+            case AudioFileFormat::Flac:
+            case AudioFileFormat::Mp3:
+            case AudioFileFormat::Ogg: return true;
+            case AudioFileFormat::Wav:
+            case AudioFileFormat::Aiff: return false;
+        }
+    }
+    return false;
+}
+
 bool WriterAddFile(mz_zip_archive& zip, String path, Span<u8 const> data) {
     ArenaStartingFixed<200> scratch_arena {Malloc::Instance()};
     auto const archived_path = MutableString {NullTerminated(path, scratch_arena), path.size};
@@ -126,14 +141,12 @@ bool WriterAddFile(mz_zip_archive& zip, String path, Span<u8 const> data) {
 
     WriterAddParentFolders(zip, path);
 
-    auto const ext = path::Extension(path);
-
     if (!mz_zip_writer_add_mem(
             &zip,
             archived_path.data,
             data.data,
             data.size,
-            (mz_uint)((ext == ".flac" || ext == ".mdata") ? MZ_NO_COMPRESSION : MZ_DEFAULT_COMPRESSION))) {
+            (mz_uint)(IsAlreadyCompressed(path) ? MZ_NO_COMPRESSION : MZ_DEFAULT_COMPRESSION))) {
         PanicF(SourceLocation::Current(),
                "Failed to add file to zip: {}",
                mz_zip_get_error_string(mz_zip_get_last_error(&zip)));

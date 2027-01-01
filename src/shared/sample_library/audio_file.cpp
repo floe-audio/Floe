@@ -5,8 +5,14 @@
 
 #include <FLAC/ordinals.h>
 #include <FLAC/stream_decoder.h>
+#include <dr_mp3.h>
 #include <dr_wav.h>
 #include <xxhash.h>
+#define STB_VORBIS_HEADER_ONLY
+#define STB_VORBIS_NO_STDIO
+#define STB_VORBIS_NO_PUSHDATA_API
+#define STB_VORBIS_NO_COMMENTS
+#include <stb_vorbis.c>
 
 #include "base/foundation/foundation.hpp"
 #include "base/testing/benchmark_framework.hpp"
@@ -18,9 +24,12 @@ ErrorCodeCategory const audio_file_error_category {
         String str {};
         switch ((AudioFileError)code.code) {
             case AudioFileError::FileHasInvalidData: str = "file does not contain valid data"; break;
-            case AudioFileError::NotFlacOrWav: str = "file must be FLAC or WAV"; break;
+            case AudioFileError::UnsupportedFormat: str = "file must be FLAC, WAV, AIFF, MP3 or OGG"; break;
             case AudioFileError::NotMonoOrStereo: str = "file must be mono or stereo"; break;
-            case AudioFileError::ApiError: str = "bug in FLAC decoder"; break;
+            case AudioFileError::ApiError: str = "bug in audio decoder"; break;
+            case AudioFileError::OggIsNotVorbis:
+                str = "OGG file must contain Vorbis audio, not Opus or another codec";
+                break;
         }
         return writer.WriteChars(str);
     },
@@ -343,29 +352,38 @@ static ErrorCodeOr<AudioData> DecodeFlac(Reader& reader, Allocator& allocator) {
     };
 }
 
-static ErrorCodeOr<AudioData> DecodeWav(Reader& reader, Allocator& allocator) {
-    struct Context {
-        Reader& reader;
-        Optional<ErrorCode> error_code {};
-    } context {
-        .reader = reader,
-    };
+struct DecoderReader {
+    Reader& reader;
+    Optional<ErrorCode> error_code {};
+};
+
+static usize ReadForDecoder(DecoderReader& context, void* buffer_out, usize bytes_to_read) {
+    ZoneScopedN("reading file");
+    auto outcome = context.reader.Read({(u8*)buffer_out, bytes_to_read});
+    if (outcome.HasError()) {
+        context.error_code = outcome.Error();
+        return 0;
+    }
+    return outcome.Value();
+}
+
+static bool SeekForDecoder(DecoderReader& context, s64 new_pos) {
+    if (new_pos < 0 || (u64)new_pos > context.reader.size) return false;
+    context.reader.pos = (usize)new_pos;
+    return true;
+}
+
+static ErrorCodeOr<AudioData> DecodeWavOrAiff(Reader& reader, Allocator& allocator) {
+    DecoderReader context {.reader = reader};
 
     drwav wav;
     auto const init_success = drwav_init(
         &wav,
         [](void* user_data, void* buffer_out, size_t bytes_to_read) -> size_t {
-            ZoneScopedN("reading file");
-            auto& context = *(Context*)user_data;
-            auto outcome = context.reader.Read({(u8*)buffer_out, bytes_to_read});
-            if (outcome.HasError()) {
-                context.error_code = outcome.Error();
-                return 0;
-            }
-            return outcome.Value();
+            return ReadForDecoder(*(DecoderReader*)user_data, buffer_out, bytes_to_read);
         },
         [](void* user_data, int offset, drwav_seek_origin origin) -> drwav_bool32 {
-            auto& context = *(Context*)user_data;
+            auto& context = *(DecoderReader*)user_data;
             auto const new_pos = ({
                 s64 pos {};
                 switch (origin) {
@@ -375,12 +393,10 @@ static ErrorCodeOr<AudioData> DecodeWav(Reader& reader, Allocator& allocator) {
                 }
                 pos;
             });
-            if (new_pos < 0 || (u64)new_pos > context.reader.size) return DRWAV_FALSE;
-            context.reader.pos = (usize)new_pos;
-            return DRWAV_TRUE;
+            return SeekForDecoder(context, new_pos);
         },
         [](void* user_data, drwav_int64* cursor) -> drwav_bool32 {
-            auto& context = *(Context*)user_data;
+            auto& context = *(DecoderReader*)user_data;
             *cursor = (drwav_int64)context.reader.pos;
             return DRWAV_TRUE;
         },
@@ -394,12 +410,23 @@ static ErrorCodeOr<AudioData> DecodeWav(Reader& reader, Allocator& allocator) {
 
     if (wav.channels == 0 || wav.channels > 2) return ErrorCode {AudioFileError::NotMonoOrStereo};
 
+    // dr_wav trusts the frame count in an AIFF's header, but the file could be cut short or corrupt.
+    auto const num_frames = ({
+        auto n = wav.totalPCMFrameCount;
+        if (wav.container == drwav_container_aiff) {
+            auto const bytes_present = reader.size - Min<u64>(reader.size, wav.dataChunkDataPos);
+            n = Min<u64>(n, Min<u64>(bytes_present, wav.dataChunkDataSize) / wav.fmt.blockAlign);
+            if (!n) return ErrorCode {AudioFileError::FileHasInvalidData};
+        }
+        n;
+    });
+
     auto const format =
         wav.translatedFormatTag == DR_WAVE_FORMAT_PCM && (wav.bitsPerSample == 16 || wav.bitsPerSample == 24)
             ? FormatForIntegerBitDepth(wav.bitsPerSample)
             : AudioSampleFormat::Float32;
 
-    auto const num_samples = (usize)wav.totalPCMFrameCount * wav.channels;
+    auto const num_samples = (usize)num_frames * wav.channels;
     auto const storage = AllocateSampleStorage(allocator, num_samples, format);
 
     auto const num_frames_read = ({
@@ -407,18 +434,16 @@ static ErrorCodeOr<AudioData> DecodeWav(Reader& reader, Allocator& allocator) {
         switch (format) {
             case AudioSampleFormat::Int16:
                 n = drwav_read_pcm_frames_s16(&wav,
-                                              wav.totalPCMFrameCount,
+                                              num_frames,
                                               CheckedPointerCast<drwav_int16*>(storage.data));
                 break;
             case AudioSampleFormat::Int24: {
                 // 24-bit samples are given in the top 3 bytes of each s32.
                 drwav_int32 chunk[2048];
                 auto const frames_per_chunk = ArraySize(chunk) / wav.channels;
-                while (n != wav.totalPCMFrameCount) {
+                while (n != num_frames) {
                     auto const frames_read =
-                        drwav_read_pcm_frames_s32(&wav,
-                                                  Min<u64>(frames_per_chunk, wav.totalPCMFrameCount - n),
-                                                  chunk);
+                        drwav_read_pcm_frames_s32(&wav, Min<u64>(frames_per_chunk, num_frames - n), chunk);
                     if (!frames_read) break;
                     auto const out = storage.data + (n * wav.channels * 3);
                     for (auto const sample_index : Range((usize)frames_read * wav.channels))
@@ -428,16 +453,14 @@ static ErrorCodeOr<AudioData> DecodeWav(Reader& reader, Allocator& allocator) {
                 break;
             }
             case AudioSampleFormat::Float32:
-                n = drwav_read_pcm_frames_f32(&wav,
-                                              wav.totalPCMFrameCount,
-                                              CheckedPointerCast<f32*>(storage.data));
+                n = drwav_read_pcm_frames_f32(&wav, num_frames, CheckedPointerCast<f32*>(storage.data));
                 break;
             case AudioSampleFormat::Count: PanicIfReached();
         }
         n;
     });
 
-    if (num_frames_read != wav.totalPCMFrameCount) {
+    if (num_frames_read != num_frames) {
         allocator.Free(storage);
         if (context.error_code) return *context.error_code;
         return ErrorCode {AudioFileError::FileHasInvalidData};
@@ -447,18 +470,198 @@ static ErrorCodeOr<AudioData> DecodeWav(Reader& reader, Allocator& allocator) {
         .hash = XXH3_64bits(storage.data, num_samples * BytesPerSample(format)),
         .channels = (u8)wav.channels,
         .sample_rate = (f32)wav.sampleRate,
-        .num_frames = (u32)wav.totalPCMFrameCount,
+        .num_frames = (u32)num_frames,
         .format = format,
         .interleaved_samples = storage,
     };
 }
 
+// For formats where the frame count comes from the file's header, which might be wrong. Rather than trusting
+// it for the size of the allocation, the storage grows as frames are actually decoded. Having fewer frames
+// than claimed is fine: the file might be cut short.
+static ErrorCodeOr<AudioData> DecodeLossyFrames(Allocator& allocator,
+                                                DecoderReader const& context,
+                                                u64 claimed_num_frames,
+                                                u32 channels,
+                                                u32 sample_rate,
+                                                auto read_frames) {
+    if (!claimed_num_frames || claimed_num_frames > LargestRepresentableValue<u32>())
+        return ErrorCode {AudioFileError::FileHasInvalidData};
+
+    auto const bytes_per_frame = channels * sizeof(f32);
+
+    // Typical files have well under 16 frames per byte, so growing is rare.
+    auto capacity_frames = Min<u64>(claimed_num_frames, Max<u64>(context.reader.size * 16, 4096));
+    auto storage =
+        AllocateSampleStorage(allocator, (usize)capacity_frames * channels, AudioSampleFormat::Float32);
+
+    u64 num_frames = 0;
+    while (num_frames != claimed_num_frames) {
+        if (num_frames == capacity_frames) {
+            capacity_frames = Min<u64>(claimed_num_frames, capacity_frames * 2);
+            auto const new_size = ((usize)capacity_frames * bytes_per_frame) + k_audio_data_padding_bytes;
+            storage = allocator.Realloc<u8>(storage, (usize)num_frames * bytes_per_frame, new_size);
+        }
+        constexpr u64 k_max_frames_per_read = 1 << 16;
+        auto const frames_read =
+            read_frames(CheckedPointerCast<f32*>(storage.data + (num_frames * bytes_per_frame)),
+                        (u32)Min(capacity_frames - num_frames, k_max_frames_per_read));
+        if (!frames_read) break;
+        num_frames += frames_read;
+    }
+
+    if (!num_frames || context.error_code) {
+        allocator.Free(storage);
+        if (context.error_code) return *context.error_code;
+        return ErrorCode {AudioFileError::FileHasInvalidData};
+    }
+
+    auto const sample_bytes = (usize)num_frames * bytes_per_frame;
+    storage = allocator.ShrinkTo(storage, sample_bytes + k_audio_data_padding_bytes);
+    ZeroMemory(storage.SubSpan(sample_bytes));
+
+    return AudioData {
+        .hash = XXH3_64bits(storage.data, sample_bytes),
+        .channels = (u8)channels,
+        .sample_rate = (f32)sample_rate,
+        .num_frames = (u32)num_frames,
+        .format = AudioSampleFormat::Float32,
+        .interleaved_samples = storage,
+    };
+}
+
+static ErrorCodeOr<AudioData> DecodeMp3(Reader& reader, Allocator& allocator) {
+    DecoderReader context {.reader = reader};
+
+    drmp3 mp3;
+    auto const init_success = drmp3_init(
+        &mp3,
+        [](void* user_data, void* buffer_out, size_t bytes_to_read) -> size_t {
+            return ReadForDecoder(*(DecoderReader*)user_data, buffer_out, bytes_to_read);
+        },
+        [](void* user_data, int offset, drmp3_seek_origin origin) -> drmp3_bool32 {
+            auto& context = *(DecoderReader*)user_data;
+            auto const new_pos = ({
+                s64 pos {};
+                switch (origin) {
+                    case DRMP3_SEEK_SET: pos = offset; break;
+                    case DRMP3_SEEK_CUR: pos = (s64)context.reader.pos + offset; break;
+                    case DRMP3_SEEK_END: pos = (s64)context.reader.size + offset; break;
+                }
+                pos;
+            });
+            return SeekForDecoder(context, new_pos);
+        },
+        [](void* user_data, drmp3_int64* cursor) -> drmp3_bool32 {
+            *cursor = (drmp3_int64)((DecoderReader*)user_data)->reader.pos;
+            return DRMP3_TRUE;
+        },
+        nullptr,
+        &context,
+        nullptr);
+    if (!init_success) {
+        if (context.error_code) return *context.error_code;
+        return ErrorCode {AudioFileError::FileHasInvalidData};
+    }
+    DEFER { drmp3_uninit(&mp3); };
+
+    if (mp3.channels == 0 || mp3.channels > 2) return ErrorCode {AudioFileError::NotMonoOrStereo};
+
+    // If the file has a LAME tag, the encoder's delay and padding are already excluded from this, and from
+    // the frames that we read. Without a tag there's no way to know them.
+    auto const claimed_num_frames = drmp3_get_pcm_frame_count(&mp3);
+
+    return DecodeLossyFrames(
+        allocator,
+        context,
+        claimed_num_frames,
+        mp3.channels,
+        mp3.sampleRate,
+        [&](f32* out, u32 num_frames) { return (u32)drmp3_read_pcm_frames_f32(&mp3, num_frames, out); });
+}
+
+static bool FirstOggPacketIsVorbis(Span<u8 const> file_data) {
+    constexpr usize k_page_header_size = 27;
+    constexpr auto k_vorbis_identification = "\x01vorbis"_s;
+    if (file_data.size < k_page_header_size) return false;
+    auto const num_segments = file_data[k_page_header_size - 1];
+    auto const packet_pos = k_page_header_size + num_segments;
+    if (file_data.size < packet_pos + k_vorbis_identification.size) return false;
+    return file_data.SubSpan(packet_pos, k_vorbis_identification.size) ==
+           k_vorbis_identification.ToConstByteSpan();
+}
+
+static ErrorCodeOr<AudioData> DecodeOgg(Reader& reader, Allocator& allocator) {
+    DecoderReader context {.reader = reader};
+
+    // stb_vorbis needs the whole file in memory.
+    if (reader.size < 4 || reader.size > (usize)LargestRepresentableValue<int>())
+        return ErrorCode {AudioFileError::FileHasInvalidData};
+    auto& page_allocator = PageAllocator::Instance();
+    auto const file_data = page_allocator.AllocBytes(reader.size, 16);
+    DEFER { page_allocator.Free(file_data); };
+    reader.pos = 0;
+    if (TRY(reader.Read(file_data)) != file_data.size) return ErrorCode {AudioFileError::FileHasInvalidData};
+
+    if (file_data.SubSpan(0, 4) != "OggS"_s.ToConstByteSpan())
+        return ErrorCode {AudioFileError::FileHasInvalidData};
+    if (!FirstOggPacketIsVorbis(file_data)) return ErrorCode {AudioFileError::OggIsNotVorbis};
+
+    // Without a fixed buffer, tiny corrupt files can make stb_vorbis allocate gigabytes. Real files use about
+    // 0.2 MB.
+    auto const decoder_memory = page_allocator.AllocBytes(Mb(4), 16);
+    DEFER { page_allocator.Free(decoder_memory); };
+    stb_vorbis_alloc const decoder_allocation {
+        .alloc_buffer = (char*)decoder_memory.data,
+        .alloc_buffer_length_in_bytes = (int)decoder_memory.size,
+    };
+
+    int error = 0;
+    auto const vorbis =
+        stb_vorbis_open_memory(file_data.data, (int)file_data.size, &error, &decoder_allocation);
+    if (!vorbis) return ErrorCode {AudioFileError::FileHasInvalidData};
+    DEFER { stb_vorbis_close(vorbis); };
+
+    auto const info = stb_vorbis_get_info(vorbis);
+    if (info.channels <= 0 || info.channels > 2) return ErrorCode {AudioFileError::NotMonoOrStereo};
+
+    return DecodeLossyFrames(allocator,
+                             context,
+                             stb_vorbis_stream_length_in_samples(vorbis),
+                             (u32)info.channels,
+                             info.sample_rate,
+                             [&](f32* out, u32 num_frames) {
+                                 auto const frames_read = stb_vorbis_get_samples_float_interleaved(
+                                     vorbis,
+                                     info.channels,
+                                     out,
+                                     (int)num_frames * info.channels);
+                                 return (u32)Max(frames_read, 0);
+                             });
+}
+
+Optional<AudioFileFormat> AudioFileFormatFromPath(String path) {
+    struct Extension {
+        String extension;
+        AudioFileFormat format;
+    };
+    constexpr auto k_extensions = Array {
+        Extension {".wav"_s, AudioFileFormat::Wav},
+        Extension {".flac"_s, AudioFileFormat::Flac},
+        Extension {".aif"_s, AudioFileFormat::Aiff},
+        Extension {".aiff"_s, AudioFileFormat::Aiff},
+        Extension {".aifc"_s, AudioFileFormat::Aiff},
+        Extension {".mp3"_s, AudioFileFormat::Mp3},
+        Extension {".ogg"_s, AudioFileFormat::Ogg},
+    };
+    auto const path_extension = path::Extension(path);
+    for (auto const& e : k_extensions)
+        if (IsEqualToCaseInsensitiveAscii(path_extension, e.extension)) return e.format;
+    return k_nullopt;
+}
+
 ErrorCodeOr<AudioData> DecodeAudioFile(Reader& reader, String filepath_for_id, Allocator& allocator) {
-    auto const file_extension = path::Extension(filepath_for_id);
-    if (IsEqualToCaseInsensitiveAscii(file_extension, ".flac"_s)) {
-        ZoneScopedN("flac");
-        return DecodeFlac(reader, allocator);
-    } else if (file_extension == k_raw_16_bit_stereo_44100_format_ext) {
+    if (path::Extension(filepath_for_id) == k_raw_16_bit_stereo_44100_format_ext) {
         ZoneScopedN("raw");
         auto const num_samples = reader.size / sizeof(s16);
         auto const sample_bytes = num_samples * sizeof(s16);
@@ -493,12 +696,30 @@ ErrorCodeOr<AudioData> DecodeAudioFile(Reader& reader, String filepath_for_id, A
             audio.interleaved_samples = float_storage;
         }
         return audio;
-    } else if (IsEqualToCaseInsensitiveAscii(file_extension, ".wav"_s)) {
-        ZoneScopedN("wav");
-        return DecodeWav(reader, allocator);
     }
 
-    return ErrorCode {AudioFileError::NotFlacOrWav};
+    auto const format = AudioFileFormatFromPath(filepath_for_id);
+    if (!format) return ErrorCode {AudioFileError::UnsupportedFormat};
+    switch (*format) {
+        case AudioFileFormat::Wav:
+        case AudioFileFormat::Aiff: {
+            ZoneScopedN("wav/aiff");
+            return DecodeWavOrAiff(reader, allocator);
+        }
+        case AudioFileFormat::Flac: {
+            ZoneScopedN("flac");
+            return DecodeFlac(reader, allocator);
+        }
+        case AudioFileFormat::Mp3: {
+            ZoneScopedN("mp3");
+            return DecodeMp3(reader, allocator);
+        }
+        case AudioFileFormat::Ogg: {
+            ZoneScopedN("ogg");
+            return DecodeOgg(reader, allocator);
+        }
+    }
+    PanicIfReached();
 }
 
 //=================================================
@@ -634,6 +855,66 @@ TEST_CASE(TestAudioFormats) {
             auto outcome = DecodeAudioFile(reader, p, a);
             CHECK(outcome.HasError());
         }
+    }
+
+    SUBCASE("AIFF with more frames in its header than in the file") {
+        // clang-format off
+        constexpr u8 k_aiff[] = {
+            'F', 'O', 'R', 'M', 0, 0, 0, 54, 'A', 'I', 'F', 'F',
+            'C', 'O', 'M', 'M', 0, 0, 0, 18,
+            0, 1,                                     // channels
+            0x10, 0, 0, 0,                            // frames
+            0, 16,                                    // bits per sample
+            0x40, 0x0E, 0xAC, 0x44, 0, 0, 0, 0, 0, 0, // 44100 as an 80-bit float
+            'S', 'S', 'N', 'D', 0x20, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0,
+            0x40, 0, 0xC0, 0, 0x20, 0,
+        };
+        // clang-format on
+        auto reader = Reader::FromMemory(Span<u8 const> {k_aiff, sizeof(k_aiff)});
+        auto const audio = TRY(DecodeAudioFile(reader, "a.AIF"_s, a));
+        CHECK_EQ(audio.num_frames, 3u);
+        CHECK_EQ(audio.channels, 1);
+        CHECK_EQ(audio.sample_rate, 44100.0f);
+        CHECK_EQ(SampleAsFloat(audio, 0), 0.5f);
+        CHECK_EQ(SampleAsFloat(audio, 1), -0.5f);
+        CHECK_EQ(SampleAsFloat(audio, 2), 0.25f);
+    }
+
+    SUBCASE("lossy files have the same length as the audio they were made from") {
+        for (auto const name : Array {"1000-frames.mp3"_s, "1000-frames.ogg"_s}) {
+            CAPTURE(name);
+            auto const p = path::Join(a, Array {dir, name});
+            auto reader = TRY(Reader::FromFile(p));
+            auto const audio = TRY(DecodeAudioFile(reader, p, a));
+            CHECK_EQ(audio.num_frames, 1000u);
+            CHECK_EQ(audio.interleaved_samples.size,
+                     (audio.NumSamples() * sizeof(f32)) + k_audio_data_padding_bytes);
+        }
+    }
+
+    SUBCASE("MP3 with more frames in its tag than in the file") {
+        auto const p = path::Join(a, Array {dir, "1000-frames.mp3"_s});
+        auto const file_data = TRY(ReadEntireFile(p, a));
+        auto const tag_pos = FindSpan(file_data, "Info"_s);
+        REQUIRE(tag_pos);
+        file_data[*tag_pos + 8] = 0;
+        file_data[*tag_pos + 9] = 0x20;
+        auto reader = Reader::FromMemory(file_data);
+        auto const audio = TRY(DecodeAudioFile(reader, p, a));
+        CHECK(audio.num_frames >= 1000);
+        CHECK(audio.num_frames < 10000);
+        CHECK_EQ(audio.interleaved_samples.size,
+                 (audio.NumSamples() * sizeof(f32)) + k_audio_data_padding_bytes);
+    }
+
+    SUBCASE("OGG that isn't Vorbis") {
+        u8 ogg[64] = {'O', 'g', 'g', 'S'};
+        ogg[26] = 1; // number of segments
+        CopyMemory(ogg + 28, "OpusHead", 8);
+        auto reader = Reader::FromMemory(Span<u8 const> {ogg, sizeof(ogg)});
+        auto const outcome = DecodeAudioFile(reader, "a.ogg"_s, a);
+        REQUIRE(outcome.HasError());
+        CHECK(outcome.Error() == ErrorCode {AudioFileError::OggIsNotVorbis});
     }
 
     return k_success;

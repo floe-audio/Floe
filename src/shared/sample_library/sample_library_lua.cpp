@@ -1381,7 +1381,8 @@ struct TableFields<Region> {
             case Field::Path:
                 return {
                     .name = "path",
-                    .description_sentence = "A path to an audio file, relative to this current lua file.",
+                    .description_sentence =
+                        "A path to an audio file, relative to this current lua file. It can be FLAC, WAV, AIFF, MP3 or OGG (Vorbis).",
                     .example = "Samples/One-shots/Resonating String.flac",
                     .lua_type = LUA_TSTRING,
                     .required = true,
