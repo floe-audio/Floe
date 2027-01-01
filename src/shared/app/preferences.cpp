@@ -1074,13 +1074,11 @@ bool AddValue(Preferences& prefs, Key const& key, ValueUnion const& value, SetVa
         ASSERT(existing_values);
 
         // Skip if the value already exists
-        for (auto v = existing_values; v; v = v->next)
-            if (*v == value) return false;
-
         auto last = existing_values;
-        for (; last->next; last = last->next)
-            if (*last == value) return false;
-        ASSERT(last->next == nullptr);
+        for (auto v = existing_values; v; v = v->next) {
+            if (*v == value) return false;
+            last = v;
+        }
 
         new_node = AllocateValue(prefs, CloneValueUnion(value, prefs.path_pool, prefs.arena));
         last->next = new_node;
@@ -1172,8 +1170,7 @@ void Remove(Preferences& prefs, Key const& key, RemoveValueOptions options) {
     for (auto node = existing_element->data; node;) {
         FreeValueUnion(*node, prefs.path_pool);
         auto next = node->next;
-        node->next = prefs.free_values;
-        prefs.free_values = node;
+        AddValueNodeToFreeList(prefs, node);
         node = next;
     }
 
