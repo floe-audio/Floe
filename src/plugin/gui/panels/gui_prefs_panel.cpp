@@ -6,8 +6,8 @@
 #include "base/os/misc.hpp"
 
 #include "shared/app/autosave.hpp"
-#include "shared/app/engine_prefs.hpp"
 #include "shared/app/error_reporting.hpp"
+#include "shared/descriptors/preference_descriptors.hpp"
 
 #include "clap_interface/plugin.hpp"
 #include "engine/check_for_update.hpp"
@@ -478,6 +478,13 @@ Setting(GuiBuilder& builder, PreferencesPanelContext& context, Box parent, prefs
     }
 }
 
+static void
+SettingsForGroup(GuiBuilder& builder, PreferencesPanelContext& context, Box parent, PreferenceGroup group) {
+    for (auto const preference : EnumIterator<Preference>())
+        if (InfoForPreference(preference).group == group)
+            Setting(builder, context, parent, PreferenceDescriptor(preference));
+}
+
 constexpr s64 AlignTo(s64 value, s64 alignment) {
     s64 remainder = value % alignment;
     if (remainder == 0) return value;
@@ -529,8 +536,7 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
             }
         }
 
-        for (auto const gui_setting : EnumIterator<GuiPreference>())
-            Setting(builder, context, options_rhs_column, SettingDescriptor(gui_setting));
+        SettingsForGroup(builder, context, options_rhs_column, PreferenceGroup::Interface);
     }
 
     SettingsSectionDivider(builder, root);
@@ -566,7 +572,7 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
                   .font = FontType::Body,
                   .text_overflow = TextOverflow::DotsOnRight,
                   .size = {k_fill, k_font_body_size},
-                  .tooltip = DefaultPresetDescriptor().long_description,
+                  .tooltip = PreferenceDescriptor(Preference::DefaultPreset).long_description,
                   .value_popup =
                       default_preset ? TooltipString(default_preset->path) : TooltipString(k_nullopt),
               });
@@ -619,8 +625,7 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
         SettingsLhsText(builder, autosave_row, "Autosave", k_int_field_height);
         auto const options_rhs_column = SettingsRhsColumn(builder, autosave_row, k_settings_options_gap);
 
-        for (auto const autosave_setting : EnumIterator<AutosaveSetting>())
-            Setting(builder, context, options_rhs_column, SettingDescriptor(autosave_setting));
+        SettingsForGroup(builder, context, options_rhs_column, PreferenceGroup::Autosave);
     }
 
     SettingsSectionDivider(builder, root);
@@ -631,7 +636,7 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
         SettingsLhsText(builder, updates_row, "Updates", k_icon_button_size);
         auto const options_rhs_column = SettingsRhsColumn(builder, updates_row, k_settings_options_gap);
 
-        Setting(builder, context, options_rhs_column, check_for_update::CheckAllowedPrefDescriptor());
+        Setting(builder, context, options_rhs_column, PreferenceDescriptor(Preference::CheckForUpdates));
 
         // Only has an effect when checking is allowed, so it sits under that option's label.
         auto const dependent_option = DoBox(builder,
@@ -639,7 +644,7 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
                                             {
                                                 .padding = {.l = k_icon_button_size + k_medium_gap},
                                             });
-        Setting(builder, context, dependent_option, check_for_update::CheckBetaPrefDescriptor());
+        Setting(builder, context, dependent_option, PreferenceDescriptor(Preference::CheckForBetaUpdates));
     }
 
     SettingsSectionDivider(builder, root);
@@ -650,10 +655,19 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
         SettingsLhsText(builder, misc_row, "General", k_icon_button_size);
         auto const options_rhs_column = SettingsRhsColumn(builder, misc_row, k_settings_options_gap);
 
-        Setting(builder, context, options_rhs_column, IsOnlineReportingDisabledDescriptor());
+        Setting(builder,
+                context,
+                options_rhs_column,
+                PreferenceDescriptor(Preference::OnlineReportingDisabled));
         if (k_num_experimental_parameters)
-            Setting(builder, context, options_rhs_column, ExperimentalParamsPreferenceDescriptor());
-        Setting(builder, context, options_rhs_column, AbbreviatedParamNamesPreferenceDescriptor());
+            Setting(builder,
+                    context,
+                    options_rhs_column,
+                    PreferenceDescriptor(Preference::ExperimentalParams));
+        Setting(builder,
+                context,
+                options_rhs_column,
+                PreferenceDescriptor(Preference::AbbreviatedParamNames));
     }
 }
 

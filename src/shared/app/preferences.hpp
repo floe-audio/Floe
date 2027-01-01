@@ -15,10 +15,9 @@
 // and update the preferences accordingly. This is also necessary in the case that there are multiple
 // processes running Floe at the same time (this can happen in some DAWs).
 //
-// In general, we take the approach that the preferences system doesn't know anything about the data that it
-// is storing. Instead, each part of the code that uses the preferences should know their own keys and
-// validate the values they get from the preferences. However, for backwards compatibility this code does know
-// about keys in the legacy file format so that it can remap them.
+// The keys that Floe uses, and their types, defaults and limits, are in preference_descriptors.hpp. The file
+// can contain anything though, so values have to be validated when they're read. Keys that we don't know are
+// kept: they might be from a newer version.
 //
 // We want preferences to be both forwards and backwards compatible because sometimes multiple versions of
 // Floe can be installed at the same type (for example, when using multiple plugin folders, DAWs can sometimes
@@ -294,6 +293,9 @@ struct Preferences : PreferencesTable {
     // Between TakeFileWriteIfNeeded and OnFileWriteFinished.
     bool write_in_progress {};
 
+    // Checks that we only save keys that are documented: those in preference_descriptors.hpp.
+    bool only_known_keys {};
+
     // Set while the file exists but can't be read. We don't write in this state because we'd be replacing the
     // user's preferences with defaults. PollForExternalChanges retries the read.
     Optional<ErrorCode> read_error {};
@@ -422,23 +424,5 @@ struct PollForExternalChangesOptions {
 };
 
 void PollForExternalChanges(Preferences& preferences, PollForExternalChangesOptions options = {});
-
-namespace key {
-// We have code that needs to remap legacy preference keys to new keys, so we need to store this here.
-// Usually though, preference keys should be private to the module that needs them.
-namespace section {
-constexpr String k_cc_to_param_id_map_section = "Default Map MIDI CC to Param IDs"_s;
-}
-constexpr String k_default_cc_param_mappings = "default-cc-param-mappings"_s;
-constexpr String k_extra_libraries_folder = "extra-libraries-folder"_s;
-constexpr String k_extra_presets_folder = "extra-presets-folder"_s;
-constexpr String k_gui_keyboard_octave = "gui-keyboard-octave"_s;
-constexpr String k_high_contrast_gui = "high-contrast-gui"_s;
-constexpr String k_instant_value_readouts = "instant-value-readouts"_s;
-constexpr String k_show_keyboard = "show-keyboard"_s;
-constexpr String k_show_lufs_meter = "show-lufs-meter"_s;
-constexpr String k_show_tooltips = "show-tooltips"_s;
-constexpr String k_window_width = "window-width"_s; // Legacy: physical pixels.
-} // namespace key
 
 } // namespace prefs

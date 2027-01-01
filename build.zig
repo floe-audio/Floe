@@ -1551,6 +1551,7 @@ fn buildShared(ctx: *const BuildContext, cfg: *const TargetConfig, deps: struct 
             "app/common_errors.cpp",
             "packages/encrypted_package.cpp",
             "descriptors/param_descriptors.cpp",
+            "descriptors/preference_descriptors.cpp",
             "app/error_reporting.cpp",
             "sample_library/attribution_requirements.cpp",
             "sample_library/folder_node.cpp",

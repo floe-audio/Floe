@@ -22,12 +22,12 @@
 #include "base/foundation/utils/memory.hpp"
 #include "base/os/threading.hpp"
 
-#include "shared/app/engine_prefs.hpp"
 #include "shared/app/error_reporting.hpp"
 #include "shared/app/global.hpp"
 #include "shared/app/preferences.hpp"
 #include "shared/app/sentry.hpp"
 #include "shared/descriptors/param_descriptors.hpp"
+#include "shared/descriptors/preference_descriptors.hpp"
 
 #include "dsp/scoped_fp_environment.hpp"
 #include "engine/engine.hpp"
@@ -848,7 +848,7 @@ static bool ClapParamsGetInfo(clap_plugin_t const* plugin, u32 param_index, clap
                 if (EnterLogicalMainThread()) {
                     if (g_shared_engine_systems) {
                         a = prefs::GetBool(g_shared_engine_systems->prefs,
-                                           AbbreviatedParamNamesPreferenceDescriptor());
+                                           PreferenceDescriptor(Preference::AbbreviatedParamNames));
                     }
                     LeaveLogicalMainThread();
                 }
@@ -1996,7 +1996,7 @@ void OnWindowWidthChanged(FloeInstanceIndex index) {
 }
 
 static void HandleCutoffDisplayUnitPreferenceChanged(FloePluginInstance& floe, prefs::Key const& key) {
-    if (key != SettingDescriptor(GuiPreference::ShowCutoffInSemitones).key) return;
+    if (key != PreferenceDescriptor(Preference::ShowCutoffInSemitones).key) return;
 
     g_show_cutoff_in_semitones.Store(ShowCutoffInSemitones(g_shared_engine_systems->prefs),
                                      StoreMemoryOrder::Relaxed);

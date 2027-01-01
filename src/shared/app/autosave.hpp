@@ -36,16 +36,6 @@ ErrorCodeOr<void> CleanupOldAutosavesIfNeeded(FloePaths const& paths, Arena& scr
 // threadsafe
 BoundedString<k_max_instance_id_size> InstanceId(AutosaveState& state);
 
-enum class AutosaveSetting : u8 {
-    AutosaveIntervalSeconds,
-    MaxAutosavesPerInstance,
-    AutosaveDeleteAfterDays,
-    Count,
-};
-
-// Use with prefs::SetValue, prefs::GetValue
-prefs::Descriptor SettingDescriptor(AutosaveSetting setting);
-
 void OnPreferenceChanged(AutosaveState& state, prefs::Key const& key, prefs::Value const* value);
 
 // Run from background thread

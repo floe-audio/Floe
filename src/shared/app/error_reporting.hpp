@@ -79,8 +79,6 @@ enum class ReportFeedbackReturnCode : u8 {
 
 ReportFeedbackReturnCode ReportFeedback(String description, Optional<String> email, bool include_diagnostics);
 
-// Use this with prefs::SetValue and prefs::GetValue.
-prefs::Descriptor const& IsOnlineReportingDisabledDescriptor();
 void ErrorReportingOnPreferenceChanged(prefs::Key const& key, prefs::Value const* value);
 
 // Slow version, reads the preferences file directly. Allows you to get the value without relying on any

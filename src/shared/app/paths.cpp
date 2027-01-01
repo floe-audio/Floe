@@ -6,6 +6,8 @@
 #include "base/os/filesystem.hpp"
 #include "base/testing/test_framework.hpp"
 
+#include "shared/descriptors/preference_descriptors.hpp"
+
 #include "error_reporting.hpp"
 
 static Span<String> PossiblePrefFilePaths(Arena& arena) {
@@ -136,34 +138,22 @@ FloePaths CreateFloePaths(Arena& arena, bool create_folders) {
 }
 
 prefs::Descriptor ExtraScanFolderDescriptor(FloePaths const& paths, ScanFolderType type) {
-    prefs::Descriptor result {
-        .value_requirements =
-            prefs::Descriptor::StringRequirements {
-                .validator =
-                    [&paths, type](String& value) {
-                        if (value.size > 8000) return false;
-                        if (!path::IsAbsolute(value)) return false;
-                        if (!IsValidUtf8(value)) return false;
-                        if (path::Equal(value, paths.always_scanned_folder[ToInt(type)])) return false;
-                        value = path::TrimDirectorySeparatorsEnd(value);
-                        return true;
-                    },
-            },
-        .default_value = String {nullptr, 0xdeadc0de},
+    auto result = ({
+        Preference p {};
+        switch (type) {
+            case ScanFolderType::Presets: p = Preference::ExtraPresetsFolder; break;
+            case ScanFolderType::Libraries: p = Preference::ExtraLibrariesFolder; break;
+            case ScanFolderType::Count: PanicIfReached();
+        }
+        PreferenceDescriptor(p);
+    });
+    auto& requirements = result.value_requirements.Get<prefs::Descriptor::StringRequirements>();
+    requirements.validator = [&paths, type](String& value) {
+        if (!IsUsablePathPreference(value)) return false;
+        if (path::Equal(value, paths.always_scanned_folder[ToInt(type)])) return false;
+        value = path::TrimDirectorySeparatorsEnd(value);
+        return true;
     };
-
-    switch (type) {
-        case ScanFolderType::Presets:
-            result.key = prefs::key::k_extra_presets_folder;
-            result.gui_label = "Extra Presets Folder"_s;
-            break;
-        case ScanFolderType::Libraries:
-            result.key = prefs::key::k_extra_libraries_folder;
-            result.gui_label = "Extra Libraries Folder"_s;
-            break;
-        case ScanFolderType::Count: PanicIfReached(); break;
-    }
-
     return result;
 }
 
@@ -182,41 +172,26 @@ ExtraScanFolders(FloePaths const& paths, prefs::Value const* value_list, ScanFol
 
 prefs::Descriptor
 InstallLocationDescriptor(FloePaths const& paths, prefs::PreferencesTable const& prefs, ScanFolderType type) {
-    prefs::Descriptor result {
-        .value_requirements =
-            prefs::Descriptor::StringRequirements {
-                .validator =
-                    [&paths, &prefs, type](String& value) {
-                        // Reject known invalid values
-                        if (value.size > 8000) return false;
-                        if (!path::IsAbsolute(value)) return false;
-                        if (!IsValidUtf8(value)) return false;
+    auto result = ({
+        Preference p {};
+        switch (type) {
+            case ScanFolderType::Presets: p = Preference::PresetsInstallLocation; break;
+            case ScanFolderType::Libraries: p = Preference::LibrariesInstallLocation; break;
+            case ScanFolderType::Count: PanicIfReached();
+        }
+        PreferenceDescriptor(p);
+    });
+    result.default_value = paths.always_scanned_folder[ToInt(type)];
+    auto& requirements = result.value_requirements.Get<prefs::Descriptor::StringRequirements>();
+    requirements.validator = [&paths, &prefs, type](String& value) {
+        if (!IsUsablePathPreference(value)) return false;
 
-                        // We require install locations to be part of the known folders.
-                        if (value == paths.always_scanned_folder[ToInt(type)]) return true;
-                        for (auto const& extra_folder : ExtraScanFolders(paths, prefs, type))
-                            if (path::Equal(value, extra_folder)) return true;
-
-                        // If we've got here, the path is not part of any of our known folders. We reject the
-                        // value.
-                        return false;
-                    },
-            },
-        .default_value = paths.always_scanned_folder[ToInt(type)],
+        // We require install locations to be part of the known folders.
+        if (value == paths.always_scanned_folder[ToInt(type)]) return true;
+        for (auto const& extra_folder : ExtraScanFolders(paths, prefs, type))
+            if (path::Equal(value, extra_folder)) return true;
+        return false;
     };
-
-    switch (type) {
-        case ScanFolderType::Presets:
-            result.key = "presets-install-location"_s;
-            result.gui_label = "Presets Install Location"_s;
-            break;
-        case ScanFolderType::Libraries:
-            result.key = "libraries-install-location"_s;
-            result.gui_label = "Libraries Install Location"_s;
-            break;
-        case ScanFolderType::Count: PanicIfReached(); break;
-    }
-
     return result;
 }
 

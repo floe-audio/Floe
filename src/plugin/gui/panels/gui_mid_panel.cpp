@@ -6,6 +6,7 @@
 #include "base/os/filesystem.hpp"
 
 #include "shared/app/final_binary_type.hpp"
+#include "shared/descriptors/preference_descriptors.hpp"
 
 #include "gui/core/gui_frame_context.hpp"
 #include "gui/core/gui_library_images.hpp"
@@ -36,7 +37,7 @@ void DrawMidBlurredBackground(GuiState& g,
                               MidBlurredBackgroundOptions const& options) {
     auto const panel_rounding = WwToPixels(k_panel_rounding);
 
-    if (!prefs::GetBool(g.prefs, SettingDescriptor(GuiPreference::HighContrastGui))) {
+    if (!prefs::GetBool(g.prefs, PreferenceDescriptor(Preference::HighContrastGui))) {
         auto imgs = GetLibraryImages(g.library_images,
                                      g.imgui,
                                      library_id,
@@ -112,7 +113,7 @@ void DrawMidPanelBackgroundImage(GuiState& g, sample_lib::LibraryId library_id) 
 
     g.imgui.draw_list->AddRectFilled(r, ToU32(k_dark_panel_back_col));
 
-    if (!prefs::GetBool(g.prefs, SettingDescriptor(GuiPreference::HighContrastGui))) {
+    if (!prefs::GetBool(g.prefs, PreferenceDescriptor(Preference::HighContrastGui))) {
         auto imgs = GetLibraryImages(g.library_images,
                                      g.imgui,
                                      library_id,

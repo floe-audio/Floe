@@ -7,7 +7,7 @@
 
 #include "base/testing/test_framework.hpp"
 
-#include "shared/app/engine_prefs.hpp"
+#include "shared/descriptors/preference_descriptors.hpp"
 
 #include "build_resources/embedded_files.h"
 #include "engine/engine.hpp"
@@ -110,7 +110,8 @@ static void SubmitSaveJob(GuiState& g,
         .path = PresetPath(g, type, name, pending.arena),
         .state_to_save = pending.arena.New<StateSnapshot>(state),
         .overwrite = overwrite,
-        .write_experimental_params = prefs::GetBool(g.prefs, ExperimentalParamsPreferenceDescriptor()),
+        .write_experimental_params =
+            prefs::GetBool(g.prefs, PreferenceDescriptor(Preference::ExperimentalParams)),
         .arena = &pending.arena,
     };
     Submit(jobs, g.shared_engine_systems.thread_pool, pending);

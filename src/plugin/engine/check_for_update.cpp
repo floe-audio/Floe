@@ -5,6 +5,8 @@
 
 #include "base/os/web.hpp"
 
+#include "shared/descriptors/preference_descriptors.hpp"
+
 #include "remembered_state.hpp"
 
 namespace check_for_update {
@@ -12,7 +14,7 @@ namespace check_for_update {
 constexpr auto k_current_version = ParseVersionString(FLOE_VERSION_STRING).Value();
 
 void Init(State& state, prefs::Preferences const& prefs) {
-    state.checking_allowed.Store(prefs::GetBool(prefs, CheckAllowedPrefDescriptor()),
+    state.checking_allowed.Store(prefs::GetBool(prefs, PreferenceDescriptor(Preference::CheckForUpdates)),
                                  StoreMemoryOrder::Release);
 }
 
@@ -20,9 +22,10 @@ Optional<NewVersion>
 NewerVersionAvailable(State& state, prefs::Preferences const& prefs, persistent_store::Store& store) {
     if (!state.checking_allowed.Load(LoadMemoryOrder::Acquire)) return k_nullopt;
 
-    auto const latest =
-        (prefs::GetBool(prefs, CheckBetaPrefDescriptor()) ? state.latest_version_edge : state.latest_version)
-            .Load(LoadMemoryOrder::Acquire);
+    auto const latest = (prefs::GetBool(prefs, PreferenceDescriptor(Preference::CheckForBetaUpdates))
+                             ? state.latest_version_edge
+                             : state.latest_version)
+                            .Load(LoadMemoryOrder::Acquire);
     if (latest.version == k_no_version) return k_nullopt;
     if (latest.version <= k_current_version) return k_nullopt;
 
@@ -89,31 +92,8 @@ void CheckForUpdateIfNeeded(State& state) {
 
 void OnPreferenceChanged(State& state, prefs::Key const& key, prefs::Value const* value) {
     ASSERT(g_is_logical_main_thread);
-    if (auto const v = prefs::Match(key, value, CheckAllowedPrefDescriptor()))
+    if (auto const v = prefs::Match(key, value, PreferenceDescriptor(Preference::CheckForUpdates)))
         state.checking_allowed.Store(v->Get<bool>(), StoreMemoryOrder::Release);
-}
-
-prefs::Descriptor CheckAllowedPrefDescriptor() {
-    ASSERT(g_is_logical_main_thread);
-    return {
-        .key = "check-for-updates"_s,
-        .value_requirements = prefs::ValueType::Bool,
-        .default_value = true,
-        .gui_label = "Check for updates"_s,
-        .long_description = "Check if there's a new version of Floe available at startup"_s,
-    };
-}
-
-prefs::Descriptor CheckBetaPrefDescriptor() {
-    ASSERT(g_is_logical_main_thread);
-    return {
-        .key = "check-for-beta-updates"_s,
-        .value_requirements = prefs::ValueType::Bool,
-        .default_value = false,
-        .gui_label = "Include beta versions when checking for updates"_s,
-        .long_description =
-            "When checking for updates, include beta versions in addition to stable releases"_s,
-    };
 }
 
 } // namespace check_for_update

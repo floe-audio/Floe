@@ -5,13 +5,12 @@
 #include "base/foundation/foundation.hpp"
 
 #include "shared/app/preferences.hpp"
+#include "shared/descriptors/preference_descriptors.hpp"
 #include "shared/state/state_snapshot.hpp"
 
 namespace perf_profile {
 
-constexpr usize k_max_name_size = 100;
-constexpr String k_profile_section_prefix = "performance-profile"_s;
-constexpr String k_defaults_section = "performance-controls-defaults"_s;
+constexpr usize k_max_name_size = k_max_performance_profile_name_size;
 
 struct Profile {
     bool operator==(Profile const&) const = default;

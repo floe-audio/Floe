@@ -5,14 +5,11 @@
 
 #include "base/testing/test_framework.hpp"
 
+#include "shared/descriptors/preference_descriptors.hpp"
 #include "shared/sample_library/sample_library.hpp"
 
 #include "servers/preset_server.hpp"
 #include "servers/sample_library_server.hpp"
-
-constexpr auto k_favourite_inst_key_legacy = "favourite-instrument"_s;
-constexpr auto k_favourite_ir_key_legacy = "favourite-ir"_s;
-constexpr auto k_favourite_preset_key_legacy = "favourite-preset"_s;
 
 bool IsFavourite(prefs::PreferencesTable const& prefs, prefs::Key const& key, u64 item_hash) {
     return IsFavourite(prefs::LookupValues(prefs, key), item_hash);
@@ -41,8 +38,8 @@ void ToggleFavourite(prefs::Preferences& prefs, prefs::Key const& key, u64 item_
 }
 
 bool HasLegacyFavourites(prefs::PreferencesTable const& prefs) {
-    return prefs::LookupValues(prefs, k_favourite_inst_key_legacy) ||
-           prefs::LookupValues(prefs, k_favourite_ir_key_legacy);
+    return prefs::LookupValues(prefs, PreferenceKey(Preference::ObsoleteFavouriteInstrument)) ||
+           prefs::LookupValues(prefs, PreferenceKey(Preference::ObsoleteFavouriteIr));
 }
 
 // We used to use hashes for favourites that are no longer guaranteed to be stable across library updates. We
@@ -51,8 +48,9 @@ bool HasLegacyFavourites(prefs::PreferencesTable const& prefs) {
 // running this code, some favourites may be lost.
 void MigrateLegacyFavourites(prefs::Preferences& prefs, sample_lib_server::Server& server) {
     // Check if old keys exist
-    auto const old_inst_values = prefs::LookupValues(prefs, k_favourite_inst_key_legacy);
-    auto const old_ir_values = prefs::LookupValues(prefs, k_favourite_ir_key_legacy);
+    auto const old_inst_values =
+        prefs::LookupValues(prefs, PreferenceKey(Preference::ObsoleteFavouriteInstrument));
+    auto const old_ir_values = prefs::LookupValues(prefs, PreferenceKey(Preference::ObsoleteFavouriteIr));
     if (!old_inst_values && !old_ir_values) return; // Nothing to migrate
 
     // Iterate through all loaded libraries and migrate any favourites found
@@ -65,10 +63,12 @@ void MigrateLegacyFavourites(prefs::Preferences& prefs, sample_lib_server::Serve
             if (old_inst_values) {
                 for (auto const& [_, inst, _] : lib.insts_by_id) {
                     auto const legacy_hash = sample_lib::LegacyPersistentInstHash(*inst);
-                    if (IsFavourite(prefs, k_favourite_inst_key_legacy, legacy_hash)) {
+                    if (IsFavourite(prefs,
+                                    PreferenceKey(Preference::ObsoleteFavouriteInstrument),
+                                    legacy_hash)) {
                         auto const new_hash = sample_lib::PersistentInstHash(*inst);
                         prefs::AddValue(prefs,
-                                        k_favourite_inst_key,
+                                        PreferenceKey(Preference::FavouriteInstrument),
                                         (s64)new_hash,
                                         {.dont_send_on_change_event = true});
                     }
@@ -79,10 +79,10 @@ void MigrateLegacyFavourites(prefs::Preferences& prefs, sample_lib_server::Serve
             if (old_ir_values) {
                 for (auto const [_, ir, _] : lib.irs_by_id) {
                     auto const legacy_hash = sample_lib::LegacyPersistentIrHash(*ir);
-                    if (IsFavourite(prefs, k_favourite_ir_key_legacy, legacy_hash)) {
+                    if (IsFavourite(prefs, PreferenceKey(Preference::ObsoleteFavouriteIr), legacy_hash)) {
                         auto const new_hash = sample_lib::PersistentIrHash(*ir);
                         prefs::AddValue(prefs,
-                                        k_favourite_ir_key,
+                                        PreferenceKey(Preference::FavouriteIr),
                                         (s64)new_hash,
                                         {.dont_send_on_change_event = true});
                     }
@@ -91,14 +91,16 @@ void MigrateLegacyFavourites(prefs::Preferences& prefs, sample_lib_server::Serve
         }
     }
 
-    prefs::Remove(prefs, k_favourite_inst_key_legacy, {.dont_send_on_change_event = true});
-    prefs::Remove(prefs, k_favourite_ir_key_legacy, {.dont_send_on_change_event = true});
+    prefs::Remove(prefs,
+                  PreferenceKey(Preference::ObsoleteFavouriteInstrument),
+                  {.dont_send_on_change_event = true});
+    prefs::Remove(prefs, PreferenceKey(Preference::ObsoleteFavouriteIr), {.dont_send_on_change_event = true});
 
     prefs.write_to_file_needed = true;
 }
 
 bool HasLegacyPresetFavourites(prefs::PreferencesTable const& prefs) {
-    return prefs::LookupValues(prefs, k_favourite_preset_key_legacy) != nullptr;
+    return prefs::LookupValues(prefs, PreferenceKey(Preference::ObsoleteFavouritePreset)) != nullptr;
 }
 
 // Pre-UUID, preset favourites were keyed by file_hash = xxh3(file_bytes) + fnv1a(subpath). We
@@ -108,7 +110,7 @@ bool HasLegacyPresetFavourites(prefs::PreferencesTable const& prefs) {
 // favourite whose folder isn't scanned at migration time (unmounted drive, disabled, scan errored)
 // is dropped; retrying indefinitely would never terminate for permanently-missing presets.
 void MigrateLegacyPresetFavourites(prefs::Preferences& prefs, PresetServer& server) {
-    auto const old_values = prefs::LookupValues(prefs, k_favourite_preset_key_legacy);
+    auto const old_values = prefs::LookupValues(prefs, PreferenceKey(Preference::ObsoleteFavouritePreset));
     if (!old_values) return;
 
     ArenaStartingFixed<2048> scratch_arena {PageAllocator::Instance()};
@@ -119,14 +121,16 @@ void MigrateLegacyPresetFavourites(prefs::Preferences& prefs, PresetServer& serv
         auto const folder = folder_listing->folder;
         if (!folder) continue;
         for (auto const& preset : folder->presets)
-            if (IsFavourite(prefs, k_favourite_preset_key_legacy, preset.file_hash))
+            if (IsFavourite(prefs, PreferenceKey(Preference::ObsoleteFavouritePreset), preset.file_hash))
                 prefs::AddValue(prefs,
-                                k_favourite_preset_key,
+                                PreferenceKey(Preference::FavouritePreset),
                                 (s64)preset.preset_uuid,
                                 {.dont_send_on_change_event = true});
     }
 
-    prefs::Remove(prefs, k_favourite_preset_key_legacy, {.dont_send_on_change_event = true});
+    prefs::Remove(prefs,
+                  PreferenceKey(Preference::ObsoleteFavouritePreset),
+                  {.dont_send_on_change_event = true});
 
     prefs.write_to_file_needed = true;
 }
@@ -164,24 +168,24 @@ TEST_CASE(TestMigrateLegacyPresetFavourites) {
 
     SUBCASE("matched favourite is translated and legacy key retired") {
         prefs::Preferences prefs;
-        prefs::AddValue(prefs, k_favourite_preset_key_legacy, (s64)known_file_hash);
+        prefs::AddValue(prefs, PreferenceKey(Preference::ObsoleteFavouritePreset), (s64)known_file_hash);
 
         MigrateLegacyPresetFavourites(prefs, server);
 
-        CHECK(IsFavourite(prefs, k_favourite_preset_key, known_uuid));
-        CHECK(!prefs::LookupValues(prefs, k_favourite_preset_key_legacy));
+        CHECK(IsFavourite(prefs, PreferenceKey(Preference::FavouritePreset), known_uuid));
+        CHECK(!prefs::LookupValues(prefs, PreferenceKey(Preference::ObsoleteFavouritePreset)));
         CHECK(prefs.write_to_file_needed);
     }
 
     SUBCASE("unmatched favourite is dropped and the legacy key is retired") {
         prefs::Preferences prefs;
         constexpr u64 k_unscanned_hash = 0xDEADBEEF;
-        prefs::AddValue(prefs, k_favourite_preset_key_legacy, (s64)k_unscanned_hash);
+        prefs::AddValue(prefs, PreferenceKey(Preference::ObsoleteFavouritePreset), (s64)k_unscanned_hash);
 
         MigrateLegacyPresetFavourites(prefs, server);
 
-        CHECK(!prefs::LookupValues(prefs, k_favourite_preset_key_legacy));
-        CHECK(!prefs::LookupValues(prefs, k_favourite_preset_key));
+        CHECK(!prefs::LookupValues(prefs, PreferenceKey(Preference::ObsoleteFavouritePreset)));
+        CHECK(!prefs::LookupValues(prefs, PreferenceKey(Preference::FavouritePreset)));
     }
 
     return k_success;

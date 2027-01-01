@@ -11,6 +11,7 @@
 
 #include "shared/app/common_errors.hpp"
 #include "shared/descriptors/param_descriptors.hpp"
+#include "shared/descriptors/preference_descriptors.hpp"
 
 #include "error_reporting.hpp"
 
@@ -190,7 +191,7 @@ static void AddLegacyLibraryFolder(PreferencesTable& table, Arena& arena, String
     auto const dir = path::Directory(library_path);
     if (!dir || !path::IsAbsolute(*dir)) return;
 
-    auto existing = table.Find(key::k_extra_libraries_folder);
+    auto existing = table.Find(PreferenceKey(Preference::ExtraLibrariesFolder));
     if (existing) {
         // skip if already exists
         for (auto v = *existing; v; v = v->next)
@@ -199,7 +200,7 @@ static void AddLegacyLibraryFolder(PreferencesTable& table, Arena& arena, String
         SinglyLinkedListPrepend(*existing, arena.New<Value>((String)arena.Clone(*dir)));
     } else
         table.InsertGrowIfNeeded(arena,
-                                 key::k_extra_libraries_folder,
+                                 PreferenceKey(Preference::ExtraLibrariesFolder),
                                  arena.New<Value>((String)arena.Clone(*dir)));
 }
 
@@ -208,7 +209,7 @@ AddLegacyCcToParamMapping(PreferencesTable& table, Arena& arena, u8 cc_num, Stri
     auto const result = ParamFromLegacyId(legacy_param_id);
     if (!result || result->tag != ParamExistance::StillExists) return;
 
-    auto const key = SectionedKey {key::section::k_cc_to_param_id_map_section, (s64)cc_num};
+    auto const key = SectionedKey {k_obsolete_cc_to_param_id_section, (s64)cc_num};
     auto const value = (s64)k_param_descriptors[ToInt(result->GetFromTag<ParamExistance::StillExists>())].id;
 
     auto const existing = table.Find(key);
@@ -236,7 +237,7 @@ ReadLegacyPreferences(String file_data, PreferencesTable& table, Arena& arena) {
             // The old format only allowed for a single presets folder so we can just set it directly.
             if (path::IsAbsolute(*folder) && IsValidUtf8(*folder))
                 table.InsertGrowIfNeeded(arena,
-                                         key::k_extra_presets_folder,
+                                         PreferenceKey(Preference::ExtraPresetsFolder),
                                          arena.New<Value>((String)arena.Clone(*folder)));
         } else if (*json_key == "libraries"_s) {
             if (!TRY(json::BeginArrayOrSkip(ctx))) continue;
@@ -278,7 +279,7 @@ ReadLegacyPreferences(String file_data, PreferencesTable& table, Arena& arena) {
                             auto const preset_index =
                                 Clamp<s64>(*gui_size_index, 0, (s64)ArraySize(k_window_width_presets) - 1);
                             table.InsertGrowIfNeeded(arena,
-                                                     key::k_window_width,
+                                                     PreferenceKey(Preference::ObsoleteWindowWidth),
                                                      arena.New<Value>(k_window_width_presets[preset_index]));
                         }
                         continue;
@@ -288,22 +289,22 @@ ReadLegacyPreferences(String file_data, PreferencesTable& table, Arena& arena) {
                 if (*gui_key == "KeyboardOctave"_s) {
                     if (auto const octave = TRY(json::ReadIntOrSkip(ctx)))
                         table.InsertGrowIfNeeded(arena,
-                                                 key::k_gui_keyboard_octave,
+                                                 PreferenceKey(Preference::ObsoleteKeyboardOctave),
                                                  arena.New<Value>(*octave));
                 } else if (*gui_key == "ShowKeyboard"_s) {
                     if (auto const show_keyboard = TRY(json::ReadBoolOrSkip(ctx)))
                         table.InsertGrowIfNeeded(arena,
-                                                 key::k_show_keyboard,
+                                                 PreferenceKey(Preference::ObsoleteShowKeyboard),
                                                  arena.New<Value>(*show_keyboard));
                 } else if (*gui_key == "ShowTooltips"_s) {
                     if (auto const show_tooltips = TRY(json::ReadBoolOrSkip(ctx)))
                         table.InsertGrowIfNeeded(arena,
-                                                 key::k_show_tooltips,
+                                                 PreferenceKey(Preference::ShowTooltips),
                                                  arena.New<Value>(*show_tooltips));
                 } else if (*gui_key == "HighContrast"_s) {
                     if (auto const high_contrast = TRY(json::ReadBoolOrSkip(ctx)))
                         table.InsertGrowIfNeeded(arena,
-                                                 key::k_high_contrast_gui,
+                                                 PreferenceKey(Preference::HighContrastGui),
                                                  arena.New<Value>(*high_contrast));
                 } else {
                     TRY(json::SkipValue(ctx));
@@ -941,6 +942,10 @@ static void FreeEdit(Preferences& prefs, FileEdit const& edit) {
 
 static void RecordEdit(Preferences& prefs, FileEdit const& edit, auto const& options) {
     if (options.dont_mark_as_changed) return;
+    if constexpr (RUNTIME_SAFETY_CHECKS_ON)
+        if (prefs.only_known_keys &&
+            (edit.type == FileEditType::SetKey || edit.type == FileEditType::AddValue))
+            ASSERT(IsKnownPreferenceKey(edit.key), "add the key to preference_descriptors.hpp");
     prefs.write_to_file_needed = true;
 
     auto const cloned = CloneEdit(prefs, edit);
@@ -1495,7 +1500,7 @@ TEST_CASE(TestLegacyPreferences) {
     auto const table = ParseLegacyPreferencesFile(json, tester.scratch_arena);
 
     {
-        auto const v = LookupValues(table, key::k_extra_libraries_folder);
+        auto const v = LookupValues(table, PreferenceKey(Preference::ExtraLibrariesFolder));
         REQUIRE(v);
         CHECK(v->next);
 
@@ -1516,18 +1521,18 @@ TEST_CASE(TestLegacyPreferences) {
         CHECK_EQ(num_dirs, 2u);
     }
 
-    CHECK(*LookupBool(table, key::k_show_keyboard));
-    CHECK(*LookupBool(table, key::k_show_tooltips));
-    CHECK(!*LookupBool(table, key::k_high_contrast_gui));
-    CHECK_EQ(*LookupInt(table, key::k_gui_keyboard_octave), 0);
+    CHECK(*LookupBool(table, PreferenceKey(Preference::ObsoleteShowKeyboard)));
+    CHECK(*LookupBool(table, PreferenceKey(Preference::ShowTooltips)));
+    CHECK(!*LookupBool(table, PreferenceKey(Preference::HighContrastGui)));
+    CHECK_EQ(*LookupInt(table, PreferenceKey(Preference::ObsoleteKeyboardOctave)), 0);
 
-    CHECK(*LookupString(table, key::k_extra_presets_folder) ==
+    CHECK(*LookupString(table, PreferenceKey(Preference::ExtraPresetsFolder)) ==
           Format(tester.scratch_arena, "{}Presets"_s, root_dir));
 
     {
         auto const v = LookupValues(table,
                                     SectionedKey {
-                                        .section = key::section::k_cc_to_param_id_map_section,
+                                        .section = k_obsolete_cc_to_param_id_section,
                                         .key = (s64)1,
                                     });
         REQUIRE(v);
@@ -1568,13 +1573,13 @@ TEST_CASE(TestLegacyPreferencesEscapedPaths) {
     auto const expected_lib_dir_2 = Format(tester.scratch_arena, "{}/Other Libraries"_s, root_dir);
 
     {
-        auto const presets_folder = LookupString(table, key::k_extra_presets_folder);
+        auto const presets_folder = LookupString(table, PreferenceKey(Preference::ExtraPresetsFolder));
         REQUIRE(presets_folder);
         CHECK_EQ(*presets_folder, expected_presets_dir);
     }
 
     {
-        auto const v = LookupValues(table, key::k_extra_libraries_folder);
+        auto const v = LookupValues(table, PreferenceKey(Preference::ExtraLibrariesFolder));
         REQUIRE(v);
 
         usize num_dirs = 0;
@@ -1731,20 +1736,20 @@ TEST_CASE(TestPreferences) {
             ValueUnion value;
         };
         auto const keyvals = ArrayT<KeyVal>({
-            {key::k_show_tooltips, true},
-            {key::k_gui_keyboard_octave, (s64)0},
+            {PreferenceKey(Preference::ShowTooltips), true},
+            {PreferenceKey(Preference::ObsoleteKeyboardOctave), (s64)0},
             {SectionedKey {.section = "section", .key = "key1"_s}, true},
             {SectionedKey {.section = "section", .key = "key2"_s}, false},
-            {key::k_show_keyboard, true},
-            {key::k_window_width, (s64)1200},
-            {SectionedKey {.section = key::section::k_cc_to_param_id_map_section, .key = (s64)10}, (s64)1},
-            {SectionedKey {.section = key::section::k_cc_to_param_id_map_section, .key = (s64)10}, (s64)3},
-            {SectionedKey {.section = key::section::k_cc_to_param_id_map_section, .key = (s64)10}, (s64)4},
+            {PreferenceKey(Preference::ObsoleteShowKeyboard), true},
+            {PreferenceKey(Preference::ObsoleteWindowWidth), (s64)1200},
+            {SectionedKey {.section = k_obsolete_cc_to_param_id_section, .key = (s64)10}, (s64)1},
+            {SectionedKey {.section = k_obsolete_cc_to_param_id_section, .key = (s64)10}, (s64)3},
+            {SectionedKey {.section = k_obsolete_cc_to_param_id_section, .key = (s64)10}, (s64)4},
             {"unknown_key"_s, "unknown value"_s},
             {"unknown_key"_s, "unknown value"_s},
-            {key::k_extra_libraries_folder, ROOT "Libraries"_s},
-            {key::k_extra_libraries_folder, ROOT "Floe Libraries"_s},
-            {key::k_extra_presets_folder, ROOT "Projects/Test"_s},
+            {PreferenceKey(Preference::ExtraLibrariesFolder), ROOT "Libraries"_s},
+            {PreferenceKey(Preference::ExtraLibrariesFolder), ROOT "Floe Libraries"_s},
+            {PreferenceKey(Preference::ExtraPresetsFolder), ROOT "Projects/Test"_s},
 
         });
 

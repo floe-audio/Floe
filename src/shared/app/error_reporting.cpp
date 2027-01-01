@@ -3,6 +3,8 @@
 
 #include "error_reporting.hpp"
 
+#include "shared/descriptors/preference_descriptors.hpp"
+
 #include "sentry_background_queue.hpp"
 
 static CountedInitFlag g_init_flag {};
@@ -11,23 +13,8 @@ alignas(sentry::BackgroundQueue) static u8 g_worker_storage[sizeof(sentry::Backg
 static MutexThin g_reported_error_ids_mutex = {};
 static BoundedArray<u64, 48> g_reported_error_ids = {};
 
-constexpr bool k_online_reporting_disabled_default = false;
-constexpr String k_online_reporting_disabled_preference_key = "online_reporting_disabled"_s;
-
-prefs::Descriptor const& IsOnlineReportingDisabledDescriptor() {
-    static prefs::Descriptor const d {
-        .key = k_online_reporting_disabled_preference_key,
-        .value_requirements = prefs::ValueType::Bool,
-        .default_value = k_online_reporting_disabled_default,
-        .gui_label = "Disable anonymous error reports",
-        .long_description =
-            "If an error occurs, Floe sends anonymous data about the error, your system, and Floe's state to a server. Additionally, Floe sends anonymous data points about when a session starts and ends for determining software health.",
-    };
-    return d;
-}
-
 void ErrorReportingOnPreferenceChanged(prefs::Key const& key, prefs::Value const* value) {
-    if (auto const v = prefs::Match(key, value, IsOnlineReportingDisabledDescriptor())) {
+    if (auto const v = prefs::Match(key, value, PreferenceDescriptor(Preference::OnlineReportingDisabled))) {
         if (auto sentry = sentry::GlobalSentry())
             sentry->online_reporting_disabled.Store(v->Get<bool>(), StoreMemoryOrder::Relaxed);
     }
@@ -35,16 +22,16 @@ void ErrorReportingOnPreferenceChanged(prefs::Key const& key, prefs::Value const
 
 bool IsOnlineReportingDisabled() {
     ArenaStartingFixed<Kb(4)> arena {PageAllocator::Instance()};
+    auto const descriptor = PreferenceDescriptor(Preference::OnlineReportingDisabled);
     auto try_read = [&]() -> ErrorCodeOr<bool> {
         auto const file_data = TRY(prefs::ReadEntirePreferencesFile(PreferencesFilepath(), arena)).file_data;
         auto const table = prefs::ParsePreferencesFile(file_data, arena);
-        return prefs::LookupBool(table, k_online_reporting_disabled_preference_key)
-            .ValueOr(k_online_reporting_disabled_default);
+        return prefs::GetBool(table, descriptor);
     };
 
     auto const outcome = try_read();
     if (outcome.HasError()) {
-        if (outcome.Error() == FilesystemError::PathDoesNotExist) return k_online_reporting_disabled_default;
+        if (outcome.Error() == FilesystemError::PathDoesNotExist) return descriptor.default_value.Get<bool>();
 
         // We couldn't read the file, so we can't know either way. It could just be a temporary filesystem
         // error, so we can't assume the user's preference so we'll go for the less controversial option:

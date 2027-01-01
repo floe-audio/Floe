@@ -5,7 +5,7 @@
 
 #include <IconsFontAwesome6.h>
 
-#include "shared/app/engine_prefs.hpp"
+#include "shared/descriptors/preference_descriptors.hpp"
 
 #include "gui/core/custom_icons.hpp"
 #include "gui/core/gui_prefs.hpp"
@@ -185,7 +185,7 @@ void DoExperimentalModeIndicatorIfNeeded(GuiBuilder& builder,
                                          Box parent,
                                          prefs::Preferences const& preferences) {
     if constexpr (k_num_experimental_parameters == 0) return;
-    if (!prefs::GetBool(preferences, ExperimentalParamsPreferenceDescriptor())) return;
+    if (!prefs::GetBool(preferences, PreferenceDescriptor(Preference::ExperimentalParams))) return;
 
     auto const flask = DoBox(
         builder,

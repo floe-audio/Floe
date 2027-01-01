@@ -3,6 +3,8 @@
 
 #include "gui/panels/gui_ir_browser.hpp"
 
+#include "shared/descriptors/preference_descriptors.hpp"
+
 #include "engine/favourite_items.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/panels/gui_common_browser.hpp"
@@ -28,7 +30,7 @@ static bool ShouldSkipIr(IrBrowserContext const& context,
     if (state.common_state.search.size && !IrMatchesSearch(ir, state.common_state.search)) return true;
 
     if (state.common_state.favourites.HasSelected() &&
-        !IsFavourite(context.prefs, k_favourite_ir_key, sample_lib::PersistentIrHash(ir)))
+        !IsFavourite(context.prefs, PreferenceKey(Preference::FavouriteIr), sample_lib::PersistentIrHash(ir)))
         return true;
 
     return IsFilteredOut(state.common_state, [&](usize index, FilterSelection const& filter) -> bool {
@@ -224,7 +226,9 @@ void IrBrowserItems(GuiBuilder& builder, IrBrowserContext& context, IrBrowserSta
         auto const ir_id = sample_lib::IrId {.library = lib.id, .ir_id {ir.id}};
         auto const ir_hash = sample_lib::PersistentIrHash(ir);
         auto const is_current = context.engine.processor.convo.ir_id == ir_id;
-        auto const is_favourite = [&]() { return IsFavourite(context.prefs, k_favourite_ir_key, ir_hash); };
+        auto const is_favourite = [&]() {
+            return IsFavourite(context.prefs, PreferenceKey(Preference::FavouriteIr), ir_hash);
+        };
 
         if (folder_section->Do(builder).tag != BrowserSection::State::Collapsed) {
             auto const item = DoBrowserItem(
@@ -295,7 +299,7 @@ void IrBrowserItems(GuiBuilder& builder, IrBrowserContext& context, IrBrowserSta
 
     if (pending_favourite_toggle)
         ToggleFavourite(context.prefs,
-                        k_favourite_ir_key,
+                        PreferenceKey(Preference::FavouriteIr),
                         pending_favourite_toggle->hash,
                         pending_favourite_toggle->was_favourite);
 }
@@ -330,7 +334,7 @@ void DoIrBrowserPopup(GuiBuilder& builder, IrBrowserContext& context, IrBrowserS
     FilterItemInfo favourites_info {};
     u32 num_results = 0;
 
-    auto const favourites = prefs::LookupValues(context.prefs, k_favourite_ir_key);
+    auto const favourites = prefs::LookupValues(context.prefs, PreferenceKey(Preference::FavouriteIr));
 
     for (auto const l : libs) {
         if (l->irs_by_id.size == 0) continue;

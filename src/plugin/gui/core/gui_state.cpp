@@ -10,6 +10,7 @@
 #include "base/foundation/foundation.hpp"
 
 #include "shared/app/persistent_store.hpp"
+#include "shared/descriptors/preference_descriptors.hpp"
 
 #include "build_resources/embedded_files.h"
 #include "clap_interface/plugin.hpp"
@@ -409,9 +410,9 @@ void GuiUpdate(GuiState& g) {
     BeginFrame(g.library_images);
     BeginFrame(g.builder,
                {
-                   .show_tooltips = prefs::GetBool(g.prefs, SettingDescriptor(GuiPreference::ShowTooltips)),
+                   .show_tooltips = prefs::GetBool(g.prefs, PreferenceDescriptor(Preference::ShowTooltips)),
                    .instant_value_popups =
-                       prefs::GetBool(g.prefs, SettingDescriptor(GuiPreference::InstantValueReadouts)),
+                       prefs::GetBool(g.prefs, PreferenceDescriptor(Preference::InstantValueReadouts)),
                    .draw_tooltip = DrawOverlayTooltipForRect,
                    .draw_drop_shadow = DrawDropShadow,
                    .draw_control_surface = DrawControlSurface,

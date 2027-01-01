@@ -5,19 +5,6 @@
 
 #include "shared/app/preferences.hpp"
 
-enum class GuiPreference : u8 {
-    ShowTooltips,
-    InstantValueReadouts,
-    HighContrastGui,
-    ShowInstanceName,
-    ShowLufsMeter,
-    ShowCutoffInSemitones,
-    DefaultBackgroundForMixedLibraries,
-    Count,
-};
-
-prefs::Descriptor SettingDescriptor(GuiPreference);
-
 // Resolves the ShowCutoffInSemitones preference. Only affects params with flags.cutoff_frequency set.
 bool ShowCutoffInSemitones(prefs::Preferences const&);
 

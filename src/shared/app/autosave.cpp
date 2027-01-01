@@ -5,8 +5,8 @@
 
 #include "base/testing/test_framework.hpp"
 
-#include "shared/app/engine_prefs.hpp"
 #include "shared/app/error_reporting.hpp"
+#include "shared/descriptors/preference_descriptors.hpp"
 #include "shared/state/state_coding.hpp"
 
 constexpr auto k_autosave_filename_prefix = "autosave"_ca;
@@ -134,10 +134,6 @@ CleanupOldAutosavesIfNeeded(FloePaths const& paths, Arena& scratch_arena, u16 k_
     return k_success;
 }
 
-static s64 AutosaveSettingIntValue(AutosaveSetting setting, prefs::PreferencesTable const& preferences) {
-    return prefs::GetValue(preferences, SettingDescriptor(setting)).value.Get<s64>();
-}
-
 void InitAutosaveState(AutosaveState& state,
                        prefs::PreferencesTable const& prefs,
                        u64& random_seed,
@@ -161,9 +157,9 @@ void InitAutosaveState(AutosaveState& state,
     state.state = AutosaveState::State::Saved;
     state.snapshot = initial_state;
     state.autosave_delete_after_days.raw =
-        (u16)AutosaveSettingIntValue(AutosaveSetting::AutosaveDeleteAfterDays, prefs);
+        (u16)prefs::GetInt(prefs, PreferenceDescriptor(Preference::AutosaveDeleteAfterDays));
     state.max_autosaves_per_instance.raw =
-        (u16)AutosaveSettingIntValue(AutosaveSetting::MaxAutosavesPerInstance, prefs);
+        (u16)prefs::GetInt(prefs, PreferenceDescriptor(Preference::MaxAutosavesPerInstance));
 }
 
 // background thread
@@ -213,83 +209,19 @@ void AutosaveToFileIfNeeded(AutosaveState& state, FloePaths const& paths) {
     }
 }
 
-prefs::Descriptor SettingDescriptor(AutosaveSetting setting) {
-    ASSERT(g_is_logical_main_thread);
-    switch (setting) {
-        case AutosaveSetting::AutosaveIntervalSeconds:
-            return {
-                .key = "autosave-interval-seconds"_s,
-                .value_requirements =
-                    prefs::Descriptor::IntRequirements {
-                        .validator =
-                            [](s64& value) {
-                                value = Clamp<s64>(value, 1, 60 * 60);
-                                return true;
-                            },
-                    },
-                .default_value = (s64)10,
-                .gui_label = "Autosave interval (seconds)"_s,
-                .long_description = "The interval in seconds between autosaves.",
-            };
-        case AutosaveSetting::MaxAutosavesPerInstance:
-            return {
-                .key = "max-autosaves-per-instance"_s,
-                .value_requirements =
-                    prefs::Descriptor::IntRequirements {
-                        .validator =
-                            [](s64& value) {
-                                value = Clamp<s64>(value, 1, 100);
-                                return true;
-                            },
-                    },
-                .default_value = (s64)16,
-                .gui_label = "Max autosaves per instance"_s,
-                .long_description = "The maximum number of autosaves to keep per instance. "
-                                    "Older autosaves will be deleted when this limit is reached.",
-            };
-        case AutosaveSetting::AutosaveDeleteAfterDays:
-            return {
-                .key = "autosave-delete-after-days"_s,
-                .value_requirements =
-                    prefs::Descriptor::IntRequirements {
-                        .validator =
-                            [](s64& value) {
-                                value = Clamp<s64>(value, 1, 365);
-                                return true;
-                            },
-                    },
-                .default_value = (s64)7,
-                .gui_label = "Autosave delete after days"_s,
-                .long_description = "The number of days after which autosaves will be deleted.",
-            };
-        case AutosaveSetting::Count: break;
-    }
-    PanicIfReached();
-}
-
 void OnPreferenceChanged(AutosaveState& state, prefs::Key const& key, prefs::Value const* value) {
     ASSERT(g_is_logical_main_thread);
 
-    // Use a loop so we get a compile-time error if miss items from the AutosaveSetting enum.
-    for (auto const setting : EnumIterator<AutosaveSetting>()) {
-        if (auto const matched = prefs::Match(key, value, SettingDescriptor(setting))) {
-            switch (setting) {
-                case AutosaveSetting::AutosaveIntervalSeconds: break;
-                case AutosaveSetting::MaxAutosavesPerInstance:
-                    state.max_autosaves_per_instance.Store(CheckedCast<u16>(matched->Get<s64>()),
-                                                           StoreMemoryOrder::Relaxed);
-                    break;
-                case AutosaveSetting::AutosaveDeleteAfterDays:
-                    state.autosave_delete_after_days.Store(CheckedCast<u16>(matched->Get<s64>()),
-                                                           StoreMemoryOrder::Relaxed);
-                    break;
-                case AutosaveSetting::Count: break;
-            }
-            return;
-        }
-    }
+    if (auto const max_autosaves =
+            prefs::MatchInt(key, value, PreferenceDescriptor(Preference::MaxAutosavesPerInstance)))
+        state.max_autosaves_per_instance.Store(CheckedCast<u16>(*max_autosaves), StoreMemoryOrder::Relaxed);
 
-    if (auto const enabled = prefs::MatchBool(key, value, ExperimentalParamsPreferenceDescriptor()))
+    if (auto const days =
+            prefs::MatchInt(key, value, PreferenceDescriptor(Preference::AutosaveDeleteAfterDays)))
+        state.autosave_delete_after_days.Store(CheckedCast<u16>(*days), StoreMemoryOrder::Relaxed);
+
+    if (auto const enabled =
+            prefs::MatchBool(key, value, PreferenceDescriptor(Preference::ExperimentalParams)))
         state.write_experimental_params.Store(*enabled, StoreMemoryOrder::Relaxed);
 }
 
@@ -311,7 +243,7 @@ bool AutosaveNeeded(AutosaveState const& state, prefs::Preferences const& prefer
     ASSERT(g_is_logical_main_thread);
     ZoneScoped;
     return state.last_save_time.SecondsFromNow() >=
-           (f64)AutosaveSettingIntValue(AutosaveSetting::AutosaveIntervalSeconds, preferences);
+           (f64)prefs::GetInt(preferences, PreferenceDescriptor(Preference::AutosaveIntervalSeconds));
 }
 
 void QueueAutosave(AutosaveState& state, StateSnapshot const& snapshot) {
@@ -365,7 +297,8 @@ TEST_CASE(TestAutosave) {
     AutosaveToFileIfNeeded(state, paths);
 
     // do it multiple time to check file rotation
-    for (auto _ : Range(AutosaveSettingIntValue(AutosaveSetting::MaxAutosavesPerInstance, preferences) + 1)) {
+    for (auto _ :
+         Range(prefs::GetInt(preferences, PreferenceDescriptor(Preference::MaxAutosavesPerInstance)) + 1)) {
         snapshot.param_values[0] += 1;
         QueueAutosave(state, snapshot);
         AutosaveToFileIfNeeded(state, paths);

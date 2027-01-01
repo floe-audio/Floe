@@ -9,14 +9,6 @@
 
 namespace perf_profile {
 
-constexpr String k_name_key = "name"_s;
-constexpr String k_reset_on_transport_key = "reset-on-transport"_s;
-constexpr String k_mpe_enabled_key = "mpe-enabled"_s;
-constexpr String k_mpe_smoothing_key = "mpe-smoothing-ms"_s;
-constexpr String k_reset_keyswitch_key = "reset-keyswitch"_s;
-constexpr String k_seed_key = "seed"_s;
-constexpr String k_cc_key_prefix = "cc-"_s;
-
 static bool IsIniValueSafeName(String name) {
     for (auto const c : name)
         if ((u8)c < 32 || (u8)c == 127) return false;
@@ -25,7 +17,7 @@ static bool IsIniValueSafeName(String name) {
 
 static MutableString ProfileSection(Arena& arena) {
     u64 seed = RandomSeed();
-    return Format(arena, "{}.{06x}", k_profile_section_prefix, RandomU64(seed) & 0xffffff);
+    return Format(arena, "{}.{06x}", k_performance_profile_section_prefix, RandomU64(seed) & 0xffffff);
 }
 
 // Invokes 'callback(key, value_list)' for each key in the given section.
@@ -42,9 +34,9 @@ static void ForEachProfileName(prefs::PreferencesTable const& prefs, auto&& call
     for (auto const [key, value_list, _] : prefs) {
         auto const sectioned_key = key.TryGet<prefs::SectionedKey>();
         if (!sectioned_key) continue;
-        if (!StartsWithSpan(sectioned_key->section, k_profile_section_prefix)) continue;
+        if (!StartsWithSpan(sectioned_key->section, k_performance_profile_section_prefix)) continue;
         if (sectioned_key->key.tag != prefs::KeyValueType::String) continue;
-        if (sectioned_key->key.Get<String>() != k_name_key) continue;
+        if (sectioned_key->key.Get<String>() != PreferenceKey(PerformanceControlsPreference::Name)) continue;
         for (auto value = value_list; value; value = value->next)
             if (value->tag == prefs::ValueType::String)
                 callback(sectioned_key->section, value->Get<String>());
@@ -71,24 +63,37 @@ static bool SectionHasAnyKeys(prefs::PreferencesTable const& prefs, String secti
 static Profile ReadProfileFromSection(prefs::PreferencesTable const& prefs, String section) {
     Profile profile {};
 
-    if (auto const v = prefs::LookupString(prefs, prefs::SectionedKey {section, k_name_key}))
+    if (auto const v = prefs::LookupString(
+            prefs,
+            prefs::SectionedKey {section, PreferenceKey(PerformanceControlsPreference::Name)}))
         AssignTruncating(profile.name, *v);
-    if (auto const v = prefs::LookupBool(prefs, prefs::SectionedKey {section, k_reset_on_transport_key}))
+    if (auto const v = prefs::LookupBool(
+            prefs,
+            prefs::SectionedKey {section, PreferenceKey(PerformanceControlsPreference::ResetOnTransport)}))
         profile.controls.settings.reset_on_transport = *v;
-    if (auto const v = prefs::LookupBool(prefs, prefs::SectionedKey {section, k_mpe_enabled_key}))
+    if (auto const v = prefs::LookupBool(
+            prefs,
+            prefs::SectionedKey {section, PreferenceKey(PerformanceControlsPreference::MpeEnabled)}))
         profile.controls.settings.mpe_enabled = *v;
-    if (auto const v = prefs::LookupInt(prefs, prefs::SectionedKey {section, k_mpe_smoothing_key}))
+    if (auto const v = prefs::LookupInt(
+            prefs,
+            prefs::SectionedKey {section, PreferenceKey(PerformanceControlsPreference::MpeSmoothingMs)}))
         profile.controls.settings.mpe_smoothing_ms = (u16)Clamp(*v, (s64)0, (s64)500);
-    if (auto const v = prefs::LookupInt(prefs, prefs::SectionedKey {section, k_reset_keyswitch_key}))
+    if (auto const v = prefs::LookupInt(
+            prefs,
+            prefs::SectionedKey {section, PreferenceKey(PerformanceControlsPreference::ResetKeyswitch)}))
         if (*v >= 0 && *v <= 127) profile.controls.settings.reset_keyswitch = (u7)*v;
-    if (auto const v = prefs::LookupInt(prefs, prefs::SectionedKey {section, k_seed_key}))
+    if (auto const v = prefs::LookupInt(
+            prefs,
+            prefs::SectionedKey {section, PreferenceKey(PerformanceControlsPreference::Seed)}))
         profile.controls.settings.seed = (u8)Clamp(*v, (s64)0, (s64)99);
 
     ForEachKeyInSection(prefs, section, [&](prefs::KeyValueUnion const& key, prefs::Value const* value_list) {
         if (key.tag != prefs::KeyValueType::String) return;
         auto const key_string = key.Get<String>();
-        if (!StartsWithSpan(key_string, k_cc_key_prefix)) return;
-        auto const cc_num = ParseInt(key_string.SubSpan(k_cc_key_prefix.size), ParseIntBase::Decimal);
+        if (!StartsWithSpan(key_string, k_performance_controls_cc_key_prefix)) return;
+        auto const cc_num =
+            ParseInt(key_string.SubSpan(k_performance_controls_cc_key_prefix.size), ParseIntBase::Decimal);
         if (!cc_num || *cc_num < 0 || *cc_num > 127) return;
         for (auto value = value_list; value; value = value->next) {
             if (value->tag != prefs::ValueType::String) continue;
@@ -102,7 +107,7 @@ static Profile ReadProfileFromSection(prefs::PreferencesTable const& prefs, Stri
 
 static bool AnyProfileExists(prefs::PreferencesTable const& prefs) {
     bool any = false;
-    prefs::ForEachSubsectionLeaf(prefs, k_profile_section_prefix, [&](String) { any = true; });
+    prefs::ForEachSubsectionLeaf(prefs, k_performance_profile_section_prefix, [&](String) { any = true; });
     return any;
 }
 
@@ -121,26 +126,32 @@ WriteProfileToSection(prefs::Preferences& prefs, String section, Profile const& 
     constexpr prefs::SetValueOptions k_opts {.clone_key_string = true};
 
     if (include_name)
-        prefs::SetValue(prefs, prefs::SectionedKey {section, k_name_key}, (String)profile.name, k_opts);
+        prefs::SetValue(prefs,
+                        prefs::SectionedKey {section, PreferenceKey(PerformanceControlsPreference::Name)},
+                        (String)profile.name,
+                        k_opts);
+    prefs::SetValue(
+        prefs,
+        prefs::SectionedKey {section, PreferenceKey(PerformanceControlsPreference::ResetOnTransport)},
+        profile.controls.settings.reset_on_transport,
+        k_opts);
     prefs::SetValue(prefs,
-                    prefs::SectionedKey {section, k_reset_on_transport_key},
-                    profile.controls.settings.reset_on_transport,
-                    k_opts);
-    prefs::SetValue(prefs,
-                    prefs::SectionedKey {section, k_mpe_enabled_key},
+                    prefs::SectionedKey {section, PreferenceKey(PerformanceControlsPreference::MpeEnabled)},
                     profile.controls.settings.mpe_enabled,
                     k_opts);
-    prefs::SetValue(prefs,
-                    prefs::SectionedKey {section, k_mpe_smoothing_key},
-                    (s64)profile.controls.settings.mpe_smoothing_ms,
-                    k_opts);
+    prefs::SetValue(
+        prefs,
+        prefs::SectionedKey {section, PreferenceKey(PerformanceControlsPreference::MpeSmoothingMs)},
+        (s64)profile.controls.settings.mpe_smoothing_ms,
+        k_opts);
     if (profile.controls.settings.reset_keyswitch.HasValue())
-        prefs::SetValue(prefs,
-                        prefs::SectionedKey {section, k_reset_keyswitch_key},
-                        (s64)profile.controls.settings.reset_keyswitch.Value(),
-                        k_opts);
+        prefs::SetValue(
+            prefs,
+            prefs::SectionedKey {section, PreferenceKey(PerformanceControlsPreference::ResetKeyswitch)},
+            (s64)profile.controls.settings.reset_keyswitch.Value(),
+            k_opts);
     prefs::SetValue(prefs,
-                    prefs::SectionedKey {section, k_seed_key},
+                    prefs::SectionedKey {section, PreferenceKey(PerformanceControlsPreference::Seed)},
                     (s64)profile.controls.settings.seed,
                     k_opts);
 
@@ -149,7 +160,8 @@ WriteProfileToSection(prefs::Preferences& prefs, String section, Profile const& 
         auto const id_string = ParamDescriptorAt((ParamIndex)param_index).id_string;
         for (auto const cc_num : Range(128uz))
             if (param_ccs.Get(cc_num)) {
-                auto const key_string = FormatInline<16>("{}{}", k_cc_key_prefix, cc_num);
+                auto const key_string =
+                    FormatInline<16>("{}{}", k_performance_controls_cc_key_prefix, cc_num);
                 prefs::AddValue(prefs, prefs::SectionedKey {section, (String)key_string}, id_string, k_opts);
             }
     }
@@ -173,8 +185,8 @@ Optional<Profile> LookupProfile(prefs::PreferencesTable const& prefs, String nam
 }
 
 Optional<Profile> LookupDefault(prefs::PreferencesTable const& prefs) {
-    if (!SectionHasAnyKeys(prefs, k_defaults_section)) return k_nullopt;
-    auto profile = ReadProfileFromSection(prefs, k_defaults_section);
+    if (!SectionHasAnyKeys(prefs, k_performance_controls_defaults_section)) return k_nullopt;
+    auto profile = ReadProfileFromSection(prefs, k_performance_controls_defaults_section);
     profile.name.size = 0;
     return profile;
 }
@@ -206,8 +218,8 @@ void SaveProfile(prefs::Preferences& prefs, Profile const& profile) {
 }
 
 void SaveDefault(prefs::Preferences& prefs, Profile const& profile) {
-    ClearSection(prefs, k_defaults_section);
-    WriteProfileToSection(prefs, k_defaults_section, profile, false);
+    ClearSection(prefs, k_performance_controls_defaults_section);
+    WriteProfileToSection(prefs, k_performance_controls_defaults_section, profile, false);
 }
 
 void DeleteProfile(prefs::Preferences& prefs, String name) {
@@ -222,7 +234,7 @@ void RenameProfile(prefs::Preferences& prefs, String old_name, String new_name) 
     ArenaStartingFixed<2000> scratch {PageAllocator::Instance()};
     if (auto const section = FindProfileSection(prefs, old_name, scratch))
         prefs::SetValue(prefs,
-                        prefs::SectionedKey {*section, k_name_key},
+                        prefs::SectionedKey {*section, PreferenceKey(PerformanceControlsPreference::Name)},
                         (String)new_name,
                         {.clone_key_string = true});
 }
@@ -251,7 +263,7 @@ void MigrateIfNeeded(prefs::Preferences& prefs) {
     Profile migrated {};
 
     ForEachKeyInSection(prefs,
-                        prefs::key::section::k_cc_to_param_id_map_section,
+                        k_obsolete_cc_to_param_id_section,
                         [&](prefs::KeyValueUnion const& key, prefs::Value const* value_list) {
                             if (key.tag != prefs::KeyValueType::Int) return;
                             auto const cc_num = key.Get<s64>();
@@ -264,7 +276,7 @@ void MigrateIfNeeded(prefs::Preferences& prefs) {
                             }
                         });
 
-    if (prefs::LookupBool(prefs, prefs::key::k_default_cc_param_mappings).ValueOr(true))
+    if (prefs::LookupBool(prefs, PreferenceKey(Preference::ObsoleteDefaultCcParamMappings)).ValueOr(true))
         for (auto const [param_index, ccs] : Enumerate(FallbackProfile().controls.param_learned_ccs))
             migrated.controls.param_learned_ccs[param_index] |= ccs;
 
@@ -397,7 +409,7 @@ TEST_CASE(TestPerformanceProfiles) {
     SUBCASE("migration") {
         auto const add_legacy_pin = [](prefs::Preferences& prefs, ParamIndex param, s64 cc) {
             prefs::AddValue(prefs,
-                            prefs::SectionedKey {prefs::key::section::k_cc_to_param_id_map_section, cc},
+                            prefs::SectionedKey {k_obsolete_cc_to_param_id_section, cc},
                             (s64)ParamIndexToId(param));
         };
 
@@ -424,14 +436,13 @@ TEST_CASE(TestPerformanceProfiles) {
             CHECK_EQ(ListProfileNames(prefs, tester.scratch_arena).size, 0u);
 
             // Legacy keys remain untouched.
-            CHECK(prefs::LookupValues(
-                prefs,
-                prefs::SectionedKey {prefs::key::section::k_cc_to_param_id_map_section, (s64)74}));
+            CHECK(
+                prefs::LookupValues(prefs, prefs::SectionedKey {k_obsolete_cc_to_param_id_section, (s64)74}));
         }
 
         SUBCASE("legacy pins with toggle disabled") {
             prefs::Preferences prefs;
-            prefs::SetValue(prefs, prefs::key::k_default_cc_param_mappings, false);
+            prefs::SetValue(prefs, PreferenceKey(Preference::ObsoleteDefaultCcParamMappings), false);
             add_legacy_pin(prefs, ParamIndex::MasterTimbre, 74);
             MigrateIfNeeded(prefs);
 

@@ -8,6 +8,7 @@
 
 #include "shared/app/error_reporting.hpp"
 #include "shared/app/performance_profile.hpp"
+#include "shared/descriptors/preference_descriptors.hpp"
 
 #include "clap_interface/plugin.hpp"
 #include "remembered_state.hpp"
@@ -98,7 +99,7 @@ void SharedEngineSystems::AddMirageFoldersIfNeeded() {
 SharedEngineSystems::SharedEngineSystems()
     : arena(PageAllocator::Instance(), Kb(4))
     , paths(CreateFloePaths(arena, true))
-    , prefs {.arena = PageAllocator::Instance()}
+    , prefs {.arena = PageAllocator::Instance(), .only_known_keys = true}
     , persistent_store {.filepath = paths.persistent_store_path}
     , sample_library_server(thread_pool,
                             paths.always_scanned_folder[ToInt(ScanFolderType::Libraries)],
@@ -110,10 +111,10 @@ SharedEngineSystems::SharedEngineSystems()
     prefs.on_change = [this](prefs::Key const& key, prefs::Value const* value) {
         ASSERT(g_is_logical_main_thread);
 
-        if (key == prefs::key::k_extra_libraries_folder) {
+        if (key == PreferenceKey(Preference::ExtraLibrariesFolder)) {
             sample_lib_server::SetExtraScanFolders(sample_library_server,
                                                    ExtraScanFolders(paths, value, ScanFolderType::Libraries));
-        } else if (key == prefs::key::k_extra_presets_folder) {
+        } else if (key == PreferenceKey(Preference::ExtraPresetsFolder)) {
             SetExtraScanFolders(preset_server, ExtraScanFolders(paths, value, ScanFolderType::Presets));
         }
         ErrorReportingOnPreferenceChanged(key, value);

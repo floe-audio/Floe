@@ -8,9 +8,6 @@
 // The preset that a fresh instance of Floe opens with. Either chosen explicitly by the user, or suggested by
 // the most recently installed preset bank. An explicit choice always wins.
 
-prefs::Descriptor DefaultPresetDescriptor();
-prefs::Descriptor SuggestedDefaultPresetDescriptor();
-
 struct DefaultPreset {
     String path;
     bool is_user_set;

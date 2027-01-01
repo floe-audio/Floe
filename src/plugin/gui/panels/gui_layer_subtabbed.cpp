@@ -5,7 +5,7 @@
 
 #include <IconsFontAwesome6.h>
 
-#include "shared/app/engine_prefs.hpp"
+#include "shared/descriptors/preference_descriptors.hpp"
 
 #include "dsp/arpeggiator.hpp"
 #include "engine/engine.hpp"
@@ -837,7 +837,8 @@ static void DoPageTabs(GuiState& g, u8 layer_index, Box parent) {
     };
     static_assert(k_page_display_order.size == ToInt(LayerPageType::Count));
 
-    auto const experimental_params = prefs::GetBool(g.prefs, ExperimentalParamsPreferenceDescriptor());
+    auto const experimental_params =
+        prefs::GetBool(g.prefs, PreferenceDescriptor(Preference::ExperimentalParams));
 
     for (auto const page_type : k_page_display_order) {
         if (page_type == LayerPageType::Resonator && !experimental_params) continue;
@@ -3314,8 +3315,8 @@ void DoLayerPanel(GuiState& g, GuiFrameContext const& frame_context, u8 layer_in
 
     if (IsScreenshotRequest("layer-resonator"_s)) {
         // Experimental parameters aren't saved in the screenshot presets.
-        if (!prefs::GetBool(g.prefs, ExperimentalParamsPreferenceDescriptor()))
-            prefs::SetValue(g.prefs, ExperimentalParamsPreferenceDescriptor(), true);
+        if (!prefs::GetBool(g.prefs, PreferenceDescriptor(Preference::ExperimentalParams)))
+            prefs::SetValue(g.prefs, PreferenceDescriptor(Preference::ExperimentalParams), true);
         if (layer_index == 0 &&
             !g.engine.processor.main_params.BoolValue(layer_index, LayerParamIndex::ResonatorOn))
             SetParameterValue(g.engine.processor,
@@ -3325,7 +3326,7 @@ void DoLayerPanel(GuiState& g, GuiFrameContext const& frame_context, u8 layer_in
     }
 
     if (g.layer_panel_states[layer_index].selected_page == LayerPageType::Resonator &&
-        !prefs::GetBool(g.prefs, ExperimentalParamsPreferenceDescriptor()))
+        !prefs::GetBool(g.prefs, PreferenceDescriptor(Preference::ExperimentalParams)))
         g.layer_panel_states[layer_index].selected_page = LayerPageType::Main;
 
     auto const root = DoBox(g.builder,

@@ -5,6 +5,8 @@
 
 #include "base/os/filesystem.hpp"
 
+#include "shared/descriptors/preference_descriptors.hpp"
+
 #include "engine/default_preset.hpp"
 #include "engine/engine.hpp"
 #include "engine/favourite_items.hpp"
@@ -29,7 +31,7 @@ void PresetBrowserContext::Init(Arena& arena) {
 constexpr String k_no_preset_author = "<no author>"_s;
 constexpr u64 k_no_preset_author_hash = HashFnv1a(k_no_preset_author);
 
-inline prefs::Key FavouriteItemKey() { return k_favourite_preset_key; }
+inline prefs::Key FavouriteItemKey() { return PreferenceKey(Preference::FavouritePreset); }
 
 static FolderNode const* FindFolderByHash(PresetBrowserContext const& context, u64 folder_hash) {
     FolderNode const* result = nullptr;

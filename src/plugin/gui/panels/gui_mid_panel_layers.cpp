@@ -1,6 +1,8 @@
 // Copyright 2018-2026 Sam Windell
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "shared/descriptors/preference_descriptors.hpp"
+
 #include "gui/core/gui_prefs.hpp"
 #include "gui/core/gui_state.hpp"
 #include "gui/elements/gui_common_elements.hpp"
@@ -14,7 +16,7 @@ static void
 DoLayersContainer(GuiBuilder& builder, GuiState& g, GuiFrameContext const& frame_context, Box parent) {
     auto const overall_lib = LibraryForOverallBackground(g.engine);
     auto const all_layers_use_overall_lib =
-        prefs::GetBool(g.prefs, SettingDescriptor(GuiPreference::DefaultBackgroundForMixedLibraries));
+        prefs::GetBool(g.prefs, PreferenceDescriptor(Preference::DefaultBackgroundForMixedLibraries));
 
     auto const layers_row = DoBox(builder,
                                   parent,

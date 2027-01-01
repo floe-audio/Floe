@@ -8,6 +8,7 @@
 #include "base/os/filesystem.hpp"
 #include "base/testing/test_framework.hpp"
 
+#include "shared/descriptors/preference_descriptors.hpp"
 #include "shared/sample_library/tags.hpp"
 
 #include "engine/engine.hpp"
@@ -37,23 +38,6 @@ void OnEngineStateChange(SavePresetPanelState& state, Engine const& engine) {
         state.scroll_to_start = true;
     }
     state.pinned_path_needs_check = true;
-}
-
-static prefs::Descriptor RememberedAuthorPrefsDescriptor() {
-    prefs::Descriptor const desc {
-        .key = "preset-author"_s,
-        .value_requirements =
-            prefs::Descriptor::StringRequirements {
-                .validator =
-                    [](String& value) {
-                        if (value.size > k_max_preset_author_size) return false;
-                        if (!IsValidUtf8(value)) return false;
-                        return true;
-                    },
-            },
-        .default_value = "Unknown"_s,
-    };
-    return desc;
 }
 
 static bool DoLinkButton(GuiBuilder& builder, Box parent, String text, u64 loc_hash = SourceLocationHash()) {
@@ -758,7 +742,8 @@ SaveDestinationMenu(GuiBuilder& builder, SavePresetPanelContext& context, SavePr
 static void
 SavePresetPanel(GuiBuilder& builder, SavePresetPanelContext& context, SavePresetPanelState& state) {
     if (Exchange(state.author_prefill_pending, false) && !state.metadata.author.size) {
-        if (auto const remembered_name = prefs::GetValue(context.prefs, RememberedAuthorPrefsDescriptor());
+        if (auto const remembered_name =
+                prefs::GetValue(context.prefs, PreferenceDescriptor(Preference::PresetAuthor));
             !remembered_name.is_default)
             AssignTruncating(state.metadata.author, remembered_name.value.Get<String>());
     }
@@ -1116,7 +1101,9 @@ static void CommitMetadataToEngine(Engine& engine, SavePresetPanelState const& s
 
 static void PrepareToSave(SavePresetPanelContext& context, SavePresetPanelState const& state) {
     if (state.metadata.author.size)
-        prefs::SetValue(context.prefs, RememberedAuthorPrefsDescriptor(), (String)state.metadata.author);
+        prefs::SetValue(context.prefs,
+                        PreferenceDescriptor(Preference::PresetAuthor),
+                        (String)state.metadata.author);
     CommitMetadataToEngine(context.engine, state);
 }
 

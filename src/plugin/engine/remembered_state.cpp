@@ -5,6 +5,8 @@
 
 #include "base/testing/test_framework.hpp"
 
+#include "shared/descriptors/preference_descriptors.hpp"
+
 void CopyRememberedStateFromPreferences(prefs::PreferencesTable const& prefs,
                                         persistent_store::Store& store) {
     struct CopiedKey {
@@ -13,10 +15,16 @@ void CopyRememberedStateFromPreferences(prefs::PreferencesTable const& prefs,
         prefs::ValueType type;
     };
     for (auto const& copied : Array {
-             CopiedKey {"gui-keyboard-octave"_s, k_keyboard_octave_store_id, prefs::ValueType::Int},
-             CopiedKey {"browser-mode"_s, k_browser_mode_store_id, prefs::ValueType::Int},
-             CopiedKey {"browser-filter-mode"_s, k_browser_filter_mode_store_id, prefs::ValueType::Int},
-             CopiedKey {"ignore-updates-until-after"_s,
+             CopiedKey {PreferenceKey(Preference::ObsoleteKeyboardOctave),
+                        k_keyboard_octave_store_id,
+                        prefs::ValueType::Int},
+             CopiedKey {PreferenceKey(Preference::ObsoleteBrowserMode),
+                        k_browser_mode_store_id,
+                        prefs::ValueType::Int},
+             CopiedKey {PreferenceKey(Preference::ObsoleteBrowserFilterMode),
+                        k_browser_filter_mode_store_id,
+                        prefs::ValueType::Int},
+             CopiedKey {PreferenceKey(Preference::ObsoleteIgnoreUpdatesUntilAfter),
                         k_ignore_updates_until_after_store_id,
                         prefs::ValueType::String},
          }) {
@@ -43,9 +51,9 @@ void CopyRememberedStateFromPreferences(prefs::PreferencesTable const& prefs,
 TEST_CASE(TestCopyRememberedStateFromPreferences) {
     persistent_store::Store store {.filepath = tests::TempFilename(tester)};
     prefs::Preferences prefs;
-    prefs::SetValue(prefs, "gui-keyboard-octave"_s, (s64)-2);
-    prefs::SetValue(prefs, "browser-mode"_s, "not a number"_s);
-    prefs::SetValue(prefs, "ignore-updates-until-after"_s, "1.2.3"_s);
+    prefs::SetValue(prefs, PreferenceKey(Preference::ObsoleteKeyboardOctave), (s64)-2);
+    prefs::SetValue(prefs, PreferenceKey(Preference::ObsoleteBrowserMode), "not a number"_s);
+    prefs::SetValue(prefs, PreferenceKey(Preference::ObsoleteIgnoreUpdatesUntilAfter), "1.2.3"_s);
 
     SUBCASE("values are copied") {
         CopyRememberedStateFromPreferences(prefs, store);
@@ -55,14 +63,14 @@ TEST_CASE(TestCopyRememberedStateFromPreferences) {
         REQUIRE(version.tag == persistent_store::GetResult::Found);
         CHECK_EQ(version.Get<persistent_store::Value const*>()->data, "1.2.3"_s.ToConstByteSpan());
 
-        CHECK(prefs::LookupValues(prefs, "gui-keyboard-octave"_s));
+        CHECK(prefs::LookupValues(prefs, PreferenceKey(Preference::ObsoleteKeyboardOctave)));
     }
 
     SUBCASE("values already in the store are kept") {
         persistent_store::SetValue(store, k_keyboard_octave_store_id, (s64)1);
         CopyRememberedStateFromPreferences(prefs, store);
         CHECK_EQ(persistent_store::GetValueAs<s64>(store, k_keyboard_octave_store_id).ValueOr(0), 1);
-        CHECK(prefs::LookupValues(prefs, "gui-keyboard-octave"_s));
+        CHECK(prefs::LookupValues(prefs, PreferenceKey(Preference::ObsoleteKeyboardOctave)));
     }
 
     return k_success;

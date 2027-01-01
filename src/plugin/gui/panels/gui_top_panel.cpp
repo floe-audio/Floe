@@ -3,6 +3,7 @@
 
 #include <IconsFontAwesome6.h>
 
+#include "shared/descriptors/preference_descriptors.hpp"
 #include "shared/state/state_snapshot.hpp"
 
 #include "build_resources/embedded_files.h"
@@ -615,7 +616,7 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
               .text = Format(builder.arena,
                              "v" FLOE_VERSION_STRING "  {}",
                              prefs::GetBool(g.engine.shared_engine_systems.prefs,
-                                            SettingDescriptor(GuiPreference::ShowInstanceName))
+                                            PreferenceDescriptor(Preference::ShowInstanceName))
                                  ? String {InstanceId(g.engine.autosave_state)}
                                  : ""_s),
               .text_colour = k_dark_text_dimmed_col,
@@ -896,7 +897,7 @@ static void DoTopPanel(GuiBuilder& builder, GuiState& g, GuiFrameContext const& 
     // loudness meter
     // Doc screenshots show the default layout, regardless of the local preference.
     if (!IsAnyScreenshotInProgress() && prefs::GetBool(g.engine.shared_engine_systems.prefs,
-                                                       SettingDescriptor(GuiPreference::ShowLufsMeter))) {
+                                                       PreferenceDescriptor(Preference::ShowLufsMeter))) {
         constexpr f32 k_loudness_target_lufs = -22.0f;
         constexpr f32 k_loudness_target_tolerance_lu = 1.0f;
         constexpr f32 k_loudness_readout_width = 40;

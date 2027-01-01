@@ -48,10 +48,6 @@ void OnPreferenceChanged(State& state, prefs::Key const& key, prefs::Value const
 // called, allowing to defer the request until it's actually needed.
 void FetchLatestIfNeeded(State& state);
 
-// Main thread. Use with prefs::SetValue, prefs::GetValue.
-prefs::Descriptor CheckAllowedPrefDescriptor();
-prefs::Descriptor CheckBetaPrefDescriptor();
-
 // Run from background thread. Can be polled, it will only check once.
 void CheckForUpdateIfNeeded(State& state);
 

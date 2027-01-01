@@ -10,10 +10,10 @@
 #include "base/testing/test_framework.hpp"
 
 #include "shared/app/common_errors.hpp"
-#include "shared/app/engine_prefs.hpp"
 #include "shared/app/preferences.hpp"
 #include "shared/descriptors/constants.hpp"
 #include "shared/descriptors/param_descriptors.hpp"
+#include "shared/descriptors/preference_descriptors.hpp"
 #include "shared/sample_library/attribution_requirements.hpp"
 #include "shared/sample_library/sample_library.hpp"
 #include "shared/state/instrument.hpp"
@@ -904,8 +904,8 @@ void SaveCurrentStateToFile(Engine& engine, String path) {
     request.path = pending.arena.Clone(path);
     CurrentStateSnapshot(engine, request.state);
     request.state_generation = engine.state_generation;
-    request.write_experimental_params =
-        prefs::GetBool(engine.shared_engine_systems.prefs, ExperimentalParamsPreferenceDescriptor());
+    request.write_experimental_params = prefs::GetBool(engine.shared_engine_systems.prefs,
+                                                       PreferenceDescriptor(Preference::ExperimentalParams));
 
     // Mint a new UUID only when the snapshot has none, or the user is saving to a different
     // file than the currently-pinned one. An empty pinned preset_path is treated as "unknown",
@@ -1025,18 +1025,10 @@ void Engine::OnProcessorChange(ChangeFlags flags) {
         RequestCoalescedHostCallback(processor);
 }
 
-static prefs::Descriptor ShowLufsMeterPreferenceDescriptor() {
-    return {
-        .key = prefs::key::k_show_lufs_meter,
-        .value_requirements = prefs::ValueType::Bool,
-        .default_value = false,
-    };
-}
-
 static AudioProcessorOptions ProcessorOptionsFromPreferences(prefs::PreferencesTable const& prefs) {
     return {
         .performance_controls = perf_profile::DefaultOrFallback(prefs).controls,
-        .show_lufs_meter = prefs::GetBool(prefs, ShowLufsMeterPreferenceDescriptor()),
+        .show_lufs_meter = prefs::GetBool(prefs, PreferenceDescriptor(Preference::ShowLufsMeter)),
     };
 }
 
@@ -1152,7 +1144,8 @@ void OnPreferenceChanged(Engine& engine, prefs::Key const& key, prefs::Value con
     ASSERT(g_is_logical_main_thread);
     OnPreferenceChanged(engine.autosave_state, key, value);
 
-    if (auto const enabled = prefs::MatchBool(key, value, ExperimentalParamsPreferenceDescriptor())) {
+    if (auto const enabled =
+            prefs::MatchBool(key, value, PreferenceDescriptor(Preference::ExperimentalParams))) {
         if (!*enabled) {
             // Default-out all experimental params.
             for (auto const i : Range(k_num_parameters)) {
@@ -1167,7 +1160,8 @@ void OnPreferenceChanged(Engine& engine, prefs::Key const& key, prefs::Value con
         }
     }
 
-    if (auto const show_lufs_meter = prefs::MatchBool(key, value, ShowLufsMeterPreferenceDescriptor())) {
+    if (auto const show_lufs_meter =
+            prefs::MatchBool(key, value, PreferenceDescriptor(Preference::ShowLufsMeter))) {
         engine.processor.show_lufs_meter.Store(*show_lufs_meter, StoreMemoryOrder::Relaxed);
         // Discard the stale reading from before metering was paused, so re-enabling doesn't briefly show
         // a snapshot from whenever it was last on.
@@ -1211,8 +1205,8 @@ bool SaveHostState(Engine& engine, clap_ostream const& stream) {
                 return k_success;
             },
             .source = StateSource::Daw,
-            .write_experimental_params =
-                prefs::GetBool(engine.shared_engine_systems.prefs, ExperimentalParamsPreferenceDescriptor()),
+            .write_experimental_params = prefs::GetBool(engine.shared_engine_systems.prefs,
+                                                        PreferenceDescriptor(Preference::ExperimentalParams)),
         });
 
     auto const error_id = SourceLocationHash();
