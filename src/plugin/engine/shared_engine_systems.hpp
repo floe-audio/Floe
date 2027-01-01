@@ -37,6 +37,7 @@ struct SharedEngineSystems {
     ThreadsafeErrorNotifications error_notifications {};
     FloePaths paths;
     prefs::Preferences prefs;
+    Optional<ErrorCode> notified_prefs_error {};
     persistent_store::Store persistent_store;
     ThreadPool thread_pool;
     sample_lib_server::Server sample_library_server;

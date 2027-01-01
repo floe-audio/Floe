@@ -170,6 +170,35 @@ SharedEngineSystems::~SharedEngineSystems() {
     ShutdownBackgroundErrorReporting();
 }
 
+static void UpdatePrefsErrorNotification(SharedEngineSystems& systems) {
+    auto const& prefs = systems.prefs;
+    auto const error = prefs.read_error ? prefs.read_error : prefs.write_error;
+
+    // Only act on changes so that the notification doesn't come straight back after the user dismisses it.
+    if (error == systems.notified_prefs_error) return;
+    systems.notified_prefs_error = error;
+
+    constexpr auto k_error_id = HashFnv1a("preferences-file");
+    if (!error) {
+        systems.error_notifications.RemoveError(k_error_id);
+    } else if (auto err = systems.error_notifications.BeginWriteError(k_error_id)) {
+        DEFER { ThreadsafeErrorNotifications::EndWriteError(*err); };
+        if (prefs.read_error) {
+            WriteAdvanceTruncating(err->title, "Can't read your preferences"_s);
+            WriteAdvanceTruncating(
+                err->message,
+                "Floe is using its default preferences for now. Changes you make won't be saved until this file can be read: "_s);
+        } else {
+            WriteAdvanceTruncating(err->title, "Can't save your preferences"_s);
+            WriteAdvanceTruncating(
+                err->message,
+                "Changes you make will be lost when you close Floe, unless this file can be written: "_s);
+        }
+        WriteAdvanceTruncating(err->message, systems.paths.preferences_path);
+        err->error_code = error;
+    }
+}
+
 void WriteFilesInBackgroundIfNeeded(SharedEngineSystems& systems) {
     ASSERT(g_is_logical_main_thread);
     auto& thread_pool = systems.thread_pool;
@@ -181,6 +210,7 @@ void WriteFilesInBackgroundIfNeeded(SharedEngineSystems& systems) {
         pending.request = *prefs::TakeFileWriteIfNeeded(systems.prefs, pending.arena);
         Submit(systems.prefs_file_write, thread_pool, pending);
     }
+    UpdatePrefsErrorNotification(systems);
 
     if (auto const done = TryCollect(systems.persistent_store_file_write, thread_pool);
         done && done->result.HasError())
