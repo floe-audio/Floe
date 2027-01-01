@@ -534,10 +534,6 @@ void SetResizable(View& view, bool resizable);
 constexpr usize k_max_view_string_size = 128;
 Status SetViewString(View& view, StringHint key, String value);
 
-// How large UI elements (especially text) should be compared to "normal": 2.0 means the UI should be drawn
-// twice as large. "Normal" is loosely a good size on a display of around 96 DPI.
-f64 GetScaleFactor(View const& view);
-
 // Should be called before Realize() so that the initial window can be configured correctly. Some hints can
 // also be set after the window is realized. Always succeeds if the view is not yet realized.
 Status SetPositionHint(View& view, PositionHint hint, int x, int y);
@@ -655,6 +651,34 @@ Status StartDisplayTimer(View& view, uintptr id);
 
 // Returns Failure if timers are not supported by the system, UnknownError if stopping the timer failed.
 Status StopTimer(View& view, uintptr id);
+
+// =========================================================================================================
+// Displays
+// =========================================================================================================
+
+// These are for the display that a view is on. If the view isn't realized, or is null, it's a best guess at
+// the display that it will be on: that of parent_hint if it's not 0, or else of the parent from SetParent().
+
+// Physical pixels per logical pixel. How large UI elements (especially text) should be compared to
+// "normal": 2.0 means the UI should be drawn twice as large. "Normal" is loosely a good size on a display of
+// around 96 DPI.
+//
+// It can change while the view is realized, except on X11.
+f64 GetScaleFactor(View const* view, NativeView parent_hint = 0);
+
+// In points on macOS, and pixels elsewhere. Returns nullopt if it's not known. X11: null views aren't
+// supported, and it's the virtual screen, which spans all of the monitors.
+Optional<Area> GetScreenSize(View const* view, NativeView parent_hint = 0);
+
+// In the same units as GetScreenSize(). X11: always 96.
+f32 GetPixelsPerInch(View const* view, NativeView parent_hint = 0);
+
+// The system's setting for the longest time between the 2 clicks of a double-click.
+f64 GetDoubleClickTimeMs();
+
+// =========================================================================================================
+// Sending events
+// =========================================================================================================
 
 // Sends an event to a view via the window system, to be delivered via the event loop like other events.
 //

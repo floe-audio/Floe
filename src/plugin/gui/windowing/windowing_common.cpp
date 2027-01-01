@@ -197,6 +197,13 @@ Mods FilterMods(Mods state, Key key) {
     }
 }
 
+NativeView WindowForDisplayQueries(View const* view, NativeView parent_hint) {
+    if (view)
+        if (auto const native_view = GetNativeView(*view)) return native_view;
+    if (parent_hint) return parent_hint;
+    return view ? view->parent : 0;
+}
+
 Status PreRealize(View const& view) {
     if (!view.event_func) return Status::BadConfiguration;
     if (!IsValidArea(view.size_hints[ToInt(SizeHint::Default)])) return Status::BadConfiguration;

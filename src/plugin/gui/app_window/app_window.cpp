@@ -60,7 +60,7 @@ static ErrorCodeOr<void> Required(windowing::Status status) {
     return k_success;
 }
 
-UiSize DefaultUiSizeInternal(UiSize screen_size, f32 dpi) {
+static UiSize DefaultClapSizeForScreen(UiSize screen_size, f32 dpi) {
     ASSERT(dpi > 2 && dpi < 2000);
     UiSize const max_size {
         CheckedCast<u16>(screen_size.width * k_max_gui_size_screen_fraction),
@@ -1011,6 +1011,10 @@ static windowing::Status EventHandler(windowing::View& view, windowing::Event co
     }
 }
 
+static f64 DisplayScaleFactor(AppWindow const& window, void* native_parent_hint = nullptr) {
+    return windowing::GetScaleFactor(window.view, (windowing::NativeView)native_parent_hint);
+}
+
 // Always from the OS, for the display the window is on. A host can tell us a scale factor through CLAP's
 // set_scale, but not every host or plugin-format wrapper does, and we can't check those that do.
 f64 ScaleFactor(AppWindow& window, void* native_parent_hint) {
@@ -1018,7 +1022,7 @@ f64 ScaleFactor(AppWindow& window, void* native_parent_hint) {
     if (auto const floe_host = CustomFloeHost(window.host);
         floe_host && IsUsableScaleFactor(floe_host->scale_factor_for_testing))
         return floe_host->scale_factor_for_testing;
-    auto const scale_factor = native::ScaleFactor(window, native_parent_hint);
+    auto const scale_factor = DisplayScaleFactor(window, native_parent_hint);
     return IsUsableScaleFactor(scale_factor) ? scale_factor : 1.0;
 }
 
@@ -1035,19 +1039,20 @@ static bool ViewIsRealised(AppWindow const& window) {
     return window.view && windowing::GetNativeView(*window.view);
 }
 
-static void* NativeHandleForScreen(AppWindow& window, void* native_parent_hint) {
-    void* handle = window.view ? (void*)windowing::GetNativeView(*window.view) : nullptr;
-    if (!handle) handle = native_parent_hint;
-    if (!handle && window.view) handle = (void*)windowing::GetParent(*window.view);
-    return handle;
+Optional<UiSize> ScreenSizeForWindow(AppWindow& window, void* native_parent_hint) {
+    auto const area = windowing::GetScreenSize(window.view, (windowing::NativeView)native_parent_hint);
+    if (!area) return k_nullopt;
+    return UiSize {area->width, area->height};
 }
 
 UiSize DefaultClapSize(AppWindow& window, void* native_parent_hint) {
-    return native::DefaultClapSize(NativeHandleForScreen(window, native_parent_hint));
-}
+    auto const dpi = windowing::GetPixelsPerInch(window.view, (windowing::NativeView)native_parent_hint);
+    if constexpr (IS_LINUX)
+        return SizeWithAspectRatio(CheckedCast<u16>(k_default_gui_width_inches * dpi), k_gui_aspect_ratio);
 
-Optional<UiSize> ScreenSizeForWindow(AppWindow& window, void* native_handle_hint) {
-    return native::ScreenSizeClapPixels(window.view, NativeHandleForScreen(window, native_handle_hint));
+    auto const screen_size = ScreenSizeForWindow(window, native_parent_hint);
+    if (!screen_size) return SizeWithAspectRatio(600, k_gui_aspect_ratio);
+    return DefaultClapSizeForScreen(*screen_size, dpi);
 }
 
 UiSize PreferredClapSize(AppWindow& window, void* native_parent_hint) {
@@ -1085,7 +1090,7 @@ static bool ApplyClapSizeToView(AppWindow& window, UiSize clap_size) {
     // With no usable scale factor (the host's window is off every screen, say) the view can't be
     // sized.
     // The size is kept in requested_clap_size and applied by SyncSizeWithScaleFactor once there is one.
-    if (!IsUsableScaleFactor(native::ScaleFactor(window, nullptr))) return true;
+    if (!IsUsableScaleFactor(DisplayScaleFactor(window))) return true;
 
     auto const status = windowing::SetSizeHint(*window.view,
                                                windowing::SizeHint::Current,
@@ -1134,7 +1139,7 @@ bool RequestClapSizeFromHost(AppWindow& window, UiSize new_size) {
 bool SyncSizeWithScaleFactor(AppWindow& window) {
     if (window.offscreen || !ViewIsRealised(window)) return false;
     // The scale factor can't be known in some states, such as when the host's window is off every screen.
-    if (!IsUsableScaleFactor(native::ScaleFactor(window, nullptr))) return false;
+    if (!IsUsableScaleFactor(DisplayScaleFactor(window))) return false;
 
     auto& state = window.size_state;
 
@@ -1386,7 +1391,7 @@ ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine) {
                 if (!ApplyClapSizeToView(window, GetClapSize(window)))
                     return ErrorCode {AppWindowErrorCode::UnknownError};
             }
-            window.double_click_time_ms = native::DoubleClickTimeMs(window);
+            window.double_click_time_ms = windowing::GetDoubleClickTimeMs();
 
             if (auto const status = windowing::SetAcceptsFileDrops(*window.view, true);
                 status != windowing::Status::Success)

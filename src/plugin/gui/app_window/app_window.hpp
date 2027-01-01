@@ -18,7 +18,6 @@
 
 constexpr bool k_debug_app_window = false;
 
-constexpr f32 k_default_dpi = 96.0f;
 constexpr f32 k_default_gui_width_inches = 10.0f;
 constexpr f32 k_max_gui_size_screen_fraction = 0.6f;
 
@@ -97,7 +96,7 @@ UiSize PreferredClapSize(AppWindow& window, void* native_parent_hint = nullptr);
 
 // CLAP pixels. Resolves the screen via the realised view if available, else the given hint (e.g. the
 // parent window), else platform fallbacks.
-Optional<UiSize> ScreenSizeForWindow(AppWindow& window, void* native_handle_hint = nullptr);
+Optional<UiSize> ScreenSizeForWindow(AppWindow& window, void* native_parent_hint = nullptr);
 
 ErrorCodeOr<void> Init(AppWindow& window);
 void Deinit(AppWindow& window);
@@ -150,20 +149,7 @@ bool NativeFilePickerOnClientMessage(AppWindow& window, uintptr data1, uintptr d
 // Called regularly from the GUI timer. Returns true to request the platform to update the GUI.
 bool PollNativeFilePicker(AppWindow& window);
 
-f64 DoubleClickTimeMs(AppWindow const& window);
-// Physical pixels per logical pixel. Only called for windows that aren't offscreen.
-f64 ScaleFactor(AppWindow const& window, void* native_parent_hint);
-
-// CLAP pixels. native_window is a best-effort hint for which monitor; may be null.
-UiSize DefaultClapSize(void* native_window);
-
-// CLAP pixels. native_window is a best-effort hint for which monitor; may be null. So may view.
-Optional<UiSize> ScreenSizeClapPixels(windowing::View const* view, void* native_window);
-
 // Linux only
 int DisplayFd(windowing::View const& view);
 
 } // namespace native
-
-// Internal.
-UiSize DefaultUiSizeInternal(UiSize screen_size, f32 dpi);

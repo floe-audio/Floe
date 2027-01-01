@@ -1729,7 +1729,27 @@ Status windowing::UpdateWindowTitle(View& view) {
     return Status::Success;
 }
 
-f64 windowing::GetScaleFactor(View const& view) { return view.impl->scale_factor; }
+// Set once, from the Xft.dpi resource, when the view is created.
+f64 windowing::GetScaleFactor(View const* view, NativeView) { return view ? view->impl->scale_factor : 1.0; }
+
+// IMPROVE: per-monitor bounds, which need XRandR.
+Optional<Area> windowing::GetScreenSize(View const* view, NativeView) {
+    if (!view) return k_nullopt;
+    auto const display = view->impl->display;
+
+    auto const width = DisplayWidth(display, DefaultScreen(display));
+    auto const height = DisplayHeight(display, DefaultScreen(display));
+    if (width <= 0 || height <= 0) return k_nullopt;
+    if (width > LargestRepresentableValue<u16>() || height > LargestRepresentableValue<u16>())
+        return k_nullopt;
+
+    return Area {.width = (u16)width, .height = (u16)height};
+}
+
+f32 windowing::GetPixelsPerInch(View const*, NativeView) { return 96; }
+
+// IMPROVE: get this somehow from the machine.
+f64 windowing::GetDoubleClickTimeMs() { return 300.0; }
 
 static Status SetWindowSize(View const& view, u32 width, u32 height) {
     return !view.impl->window ? Status::Success

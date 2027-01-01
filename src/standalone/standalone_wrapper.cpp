@@ -400,7 +400,7 @@ static void ActivateAfterDeviceSwap(void* ctx, f64 sample_rate, u32 period_frame
 }
 
 static WindowScale ScaleOfView(windowing::View const& view) {
-    auto const scale_factor = windowing::GetScaleFactor(view);
+    auto const scale_factor = windowing::GetScaleFactor(&view);
     return {.scale_factor = IsUsableScaleFactor(scale_factor) ? scale_factor : 1.0};
 }
 

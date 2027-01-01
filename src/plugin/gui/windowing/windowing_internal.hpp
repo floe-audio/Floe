@@ -82,6 +82,9 @@ u32 DecodeUtf8(u8 const* buf);
 // Returns state with any flags related to key removed.
 Mods FilterMods(Mods state, Key key);
 
+// Returns the window to ask the system about for display queries, or 0 if there's nothing to go on.
+NativeView WindowForDisplayQueries(View const* view, NativeView parent_hint);
+
 // Checks that a view is ready to be realized by the platform implementation.
 Status PreRealize(View const& view);
 

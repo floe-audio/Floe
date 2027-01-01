@@ -1558,7 +1558,72 @@ Status windowing::ObscureView(View& view) {
 
 NativeView windowing::GetNativeView(View const& view) { return (NativeView)view.impl->wrapper_view; }
 
-f64 windowing::GetScaleFactor(View const& view) { return [ViewScreen(view) backingScaleFactor]; }
+static NSScreen* ScreenForDisplayQueries(View const* view, NativeView parent_hint) {
+    NSScreen* s = nil;
+
+    if (auto const native_view = WindowForDisplayQueries(view, parent_hint)) {
+        auto const window = [(NSView*)native_view window];
+        if (window) s = [window screen];
+    }
+
+    if (!s && NSApp) {
+        auto const key_window = [NSApp keyWindow];
+        if (key_window) s = [key_window screen];
+    }
+    if (!s) s = [NSScreen mainScreen];
+    if (!s) {
+        auto const screens = [NSScreen screens];
+        if (screens && screens.count) s = screens[0];
+    }
+
+    return s;
+}
+
+f64 windowing::GetScaleFactor(View const* view, NativeView parent_hint) {
+    // Once realized, this must be what we use ourselves for converting between points and pixels.
+    if (view && GetNativeView(*view)) return [ViewScreen(*view) backingScaleFactor];
+
+    auto const screen = ScreenForDisplayQueries(view, parent_hint);
+    return screen ? [screen backingScaleFactor] : 1.0;
+}
+
+Optional<Area> windowing::GetScreenSize(View const* view, NativeView parent_hint) {
+    auto const screen = ScreenForDisplayQueries(view, parent_hint);
+    if (!screen) return k_nullopt;
+
+    auto const size = [screen frame].size;
+    if (size.width <= 0 || size.height <= 0) return k_nullopt;
+    if (size.width > LargestRepresentableValue<u16>() || size.height > LargestRepresentableValue<u16>())
+        return k_nullopt;
+
+    return Area {.width = (u16)size.width, .height = (u16)size.height};
+}
+
+f32 windowing::GetPixelsPerInch(View const* view, NativeView parent_hint) {
+    auto const screen = ScreenForDisplayQueries(view, parent_hint);
+    CGFloat v = 0.0;
+    auto const description = [screen deviceDescription];
+    NSNumber* const screen_number = description[@"NSScreenNumber"];
+
+    if (screen_number) {
+        auto const display_id = (CGDirectDisplayID)[screen_number unsignedIntValue];
+        auto const physical_size_mm = CGDisplayScreenSize(display_id);
+
+        if (physical_size_mm.width > 0 && physical_size_mm.height > 0) {
+            auto const size_points = [[description objectForKey:NSDeviceSize] sizeValue];
+            if (size_points.width > 0) v = size_points.width / (physical_size_mm.width / 25.4);
+        }
+    }
+
+    if (v <= 2 || v >= 2000) v = 72.0;
+    return (f32)v;
+}
+
+f64 windowing::GetDoubleClickTimeMs() {
+    auto result = [NSEvent doubleClickInterval] * 1000.0;
+    if (result <= 0) result = 300;
+    return result;
+}
 
 static Status SetWindowSize(View& view, u32 width, u32 height) {
     auto& impl = *view.impl;

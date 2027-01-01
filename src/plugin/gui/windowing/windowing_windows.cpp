@@ -26,7 +26,6 @@ struct windowing::ViewInternals {
     PAINTSTRUCT paint;
     HDROP dropped_files; // only set while handling a drop
     bool drop_accepted;
-    f64 scale_factor;
     bool mapped;
     bool mouse_tracked;
     bool minimized;
@@ -50,8 +49,6 @@ constexpr int k_window_magic_offset = 0;
 constexpr int k_window_extra_size = (int)sizeof(LONG_PTR);
 
 using SetProcessDpiAwareFunction = BOOL(WINAPI*)();
-using GetProcessDpiAwarenessFunction = HRESULT(WINAPI*)(HANDLE, DWORD*);
-using GetScaleFactorForMonitorFunction = HRESULT(WINAPI*)(HMONITOR, DWORD*);
 
 static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param);
 
@@ -113,39 +110,6 @@ static u32 WindowExFlags(View const& view) {
     return WS_EX_NOINHERITLAYOUT | (view.parent ? 0u : WS_EX_APPWINDOW);
 }
 
-static HWND WindowOrParent(View const& view) {
-    return view.impl->hwnd ? view.impl->hwnd : view.parent ? (HWND)view.parent : nullptr;
-}
-
-static HMONITOR Monitor(View const& view) {
-    auto const hwnd = WindowOrParent(view);
-    if (hwnd) return MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
-
-    POINT const point = {(long)view.last_configure.x, (long)view.last_configure.y};
-    return MonitorFromPoint(point, MONITOR_DEFAULTTOPRIMARY);
-}
-
-static f64 ViewScaleFactor(View const& view) {
-    auto const shcore = LoadLibraryEx(TEXT("Shcore.dll"), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!shcore) return 1.0;
-
-    auto const get_process_dpi_awareness =
-        (GetProcessDpiAwarenessFunction)(void*)GetProcAddress(shcore, "GetProcessDpiAwareness");
-
-    auto const get_scale_factor_for_monitor =
-        (GetScaleFactorForMonitorFunction)(void*)GetProcAddress(shcore, "GetScaleFactorForMonitor");
-
-    DWORD dpi_aware = 0;
-    DWORD scale_factor = 100;
-    if (get_process_dpi_awareness && get_scale_factor_for_monitor &&
-        !get_process_dpi_awareness(nullptr, &dpi_aware) && dpi_aware) {
-        get_scale_factor_for_monitor(Monitor(view), &scale_factor);
-    }
-
-    FreeLibrary(shcore);
-    return (f64)scale_factor / 100.0;
-}
-
 void windowing::InitApplication() {
     auto const user32 = LoadLibraryEx(TEXT("user32.dll"), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!user32) return;
@@ -176,7 +140,6 @@ Status windowing::Realize(View& view) {
 
     UpdateWindowTitle(view);
 
-    impl.scale_factor = ViewScaleFactor(view);
     impl.cursor = LoadCursor(nullptr, IDC_ARROW);
 
     SetWindowLongPtr(impl.hwnd, GWLP_USERDATA, (LONG_PTR)&view);
@@ -528,7 +491,6 @@ static LRESULT HandleMessage(View& view, UINT message, WPARAM w_param, LPARAM l_
             impl.mapped = w_param != 0;
             HandleConfigure(view, event);
             break;
-        case WM_DISPLAYCHANGE: impl.scale_factor = ViewScaleFactor(view); break;
         case WM_WINDOWPOSCHANGED: {
             impl.minimized = false;
             impl.maximized = false;
@@ -813,8 +775,63 @@ static RECT AdjustedWindowRect(View const& view, long x, long y, long width, lon
     return rect;
 }
 
-f64 windowing::GetScaleFactor(View const& view) {
-    return view.impl->scale_factor > 0.0 ? view.impl->scale_factor : ViewScaleFactor(view);
+static Optional<f32> DpiForWindow(HWND hwnd) {
+    using GetDpiForWindowFunc = UINT(WINAPI*)(HWND);
+    static GetDpiForWindowFunc const get_dpi_for_window = ({
+        auto const user32 = GetModuleHandleA("user32.dll");
+        user32 ? (GetDpiForWindowFunc)(void*)GetProcAddress(user32, "GetDpiForWindow") : nullptr;
+    });
+    if (!get_dpi_for_window || !hwnd) return k_nullopt;
+    // 0 for an invalid HWND.
+    auto const dpi = get_dpi_for_window(hwnd);
+    if (!dpi) return k_nullopt;
+    return (f32)dpi;
+}
+
+static HWND WindowOrForegroundWindow(View const* view, NativeView parent_hint) {
+    auto const window = WindowForDisplayQueries(view, parent_hint);
+    return window ? (HWND)window : GetForegroundWindow();
+}
+
+// The DPI that Windows reports for a window depends on the window's DPI awareness: for a per-monitor aware
+// window it's the DPI of the monitor it's on, for a system-aware window it's the system DPI and for an
+// unaware window it's always 96. In every case it's the DPI of the pixels that the window's coordinates are
+// in.
+f32 windowing::GetPixelsPerInch(View const* view, NativeView parent_hint) {
+    return DpiForWindow(WindowOrForegroundWindow(view, parent_hint)).ValueOr(USER_DEFAULT_SCREEN_DPI);
+}
+
+f64 windowing::GetScaleFactor(View const* view, NativeView parent_hint) {
+    return (f64)GetPixelsPerInch(view, parent_hint) / USER_DEFAULT_SCREEN_DPI;
+}
+
+// The monitor is measured in the pixels of the window's coordinate space, so sizes of the two can be compared
+// whatever the DPI awareness of the process.
+Optional<Area> windowing::GetScreenSize(View const* view, NativeView parent_hint) {
+    auto const to_area = [](s64 width, s64 height) -> Optional<Area> {
+        if (width <= 0 || height <= 0) return k_nullopt;
+        if (width > LargestRepresentableValue<u16>() || height > LargestRepresentableValue<u16>())
+            return k_nullopt;
+        return Area {.width = (u16)width, .height = (u16)height};
+    };
+
+    if (auto const hwnd = WindowOrForegroundWindow(view, parent_hint)) {
+        auto const monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO info {};
+        info.cbSize = sizeof(MONITORINFO);
+        if (GetMonitorInfoA(monitor, &info)) {
+            auto const r = info.rcMonitor;
+            if (auto const area = to_area(r.right - r.left, r.bottom - r.top)) return area;
+        }
+    }
+
+    return to_area(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+}
+
+f64 windowing::GetDoubleClickTimeMs() {
+    auto result = GetDoubleClickTime();
+    if (result == 0) result = 300;
+    return result;
 }
 
 static Status SetWindowSize(View const& view, u32 width, u32 height) {

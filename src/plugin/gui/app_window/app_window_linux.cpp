@@ -23,36 +23,6 @@ void CloseNativeFilePicker(AppWindow&) {}
 bool NativeFilePickerOnClientMessage(AppWindow&, uintptr, uintptr) { return false; }
 bool PollNativeFilePicker(AppWindow&) { return false; }
 
-f64 DoubleClickTimeMs(AppWindow const&) {
-    // IMPROVE: get this somehow from the machine
-    return 300.0;
-}
-
-// Set once, from the Xft.dpi resource, when the view is created.
-f64 ScaleFactor(AppWindow const& window, void*) {
-    return window.view ? windowing::GetScaleFactor(*window.view) : 1.0;
-}
-
-UiSize DefaultClapSize(void*) {
-    return SizeWithAspectRatio(CheckedCast<u16>(k_default_gui_width_inches * k_default_dpi),
-                               k_gui_aspect_ratio);
-}
-
-// NOTE: this is the X11 virtual screen, which spans all monitors in a multi-monitor setup. Per-monitor
-// bounds would need XRandR.
-Optional<UiSize> ScreenSizeClapPixels(windowing::View const* view, void*) {
-    if (!view) return k_nullopt;
-    auto display = (Display*)windowing::GetNativeDisplay(*view);
-
-    auto const width = DisplayWidth(display, DefaultScreen(display));
-    auto const height = DisplayHeight(display, DefaultScreen(display));
-    if (width <= 0 || height <= 0) return k_nullopt;
-    if (width > LargestRepresentableValue<u16>() || height > LargestRepresentableValue<u16>())
-        return k_nullopt;
-
-    return UiSize {(u16)width, (u16)height};
-}
-
 // Single-quoted so the shell treats everything literally; a ' is written as '\''.
 static void AppendShellQuoted(MemoryWriter& command, String str) {
     command.AppendChar('\'');
