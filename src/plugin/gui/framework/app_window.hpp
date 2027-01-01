@@ -31,6 +31,7 @@ struct DeferredMouseEvent {
 
 struct AppWindow {
     static constexpr uintptr k_update_timer_id = 200;
+    static constexpr uintptr k_display_timer_id = 201;
     static constexpr String k_window_class_name = "FloeSampler"_s;
 
     clap_host const& host;
@@ -48,6 +49,8 @@ struct AppWindow {
     Optional<clap_id> clap_timer_id {};
     Optional<int> clap_posix_fd {};
     bool update_timer_running {};
+    bool display_timer_running {}; // Only while animating, if the renderer doesn't pace frames itself.
+    bool display_timer_unsupported {};
     // No windowing view: the GUI renders into a framebuffer.
     bool offscreen {};
     UiSize offscreen_size {};

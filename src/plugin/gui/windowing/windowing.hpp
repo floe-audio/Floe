@@ -667,6 +667,12 @@ Status SetCursor(View& view, CursorType cursor);
 // Returns Failure if timers are not supported by the system, UnknownError if setting the timer failed.
 Status StartTimer(View& view, uintptr id, f64 timeout);
 
+// Like StartTimer(), but the events come once for each refresh of the display that the view is on, and none
+// while the view can't be seen. Stop it with StopTimer().
+//
+// Returns Unsupported if this system can't do this.
+Status StartDisplayTimer(View& view, uintptr id);
+
 // Returns Failure if timers are not supported by the system, UnknownError if stopping the timer failed.
 Status StopTimer(View& view, uintptr id);
 

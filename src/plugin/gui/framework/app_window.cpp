@@ -191,6 +191,10 @@ static void SetTimers(AppWindow& window, SetTimerType type) {
                     windowing::StopTimer(*window.view, window.k_update_timer_id);
                     window.update_timer_running = false;
                 }
+                if (window.display_timer_running) {
+                    windowing::StopTimer(*window.view, window.k_display_timer_id);
+                    window.display_timer_running = false;
+                }
             }
             break;
         }
@@ -204,6 +208,25 @@ inline FloeClapExtensionHost const* CustomFloeHost(clap_host const& host) {
 static void LogIfSlow(Stopwatch& stopwatch, String message) {
     auto const elapsed = stopwatch.MillisecondsElapsed();
     if (elapsed > 10) LogWarning(ModuleName::Gui, "{} took {}ms", message, elapsed);
+}
+
+// Animation frames come from the renderer or the display timer, in time with the display.
+static bool FramesFollowDisplay(AppWindow const& window) {
+    return window.display_timer_running || (window.renderer && window.renderer->PacesFrames());
+}
+
+static void SyncDisplayTimer(AppWindow& window, bool wanted) {
+    if (window.offscreen || window.display_timer_unsupported) return;
+    wanted = wanted && !window.renderer->PacesFrames();
+    if (wanted == window.display_timer_running) return;
+    if (wanted) {
+        auto const status = windowing::StartDisplayTimer(*window.view, window.k_display_timer_id);
+        window.display_timer_running = status == windowing::Status::Success;
+        window.display_timer_unsupported = status == windowing::Status::Unsupported;
+    } else {
+        windowing::StopTimer(*window.view, window.k_display_timer_id);
+        window.display_timer_running = false;
+    }
 }
 
 static bool IsUpdateNeeded(AppWindow& window) {
@@ -220,9 +243,9 @@ static bool IsUpdateNeeded(AppWindow& window) {
     if (window.frame_skipped || (window.renderer && window.renderer->FrameWasLost())) update_needed = true;
 
     if (window.last_result.wants.update_interval > GuiFrameOutput::UpdateInterval::Sleep) {
-        // A renderer that paces frames asks for the next one itself. The timer takes over if that stalls.
+        // The update timer takes over if frames that follow the display stall.
         constexpr f64 k_paced_frame_stall_seconds = 0.1;
-        if (!window.renderer || !window.renderer->PacesFrames() ||
+        if (!FramesFollowDisplay(window) ||
             TimePoint::Now() - window.last_render_time > k_paced_frame_stall_seconds)
             update_needed = true;
     }
@@ -743,10 +766,10 @@ static void UpdateAndRender(AppWindow& window) {
     constexpr auto k_points_in_width = 1000.0f; // 1000 just because it's easy to work with
     window.frame_state.pixels_per_ww = (f32)window.frame_state.window_size.width / k_points_in_width;
 
-    // Only for frames that the renderer starts in time with the display.
+    // Only for frames that start in time with the display.
     auto const paced_frame_time = ({
         Optional<TimePoint> t {};
-        if (window.renderer->PacesFrames()) {
+        if (FramesFollowDisplay(window)) {
             auto const now = TimePoint::Now();
             auto const continues_run = window.last_frame_wanted_next &&
                                        now - window.last_render_time < window.frame_clock.refresh_seconds * 3;
@@ -805,6 +828,7 @@ static void UpdateAndRender(AppWindow& window) {
                                          wants_next_frame);
         window.last_render_time = TimePoint::Now();
         window.last_frame_wanted_next = wants_next_frame;
+        SyncDisplayTimer(window, wants_next_frame);
         if (o.HasError()) LogError(ModuleName::Gui, "GUI render failed: {}", o.Error());
 
         if (window.last_result.request_screenshot) {
@@ -1001,7 +1025,11 @@ static windowing::Status EventHandler(windowing::View& view, windowing::Event co
             }
 
             case windowing::EventType::Timer: {
-                if (event.timer.id == window.k_update_timer_id) {
+                if (event.timer.id == window.k_display_timer_id) {
+                    post_redisplay =
+                        window.last_result.wants.update_interval > GuiFrameOutput::UpdateInterval::Sleep ||
+                        IsUpdateNeeded(window);
+                } else if (event.timer.id == window.k_update_timer_id) {
                     post_redisplay = IsUpdateNeeded(window);
                     // There's no reliable notification for the scale factor changing (the window moving
                     // to another display, or first appearing on one) across all platforms and hosts, and
@@ -1311,6 +1339,10 @@ void Deinit(AppWindow& window) {
         if (window.update_timer_running) {
             windowing::StopTimer(*window.view, window.k_update_timer_id);
             window.update_timer_running = false;
+        }
+        if (window.display_timer_running) {
+            windowing::StopTimer(*window.view, window.k_display_timer_id);
+            window.display_timer_running = false;
         }
         windowing::Unrealize(*window.view);
     }

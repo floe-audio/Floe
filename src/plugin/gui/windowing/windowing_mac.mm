@@ -31,6 +31,16 @@ using namespace windowing;
 #define OPENGL_VIEW_CLASS     MAKE_UNIQUE_OBJC_NAME(WindowingOpenGlView)
 #define STUB_VIEW_CLASS       MAKE_UNIQUE_OBJC_NAME(WindowingStubView)
 
+// CADisplayLink is in macOS 14, and our SDK is older. Declaring these doesn't add any names to the process.
+@protocol DisplayLink
+- (void)addToRunLoop:(NSRunLoop*)run_loop forMode:(NSRunLoopMode)mode;
+- (void)invalidate;
+@end
+
+@interface NSView (DisplayLink)
+- (id<DisplayLink>)displayLinkWithTarget:(id)target selector:(SEL)selector;
+@end
+
 @interface WRAPPER_VIEW_CLASS : NSView <NSTextInputClient>
 
 - (void)dispatchExpose:(NSRect)rect;
@@ -810,6 +820,22 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
     DispatchEvent(*windowing_view, timer_event);
 }
 
+- (void)displayTimerTick:(id)display_link {
+    NSNumber* const timer_id = [[user_timers allKeysForObject:display_link] firstObject];
+    if (!timer_id) return;
+
+    Event const timer_event {
+        .timer =
+            {
+                .type = EventType::Timer,
+                .flags = 0,
+                .id = timer_id.unsignedLongValue,
+            },
+    };
+
+    DispatchEvent(*windowing_view, timer_event);
+}
+
 - (NSDragOperation)offerDrag:(id<NSDraggingInfo>)sender {
     // We're only a destination after SetAcceptsFileDrops(), and only for files.
     windowing_view->impl->drag_accepted = false;
@@ -1216,10 +1242,10 @@ Status windowing::Realize(View& view) {
     return DispatchSimpleEvent(view, EventType::Realize);
 }
 
-// A timer retains its target, so a wrapper view with a running timer would never be freed and would keep
-// sending Timer events.
+// A timer or display link retains its target, so a wrapper view with a running timer would never be freed
+// and would keep sending Timer events.
 static void StopAllTimers(WRAPPER_VIEW_CLASS* wrapper_view) {
-    for (NSTimer* timer in [wrapper_view->user_timers objectEnumerator])
+    for (id timer in [wrapper_view->user_timers objectEnumerator])
         [timer invalidate];
     [wrapper_view->user_timers removeAllObjects];
 }
@@ -1454,11 +1480,28 @@ Status windowing::StartTimer(View& view, uintptr timer_id, f64 timeout) {
     return Status::Success;
 }
 
+Status windowing::StartDisplayTimer(View& view, uintptr timer_id) {
+    auto const wrapper_view = view.impl->wrapper_view;
+    if (!wrapper_view) return Status::UnknownError;
+
+    if ([wrapper_view respondsToSelector:@selector(displayLinkWithTarget:selector:)]) {
+        StopTimer(view, timer_id);
+        auto const display_link = [wrapper_view displayLinkWithTarget:wrapper_view
+                                                             selector:@selector(displayTimerTick:)];
+        if (!display_link) return Status::UnknownError;
+        [display_link addToRunLoop:[NSRunLoop currentRunLoop] forMode:NSRunLoopCommonModes];
+        wrapper_view->user_timers[[NSNumber numberWithUnsignedLong:timer_id]] = display_link;
+        return Status::Success;
+    }
+
+    return Status::Unsupported;
+}
+
 Status windowing::StopTimer(View& view, uintptr timer_id) {
     if (!view.impl->wrapper_view) return Status::UnknownError;
 
     auto const id_number = [NSNumber numberWithUnsignedLong:timer_id];
-    NSTimer* const timer = view.impl->wrapper_view->user_timers[id_number];
+    id const timer = view.impl->wrapper_view->user_timers[id_number]; // An NSTimer or a CADisplayLink.
 
     if (timer) {
         [timer invalidate];

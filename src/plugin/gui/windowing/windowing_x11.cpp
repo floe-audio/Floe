@@ -1034,6 +1034,8 @@ Status windowing::SetWantsAllKeyboardEvents(View& view, bool wants_events, Keybo
     return Status::Success;
 }
 
+Status windowing::StartDisplayTimer(View&, uintptr) { return Status::Unsupported; }
+
 Status windowing::StartTimer(View& view, uintptr id, f64 timeout) {
     auto& impl = *view.impl;
     if (!impl.sync_supported) return Status::Failure;

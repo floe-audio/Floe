@@ -687,6 +687,8 @@ static LRESULT HandleMessage(View& view, UINT message, WPARAM w_param, LPARAM l_
     return 0;
 }
 
+Status windowing::StartDisplayTimer(View&, uintptr) { return Status::Unsupported; }
+
 Status windowing::StartTimer(View& view, uintptr id, f64 timeout) {
     // Without a window, this would make a timer that we can't stop.
     if (!view.impl->hwnd) return Status::Failure;
