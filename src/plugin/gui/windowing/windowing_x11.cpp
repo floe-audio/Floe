@@ -750,6 +750,8 @@ static Optional<Span<Atom>> GetAtomProperty(View const& view, Window window, Ato
         return k_nullopt;
     }
 
+    if (actual_format != 32) num_values = 0;
+
     return Span<Atom> {(Atom*)(void*)values, num_values};
 }
 
@@ -1325,6 +1327,8 @@ static Status RetrieveSelection(View const& view, Atom property, Atom type, Span
         return Status::Failure;
     }
 
+    // A large selection is sent in chunks (INCR), which we don't support.
+    result.size = 0;
     if (value && actual_format == 8 && bytes_after == 0) SetBlob(result, {value, actual_num_items});
 
     XFree(value);
@@ -1586,18 +1590,15 @@ Status windowing::SetAcceptsFileDrops(View& view, bool accepts_file_drops) {
 // Clipboard requests from other programs
 // =========================================================================================================
 
-static bool ClipboardHasFormat(X11Clipboard const& board, Atom format) {
-    for (auto const format_index : Range(board.num_formats))
-        if (board.formats[format_index] == format) return true;
-
-    return false;
-}
-
 static Status HandleSelectionRequest(View& view, XSelectionRequestEvent const& request) {
     auto const display = view.impl->display;
     auto const& atoms = view.impl->atoms;
 
     auto const board = SelectionClipboard(view, request.selection);
+
+    // X11 programs expect UTF8_STRING. Wayland programs behind an X11 bridge (like xwayland-satellite) only
+    // see the names that are MIME types.
+    Array const text_targets {atoms.utf8_string, atoms.text_plain_utf8, atoms.text_plain};
 
     // Obsolete clients give no property, and are answered on the property named after the target.
     auto property = request.property != k_x11_none ? request.property : request.target;
@@ -1612,9 +1613,9 @@ static Status HandleSelectionRequest(View& view, XSelectionRequestEvent const& r
                         XA_ATOM,
                         32,
                         PropModeReplace,
-                        (u8 const*)board->formats,
-                        (int)board->num_formats);
-    } else if (ClipboardHasFormat(*board, request.target)) {
+                        (u8 const*)text_targets.data,
+                        (int)text_targets.size);
+    } else if (Contains(text_targets, request.target)) {
         XChangeProperty(view.impl->display,
                         request.requestor,
                         property,
@@ -2294,22 +2295,24 @@ static Optional<XEvent> WaitForTestSourceEvent(TestDragSource const& source, Vie
     return k_nullopt;
 }
 
-// The windows are never shown, so this doesn't get in the way of anyone who is using the computer.
-TEST_CASE(TestX11Windowing) {
-    TestDragSource source {};
+// Returns null if there isn't one.
+static Display* OpenTestDisplay(tests::Tester& tester) {
     if (GetEnvironmentVariable("DISPLAY"_s, tester.scratch_arena)) {
         // Xvfb resets when its last client leaves, which we are at the end of each subcase. It refuses
         // connections until that's done.
         for (auto _ : Range(20)) {
-            source.display = XOpenDisplay(nullptr);
-            if (source.display) break;
+            if (auto const display = XOpenDisplay(nullptr)) return display;
             SleepThisThread(50);
         }
     }
-    if (!source.display) {
-        tester.log.Info("Skipping: there's no X display");
-        return k_success;
-    }
+    tester.log.Info("Skipping: there's no X display");
+    return nullptr;
+}
+
+// The windows are never shown, so this doesn't get in the way of anyone who is using the computer.
+TEST_CASE(TestX11Windowing) {
+    TestDragSource source {.display = OpenTestDisplay(tester)};
+    if (!source.display) return k_success;
     DEFER { XCloseDisplay(source.display); };
 
     auto const root = DefaultRootWindow(source.display);
@@ -2469,4 +2472,183 @@ TEST_CASE(TestX11Windowing) {
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterX11WindowingTests) { REGISTER_TEST(TestX11Windowing); }
+struct TestPasteTarget {
+    BoundedString<128> text;
+    u32 num_data;
+};
+
+static Status TestPasteTargetEventHandler(View& view, Event const& event) {
+    auto& target = *(TestPasteTarget*)GetHandle(view);
+    if (event.type == EventType::DataOffer && event.offer.clipboard == Clipboard::General)
+        for (auto const type_index : Range(GetNumClipboardTypes(view, Clipboard::General)))
+            if (NullTermStringsEqual(GetClipboardType(view, Clipboard::General, type_index), "text/plain"))
+                return AcceptOffer(view, event.offer, type_index);
+    if (event.type == EventType::Data && event.data.clipboard == Clipboard::General) {
+        ++target.num_data;
+        auto const data = GetClipboard(view, Clipboard::General, event.data.type_index);
+        AssignTruncating(target.text, String {(char const*)data.data, data.size});
+    }
+    return Status::Success;
+}
+
+TEST_CASE(TestX11Clipboard) {
+    TestDragSource other_program {};
+    other_program.display = OpenTestDisplay(tester);
+    if (!other_program.display) return k_success;
+    auto const display = other_program.display;
+    DEFER { XCloseDisplay(display); };
+
+    other_program.window = XCreateSimpleWindow(display, DefaultRootWindow(display), 0, 0, 10, 10, 0, 0, 0);
+    XSync(display, False);
+    auto const atom = [&](char const* name) { return XInternAtom(display, name, False); };
+
+    auto const view_ptr = NewView();
+    REQUIRE(view_ptr);
+    auto& view = *view_ptr;
+    DEFER { FreeView(view); };
+    TestPasteTarget target {};
+    SetHandle(view, &target);
+    SetBackend(view, StubBackend());
+    SetEventFunc(view, TestPasteTargetEventHandler);
+    SetSizeHint(view, SizeHint::Default, 200, 200);
+    REQUIRE(Realize(view) == Status::Success);
+
+    auto const paste = [&]() {
+        target = {};
+        Paste(view);
+        XSync(view.impl->display, False);
+    };
+
+    SUBCASE("copy") {
+        constexpr auto k_text = "caf\xC3\xA9"_s;
+        REQUIRE(SetClipboard(view, "UTF8_STRING", k_text.ToConstByteSpan()) == Status::Success);
+        XSync(view.impl->display, False);
+
+        auto const property = atom("FLOE_TEST");
+        auto const request = [&](Atom type) -> Optional<XSelectionEvent> {
+            XConvertSelection(display, atom("CLIPBOARD"), type, property, other_program.window, CurrentTime);
+            XSync(display, False);
+            auto const reply = WaitForTestSourceEvent(other_program, view, SelectionNotify);
+            if (!reply) return k_nullopt;
+            return reply->xselection;
+        };
+        auto const received = [&](Atom type, int format) -> String {
+            Atom actual_type = 0;
+            auto actual_format = 0;
+            unsigned long num_items = 0;
+            unsigned long bytes_after = 0;
+            unsigned char* value = nullptr;
+            XGetWindowProperty(display,
+                               other_program.window,
+                               property,
+                               0,
+                               1000,
+                               True,
+                               type,
+                               &actual_type,
+                               &actual_format,
+                               &num_items,
+                               &bytes_after,
+                               &value);
+            DEFER { XFree(value); };
+            if (actual_format != format) return {};
+            // Xlib gives items of format 32 as longs.
+            auto const item_size = format == 32 ? sizeof(long) : sizeof(char);
+            return tester.scratch_arena.Clone(String {(char const*)value, num_items * item_size});
+        };
+
+        auto const targets_reply = request(atom("TARGETS"));
+        REQUIRE(targets_reply);
+        REQUIRE(targets_reply->property != k_x11_none);
+        auto const target_bytes = received(XA_ATOM, 32);
+        Span<Atom const> const targets {(Atom const*)(void const*)target_bytes.data,
+                                        target_bytes.size / sizeof(Atom)};
+
+        for (auto const name : Array {"UTF8_STRING", "text/plain;charset=utf-8", "text/plain"}) {
+            CAPTURE(name);
+            CHECK(Contains(targets, atom(name)));
+            auto const reply = request(atom(name));
+            REQUIRE(reply);
+            CHECK(reply->property != k_x11_none);
+            CHECK_EQ(received(atom(name), 8), k_text);
+        }
+
+        auto const refused = request(atom("image/png"));
+        REQUIRE(refused);
+        CHECK(refused->property == k_x11_none);
+
+        // Pasting our own text leaves it there to be pasted again.
+        for (auto _ : Range(2)) {
+            paste();
+            for (auto _ : Range(200)) {
+                Update(view, 0.0);
+                if (target.num_data) break;
+                SleepThisThread(5);
+            }
+            CHECK_EQ(target.num_data, 1u);
+            CHECK_EQ(String {target.text}, k_text);
+        }
+    }
+
+    SUBCASE("paste from another program") {
+        XSetSelectionOwner(display, atom("CLIPBOARD"), other_program.window, CurrentTime);
+        XSync(display, False);
+
+        auto const answer = [&](Atom type, int format, void const* data, int num_items) -> bool {
+            auto const request_event = WaitForTestSourceEvent(other_program, view, SelectionRequest);
+            if (!request_event) return false;
+            auto const& request = request_event->xselectionrequest;
+            XChangeProperty(display,
+                            request.requestor,
+                            request.property,
+                            type,
+                            format,
+                            PropModeReplace,
+                            (u8 const*)data,
+                            num_items);
+            XEvent reply {.type = SelectionNotify};
+            reply.xselection.requestor = request.requestor;
+            reply.xselection.selection = request.selection;
+            reply.xselection.target = request.target;
+            reply.xselection.property = request.property;
+            reply.xselection.time = request.time;
+            XSendEvent(display, request.requestor, False, NoEventMask, &reply);
+            XSync(display, False);
+            return true;
+        };
+        auto const text_target = atom("UTF8_STRING");
+
+        paste();
+        REQUIRE(answer(XA_ATOM, 32, &text_target, 1));
+        REQUIRE(answer(text_target, 8, "first", 5));
+        Update(view, 0.0);
+        CHECK_EQ(String {target.text}, "first"_s);
+
+        // A large copy is sent in chunks, which we don't support. It mustn't paste the previous text.
+        paste();
+        REQUIRE(answer(XA_ATOM, 32, &text_target, 1));
+        long const total_size = 10'000'000;
+        REQUIRE(answer(atom("INCR"), 32, &total_size, 1));
+        Update(view, 0.0);
+        CHECK_EQ(String {target.text}, ""_s);
+
+        // Nothing is asked for if there's no text, or if the list isn't made of atoms.
+        auto const image_target = atom("image/png");
+        paste();
+        REQUIRE(answer(XA_ATOM, 32, &image_target, 1));
+        Update(view, 0.0);
+        CHECK_EQ(target.num_data, 0u);
+
+        paste();
+        REQUIRE(answer(XA_ATOM, 8, "abc", 3));
+        Update(view, 0.0);
+        CHECK_EQ(target.num_data, 0u);
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterX11WindowingTests) {
+    REGISTER_TEST(TestX11Windowing);
+    REGISTER_TEST(TestX11Clipboard);
+}
