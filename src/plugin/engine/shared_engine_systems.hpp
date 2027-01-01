@@ -39,6 +39,7 @@ struct SharedEngineSystems {
     prefs::Preferences prefs;
     Optional<ErrorCode> notified_prefs_error {};
     persistent_store::Store persistent_store;
+    Optional<u16> window_width {}; // Logical pixels, not validated. Use SetWindowWidth to change it.
     ThreadPool thread_pool;
     sample_lib_server::Server sample_library_server;
     Optional<LockableSharedMemory> shared_attributions_store {};
@@ -61,6 +62,15 @@ struct SharedEngineSystems {
         .wake = [this]() { this->RequestGuiUpdateForAllInstances(); },
     };
 };
+
+enum class NotifyInstances : bool { No, Yes };
+
+// Main-thread. Remembers the width for next time. Use NotifyInstances::Yes for all open windows to be resized
+// to it.
+void SetWindowWidth(SharedEngineSystems& systems, u16 logical_width, NotifyInstances notify);
+
+// Main-thread. Resizes open windows if another process has changed the remembered width.
+void PollForExternalWindowWidthChange(SharedEngineSystems& systems);
 
 // Main-thread. Writes changed preferences and persistent store files on the thread pool.
 void WriteFilesInBackgroundIfNeeded(SharedEngineSystems& systems);

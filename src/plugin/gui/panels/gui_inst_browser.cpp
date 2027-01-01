@@ -146,7 +146,7 @@ static void LoadInstrument(InstBrowserContext const& context,
 
 static Optional<InstrumentCursor> PickRandomInstrumentCursor(InstBrowserContext const& context,
                                                              InstBrowserState& state) {
-    ApplyBrowserSettings(state.common_state, context.prefs, context.persistent_store, state.k_store_id);
+    ApplyBrowserSettings(state.common_state, context.persistent_store, state.k_store_id);
     auto const first =
         IterateInstrument(context, state, {.lib_index = 0, .inst_index = 0}, SearchDirection::Forward, true);
     if (!first) return k_nullopt;
@@ -176,7 +176,7 @@ static Optional<InstrumentCursor> PickRandomInstrumentCursor(InstBrowserContext 
 void LoadAdjacentInstrument(InstBrowserContext const& context,
                             InstBrowserState& state,
                             SearchDirection direction) {
-    ApplyBrowserSettings(state.common_state, context.prefs, context.persistent_store, state.k_store_id);
+    ApplyBrowserSettings(state.common_state, context.persistent_store, state.k_store_id);
     switch (context.layer.instrument_id.tag) {
         case InstrumentType::WaveformSynth: {
             auto waveform_index = ToInt(context.layer.instrument_id.Get<WaveformType>());
@@ -747,7 +747,6 @@ void DoInstBrowserPopup(GuiBuilder& builder, InstBrowserContext& context, InstBr
             .browser_id = state.id,
             .sample_library_server = context.sample_library_server,
             .library_images = context.library_images,
-            .preferences = context.prefs,
             .store = context.persistent_store,
             .state = state.common_state,
             .item_previews = &context.item_previews,

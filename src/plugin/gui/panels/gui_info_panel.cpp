@@ -216,8 +216,9 @@ static void AboutInfoPanel(GuiBuilder& builder, InfoPanelContext& context, InfoP
             OpenUrlInBrowser(FLOE_SOURCE_CODE_URL);
     }
 
-    if (auto const new_version =
-            check_for_update::NewerVersionAvailable(context.check_for_update_state, context.prefs)) {
+    if (auto const new_version = check_for_update::NewerVersionAvailable(context.check_for_update_state,
+                                                                         context.prefs,
+                                                                         context.persistent_store)) {
         {
             auto const text_row = DoBox(builder,
                                         root,
@@ -255,7 +256,7 @@ static void AboutInfoPanel(GuiBuilder& builder, InfoPanelContext& context, InfoP
                         builder,
                         button_box,
                         {.text = "Ignore", .tooltip = "Hide the red indicator dots for this version"_s}))
-                    check_for_update::IgnoreUpdatesUntilAfter(context.prefs, new_version->version);
+                    check_for_update::IgnoreUpdatesUntilAfter(context.persistent_store, new_version->version);
             }
 
             if (TextButton(builder,
@@ -698,7 +699,9 @@ void DoInfoPanel(GuiBuilder& builder, InfoPanelContext& context, InfoPanelState&
     if (!builder.imgui.IsModalOpen(state.k_panel_id)) return;
     if (!state.opened_before) {
         state.opened_before = true;
-        if (check_for_update::ShowNewVersionIndicator(context.check_for_update_state, context.prefs))
+        if (check_for_update::ShowNewVersionIndicator(context.check_for_update_state,
+                                                      context.prefs,
+                                                      context.persistent_store))
             state.tab = InfoPanelState::Tab::About;
     }
     auto const bounds = CentredModalRect(f32x2 {625, 443});

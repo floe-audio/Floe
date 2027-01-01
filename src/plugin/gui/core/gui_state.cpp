@@ -350,8 +350,6 @@ static void DoResizeCorner(GuiState& g) {
 
     auto const r = imgui.RegisterAndConvertRect({.pos = 0, .size = imgui.CurrentVpSize()});
 
-    auto const& desc = SettingDescriptor(GuiPreference::WindowWidth);
-
     auto const id = imgui.MakeId("resize_corner");
 
     static f32x2 size_at_start {};
@@ -374,14 +372,14 @@ static void DoResizeCorner(GuiState& g) {
         };
 
         if (auto const new_size = NearestAspectRatioSizeInsideSize32(ui_size, k_gui_aspect_ratio))
-            // The mouse works in physical pixels; the preference is in logical pixels.
-            prefs::SetValue(g.prefs,
-                            desc,
-                            (s64)LogicalWidthFromClapWidth(
-                                ClapSizeFromPhysicalSize({(u16)Min<u32>(new_size->width, k_max_gui_width), 0},
-                                                         frame_input.window_scale)
-                                    .width,
-                                frame_input.window_scale));
+            // The mouse works in physical pixels; the remembered width is in logical pixels.
+            SetWindowWidth(g.shared_engine_systems,
+                           LogicalWidthFromClapWidth(
+                               ClapSizeFromPhysicalSize({(u16)Min<u32>(new_size->width, k_max_gui_width), 0},
+                                                        frame_input.window_scale)
+                                   .width,
+                               frame_input.window_scale),
+                           NotifyInstances::Yes);
     }
 
     DrawResizeCornerGrip(imgui,
@@ -420,7 +418,9 @@ void GuiUpdate(GuiState& g) {
                });
 
     g.show_new_version_indicator =
-        check_for_update::ShowNewVersionIndicator(g.shared_engine_systems.check_for_update_state, g.prefs);
+        check_for_update::ShowNewVersionIndicator(g.shared_engine_systems.check_for_update_state,
+                                                  g.prefs,
+                                                  g.shared_engine_systems.persistent_store);
 
     g.voice_blip_markers = g.engine.processor.voice_pool.voice_blip_markers_for_gui.Consume().data;
     g.state_modified_from_pinned_this_frame = k_nullopt;
@@ -556,6 +556,7 @@ void GuiUpdate(GuiState& g) {
     {
         auto const& host = g.engine.host;
         PreferencesPanelContext context {
+            .shared_engine_systems = g.shared_engine_systems,
             .prefs = g.prefs,
             .paths = g.shared_engine_systems.paths,
             .sample_lib_server = g.shared_engine_systems.sample_library_server,
@@ -607,6 +608,7 @@ void GuiUpdate(GuiState& g) {
             .scratch_arena = g.scratch_arena,
             .check_for_update_state = g.shared_engine_systems.check_for_update_state,
             .prefs = g.prefs,
+            .persistent_store = g.shared_engine_systems.persistent_store,
             .libraries =
                 sample_lib_server::AllLibrariesRetained(g.shared_engine_systems.sample_library_server,
                                                         g.scratch_arena),

@@ -10,6 +10,7 @@
 #include "shared/app/performance_profile.hpp"
 
 #include "clap_interface/plugin.hpp"
+#include "remembered_state.hpp"
 
 void SharedEngineSystems::StartPollingThreadIfNeeded() {
     if (polling_running.Load(LoadMemoryOrder::Acquire)) return;
@@ -138,6 +139,9 @@ SharedEngineSystems::SharedEngineSystems()
         AddMirageFoldersIfNeeded();
     }
 
+    CopyRememberedStateFromPreferences(prefs, persistent_store);
+    window_width = persistent_store::GetValueAs<u16>(persistent_store, k_window_width_store_id);
+
     perf_profile::MigrateIfNeeded(prefs);
 
     if constexpr (!PRODUCTION_BUILD) {
@@ -169,6 +173,29 @@ SharedEngineSystems::~SharedEngineSystems() {
     prefs::Deinit(prefs);
 
     ShutdownBackgroundErrorReporting();
+}
+
+static void NotifyInstancesOfWindowWidth(SharedEngineSystems& systems) {
+    systems.registered_floe_instances_mutex.Lock();
+    DEFER { systems.registered_floe_instances_mutex.Unlock(); };
+    for (auto const index : systems.registered_floe_instances)
+        OnWindowWidthChanged(index);
+}
+
+void SetWindowWidth(SharedEngineSystems& systems, u16 logical_width, NotifyInstances notify) {
+    ASSERT(g_is_logical_main_thread);
+    if (systems.window_width == logical_width) return;
+    systems.window_width = logical_width;
+    persistent_store::SetValue(systems.persistent_store, k_window_width_store_id, logical_width);
+    if (notify == NotifyInstances::Yes) NotifyInstancesOfWindowWidth(systems);
+}
+
+void PollForExternalWindowWidthChange(SharedEngineSystems& systems) {
+    ASSERT(g_is_logical_main_thread);
+    auto const stored = persistent_store::GetValueAs<u16>(systems.persistent_store, k_window_width_store_id);
+    if (!stored || systems.window_width == *stored) return;
+    systems.window_width = *stored;
+    NotifyInstancesOfWindowWidth(systems);
 }
 
 static void UpdatePrefsErrorNotification(SharedEngineSystems& systems) {

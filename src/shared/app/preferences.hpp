@@ -439,7 +439,6 @@ constexpr String k_show_keyboard = "show-keyboard"_s;
 constexpr String k_show_lufs_meter = "show-lufs-meter"_s;
 constexpr String k_show_tooltips = "show-tooltips"_s;
 constexpr String k_window_width = "window-width"_s; // Legacy: physical pixels.
-constexpr String k_window_width_logical = "window-width-logical"_s;
 } // namespace key
 
 } // namespace prefs

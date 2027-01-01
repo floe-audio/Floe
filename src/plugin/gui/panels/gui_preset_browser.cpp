@@ -249,7 +249,7 @@ void LoadAdjacentPreset(PresetBrowserContext const& context,
     ASSERT(context.init);
     if (WaitForScanBeforeStep(state.common_state, context.folders_scanning, StepForDirection(direction)))
         return;
-    ApplyBrowserSettings(state.common_state, context.prefs, context.persistent_store, state.k_store_id);
+    ApplyBrowserSettings(state.common_state, context.persistent_store, state.k_store_id);
     if (auto const current = ResolveCurrentLoadedCursor(context)) {
         if (auto const next = IteratePreset(context, state, *current, direction, false))
             LoadPreset(context, state, *next, true);
@@ -262,7 +262,7 @@ void LoadAdjacentPreset(PresetBrowserContext const& context,
 void LoadRandomPreset(PresetBrowserContext const& context, PresetBrowserState& state) {
     ASSERT(context.init);
     if (WaitForScanBeforeStep(state.common_state, context.folders_scanning, BrowserStep::Random)) return;
-    ApplyBrowserSettings(state.common_state, context.prefs, context.persistent_store, state.k_store_id);
+    ApplyBrowserSettings(state.common_state, context.persistent_store, state.k_store_id);
     auto const first =
         IteratePreset(context, state, {.folder_index = 0, .preset_index = 0}, SearchDirection::Forward, true);
     if (!first) return;
@@ -1171,7 +1171,6 @@ void DoPresetBrowser(GuiBuilder& builder, PresetBrowserContext& context, PresetB
                        .browser_id = state.k_panel_id,
                        .sample_library_server = context.sample_library_server,
                        .library_images = context.library_images,
-                       .preferences = context.prefs,
                        .store = context.persistent_store,
                        .state = state.common_state,
                        .item_previews = &context.item_previews,

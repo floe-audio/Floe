@@ -137,6 +137,12 @@ void RemoveValue(Store& store, Id id, Optional<Span<u8 const>> value);
 void SetValue(Store& store, Id id, Span<u8 const> data);
 
 // Main-thread.
+template <Arithmetic T>
+PUBLIC void SetValue(Store& store, Id id, T value) {
+    SetValue(store, id, {(u8 const*)&value, sizeof(T)});
+}
+
+// Main-thread.
 PUBLIC bool GetFlag(Store& store, Id id) { return Get(store, id).tag == GetResult::Found; }
 PUBLIC void AddFlag(Store& store, Id id) { AddValue(store, id, {}); }
 PUBLIC void RemoveFlag(Store& store, Id id) { RemoveValue(store, id, k_nullopt); }

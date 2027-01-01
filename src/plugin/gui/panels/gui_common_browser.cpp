@@ -8,6 +8,7 @@
 
 #include "shared/sample_library/tags.hpp"
 
+#include "engine/remembered_state.hpp"
 #include "gui/core/gui_actions.hpp"
 #include "gui/core/gui_screenshot.hpp"
 #include "gui/core/gui_state.hpp"
@@ -1624,26 +1625,19 @@ Box DoFilterTreeButton(GuiBuilder& builder,
     return button;
 }
 
-static prefs::Descriptor BrowserModePrefsDescriptor() {
-    return {
-        .key = "browser-mode"_s,
-        .value_requirements =
-            prefs::Descriptor::IntRequirements {
-                .validator = [](s64& value) { return value >= 0 && value < ToInt(BrowserMode::Count); },
-            },
-        .default_value = (s64)BrowserMode::Browse,
-    };
+template <Enum Type>
+static Type StoredEnumOr(persistent_store::Store& store, persistent_store::Id id, Type fallback) {
+    auto const value = persistent_store::GetValueAs<s64>(store, id);
+    if (!value || *value < 0 || *value >= (s64)ToInt(Type::Count)) return fallback;
+    return (Type)*value;
 }
 
-static prefs::Descriptor BrowserFilterModePrefsDescriptor() {
-    return {
-        .key = "browser-filter-mode"_s,
-        .value_requirements =
-            prefs::Descriptor::IntRequirements {
-                .validator = [](s64& value) { return value >= 0 && value < ToInt(FilterMode::Count); },
-            },
-        .default_value = (s64)FilterMode::MultipleAnd,
-    };
+static BrowserMode StoredBrowserMode(persistent_store::Store& store) {
+    return StoredEnumOr(store, k_browser_mode_store_id, BrowserMode::Browse);
+}
+
+static FilterMode StoredBrowserFilterMode(persistent_store::Store& store) {
+    return StoredEnumOr(store, k_browser_filter_mode_store_id, FilterMode::MultipleAnd);
 }
 
 static void SetBrowserMode(CommonBrowserState& state, BrowserMode mode, FilterMode filter_mode_for_filter) {
@@ -2291,10 +2285,7 @@ bool DecodeBrowsePlace(Span<u8 const> data, CommonBrowserState& state) {
     return true;
 }
 
-void ApplyBrowserSettings(CommonBrowserState& state,
-                          prefs::Preferences& preferences,
-                          persistent_store::Store& store,
-                          u64 store_id) {
+void ApplyBrowserSettings(CommonBrowserState& state, persistent_store::Store& store, u64 store_id) {
     SetBrowserMode(state,
                    ({
                        BrowserMode mode;
@@ -2304,12 +2295,10 @@ void ApplyBrowserSettings(CommonBrowserState& state,
                                       ? BrowserMode::Browse
                                       : BrowserMode::Filter;
                        else
-                           mode = (BrowserMode)prefs::GetInt(preferences, BrowserModePrefsDescriptor());
+                           mode = StoredBrowserMode(store);
                        mode;
                    }),
-                   IsAnyScreenshotInProgress()
-                       ? FilterMode::MultipleAnd
-                       : (FilterMode)prefs::GetInt(preferences, BrowserFilterModePrefsDescriptor()));
+                   IsAnyScreenshotInProgress() ? FilterMode::MultipleAnd : StoredBrowserFilterMode(store));
 
     // Screenshots never touch the store, so the docs images don't depend on it and don't change it.
     if (!IsAnyScreenshotInProgress() && !Exchange(state.browse_place_loaded_from_store, true) &&
@@ -3872,7 +3861,7 @@ static Optional<u8> SelectedNonCollectionFilterIndex(CommonBrowserState const& s
 
 static void
 SwitchBrowserMode(BrowserPopupContext& context, BrowserPopupOptions const& options, BrowserMode mode) {
-    prefs::SetValue(context.preferences, BrowserModePrefsDescriptor(), (s64)mode);
+    persistent_store::SetValue(context.store, k_browser_mode_store_id, (s64)mode);
     context.state.browse = {};
     if (mode == BrowserMode::Browse) {
         context.state.ClearToOne();
@@ -3881,9 +3870,7 @@ SwitchBrowserMode(BrowserPopupContext& context, BrowserPopupOptions const& optio
         // collection opens its own section, which is worked out from the selection each frame.
         context.state.browse.open_attribute = SelectedNonCollectionFilterIndex(context.state, options);
     }
-    SetBrowserMode(context.state,
-                   mode,
-                   (FilterMode)prefs::GetInt(context.preferences, BrowserFilterModePrefsDescriptor()));
+    SetBrowserMode(context.state, mode, StoredBrowserFilterMode(context.store));
     context.state.scroll_filters_to_start = true;
 }
 
@@ -3955,7 +3942,7 @@ static void DoMatchModeMenuItems(GuiBuilder& builder, BrowserPopupContext& conte
                      },
                      SourceLocationHash() ^ (u64)mode)
                 .button_fired) {
-            prefs::SetValue(context.preferences, BrowserFilterModePrefsDescriptor(), (s64)mode);
+            persistent_store::SetValue(context.store, k_browser_filter_mode_store_id, (s64)mode);
             if (mode == FilterMode::Single && context.state.filter_mode != FilterMode::Single)
                 context.state.ClearToOne();
             SetBrowserMode(context.state, BrowserMode::Filter, mode);
@@ -5229,7 +5216,7 @@ static void DoBrowserPopupInternal(GuiBuilder& builder,
     }
 
     // Before the checks below so a stale restored place is corrected the same way as any other.
-    ApplyBrowserSettings(context.state, context.preferences, context.store, options.store_id);
+    ApplyBrowserSettings(context.state, context.store, options.store_id);
 
     auto& browse = context.state.browse;
 

@@ -340,7 +340,7 @@ static bool ClapGuiCreate(clap_plugin_t const* plugin, char const* api, bool is_
 
         if (floe.app_window) return true;
 
-        floe.app_window.Emplace(floe.host, floe.index, g_shared_engine_systems->prefs);
+        floe.app_window.Emplace(floe.host, floe.index, *g_shared_engine_systems);
         floe.gui_opened = true;
         return ReportIfError(offscreen ? InitOffscreen(*floe.app_window) : Init(*floe.app_window),
                              "CreateView");
@@ -1257,6 +1257,7 @@ static void ClapTimerSupportOnTimer(clap_plugin_t const* plugin, clap_id timer_i
 
         // We don't care about the timer_id, we just want to poll.
         prefs::PollForExternalChanges(g_shared_engine_systems->prefs);
+        PollForExternalWindowWidthChange(*g_shared_engine_systems);
 
         if (floe.app_window) OnClapTimer(*floe.app_window, timer_id);
         if (floe.engine) OnTimer(*floe.engine, timer_id);
@@ -1888,6 +1889,7 @@ static void const* ClapGetExtension(const struct clap_plugin* plugin, char const
 static void OnMainThread(FloePluginInstance& floe) {
     if (floe.engine) {
         prefs::PollForExternalChanges(g_shared_engine_systems->prefs);
+        PollForExternalWindowWidthChange(*g_shared_engine_systems);
 
         OnMainThread(floe.engine->processor);
         OnMainThread(*floe.engine);
@@ -1974,28 +1976,18 @@ void OnPollThread(FloeInstanceIndex index) {
     }
 }
 
-static void
-HandleSizePreferenceChanged(FloePluginInstance& floe, prefs::Key const& key, prefs::Value const* value) {
+void OnWindowWidthChanged(FloeInstanceIndex index) {
+    if (PanicOccurred()) return;
+    auto& floe = *g_floe_instances[index];
+    ScopedLogInstance const log_instance {index};
+    ASSERT(g_is_logical_main_thread);
+
     if (!floe.app_window || floe.app_window->offscreen || HostFixedWindowSize(floe)) return;
 
-    auto const& desc = SettingDescriptor(GuiPreference::WindowWidth);
-    if (key != desc.key) return;
-
-    auto const scale = ScaleOfWindow(*floe.app_window);
-
-    auto const unclamped_size = ({
-        Optional<UiSize> s {};
-        if (value) {
-            auto const validated = prefs::ValidatedOrDefault(*value, desc);
-            if (!validated.is_default) s = ClapSizeFromLogicalWidth((u16)validated.value.Get<s64>(), scale);
-        }
-        s ? *s : DefaultClapSize(*floe.app_window);
-    });
-
-    // Clamp to the screen before comparing: an over-screen value (e.g. written by an instance on a larger
-    // monitor, arriving via the prefs file watcher) that clamps to our current size must be a complete
-    // no-op, otherwise instances on different screens would endlessly request resizes off each other.
-    auto const new_size = ClampWindowSizeToScreen(unclamped_size, ScreenSizeForWindow(*floe.app_window));
+    // This is clamped to the screen before comparing: an over-screen value (e.g. written by an instance on a
+    // larger monitor) that clamps to our current size must be a complete no-op, otherwise instances on
+    // different screens would endlessly request resizes off each other.
+    auto const new_size = PreferredClapSize(*floe.app_window);
 
     if (GetClapSize(*floe.app_window) != new_size) {
         LogInfo(ModuleName::Gui, "Requesting resize to {}x{}", new_size.width, new_size.height);
@@ -2023,7 +2015,6 @@ void OnPreferenceChanged(FloeInstanceIndex index, prefs::Key const& key, prefs::
     ASSERT(g_is_logical_main_thread);
     ASSERT(floe.engine);
 
-    HandleSizePreferenceChanged(floe, key, value);
     HandleCutoffDisplayUnitPreferenceChanged(floe, key);
 
     OnPreferenceChanged(*floe.engine, key, value);

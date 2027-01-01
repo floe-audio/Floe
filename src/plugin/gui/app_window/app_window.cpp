@@ -862,7 +862,7 @@ static void UpdateAndRender(AppWindow& window) {
     window.first_update_made = true;
 }
 
-static void SaveWindowWidthPreference(AppWindow& window);
+static void SaveWindowWidth(AppWindow& window);
 
 static windowing::Status EventHandler(windowing::View& view, windowing::Event const& event) {
     ZoneScoped;
@@ -906,7 +906,7 @@ static windowing::Status EventHandler(windowing::View& view, windowing::Event co
                 OnWindowConfigured(window.size_state,
                                    {(u16)configure.width, (u16)configure.height},
                                    ScaleFactor(window));
-                SaveWindowWidthPreference(window);
+                SaveWindowWidth(window);
                 break;
             }
 
@@ -1059,25 +1059,26 @@ UiSize DefaultClapSize(AppWindow& window, void* native_parent_hint) {
 
 UiSize PreferredClapSize(AppWindow& window, void* native_parent_hint) {
     auto const scale = ScaleOfWindow(window, native_parent_hint);
-    auto const logical_width = DesiredLogicalWindowWidth(window.prefs, scale.scale_factor);
+    auto const logical_width = DesiredLogicalWindowWidth(window.shared_engine_systems.window_width,
+                                                         window.shared_engine_systems.prefs,
+                                                         scale.scale_factor);
     auto const size = logical_width ? ClapSizeFromLogicalWidth(*logical_width, scale)
                                     : DefaultClapSize(window, native_parent_hint);
     if (window.offscreen) return size;
     return ClampWindowSizeToScreen(size, ScreenSizeForWindow(window, native_parent_hint));
 }
 
-static void SaveWindowWidthPreference(AppWindow& window) {
+static void SaveWindowWidth(AppWindow& window) {
     auto const clap_size = CurrentClapSize(window.size_state);
     if (!clap_size) return;
     WindowScale const scale {.scale_factor = window.size_state.configured_scale_factor};
     // The OS can give us sizes that we can't use; they're not something to remember.
     if (!IsUsableClapSize(*clap_size, scale)) return;
-    // We save the actual size because it's likely that this size is the user's request. The preference is
-    // stored unclamped; screen-clamping happens wherever the preference is applied.
-    prefs::SetValue(window.prefs,
-                    SettingDescriptor(GuiPreference::WindowWidth),
-                    (s64)LogicalWidthFromClapWidth(clap_size->width, scale),
-                    {.dont_send_on_change_event = true});
+    // We save the actual size because it's likely that this size is the user's request. It's stored
+    // unclamped; screen-clamping happens wherever it's applied.
+    SetWindowWidth(window.shared_engine_systems,
+                   LogicalWidthFromClapWidth(clap_size->width, scale),
+                   NotifyInstances::No);
 }
 
 static bool ApplyClapSizeToView(AppWindow& window, UiSize clap_size) {
@@ -1183,7 +1184,7 @@ bool SyncSizeWithScaleFactor(AppWindow& window) {
                                                          : *state.configured_physical_size,
                            scale_factor);
         // If a resize is on its way, the size is saved when it arrives.
-        if (!host_resize_accepted) SaveWindowWidthPreference(window);
+        if (!host_resize_accepted) SaveWindowWidth(window);
     }
 
     return true;

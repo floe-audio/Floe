@@ -5,6 +5,8 @@
 
 #include "base/os/web.hpp"
 
+#include "remembered_state.hpp"
+
 namespace check_for_update {
 
 constexpr auto k_current_version = ParseVersionString(FLOE_VERSION_STRING).Value();
@@ -14,9 +16,8 @@ void Init(State& state, prefs::Preferences const& prefs) {
                                  StoreMemoryOrder::Release);
 }
 
-constexpr auto k_ignore_updates_until_after_key = "ignore-updates-until-after"_s;
-
-Optional<NewVersion> NewerVersionAvailable(State& state, prefs::Preferences const& prefs) {
+Optional<NewVersion>
+NewerVersionAvailable(State& state, prefs::Preferences const& prefs, persistent_store::Store& store) {
     if (!state.checking_allowed.Load(LoadMemoryOrder::Acquire)) return k_nullopt;
 
     auto const latest =
@@ -29,18 +30,19 @@ Optional<NewVersion> NewerVersionAvailable(State& state, prefs::Preferences cons
         .version = latest.version,
         .is_ignored = false,
     };
-    if (auto const v_str = prefs::LookupString(prefs, k_ignore_updates_until_after_key)) {
-        if (auto const v = ParseVersionString(*v_str)) {
+    if (auto const stored = persistent_store::Get(store, k_ignore_updates_until_after_store_id);
+        stored.tag == persistent_store::GetResult::Found) {
+        auto const data = stored.Get<persistent_store::Value const*>()->data;
+        if (auto const v = ParseVersionString(String {(char const*)data.data, data.size}))
             if (latest.version <= *v) result.is_ignored = true;
-        }
     }
 
     return result;
 }
 
-void IgnoreUpdatesUntilAfter(prefs::Preferences& prefs, Version version) {
+void IgnoreUpdatesUntilAfter(persistent_store::Store& store, Version version) {
     auto const str = FormatInline<64>("{}", version);
-    prefs::SetValue(prefs, k_ignore_updates_until_after_key, (String)str);
+    persistent_store::SetValue(store, k_ignore_updates_until_after_store_id, ((String)str).ToConstByteSpan());
 }
 
 void FetchLatestIfNeeded(State& state) {

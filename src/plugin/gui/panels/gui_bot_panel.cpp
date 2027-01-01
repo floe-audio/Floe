@@ -4,6 +4,7 @@
 #include <IconsFontAwesome6.h>
 
 #include "engine/engine.hpp"
+#include "engine/remembered_state.hpp"
 #include "gui/controls/gui_keyboard.hpp"
 #include "gui/core/gui_prefs.hpp"
 #include "gui/core/gui_state.hpp"
@@ -126,20 +127,10 @@ static Optional<s64> OctaveDragger(GuiBuilder& builder,
 static void DoBotPanel(GuiState& g) {
     auto& builder = g.builder;
 
-    constexpr prefs::SetValueOptions k_silent {.dont_send_on_change_event = true,
-                                               .dont_mark_as_changed = true};
-    auto const prev_octave = prefs::LookupInt(g.prefs, prefs::key::k_gui_keyboard_octave).ValueOr(0);
     bool const key_range_screenshot_active = IsScreenshotRequest("key-range-bars"_s) ||
                                              IsScreenshotRequest("key-range-enlarged"_s) ||
                                              IsScreenshotRequest("keyboard"_s);
-    DEFER {
-        if (key_range_screenshot_active)
-            prefs::SetValue(g.prefs, prefs::key::k_gui_keyboard_octave, prev_octave, k_silent);
-    };
-    if (key_range_screenshot_active) {
-        g.mid_panel_state.tab = MidPanelTab::Layers;
-        prefs::SetValue(g.prefs, prefs::key::k_gui_keyboard_octave, s64 {0}, k_silent);
-    }
+    if (key_range_screenshot_active) g.mid_panel_state.tab = MidPanelTab::Layers;
     if (IsScreenshotRequest("macros"_s)) {
         g.mid_panel_state.tab = MidPanelTab::Layers;
         g.bottom_panel_state.type = BottomPanelType::EditMacros;
@@ -316,9 +307,13 @@ static void DoBotPanel(GuiState& g) {
         }
 
         auto const keyboard_octave =
-            Clamp<s64>(prefs::LookupInt(g.prefs, prefs::key::k_gui_keyboard_octave).ValueOr(0),
-                       k_octave_lowest,
-                       k_octave_highest);
+            key_range_screenshot_active
+                ? 0
+                : Clamp<s64>(persistent_store::GetValueAs<s64>(g.shared_engine_systems.persistent_store,
+                                                               k_keyboard_octave_store_id)
+                                 .ValueOr(0),
+                             k_octave_lowest,
+                             k_octave_highest);
 
         {
             auto const keyboard = DoBox(builder,
@@ -373,7 +368,10 @@ static void DoBotPanel(GuiState& g) {
                            "keyboard shows, not what your MIDI keyboard or DAW plays."_s))
                 new_octave = Max<s64>(keyboard_octave - 1, k_octave_lowest);
 
-            if (new_octave) prefs::SetValue(g.prefs, prefs::key::k_gui_keyboard_octave, *new_octave);
+            if (new_octave)
+                persistent_store::SetValue(g.shared_engine_systems.persistent_store,
+                                           k_keyboard_octave_store_id,
+                                           *new_octave);
         }
     } else {
         switch (g.bottom_panel_state.type) {

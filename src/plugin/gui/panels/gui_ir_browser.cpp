@@ -126,7 +126,7 @@ void LoadAdjacentIr(IrBrowserContext const& context, IrBrowserState& state, Sear
                               context.frame_context.libraries_scanning,
                               StepForDirection(direction)))
         return;
-    ApplyBrowserSettings(state.common_state, context.prefs, context.persistent_store, state.k_store_id);
+    ApplyBrowserSettings(state.common_state, context.persistent_store, state.k_store_id);
     auto const ir_id = context.engine.processor.convo.ir_id;
 
     if (ir_id) {
@@ -144,7 +144,7 @@ void LoadRandomIr(IrBrowserContext const& context, IrBrowserState& state) {
                               context.frame_context.libraries_scanning,
                               BrowserStep::Random))
         return;
-    ApplyBrowserSettings(state.common_state, context.prefs, context.persistent_store, state.k_store_id);
+    ApplyBrowserSettings(state.common_state, context.persistent_store, state.k_store_id);
     auto const first =
         IterateIr(context, state, {.lib_index = 0, .ir_index = 0}, SearchDirection::Forward, true);
     if (!first) return;
@@ -442,7 +442,6 @@ void DoIrBrowserPopup(GuiBuilder& builder, IrBrowserContext& context, IrBrowserS
             .browser_id = state.k_panel_id,
             .sample_library_server = context.sample_library_server,
             .library_images = context.library_images,
-            .preferences = context.prefs,
             .store = context.persistent_store,
             .state = state.common_state,
             .item_previews = &context.item_previews,

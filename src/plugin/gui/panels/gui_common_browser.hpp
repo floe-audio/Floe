@@ -343,7 +343,7 @@ struct CommonBrowserState {
 
     BoundedString<100> search {};
     BoundedString<100> filter_search {};
-    // Both synced from preferences each frame; filter_mode follows mode.
+    // Both synced from the persistent store each frame; filter_mode follows mode.
     BrowserMode mode = BrowserMode::Browse;
     FilterMode filter_mode = FilterMode::Single;
 
@@ -505,13 +505,10 @@ Span<u8 const> EncodeBrowsePlace(CommonBrowserState const& state, Arena& arena);
 // or category the state doesn't have.
 bool DecodeBrowsePlace(Span<u8 const> data, CommonBrowserState& state);
 
-// Applies the mode from the preferences and, the first time, Browse mode's place from the store. Call before
+// Applies the mode and, the first time, Browse mode's place, both from the store. Call before
 // anything reads the selection, not just when drawing the browser: the prev/next/random buttons can be used
 // before the browser has ever been opened.
-void ApplyBrowserSettings(CommonBrowserState& state,
-                          prefs::Preferences& preferences,
-                          persistent_store::Store& store,
-                          u64 store_id);
+void ApplyBrowserSettings(CommonBrowserState& state, persistent_store::Store& store, u64 store_id);
 
 // True if the step has to wait for the scan, in which case it's stored for the browser to do once the scan
 // finishes.
@@ -526,7 +523,6 @@ struct BrowserPopupContext {
     u64 const& browser_id;
     sample_lib_server::Server& sample_library_server;
     LibraryImagesTable& library_images;
-    prefs::Preferences& preferences;
     persistent_store::Store& store;
     CommonBrowserState& state;
     ItemPreviewsTable* item_previews {}; // Null for a browser whose items have no sound of their own.

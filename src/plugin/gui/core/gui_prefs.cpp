@@ -72,23 +72,6 @@ prefs::Descriptor SettingDescriptor(GuiPreference setting) {
                 .long_description =
                     "When layers use Instruments from different libraries, show Floe's default background behind every layer on the Layers page rather than each layer's own library background.",
             };
-        case GuiPreference::WindowWidth:
-            return {
-                .key = prefs::key::k_window_width_logical,
-                .value_requirements =
-                    prefs::Descriptor::IntRequirements {
-                        .validator =
-                            [](s64& value) {
-                                // Only loosely bounded: the usable range depends on the display's
-                                // scale factor, and is enforced where the preference is applied.
-                                value = Clamp<s64>(value, k_min_logical_window_width, k_max_gui_width);
-                                return true;
-                            },
-                    },
-                .default_value = (s64)0,
-                .gui_label = "Window width",
-                .long_description = "The size and scaling of Floe's window.",
-            };
         case GuiPreference::Count: PanicIfReached();
     }
 }
@@ -97,15 +80,17 @@ bool ShowCutoffInSemitones(prefs::Preferences const& preferences) {
     return prefs::GetBool(preferences, SettingDescriptor(GuiPreference::ShowCutoffInSemitones));
 }
 
-Optional<u16> DesiredLogicalWindowWidth(prefs::Preferences const& preferences, f64 scale_factor) {
+Optional<u16> DesiredLogicalWindowWidth(Optional<u16> remembered_width,
+                                        prefs::Preferences const& preferences,
+                                        f64 scale_factor) {
     ASSERT(g_is_logical_main_thread);
     ASSERT(IsUsableScaleFactor(scale_factor));
 
-    if (auto const val = prefs::GetValue(preferences, SettingDescriptor(GuiPreference::WindowWidth));
-        !val.is_default)
-        return (u16)val.value.Get<s64>();
+    // Only loosely bounded: the usable range depends on the display's scale factor.
+    if (remembered_width)
+        return Clamp<u16>(*remembered_width, k_min_logical_window_width, (u16)k_max_gui_width);
 
-    // Versions before the logical-width preference saved the width in physical pixels. That's only
+    // Older versions saved the width as a preference, in physical pixels. That's only
     // meaningful with the scale factor of the display it was saved on, which wasn't recorded; the current
     // one is the best guess and is right whenever all displays have the same scale factor. The legacy key
     // is left alone so that older versions sharing the preferences file keep working.
@@ -130,18 +115,18 @@ Optional<u16> DesiredLogicalWindowWidth(prefs::Preferences const& preferences, f
 TEST_CASE(TestDesiredLogicalWindowWidth) {
     prefs::Preferences preferences;
 
-    CHECK(!DesiredLogicalWindowWidth(preferences, 1).HasValue());
+    CHECK(!DesiredLogicalWindowWidth(k_nullopt, preferences, 1).HasValue());
 
     // A width saved by an older version: physical pixels.
     prefs::SetValue(preferences, prefs::key::k_window_width, (s64)1600);
-    CHECK_EQ(*DesiredLogicalWindowWidth(preferences, 1), 1600);
-    CHECK_EQ(*DesiredLogicalWindowWidth(preferences, 1.5), 1067);
-    CHECK_EQ(*DesiredLogicalWindowWidth(preferences, 2), 800);
+    CHECK_EQ(*DesiredLogicalWindowWidth(k_nullopt, preferences, 1), 1600);
+    CHECK_EQ(*DesiredLogicalWindowWidth(k_nullopt, preferences, 1.5), 1067);
+    CHECK_EQ(*DesiredLogicalWindowWidth(k_nullopt, preferences, 2), 800);
 
     // Once there's a logical width, it's used whatever the scale factor, and the old value is ignored.
-    prefs::SetValue(preferences, SettingDescriptor(GuiPreference::WindowWidth), (s64)900);
-    CHECK_EQ(*DesiredLogicalWindowWidth(preferences, 1), 900);
-    CHECK_EQ(*DesiredLogicalWindowWidth(preferences, 2), 900);
+    CHECK_EQ(*DesiredLogicalWindowWidth((u16)900, preferences, 1), 900);
+    CHECK_EQ(*DesiredLogicalWindowWidth((u16)900, preferences, 2), 900);
+    CHECK_EQ(*DesiredLogicalWindowWidth((u16)1, preferences, 1), k_min_logical_window_width);
 
     // The old value is left for older versions that share the preferences file.
     CHECK_EQ(prefs::LookupInt(preferences, prefs::key::k_window_width).ValueOr(0), 1600);

@@ -37,6 +37,7 @@ struct InfoPanelContext {
     Arena& scratch_arena;
     check_for_update::State& check_for_update_state;
     prefs::Preferences& prefs;
+    persistent_store::Store& persistent_store;
     Span<sample_lib_server::ResourcePointer<sample_lib::Library>> libraries;
     FileTrasher& file_trasher;
     ConfirmationDialogState& confirmation_dialog_state;

@@ -119,3 +119,4 @@ void OnPollThread(FloeInstanceIndex index);
 void RequestGuiUpdate(FloeInstanceIndex index);
 bool ConsumeGuiUpdateRequest(FloeInstanceIndex index);
 void OnPreferenceChanged(FloeInstanceIndex index, prefs::Key const& key, prefs::Value const* value);
+void OnWindowWidthChanged(FloeInstanceIndex index);

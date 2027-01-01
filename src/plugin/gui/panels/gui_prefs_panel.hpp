@@ -14,6 +14,7 @@
 #include "servers/sample_library_server.hpp"
 
 struct FloeClapExtensionHost;
+struct SharedEngineSystems;
 
 struct PreferencesPanelState {
     enum class Tab : u8 {
@@ -28,6 +29,7 @@ struct PreferencesPanelState {
 };
 
 struct PreferencesPanelContext {
+    SharedEngineSystems& shared_engine_systems;
     prefs::Preferences& prefs;
     FloePaths const& paths;
     sample_lib_server::Server& sample_lib_server;

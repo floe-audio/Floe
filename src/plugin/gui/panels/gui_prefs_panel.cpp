@@ -499,40 +499,38 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
         SettingsLhsText(builder, style_row, "UI", k_int_field_height);
         auto const options_rhs_column = SettingsRhsColumn(builder, style_row, k_settings_options_gap);
 
-        for (auto const gui_setting : EnumIterator<GuiPreference>()) {
-            auto const desc = SettingDescriptor(gui_setting);
-            if (gui_setting == GuiPreference::WindowWidth) {
-                auto const& int_info = desc.value_requirements.Get<prefs::Descriptor::IntRequirements>();
-                auto const stored = prefs::GetValue(context.prefs, desc);
-                auto const logical_width =
-                    stored.is_default
-                        ? (s64)LogicalWidthFromClapWidth(
-                              ClapSizeFromPhysicalSize(GuiIo().in.window_size, GuiIo().in.window_scale).width,
-                              GuiIo().in.window_scale)
-                        : stored.value.Get<s64>();
-                if (auto const v =
-                        IntField(builder,
-                                 options_rhs_column,
-                                 {
-                                     .label = "Window size",
-                                     .tooltip = desc.long_description,
-                                     .width = k_settings_int_field_width,
-                                     .value = logical_width / k_window_width_step,
-                                     .constrainer =
-                                         [&int_info](s64 steps) {
-                                             s64 pixels;
-                                             if (__builtin_mul_overflow(steps, k_window_width_step, &pixels))
-                                                 pixels = steps;
-                                             if (int_info.validator) int_info.validator(pixels);
-                                             return pixels / k_window_width_step;
-                                         },
-                                 })) {
-                    prefs::SetValue(context.prefs, desc, *v * k_window_width_step);
-                }
-                continue;
+        {
+            auto const logical_width =
+                context.shared_engine_systems.window_width
+                    ? *context.shared_engine_systems.window_width
+                    : LogicalWidthFromClapWidth(
+                          ClapSizeFromPhysicalSize(GuiIo().in.window_size, GuiIo().in.window_scale).width,
+                          GuiIo().in.window_scale);
+            if (auto const v = IntField(
+                    builder,
+                    options_rhs_column,
+                    {
+                        .label = "Window size",
+                        .tooltip = "The size and scaling of Floe's window."_s,
+                        .width = k_settings_int_field_width,
+                        .value = logical_width / k_window_width_step,
+                        .constrainer =
+                            [](s64 steps) {
+                                s64 pixels;
+                                if (__builtin_mul_overflow(steps, k_window_width_step, &pixels))
+                                    pixels = steps;
+                                return Clamp<s64>(pixels, k_min_logical_window_width, k_max_gui_width) /
+                                       k_window_width_step;
+                            },
+                    })) {
+                SetWindowWidth(context.shared_engine_systems,
+                               CheckedCast<u16>(*v * k_window_width_step),
+                               NotifyInstances::Yes);
             }
-            Setting(builder, context, options_rhs_column, desc);
         }
+
+        for (auto const gui_setting : EnumIterator<GuiPreference>())
+            Setting(builder, context, options_rhs_column, SettingDescriptor(gui_setting));
     }
 
     SettingsSectionDivider(builder, root);

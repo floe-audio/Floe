@@ -34,7 +34,7 @@ struct AppWindow {
 
     clap_host const& host;
     FloeInstanceIndex const instance_index;
-    prefs::Preferences& prefs;
+    SharedEngineSystems& shared_engine_systems;
 
     windowing::View* view {};
     CursorType current_cursor {CursorType::Default};
@@ -89,7 +89,7 @@ WindowScale ScaleOfWindow(AppWindow& window, void* native_parent_hint = nullptr)
 // The size for a window when the user hasn't chosen one, CLAP pixels.
 UiSize DefaultClapSize(AppWindow& window, void* native_parent_hint = nullptr);
 
-// The size from the user's preferences, else the default; bounded to the screen. CLAP pixels.
+// The size the user last chose, else the default; bounded to the screen. CLAP pixels.
 UiSize PreferredClapSize(AppWindow& window, void* native_parent_hint = nullptr);
 
 // CLAP pixels. Resolves the screen via the realised view if available, else the given hint (e.g. the
