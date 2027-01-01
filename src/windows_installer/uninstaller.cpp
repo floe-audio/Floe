@@ -126,8 +126,6 @@ Application* CreateApplication(GuiFramework& framework, u32 root_layout) {
 }
 
 static void UninstallFloe(Arena& scratch, Writer& error_log) {
-    auto const paths = CreateFloePaths(scratch, false);
-
     // Delete plugins.
     struct Plugin {
         KnownDirectoryType type;
@@ -144,6 +142,11 @@ static void UninstallFloe(Arena& scratch, Writer& error_log) {
         TRY_OR(Delete(path, {.type = DeleteOptions::Type::File, .fail_if_not_exists = false}),
                { auto _ = FormatToWriter(error_log, "Failed to delete '{}': {}\n", path, error); });
     }
+
+    // FLOE_HOME can be shared with other computers, so we leave everything in it.
+    if (FloeHomeOverride()) return;
+
+    auto const paths = CreateFloePaths(scratch, false);
 
     // Delete preferences.
     {
@@ -268,11 +271,17 @@ void HandleUserInteraction(Application& app, GuiFramework& framework, UserIntera
 
                 if (error_log.Written().size) app.has_error = true;
 
-                if (!app.has_error)
-                    EditWidget(framework,
-                               app.result_textbox,
-                               {.text = Format(scratch, "{} has been uninstalled.", name)});
-                else
+                if (!app.has_error) {
+                    auto text = Format(scratch, "{} has been uninstalled.", name);
+                    if (auto const home = FloeHomeOverride();
+                        home && info.widget_id == app.uninstall_floe_button)
+                        text = Format(
+                            scratch,
+                            "{} Your preferences and other files are still in your FLOE_HOME folder: {}",
+                            text,
+                            *home);
+                    EditWidget(framework, app.result_textbox, {.text = text});
+                } else
                     EditWidget(framework, app.result_textbox, {.text = error_log.WrittenString()});
 
             } else if (info.widget_id == app.finish_button) {
