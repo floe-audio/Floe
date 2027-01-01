@@ -93,68 +93,85 @@ ErrorCodeOr<void> CustomValueToString(Writer& writer, Key const& key, FormatOpti
     }
 }
 
+struct FileLine {
+    enum class Type : u8 { Ignored, SectionHeader, KeyValue };
+    String text {}; // Without the line ending.
+    Type type {};
+    String section {}; // SectionHeader only.
+    Key key {""_s}; // KeyValue only.
+    String value_text {}; // KeyValue only. Points into text. Can be empty.
+};
+
+static FileLine ParseLine(String text, Optional<String> current_section) {
+    FileLine result {.text = text};
+
+    auto const line = WhitespaceStrippedStart(text);
+    if (line.size == 0 || line[0] == ';') return result;
+
+    if (line[0] == '[') {
+        auto maybe_section = WhitespaceStrippedEnd(line);
+        if (Last(maybe_section) == ']') {
+            maybe_section.RemovePrefix(1);
+            maybe_section.RemoveSuffix(1);
+            if (IsKeyValid(maybe_section)) {
+                result.type = FileLine::Type::SectionHeader;
+                result.section = maybe_section;
+                return result;
+            }
+        }
+    }
+
+    auto const equals = Find(line, '=');
+    if (!equals) return result;
+
+    auto const key = WhitespaceStrippedEnd(line.SubSpan(0, *equals));
+    if (!IsKeyValid(key)) return result;
+
+    auto const key_int = ParseInt(key, ParseIntBase::Decimal);
+    if (current_section) {
+        result.key = SectionedKey {*current_section, key};
+        if (key_int) result.key = SectionedKey {*current_section, *key_int};
+    } else {
+        result.key = key;
+        if (key_int) result.key = (s64)*key_int;
+    }
+
+    result.type = FileLine::Type::KeyValue;
+    result.value_text = WhitespaceStrippedEnd(WhitespaceStrippedStart(line.SubSpan(*equals + 1)));
+    return result;
+}
+
+static ValueUnion ParseValue(String value_text) {
+    if (IsEqualToCaseInsensitiveAscii(value_text, "true"_s)) return true;
+    if (IsEqualToCaseInsensitiveAscii(value_text, "false"_s)) return false;
+    usize num_chars_read = {};
+    if (auto const v = ParseInt(value_text, ParseIntBase::Decimal, &num_chars_read, false);
+        v && num_chars_read == value_text.size)
+        return (s64)*v;
+    return value_text;
+}
+
 PreferencesTable ParsePreferencesFile(String file_data, Arena& arena) {
     if (file_data.size == 0) return {};
-    ASSERT(file_data.size < k_max_file_size);
     ASSERT(arena.ContainsPointer((u8 const*)file_data.data));
 
     DynamicHashTable<Key, Value*, HashKey> table {arena, 24};
 
     Optional<String> section {};
 
-    for (auto line : SplitIterator {.whole = file_data, .token = '\n', .skip_consecutive = true}) {
-        line = WhitespaceStrippedStart(line);
-        if (line.size == 0 || line[0] == ';') continue;
-
-        if (line[0] == '[') {
-            auto maybe_section = WhitespaceStrippedEnd(line);
-            if (Last(maybe_section) == ']') {
-                maybe_section.RemovePrefix(1);
-                maybe_section.RemoveSuffix(1);
-                if (IsKeyValid(maybe_section)) {
-                    section = maybe_section;
-                    continue;
-                }
-            }
+    for (auto const text : SplitIterator {.whole = file_data, .token = '\n', .skip_consecutive = true}) {
+        auto const line = ParseLine(text, section);
+        switch (line.type) {
+            case FileLine::Type::Ignored: continue;
+            case FileLine::Type::SectionHeader: section = line.section; continue;
+            case FileLine::Type::KeyValue: break;
         }
+        if (line.value_text.size == 0) continue;
 
-        auto const equals = Find(line, '=');
-        if (!equals) continue;
+        // We don't need to clone strings because we've asserted they're already in the arena.
+        auto const value = arena.New<Value>(ParseValue(line.value_text));
 
-        auto key = WhitespaceStrippedEnd(line.SubSpan(0, *equals));
-        if (!IsKeyValid(key)) {
-            LogWarning(ModuleName::Preferences, "invalid key");
-            continue;
-        }
-
-        auto const value_str = WhitespaceStripped(line.SubSpan(*equals + 1));
-        if (value_str.size == 0) continue;
-
-        usize num_chars_read = {};
-
-        Value* value = nullptr;
-        if (IsEqualToCaseInsensitiveAscii(value_str, "true"_s))
-            value = arena.New<Value>(true);
-        else if (IsEqualToCaseInsensitiveAscii(value_str, "false"_s))
-            value = arena.New<Value>(false);
-        else if (auto const v = ParseInt(value_str, ParseIntBase::Decimal, &num_chars_read, false);
-                 v && num_chars_read == value_str.size)
-            value = arena.New<Value>(*v);
-        else
-            // We don't need to clone the string here because we've asserted it's already in the arena.
-            value = arena.New<Value>(value_str);
-
-        auto const key_int = ParseInt(key, ParseIntBase::Decimal);
-
-        Key full_key {key};
-        if (section) {
-            full_key = SectionedKey {*section, key};
-            if (key_int) full_key = SectionedKey {*section, *key_int};
-        } else {
-            if (key_int) full_key = (s64)*key_int;
-        }
-
-        if (auto v = table.Find(full_key)) {
+        if (auto v = table.Find(line.key)) {
             bool already_present = false;
             for (auto existing_value = *v; existing_value; existing_value = existing_value->next)
                 if (*existing_value == *value) {
@@ -163,7 +180,7 @@ PreferencesTable ParsePreferencesFile(String file_data, Arena& arena) {
                 }
             if (!already_present) SinglyLinkedListPrepend(*v, value);
         } else
-            table.Insert(full_key, value);
+            table.Insert(line.key, value);
     }
 
     return table.ToOwnedTable();
@@ -451,6 +468,203 @@ ErrorCodeOr<void> WritePreferencesTable(PreferencesTable const& table, Writer& w
 
     all_written = true;
     return k_success;
+}
+
+struct EditableLine : FileLine {
+    String ending {};
+    bool removed {};
+    bool had_key_removed {}; // SectionHeader only.
+};
+
+struct FileLocation {
+    Optional<String> section;
+    KeyValueUnion key;
+};
+
+static FileLocation LocationInFile(Key const& key) {
+    switch (key.tag) {
+        case KeyType::GlobalString: return {.section = k_nullopt, .key = key.Get<String>()};
+        case KeyType::GlobalInt: return {.section = k_nullopt, .key = key.Get<s64>()};
+        case KeyType::Sectioned: {
+            auto const& sectioned = key.Get<SectionedKey>();
+            return {.section = sectioned.section, .key = sectioned.key};
+        }
+    }
+    PanicIfReached();
+    return {.section = k_nullopt, .key = ""_s};
+}
+
+static String ValueText(ValueUnion const& value, Arena& arena) {
+    switch (value.tag) {
+        case ValueType::String: return value.Get<String>();
+        case ValueType::Int: return Format(arena, "{}", value.Get<s64>());
+        case ValueType::Bool: return value.Get<bool>() ? "true"_s : "false"_s;
+    }
+    PanicIfReached();
+    return {};
+}
+
+static bool IsBlank(FileLine const& line) { return WhitespaceStrippedStart(line.text).size == 0; }
+
+// Where a key that isn't in the file should go. Adds the section if needed.
+static usize IndexForNewKey(ArrayList<EditableLine>& lines, Optional<String> section, Arena& arena) {
+    Optional<usize> first_header {};
+    Optional<usize> last_in_section {};
+    Optional<String> current_section {};
+    for (auto const [line_index, line] : Enumerate(lines)) {
+        if (line.removed) continue;
+        switch (line.type) {
+            case FileLine::Type::Ignored: continue;
+            case FileLine::Type::SectionHeader:
+                current_section = line.section;
+                if (!first_header) first_header = line_index;
+                break;
+            case FileLine::Type::KeyValue: break;
+        }
+        if (current_section == section) last_in_section = line_index;
+    }
+
+    if (last_in_section) return *last_in_section + 1;
+
+    if (section) {
+        if (lines.size && !IsBlank(Last(lines))) Append(lines, arena, {});
+        EditableLine header {};
+        header.text = Format(arena, "[{}]", *section);
+        header.type = FileLine::Type::SectionHeader;
+        header.section = *section;
+        Append(lines, arena, header);
+        return lines.size;
+    }
+
+    if (!first_header) return lines.size;
+
+    // Comments directly above a section's header belong to the section.
+    auto index = *first_header;
+    while (index && lines[index - 1].type == FileLine::Type::Ignored && !IsBlank(lines[index - 1]))
+        --index;
+    if (!index || !IsBlank(lines[index - 1]))
+        Insert(lines, arena, index, {});
+    else
+        while (index && IsBlank(lines[index - 1]))
+            --index;
+    return index;
+}
+
+static void ApplyEdit(ArrayList<EditableLine>& lines, FileEdit const& edit, Arena& arena) {
+    auto const location = LocationInFile(edit.key);
+    auto const value_text = edit.type == FileEditType::RemoveKey ? String {} : ValueText(edit.value, arena);
+
+    // Text is compared too because the type can change when a value is read back: the string "12" for
+    // example.
+    auto const has_value = [&](EditableLine const& line) {
+        return line.value_text == WhitespaceStripped(value_text) || ParseValue(line.value_text) == edit.value;
+    };
+
+    auto const remove_line = [&](usize line_index) {
+        lines[line_index].removed = true;
+        for (auto index = line_index; index-- != 0;)
+            if (lines[index].type == FileLine::Type::SectionHeader) {
+                lines[index].had_key_removed = true;
+                break;
+            }
+    };
+
+    Optional<usize> last_with_key {};
+    bool value_present = false;
+    for (auto const line_index : Range(lines.size)) {
+        auto& line = lines[line_index];
+        if (line.removed || line.type != FileLine::Type::KeyValue || line.key != edit.key) continue;
+
+        switch (edit.type) {
+            case FileEditType::SetKey: {
+                if (last_with_key) {
+                    remove_line(line_index);
+                    continue;
+                }
+                if (!has_value(line)) {
+                    auto const value_start = (usize)(line.value_text.data - line.text.data);
+                    auto const before = line.text.SubSpan(0, value_start);
+                    auto const after = line.text.SubSpan(value_start + line.value_text.size);
+                    line.text = Format(arena, "{}{}{}", before, value_text, after);
+                    line.value_text = line.text.SubSpan(value_start, value_text.size);
+                }
+                value_present = true;
+                break;
+            }
+            case FileEditType::AddValue:
+                if (has_value(line)) value_present = true;
+                break;
+            case FileEditType::RemoveValue:
+                if (has_value(line)) remove_line(line_index);
+                break;
+            case FileEditType::RemoveKey: remove_line(line_index); break;
+        }
+        last_with_key = line_index;
+    }
+
+    switch (edit.type) {
+        case FileEditType::SetKey:
+        case FileEditType::AddValue: break;
+        case FileEditType::RemoveValue:
+        case FileEditType::RemoveKey: return;
+    }
+    if (value_present) return;
+
+    auto const index = last_with_key ? *last_with_key + 1 : IndexForNewKey(lines, location.section, arena);
+
+    AllocatingWriter writer {arena};
+    MUST(WriteKeyValLine(location.key, edit.value, writer.writer));
+    EditableLine new_line {};
+    (FileLine&)new_line = ParseLine(TrimEndIfMatches((String)writer.ToOwnedString(), '\n'), location.section);
+    Insert(lines, arena, index, new_line);
+}
+
+static void RemoveEmptiedSections(ArrayList<EditableLine>& lines) {
+    for (auto const header_index : Range(lines.size)) {
+        if (!lines[header_index].had_key_removed) continue;
+
+        auto end = header_index + 1;
+        bool empty = true;
+        for (; end != lines.size && lines[end].type != FileLine::Type::SectionHeader; ++end)
+            if (!lines[end].removed && !IsBlank(lines[end])) empty = false;
+        if (!empty) continue;
+
+        for (auto const line_index : Range(header_index, end))
+            lines[line_index].removed = true;
+    }
+}
+
+String ApplyEditsToFileData(String file_data, Span<FileEdit const> edits, Arena& arena) {
+    ArrayList<EditableLine> lines {};
+    {
+        Optional<String> section {};
+        for (usize cursor = 0; cursor != file_data.size;) {
+            auto const newline = Find(file_data, '\n', cursor);
+            auto const end = newline ? *newline + 1 : file_data.size;
+            auto const whole_line = file_data.SubSpan(cursor, end - cursor);
+            cursor = end;
+
+            auto const text = TrimEndIfMatches(TrimEndIfMatches(whole_line, '\n'), '\r');
+            EditableLine line {};
+            (FileLine&)line = ParseLine(text, section);
+            line.ending = newline ? whole_line.SubSpan(text.size) : ""_s;
+            if (line.type == FileLine::Type::SectionHeader) section = line.section;
+            Append(lines, arena, line);
+        }
+    }
+    auto const default_ending = lines.size && lines[0].ending == "\r\n"_s ? "\r\n"_s : "\n"_s;
+
+    for (auto const& edit : edits)
+        ApplyEdit(lines, edit, arena);
+    RemoveEmptiedSections(lines);
+
+    AllocatingWriter writer {arena};
+    for (auto const& line : lines) {
+        if (line.removed) continue;
+        MUST(writer.writer.WriteChars(line.text));
+        MUST(writer.writer.WriteChars(line.ending.size ? line.ending : default_ending));
+    }
+    return writer.ToOwnedString();
 }
 
 ErrorCodeOr<void>
@@ -1263,6 +1477,133 @@ TEST_CASE(TestLegacyPreferencesEscapedPaths) {
     return k_success;
 }
 
+TEST_CASE(TestApplyEditsToFileData) {
+    auto& arena = tester.scratch_arena;
+    auto const apply = [&](String file_data, Span<FileEdit const> edits) {
+        return ApplyEditsToFileData(file_data, edits, arena);
+    };
+    auto const set = [](Key key, ValueUnion value) {
+        return FileEdit {.type = FileEditType::SetKey, .key = key, .value = value};
+    };
+    auto const add = [](Key key, ValueUnion value) {
+        return FileEdit {.type = FileEditType::AddValue, .key = key, .value = value};
+    };
+    auto const remove_value = [](Key key, ValueUnion value) {
+        return FileEdit {.type = FileEditType::RemoveValue, .key = key, .value = value};
+    };
+    auto const remove_key = [](Key key) { return FileEdit {.type = FileEditType::RemoveKey, .key = key}; };
+
+    constexpr String k_file = "; My settings\n"
+                              "\n"
+                              "zebra = 1\n"
+                              "  apple=two  \n"
+                              "this line means nothing\n"
+                              "empty =\n"
+                              "folder = /a\n"
+                              "folder = /b\n"
+                              "\n"
+                              "; About the section\n"
+                              "[section]\n"
+                              "key = true ; not a comment\n"
+                              "10 = 5\n"_s;
+
+    SUBCASE("no edits") {
+        CHECK_EQ(apply(k_file, {}), k_file);
+        CHECK_EQ(apply("", {}), ""_s);
+    }
+
+    SUBCASE("unrelated lines are kept") {
+        CHECK_EQ(apply(k_file,
+                       Array {
+                           set("apple"_s, "three"_s),
+                           set("empty"_s, false),
+                           remove_value("folder"_s, "/a"_s),
+                           add("folder"_s, "/c"_s),
+                           add("folder"_s, "/b"_s),
+                           set("new"_s, (s64)-3),
+                           set(SectionedKey {"section"_s, (s64)10}, (s64)6),
+                           set(SectionedKey {"section"_s, "new"_s}, "x"_s),
+                           set(SectionedKey {"other"_s, "key"_s}, "y"_s),
+                           remove_key("missing"_s),
+                       }),
+                 "; My settings\n"
+                 "\n"
+                 "zebra = 1\n"
+                 "  apple=three  \n"
+                 "this line means nothing\n"
+                 "empty =false\n"
+                 "folder = /b\n"
+                 "folder = /c\n"
+                 "new = -3\n"
+                 "\n"
+                 "; About the section\n"
+                 "[section]\n"
+                 "key = true ; not a comment\n"
+                 "10 = 6\n"
+                 "new = x\n"
+                 "\n"
+                 "[other]\n"
+                 "key = y\n"_s);
+    }
+
+    SUBCASE("set replaces all values") {
+        CHECK_EQ(apply("a = 1\nb = 2\na = 3\n", Array {set("a"_s, (s64)4)}), "a = 4\nb = 2\n"_s);
+        CHECK_EQ(apply("a = 1\nb = 2\na = 3\n", Array {set("a"_s, (s64)3)}), "a = 3\nb = 2\n"_s);
+    }
+
+    SUBCASE("edits are applied in order") {
+        CHECK_EQ(apply("a = 1\n", Array {remove_key("a"_s), add("a"_s, (s64)2), add("a"_s, (s64)3)}),
+                 "a = 2\na = 3\n"_s);
+        CHECK_EQ(apply("a = 1\n", Array {add("a"_s, (s64)2), remove_value("a"_s, (s64)2)}), "a = 1\n"_s);
+    }
+
+    SUBCASE("values are matched however they're written") {
+        CHECK_EQ(apply("a = TRUE\n", Array {set("a"_s, true)}), "a = TRUE\n"_s);
+        CHECK_EQ(apply("a = TRUE\n", Array {remove_value("a"_s, true)}), ""_s);
+        CHECK_EQ(apply("a = 12\n", Array {remove_value("a"_s, "12"_s)}), ""_s);
+    }
+
+    SUBCASE("line endings") {
+        CHECK_EQ(apply("a = 1\r\nb = 2\r\n", Array {set("a"_s, (s64)3), set("c"_s, (s64)4)}),
+                 "a = 3\r\nb = 2\r\nc = 4\r\n"_s);
+        CHECK_EQ(apply("a = 1", Array {set("b"_s, (s64)2)}), "a = 1\nb = 2\n"_s);
+    }
+
+    SUBCASE("empty file") {
+        CHECK_EQ(apply("", Array {set("a"_s, (s64)1)}), "a = 1\n"_s);
+        CHECK_EQ(apply("", Array {set(SectionedKey {"s"_s, "a"_s}, (s64)1)}), "[s]\na = 1\n"_s);
+    }
+
+    SUBCASE("a global key never ends up in a section") {
+        CHECK_EQ(apply("[s]\na = 1\n", Array {set("b"_s, (s64)2)}), "b = 2\n\n[s]\na = 1\n"_s);
+        CHECK_EQ(apply("; about s\n[s]\na = 1\n", Array {set("b"_s, (s64)2)}),
+                 "b = 2\n\n; about s\n[s]\na = 1\n"_s);
+        CHECK_EQ(apply("; title\n\n[s]\na = 1\n", Array {set("b"_s, (s64)2)}),
+                 "; title\nb = 2\n\n[s]\na = 1\n"_s);
+    }
+
+    SUBCASE("the same key in different sections") {
+        CHECK_EQ(apply("a = 1\n[s]\na = 1\n[t]\na = 1\n", Array {set(SectionedKey {"s"_s, "a"_s}, (s64)2)}),
+                 "a = 1\n[s]\na = 2\n[t]\na = 1\n"_s);
+    }
+
+    SUBCASE("emptied sections are removed") {
+        CHECK_EQ(
+            apply("a = 1\n\n[s]\nb = 1\n\n[t]\nc = 1\n", Array {remove_key(SectionedKey {"s"_s, "b"_s})}),
+            "a = 1\n\n[t]\nc = 1\n"_s);
+        CHECK_EQ(apply("[s]\n; keep me\nb = 1\n", Array {remove_key(SectionedKey {"s"_s, "b"_s})}),
+                 "[s]\n; keep me\n"_s);
+        CHECK_EQ(apply("[s]\nb = 1\n",
+                       Array {
+                           remove_key(SectionedKey {"s"_s, "b"_s}),
+                           set(SectionedKey {"s"_s, "c"_s}, (s64)2),
+                       }),
+                 "[s]\nc = 2\n"_s);
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestPreferences) {
     SUBCASE("read/write basics") {
 
@@ -1996,5 +2337,6 @@ TEST_CASE(TestPreferences) {
 TEST_REGISTRATION(RegisterPreferencesTests) {
     REGISTER_TEST(prefs::TestLegacyPreferences);
     REGISTER_TEST(prefs::TestLegacyPreferencesEscapedPaths);
+    REGISTER_TEST(prefs::TestApplyEditsToFileData);
     REGISTER_TEST(prefs::TestPreferences);
 }

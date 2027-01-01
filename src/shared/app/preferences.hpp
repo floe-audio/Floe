@@ -106,6 +106,23 @@ struct ReadResult {
 };
 ErrorCodeOr<ReadResult> ReadEntirePreferencesFile(String path, Arena& arena);
 
+enum class FileEditType : u8 {
+    SetKey, // Replaces all of the key's values.
+    AddValue,
+    RemoveValue,
+    RemoveKey, // The value is unused.
+};
+
+struct FileEdit {
+    FileEditType type;
+    Key key;
+    ValueUnion value {false};
+};
+
+// Changes only the lines that the edits are about. Everything else is kept exactly as it was: comments, blank
+// lines, ordering, and lines that we don't understand.
+String ApplyEditsToFileData(String file_data, Span<FileEdit const> edits, Arena& arena);
+
 ErrorCodeOr<void> WritePreferencesTable(PreferencesTable const& table, Writer& writer);
 ErrorCodeOr<void> WritePreferencesFile(PreferencesTable const& table,
                                        String path,
