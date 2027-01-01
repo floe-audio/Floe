@@ -1764,20 +1764,7 @@ void DrawList::AddPolylineGlow(Span<f32x2 const> points,
 
 #include "base/testing/test_framework.hpp"
 
-struct NullRenderer : public Renderer {
-    NullRenderer() : Renderer((TextureHandle)0) {}
-    ErrorCodeOr<void> Init(UiSize, void*, void*) override { return k_success; }
-    void Deinit() override {}
-    void OnResize(UiSize, void*) override {}
-    ErrorCodeOr<void> CreateFontTexture(FontAtlas&) override { return k_success; }
-    void DestroyFontTexture() override {}
-    ErrorCodeOr<TextureHandle> CreateTexture(TexturePixels pixels) override {
-        pixels.release(pixels.data, nullptr);
-        return invalid_texture;
-    }
-    void DestroyTexture(TextureHandle&) override {}
-    ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*, bool) override { return k_success; }
-};
+#include "renderer_null.hpp"
 
 struct DrawnGeometry {
     f32 coverage; // Opacity integrated over the area, in pixels.

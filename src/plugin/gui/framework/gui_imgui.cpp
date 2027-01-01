@@ -11,6 +11,7 @@
 
 #include "gui/framework/fonts.hpp"
 #include "gui_frame.hpp"
+#include "renderer_null.hpp"
 
 namespace imgui {
 
@@ -2682,18 +2683,6 @@ Context::TooltipBehaviour(Rect rect_in_window_coords, imgui::Id id, f64 settle_s
     };
 }
 
-struct TexteditTestRenderer : Renderer {
-    TexteditTestRenderer() : Renderer(TextureHandle {}) {}
-    ErrorCodeOr<void> Init(UiSize, void*, void*) override { return k_success; }
-    void Deinit() override {}
-    void OnResize(UiSize, void*) override {}
-    ErrorCodeOr<void> CreateFontTexture(FontAtlas&) override { return k_success; }
-    void DestroyFontTexture() override {}
-    ErrorCodeOr<TextureHandle> CreateTexture(TexturePixels) override { return TextureHandle {}; }
-    void DestroyTexture(TextureHandle&) override {}
-    ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*, bool) override { return k_success; }
-};
-
 TEST_CASE(TestTextedit) {
     constexpr f32 k_char_width = 10;
 
@@ -2706,7 +2695,7 @@ TEST_CASE(TestTextedit) {
     Fonts fonts {};
     fonts.Push(&font);
     DEFER { fonts.Pop(); };
-    TexteditTestRenderer renderer;
+    NullRenderer renderer;
     DrawList draw_list {renderer, fonts, tester.scratch_arena};
 
     Context imgui {tester.scratch_arena};
@@ -2798,7 +2787,7 @@ TEST_CASE(TestViewportOrder) {
     Fonts fonts {};
     fonts.Push(&font);
     DEFER { fonts.Pop(); };
-    TexteditTestRenderer renderer;
+    NullRenderer renderer;
 
     GuiFrameInput frame_input {};
     GuiFrameOutput frame_output {};

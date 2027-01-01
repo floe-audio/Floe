@@ -9,6 +9,7 @@
 
 #include "gui/framework/gui_frame.hpp"
 #include "gui/framework/image.hpp"
+#include "gui/framework/renderer_null.hpp"
 #include "servers/sample_library_server.hpp"
 
 OwnedImageBytes RenderWaveformImage(WaveformImageRender const& request) {
@@ -229,26 +230,11 @@ void Shutdown(WaveformImagesTable& table) {
 //
 //=================================================
 
-struct WaveformTestRenderer : Renderer {
-    WaveformTestRenderer() : Renderer((TextureHandle)0) {}
-    ErrorCodeOr<void> Init(UiSize, void*, void*) override { return k_success; }
-    void Deinit() override {}
-    void OnResize(UiSize, void*) override {}
-    ErrorCodeOr<void> CreateFontTexture(FontAtlas&) override { return k_success; }
-    void DestroyFontTexture() override {}
-    ErrorCodeOr<TextureHandle> CreateTexture(TexturePixels pixels) override {
-        pixels.release(pixels.data, nullptr);
-        return (TextureHandle)1;
-    }
-    void DestroyTexture(TextureHandle&) override {}
-    ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*, bool) override { return k_success; }
-};
-
 TEST_CASE(TestWaveformImages) {
     ThreadPool thread_pool;
     thread_pool.Init("waveforms", 1u);
 
-    WaveformTestRenderer renderer;
+    NullRenderer renderer;
     WaveformImagesTable table {
         .thread_pool = thread_pool,
         .renders {
