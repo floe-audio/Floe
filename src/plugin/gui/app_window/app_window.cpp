@@ -734,8 +734,7 @@ static void FinishScreenshotRequest(AppWindow& window, bool failed) {
 
 static void UpdateAndRender(AppWindow& window) {
     if (!window.renderer) return;
-    if constexpr (!IS_MACOS) // Doesn't seem to work on macOS.
-        if (!window.offscreen && !windowing::GetVisible(*window.view)) return;
+    if (!window.offscreen && !windowing::GetVisible(*window.view)) return;
 
     Stopwatch sw {};
     DEFER { LogIfSlow(sw, "GUI update"); };

@@ -598,6 +598,8 @@ Status windowing::Hide(View& view) {
     return Status::Success;
 }
 
+bool windowing::GetVisible(View const& view) { return VisibleWhenLastConfigured(view); }
+
 void windowing::FreeViewInternals(View& view) {
     Unrealize(view);
     if (view.impl->xim) XCloseIM(view.impl->xim);

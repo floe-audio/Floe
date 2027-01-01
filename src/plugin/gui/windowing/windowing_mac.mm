@@ -1291,6 +1291,11 @@ Status windowing::Show(View& view, ShowCommand command) {
     if (!view.impl->wrapper_view)
         if (auto const status = Realize(view); status != Status::Success) return status;
 
+    if ([view.impl->wrapper_view isHidden]) {
+        [view.impl->wrapper_view setHidden:NO];
+        [view.impl->draw_view setNeedsDisplay:YES];
+    }
+
     auto const window = [view.impl->wrapper_view window];
     if (![window isVisible]) {
         [window setIsVisible:YES];
@@ -1306,8 +1311,20 @@ Status windowing::Show(View& view, ShowCommand command) {
 }
 
 Status windowing::Hide(View& view) {
-    [view.impl->window setIsVisible:NO];
+    // When embedded, the window is the host's.
+    if (view.impl->window)
+        [view.impl->window setIsVisible:NO];
+    else
+        [view.impl->wrapper_view setHidden:YES];
     return Status::Success;
+}
+
+bool windowing::GetVisible(View const& view) {
+    if (view.impl->window) return VisibleWhenLastConfigured(view);
+
+    // When embedded, we aren't told when the host shows or hides its window.
+    auto const wrapper_view = view.impl->wrapper_view;
+    return wrapper_view && [[wrapper_view window] isVisible] && ![wrapper_view isHiddenOrHasHiddenAncestor];
 }
 
 void windowing::FreeViewInternals(View& view) {

@@ -185,6 +185,8 @@ Status windowing::Hide(View& view) {
     return Status::Success;
 }
 
+bool windowing::GetVisible(View const& view) { return VisibleWhenLastConfigured(view); }
+
 void windowing::FreeViewInternals(View& view) {
     view.graphics->destroy(view);
 

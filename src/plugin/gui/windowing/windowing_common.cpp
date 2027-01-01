@@ -94,7 +94,7 @@ void SetParent(View& view, NativeView parent) { view.parent = parent; }
 
 NativeView GetParent(View const& view) { return view.parent; }
 
-bool GetVisible(View const& view) {
+bool VisibleWhenLastConfigured(View const& view) {
     return (view.last_configure.style & k_view_style_mapped) &&
            !(view.last_configure.style & k_view_style_hidden);
 }
