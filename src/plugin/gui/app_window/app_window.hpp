@@ -149,7 +149,4 @@ bool NativeFilePickerOnClientMessage(AppWindow& window, uintptr data1, uintptr d
 // Called regularly from the GUI timer. Returns true to request the platform to update the GUI.
 bool PollNativeFilePicker(AppWindow& window);
 
-// Linux only
-int DisplayFd(windowing::View const& view);
-
 } // namespace native

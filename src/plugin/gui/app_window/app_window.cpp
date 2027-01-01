@@ -146,7 +146,7 @@ static void SetTimers(AppWindow& window, SetTimerType type) {
                             (clap_host_posix_fd_support const*)
                                 window.host.get_extension(&window.host, CLAP_EXT_POSIX_FD_SUPPORT);
                         posix_fd_extension && posix_fd_extension->register_fd) {
-                        auto const fd = native::DisplayFd(*window.view);
+                        auto const fd = windowing::GetEventFd(*window.view);
                         ASSERT(fd != -1);
                         if (posix_fd_extension->register_fd(&window.host, fd, CLAP_POSIX_FD_READ))
                             window.clap_posix_fd = fd;

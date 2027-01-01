@@ -512,9 +512,10 @@ void FreeView(View& view);
 // Windows, of the calling thread).
 Status Update(View& view, f64 timeout);
 
-// X11: a pointer to the view's Display. Each view has its own connection to the X server.
-// Other platforms: null.
-void* GetNativeDisplay(View const& view);
+// X11 only: for waiting for events along with other file descriptors. Each view has its own connection to the
+// X server. Events may have already been read from the socket, so check HasPendingEvents() before waiting.
+int GetEventFd(View const& view);
+bool HasPendingEvents(View& view);
 
 // The handle is opaque user data: it's not interpreted in any way.
 void SetHandle(View& view, void* handle);

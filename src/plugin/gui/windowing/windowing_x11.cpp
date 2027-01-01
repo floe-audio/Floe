@@ -266,7 +266,9 @@ ViewInternals* windowing::InitViewInternals() {
     return impl;
 }
 
-void* windowing::GetNativeDisplay(View const& view) { return view.impl->display; }
+int windowing::GetEventFd(View const& view) { return ConnectionNumber(view.impl->display); }
+
+bool windowing::HasPendingEvents(View& view) { return XPending(view.impl->display) > 0; }
 
 static Status PollX11Socket(View const& view, f64 timeout) {
     if (XPending(view.impl->display) > 0) return Status::Success;

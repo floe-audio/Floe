@@ -121,8 +121,6 @@ void windowing::InitApplication() {
     FreeLibrary(user32);
 }
 
-void* windowing::GetNativeDisplay(View const&) { return nullptr; }
-
 ViewInternals* windowing::InitViewInternals() { return Malloc::Instance().New<ViewInternals>(); }
 
 Status windowing::Realize(View& view) {

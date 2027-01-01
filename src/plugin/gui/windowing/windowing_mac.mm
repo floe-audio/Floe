@@ -1018,8 +1018,6 @@ void windowing::InitApplication() {
     [[NSApplication sharedApplication] setActivationPolicy:NSApplicationActivationPolicyRegular];
 }
 
-void* windowing::GetNativeDisplay(View const&) { return nullptr; }
-
 f64 windowing::GetTime() {
     mach_timebase_info_data_t base;
     mach_timebase_info(&base);

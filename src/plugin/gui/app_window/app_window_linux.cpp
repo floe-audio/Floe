@@ -6,13 +6,6 @@
 
 #include "app_window.hpp"
 
-//
-#define KeyCode XKeyCode
-#define Font    XFont
-#include <X11/Xlib.h>
-#undef KeyCode
-#undef Font
-
 struct NativeAppWindowState {
     bool picker;
 };
@@ -123,11 +116,6 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
             window.frame_state.file_picker_results.Append(window.file_picker_result_arena,
                                                           window.file_picker_result_arena.Clone(part));
     return k_success;
-}
-
-int DisplayFd(windowing::View const& view) {
-    auto display = (Display*)windowing::GetNativeDisplay(view);
-    return ConnectionNumber(display);
 }
 
 void InitNativeState(AppWindow& window) { window.native_state = new NativeAppWindowState {}; }

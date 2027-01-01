@@ -37,14 +37,6 @@
 
 #if IS_LINUX
 #include <poll.h>
-
-#define KeyCode XKeyCode
-#define Font    XFont
-#include <X11/Xlib.h>
-
-#include "plugin/gui/windowing/undef_x11_macros.h"
-#undef KeyCode
-#undef Font
 #endif
 
 // A very simple 'standalone' host for development purposes.
@@ -845,16 +837,16 @@ static windowing::Status UpdateGui(Standalone& standalone) {
     // On X11, Update only draws once its whole timeout has passed, which would delay the response to
     // every input. It also doesn't know about the plugin's own connection. So we do the waiting ourselves.
     auto* const inst = standalone.plugin_instance;
-    auto const display = (Display*)windowing::GetNativeDisplay(*standalone.gui_view);
 
     BoundedArray<pollfd, 5> poll_fds {};
-    Append(poll_fds, {.fd = ConnectionNumber(display), .events = POLLIN, .revents = 0});
+    Append(poll_fds, {.fd = windowing::GetEventFd(*standalone.gui_view), .events = POLLIN, .revents = 0});
     if (inst)
         for (auto const fd : inst->posix_fds)
             Append(poll_fds, {.fd = fd, .events = POLLIN, .revents = 0});
 
     // Xlib may have already read events from the socket.
-    auto const timeout_ms = XPending(display) ? 0 : (int)(k_max_wait_seconds * 1000);
+    auto const timeout_ms =
+        windowing::HasPendingEvents(*standalone.gui_view) ? 0 : (int)(k_max_wait_seconds * 1000);
     if (poll(poll_fds.data, poll_fds.size, timeout_ms) > 0 && inst) {
         auto const fd_ext =
             (clap_plugin_posix_fd_support const*)inst->plugin->get_extension(inst->plugin,
