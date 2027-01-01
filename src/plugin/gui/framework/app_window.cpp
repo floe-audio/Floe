@@ -1237,7 +1237,7 @@ ErrorCodeOr<void> Init(AppWindow& window) {
                            k_gui_aspect_ratio.height);
 
     windowing::SetHandle(*window.view, &window);
-    TRY(Required(windowing::SetEventFunc(*window.view, EventHandler)));
+    windowing::SetEventFunc(*window.view, EventHandler);
 
     window.renderer_backend = ChooseRendererBackend(false);
 
@@ -1246,7 +1246,7 @@ ErrorCodeOr<void> Init(AppWindow& window) {
     switch (window.renderer_backend) {
         case RendererBackend::OpenGl: {
             if constexpr (!IS_WINDOWS) {
-                TRY(Required(windowing::SetBackend(*window.view, windowing::GlBackend())));
+                windowing::SetBackend(*window.view, windowing::GlBackend());
                 TRY(Required(
                     windowing::SetViewHint(*window.view, windowing::ViewHint::ContextVersionMajor, 3)));
                 TRY(Required(
@@ -1264,7 +1264,7 @@ ErrorCodeOr<void> Init(AppWindow& window) {
         }
         case RendererBackend::Native:
         case RendererBackend::Direct3D9: {
-            TRY(Required(windowing::SetBackend(*window.view, windowing::StubBackend())));
+            windowing::SetBackend(*window.view, windowing::StubBackend());
             break;
         }
         case RendererBackend::Count: PanicIfReached();
@@ -1395,7 +1395,7 @@ ErrorCodeOr<void> SetParent(AppWindow& window, clap_window_t const& new_parent) 
 
     ASSERT(!windowing::GetNativeView(*window.view), "SetParent called after window realised");
     // NOTE: this must be called before Realize(), re-parenting is not supported.
-    TRY(Required(windowing::SetParent(*window.view, (uintptr)new_parent.ptr)));
+    windowing::SetParent(*window.view, (uintptr)new_parent.ptr);
 
     return k_success;
 }

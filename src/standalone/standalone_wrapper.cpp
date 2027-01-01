@@ -589,10 +589,11 @@ static ErrorCodeOr<void> CreateGuiView(Standalone& standalone) {
     TRY_WINDOWING(windowing::SetViewHint(*standalone.gui_view,
                                          windowing::ViewHint::ContextDebug,
                                          RUNTIME_SAFETY_CHECKS_ON));
-    TRY_WINDOWING(windowing::SetBackend(*standalone.gui_view, windowing::StubBackend()));
+    windowing::SetBackend(*standalone.gui_view, windowing::StubBackend());
     windowing::SetHandle(*standalone.gui_view, &standalone);
-    TRY_WINDOWING(windowing::SetEventFunc(*standalone.gui_view, OnEvent));
-    TRY_WINDOWING(windowing::SetViewString(*standalone.gui_view, windowing::StringHint::WindowTitle, "Floe"_s));
+    windowing::SetEventFunc(*standalone.gui_view, OnEvent);
+    TRY_WINDOWING(
+        windowing::SetViewString(*standalone.gui_view, windowing::StringHint::WindowTitle, "Floe"_s));
     return k_success;
 }
 

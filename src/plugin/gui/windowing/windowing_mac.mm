@@ -1471,23 +1471,6 @@ Status windowing::StopTimer(View& view, uintptr timer_id) {
 
 Status windowing::SendEvent(View& view, Event const& event) {
     switch (event.type) {
-        case EventType::Client: {
-            auto const copied_event = event;
-
-            auto const observer =
-                CFRunLoopObserverCreateWithHandler(nullptr,
-                                                   kCFRunLoopBeforeSources,
-                                                   false,
-                                                   0,
-                                                   ^(CFRunLoopObserverRef, CFRunLoopActivity) {
-                                                     DispatchEvent(view, copied_event);
-                                                   });
-
-            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
-            CFRelease(observer);
-            return Status::Success;
-        }
-
         case EventType::Close: [view.impl->window close]; return Status::Success;
 
         case EventType::Nothing:
@@ -1507,6 +1490,7 @@ Status windowing::SendEvent(View& view, Event const& event) {
         case EventType::ButtonRelease:
         case EventType::Motion:
         case EventType::Scroll:
+        case EventType::Client:
         case EventType::Timer:
         case EventType::LoopEnter:
         case EventType::LoopLeave:
@@ -1563,17 +1547,6 @@ static Status SetWindowSize(View& view, u32 width, u32 height) {
         [impl.draw_view setFrame:[impl.wrapper_view bounds]];
 
     return status;
-}
-
-Status windowing::SetPositionHint(View& view, PositionHint hint, int x, int y) {
-    constexpr int k_s16_min = SmallestRepresentableValue<s16>();
-    constexpr int k_s16_max = LargestRepresentableValue<s16>();
-    if (x <= k_s16_min || x > k_s16_max || y <= k_s16_min || y > k_s16_max) return Status::BadParameter;
-
-    view.position_hints[ToInt(hint)].x = (s16)x;
-    view.position_hints[ToInt(hint)].y = (s16)y;
-
-    return Status::Success;
 }
 
 Status windowing::SetSizeHint(View& view, SizeHint hint, u32 width, u32 height) {

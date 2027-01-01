@@ -838,17 +838,6 @@ static Status SetWindowSize(View const& view, u32 width, u32 height) {
         SetWindowPos(view.impl->hwnd, HWND_TOP, 0, 0, rect.right - rect.left, rect.bottom - rect.top, flags));
 }
 
-Status windowing::SetPositionHint(View& view, PositionHint hint, int x, int y) {
-    constexpr int k_s16_min = SmallestRepresentableValue<s16>();
-    constexpr int k_s16_max = LargestRepresentableValue<s16>();
-    if (x <= k_s16_min || x > k_s16_max || y <= k_s16_min || y > k_s16_max) return Status::BadParameter;
-
-    view.position_hints[ToInt(hint)].x = (s16)x;
-    view.position_hints[ToInt(hint)].y = (s16)y;
-
-    return Status::Success;
-}
-
 Status windowing::SetSizeHint(View& view, SizeHint hint, u32 width, u32 height) {
     auto const status = StoreSizeHint(view, hint, width, height);
 

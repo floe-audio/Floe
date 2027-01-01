@@ -389,6 +389,21 @@ Point windowing::GetAncestorCenter(View const& view) {
     };
 }
 
+static void DestroyWindowAndContext(View& view) {
+    auto& impl = *view.impl;
+    view.backend->destroy(view);
+
+    // The window might have already been destroyed by someone else.
+    if (impl.window) XDestroyWindow(impl.display, impl.window);
+    impl.window = k_x11_none;
+
+    XFreeColormap(impl.display, impl.colormap);
+    impl.colormap = k_x11_none;
+
+    XFree(impl.visual_info);
+    impl.visual_info = nullptr;
+}
+
 Status windowing::Realize(View& view) {
     auto& impl = *view.impl;
     auto const& atoms = view.impl->atoms;
@@ -444,13 +459,7 @@ Status windowing::Realize(View& view) {
 
     // Create the backend drawing context/surface.
     if (auto const status = view.backend->create(view); status != Status::Success) {
-        view.backend->destroy(view);
-        XDestroyWindow(display, impl.window);
-        impl.window = k_x11_none;
-        XFreeColormap(display, impl.colormap);
-        impl.colormap = k_x11_none;
-        XFree(impl.visual_info);
-        impl.visual_info = nullptr;
+        DestroyWindowAndContext(view);
         return status;
     }
 
@@ -553,18 +562,8 @@ Status windowing::Unrealize(View& view) {
         impl.xic = nullptr;
     }
 
-    if (view.backend) view.backend->destroy(view);
-
-    if (impl.window) {
-        XDestroyWindow(impl.display, impl.window);
-        impl.window = k_x11_none;
-    }
-    XFreeColormap(impl.display, impl.colormap);
-    impl.colormap = k_x11_none;
+    DestroyWindowAndContext(view);
     impl.mapped = false;
-
-    XFree(impl.visual_info);
-    impl.visual_info = nullptr;
 
     view.last_configure = {};
     ZeroMemory(&view.impl->pending_configure, sizeof(Event));
@@ -1732,17 +1731,6 @@ static Status SetWindowSize(View const& view, u32 width, u32 height) {
                                     XResizeWindow(view.impl->display, view.impl->window, width, height));
 }
 
-Status windowing::SetPositionHint(View& view, PositionHint hint, int x, int y) {
-    constexpr int k_s16_min = SmallestRepresentableValue<s16>();
-    constexpr int k_s16_max = LargestRepresentableValue<s16>();
-    if (x <= k_s16_min || x > k_s16_max || y <= k_s16_min || y > k_s16_max) return Status::BadParameter;
-
-    view.position_hints[ToInt(hint)].x = (s16)x;
-    view.position_hints[ToInt(hint)].y = (s16)y;
-
-    return Status::Success;
-}
-
 Status windowing::SetSizeHint(View& view, SizeHint hint, u32 width, u32 height) {
     auto const status = StoreSizeHint(view, hint, width, height);
     if (status != Status::Success) return status;
@@ -2144,7 +2132,7 @@ TEST_CASE(TestX11Windowing) {
     SetViewString(view, StringHint::ClassName, "FloeWindowingTest"_s);
     SetSizeHint(view, SizeHint::Default, 200, 200);
     SetPositionHint(view, PositionHint::Default, 0, 0);
-    REQUIRE(SetParent(view, (NativeView)host_window) == Status::Success);
+    SetParent(view, (NativeView)host_window);
     CHECK(SetAcceptsFileDrops(view, true) == Status::Failure);
     REQUIRE(Realize(view) == Status::Success);
     source.target = (Window)GetNativeView(view);

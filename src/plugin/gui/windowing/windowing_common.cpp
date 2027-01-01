@@ -59,15 +59,9 @@ void SetHandle(View& view, void* handle) { view.handle = handle; }
 
 void* GetHandle(View const& view) { return view.handle; }
 
-Status SetBackend(View& view, Backend const& backend) {
-    view.backend = &backend;
-    return Status::Success;
-}
+void SetBackend(View& view, Backend const& backend) { view.backend = &backend; }
 
-Status SetEventFunc(View& view, EventFunc event_func) {
-    view.event_func = event_func;
-    return Status::Success;
-}
+void SetEventFunc(View& view, EventFunc event_func) { view.event_func = event_func; }
 
 Status SetViewHint(View& view, ViewHint hint, int value) {
     if (value == k_hint_dont_care) {
@@ -105,10 +99,7 @@ Status SetViewString(View& view, StringHint key, String value) {
     return key == StringHint::WindowTitle ? UpdateWindowTitle(view) : Status::Success;
 }
 
-Status SetParent(View& view, NativeView parent) {
-    view.parent = parent;
-    return Status::Success;
-}
+void SetParent(View& view, NativeView parent) { view.parent = parent; }
 
 NativeView GetParent(View const& view) { return view.parent; }
 
@@ -150,6 +141,13 @@ Point GetInitialPosition(View const& view, Area size) {
         .x = (s16)(center.x - (size.width / 2)),
         .y = (s16)(center.y - (size.height / 2)),
     };
+}
+
+Status SetPositionHint(View& view, PositionHint hint, int x, int y) {
+    if (x <= k_s16_min || x > k_s16_max || y <= k_s16_min || y > k_s16_max) return Status::BadParameter;
+
+    view.position_hints[ToInt(hint)] = {.x = (s16)x, .y = (s16)y};
+    return Status::Success;
 }
 
 Status StoreSizeHint(View& view, SizeHint hint, u32 width, u32 height) {
@@ -223,10 +221,6 @@ Status DispatchSimpleEvent(View& view, EventType type) {
     return DispatchEvent(view, event);
 }
 
-static bool MustConfigure(View const& view, ConfigureEvent const& configure) {
-    return !MemoryIsEqual(&configure, &view.last_configure, sizeof(ConfigureEvent));
-}
-
 // The stage checks are for development only: this is called from OS callbacks, which a panic mustn't
 // unwind through.
 Status DispatchEvent(View& view, Event const& event) {
@@ -258,7 +252,7 @@ Status DispatchEvent(View& view, Event const& event) {
             break;
 
         case EventType::Configure:
-            if (MustConfigure(view, event.configure)) {
+            if (event.configure != view.last_configure) {
                 event_status = view.event_func(view, event);
                 view.last_configure = event.configure;
             }

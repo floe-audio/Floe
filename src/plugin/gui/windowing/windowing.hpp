@@ -50,7 +50,6 @@ enum class StringHint : u8 {
 // Events
 // =========================================================================================================
 
-// u32 rather than u8 so that the event structs have no padding: they are compared bytewise.
 enum class EventType : u8 {
     Nothing,
 
@@ -134,6 +133,8 @@ struct ConfigureEvent {
     u16 width;
     u16 height;
     ViewStyleFlags style;
+
+    bool operator==(ConfigureEvent const& other) const = default;
 };
 
 // The graphics context is active, and the view must draw the entire region. The contents of the region are
@@ -541,9 +542,9 @@ void SetHandle(View& view, void* handle);
 void* GetHandle(View const& view);
 
 // Must be called before Realize().
-Status SetBackend(View& view, Backend const& backend);
+void SetBackend(View& view, Backend const& backend);
 
-Status SetEventFunc(View& view, EventFunc event_func);
+void SetEventFunc(View& view, EventFunc event_func);
 
 // Only has an effect when called before Realize().
 Status SetViewHint(View& view, ViewHint hint, int value);
@@ -563,7 +564,7 @@ Status SetPositionHint(View& view, PositionHint hint, int x, int y);
 Status SetSizeHint(View& view, SizeHint hint, u32 width, u32 height);
 
 // Embeds the view in an existing window. Must be called before Realize(): reparenting is not supported.
-Status SetParent(View& view, NativeView parent);
+void SetParent(View& view, NativeView parent);
 
 // Returns the parent window that this view is embedded in, or 0.
 NativeView GetParent(View const& view);
@@ -669,11 +670,13 @@ Status StartTimer(View& view, uintptr id, f64 timeout);
 // Returns Failure if timers are not supported by the system, UnknownError if stopping the timer failed.
 Status StopTimer(View& view, uintptr id);
 
-// Sends an event to a view via the window system, to be delivered via the event loop like other events. Only
-// Client events are supported on all platforms.
+// Sends an event to a view via the window system, to be delivered via the event loop like other events.
 //
-// X11: an Expose event can be sent, which is similar to calling ObscureView() but always sends a message to
-// the X server, even when called in an event handler.
+// - Client events: X11 and Windows.
+// - Close events: all platforms.
+// - Expose events: X11. It's similar to calling ObscureView() but always sends a message to the X server,
+// even
+//   when called in an event handler.
 //
 // Returns Unsupported if sending events of this type is not supported, UnknownError if sending failed.
 Status SendEvent(View& view, Event const& event);
