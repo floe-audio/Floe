@@ -297,6 +297,9 @@ MatchValues(Key const& key, Value const* value_list, Descriptor const& descripto
 struct Preferences : PreferencesTable {
     Arena arena {PageAllocator::Instance()};
     PathPool path_pool {};
+
+    // Where the file is read from and saved to. Set by Init: the first of its possible paths.
+    String path {};
     Value* free_values {};
 
     // We use track the last modified time so we can detect if the file has been changed externally or by our
@@ -404,7 +407,8 @@ void ReplacePreferences(Preferences& preferences,
                         ReplaceOptions options = {});
 
 // Inits the object. Reads and parses the file. possible_paths should be sorted in order of preference. The
-// first is the most preferred. Returns the index of the path that was used, or nullopt if no path was used.
+// first is the most preferred, and is where changes are saved. Returns the index of the path that was used,
+// or nullopt if no path was used.
 // If the first path exists but can't be read then no path is used, and read_error is set.
 Optional<usize> Init(Preferences& preferences, Span<String const> possible_paths);
 void Deinit(Preferences& preferences);
@@ -446,7 +450,6 @@ void CreateFileIfNeeded(Preferences& preferences);
 
 struct PollForExternalChangesOptions {
     bool ignore_rate_limiting {};
-    Optional<String> override_write_path {};
 };
 
 void PollForExternalChanges(Preferences& preferences, PollForExternalChangesOptions options = {});

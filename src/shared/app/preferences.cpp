@@ -1192,6 +1192,8 @@ static void UpdateFileProblems(Preferences& prefs, String file_data) {
 
 Optional<usize> Init(Preferences& prefs, Span<String const> possible_paths) {
     ASSERT(prefs.size == 0, "already init");
+    ASSERT(possible_paths.size);
+    prefs.path = prefs.arena.Clone(possible_paths[0]);
 
     Optional<usize> path_index_loaded {};
     for (auto const [index, path] : Enumerate(possible_paths)) {
@@ -1251,11 +1253,12 @@ constexpr auto k_new_file_header =
 
 Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Arena& arena) {
     if (!FileWriteNeeded(prefs)) return k_nullopt;
+    ASSERT(prefs.path.size);
     prefs.write_to_file_needed = false;
     prefs.write_in_progress = true;
 
     FileWrite result {
-        .path = arena.Clone(PreferencesFilepath()),
+        .path = arena.Clone(prefs.path),
         .arena = &arena,
         .last_modified_ns = NanosecondsSinceEpoch(),
         .previous_last_modified_ns = prefs.last_known_file_modified_time,
@@ -1358,7 +1361,7 @@ void OnFileWriteFinished(Preferences& prefs,
 
 void CreateFileIfNeeded(Preferences& prefs) {
     if (prefs.write_in_progress) return;
-    if (auto const type = GetFileType(PreferencesFilepath());
+    if (auto const type = GetFileType(prefs.path);
         type.HasValue() || type.Error() != FilesystemError::PathDoesNotExist)
         return;
     prefs.write_to_file_needed = true;
@@ -1457,7 +1460,7 @@ void PollForExternalChanges(Preferences& prefs, PollForExternalChangesOptions op
             return;
         DEFER { prefs.last_watcher_poll_time = TimePoint::Now(); };
         DEFER { prefs.watcher_scratch.Reset(); };
-        ReloadFromFile(prefs, options.override_write_path.ValueOr(PreferencesFilepath()));
+        ReloadFromFile(prefs, prefs.path);
         return;
     }
 
@@ -1467,7 +1470,8 @@ void PollForExternalChanges(Preferences& prefs, PollForExternalChangesOptions op
         if ((prefs.last_watcher_poll_time + k_file_watcher_poll_interval_seconds) > TimePoint::Now()) return;
     DEFER { prefs.last_watcher_poll_time = TimePoint::Now(); };
 
-    auto const path = options.override_write_path.ValueOr(PreferencesFilepath());
+    ASSERT(prefs.path.size);
+    auto const path = prefs.path;
     auto const dir = *path::Directory(path);
 
     DirectoryToWatch const watch_dir {
@@ -2136,7 +2140,7 @@ TEST_CASE(TestPreferences) {
         SetValue(prefs, "key1"_s, "unsaved"_s, {.clone_key_string = true});
         CHECK(!TakeFileWriteIfNeeded(prefs, tester.scratch_arena));
 
-        PollForExternalChanges(prefs, {.ignore_rate_limiting = true, .override_write_path = filepath});
+        PollForExternalChanges(prefs, {.ignore_rate_limiting = true});
         CHECK(prefs.read_error);
         CHECK_EQ(*LookupString(prefs, "key1"_s), "unsaved"_s);
 
@@ -2144,7 +2148,7 @@ TEST_CASE(TestPreferences) {
 
         SUBCASE("file restored") {
             TRY(WriteFile(filepath, "key1 = value1\nkey2 = value2\n"_s));
-            PollForExternalChanges(prefs, {.ignore_rate_limiting = true, .override_write_path = filepath});
+            PollForExternalChanges(prefs, {.ignore_rate_limiting = true});
             CHECK(!prefs.read_error);
             CHECK_EQ(*LookupString(prefs, "key1"_s), "unsaved"_s);
             CHECK_EQ(*LookupString(prefs, "key2"_s), "value2"_s);
@@ -2152,7 +2156,7 @@ TEST_CASE(TestPreferences) {
         }
 
         SUBCASE("file removed") {
-            PollForExternalChanges(prefs, {.ignore_rate_limiting = true, .override_write_path = filepath});
+            PollForExternalChanges(prefs, {.ignore_rate_limiting = true});
             CHECK(!prefs.read_error);
             CHECK_EQ(*LookupString(prefs, "key1"_s), "unsaved"_s);
             CHECK(FileWriteNeeded(prefs));
@@ -2166,10 +2170,10 @@ TEST_CASE(TestPreferences) {
 
         auto const folder = tests::TempFilename(tester);
         auto const filepath = path::Join(tester.scratch_arena, Array {folder, "prefs.ini"_s});
+        prefs.path = filepath;
 
         auto write = TakeFileWriteIfNeeded(prefs, tester.scratch_arena);
         REQUIRE(write);
-        write->path = filepath;
         CHECK(!FileWriteNeeded(prefs));
 
         SUBCASE("unsaved changes are kept") {
@@ -2187,7 +2191,6 @@ TEST_CASE(TestPreferences) {
             TRY(CreateDirectory(folder));
             write = TakeFileWriteIfNeeded(prefs, tester.scratch_arena);
             REQUIRE(write);
-            write->path = filepath;
             OnFileWriteFinished(prefs, *write, PerformFileWrite(*write));
             CHECK(!prefs.write_error);
             CHECK(!FileWriteNeeded(prefs));
@@ -2207,7 +2210,6 @@ TEST_CASE(TestPreferences) {
 
             write = TakeFileWriteIfNeeded(prefs, tester.scratch_arena);
             REQUIRE(write);
-            write->path = filepath;
             OnFileWriteFinished(prefs, *write, PerformFileWrite(*write));
             CHECK_EQ(TRY(ReadEntireFile(filepath, tester.scratch_arena)),
                      "key1 = value1\nkey2 = value3\nlist = a\nlist = b\n"_s);
@@ -2235,7 +2237,6 @@ TEST_CASE(TestPreferences) {
         auto const save = [&](Preferences& prefs) {
             auto write = TakeFileWriteIfNeeded(prefs, tester.scratch_arena);
             REQUIRE(write);
-            write->path = filepath;
             auto const outcome = PerformFileWrite(*write);
             REQUIRE(outcome.HasValue());
             OnFileWriteFinished(prefs, *write, outcome);
@@ -2276,15 +2277,14 @@ TEST_CASE(TestPreferences) {
 
         SUBCASE("an external change is loaded while we have unsaved changes") {
             // The first poll starts the watcher.
-            PollForExternalChanges(prefs2, {.ignore_rate_limiting = true, .override_write_path = filepath});
+            PollForExternalChanges(prefs2, {.ignore_rate_limiting = true});
 
             SetValue(prefs1, "shared"_s, (s64)5);
             save(prefs1);
             AddValue(prefs2, "favourite"_s, (s64)3);
 
             for (auto _ : Range(25)) {
-                PollForExternalChanges(prefs2,
-                                       {.ignore_rate_limiting = true, .override_write_path = filepath});
+                PollForExternalChanges(prefs2, {.ignore_rate_limiting = true});
                 if (LookupInt(prefs2, "shared"_s) == 5) break;
                 SleepThisThread(1);
             }
@@ -2332,7 +2332,7 @@ TEST_CASE(TestPreferences) {
         CHECK_EQ(*LookupString(prefs, "key2"_s), "value2"_s);
 
         auto const last_know_modified_time = prefs.last_known_file_modified_time;
-        PollForExternalChanges(prefs, {.ignore_rate_limiting = true, .override_write_path = filepath});
+        PollForExternalChanges(prefs, {.ignore_rate_limiting = true});
         CHECK(!prefs.write_to_file_needed);
         CHECK_EQ(last_know_modified_time, prefs.last_known_file_modified_time);
 
@@ -2364,7 +2364,7 @@ TEST_CASE(TestPreferences) {
 
         for (auto _ : Range(25)) {
             CHECK(!prefs.write_to_file_needed);
-            PollForExternalChanges(prefs, {.ignore_rate_limiting = true, .override_write_path = filepath});
+            PollForExternalChanges(prefs, {.ignore_rate_limiting = true});
             if (prefs.size != 2) break;
             SleepThisThread(1); // wait for the file watcher to pick up the change
         }
@@ -2384,7 +2384,7 @@ TEST_CASE(TestPreferences) {
         }
 
         for (auto _ : Range(25)) {
-            PollForExternalChanges(prefs, {.ignore_rate_limiting = true, .override_write_path = filepath});
+            PollForExternalChanges(prefs, {.ignore_rate_limiting = true});
             CHECK(!prefs.write_to_file_needed);
             if (LookupString(prefs, "key1"_s) == "value4"_s) break;
             SleepThisThread(1); // wait for the file watcher to pick up the change
