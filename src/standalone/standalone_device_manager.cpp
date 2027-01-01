@@ -435,7 +435,15 @@ static void ActivatePluginAndStartAudio(DeviceManager& dm) {
     if (ma_device_start(&*dm.audio.stream.device) != MA_SUCCESS) {
         CloseAudio(dm);
         ReportAudioError(dm, dm.audio.selected_name, "Could not start the audio device."_s);
+        return;
     }
+
+    // We don't log the device's name because it can contain a person's name.
+    LogInfo(ModuleName::Standalone,
+            "audio started: {}, sample rate: {}, period: {} frames",
+            FromNullTerminated(ma_get_backend_name(dm.audio.context.backend)),
+            dm.audio.stream.device->sampleRate,
+            dm.audio.stream.device->playback.internalPeriodSizeInFrames);
 }
 
 static void CloseMidiStream(DeviceManager::Midi::Stream& stream) {
