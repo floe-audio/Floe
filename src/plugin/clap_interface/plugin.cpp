@@ -1628,7 +1628,13 @@ static bool ClapActivate(const struct clap_plugin* plugin,
         DEFER { LeaveLogicalMainThread(); };
         if (!Check(floe, floe.initialised, k_func, "not initialised")) return false;
 
-        LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func);
+        LogClapFunction(floe,
+                        ClapFunctionType::NonRecurring,
+                        k_func,
+                        "sample rate: {.0}, block size: {} to {}",
+                        sample_rate,
+                        min_frames_count,
+                        max_frames_count);
 
         if (floe.active) return true;
 
