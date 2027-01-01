@@ -75,6 +75,7 @@ struct ModalTabConfig {
     Optional<String> icon;
     String text;
     ModalTabIndex index;
+    String tooltip {};
 };
 
 struct ModalTabBarConfig {
@@ -180,3 +181,27 @@ void SearchBox(GuiBuilder& builder,
                Box parent,
                SearchBoxOptions const& options,
                u64 id_extra = SourceLocationHash());
+
+// Settings rows: a label column on the left, with the controls it describes in a column on the right. Put
+// SettingsSectionDivider between rows that aren't related.
+constexpr f32 k_settings_lhs_width = 190.0f;
+constexpr f32 k_settings_options_gap = 5.0f;
+constexpr f32 k_settings_section_gap = 12.0f;
+
+Box SettingsRow(GuiBuilder& builder, Box parent, u64 id_extra = SourceLocationHash());
+
+// The label is centred on the first control of its row.
+void SettingsLhsText(GuiBuilder& builder,
+                     Box parent,
+                     String text,
+                     f32 first_control_height,
+                     u64 id_extra = SourceLocationHash());
+
+Box SettingsRhsColumn(GuiBuilder& builder, Box parent, f32 gap, u64 id_extra = SourceLocationHash());
+
+void SettingsRhsText(GuiBuilder& builder, Box parent, String text, u64 id_extra = SourceLocationHash());
+
+// Rows that belong together, without a divider between them.
+Box SettingsRowGroup(GuiBuilder& builder, Box parent, u64 id_extra = SourceLocationHash());
+
+void SettingsSectionDivider(GuiBuilder& builder, Box parent, u64 id_extra = SourceLocationHash());

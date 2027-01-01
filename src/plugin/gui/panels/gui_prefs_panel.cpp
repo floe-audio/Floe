@@ -23,80 +23,8 @@
 #include "gui/framework/gui_frame.hpp"
 #include "gui/framework/layout.hpp"
 
-constexpr f32 k_lhs_width = 190.0f;
 constexpr f32 k_button_height = k_font_body_size + (k_button_padding_y * 2);
 constexpr f32 k_int_field_height = 20.0f;
-constexpr f32 k_options_gap = 5.0f;
-constexpr f32 k_section_gap = 12.0f;
-
-// The label is centred on the first control of its row.
-static void PreferencesLhsTextWidget(GuiBuilder& builder,
-                                     Box parent,
-                                     String text,
-                                     f32 first_control_height,
-                                     u64 id_extra = SourceLocationHash()) {
-    DoBox(builder,
-          parent,
-          {
-              .id_extra = id_extra,
-              .text = text,
-              .font = FontType::Body,
-              .text_justify = TextJustification::CentredLeft,
-              .size = {k_lhs_width, first_control_height},
-          });
-}
-
-static void PreferencesSectionDivider(GuiBuilder& builder, Box parent, u64 id_extra = SourceLocationHash()) {
-    DoModalDivider(builder, parent, {.horizontal = true, .subtle = true}, id_extra);
-}
-
-// Rows that belong together, without a divider between them.
-static Box PreferencesRowGroup(GuiBuilder& builder, Box parent, u64 id_extra = SourceLocationHash()) {
-    return DoBox(builder,
-                 parent,
-                 {
-                     .id_extra = id_extra,
-                     .size = {k_fill, k_hug},
-                     .gap = k_medium_gap,
-                     .direction = Direction::Column,
-                 });
-}
-
-static void
-PreferencesRhsText(GuiBuilder& builder, Box parent, String text, u64 id_extra = SourceLocationHash()) {
-    DoBox(builder,
-          parent,
-          {
-              .id_extra = id_extra,
-              .text = text,
-              .font = FontType::BodyItalic,
-              .text_colour = Col {.c = Col::Subtext0},
-          });
-}
-
-static Box PreferencesRow(GuiBuilder& builder, Box parent, u64 id_extra = SourceLocationHash()) {
-    return DoBox(builder,
-                 parent,
-                 {
-                     .id_extra = id_extra,
-                     .size = {k_fill, k_hug},
-                     .direction = Direction::Row,
-                     .cross_align = CrossAlign::Start,
-                 });
-}
-
-static Box
-PreferencesRhsColumn(GuiBuilder& builder, Box parent, f32 gap, u64 id_extra = SourceLocationHash()) {
-    return DoBox(builder,
-                 parent,
-                 {
-                     .id_extra = id_extra,
-                     .size = {k_fill, k_hug},
-                     .gap = gap,
-                     .direction = Direction::Column,
-                     .cross_align = CrossAlign::Start,
-                 });
-}
 
 struct FolderSelectorResult {
     bool delete_pressed;
@@ -181,7 +109,7 @@ static FolderSelectorResult PreferencesFolderSelector(GuiBuilder& builder,
               })
             .button_fired;
 
-    if (subtext.size) PreferencesRhsText(builder, container, subtext);
+    if (subtext.size) SettingsRhsText(builder, container, subtext);
 
     return result;
 }
@@ -236,29 +164,29 @@ static void FolderPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext&
                             {
                                 .size = k_fill,
                                 .padding = {.lrtb = k_default_spacing},
-                                .gap = k_section_gap,
+                                .gap = k_settings_section_gap,
                                 .direction = Direction::Column,
                             });
 
     for (auto const scan_folder_type : EnumIterator<ScanFolderType>()) {
         builder.imgui.PushId((u64)scan_folder_type);
         DEFER { builder.imgui.PopId(); };
-        if (ToInt(scan_folder_type) != 0) PreferencesSectionDivider(builder, root);
-        auto const row = PreferencesRow(builder, root);
-        PreferencesLhsTextWidget(builder,
-                                 row,
-                                 ({
-                                     String s;
-                                     switch ((ScanFolderType)scan_folder_type) {
-                                         case ScanFolderType::Libraries: s = "Sample library folders"; break;
-                                         case ScanFolderType::Presets: s = "Preset folders"; break;
-                                         case ScanFolderType::Count: PanicIfReached();
-                                     }
-                                     s;
-                                 }),
-                                 k_button_height);
+        if (ToInt(scan_folder_type) != 0) SettingsSectionDivider(builder, root);
+        auto const row = SettingsRow(builder, root);
+        SettingsLhsText(builder,
+                        row,
+                        ({
+                            String s;
+                            switch ((ScanFolderType)scan_folder_type) {
+                                case ScanFolderType::Libraries: s = "Sample library folders"; break;
+                                case ScanFolderType::Presets: s = "Preset folders"; break;
+                                case ScanFolderType::Count: PanicIfReached();
+                            }
+                            s;
+                        }),
+                        k_button_height);
 
-        auto const rhs_column = PreferencesRhsColumn(builder, row, k_medium_gap);
+        auto const rhs_column = SettingsRhsColumn(builder, row, k_medium_gap);
 
         Array<char, 200> subtext_storage;
         FixedWriter subtext {subtext_storage};
@@ -425,30 +353,28 @@ static void PackagesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContex
                             {
                                 .size = k_fill,
                                 .padding = {.lrtb = k_default_spacing},
-                                .gap = k_section_gap,
+                                .gap = k_settings_section_gap,
                                 .direction = Direction::Column,
                             });
 
-    auto const install_folders = PreferencesRowGroup(builder, root);
+    auto const install_folders = SettingsRowGroup(builder, root);
     for (auto const scan_folder_type : EnumIterator<ScanFolderType>()) {
         builder.imgui.PushId((u64)scan_folder_type);
         DEFER { builder.imgui.PopId(); };
 
-        auto const row = PreferencesRow(builder, install_folders);
-        PreferencesLhsTextWidget(builder,
-                                 row,
-                                 ({
-                                     String s;
-                                     switch ((ScanFolderType)scan_folder_type) {
-                                         case ScanFolderType::Libraries:
-                                             s = "Sample library install folder";
-                                             break;
-                                         case ScanFolderType::Presets: s = "Preset install folder"; break;
-                                         case ScanFolderType::Count: PanicIfReached();
-                                     }
-                                     s;
-                                 }),
-                                 k_button_height);
+        auto const row = SettingsRow(builder, install_folders);
+        SettingsLhsText(builder,
+                        row,
+                        ({
+                            String s;
+                            switch ((ScanFolderType)scan_folder_type) {
+                                case ScanFolderType::Libraries: s = "Sample library install folder"; break;
+                                case ScanFolderType::Presets: s = "Preset install folder"; break;
+                                case ScanFolderType::Count: PanicIfReached();
+                            }
+                            s;
+                        }),
+                        k_button_height);
 
         auto const popup_id = builder.imgui.MakeId(ToInt(scan_folder_type));
 
@@ -484,14 +410,14 @@ static void PackagesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContex
                           });
     }
 
-    PreferencesSectionDivider(builder, root);
+    SettingsSectionDivider(builder, root);
 
     Box last_row;
     {
-        auto const row = PreferencesRow(builder, root);
+        auto const row = SettingsRow(builder, root);
         last_row = row;
-        PreferencesLhsTextWidget(builder, row, "Install", k_button_height);
-        auto const rhs = PreferencesRhsColumn(builder, row, k_options_gap);
+        SettingsLhsText(builder, row, "Install", k_button_height);
+        auto const rhs = SettingsRhsColumn(builder, row, k_settings_options_gap);
         if (!context.package_install_jobs.Full()) {
             auto const button_container = DoBox(builder, rhs, {});
             if (TextButton(builder,
@@ -504,7 +430,7 @@ static void PackagesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContex
                 builder.imgui.RegisterNamedRect("prefs-install.install-button"_s,
                                                 builder.imgui.ViewportRectToWindowRect(*r));
         }
-        PreferencesRhsText(builder, rhs, "Install libraries and presets from a package file");
+        SettingsRhsText(builder, rhs, "Install libraries and presets from a package file");
     }
 
     if (auto const r = BoxRect(builder, last_row))
@@ -563,15 +489,15 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
                             {
                                 .size = k_fill,
                                 .padding = {.lrtb = k_default_spacing},
-                                .gap = k_section_gap,
+                                .gap = k_settings_section_gap,
                                 .direction = Direction::Column,
                             });
 
     {
-        auto const style_row = PreferencesRow(builder, root);
+        auto const style_row = SettingsRow(builder, root);
 
-        PreferencesLhsTextWidget(builder, style_row, "UI", k_int_field_height);
-        auto const options_rhs_column = PreferencesRhsColumn(builder, style_row, k_options_gap);
+        SettingsLhsText(builder, style_row, "UI", k_int_field_height);
+        auto const options_rhs_column = SettingsRhsColumn(builder, style_row, k_settings_options_gap);
 
         for (auto const gui_setting : EnumIterator<GuiPreference>()) {
             auto const desc = SettingDescriptor(gui_setting);
@@ -609,15 +535,15 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
         }
     }
 
-    PreferencesSectionDivider(builder, root);
+    SettingsSectionDivider(builder, root);
 
     {
-        auto const default_preset_row = PreferencesRow(builder, root);
+        auto const default_preset_row = SettingsRow(builder, root);
 
-        PreferencesLhsTextWidget(builder, default_preset_row, "Default Preset", k_button_height);
+        SettingsLhsText(builder, default_preset_row, "Default Preset", k_button_height);
 
-        auto const rhs = PreferencesRhsColumn(builder, default_preset_row, 8);
-        auto const value_column = PreferencesRhsColumn(builder, rhs, k_small_gap);
+        auto const rhs = SettingsRhsColumn(builder, default_preset_row, 8);
+        auto const value_column = SettingsRhsColumn(builder, rhs, k_small_gap);
 
         auto const default_preset = ResolveDefaultPreset(context.prefs);
 
@@ -666,7 +592,7 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
             }
 
             if (!default_preset->is_user_set)
-                PreferencesRhsText(builder, value_column, "Suggested by an installed preset bank"_s);
+                SettingsRhsText(builder, value_column, "Suggested by an installed preset bank"_s);
         }
 
         // Setting the default to a preset you're not currently playing is done from the preset browser's
@@ -687,25 +613,25 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
         }
     }
 
-    PreferencesSectionDivider(builder, root);
+    SettingsSectionDivider(builder, root);
 
     {
-        auto const autosave_row = PreferencesRow(builder, root);
+        auto const autosave_row = SettingsRow(builder, root);
 
-        PreferencesLhsTextWidget(builder, autosave_row, "Autosave", k_int_field_height);
-        auto const options_rhs_column = PreferencesRhsColumn(builder, autosave_row, k_options_gap);
+        SettingsLhsText(builder, autosave_row, "Autosave", k_int_field_height);
+        auto const options_rhs_column = SettingsRhsColumn(builder, autosave_row, k_settings_options_gap);
 
         for (auto const autosave_setting : EnumIterator<AutosaveSetting>())
             Setting(builder, context, options_rhs_column, SettingDescriptor(autosave_setting));
     }
 
-    PreferencesSectionDivider(builder, root);
+    SettingsSectionDivider(builder, root);
 
     {
-        auto const updates_row = PreferencesRow(builder, root);
+        auto const updates_row = SettingsRow(builder, root);
 
-        PreferencesLhsTextWidget(builder, updates_row, "Updates", k_icon_button_size);
-        auto const options_rhs_column = PreferencesRhsColumn(builder, updates_row, k_options_gap);
+        SettingsLhsText(builder, updates_row, "Updates", k_icon_button_size);
+        auto const options_rhs_column = SettingsRhsColumn(builder, updates_row, k_settings_options_gap);
 
         Setting(builder, context, options_rhs_column, check_for_update::CheckAllowedPrefDescriptor());
 
@@ -718,13 +644,13 @@ static void GeneralPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
         Setting(builder, context, dependent_option, check_for_update::CheckBetaPrefDescriptor());
     }
 
-    PreferencesSectionDivider(builder, root);
+    SettingsSectionDivider(builder, root);
 
     {
-        auto const misc_row = PreferencesRow(builder, root);
+        auto const misc_row = SettingsRow(builder, root);
 
-        PreferencesLhsTextWidget(builder, misc_row, "General", k_icon_button_size);
-        auto const options_rhs_column = PreferencesRhsColumn(builder, misc_row, k_options_gap);
+        SettingsLhsText(builder, misc_row, "General", k_icon_button_size);
+        auto const options_rhs_column = SettingsRhsColumn(builder, misc_row, k_settings_options_gap);
 
         Setting(builder, context, options_rhs_column, IsOnlineReportingDisabledDescriptor());
         if (k_num_experimental_parameters)
@@ -773,11 +699,11 @@ static void DevicesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
                             {
                                 .size = k_fill,
                                 .padding = {.lrtb = k_default_spacing},
-                                .gap = k_section_gap,
+                                .gap = k_settings_section_gap,
                                 .direction = Direction::Column,
                             });
 
-    auto const audio_rows = PreferencesRowGroup(builder, root);
+    auto const audio_rows = SettingsRowGroup(builder, root);
     struct DeviceRow {
         HostDeviceType type;
         String label;
@@ -789,9 +715,9 @@ static void DevicesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
         builder.imgui.PushId((u64)device_row.type);
         DEFER { builder.imgui.PopId(); };
 
-        auto const row = PreferencesRow(builder, audio_rows);
-        PreferencesLhsTextWidget(builder, row, device_row.label, k_button_height);
-        auto const rhs = PreferencesRhsColumn(builder, row, k_options_gap);
+        auto const row = SettingsRow(builder, audio_rows);
+        SettingsLhsText(builder, row, device_row.label, k_button_height);
+        auto const rhs = SettingsRhsColumn(builder, row, k_settings_options_gap);
 
         HostDeviceInfo current {};
         if (host->current_device) host->current_device(host, device_row.type, &current);
@@ -822,16 +748,16 @@ static void DevicesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
                 });
 
         if (host->device_has_error && host->device_has_error(host, device_row.type))
-            PreferencesRhsText(builder, rhs, "Device unavailable"_s);
+            SettingsRhsText(builder, rhs, "Device unavailable"_s);
     }
 
-    PreferencesSectionDivider(builder, root);
+    SettingsSectionDivider(builder, root);
 
-    auto const midi_rows = PreferencesRowGroup(builder, root);
+    auto const midi_rows = SettingsRowGroup(builder, root);
     {
-        auto const row = PreferencesRow(builder, midi_rows);
-        PreferencesLhsTextWidget(builder, row, "MIDI inputs", k_icon_button_size);
-        auto const rhs = PreferencesRhsColumn(builder, row, k_options_gap);
+        auto const row = SettingsRow(builder, midi_rows);
+        SettingsLhsText(builder, row, "MIDI inputs", k_icon_button_size);
+        auto const rhs = SettingsRhsColumn(builder, row, k_settings_options_gap);
 
         auto const count = host->num_devices ? host->num_devices(host, HostDeviceType::MidiInput) : 0;
         for (auto const index : Range(count)) {
@@ -864,18 +790,18 @@ static void DevicesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
                 case HostDeviceStatus::NotConnected: status_text = "Not connected"_s; break;
                 case HostDeviceStatus::Unavailable: status_text = "Unavailable"_s; break;
             }
-            if (status_text.size) PreferencesRhsText(builder, input_row, status_text);
+            if (status_text.size) SettingsRhsText(builder, input_row, status_text);
         }
 
         if (host->device_has_error && host->device_has_error(host, HostDeviceType::MidiInput))
-            PreferencesRhsText(builder, rhs, "MIDI unavailable"_s);
+            SettingsRhsText(builder, rhs, "MIDI unavailable"_s);
         else if (!count)
-            PreferencesRhsText(builder, rhs, "No MIDI inputs found"_s);
+            SettingsRhsText(builder, rhs, "No MIDI inputs found"_s);
     }
 
     {
-        auto const row = PreferencesRow(builder, midi_rows);
-        PreferencesLhsTextWidget(builder, row, {}, k_button_height);
+        auto const row = SettingsRow(builder, midi_rows);
+        SettingsLhsText(builder, row, {}, k_button_height);
         if (TextButton(builder,
                        row,
                        {.text = "Refresh devices", .tooltip = "Rescan for connected devices"_s}))
@@ -883,10 +809,10 @@ static void DevicesPreferencesPanel(GuiBuilder& builder, PreferencesPanelContext
     }
 
     if (host->get_tempo && host->set_tempo) {
-        PreferencesSectionDivider(builder, root);
-        auto const row = PreferencesRow(builder, root);
-        PreferencesLhsTextWidget(builder, row, "Tempo", k_int_field_height);
-        auto const rhs = PreferencesRhsColumn(builder, row, k_options_gap);
+        SettingsSectionDivider(builder, root);
+        auto const row = SettingsRow(builder, root);
+        SettingsLhsText(builder, row, "Tempo", k_int_field_height);
+        auto const rhs = SettingsRhsColumn(builder, row, k_settings_options_gap);
         if (auto const v = IntField(builder,
                                     rhs,
                                     {

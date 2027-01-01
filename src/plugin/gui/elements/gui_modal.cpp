@@ -127,22 +127,24 @@ Box DoModalTabBar(GuiBuilder& builder, ModalTabBarConfig const& config) {
     if (auto const r = BoxRect(builder, tab_container))
         DrawTabTrack(builder.imgui, builder.imgui.ViewportRectToWindowRect(*r));
 
-    for (auto const tab : config.tabs) {
+    for (auto const& tab : config.tabs) {
         bool const is_current = tab.index == config.current_tab_index;
 
-        auto const tab_box = DoBox(builder,
-                                   tab_container,
-                                   {
-                                       .id_extra = tab.index,
-                                       .padding = {.lr = k_default_spacing, .tb = 4},
-                                       .gap = 5,
-                                       .direction = Direction::Row,
-                                       .fill = Col {.c = is_current ? Col::Background0 : Col::None},
-                                       .radius = k_corner_rounding,
-                                       .rounded_corners = 0b1100,
-                                       .button = !is_current,
-                                       .highlight = true,
-                                   });
+        auto const tab_box =
+            DoBox(builder,
+                  tab_container,
+                  {
+                      .id_extra = tab.index,
+                      .padding = {.lr = k_default_spacing, .tb = 4},
+                      .gap = 5,
+                      .direction = Direction::Row,
+                      .fill = Col {.c = is_current ? Col::Background0 : Col::None},
+                      .radius = k_corner_rounding,
+                      .rounded_corners = 0b1100,
+                      .button = !is_current,
+                      .highlight = true,
+                      .tooltip = tab.tooltip.size ? TooltipString(tab.tooltip) : TooltipString(k_nullopt),
+                  });
 
         if (tab_box.button_fired) config.current_tab_index = tab.index;
 
@@ -635,4 +637,65 @@ void SearchBox(GuiBuilder& builder, Box parent, SearchBoxOptions const& options,
             options.text.size = 0;
         }
     }
+}
+
+Box SettingsRow(GuiBuilder& builder, Box parent, u64 id_extra) {
+    return DoBox(builder,
+                 parent,
+                 {
+                     .id_extra = id_extra,
+                     .size = {k_fill, k_hug},
+                     .direction = Direction::Row,
+                     .cross_align = CrossAlign::Start,
+                 });
+}
+
+void SettingsLhsText(GuiBuilder& builder, Box parent, String text, f32 first_control_height, u64 id_extra) {
+    DoBox(builder,
+          parent,
+          {
+              .id_extra = id_extra,
+              .text = text,
+              .font = FontType::Body,
+              .text_justify = TextJustification::CentredLeft,
+              .size = {k_settings_lhs_width, first_control_height},
+          });
+}
+
+Box SettingsRhsColumn(GuiBuilder& builder, Box parent, f32 gap, u64 id_extra) {
+    return DoBox(builder,
+                 parent,
+                 {
+                     .id_extra = id_extra,
+                     .size = {k_fill, k_hug},
+                     .gap = gap,
+                     .direction = Direction::Column,
+                     .cross_align = CrossAlign::Start,
+                 });
+}
+
+void SettingsRhsText(GuiBuilder& builder, Box parent, String text, u64 id_extra) {
+    DoBox(builder,
+          parent,
+          {
+              .id_extra = id_extra,
+              .text = text,
+              .font = FontType::BodyItalic,
+              .text_colour = Col {.c = Col::Subtext0},
+          });
+}
+
+Box SettingsRowGroup(GuiBuilder& builder, Box parent, u64 id_extra) {
+    return DoBox(builder,
+                 parent,
+                 {
+                     .id_extra = id_extra,
+                     .size = {k_fill, k_hug},
+                     .gap = k_medium_gap,
+                     .direction = Direction::Column,
+                 });
+}
+
+void SettingsSectionDivider(GuiBuilder& builder, Box parent, u64 id_extra) {
+    DoModalDivider(builder, parent, {.horizontal = true, .subtle = true}, id_extra);
 }

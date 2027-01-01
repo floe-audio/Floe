@@ -22,7 +22,8 @@
 
 constexpr f32 k_cc_col_width = 60.0f;
 constexpr f32 k_icon_col_width = 25.0f;
-constexpr f32 k_table_row_height = 20.0f;
+constexpr f32 k_table_row_height = 22.0f;
+constexpr f32 k_field_height = 20.0f;
 constexpr f32 k_field_width = 60.0f;
 
 static Box TableRow(GuiBuilder& builder, Box parent, u64 id_extra = SourceLocationHash()) {
@@ -51,19 +52,6 @@ static void TableHeaderText(GuiBuilder& builder,
               .font = FontType::Body,
               .text_colour = Col {.c = Col::Subtext0},
               .text_justify = justify,
-              .text_overflow = TextOverflow::DotsOnRight,
-              .size = {width, k_font_body_size},
-          });
-}
-
-static void
-TableCellText(GuiBuilder& builder, Box parent, String text, f32 width, u64 id_extra = SourceLocationHash()) {
-    DoBox(builder,
-          parent,
-          {
-              .id_extra = id_extra,
-              .text = text,
-              .text_justify = TextJustification::CentredLeft,
               .text_overflow = TextOverflow::DotsOnRight,
               .size = {width, k_font_body_size},
           });
@@ -200,21 +188,39 @@ static void ProfileRow(GuiBuilder& builder,
                                .cross_align = CrossAlign::Middle,
                            });
 
-    if (DoBox(builder,
-              row,
-              {
-                  .text = name,
-                  .font = FontType::Body,
-                  .text_justify = TextJustification::CentredLeft,
-                  .text_overflow = TextOverflow::DotsOnRight,
-                  .size = {k_fill, k_table_row_height},
-                  .margins = {.l = k_menu_item_padding_x},
-                  .fill = k_menu_item_fill,
-                  .radius = k_corner_rounding,
-                  .button = imgui::ButtonConfig {.closes_popup_or_modal = true},
-                  .tooltip = "Load this profile, applying it to the current instance"_s,
-              })
-            .button_fired) {
+    auto const load_button = DoBox(builder,
+                                   row,
+                                   {
+                                       .size = {k_fill, k_table_row_height},
+                                       .padding = {.l = k_menu_item_padding_x},
+                                       .gap = k_small_gap,
+                                       .direction = Direction::Row,
+                                       .cross_align = CrossAlign::Middle,
+                                       .fill = k_menu_item_fill,
+                                       .radius = k_corner_rounding,
+                                       .button = imgui::ButtonConfig {.closes_popup_or_modal = true},
+                                       .tooltip = "Load this profile, applying it to the current instance"_s,
+                                   });
+    DoBox(builder,
+          load_button,
+          {
+              .text = name == (String)context.engine.loaded_profile_name ? ICON_FA_CHECK : ""_s,
+              .font = FontType::Icons,
+              .font_size = k_font_icons_size * 0.7f,
+              .text_justify = TextJustification::Centred,
+              .size = {12, k_table_row_height},
+          });
+    DoBox(builder,
+          load_button,
+          {
+              .text = name,
+              .font = FontType::Body,
+              .text_justify = TextJustification::CentredLeft,
+              .text_overflow = TextOverflow::DotsOnRight,
+              .size = {k_fill, k_table_row_height},
+          });
+
+    if (load_button.button_fired) {
         if (auto const profile = perf_profile::LookupProfile(context.prefs, name)) {
             ApplyPerformanceProfile(context.engine.processor, *profile);
             AssignTruncating(context.engine.loaded_profile_name, name);
@@ -381,14 +387,30 @@ static void HeaderProfileControl(GuiBuilder& builder,
 
     auto const loaded = DetermineLoadedProfile(context, builder.arena);
 
+    auto const container = DoBox(builder,
+                                 parent,
+                                 {
+                                     .gap = 8,
+                                     .direction = Direction::Row,
+                                     .cross_align = CrossAlign::Middle,
+                                 });
+
+    DoBox(builder,
+          container,
+          {
+              .text = "Profile"_s,
+              .text_colour = Col {.c = Col::Subtext0},
+          });
+
     auto const btn = MenuOpenButton(
         builder,
-        parent,
+        container,
         {
-            .text =
-                loaded ? (String)Format(builder.arena, "{}{}", loaded->name, loaded->modified ? " *"_s : ""_s)
-                       : "Profiles"_s,
-            .tooltip = "Load, save, or manage performance profiles"_s,
+            .text = !loaded            ? "None"_s
+                    : loaded->modified ? (String)Format(builder.arena, "{} (edited)", loaded->name)
+                                       : loaded->name,
+            .tooltip =
+                "Profiles are saved sets of these settings, handy for switching between MIDI controllers. Load, save or manage them here."_s,
             .width = 150,
         });
     if (btn.button_fired) builder.imgui.OpenPopupMenu(popup_id, btn.imgui_id);
@@ -415,16 +437,24 @@ static void ReproducibilityTab(GuiBuilder& builder, PerformanceControlsPanelCont
                                 {
                                     .size = {k_fill, k_hug},
                                     .padding = {.lrtb = k_default_spacing},
-                                    .gap = 14,
+                                    .gap = k_settings_section_gap,
                                     .direction = Direction::Column,
                                     .cross_align = CrossAlign::Start,
                                     .name = "reproducibility.controls"_s,
                                 });
 
+    DoBox(builder,
+          controls,
+          {
+              .text = "These settings make Floe's random variation play back the same way every time."_s,
+              .font = FontType::BodyItalic,
+              .text_colour = Col {.c = Col::Subtext0},
+          });
+
     // Named hugging wrappers so the doc screenshot can number each setting.
-    auto const named_row = [&](String name) {
+    auto const named_box = [&](Box parent, String name) {
         return DoBox(builder,
-                     controls,
+                     parent,
                      {
                          .id_extra = HashFnv1a(name),
                          .gap = k_medium_gap,
@@ -434,21 +464,25 @@ static void ReproducibilityTab(GuiBuilder& builder, PerformanceControlsPanelCont
                      });
     };
 
-    if (CheckboxButton(
-            builder,
-            named_row("reproducibility.reset-on-transport"_s),
-            "Reset on transport"_s,
-            settings.reset_on_transport,
-            "Reset round robin positions and random sequences when the DAW transport starts playing"_s))
-        settings.reset_on_transport = !settings.reset_on_transport;
-
     {
-        auto const row = named_row("reproducibility.reset-keyswitch"_s);
+        auto const row = SettingsRow(builder, controls);
+        SettingsLhsText(builder, row, "Reset"_s, k_icon_button_size);
+        auto const rhs = SettingsRhsColumn(builder, row, k_medium_gap);
+
+        if (CheckboxButton(
+                builder,
+                named_box(rhs, "reproducibility.reset-on-transport"_s),
+                "Reset on transport"_s,
+                settings.reset_on_transport,
+                "Reset round robin positions and random sequences when the DAW transport starts playing"_s))
+            settings.reset_on_transport = !settings.reset_on_transport;
+
+        auto const keyswitch_row = named_box(rhs, "reproducibility.reset-keyswitch"_s);
 
         bool const keyswitch_enabled = settings.reset_keyswitch.HasValue();
 
         if (CheckboxButton(builder,
-                           row,
+                           keyswitch_row,
                            "Reset keyswitch"_s,
                            keyswitch_enabled,
                            "Enable a MIDI note that resets round robin positions and random sequences"_s)) {
@@ -462,7 +496,7 @@ static void ReproducibilityTab(GuiBuilder& builder, PerformanceControlsPanelCont
         auto const keyswitch_value = (s64)settings.reset_keyswitch.ValueOr((u7)0);
 
         if (auto const v = IntField(builder,
-                                    row,
+                                    keyswitch_row,
                                     {
                                         .tooltip = "MIDI note that triggers a reset"_s,
                                         .width = k_field_width,
@@ -475,18 +509,23 @@ static void ReproducibilityTab(GuiBuilder& builder, PerformanceControlsPanelCont
         }
     }
 
-    if (auto const v = IntField(
-            builder,
-            named_row("reproducibility.seed"_s),
-            {
-                .label = "Seed",
-                .tooltip =
-                    "Different seeds produce different round robin starting positions and random sequences"_s,
-                .width = k_field_width,
-                .value = settings.seed,
-                .constrainer = [](s64 value) { return Clamp(value, (s64)0, (s64)99); },
-            })) {
-        settings.seed = (u8)*v;
+    SettingsSectionDivider(builder, controls);
+
+    {
+        auto const row = SettingsRow(builder, controls);
+        SettingsLhsText(builder, row, "Seed"_s, k_field_height);
+        if (auto const v = IntField(
+                builder,
+                named_box(SettingsRhsColumn(builder, row, 0), "reproducibility.seed"_s),
+                {
+                    .tooltip =
+                        "Different seeds produce different round robin starting positions and random sequences"_s,
+                    .width = k_field_width,
+                    .value = settings.seed,
+                    .constrainer = [](s64 value) { return Clamp(value, (s64)0, (s64)99); },
+                })) {
+            settings.seed = (u8)*v;
+        }
     }
 
     if (settings != initial_settings)
@@ -501,39 +540,51 @@ static void MpeTab(GuiBuilder& builder, PerformanceControlsPanelContext& context
                                 {
                                     .size = {k_fill, k_hug},
                                     .padding = {.lrtb = k_default_spacing},
-                                    .gap = 14,
+                                    .gap = k_settings_section_gap,
                                     .direction = Direction::Column,
                                     .cross_align = CrossAlign::Start,
                                     .name = "mpe.controls"_s,
                                 });
 
-    if (CheckboxButton(builder,
-                       controls,
-                       "MPE (MIDI Polyphonic Expression)"_s,
-                       settings.mpe_enabled,
-                       "Interpret incoming MIDI as MPE (MIDI Polyphonic Expression): each note gets "
-                       "per-note pitch bend, pressure ('press') and CC74 ('slide')"_s))
-        settings.mpe_enabled = !settings.mpe_enabled;
-
-    if (auto const v = IntField(
-            builder,
-            controls,
-            {
-                .label = "MPE smoothing (ms)"_s,
-                .tooltip =
-                    "How gradually per-note press and slide changes are applied. Lower is more responsive; higher is smoother"_s,
-                .width = k_field_width,
-                .value = settings.mpe_smoothing_ms,
-                .constrainer = [](s64 value) { return Clamp<s64>(value, 0, 500); },
-                .greyed_out = !settings.mpe_enabled,
-            })) {
-        settings.mpe_smoothing_ms = (u16)*v;
+    {
+        auto const row = SettingsRow(builder, controls);
+        SettingsLhsText(builder, row, "MPE"_s, k_icon_button_size);
+        if (CheckboxButton(builder,
+                           SettingsRhsColumn(builder, row, 0),
+                           "Enable MPE"_s,
+                           settings.mpe_enabled,
+                           "Interpret incoming MIDI as MPE (MIDI Polyphonic Expression): each note gets "
+                           "per-note pitch bend, pressure ('press') and CC74 ('slide')"_s))
+            settings.mpe_enabled = !settings.mpe_enabled;
     }
+
+    SettingsSectionDivider(builder, controls);
+
+    {
+        auto const row = SettingsRow(builder, controls);
+        SettingsLhsText(builder, row, "Smoothing"_s, k_field_height);
+        if (auto const v = IntField(
+                builder,
+                SettingsRhsColumn(builder, row, 0),
+                {
+                    .label = "ms"_s,
+                    .tooltip =
+                        "How gradually per-note press and slide changes are applied, in milliseconds. Lower is more responsive; higher is smoother"_s,
+                    .width = k_field_width,
+                    .value = settings.mpe_smoothing_ms,
+                    .constrainer = [](s64 value) { return Clamp<s64>(value, 0, 500); },
+                    .greyed_out = !settings.mpe_enabled,
+                })) {
+            settings.mpe_smoothing_ms = (u16)*v;
+        }
+    }
+
+    SettingsSectionDivider(builder, controls);
 
     DoBox(builder,
           controls,
           {
-              .text = "Configure what press and slide control on each layer's CFG page."_s,
+              .text = "Choose what press and slide control with the MPE button on each layer's CFG page."_s,
               .font = FontType::BodyItalic,
               .text_colour = Col {.c = Col::Subtext0},
               .text_overflow = TextOverflow::Wrap,
@@ -544,23 +595,10 @@ static void MpeTab(GuiBuilder& builder, PerformanceControlsPanelContext& context
         context.engine.processor.performance_settings.Store(settings, StoreMemoryOrder::Release);
 }
 
-// Defined further below; forward-declared here so the table content can append the add-assignment row/button
-// as the last row of the table.
-static void AddCcAssignmentRow(GuiBuilder& builder,
-                               PerformanceControlsPanelContext& context,
-                               PerformanceControlsPanelState& state,
-                               Box parent);
-
-static void MidiCcTableContent(GuiBuilder& builder,
-                               PerformanceControlsPanelContext& context,
-                               PerformanceControlsPanelState& state) {
+static void MidiCcTableContent(GuiBuilder& builder, PerformanceControlsPanelContext& context) {
     auto const root = DoBox(builder,
                             {
                                 .size = k_fill,
-                                .padding =
-                                    {
-                                        .tb = 6,
-                                    },
                                 .gap = 0,
                                 .direction = Direction::Column,
                             });
@@ -586,25 +624,35 @@ static void MidiCcTableContent(GuiBuilder& builder,
 
             auto const row = TableRow(builder, root);
 
-            {
-                auto const cc_container = DoBox(builder,
-                                                row,
-                                                {
-                                                    .size = {k_cc_col_width, k_hug},
-                                                    .direction = Direction::Row,
-                                                });
-                DoBox(builder,
-                      cc_container,
-                      {
-                          .text = Format(builder.arena, "{}", cc_num),
-                          .text_justify = TextJustification::CentredLeft,
-                      });
-            }
+            DoBox(builder,
+                  row,
+                  {
+                      .text = Format(builder.arena, "{}", cc_num),
+                      .text_justify = TextJustification::CentredLeft,
+                      .size = {k_cc_col_width, k_table_row_height},
+                  });
 
-            TableCellText(builder,
-                          row,
-                          Format(builder.arena, "{} ({})", descriptor.name, descriptor.ModuleString(" › ")),
-                          k_fill);
+            // Module first, dimmed, so the list reads the way the parameter picker groups things.
+            DoBox(builder,
+                  row,
+                  {
+                      .text = builder.arena.Clone((String)descriptor.ModuleString(" › ")),
+                      .text_colour = Col {.c = Col::Subtext0},
+                  });
+            DoBox(builder,
+                  row,
+                  {
+                      .text = " › "_s,
+                      .text_colour = Col {.c = Col::Overlay1},
+                  });
+            DoBox(builder,
+                  row,
+                  {
+                      .text = descriptor.name,
+                      .text_justify = TextJustification::CentredLeft,
+                      .text_overflow = TextOverflow::DotsOnRight,
+                      .size = {k_fill, k_table_row_height},
+                  });
 
             {
                 auto const remove_btn =
@@ -630,44 +678,28 @@ static void MidiCcTableContent(GuiBuilder& builder,
 
                 if (remove_btn.button_fired) UnlearnMidiCC(context.engine.processor, param_index, (u7)cc_num);
             }
+
+            SettingsSectionDivider(builder, root);
         }
     }
 
     if (!has_any_assignments) {
+        auto const centred = DoBox(builder,
+                                   root,
+                                   {
+                                       .size = k_fill,
+                                       .direction = Direction::Row,
+                                       .align = Align::Middle,
+                                       .cross_align = CrossAlign::Middle,
+                                   });
         DoBox(
             builder,
-            root,
+            centred,
             {
-                .text =
-                    "No MIDI CC assignments. Right-click a parameter and select 'MIDI CC Learn' to create one.",
+                .text = "No mappings yet. Right-click any knob and choose MIDI CC Learn, or add one below."_s,
                 .font = FontType::BodyItalic,
                 .text_colour = Col {.c = Col::Subtext0},
-                .text_overflow = TextOverflow::Wrap,
-                .size = {k_fill, k_hug},
             });
-    }
-
-    auto const add_container = DoBox(builder,
-                                     root,
-                                     {
-                                         .size = {k_fill, k_hug},
-                                         .margins = {.t = 8},
-                                         .align = Align::Middle,
-                                     });
-
-    if (state.add_cc_expanded) {
-        AddCcAssignmentRow(builder, context, state, add_container);
-    } else {
-        auto const row = TableRow(builder, add_container);
-        if (TextButton(
-                builder,
-                row,
-                {
-                    .text = "Add"_s,
-                    .tooltip =
-                        "Manually create a MIDI CC assignment, as an alternative to right-clicking a parameter and using 'MIDI CC Learn'"_s,
-                }))
-            state.add_cc_expanded = true;
     }
 }
 
@@ -782,9 +814,8 @@ static void CloseAddCcAssignment(PerformanceControlsPanelState& state) {
     state.add_cc_number = 1;
 }
 
-// The last row of the MIDI CC table for manually creating a new CC-to-parameter assignment, as an
-// alternative to right-clicking a parameter and using 'MIDI CC Learn'. Only shown once the user opts in via
-// the "Add" button, so the table isn't permanently cluttered with this secondary workflow.
+// Replaces the "Add mapping" button under the MIDI CC table: manually creates a CC-to-parameter mapping, as
+// an alternative to right-clicking a parameter and using 'MIDI CC Learn'.
 static void AddCcAssignmentRow(GuiBuilder& builder,
                                PerformanceControlsPanelContext& context,
                                PerformanceControlsPanelState& state,
@@ -801,13 +832,13 @@ static void AddCcAssignmentRow(GuiBuilder& builder,
     DoBox(builder,
           row,
           {
-              .text = "Assign CC"_s,
+              .text = "CC"_s,
           });
 
     if (auto const v = IntField(builder,
                                 row,
                                 {
-                                    .tooltip = "The MIDI CC number to assign"_s,
+                                    .tooltip = "The MIDI CC number to map"_s,
                                     .width = 40,
                                     .value = state.add_cc_number,
                                     .constrainer = [](s64 value) { return NearestLearnableCc(value); },
@@ -818,7 +849,7 @@ static void AddCcAssignmentRow(GuiBuilder& builder,
     DoBox(builder,
           row,
           {
-              .text = "to"_s,
+              .text = "controls"_s,
           });
 
     auto const popup_id = builder.imgui.MakeId("perf-add-cc-param-picker"_s);
@@ -828,8 +859,8 @@ static void AddCcAssignmentRow(GuiBuilder& builder,
                        row,
                        {
                            .text = state.add_cc_param ? k_param_descriptors[ToInt(*state.add_cc_param)].name
-                                                      : "Choose Parameter…"_s,
-                           .tooltip = "The parameter that the new MIDI CC will control"_s,
+                                                      : "Choose parameter…"_s,
+                           .tooltip = "The parameter that the MIDI CC will control"_s,
                            .width = 190,
                        });
     if (picker_btn.button_fired) builder.imgui.OpenPopupMenu(popup_id, picker_btn.imgui_id);
@@ -847,11 +878,15 @@ static void AddCcAssignmentRow(GuiBuilder& builder,
                           }),
                       });
 
+    DoBox(builder, row, {.size = {k_fill, 1}});
+
+    bool const cancel = TextButton(builder, row, {.text = "Cancel"_s});
+
     if (TextButton(builder,
                    row,
                    {
                        .text = "Add"_s,
-                       .tooltip = "Add this MIDI CC assignment to this instance"_s,
+                       .tooltip = "Add this MIDI CC mapping to this instance"_s,
                        .disabled = !state.add_cc_param.HasValue(),
                        .is_default = true,
                    })) {
@@ -861,7 +896,7 @@ static void AddCcAssignmentRow(GuiBuilder& builder,
         }
     }
 
-    if (TextButton(builder, row, {.text = "Cancel"_s})) CloseAddCcAssignment(state);
+    if (cancel) CloseAddCcAssignment(state);
 }
 
 static void MidiCcTab(GuiBuilder& builder,
@@ -875,40 +910,62 @@ static void MidiCcTab(GuiBuilder& builder,
                             });
 
     {
-        auto const header_container = DoBox(builder,
-                                            root,
-                                            {
-                                                .size = {k_fill, k_hug},
-                                                .align = Align::Middle,
-                                            });
-
-        auto const header_row = TableRow(builder, header_container);
+        auto const header_row = DoBox(builder,
+                                      root,
+                                      {
+                                          .size = {k_fill, k_hug},
+                                          .padding = {.b = 5},
+                                          .direction = Direction::Row,
+                                          .cross_align = CrossAlign::Middle,
+                                      });
         TableHeaderText(builder, header_row, "CC"_s, k_cc_col_width);
         TableHeaderText(builder, header_row, "Parameter"_s, k_fill);
-        DoBox(builder,
-              header_row,
-              {
-                  .size = {k_icon_col_width, k_font_body_size},
-              });
     }
 
-    DoBoxViewport(
-        builder,
-        {
-            .run = [&context, &state](GuiBuilder& builder) { MidiCcTableContent(builder, context, state); },
-            .bounds = DoBox(builder,
-                            root,
-                            {
-                                .size = {k_fill, k_fill},
-                                .align = Align::Middle,
-                            }),
-            .imgui_id = builder.imgui.MakeId("PerformanceControlsCcContent"_s),
-            .viewport_config = ({
-                auto cfg = k_default_modal_subviewport;
-                cfg.scrollbar_inside_padding = true;
-                cfg;
-            }),
-        });
+    SettingsSectionDivider(builder, root);
+
+    DoBoxViewport(builder,
+                  {
+                      .run = [&context](GuiBuilder& builder) { MidiCcTableContent(builder, context); },
+                      .bounds = DoBox(builder,
+                                      root,
+                                      {
+                                          .size = {k_fill, k_fill},
+                                          .align = Align::Middle,
+                                      }),
+                      .imgui_id = builder.imgui.MakeId("PerformanceControlsCcContent"_s),
+                      .viewport_config = ({
+                          auto cfg = k_default_modal_subviewport;
+                          cfg.scrollbar_inside_padding = true;
+                          cfg;
+                      }),
+                  });
+
+    SettingsSectionDivider(builder, root);
+
+    // Pinned below the list so that adding a mapping is always in the same place, however long the list is.
+    auto const footer = DoBox(builder,
+                              root,
+                              {
+                                  .size = {k_fill, k_hug},
+                                  .padding = {.t = k_medium_gap},
+                                  .direction = Direction::Row,
+                                  .cross_align = CrossAlign::Middle,
+                              });
+
+    if (state.add_cc_expanded) {
+        AddCcAssignmentRow(builder, context, state, footer);
+    } else if (
+        TextButton(
+            builder,
+            footer,
+            {
+                .text = "Add mapping"_s,
+                .tooltip =
+                    "Create a MIDI CC mapping by choosing a CC number and a parameter, as an alternative to right-clicking a parameter and using 'MIDI CC Learn'"_s,
+            })) {
+        state.add_cc_expanded = true;
+    }
 }
 
 static void PerformanceControlsPanel(GuiBuilder& builder,
@@ -928,7 +985,7 @@ static void PerformanceControlsPanel(GuiBuilder& builder,
 
     // Explains the instance-only scope of the panel, alongside the one common cross-instance action: making
     // the current settings the ones new instances start with. The row has a fixed height so swapping the
-    // button for the confirmation chip doesn't shift the content below.
+    // status text for the buttons doesn't shift the content below.
     {
         auto const row = DoBox(builder,
                                root,
@@ -948,30 +1005,30 @@ static void PerformanceControlsPanel(GuiBuilder& builder,
         auto const current = CaptureCurrentPerformanceProfile(context.engine.processor);
         bool const matches_defaults = current == *state.new_instance_defaults_cache;
 
-        DoBox(builder,
-              row,
-              {
-                  .text = "Settings on this page apply to this instance only."_s,
-                  .font = FontType::BodyItalic,
-                  .text_colour = Col {.c = Col::Subtext0},
-              });
+        DoBox(
+            builder,
+            row,
+            {
+                .text = "Applies to this instance only."_s,
+                .font = FontType::BodyItalic,
+                .text_colour = Col {.c = Col::Subtext0},
+                .text_justify = TextJustification::CentredLeft,
+                .size = {k_fill, k_font_body_size},
+                .tooltip =
+                    "These settings belong to this instance of Floe and are saved with your DAW project. Loading a preset leaves them untouched."_s,
+            });
 
         if (matches_defaults) {
-            // Inert confirmation chip occupying the same slot as the action button, so the control reads as
-            // one thing changing state rather than a button being swapped for a sentence.
-            auto const chip = DoBox(builder,
-                                    row,
-                                    {
-                                        .padding = {.lr = k_button_padding_x, .tb = k_button_padding_y},
-                                        .gap = k_small_gap,
-                                        .direction = Direction::Row,
-                                        .cross_align = CrossAlign::Middle,
-                                        .fill = Col {.c = Col::Background2},
-                                        .radius = k_corner_rounding,
-                                        .tooltip = "New Floe instances start with these settings"_s,
-                                    });
+            auto const status = DoBox(builder,
+                                      row,
+                                      {
+                                          .gap = 5,
+                                          .direction = Direction::Row,
+                                          .cross_align = CrossAlign::Middle,
+                                          .tooltip = "New Floe instances start with these settings"_s,
+                                      });
             DoBox(builder,
-                  chip,
+                  status,
                   {
                       .text = ICON_FA_CHECK,
                       .font = FontType::Icons,
@@ -979,35 +1036,42 @@ static void PerformanceControlsPanel(GuiBuilder& builder,
                       .text_colour = Col {.c = Col::Subtext0},
                   });
             DoBox(builder,
-                  chip,
+                  status,
                   {
                       .text = "Default for new instances"_s,
                       .font = FontType::Body,
                       .text_colour = Col {.c = Col::Subtext0},
                   });
         } else {
+            DoBox(builder,
+                  row,
+                  {
+                      .text = "Differs from your default"_s,
+                      .font = FontType::Body,
+                      .text_colour = Col {.c = Col::Subtext0},
+                      .tooltip = "New Floe instances start with different settings from these"_s,
+                  });
+
             if (TextButton(
                     builder,
                     row,
                     {
-                        .text = "Make default"_s,
-                        .tooltip =
-                            "Make this page's current settings the ones new Floe instances start with"_s,
+                        .text = "Reset to default"_s,
+                        .tooltip = "Reset this instance's settings to the default for new Floe instances"_s,
                     })) {
-                perf_profile::SaveDefault(context.prefs, current);
-                state.new_instance_defaults_cache = current;
-            }
-
-            if (IconButton(builder,
-                           row,
-                           ICON_FA_ARROW_ROTATE_LEFT,
-                           "Reset this instance's settings to the default for new Floe instances"_s,
-                           k_font_icons_size * 0.8f,
-                           f32x2 {k_icon_col_width, k_table_row_height})
-                    .button_fired) {
                 ApplyPerformanceProfile(context.engine.processor, *state.new_instance_defaults_cache);
                 context.engine.loaded_profile_name.size = 0;
                 context.engine.loaded_profile_name_scan_attempted = false;
+            }
+
+            if (TextButton(builder,
+                           row,
+                           {
+                               .text = "Make default"_s,
+                               .tooltip = "Make these settings the ones new Floe instances start with"_s,
+                           })) {
+                perf_profile::SaveDefault(context.prefs, current);
+                state.new_instance_defaults_cache = current;
             }
         }
     }
@@ -1017,11 +1081,27 @@ static void PerformanceControlsPanel(GuiBuilder& builder,
         ModalTabConfig cfg {};
         switch (tab) {
             case PerformanceControlsPanelState::Tab::Reproducibility:
-                cfg = {.icon = ICON_FA_REPEAT, .text = "Reproducibility"};
+                cfg = {
+                    .icon = ICON_FA_REPEAT,
+                    .text = "Reproducibility",
+                    .tooltip = "Make Floe's random variation play back the same way every time."_s,
+                };
                 break;
-            case PerformanceControlsPanelState::Tab::Mpe: cfg = {.icon = ICON_FA_HAND, .text = "MPE"}; break;
+            case PerformanceControlsPanelState::Tab::Mpe:
+                cfg = {
+                    .icon = ICON_FA_HAND,
+                    .text = "MPE",
+                    .tooltip =
+                        "Set up MPE (MIDI Polyphonic Expression), for controllers that shape each note separately."_s,
+                };
+                break;
             case PerformanceControlsPanelState::Tab::MidiCc:
-                cfg = {.icon = ICON_CUSTOM_MIDI, .text = "MIDI CC"};
+                cfg = {
+                    .icon = ICON_CUSTOM_MIDI,
+                    .text = "MIDI CC",
+                    .tooltip =
+                        "Map the knobs, faders and pedals on your MIDI controller to Floe's parameters."_s,
+                };
                 break;
             case PerformanceControlsPanelState::Tab::Count: continue;
         }
