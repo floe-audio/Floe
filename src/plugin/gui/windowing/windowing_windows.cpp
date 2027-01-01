@@ -21,11 +21,8 @@
 using namespace windowing;
 
 struct windowing::ViewInternals {
-    PIXELFORMATDESCRIPTOR pixel_format_descriptor;
-    int pixel_format_id;
     HWND hwnd;
     HCURSOR cursor;
-    HDC hdc;
     PAINTSTRUCT paint;
     HDROP dropped_files; // only set while handling a drop
     bool drop_accepted;
@@ -90,7 +87,6 @@ static bool RegisterWindowClass(View const& view) {
     if (GetClassInfoEx(module, name, &window_class)) return true; // Already registered.
 
     window_class.cbSize = sizeof(window_class);
-    window_class.style = CS_OWNDC;
     window_class.lpfnWndProc = WindowProc;
     window_class.cbWndExtra = k_window_extra_size;
     window_class.hInstance = module;
@@ -202,9 +198,6 @@ Status windowing::Unrealize(View& view) {
     if (impl.last_focus) SetFocus(impl.last_focus);
 
     view.last_configure = {};
-    ReleaseDC(impl.hwnd, impl.hdc);
-    impl.hdc = nullptr;
-
     auto const status = StatusFromBool(DestroyWindow(impl.hwnd));
     impl.hwnd = nullptr;
     return status;
@@ -236,10 +229,7 @@ void windowing::FreeViewInternals(View& view) {
     if (view.backend) view.backend->destroy(view);
 
     RemoveKeyboardHook(view);
-    if (view.impl->hwnd) {
-        ReleaseDC(view.impl->hwnd, view.impl->hdc);
-        DestroyWindow(view.impl->hwnd);
-    }
+    if (view.impl->hwnd) DestroyWindow(view.impl->hwnd);
     Malloc::Instance().Delete(view.impl);
 
     // This fails harmlessly if other views are still using the class.
@@ -1014,28 +1004,6 @@ Status windowing::SetCursor(View& view, CursorType cursor) {
 // Window creation, used by the backends
 // =========================================================================================================
 
-static PIXELFORMATDESCRIPTOR PixelFormatDescriptor(Hints const& hints) {
-    auto const rgb_bits = hints[ToInt(ViewHint::RedBits)] + hints[ToInt(ViewHint::GreenBits)] +
-                          hints[ToInt(ViewHint::BlueBits)];
-
-    DWORD const double_buffer_flags = hints[ToInt(ViewHint::DoubleBuffer)] ? PFD_DOUBLEBUFFER : 0u;
-
-    PIXELFORMATDESCRIPTOR descriptor {};
-    descriptor.nSize = sizeof(descriptor);
-    descriptor.nVersion = 1;
-    descriptor.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | double_buffer_flags;
-    descriptor.iPixelType = PFD_TYPE_RGBA;
-    descriptor.cColorBits = (BYTE)rgb_bits;
-    descriptor.cRedBits = (BYTE)hints[ToInt(ViewHint::RedBits)];
-    descriptor.cGreenBits = (BYTE)hints[ToInt(ViewHint::GreenBits)];
-    descriptor.cBlueBits = (BYTE)hints[ToInt(ViewHint::BlueBits)];
-    descriptor.cAlphaBits = (BYTE)hints[ToInt(ViewHint::AlphaBits)];
-    descriptor.cDepthBits = (BYTE)hints[ToInt(ViewHint::DepthBits)];
-    descriptor.cStencilBits = (BYTE)hints[ToInt(ViewHint::StencilBits)];
-    descriptor.iLayerType = PFD_MAIN_PLANE;
-    return descriptor;
-}
-
 Point windowing::GetAncestorCenter(View const&) {
     RECT rect = {0, 0, 0, 0};
     GetWindowRect(GetDesktopWindow(), &rect);
@@ -1046,7 +1014,9 @@ Point windowing::GetAncestorCenter(View const&) {
     };
 }
 
-[[nodiscard]] static Status CreateViewWindow(View& view, HWND& hwnd, HDC& hdc) {
+[[nodiscard]] static Status CreateViewWindow(View& view) {
+    auto& hwnd = view.impl->hwnd;
+
     // The meaning of "parent" depends on the window type (WS_CHILD).
     auto const parent = view.parent;
 
@@ -1065,7 +1035,6 @@ Point windowing::GetAncestorCenter(View const&) {
 
     ScratchArena scratch_arena {Malloc::Instance()};
 
-    // Create the window and get the drawing context.
     hwnd = CreateWindowEx(window_ex_flags,
                           WideViewString(view, StringHint::ClassName, scratch_arena),
                           TEXT("Floe"),
@@ -1080,38 +1049,13 @@ Point windowing::GetAncestorCenter(View const&) {
                           nullptr);
     if (!hwnd) return Status::RealizeFailed;
 
-    SetWindowPos(view.impl->hwnd,
+    SetWindowPos(hwnd,
                  HWND_TOP,
                  window_rect.left,
                  window_rect.top,
                  window_rect.right - window_rect.left,
                  window_rect.bottom - window_rect.top,
                  SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER);
-
-    if (!(hdc = GetDC(hwnd))) {
-        DestroyWindow(hwnd);
-        hwnd = nullptr;
-        return Status::RealizeFailed;
-    }
-
-    return Status::Success;
-}
-
-[[nodiscard]] static Status ConfigureViewWindow(View& view) {
-    auto& impl = *view.impl;
-    if (auto const status = CreateViewWindow(view, impl.hwnd, impl.hdc); status != Status::Success)
-        return status;
-
-    impl.pixel_format_descriptor = PixelFormatDescriptor(view.hints);
-    impl.pixel_format_id = ChoosePixelFormat(impl.hdc, &impl.pixel_format_descriptor);
-
-    if (!SetPixelFormat(impl.hdc, impl.pixel_format_id, &impl.pixel_format_descriptor)) {
-        ReleaseDC(impl.hwnd, impl.hdc);
-        DestroyWindow(impl.hwnd);
-        impl.hwnd = nullptr;
-        impl.hdc = nullptr;
-        return Status::SetFormatFailed;
-    }
 
     return Status::Success;
 }
@@ -1252,15 +1196,13 @@ windowing::SetWantsAllKeyboardEvents(View& view, bool wants_events, KeyboardEven
 // Stub backend
 // =========================================================================================================
 
-static Status StubBackendConfigure(View& view) { return ConfigureViewWindow(view); }
-
 static Status StubBackendEnter(View& view, ExposeEvent const* expose) { return EnterPaint(view, expose); }
 
 static Status StubBackendLeave(View& view, ExposeEvent const* expose) { return LeavePaint(view, expose); }
 
 Backend const& windowing::StubBackend() {
     static constexpr Backend k_backend {
-        .configure = StubBackendConfigure,
+        .configure = CreateViewWindow,
         .create = StubCreate,
         .destroy = StubDestroy,
         .enter = StubBackendEnter,
