@@ -1450,32 +1450,11 @@ static void ReloadFromFile(Preferences& prefs, String path) {
     if (!prefs.write_to_file_needed) prefs.write_error = k_nullopt;
 }
 
-void PollForExternalChanges(Preferences& prefs, PollForExternalChangesOptions options) {
-    // The file might not have our changes yet. The watcher holds on to events until we next poll.
-    if (prefs.write_in_progress) return;
-
-    if (prefs.read_error) {
-        if (!options.ignore_rate_limiting &&
-            (prefs.last_watcher_poll_time + k_file_watcher_poll_interval_seconds) > TimePoint::Now())
-            return;
-        DEFER { prefs.last_watcher_poll_time = TimePoint::Now(); };
-        DEFER { prefs.watcher_scratch.Reset(); };
-        ReloadFromFile(prefs, prefs.path);
-        return;
-    }
-
-    if (!prefs.watcher) return;
-
-    if (!options.ignore_rate_limiting)
-        if ((prefs.last_watcher_poll_time + k_file_watcher_poll_interval_seconds) > TimePoint::Now()) return;
-    DEFER { prefs.last_watcher_poll_time = TimePoint::Now(); };
-
-    ASSERT(prefs.path.size);
-    auto const path = prefs.path;
-    auto const dir = *path::Directory(path);
+static bool FileChangedExternally(Preferences& prefs) {
+    if (!prefs.watcher) return false;
 
     DirectoryToWatch const watch_dir {
-        .path = dir,
+        .path = *path::Directory(prefs.path),
         .recursive = false,
     };
     auto const changes = TRY_OR(PollDirectoryChanges(prefs.watcher.Value(),
@@ -1489,21 +1468,35 @@ void PollForExternalChanges(Preferences& prefs, PollForExternalChangesOptions op
                                                 SourceLocationHash(),
                                                 "failed to poll for preferences changes: {}",
                                                 error);
+                                    return false;
                                 });
-    DEFER { prefs.watcher_scratch.Reset(); };
 
     for (auto const& change : changes) {
         for (auto const& subpath : change.subpath_changesets) {
-            if (!path::Equal(subpath.subpath, path::Filename(path))) continue;
+            if (!path::Equal(subpath.subpath, path::Filename(prefs.path))) continue;
 
             // We ignore changes that are older or the same as our last known modification time.
-            auto const file_last_modified = TRY_OR(LastModifiedTimeNsSinceEpoch(path), return);
-            if (file_last_modified <= prefs.last_known_file_modified_time) continue;
-
-            ReloadFromFile(prefs, path);
-            return;
+            auto const file_last_modified = TRY_OR(LastModifiedTimeNsSinceEpoch(prefs.path), return false);
+            return file_last_modified > prefs.last_known_file_modified_time;
         }
     }
+    return false;
+}
+
+void PollForExternalChanges(Preferences& prefs, PollForExternalChangesOptions options) {
+    ASSERT(prefs.path.size);
+
+    // The file might not have our changes yet. The watcher holds on to events until we next poll.
+    if (prefs.write_in_progress) return;
+
+    if (!options.ignore_rate_limiting &&
+        (prefs.last_watcher_poll_time + k_file_watcher_poll_interval_seconds) > TimePoint::Now())
+        return;
+    DEFER { prefs.last_watcher_poll_time = TimePoint::Now(); };
+    DEFER { prefs.watcher_scratch.Reset(); };
+
+    // While the file can't be read we keep trying, rather than waiting for it to change.
+    if (prefs.read_error || FileChangedExternally(prefs)) ReloadFromFile(prefs, prefs.path);
 }
 
 TEST_CASE(TestLegacyPreferences) {
