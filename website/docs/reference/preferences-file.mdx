@@ -1,0 +1,94 @@
+---
+id: preferences-file
+title: Preferences File
+hide_table_of_contents: false
+description: How to edit Floe's preferences file by hand, with every setting it can contain
+manual_exclude: [library]
+---
+
+{/*
+SPDX-FileCopyrightText: 2026 Sam Windell
+SPDX-License-Identifier: CC-BY-SA-4.0
+*/}
+
+import PreferenceList from '@site/src/components/PreferenceList';
+
+Floe keeps its preferences in a text file called `floe.ini`. You don't need to touch it, as almost everything in it can be changed from inside Floe, but editing it by hand is supported. It's useful for copying your settings to another computer, or for setting up several computers the same way.
+
+To find the file, see [File Locations](../installation/file-locations).
+
+## Editing the file
+
+```ini
+; Lines that start with a semicolon are comments.
+show-tooltips = false
+autosave-interval-seconds = 30
+
+; Some settings can be used more than once.
+extra-libraries-folder = D:\Samples\Floe
+extra-libraries-folder = E:\More Samples
+
+[performance-controls-defaults]
+mpe-enabled = true
+cc-74 = master.timbre
+```
+
+- **You can edit it while Floe is open.** Floe loads your changes within a second or two of you saving the file.
+- **Settings go at the top, before any section.** A section starts with a name in square brackets, and everything below belongs to it. A setting added at the very end of the file can end up in a section by mistake, where it does nothing.
+- **Write values as they are**, with no quotes. Everything after the `=` is part of the value, so put comments on their own line.
+- **Settings you leave out use their default.** The file only has the ones that have been changed.
+- **Use each setting once**, unless it says otherwise below.
+- **Floe keeps your comments and layout.** When you change something in Floe, it only edits the lines it needs to.
+
+If Floe finds a value it can't use, or a setting inside a section by mistake, it tells you when you open its window. It ignores names it doesn't recognise, as they might be from a newer version, so check your spelling if a setting has no effect.
+
+## Settings
+
+### Interface
+
+<PreferenceList group="Interface" />
+
+### Autosave
+
+<PreferenceList group="Autosave" />
+
+### Updates
+
+<PreferenceList group="Updates" />
+
+### General
+
+<PreferenceList group="General" />
+
+### Folders
+
+<PreferenceList group="Folders" />
+
+### Presets
+
+<PreferenceList group="Presets" />
+
+## Performance Controls
+
+Settings from the [Performance Controls](../usage/performance-controls) panel are kept in sections:
+
+- `[performance-controls-defaults]` is what new instances of Floe start with. If it's there, it replaces all of Floe's own defaults, including the [default MIDI CC mappings](../usage/midi#default-mappings).
+- `[performance-profile.<id>]` is a profile. There's one section for each, and `<id>` can be anything that's different for each one, such as `[performance-profile.my-keyboard]`.
+
+Both contain these settings:
+
+<PreferenceList section="performance-controls" />
+
+They also contain MIDI CC mappings, such as `cc-74 = master.timbre`. The number is the MIDI CC, from 0 to 127, and the value is the text ID of a parameter from the [parameter table](./parameters#parameter-table). To map one CC to several parameters, add a line for each.
+
+## Managed by Floe
+
+These are in the file so that they're included when you back it up or copy it. They aren't meant to be written by hand.
+
+<PreferenceList group="Managed by Floe" namesOnly />
+
+## No longer used
+
+You might see these in a file that an older version of Floe has used. You can delete them if you no longer use that version.
+
+<PreferenceList group="Obsolete" namesOnly />

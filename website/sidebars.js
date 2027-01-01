@@ -86,6 +86,7 @@ const sidebars = {
                 'reference/attribution',
                 'reference/legacy-parameters',
                 'reference/parameters',
+                'reference/preferences-file',
             ],
         },
         {

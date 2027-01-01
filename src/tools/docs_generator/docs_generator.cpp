@@ -16,6 +16,7 @@
 #include "shared/app/performance_profile.hpp"
 #include "shared/descriptors/effect_descriptors.hpp"
 #include "shared/descriptors/param_descriptors.hpp"
+#include "shared/descriptors/preference_descriptors.hpp"
 #include "shared/sample_library/sample_library.hpp"
 #include "shared/sample_library/tags.hpp"
 
@@ -353,6 +354,7 @@ static ErrorCodeOr<void> WriteParameterData(json::WriteContext& ctx) {
         TRY(json::WriteKeyValue(ctx, "module", p->ModuleString()));
         TRY(json::WriteKeyValue(ctx, "name", p->name));
         TRY(json::WriteKeyValue(ctx, "id", p->id));
+        TRY(json::WriteKeyValue(ctx, "text_id", p->id_string));
         TRY(json::WriteKeyValue(ctx,
                                 "abbreviated_name",
                                 Format(scratch, "{} {}", p->ModuleString("", true), p->name)));
@@ -465,6 +467,73 @@ static ErrorCodeOr<void> WriteTagsData(json::WriteContext& ctx) {
     return k_success;
 }
 
+static String PreferenceGroupName(PreferenceGroup group) {
+    switch (group) {
+        case PreferenceGroup::Interface: return "Interface";
+        case PreferenceGroup::Autosave: return "Autosave";
+        case PreferenceGroup::Updates: return "Updates";
+        case PreferenceGroup::General: return "General";
+        case PreferenceGroup::Folders: return "Folders";
+        case PreferenceGroup::Presets: return "Presets";
+        case PreferenceGroup::ManagedByFloe: return "Managed by Floe";
+        case PreferenceGroup::Obsolete: return "Obsolete";
+        case PreferenceGroup::Count: break;
+    }
+    PanicIfReached();
+}
+
+static ErrorCodeOr<void> WritePreferenceInfo(json::WriteContext& ctx, PreferenceInfo const& info) {
+    Arena scratch {PageAllocator::Instance()};
+
+    TRY(json::WriteObjectBegin(ctx));
+    TRY(json::WriteKeyValue(ctx, "key", info.key));
+    TRY(json::WriteKeyValue(ctx, "group", PreferenceGroupName(info.group)));
+    TRY(json::WriteKeyValue(ctx, "label", info.label));
+    TRY(json::WriteKeyValue(ctx, "description", info.description));
+    TRY(json::WriteKeyValue(ctx, "multiple_values", info.multiple_values));
+
+    TRY(json::WriteKeyValue(ctx, "value", ({
+                                String s {};
+                                switch (info.type) {
+                                    case PreferenceType::Bool: s = "true or false"; break;
+                                    case PreferenceType::Int:
+                                        s = Format(scratch, "whole number, {} to {}", info.min, info.max);
+                                        break;
+                                    case PreferenceType::Text: s = "text"; break;
+                                    case PreferenceType::Path: s = "full path"; break;
+                                }
+                                s;
+                            })));
+
+    // For a default that could be written in the file as it is.
+    Optional<String> default_value {};
+    if (info.default_int)
+        default_value = info.type == PreferenceType::Bool ? (*info.default_int ? "true"_s : "false"_s)
+                                                          : (String)Format(scratch, "{}", *info.default_int);
+    else if (info.default_text.size)
+        default_value = info.default_text;
+    if (default_value)
+        TRY(json::WriteKeyValue(ctx, "default_value", *default_value));
+    else
+        TRY(json::WriteKeyValue(ctx, "default_description", info.default_description));
+
+    TRY(json::WriteObjectEnd(ctx));
+    return k_success;
+}
+
+static ErrorCodeOr<void> WritePreferencesData(json::WriteContext& ctx) {
+    TRY(json::WriteKeyArrayBegin(ctx, "preferences"));
+    for (auto const preference : EnumIterator<Preference>())
+        TRY(WritePreferenceInfo(ctx, InfoForPreference(preference)));
+    TRY(json::WriteArrayEnd(ctx));
+
+    TRY(json::WriteKeyArrayBegin(ctx, "performance-controls-preferences"));
+    for (auto const preference : EnumIterator<PerformanceControlsPreference>())
+        TRY(WritePreferenceInfo(ctx, InfoForPreference(preference)));
+    TRY(json::WriteArrayEnd(ctx));
+    return k_success;
+}
+
 static ErrorCodeOr<void> GenerateAllData(json::WriteContext& ctx) {
     TRY(json::WriteObjectBegin(ctx));
 
@@ -477,6 +546,7 @@ static ErrorCodeOr<void> GenerateAllData(json::WriteContext& ctx) {
     TRY(WriteEffectsData(ctx));
     TRY(WriteCCMappingData(ctx));
     TRY(WriteTagsData(ctx));
+    TRY(WritePreferencesData(ctx));
 
     TRY(json::WriteObjectEnd(ctx));
     return k_success;
