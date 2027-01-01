@@ -58,11 +58,9 @@ struct ThreadsafeErrorNotifications {
     Item* BeginWriteError(u64 id);
 
     // Writer thread.
-    // Commits the error item.
-    static void EndWriteError(Item& item) {
-        // Clear the being modified bit.
-        item.id.FetchAnd(~k_being_modified_bit, RmwMemoryOrder::AcquireRelease);
-    }
+    // Commits the error item, and logs its title and error code. Don't put personal information such as file
+    // paths in the title: it belongs in the message, which isn't logged.
+    static void EndWriteError(Item& item);
 
     // Writer thread.
     bool RemoveError(u64 id);

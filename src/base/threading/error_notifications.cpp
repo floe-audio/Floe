@@ -3,6 +3,7 @@
 
 #include "error_notifications.hpp"
 
+#include "base/diagnostics/logger.hpp"
 #include "base/testing/test_framework.hpp"
 #include "base/threading/starting_gun.hpp"
 
@@ -26,6 +27,7 @@ ThreadsafeErrorNotifications::Item* ThreadsafeErrorNotifications::BeginWriteErro
                                           LoadMemoryOrder::Acquire)) {
             item.title.size = 0;
             item.message.size = 0;
+            item.error_code = k_nullopt;
             return &item;
         }
 
@@ -49,6 +51,16 @@ ThreadsafeErrorNotifications::Item* ThreadsafeErrorNotifications::BeginWriteErro
 
     // No free slots.
     return nullptr;
+}
+
+void ThreadsafeErrorNotifications::EndWriteError(Item& item) {
+    if (item.error_code)
+        LogError(ModuleName::Global, "Error shown to user: {}: {}", item.title, *item.error_code);
+    else
+        LogError(ModuleName::Global, "Error shown to user: {}", item.title);
+
+    // Clear the being modified bit.
+    item.id.FetchAnd(~k_being_modified_bit, RmwMemoryOrder::AcquireRelease);
 }
 
 bool ThreadsafeErrorNotifications::RemoveError(u64 id) {
@@ -168,6 +180,19 @@ TEST_CASE(TestErrorNotifications) {
             });
             CHECK_EQ(count, 1uz);
         }
+    }
+
+    SUBCASE("title is logged, but not the message") {
+        auto item = n.BeginWriteError(id1);
+        REQUIRE(item);
+        WriteAdvanceTruncating(item->title, "Logged title"_s);
+        WriteAdvanceTruncating(item->message, "Private message"_s);
+        n.EndWriteError(*item);
+
+        auto const snapshot = GetLatestLogMessages();
+        auto const log = String {(char const*)snapshot.buffer.data, snapshot.buffer.size};
+        CHECK(ContainsSpan(log, "Logged title"_s));
+        CHECK(!ContainsSpan(log, "Private message"_s));
     }
 
     SUBCASE("remove an error while it's in begin/end section") {
