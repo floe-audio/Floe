@@ -41,6 +41,15 @@ Repo overview:
 Tests:
 Write tests. We use our own test framework (similar to Catch2): src/base/testing/test_framework.hpp. Tests live in the same cpp file as the implementation. Write a test case with TEST_CASE(TestName). Then use TEST_REGISTRATION(RegisterMyTests), inside that use REGISTER_TEST(TestName), finally add this registration function to src/tests/tests_main.cpp.
 
+Logging:
+Use `LogDebug`, `LogInfo`, `LogWarning` and `LogError` from `src/base/diagnostics/logger.hpp`, or `ReportError` if we'd want it sent to Sentry.
+- Info and above are included in Sentry reports and user feedback: never log file paths, names of things the user made, or other personal information. Debug can have anything; it's off by default in production builds.
+- Never log regularly from the audio thread, or every GUI frame.
+- Production builds do no file writing on the thread that logs: messages queue in memory and the polling thread writes them about once a second (`WriteQueuedLogMessages`). Development builds write each message straight away.
+- Logs go to stderr (not in production builds) and to a file in the Logs folder: `~/.local/state/Floe/Logs`, `~/Library/Logs/Floe` or `%LOCALAPPDATA%\Floe\Logs`. Each process has its own file, named `<date>_<time>_<unique>.log` after when it started. Most recently written: `ls -t ~/.local/state/Floe/Logs/*.log | head -1`. Set `FLOE_HOME=<dir>` to run with a separate `<dir>/Logs`.
+- Line format: `[<date> <time> <module> <level> <thread> #<instance>] <message>`. For one plugin instance: `grep '#3\]'`. No `#` means the code is shared by all instances. Module names are in `ModuleNameString`.
+- Set the level with `FLOE_LOG_LEVEL=debug|info|warning|error`, which works for plugins and production builds too, or `--log-level` for our command-line tools.
+
 Benchmarks:
 `zb install:all -Dbuild-mode=performance_profiling`, then use `hyperfine './zig-out/bin/floe-benchmarks --filter=Name'`. Use `./zig-out/bin/floe-benchmarks --list` to see available benchmarks. Define benchmarks with `BENCHMARK_REGISTRATION`/`REGISTER_BENCHMARK` in the same cpp file as the code, then add the registration function to `src/tests/benchmarks_main.cpp`. API: `src/base/testing/benchmark_framework.hpp`.
 
