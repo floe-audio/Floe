@@ -17,8 +17,6 @@ namespace windowing {
 // Defined once per platform.
 struct ViewInternals;
 
-using Hints = Array<int, ToInt(ViewHint::Count)>;
-
 // Stage of a view along its lifespan.
 enum class ViewStage : u8 {
     Allocated,
@@ -26,23 +24,26 @@ enum class ViewStage : u8 {
     Configured,
 };
 
+// How a platform implements a GraphicsContext.
+struct GraphicsContextFunctions;
+
 struct View {
-    Backend const* backend {};
+    GraphicsContextFunctions const* graphics {};
     ViewInternals* impl {};
     void* handle {};
     EventFunc event_func {};
     NativeView parent {};
     ConfigureEvent last_configure {};
-    Hints hints {};
     Array<Point, ToInt(PositionHint::Count)> position_hints {};
     Array<Area, ToInt(SizeHint::Count)> size_hints {};
     Array<BoundedString<k_max_view_string_size>, ToInt(StringHint::Count)> strings {};
     ViewStage stage {};
+    bool resizable {};
     bool resizing {};
 };
 
-struct Backend {
-    // Get visual information from display and set up the view as necessary.
+struct GraphicsContextFunctions {
+    // Get visual information from the display and set up the view as necessary.
     [[nodiscard]] Status (*configure)(View&);
 
     // Create surface and drawing context.
@@ -98,6 +99,9 @@ Status DispatchEvent(View& view, Event const& event);
 ViewInternals* InitViewInternals();
 void FreeViewInternals(View& view);
 
+// Returns null if the platform doesn't have it.
+GraphicsContextFunctions const* FunctionsForGraphicsContext(GraphicsContext context);
+
 // Returns the time in seconds, from an arbitrary starting point.
 f64 GetTime();
 
@@ -108,17 +112,17 @@ Point GetAncestorCenter(View const& view);
 Status UpdateWindowTitle(View& view);
 
 // =========================================================================================================
-// Default implementations for a Backend
+// Default implementations for GraphicsContextFunctions
 // =========================================================================================================
 
-inline Status StubConfigure(View&) { return Status::Success; }
+inline Status NoOpConfigure(View&) { return Status::Success; }
 
-inline Status StubCreate(View&) { return Status::Success; }
+inline Status NoOpCreate(View&) { return Status::Success; }
 
-inline void StubDestroy(View&) {}
+inline void NoOpDestroy(View&) {}
 
-inline Status StubEnter(View&, ExposeEvent const*) { return Status::Success; }
+inline Status NoOpEnter(View&, ExposeEvent const*) { return Status::Success; }
 
-inline Status StubLeave(View&, ExposeEvent const*) { return Status::Success; }
+inline Status NoOpLeave(View&, ExposeEvent const*) { return Status::Success; }
 
 } // namespace windowing

@@ -498,7 +498,6 @@ ErrorCodeCategory const windowing_error_category {
             case windowing::Status::Success: str = "success"; break;
             case windowing::Status::Failure: str = "failure"; break;
             case windowing::Status::UnknownError: str = "unknown error"; break;
-            case windowing::Status::BadBackend: str = "bad backend"; break;
             case windowing::Status::BadConfiguration: str = "bad configuration"; break;
             case windowing::Status::BadParameter: str = "bad parameter"; break;
             case windowing::Status::BackendFailed: str = "backend failed"; break;
@@ -592,10 +591,6 @@ static ErrorCodeOr<void> CreateGuiView(Standalone& standalone) {
     }
     TRY_WINDOWING(
         windowing::SetViewString(*standalone.gui_view, windowing::StringHint::ClassName, standalone.app_id));
-    TRY_WINDOWING(windowing::SetViewHint(*standalone.gui_view,
-                                         windowing::ViewHint::ContextDebug,
-                                         RUNTIME_SAFETY_CHECKS_ON));
-    windowing::SetBackend(*standalone.gui_view, windowing::StubBackend());
     windowing::SetHandle(*standalone.gui_view, &standalone);
     windowing::SetEventFunc(*standalone.gui_view, OnEvent);
     TRY_WINDOWING(
@@ -756,8 +751,7 @@ static ErrorCodeOr<void> LoadPluginInstance(Standalone& standalone, Optional<Str
                                (u16)size.height);
 
         if (standalone.fixed_window_size) {
-            TRY_WINDOWING(
-                windowing::SetViewHint(*standalone.gui_view, windowing::ViewHint::Resizable, false));
+            windowing::SetResizable(*standalone.gui_view, false);
             TRY_WINDOWING(windowing::SetSizeHint(*standalone.gui_view,
                                                  windowing::SizeHint::Min,
                                                  (u16)size.width,
@@ -770,9 +764,7 @@ static ErrorCodeOr<void> LoadPluginInstance(Standalone& standalone, Optional<Str
             clap_gui_resize_hints resize_hints;
             TRY_CLAP(inst->gui->get_resize_hints(inst->plugin, &resize_hints));
             if (resize_hints.can_resize_vertically && resize_hints.can_resize_horizontally) {
-                TRY_WINDOWING(windowing::SetViewHint(*standalone.gui_view,
-                                                     windowing::ViewHint::Resizable,
-                                                     inst->gui->can_resize(inst->plugin)));
+                windowing::SetResizable(*standalone.gui_view, inst->gui->can_resize(inst->plugin));
                 if (resize_hints.preserve_aspect_ratio)
                     TRY_WINDOWING(windowing::SetSizeHint(*standalone.gui_view,
                                                          windowing::SizeHint::FixedAspect,
@@ -1442,12 +1434,7 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
                 clap_gui_resize_hints resize_hints;
                 if (inst->gui->get_resize_hints(inst->plugin, &resize_hints)) {
                     if (resize_hints.can_resize_vertically && resize_hints.can_resize_horizontally) {
-                        if (windowing::SetViewHint(*standalone.gui_view,
-                                                   windowing::ViewHint::Resizable,
-                                                   inst->gui->can_resize(inst->plugin)) !=
-                            windowing::Status::Success) {
-                            PanicIfReached();
-                        };
+                        windowing::SetResizable(*standalone.gui_view, inst->gui->can_resize(inst->plugin));
                         if (resize_hints.preserve_aspect_ratio)
                             if (windowing::SetSizeHint(*standalone.gui_view,
                                                        windowing::SizeHint::FixedAspect,

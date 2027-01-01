@@ -422,7 +422,6 @@ TEST_CASE(TestNativeRendererWindows) {
         window.size = k_test_window_size;
         windowing::SetViewString(*window.view, windowing::StringHint::ClassName, "FloeRendererTest"_s);
         windowing::SetHandle(*window.view, &window);
-        windowing::SetBackend(*window.view, windowing::StubBackend());
         windowing::SetEventFunc(*window.view, [](windowing::View& view, windowing::Event const& event) {
             auto& test_window = *(TestWindow*)windowing::GetHandle(view);
             if (event.type == windowing::EventType::Expose) test_window.exposed = true;
@@ -430,7 +429,7 @@ TEST_CASE(TestNativeRendererWindows) {
                 test_window.size = {event.configure.width, event.configure.height};
             return windowing::Status::Success;
         });
-        windowing::SetViewHint(*window.view, windowing::ViewHint::Resizable, true);
+        windowing::SetResizable(*window.view, true);
         windowing::SetSizeHint(*window.view,
                                windowing::SizeHint::Default,
                                k_test_window_size.width,

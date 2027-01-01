@@ -54,7 +54,6 @@ static ErrorCodeOr<void> Required(windowing::Status status) {
             return ErrorCode {AppWindowErrorCode::CreateContextFailed};
 
         // Bugs
-        case windowing::Status::BadBackend: Panic("Invalid or missing backend");
         case windowing::Status::BadConfiguration: Panic("Invalid view configuration");
         case windowing::Status::BadParameter: Panic("Invalid parameter");
     }
@@ -1196,7 +1195,7 @@ ErrorCodeOr<void> Init(AppWindow& window) {
     if (window.view == nullptr) return ErrorCode {AppWindowErrorCode::UnknownError};
     windowing::SetViewString(*window.view, windowing::StringHint::ClassName, AppWindow::k_window_class_name);
 
-    windowing::SetViewHint(*window.view, windowing::ViewHint::Resizable, true);
+    windowing::SetResizable(*window.view, true);
     windowing::SetPositionHint(*window.view, windowing::PositionHint::Default, 0, 0);
 
     auto const default_size = PhysicalSizeFromClapSize(DefaultClapSize(window), ScaleOfWindow(window));
@@ -1225,29 +1224,11 @@ ErrorCodeOr<void> Init(AppWindow& window) {
     LogInfo(ModuleName::Gui, "Selected backend {}", EnumToString(window.renderer_backend));
 
     switch (window.renderer_backend) {
-        case RendererBackend::OpenGl: {
-            if constexpr (!IS_WINDOWS) {
-                windowing::SetBackend(*window.view, windowing::GlBackend());
-                TRY(Required(
-                    windowing::SetViewHint(*window.view, windowing::ViewHint::ContextVersionMajor, 3)));
-                TRY(Required(
-                    windowing::SetViewHint(*window.view, windowing::ViewHint::ContextVersionMinor, 3)));
-                TRY(Required(windowing::SetViewHint(*window.view,
-                                                    windowing::ViewHint::ContextProfile,
-                                                    windowing::k_hint_opengl_compatibility_profile)));
-                windowing::SetViewHint(*window.view,
-                                       windowing::ViewHint::ContextDebug,
-                                       RUNTIME_SAFETY_CHECKS_ON);
-            } else {
-                Panic("Bug: OpenGL is not supported on Windows");
-            }
+        case RendererBackend::OpenGl:
+            TRY(Required(windowing::SetGraphicsContext(*window.view, windowing::GraphicsContext::OpenGl)));
             break;
-        }
         case RendererBackend::Native:
-        case RendererBackend::Direct3D9: {
-            windowing::SetBackend(*window.view, windowing::StubBackend());
-            break;
-        }
+        case RendererBackend::Direct3D9: break;
         case RendererBackend::Count: PanicIfReached();
     }
 

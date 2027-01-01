@@ -29,7 +29,7 @@ using namespace windowing;
 #define WINDOW_DELEGATE_CLASS MAKE_UNIQUE_OBJC_NAME(WindowingWindowDelegate)
 #define WRAPPER_VIEW_CLASS    MAKE_UNIQUE_OBJC_NAME(WindowingWrapperView)
 #define OPENGL_VIEW_CLASS     MAKE_UNIQUE_OBJC_NAME(WindowingOpenGlView)
-#define STUB_VIEW_CLASS       MAKE_UNIQUE_OBJC_NAME(WindowingStubView)
+#define PLAIN_VIEW_CLASS      MAKE_UNIQUE_OBJC_NAME(WindowingPlainView)
 
 // CADisplayLink is in macOS 14, and our SDK is older. Declaring these doesn't add any names to the process.
 @protocol DisplayLink
@@ -1187,9 +1187,9 @@ Status windowing::Realize(View& view) {
                                                              (f32)max_size_pt.height)];
     }
 
-    // The backend creates the draw view that is rendered to.
-    if (auto const status = view.backend->configure(view); status != Status::Success) return status;
-    if (auto const status = view.backend->create(view); status != Status::Success) return status;
+    // The graphics context creates the draw view that is rendered to.
+    if (auto const status = view.graphics->configure(view); status != Status::Success) return status;
+    if (auto const status = view.graphics->create(view); status != Status::Success) return status;
 
     [impl.wrapper_view addSubview:impl.draw_view];
     [impl.wrapper_view setHidden:NO];
@@ -1202,7 +1202,7 @@ Status windowing::Realize(View& view) {
         [[impl.draw_view window] makeFirstResponder:impl.wrapper_view];
     } else {
         NSWindowStyleMask style = NSClosableWindowMask | NSTitledWindowMask | NSMiniaturizableWindowMask;
-        if (view.hints[ToInt(ViewHint::Resizable)]) style |= NSResizableWindowMask;
+        if (view.resizable) style |= NSResizableWindowMask;
 
         // Retained twice: AppKit releases a window when it's closed, and we release it ourselves too.
         auto const window = [[[WINDOW_CLASS alloc] initWithContentRect:RectToScreen(frame_pt)
@@ -1268,7 +1268,7 @@ Status windowing::Unrealize(View& view) {
     // (FLOE-F4).
     if (view.stage >= ViewStage::Realized) DispatchSimpleEvent(view, EventType::Unrealize);
 
-    if (view.backend) view.backend->destroy(view);
+    view.graphics->destroy(view);
 
     if (impl.wrapper_view) [impl.wrapper_view removeFromSuperview];
 
@@ -1313,7 +1313,7 @@ Status windowing::Hide(View& view) {
 }
 
 void windowing::FreeViewInternals(View& view) {
-    if (view.backend) view.backend->destroy(view);
+    view.graphics->destroy(view);
 
     if (view.impl->key_event_monitor) {
         [NSEvent removeMonitor:view.impl->key_event_monitor];
@@ -1734,12 +1734,8 @@ Status windowing::SetClipboardText(View&, String text) {
 }
 
 // =========================================================================================================
-// OpenGL backend
+// OpenGL context
 // =========================================================================================================
-
-static void EnsureHint(View& view, ViewHint hint, int value) {
-    if (view.hints[ToInt(hint)] == k_hint_dont_care) view.hints[ToInt(hint)] = value;
-}
 
 @interface OPENGL_VIEW_CLASS : NSOpenGLView
 @end
@@ -1750,40 +1746,15 @@ static void EnsureHint(View& view, ViewHint hint, int value) {
 }
 
 - (id)initWithFrame:(NSRect)frame {
-    bool const compat =
-        windowing_view->hints[ToInt(ViewHint::ContextProfile)] == k_hint_opengl_compatibility_profile;
-
-    auto const samples = (u32)windowing_view->hints[ToInt(ViewHint::Samples)];
-    auto const major = windowing_view->hints[ToInt(ViewHint::ContextVersionMajor)];
-    auto const profile =
-        (NSOpenGLPixelFormatAttribute)((compat || major < 3) ? NSOpenGLProfileVersionLegacy
-                                                             : (major >= 4 ? NSOpenGLProfileVersion4_1Core
-                                                                           : NSOpenGLProfileVersion3_2Core));
-
-    // Unset attributes get a default: there's no GLX_DONT_CARE equivalent on macOS.
-    EnsureHint(*windowing_view, ViewHint::DepthBits, 0);
-    EnsureHint(*windowing_view, ViewHint::StencilBits, 0);
-    EnsureHint(*windowing_view, ViewHint::Samples, 1);
-    EnsureHint(*windowing_view, ViewHint::SampleBuffers, windowing_view->hints[ToInt(ViewHint::Samples)] > 0);
-    EnsureHint(*windowing_view, ViewHint::DoubleBuffer, 1);
-    EnsureHint(*windowing_view, ViewHint::SwapInterval, 1);
-
-    auto const color_size = (u32)(windowing_view->hints[ToInt(ViewHint::RedBits)] +
-                                  windowing_view->hints[ToInt(ViewHint::BlueBits)] +
-                                  windowing_view->hints[ToInt(ViewHint::GreenBits)] +
-                                  windowing_view->hints[ToInt(ViewHint::AlphaBits)]);
-
     // clang-format off
-    NSOpenGLPixelFormatAttribute pixel_attribs[17] = {
+    NSOpenGLPixelFormatAttribute pixel_attribs[] = {
         NSOpenGLPFADoubleBuffer,
         NSOpenGLPFAAccelerated,
-        NSOpenGLPFAOpenGLProfile, profile,
-        NSOpenGLPFAColorSize,     color_size,
-        NSOpenGLPFADepthSize,     (u32)windowing_view->hints[ToInt(ViewHint::DepthBits)],
-        NSOpenGLPFAStencilSize,   (u32)windowing_view->hints[ToInt(ViewHint::StencilBits)],
-        NSOpenGLPFAMultisample,   samples ? 1u : 0u,
-        NSOpenGLPFASampleBuffers, samples ? 1u : 0u,
-        NSOpenGLPFASamples,       samples,
+        NSOpenGLPFAOpenGLProfile, NSOpenGLProfileVersionLegacy,
+        NSOpenGLPFAColorSize,     24,
+        NSOpenGLPFADepthSize,     0,
+        NSOpenGLPFAStencilSize,   0,
+        NSOpenGLPFAMultisample,
         0};
     // clang-format on
 
@@ -1832,7 +1803,7 @@ static Status GlCreate(View& view) {
     auto const draw_view = [OPENGL_VIEW_CLASS alloc];
     draw_view->windowing_view = &view;
     [draw_view initWithFrame:[impl.wrapper_view bounds]];
-    if (view.hints[ToInt(ViewHint::Resizable)])
+    if (view.resizable)
         [draw_view setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
     else
         [draw_view setAutoresizingMask:NSViewNotSizable];
@@ -1868,26 +1839,14 @@ static Status GlLeave(View& view, ExposeEvent const* expose) {
     return Status::Success;
 }
 
-Backend const& windowing::GlBackend() {
-    static constexpr Backend k_backend {
-        .configure = StubConfigure,
-        .create = GlCreate,
-        .destroy = GlDestroy,
-        .enter = GlEnter,
-        .leave = GlLeave,
-    };
-
-    return k_backend;
-}
-
 // =========================================================================================================
-// Stub backend
+// No graphics context
 // =========================================================================================================
 
-@interface STUB_VIEW_CLASS : NSView
+@interface PLAIN_VIEW_CLASS : NSView
 @end
 
-@implementation STUB_VIEW_CLASS {
+@implementation PLAIN_VIEW_CLASS {
   @public
     View* windowing_view;
 }
@@ -1912,14 +1871,14 @@ Backend const& windowing::GlBackend() {
 
 @end
 
-static Status StubViewCreate(View& view) {
+static Status PlainViewCreate(View& view) {
     auto& impl = *view.impl;
-    auto const draw_view = [STUB_VIEW_CLASS alloc];
+    auto const draw_view = [PLAIN_VIEW_CLASS alloc];
 
     draw_view->windowing_view = &view;
     [draw_view initWithFrame:NSMakeRect(0, 0, view.last_configure.width, view.last_configure.height)];
 
-    if (view.hints[ToInt(ViewHint::Resizable)])
+    if (view.resizable)
         [draw_view setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
     else
         [draw_view setAutoresizingMask:NSViewNotSizable];
@@ -1928,8 +1887,8 @@ static Status StubViewCreate(View& view) {
     return Status::Success;
 }
 
-static void StubViewDestroy(View& view) {
-    auto const draw_view = (STUB_VIEW_CLASS*)view.impl->draw_view;
+static void PlainViewDestroy(View& view) {
+    auto const draw_view = (PLAIN_VIEW_CLASS*)view.impl->draw_view;
 
     [draw_view removeFromSuperview];
     [draw_view release];
@@ -1937,14 +1896,25 @@ static void StubViewDestroy(View& view) {
     view.impl->draw_view = nil;
 }
 
-Backend const& windowing::StubBackend() {
-    static constexpr Backend k_backend {
-        .configure = StubConfigure,
-        .create = StubViewCreate,
-        .destroy = StubViewDestroy,
-        .enter = StubEnter,
-        .leave = StubLeave,
+GraphicsContextFunctions const* windowing::FunctionsForGraphicsContext(GraphicsContext context) {
+    static constexpr GraphicsContextFunctions k_none {
+        .configure = NoOpConfigure,
+        .create = PlainViewCreate,
+        .destroy = PlainViewDestroy,
+        .enter = NoOpEnter,
+        .leave = NoOpLeave,
+    };
+    static constexpr GraphicsContextFunctions k_opengl {
+        .configure = NoOpConfigure,
+        .create = GlCreate,
+        .destroy = GlDestroy,
+        .enter = GlEnter,
+        .leave = GlLeave,
     };
 
-    return k_backend;
+    switch (context) {
+        case GraphicsContext::None: return &k_none;
+        case GraphicsContext::OpenGl: return &k_opengl;
+    }
+    return nullptr;
 }

@@ -43,24 +43,6 @@ char const* EventTypeName(EventType type) {
 }
 
 static void SetDefaultHints(View& view) {
-    view.hints[ToInt(ViewHint::ContextApi)] = k_hint_opengl_api;
-    view.hints[ToInt(ViewHint::ContextVersionMajor)] = 2;
-    view.hints[ToInt(ViewHint::ContextVersionMinor)] = 0;
-    view.hints[ToInt(ViewHint::ContextProfile)] = k_hint_opengl_core_profile;
-    view.hints[ToInt(ViewHint::ContextDebug)] = k_hint_false;
-    view.hints[ToInt(ViewHint::RedBits)] = 8;
-    view.hints[ToInt(ViewHint::GreenBits)] = 8;
-    view.hints[ToInt(ViewHint::BlueBits)] = 8;
-    // The window is opaque. With alpha, compositors can let what's behind show through where we've blended.
-    view.hints[ToInt(ViewHint::AlphaBits)] = 0;
-    view.hints[ToInt(ViewHint::DepthBits)] = 0;
-    view.hints[ToInt(ViewHint::StencilBits)] = 0;
-    view.hints[ToInt(ViewHint::SampleBuffers)] = k_hint_dont_care;
-    view.hints[ToInt(ViewHint::Samples)] = 0;
-    view.hints[ToInt(ViewHint::DoubleBuffer)] = k_hint_true;
-    view.hints[ToInt(ViewHint::SwapInterval)] = k_hint_dont_care;
-    view.hints[ToInt(ViewHint::Resizable)] = k_hint_false;
-
     for (auto& position : view.position_hints)
         position = {.x = k_s16_min, .y = k_s16_min};
 
@@ -74,6 +56,7 @@ View* NewView() {
 
     auto const view = Malloc::Instance().New<View>();
     view->impl = impl;
+    view->graphics = FunctionsForGraphicsContext(GraphicsContext::None);
     SetDefaultHints(*view);
     Assign(view->strings[ToInt(StringHint::ClassName)], "Floe"_s);
 
@@ -89,38 +72,16 @@ void SetHandle(View& view, void* handle) { view.handle = handle; }
 
 void* GetHandle(View const& view) { return view.handle; }
 
-void SetBackend(View& view, Backend const& backend) { view.backend = &backend; }
+Status SetGraphicsContext(View& view, GraphicsContext context) {
+    auto const functions = FunctionsForGraphicsContext(context);
+    if (!functions) return Status::Unsupported;
+    view.graphics = functions;
+    return Status::Success;
+}
 
 void SetEventFunc(View& view, EventFunc event_func) { view.event_func = event_func; }
 
-Status SetViewHint(View& view, ViewHint hint, int value) {
-    if (value == k_hint_dont_care) {
-        switch (hint) {
-            case ViewHint::ContextApi:
-            case ViewHint::ContextVersionMajor:
-            case ViewHint::ContextVersionMinor:
-            case ViewHint::ContextProfile:
-            case ViewHint::ContextDebug:
-            case ViewHint::SwapInterval: return Status::BadParameter;
-            case ViewHint::RedBits:
-            case ViewHint::GreenBits:
-            case ViewHint::BlueBits:
-            case ViewHint::AlphaBits:
-            case ViewHint::DepthBits:
-            case ViewHint::StencilBits:
-            case ViewHint::SampleBuffers:
-            case ViewHint::Samples:
-            case ViewHint::DoubleBuffer:
-            case ViewHint::Resizable:
-            case ViewHint::Count: break;
-        }
-    }
-
-    if (ToInt(hint) >= ToInt(ViewHint::Count)) return Status::BadParameter;
-
-    view.hints[ToInt(hint)] = value;
-    return Status::Success;
-}
+void SetResizable(View& view, bool resizable) { view.resizable = resizable; }
 
 Status SetViewString(View& view, StringHint key, String value) {
     if (ToInt(key) >= ToInt(StringHint::Count) || !IsValidUtf8(value)) return Status::BadParameter;
@@ -237,7 +198,6 @@ Mods FilterMods(Mods state, Key key) {
 }
 
 Status PreRealize(View const& view) {
-    if (!view.backend || !view.backend->configure) return Status::BadBackend;
     if (!view.event_func) return Status::BadConfiguration;
     if (!IsValidArea(view.size_hints[ToInt(SizeHint::Default)])) return Status::BadConfiguration;
     return Status::Success;
@@ -262,9 +222,9 @@ Status DispatchEvent(View& view, Event const& event) {
 
         case EventType::Realize:
             ASSERT_HOT(view.stage == ViewStage::Allocated);
-            if ((event_status = view.backend->enter(view, nullptr)) == Status::Success) {
+            if ((event_status = view.graphics->enter(view, nullptr)) == Status::Success) {
                 event_status = view.event_func(view, event);
-                leave_status = view.backend->leave(view, nullptr);
+                leave_status = view.graphics->leave(view, nullptr);
             }
             view.stage = ViewStage::Realized;
             break;
@@ -272,9 +232,9 @@ Status DispatchEvent(View& view, Event const& event) {
         case EventType::Unrealize:
             ASSERT_HOT(view.stage >= ViewStage::Realized);
             // Sent even if there's no context to enter, because the handler has other things to free.
-            if (view.backend->enter(view, nullptr) == Status::Success) {
+            if (view.graphics->enter(view, nullptr) == Status::Success) {
                 event_status = view.event_func(view, event);
-                leave_status = view.backend->leave(view, nullptr);
+                leave_status = view.graphics->leave(view, nullptr);
             } else {
                 event_status = view.event_func(view, event);
             }
@@ -291,9 +251,9 @@ Status DispatchEvent(View& view, Event const& event) {
 
         case EventType::Expose:
             ASSERT_HOT(view.stage == ViewStage::Configured);
-            if ((event_status = view.backend->enter(view, &event.expose)) == Status::Success) {
+            if ((event_status = view.graphics->enter(view, &event.expose)) == Status::Success) {
                 event_status = view.event_func(view, event);
-                leave_status = view.backend->leave(view, &event.expose);
+                leave_status = view.graphics->leave(view, &event.expose);
             }
             break;
 

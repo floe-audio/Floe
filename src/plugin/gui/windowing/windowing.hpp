@@ -422,10 +422,9 @@ enum class Status : u8 {
     Success,
     Failure, // non-fatal
     UnknownError, // unknown system error
-    BadBackend, // invalid or missing backend
     BadConfiguration, // invalid view configuration
     BadParameter,
-    BackendFailed, // backend initialization failed
+    BackendFailed, // no usable way to display graphics
     RegistrationFailed, // class registration failed
     RealizeFailed, // system view realization failed
     SetFormatFailed, // failed to set pixel format
@@ -449,43 +448,21 @@ void InitApplication();
 // correspond to a top-level window: it can be embedded in some other window.
 struct View;
 
-// Dictates how graphics are set up for a view. One must be set with SetBackend() before realizing a view.
-struct Backend;
+// What a view's event handler can draw with. Renderers other than OpenGL need nothing from the view except
+// its native window: they make their own device and present to it themselves.
+enum class GraphicsContext : u8 {
+    None,
+
+    // Not available on Windows. An OpenGL 3.3 context is current during the Realize, Unrealize and Expose
+    // events, and its buffers are swapped after each Expose. This is here rather than in the renderer because
+    // the context dictates how the native window is made.
+    OpenGl,
+};
 
 // - X11: a Window.
 // - macOS: a pointer to an NSView.
 // - Windows: a HWND.
 using NativeView = uintptr;
-
-// An integer hint for configuring a view.
-enum class ViewHint : u8 {
-    ContextApi, // OpenGL render API (GL/GLES)
-    ContextVersionMajor, // OpenGL context major version
-    ContextVersionMinor, // OpenGL context minor version
-    ContextProfile, // OpenGL context profile (core/compatibility)
-    ContextDebug, // OpenGL context debugging enabled
-    RedBits, // number of bits for red channel
-    GreenBits,
-    BlueBits,
-    AlphaBits,
-    DepthBits, // number of bits for depth buffer
-    StencilBits, // number of bits for stencil buffer
-    SampleBuffers, // number of sample buffers (AA)
-    Samples, // number of samples per pixel (AA)
-    DoubleBuffer, // true if double buffering should be used
-    SwapInterval, // number of frames between buffer swaps
-    Resizable, // true if view should be resizable
-    Count,
-};
-
-// Special view hint values.
-constexpr int k_hint_dont_care = -1; // generic trinary: unset
-constexpr int k_hint_false = 0;
-constexpr int k_hint_true = 1;
-constexpr int k_hint_opengl_api = 2; // for ViewHint::ContextApi
-constexpr int k_hint_opengl_es_api = 3; // for ViewHint::ContextApi
-constexpr int k_hint_opengl_core_profile = 4; // for ViewHint::ContextProfile
-constexpr int k_hint_opengl_compatibility_profile = 5; // for ViewHint::ContextProfile
 
 // Position hints are suggestions to the system, not hard constraints: any view position should be handled
 // gracefully. An unset position has -32768 for both x and y. The origin is usually the top left of the
@@ -543,13 +520,14 @@ void* GetNativeDisplay(View const& view);
 void SetHandle(View& view, void* handle);
 void* GetHandle(View const& view);
 
-// Must be called before Realize().
-void SetBackend(View& view, Backend const& backend);
+// The default is None. Must be called before Realize(). Returns Unsupported if the platform doesn't have it.
+Status SetGraphicsContext(View& view, GraphicsContext context);
 
 void SetEventFunc(View& view, EventFunc event_func);
 
-// Only has an effect when called before Realize().
-Status SetViewHint(View& view, ViewHint hint, int value);
+// Whether the user can resize the window, which is off by default. Only has an effect when called before
+// Realize().
+void SetResizable(View& view, bool resizable);
 
 // The class name only has an effect when called before Realize(). The value is copied. Returns BadParameter
 // if it's longer than k_max_view_string_size or isn't valid UTF-8.
@@ -688,15 +666,5 @@ Status StopTimer(View& view, uintptr id);
 //
 // Returns Unsupported if sending events of this type is not supported, UnknownError if sending failed.
 Status SendEvent(View& view, Event const& event);
-
-// =========================================================================================================
-// Backends
-// =========================================================================================================
-
-// Pass to SetBackend() to draw to a view with OpenGL.
-Backend const& GlBackend();
-
-// Just creates a native window, without setting up any portable graphics API.
-Backend const& StubBackend();
 
 } // namespace windowing

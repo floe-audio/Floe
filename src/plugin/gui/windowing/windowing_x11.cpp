@@ -117,7 +117,7 @@ struct windowing::ViewInternals {
     Window window;
     Colormap colormap;
     XIC xic;
-    GlxSurface surface; // only set if it's the backend
+    GlxSurface surface; // only set for GraphicsContext::OpenGl
     Event pending_configure;
     Event pending_expose;
     OwnedString clipboard_text; // what we've copied, for giving to other programs while we own the clipboard
@@ -296,7 +296,7 @@ static Status UpdateSizeHints(View const& view) {
     auto const display = view.impl->display;
     XSizeHints size_hints {};
 
-    if (!view.hints[ToInt(ViewHint::Resizable)]) {
+    if (!view.resizable) {
         auto size = view.size_hints[ToInt(SizeHint::Current)];
         if (view.last_configure.type == EventType::Configure) {
             size.width = view.last_configure.width;
@@ -391,7 +391,7 @@ Point windowing::GetAncestorCenter(View const& view) {
 
 static void DestroyWindowAndContext(View& view) {
     auto& impl = *view.impl;
-    view.backend->destroy(view);
+    view.graphics->destroy(view);
 
     // The window might have already been destroyed by someone else.
     if (impl.window) XDestroyWindow(impl.display, impl.window);
@@ -418,10 +418,10 @@ Status windowing::Realize(View& view) {
 
     if (auto const status = PreRealize(view); status != Status::Success) return status;
 
-    // Configure the backend to get the visual info.
+    // The graphics context dictates the visual that the window is made with.
     impl.screen = screen;
-    if (auto const status = view.backend->configure(view); status != Status::Success || !impl.visual_info) {
-        view.backend->destroy(view);
+    if (auto const status = view.graphics->configure(view); status != Status::Success || !impl.visual_info) {
+        view.graphics->destroy(view);
         return status != Status::Success ? status : Status::BackendFailed;
     }
 
@@ -457,8 +457,8 @@ Status windowing::Realize(View& view) {
                                 CWColormap | CWEventMask,
                                 &attributes);
 
-    // Create the backend drawing context/surface.
-    if (auto const status = view.backend->create(view); status != Status::Success) {
+    // Create the graphics context.
+    if (auto const status = view.graphics->create(view); status != Status::Success) {
         DestroyWindowAndContext(view);
         return status;
     }
@@ -1847,10 +1847,10 @@ Status windowing::SetCursor(View& view, CursorType cursor) {
 }
 
 // =========================================================================================================
-// Stub backend
+// No graphics context
 // =========================================================================================================
 
-[[nodiscard]] static Status StubBackendConfigure(View& view) {
+[[nodiscard]] static Status NoneConfigure(View& view) {
     auto& impl = *view.impl;
     auto const display = view.impl->display;
     XVisualInfo pattern {};
@@ -1860,57 +1860,33 @@ Status windowing::SetCursor(View& view, CursorType cursor) {
     if (!(impl.visual_info = XGetVisualInfo(display, VisualScreenMask, &pattern, &num_visuals)))
         return Status::BadConfiguration;
 
-    view.hints[ToInt(ViewHint::RedBits)] = impl.visual_info->bits_per_rgb;
-    view.hints[ToInt(ViewHint::GreenBits)] = impl.visual_info->bits_per_rgb;
-    view.hints[ToInt(ViewHint::BlueBits)] = impl.visual_info->bits_per_rgb;
-    view.hints[ToInt(ViewHint::AlphaBits)] = 0;
-
     return Status::Success;
 }
 
-Backend const& windowing::StubBackend() {
-    static constexpr Backend k_backend {
-        .configure = StubBackendConfigure,
-        .create = StubCreate,
-        .destroy = StubDestroy,
-        .enter = StubEnter,
-        .leave = StubLeave,
-    };
-
-    return k_backend;
-}
-
 // =========================================================================================================
-// OpenGL (GLX) backend
+// OpenGL (GLX) context
 // =========================================================================================================
-
-static int GlxHintValue(int value) { return value == k_hint_dont_care ? (int)GLX_DONT_CARE : value; }
-
-static int GlxFbConfigAttribute(Display* display, GLXFBConfig fb_config, int attribute) {
-    auto value = 0;
-    glXGetFBConfigAttrib(display, fb_config, attribute, &value);
-    return value;
-}
 
 static Status GlxConfigure(View& view) {
     auto& impl = *view.impl;
     auto const screen = impl.screen;
     auto const display = view.impl->display;
 
+    // The window is opaque. With alpha, compositors can let what's behind show through where we've blended.
     int const attributes[] = {
         GLX_X_RENDERABLE,   True,
         GLX_X_VISUAL_TYPE,  GLX_TRUE_COLOR,
         GLX_DRAWABLE_TYPE,  GLX_WINDOW_BIT,
         GLX_RENDER_TYPE,    GLX_RGBA_BIT,
-        GLX_SAMPLE_BUFFERS, GlxHintValue(view.hints[ToInt(ViewHint::SampleBuffers)]),
-        GLX_SAMPLES,        GlxHintValue(view.hints[ToInt(ViewHint::Samples)]),
-        GLX_RED_SIZE,       GlxHintValue(view.hints[ToInt(ViewHint::RedBits)]),
-        GLX_GREEN_SIZE,     GlxHintValue(view.hints[ToInt(ViewHint::GreenBits)]),
-        GLX_BLUE_SIZE,      GlxHintValue(view.hints[ToInt(ViewHint::BlueBits)]),
-        GLX_ALPHA_SIZE,     GlxHintValue(view.hints[ToInt(ViewHint::AlphaBits)]),
-        GLX_DEPTH_SIZE,     GlxHintValue(view.hints[ToInt(ViewHint::DepthBits)]),
-        GLX_STENCIL_SIZE,   GlxHintValue(view.hints[ToInt(ViewHint::StencilBits)]),
-        GLX_DOUBLEBUFFER,   GlxHintValue(view.hints[ToInt(ViewHint::DoubleBuffer)]),
+        GLX_SAMPLE_BUFFERS, (int)GLX_DONT_CARE,
+        GLX_SAMPLES,        0,
+        GLX_RED_SIZE,       8,
+        GLX_GREEN_SIZE,     8,
+        GLX_BLUE_SIZE,      8,
+        GLX_ALPHA_SIZE,     0,
+        GLX_DEPTH_SIZE,     0,
+        GLX_STENCIL_SIZE,   0,
+        GLX_DOUBLEBUFFER,   True,
         k_x11_none,
     };
 
@@ -1921,18 +1897,6 @@ static Status GlxConfigure(View& view) {
 
     impl.surface.fb_config = fb_configs[0];
     impl.visual_info = glXGetVisualFromFBConfig(display, fb_configs[0]);
-
-    view.hints[ToInt(ViewHint::RedBits)] = GlxFbConfigAttribute(display, fb_configs[0], GLX_RED_SIZE);
-    view.hints[ToInt(ViewHint::GreenBits)] = GlxFbConfigAttribute(display, fb_configs[0], GLX_GREEN_SIZE);
-    view.hints[ToInt(ViewHint::BlueBits)] = GlxFbConfigAttribute(display, fb_configs[0], GLX_BLUE_SIZE);
-    view.hints[ToInt(ViewHint::AlphaBits)] = GlxFbConfigAttribute(display, fb_configs[0], GLX_ALPHA_SIZE);
-    view.hints[ToInt(ViewHint::DepthBits)] = GlxFbConfigAttribute(display, fb_configs[0], GLX_DEPTH_SIZE);
-    view.hints[ToInt(ViewHint::StencilBits)] = GlxFbConfigAttribute(display, fb_configs[0], GLX_STENCIL_SIZE);
-    view.hints[ToInt(ViewHint::SampleBuffers)] =
-        GlxFbConfigAttribute(display, fb_configs[0], GLX_SAMPLE_BUFFERS);
-    view.hints[ToInt(ViewHint::Samples)] = GlxFbConfigAttribute(display, fb_configs[0], GLX_SAMPLES);
-    view.hints[ToInt(ViewHint::DoubleBuffer)] =
-        GlxFbConfigAttribute(display, fb_configs[0], GLX_DOUBLEBUFFER);
 
     return Status::Success;
 }
@@ -1948,7 +1912,7 @@ static Status GlxConfigure(View& view) {
 [[nodiscard]] static Status GlxLeave(View& view, ExposeEvent const* expose) {
     auto const display = view.impl->display;
 
-    if (expose && view.hints[ToInt(ViewHint::DoubleBuffer)]) glXSwapBuffers(display, view.impl->window);
+    if (expose) glXSwapBuffers(display, view.impl->window);
 
     return glXMakeCurrent(display, k_x11_none, nullptr) ? Status::Success : Status::Failure;
 }
@@ -1961,20 +1925,13 @@ static Status GlxCreate(View& view) {
 
     int const context_attributes[] = {
         GLX_CONTEXT_MAJOR_VERSION_ARB,
-        view.hints[ToInt(ViewHint::ContextVersionMajor)],
-
+        3,
         GLX_CONTEXT_MINOR_VERSION_ARB,
-        view.hints[ToInt(ViewHint::ContextVersionMinor)],
-
+        3,
         GLX_CONTEXT_FLAGS_ARB,
-        view.hints[ToInt(ViewHint::ContextDebug)] ? GLX_CONTEXT_DEBUG_BIT_ARB : 0,
-
+        RUNTIME_SAFETY_CHECKS_ON ? GLX_CONTEXT_DEBUG_BIT_ARB : 0,
         GLX_CONTEXT_PROFILE_MASK_ARB,
-        view.hints[ToInt(ViewHint::ContextApi)] == k_hint_opengl_es_api
-            ? GLX_CONTEXT_ES2_PROFILE_BIT_EXT
-            : (view.hints[ToInt(ViewHint::ContextProfile)] == k_hint_opengl_compatibility_profile
-                   ? GLX_CONTEXT_COMPATIBILITY_PROFILE_BIT_ARB
-                   : GLX_CONTEXT_CORE_PROFILE_BIT_ARB),
+        GLX_CONTEXT_COMPATIBILITY_PROFILE_BIT_ARB,
         0,
     };
 
@@ -1994,32 +1951,7 @@ static Status GlxCreate(View& view) {
 
     if (!surface.context) return Status::CreateContextFailed;
 
-    if (ContainsSpan(extensions, "GLX_EXT_swap_control"_s)) {
-        auto const swap_interval_ext =
-            (PFNGLXSWAPINTERVALEXTPROC)glXGetProcAddress((u8 const*)"glXSwapIntervalEXT");
-
-        // Some drivers (NVidia) require the context to be entered here.
-        if (auto const status = GlxEnter(view, nullptr); status != Status::Success) return status;
-
-        // Set the swap interval if a specific value was requested.
-        if (view.hints[ToInt(ViewHint::SwapInterval)] != k_hint_dont_care)
-            swap_interval_ext(display, impl.window, view.hints[ToInt(ViewHint::SwapInterval)]);
-
-        // Get the actual current swap interval.
-        glXQueryDrawable(display,
-                         impl.window,
-                         GLX_SWAP_INTERVAL_EXT,
-                         (u32*)&view.hints[ToInt(ViewHint::SwapInterval)]);
-
-        if (auto const status = GlxLeave(view, nullptr); status != Status::Success) return status;
-    }
-
-    return !glXGetConfig(display,
-                         impl.visual_info,
-                         GLX_DOUBLEBUFFER,
-                         &view.hints[ToInt(ViewHint::DoubleBuffer)])
-               ? Status::Success
-               : Status::UnknownError;
+    return Status::Success;
 }
 
 static void GlxDestroy(View& view) {
@@ -2028,8 +1960,15 @@ static void GlxDestroy(View& view) {
     surface = {};
 }
 
-Backend const& windowing::GlBackend() {
-    static constexpr Backend k_backend {
+GraphicsContextFunctions const* windowing::FunctionsForGraphicsContext(GraphicsContext context) {
+    static constexpr GraphicsContextFunctions k_none {
+        .configure = NoneConfigure,
+        .create = NoOpCreate,
+        .destroy = NoOpDestroy,
+        .enter = NoOpEnter,
+        .leave = NoOpLeave,
+    };
+    static constexpr GraphicsContextFunctions k_opengl {
         .configure = GlxConfigure,
         .create = GlxCreate,
         .destroy = GlxDestroy,
@@ -2037,7 +1976,11 @@ Backend const& windowing::GlBackend() {
         .leave = GlxLeave,
     };
 
-    return k_backend;
+    switch (context) {
+        case GraphicsContext::None: return &k_none;
+        case GraphicsContext::OpenGl: return &k_opengl;
+    }
+    return nullptr;
 }
 
 // =========================================================================================================
@@ -2133,7 +2076,6 @@ TEST_CASE(TestX11Windowing) {
     auto& view = *target.view;
     DEFER { FreeView(view); };
     SetHandle(view, &target);
-    SetBackend(view, StubBackend());
     SetEventFunc(view, TestDropTargetEventHandler);
     SetViewString(view, StringHint::ClassName, "FloeWindowingTest"_s);
     SetSizeHint(view, SizeHint::Default, 200, 200);
@@ -2408,7 +2350,6 @@ TEST_CASE(TestX11Clipboard) {
     DEFER { FreeView(view); };
     TestPasteTarget target {};
     SetHandle(view, &target);
-    SetBackend(view, StubBackend());
     SetEventFunc(view, TestPasteTargetEventHandler);
     SetSizeHint(view, SizeHint::Default, 200, 200);
     REQUIRE(Realize(view) == Status::Success);
@@ -2570,7 +2511,6 @@ TEST_CASE(TestX11Timers) {
 
     TestTimerCounts counts {};
     SetHandle(view, &counts);
-    SetBackend(view, StubBackend());
     SetEventFunc(view, [](View& event_view, Event const& event) {
         auto& event_counts = *(TestTimerCounts*)GetHandle(event_view);
         if (event.type == EventType::Timer) {

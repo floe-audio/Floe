@@ -104,8 +104,7 @@ static u32 WindowFlags(View const& view) {
 
     u32 const type_flags = WS_POPUPWINDOW | WS_CAPTION | WS_MINIMIZEBOX;
 
-    auto const resizable = !!view.hints[ToInt(ViewHint::Resizable)];
-    u32 const size_flags = resizable ? (WS_SIZEBOX | WS_MAXIMIZEBOX) : 0u;
+    u32 const size_flags = view.resizable ? (WS_SIZEBOX | WS_MAXIMIZEBOX) : 0u;
 
     return common_flags | type_flags | size_flags;
 }
@@ -172,8 +171,8 @@ Status windowing::Realize(View& view) {
     if (!RegisterWindowClass(view)) return Status::RegistrationFailed;
 
     // Configure and create the window.
-    if (auto const status = view.backend->configure(view); status != Status::Success) return status;
-    if (auto const status = view.backend->create(view); status != Status::Success) return status;
+    if (auto const status = view.graphics->configure(view); status != Status::Success) return status;
+    if (auto const status = view.graphics->create(view); status != Status::Success) return status;
 
     UpdateWindowTitle(view);
 
@@ -192,7 +191,7 @@ Status windowing::Unrealize(View& view) {
 
     if (view.stage >= ViewStage::Realized) DispatchSimpleEvent(view, EventType::Unrealize);
 
-    if (view.backend) view.backend->destroy(view);
+    view.graphics->destroy(view);
 
     RemoveKeyboardHook(view);
     if (impl.last_focus) SetFocus(impl.last_focus);
@@ -226,7 +225,7 @@ Status windowing::Hide(View& view) {
 }
 
 void windowing::FreeViewInternals(View& view) {
-    if (view.backend) view.backend->destroy(view);
+    view.graphics->destroy(view);
 
     RemoveKeyboardHook(view);
     if (view.impl->hwnd) DestroyWindow(view.impl->hwnd);
@@ -1001,7 +1000,7 @@ Status windowing::SetCursor(View& view, CursorType cursor) {
 }
 
 // =========================================================================================================
-// Window creation, used by the backends
+// Window creation
 // =========================================================================================================
 
 Point windowing::GetAncestorCenter(View const&) {
@@ -1193,21 +1192,21 @@ windowing::SetWantsAllKeyboardEvents(View& view, bool wants_events, KeyboardEven
 }
 
 // =========================================================================================================
-// Stub backend
+// Graphics context
 // =========================================================================================================
 
-static Status StubBackendEnter(View& view, ExposeEvent const* expose) { return EnterPaint(view, expose); }
-
-static Status StubBackendLeave(View& view, ExposeEvent const* expose) { return LeavePaint(view, expose); }
-
-Backend const& windowing::StubBackend() {
-    static constexpr Backend k_backend {
+GraphicsContextFunctions const* windowing::FunctionsForGraphicsContext(GraphicsContext context) {
+    static constexpr GraphicsContextFunctions k_none {
         .configure = CreateViewWindow,
-        .create = StubCreate,
-        .destroy = StubDestroy,
-        .enter = StubBackendEnter,
-        .leave = StubBackendLeave,
+        .create = NoOpCreate,
+        .destroy = NoOpDestroy,
+        .enter = EnterPaint,
+        .leave = LeavePaint,
     };
 
-    return k_backend;
+    switch (context) {
+        case GraphicsContext::None: return &k_none;
+        case GraphicsContext::OpenGl: return nullptr;
+    }
+    return nullptr;
 }
