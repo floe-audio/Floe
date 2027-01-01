@@ -66,21 +66,22 @@ enum class ModuleName : u8 {
     PersistentStore,
 };
 
+// Plain text so that logs are easy to search.
 constexpr String ModuleNameString(ModuleName module_name) {
     switch (module_name) {
-        case ModuleName::Global: return "🌍glbl"_s;
-        case ModuleName::Main: return "🚀main"_s;
-        case ModuleName::Package: return "📦pkg";
-        case ModuleName::Gui: return "🖥️gui";
-        case ModuleName::ErrorReporting: return "⚠️report";
-        case ModuleName::Filesystem: return "📁fs";
-        case ModuleName::SampleLibrary: return "📚smpl-lib";
-        case ModuleName::Clap: return "👏clap";
-        case ModuleName::SampleLibraryServer: return "📚smpl-srv";
-        case ModuleName::Preferences: return "⚙️sett";
-        case ModuleName::Standalone: return "🧍stand";
-        case ModuleName::PresetServer: return "📂prst-srv";
-        case ModuleName::PersistentStore: return "🗄️store";
+        case ModuleName::Global: return "global"_s;
+        case ModuleName::Main: return "main"_s;
+        case ModuleName::Package: return "package"_s;
+        case ModuleName::Gui: return "gui"_s;
+        case ModuleName::ErrorReporting: return "error-reporting"_s;
+        case ModuleName::Filesystem: return "filesystem"_s;
+        case ModuleName::SampleLibrary: return "library"_s;
+        case ModuleName::Clap: return "clap"_s;
+        case ModuleName::SampleLibraryServer: return "library-server"_s;
+        case ModuleName::Preferences: return "preferences"_s;
+        case ModuleName::Standalone: return "standalone"_s;
+        case ModuleName::PresetServer: return "preset-server"_s;
+        case ModuleName::PersistentStore: return "persistent-store"_s;
     }
 }
 
