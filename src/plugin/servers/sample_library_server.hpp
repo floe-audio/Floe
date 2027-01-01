@@ -258,6 +258,8 @@ struct Server {
     Mutex libraries_by_id_mutex;
     DynamicHashTable<sample_lib::LibraryId, detail::LibrariesAtomicList::Node*, NoHash> libraries_by_id {
         Malloc::Instance()};
+    // Server-thread only. Libraries that a load request failed for because they weren't installed.
+    MallocArrayList<sample_lib::LibraryId> missing_libraries {};
     // Connection-independent errors. If we have access to a channel, we post to the channel's
     // error_notifications instead of this.
     ThreadsafeErrorNotifications& error_notifications;

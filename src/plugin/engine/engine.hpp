@@ -107,6 +107,8 @@ struct Engine : ProcessorListener {
     ThreadsafeFunctionQueue main_thread_callbacks {.arena = {PageAllocator::Instance()}};
 
     Optional<PendingStateChange> pending_state_change {};
+    // Loads for layers that were left empty because their instrument's library wasn't installed.
+    Array<Optional<sample_lib_server::RequestId>, k_num_layers> late_instrument_requests {};
     PinnedSnapshot pinned_snapshot {};
 
     // Main-thread only. Retained so that the GUI can show the IR's waveform. May temporarily differ from

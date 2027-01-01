@@ -55,6 +55,7 @@ For instance: 0.0.1. Don't change the headings.
 ### Fixes
 - Fix your preferences being replaced with the defaults if Floe couldn't read the file when it started, such as on a network drive. Floe now tells you when it can't read or save your preferences, and keeps trying
 - Fix your preferences failing to load once you have hundreds of favourites
+- Fix Instruments and IRs staying silent after you install the library they were missing. They now load as soon as the library is installed
 - Fix Floe removing comments and reordering lines in a preferences file you've edited by hand, and undoing changes made to the file at the same time by another copy of Floe. Floe now only changes the lines it needs to
 - Fix a preset author or performance profile named like a number or `true`, such as `123`, being forgotten the next time you open Floe
 - Fix the interface being cropped, zoomed-in or shrunk when Floe's window is on or moved to a display with a different scale to another display, such as between a Retina and a non-Retina display on macOS. The window now keeps the same apparent size on any display, and the saved window size means the same on every display

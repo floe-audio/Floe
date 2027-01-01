@@ -313,13 +313,14 @@ static void CompletePendingStateLoad(Engine& engine) {
     AfterStateChanged(engine);
 }
 
-static void RequestInstrument(Engine& engine, u32 layer_index, sample_lib::InstrumentId const& inst_id) {
-    SendAsyncLoadRequest(engine.shared_engine_systems.sample_library_server,
-                         engine.sample_lib_server_async_channel,
-                         sample_lib_server::LoadRequestInstrumentIdWithLayer {
-                             .id = inst_id,
-                             .layer_index = layer_index,
-                         });
+static sample_lib_server::RequestId
+RequestInstrument(Engine& engine, u32 layer_index, sample_lib::InstrumentId const& inst_id) {
+    return SendAsyncLoadRequest(engine.shared_engine_systems.sample_library_server,
+                                engine.sample_lib_server_async_channel,
+                                sample_lib_server::LoadRequestInstrumentIdWithLayer {
+                                    .id = inst_id,
+                                    .layer_index = layer_index,
+                                });
 }
 
 static void RequestConvolutionIr(Engine& engine, sample_lib::IrId const& ir_id) {
@@ -341,7 +342,11 @@ static void SampleLibraryChanged(Engine& engine, sample_lib::LibraryId library_i
 
     for (auto [layer_index, l] : Enumerate<u32>(engine.processor.layer_processors)) {
         if (auto const i = l.instrument_id.TryGet<sample_lib::InstrumentId>()) {
-            if (i->library == library_id) RequestInstrument(engine, layer_index, *i);
+            if (i->library != library_id) continue;
+            auto const request_id = RequestInstrument(engine, layer_index, *i);
+            auto const is_empty = l.instrument.tag == InstrumentType::None;
+            engine.late_instrument_requests[layer_index] =
+                is_empty ? Optional<sample_lib_server::RequestId> {request_id} : k_nullopt;
         }
     }
 }
@@ -379,11 +384,14 @@ static void SampleLibraryResourceLoaded(Engine& engine, sample_lib_server::LoadR
 
                     for (auto [layer_index, l] : Enumerate<u32>(engine.processor.layer_processors)) {
                         if (auto const i = l.instrument_id.TryGet<sample_lib::InstrumentId>()) {
-                            if (*i == *loaded_inst && !IsAlreadyInUse(l, *loaded_inst))
+                            if (*i == *loaded_inst && !IsAlreadyInUse(l, *loaded_inst)) {
+                                // The slices that came with the state were made for this instrument.
+                                auto const is_late = Contains(engine.late_instrument_requests, result.id);
                                 SetInstrument(engine.processor,
                                               layer_index,
                                               loaded_inst,
-                                              {.wipe_arp_slice_config = true});
+                                              {.wipe_arp_slice_config = !is_late});
+                            }
                         }
                     }
                     break;
@@ -1048,6 +1056,7 @@ Engine::Engine(clap_host const& host,
                   [&engine = *this](sample_lib::LibraryId lib_id) {
                       engine.main_thread_callbacks.Push(
                           [lib_id, &engine]() { SampleLibraryChanged(engine, lib_id); });
+                      engine.host.request_callback(&engine.host);
                   },
           })}
     , preset_file_load {
@@ -1506,4 +1515,100 @@ return library
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterEngineTests) { REGISTER_TEST(TestSampleLibraryReload); }
+TEST_CASE(TestLoadsInstrumentOnceMissingLibraryIsInstalled) {
+    auto& arena = tester.scratch_arena;
+
+    auto const libraries_folder = tests::TempFolderUnique(tester);
+
+    // Only on_main_thread calls that we've requested happen in hosts.
+    static Atomic<bool> callback_requested {};
+    callback_requested.Store(false, StoreMemoryOrder::Relaxed);
+    clap_host const host {
+        .clap_version = CLAP_VERSION,
+        .name = "Test Host",
+        .vendor = "Tester",
+        .url = "",
+        .version = "1",
+        .get_extension = [](clap_host const*, char const*) -> void const* { return nullptr; },
+        .request_restart = [](clap_host const*) {},
+        .request_process = [](clap_host const*) {},
+        .request_callback =
+            [](clap_host const*) { callback_requested.Store(true, StoreMemoryOrder::Release); },
+    };
+
+    REQUIRE(EnterLogicalMainThread());
+    DEFER { LeaveLogicalMainThread(); };
+
+    auto shared_engine_systems = Malloc::Instance().New<SharedEngineSystems>();
+    DEFER { Malloc::Instance().Delete(shared_engine_systems); };
+    auto& server = shared_engine_systems->sample_library_server;
+    // We trigger the read ourselves so that there's exactly one.
+    server.disable_file_watching.Store(true, StoreMemoryOrder::Relaxed);
+    sample_lib_server::SetExtraScanFolders(server, Array {(String)libraries_folder});
+
+    auto engine_ptr = Malloc::Instance().New<Engine>(host, *shared_engine_systems, (FloeInstanceIndex)0);
+    DEFER { Malloc::Instance().Delete(engine_ptr); };
+    auto& engine = *engine_ptr;
+
+    auto const run_until = [&](auto&& condition) {
+        auto const start = TimePoint::Now();
+        while (start.SecondsFromNow() < 30) {
+            if (callback_requested.Exchange(false, RmwMemoryOrder::AcquireRelease)) OnMainThread(engine);
+            if (condition()) return true;
+            SleepThisThread(5);
+        }
+        return false;
+    };
+
+    auto const library_id = sample_lib::IdFromAuthorAndName("Tester", "Late Test");
+    sample_lib::InstrumentId const inst_id {.library = library_id, .inst_id = "Main"};
+
+    auto state = CurrentStateSnapshot(engine);
+    // Two layers, because loading one instrument sets every layer that wants it.
+    for (auto const layer_index : Range(2u)) {
+        state.inst_ids[layer_index] = inst_id;
+        state.slice_arp_configs[layer_index].start_offset = 3;
+    }
+    state.ir_id = sample_lib::IrId {.library = library_id, .ir_id = "Ir"};
+    LoadState(engine, state, {.source = StateSource::InMemorySource, .update_pinned_snapshot = false});
+    REQUIRE(run_until([&]() { return !engine.pending_state_change; }));
+    CHECK(engine.Layer(0).instrument.tag == InstrumentType::None);
+    CHECK(!engine.loaded_ir);
+    CHECK(engine.error_notifications.HasErrors());
+    auto const undo_size = engine.undo_history.size;
+
+    auto const library_folder = path::Join(arena, Array {libraries_folder, "Late Test"_s});
+    TRY(CreateDirectory(library_folder, {.create_intermediate_directories = true}));
+    TRY(CopyFile(path::Join(arena, Array {TestFilesFolder(tester), "audio"_s, "16bit-mono.flac"_s}),
+                 path::Join(arena, Array {(String)library_folder, "sample.flac"_s}),
+                 ExistingDestinationHandling::Overwrite));
+    TRY(WriteFileAtomically(path::Join(arena, Array {(String)library_folder, "floe.lua"_s}),
+                            R"aaa(
+local library = floe.new_library({
+    name = "Late Test",
+    tagline = "Tagline",
+    author = "Tester",
+})
+local instrument = floe.new_instrument(library, { name = "Main" })
+floe.add_region(instrument, { path = "sample.flac", root_key = 60 })
+floe.add_ir(library, { name = "Ir", path = "sample.flac" })
+return library
+)aaa"_s));
+    sample_lib_server::RescanFolder(server, libraries_folder);
+
+    REQUIRE(run_until([&]() {
+        return engine.Layer(0).instrument.tag == InstrumentType::Sampler &&
+               engine.Layer(1).instrument.tag == InstrumentType::Sampler && engine.loaded_ir;
+    }));
+    for (auto const layer_index : Range(2u))
+        CHECK_EQ(engine.Layer(layer_index).arp_state.slice_start_offset.Load(LoadMemoryOrder::Relaxed), 3u);
+    CHECK(!engine.error_notifications.HasErrors());
+    CHECK_EQ(engine.undo_history.size, undo_size);
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterEngineTests) {
+    REGISTER_TEST(TestSampleLibraryReload);
+    REGISTER_TEST(TestLoadsInstrumentOnceMissingLibraryIsInstalled);
+}

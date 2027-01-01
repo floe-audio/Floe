@@ -111,6 +111,11 @@ static bool UpdateLibraryJobs(Server& server, Arena& scratch_arena, Optional<Dir
                         .scan_timepoint = TimePoint::Now(),
                     };
                     server.libraries.Insert(new_node);
+
+                    if (auto const index = Find(server.missing_libraries, lib->id)) {
+                        RemoveSwapLast(server.missing_libraries, *index);
+                        NotifyAllChannelsOfLibraryChange(server, lib->id);
+                    }
                 }
 
                 for (auto it = server.libraries.begin(); it != server.libraries.end();)
@@ -844,6 +849,7 @@ static bool UpdatePendingResources(PendingResources& pending_resources,
             // If libraries are still loading, then we just wait to see if the library we're missing is
             // about to be loaded. If not, then it's an error.
             if (!libraries_are_still_loading) {
+                AppendIfNotAlreadyThere(server.missing_libraries, library_id);
                 if (auto err = error_notifications.BeginWriteError(find_lib_error_id)) {
                     DEFER { error_notifications.EndWriteError(*err); };
                     err->error_code = CommonError::NotFound;
