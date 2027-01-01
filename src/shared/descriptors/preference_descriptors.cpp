@@ -474,9 +474,7 @@ bool IsUsablePathPreference(String value) {
     return value.size <= 8000 && path::IsAbsolute(value) && IsValidUtf8(value);
 }
 
-prefs::Descriptor PreferenceDescriptor(Preference preference) {
-    auto const info = InfoForPreference(preference);
-
+static prefs::Descriptor DescriptorForInfo(PreferenceInfo const& info) {
     prefs::Descriptor result {
         .key = info.key,
         .value_requirements = prefs::ValueType::Bool,
@@ -521,6 +519,10 @@ prefs::Descriptor PreferenceDescriptor(Preference preference) {
     return result;
 }
 
+prefs::Descriptor PreferenceDescriptor(Preference preference) {
+    return DescriptorForInfo(InfoForPreference(preference));
+}
+
 static bool IsPerformanceControlsSection(String section) {
     return section == k_performance_controls_defaults_section ||
            (section.size > k_performance_profile_section_prefix.size + 1 &&
@@ -559,6 +561,73 @@ bool IsKnownPreferenceKey(prefs::Key const& key) {
                    StartsWithSpan(*name, k_performance_controls_cc_key_prefix);
     }
     return false;
+}
+
+// The same rules that apply when a value is read: it's usable if validating it neither rejects nor changes
+// it.
+static bool IsValueUsable(PreferenceInfo const& info, prefs::ValueUnion const& value) {
+    return prefs::ValidatedOrDefault(value, DescriptorForInfo(info)).value == value;
+}
+
+Span<prefs::FileProblem> FindPreferencesFileProblems(String file_data, Arena& arena) {
+    using ProblemType = prefs::FileProblem::Type;
+    ArrayList<prefs::FileProblem> problems {};
+
+    prefs::ForEachKeyValueLine(
+        file_data,
+        [&](prefs::Key const& key, Optional<prefs::ValueUnion> const& value) {
+            Optional<ProblemType> type {};
+            if (auto const info = FindPreferenceInfo(key)) {
+                if (info->group != PreferenceGroup::Obsolete && value && !IsValueUsable(*info, *value))
+                    type = ProblemType::InvalidValue;
+            } else if (auto const sectioned = key.TryGet<prefs::SectionedKey>()) {
+                if (auto const name = sectioned->key.TryGet<String>())
+                    if (auto const global = FindPreferenceInfo(*name);
+                        global && global->group != PreferenceGroup::Obsolete)
+                        type = ProblemType::MisplacedKey;
+            }
+
+            if (type) Append(problems, arena, {.type = *type, .key = prefs::CloneKey(key, arena)});
+        });
+
+    return problems.Items();
+}
+
+ErrorCodeOr<void> DescribePreferencesFileProblem(prefs::FileProblem const& problem, Writer& writer) {
+    auto const key_name = ({
+        String k {};
+        if (auto const global = problem.key.TryGet<String>())
+            k = *global;
+        else if (auto const sectioned = problem.key.TryGet<prefs::SectionedKey>())
+            k = sectioned->key.Get<String>();
+        k;
+    });
+    TRY(FormatToWriter(writer, "{} "_s, key_name));
+    switch (problem.type) {
+        case prefs::FileProblem::Type::InvalidValue: {
+            if (auto const sectioned = problem.key.TryGet<prefs::SectionedKey>())
+                TRY(FormatToWriter(writer, "in [{}] "_s, sectioned->section));
+            auto const info = FindPreferenceInfo(problem.key);
+            ASSERT(info);
+            switch (info->type) {
+                case PreferenceType::Bool: return writer.WriteChars("must be true or false."_s);
+                case PreferenceType::Int:
+                    return FormatToWriter(writer,
+                                          "must be a whole number from {} to {}."_s,
+                                          info->min,
+                                          info->max);
+                case PreferenceType::Text:
+                    return FormatToWriter(writer, "must be text of up to {} bytes."_s, info->max_size);
+                case PreferenceType::Path: return writer.WriteChars("must be a full path."_s);
+            }
+            break;
+        }
+        case prefs::FileProblem::Type::MisplacedKey:
+            return FormatToWriter(writer,
+                                  "does nothing in the [{}] section. Move it to the top of the file."_s,
+                                  problem.key.Get<prefs::SectionedKey>().section);
+    }
+    PanicIfReached();
 }
 
 static ErrorCodeOr<void> CheckPreferenceInfos(tests::Tester& tester, Span<PreferenceInfo const> infos) {
@@ -622,4 +691,74 @@ TEST_CASE(TestPreferenceDescriptors) {
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterPreferenceDescriptorsTests) { REGISTER_TEST(TestPreferenceDescriptors); }
+TEST_CASE(TestPreferencesFileProblems) {
+    auto const descriptions = [&](String file_data) {
+        AllocatingWriter writer {tester.scratch_arena};
+        for (auto const& problem : FindPreferencesFileProblems(file_data, tester.scratch_arena)) {
+            MUST(DescribePreferencesFileProblem(problem, writer.writer));
+            MUST(writer.writer.WriteChar('\n'));
+        }
+        return writer.ToOwnedString();
+    };
+
+    SUBCASE("valid files have none") {
+        CHECK_EQ(descriptions(""_s), ""_s);
+        CHECK_EQ(descriptions("; comment\r\n"
+                              "show-tooltips = FALSE\r\n"
+                              "autosave-interval-seconds = 3600\n"
+                              "preset-author = true\n"
+                              "favourite-preset-v2 = -123456789\n"
+                              "key-from-a-newer-version = ?\n"
+                              "browser-mode = obsolete\n"
+                              "[performance-controls-defaults]\n"
+                              "seed = 3\n"
+                              "cc-1 = macro.1\n"
+                              "[section-from-a-newer-version]\n"
+                              "key = 1\n"_s),
+                 ""_s);
+    }
+
+    SUBCASE("invalid values") {
+        CHECK_EQ(descriptions("\n"
+                              "online_reporting_disabled = yes\n"
+                              "max-autosaves-per-instance = 101\n"
+                              "default-preset = Strings.floe-preset\n"
+                              "[performance-profile.abc]\n"
+                              "seed = high\n"_s),
+                 "online_reporting_disabled must be true or false.\n"
+                 "max-autosaves-per-instance must be a whole number from 1 to 100.\n"
+                 "default-preset must be a full path.\n"
+                 "seed in [performance-profile.abc] must be a whole number from 0 to 99.\n"_s);
+    }
+
+    SUBCASE("a setting added to the end of a file that ends with a section") {
+        CHECK_EQ(
+            descriptions("[performance-controls-defaults]\n"
+                         "seed = 3\n"
+                         "show-tooltips = false\n"_s),
+            "show-tooltips does nothing in the [performance-controls-defaults] section. Move it to the top of the file.\n"_s);
+    }
+
+    SUBCASE("updated when the file changes or a value is set") {
+        auto const filepath = tests::TempFilename(tester);
+        TRY(WriteFile(filepath, "show-tooltips = no\nhigh-contrast-gui = no\n"_s));
+
+        prefs::Preferences prefs;
+        CHECK(prefs::Init(prefs, Array {(String)filepath}));
+        DEFER { prefs::Deinit(prefs); };
+        CHECK_EQ(prefs.file_problems.size, 2u);
+
+        auto const version = prefs.file_problems_version;
+        prefs::SetValue(prefs, "show-tooltips"_s, false);
+        REQUIRE_EQ(prefs.file_problems.size, 1u);
+        CHECK(prefs.file_problems[0].key == prefs::Key {"high-contrast-gui"_s});
+        CHECK_NEQ(prefs.file_problems_version, version);
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterPreferenceDescriptorsTests) {
+    REGISTER_TEST(TestPreferenceDescriptors);
+    REGISTER_TEST(TestPreferencesFileProblems);
+}

@@ -126,3 +126,9 @@ Optional<PreferenceInfo> FindPreferenceInfo(prefs::Key const& key);
 
 // Whether the key is something described in this file.
 bool IsKnownPreferenceKey(prefs::Key const& key);
+
+// Lines that someone has probably typed by mistake.
+Span<prefs::FileProblem> FindPreferencesFileProblems(String file_data, Arena& arena);
+
+// A sentence for the user.
+ErrorCodeOr<void> DescribePreferencesFileProblem(prefs::FileProblem const& problem, Writer& writer);

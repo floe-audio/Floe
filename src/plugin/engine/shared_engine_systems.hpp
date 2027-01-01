@@ -38,6 +38,7 @@ struct SharedEngineSystems {
     FloePaths paths;
     prefs::Preferences prefs;
     Optional<ErrorCode> notified_prefs_error {};
+    u32 notified_prefs_file_problems_version {};
     persistent_store::Store persistent_store;
     Optional<u16> window_width {}; // Logical pixels, not validated. Use SetWindowWidth to change it.
     ThreadPool thread_pool;

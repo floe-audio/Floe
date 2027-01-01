@@ -142,7 +142,11 @@ static FileLine ParseLine(String text, Optional<String> current_section) {
     return result;
 }
 
-static ValueUnion ParseValue(String value_text) {
+static ValueUnion ParseValue(Key const& key, String value_text) {
+    // Otherwise a name such as "123" or "true" wouldn't be a string.
+    if (auto const info = FindPreferenceInfo(key))
+        if (info->type == PreferenceType::Text || info->type == PreferenceType::Path) return value_text;
+
     if (IsEqualToCaseInsensitiveAscii(value_text, "true"_s)) return true;
     if (IsEqualToCaseInsensitiveAscii(value_text, "false"_s)) return false;
     usize num_chars_read = {};
@@ -152,27 +156,37 @@ static ValueUnion ParseValue(String value_text) {
     return value_text;
 }
 
+void ForEachKeyValueLine(String file_data,
+                         FunctionRef<void(Key const& key, Optional<ValueUnion> const& value)> callback) {
+    Optional<String> section {};
+    for (auto const text : SplitIterator {.whole = file_data, .token = '\n', .skip_consecutive = true}) {
+        auto const line = ParseLine(text, section);
+        switch (line.type) {
+            case FileLine::Type::Ignored: break;
+            case FileLine::Type::SectionHeader: section = line.section; break;
+            case FileLine::Type::KeyValue: {
+                Optional<ValueUnion> value {};
+                if (line.value_text.size) value = ParseValue(line.key, line.value_text);
+                callback(line.key, value);
+                break;
+            }
+        }
+    }
+}
+
 PreferencesTable ParsePreferencesFile(String file_data, Arena& arena) {
     if (file_data.size == 0) return {};
     ASSERT(arena.ContainsPointer((u8 const*)file_data.data));
 
     DynamicHashTable<Key, Value*, HashKey> table {arena, 24};
 
-    Optional<String> section {};
-
-    for (auto const text : SplitIterator {.whole = file_data, .token = '\n', .skip_consecutive = true}) {
-        auto const line = ParseLine(text, section);
-        switch (line.type) {
-            case FileLine::Type::Ignored: continue;
-            case FileLine::Type::SectionHeader: section = line.section; continue;
-            case FileLine::Type::KeyValue: break;
-        }
-        if (line.value_text.size == 0) continue;
+    ForEachKeyValueLine(file_data, [&](Key const& key, Optional<ValueUnion> const& parsed_value) {
+        if (!parsed_value) return;
 
         // We don't need to clone strings because we've asserted they're already in the arena.
-        auto const value = arena.New<Value>(ParseValue(line.value_text));
+        auto const value = arena.New<Value>(*parsed_value);
 
-        if (auto v = table.Find(line.key)) {
+        if (auto v = table.Find(key)) {
             bool already_present = false;
             for (auto existing_value = *v; existing_value; existing_value = existing_value->next)
                 if (*existing_value == *value) {
@@ -181,10 +195,28 @@ PreferencesTable ParsePreferencesFile(String file_data, Arena& arena) {
                 }
             if (!already_present) SinglyLinkedListPrepend(*v, value);
         } else
-            table.Insert(line.key, value);
-    }
+            table.Insert(key, value);
+    });
 
     return table.ToOwnedTable();
+}
+
+static Key CloneKey(Key const& k, auto&& clone_string) {
+    switch (k.tag) {
+        case KeyType::GlobalString: return clone_string(k.Get<String>());
+        case KeyType::GlobalInt: return k.Get<s64>();
+        case KeyType::Sectioned: {
+            SectionedKey result = k.Get<SectionedKey>();
+            result.section = clone_string(result.section);
+            switch (result.key.tag) {
+                case KeyValueType::String: result.key = clone_string(result.key.Get<String>()); break;
+                case KeyValueType::Int: break;
+            }
+            return result;
+        }
+    }
+    PanicIfReached();
+    return ""_s;
 }
 
 static void AddLegacyLibraryFolder(PreferencesTable& table, Arena& arena, String library_path) {
@@ -558,7 +590,8 @@ static void ApplyEdit(ArrayList<EditableLine>& lines, FileEdit const& edit, Aren
     // Text is compared too because the type can change when a value is read back: the string "12" for
     // example.
     auto const has_value = [&](EditableLine const& line) {
-        return line.value_text == WhitespaceStripped(value_text) || ParseValue(line.value_text) == edit.value;
+        return line.value_text == WhitespaceStripped(value_text) ||
+               ParseValue(line.key, line.value_text) == edit.value;
     };
 
     auto const remove_line = [&](usize line_index) {
@@ -872,22 +905,8 @@ static void FreeValueUnion(ValueUnion const& v, PathPool& pool) {
     if (v.tag == ValueType::String) pool.Free(v.Get<String>());
 }
 
-static Key CloneKey(Key const& k, auto&& clone_string) {
-    switch (k.tag) {
-        case KeyType::GlobalString: return clone_string(k.Get<String>());
-        case KeyType::GlobalInt: return k.Get<s64>();
-        case KeyType::Sectioned: {
-            SectionedKey result = k.Get<SectionedKey>();
-            result.section = clone_string(result.section);
-            switch (result.key.tag) {
-                case KeyValueType::String: result.key = clone_string(result.key.Get<String>()); break;
-                case KeyValueType::Int: break;
-            }
-            return result;
-        }
-    }
-    PanicIfReached();
-    return ""_s;
+Key CloneKey(Key const& key, Arena& arena) {
+    return CloneKey(key, [&](String s) -> String { return arena.Clone(s); });
 }
 
 static Key CloneKey(Key const& k, PathPool& pool, Arena& arena) {
@@ -955,6 +974,16 @@ static void RecordEdit(Preferences& prefs, FileEdit const& edit, auto const& opt
         return true;
     });
     Append(prefs.unsaved_edits, prefs.arena, cloned);
+
+    if (edit.type == FileEditType::SetKey || edit.type == FileEditType::RemoveKey) {
+        usize num_kept = 0;
+        for (auto const& problem : prefs.file_problems)
+            if (problem.key != edit.key) prefs.file_problems[num_kept++] = problem;
+        if (num_kept != prefs.file_problems.size) {
+            prefs.file_problems = prefs.file_problems.SubSpan(0, num_kept);
+            ++prefs.file_problems_version;
+        }
+    }
 }
 
 static Value* AllocateValue(Preferences& prefs, ValueUnion const& value) {
@@ -1155,6 +1184,12 @@ void Remove(Preferences& prefs, Key const& key, RemoveValueOptions options) {
     FreeKey(stored_key, prefs.path_pool);
 }
 
+static void UpdateFileProblems(Preferences& prefs, String file_data) {
+    prefs.file_problems_arena.Reset();
+    prefs.file_problems = FindPreferencesFileProblems(file_data, prefs.file_problems_arena);
+    ++prefs.file_problems_version;
+}
+
 Optional<usize> Init(Preferences& prefs, Span<String const> possible_paths) {
     ASSERT(prefs.size == 0, "already init");
 
@@ -1177,8 +1212,10 @@ Optional<usize> Init(Preferences& prefs, Span<String const> possible_paths) {
 
         if (path::Equal(path::Extension(path), ".json"_s))
             (PreferencesTable&)prefs = ParseLegacyPreferencesFile(read_result.file_data, prefs.arena);
-        else
+        else {
             (PreferencesTable&)prefs = ParsePreferencesFile(read_result.file_data, prefs.arena);
+            UpdateFileProblems(prefs, read_result.file_data);
+        }
         path_index_loaded = index;
         break;
     }
@@ -1224,7 +1261,7 @@ Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Arena& arena) {
     auto edits = arena.Clone(prefs.unsaved_edits.Items());
     for (auto& edit : edits) {
         auto const pooled = edit;
-        edit.key = CloneKey(pooled.key, [&](String s) -> String { return arena.Clone(s); });
+        edit.key = CloneKey(pooled.key, arena);
         if (auto const s = pooled.value.TryGet<String>()) edit.value = (String)arena.Clone(*s);
         FreeEdit(prefs, pooled);
     }
@@ -1270,6 +1307,7 @@ ErrorCodeOr<FileWriteResult> PerformFileWrite(FileWrite const& write) {
 static void LoadFileData(Preferences& prefs, String file_data, Arena& scratch_arena) {
     auto const data = ApplyEditsToFileData(file_data, prefs.unsaved_edits, scratch_arena);
     auto const new_table = ParsePreferencesFile(data, scratch_arena);
+    UpdateFileProblems(prefs, data);
     ReplacePreferences(prefs, new_table, {.remove_keys_not_in_new_table = true});
 }
 
@@ -1723,6 +1761,16 @@ TEST_CASE(TestApplyEditsToFileData) {
 }
 
 TEST_CASE(TestPreferences) {
+    SUBCASE("text settings are text whatever they look like") {
+        auto const table = ParsePreferencesFile(tester.scratch_arena.Clone("preset-author = 007\n"
+                                                                           "[performance-profile.abc]\n"
+                                                                           "name = True\n"_s),
+                                                tester.scratch_arena);
+        CHECK_EQ(LookupString(table, "preset-author"_s).ValueOr(""_s), "007"_s);
+        CHECK_EQ(LookupString(table, SectionedKey {"performance-profile.abc"_s, "name"_s}).ValueOr(""_s),
+                 "True"_s);
+    }
+
     SUBCASE("read/write basics") {
 
 #if IS_WINDOWS

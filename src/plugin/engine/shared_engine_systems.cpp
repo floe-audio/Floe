@@ -228,6 +228,34 @@ static void UpdatePrefsErrorNotification(SharedEngineSystems& systems) {
     }
 }
 
+static void UpdatePrefsFileProblemsNotification(SharedEngineSystems& systems) {
+    auto const& prefs = systems.prefs;
+    if (prefs.file_problems_version == systems.notified_prefs_file_problems_version) return;
+    systems.notified_prefs_file_problems_version = prefs.file_problems_version;
+
+    constexpr auto k_error_id = HashFnv1a("preferences-file-problems");
+    if (!prefs.file_problems.size) {
+        systems.error_notifications.RemoveError(k_error_id);
+        return;
+    }
+
+    if (auto err = systems.error_notifications.BeginWriteError(k_error_id)) {
+        DEFER { ThreadsafeErrorNotifications::EndWriteError(*err); };
+        constexpr usize k_max_shown = 3;
+        WriteAdvanceTruncating(err->title, "Mistakes in your preferences file"_s);
+        ArenaStartingFixed<1000> scratch {PageAllocator::Instance()};
+        AllocatingWriter message {scratch};
+        for (auto const& problem :
+             prefs.file_problems.SubSpan(0, Min(prefs.file_problems.size, k_max_shown))) {
+            MUST(DescribePreferencesFileProblem(problem, message.writer));
+            MUST(message.writer.WriteChar('\n'));
+        }
+        if (prefs.file_problems.size > k_max_shown)
+            MUST(FormatToWriter(message.writer, "And {} more.\n", prefs.file_problems.size - k_max_shown));
+        WriteAdvanceTruncating(err->message, WhitespaceStrippedEnd(message.WrittenString()));
+    }
+}
+
 void WriteFilesInBackgroundIfNeeded(SharedEngineSystems& systems) {
     ASSERT(g_is_logical_main_thread);
     auto& thread_pool = systems.thread_pool;
@@ -240,6 +268,7 @@ void WriteFilesInBackgroundIfNeeded(SharedEngineSystems& systems) {
         Submit(systems.prefs_file_write, thread_pool, pending);
     }
     UpdatePrefsErrorNotification(systems);
+    UpdatePrefsFileProblemsNotification(systems);
 
     if (auto const done = TryCollect(systems.persistent_store_file_write, thread_pool);
         done && done->result.HasError())

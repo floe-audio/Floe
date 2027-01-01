@@ -99,11 +99,29 @@ using PreferencesTable = HashTable<Key, Value*, HashKey>;
 PreferencesTable ParsePreferencesFile(String file_data, Arena& arena);
 PreferencesTable ParseLegacyPreferencesFile(String file_data, Arena& arena);
 
+// Invokes the callback for each 'key = value' line, in the order of the file. The value is nullopt if there's
+// nothing after the '='. Strings point into file_data.
+void ForEachKeyValueLine(String file_data,
+                         FunctionRef<void(Key const& key, Optional<ValueUnion> const& value)> callback);
+
+Key CloneKey(Key const& key, Arena& arena);
+
 struct ReadResult {
     String file_data;
     s128 file_last_modified {};
 };
 ErrorCodeOr<ReadResult> ReadEntirePreferencesFile(String path, Arena& arena);
+
+// A line that someone has probably typed by mistake. Keys that we don't know aren't problems: they might be
+// from a newer version of Floe.
+struct FileProblem {
+    enum class Type : u8 {
+        InvalidValue, // The value is ignored, or is changed to be in range.
+        MisplacedKey, // It belongs at the top of the file but is in a section, where it does nothing.
+    };
+    Type type;
+    Key key; // For MisplacedKey, this includes the section that it's wrongly in.
+};
 
 enum class FileEditType : u8 {
     SetKey, // Replaces all of the key's values.
@@ -295,6 +313,11 @@ struct Preferences : PreferencesTable {
 
     // Checks that we only save keys that are documented: those in preference_descriptors.hpp.
     bool only_known_keys {};
+
+    // Found the last time the file was loaded, less any that have since been fixed by changing the value.
+    Arena file_problems_arena {PageAllocator::Instance()};
+    Span<FileProblem> file_problems {};
+    u32 file_problems_version {}; // Increments when file_problems changes.
 
     // Set while the file exists but can't be read. We don't write in this state because we'd be replacing the
     // user's preferences with defaults. PollForExternalChanges retries the read.
