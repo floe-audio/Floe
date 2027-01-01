@@ -35,6 +35,7 @@ struct AppWindow {
     static constexpr String k_window_class_name = "FloeSampler"_s;
 
     clap_host const& host;
+    FloeInstanceIndex const instance_index;
     prefs::Preferences& prefs;
 
     windowing::View* view {};

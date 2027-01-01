@@ -79,7 +79,7 @@ __attribute__((section(".preinit_array"), used)) static void (*g_tsan_preinit)()
     X(RegisterLibraryMdataTests)                                                                             \
     X(RegisterLimiterTests)                                                                                  \
     X(RegisterLinkedListTests)                                                                               \
-    X(RegisterLogRingBufferTests)                                                                            \
+    X(RegisterLoggerTests)                                                                                   \
     X(RegisterLoudnessMeterTests)                                                                            \
     X(RegisterMacrosTests)                                                                                   \
     X(RegisterMathsTests)                                                                                    \

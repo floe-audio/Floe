@@ -19,6 +19,7 @@ struct WriteLogLineOptions {
     bool no_info_prefix = false;
     bool timestamp = false;
     bool thread = false;
+    bool instance = false;
     bool newline = true;
 };
 
@@ -117,6 +118,16 @@ LogRingBuffer::Snapshot GetLatestLogMessages();
 
 // thread-safe, signal-safe
 [[nodiscard]] bool TryGetLatestLogMessages(LogRingBuffer::Snapshot& out);
+
+// Marks every message that this thread logs during the scope as coming from the given plugin instance.
+// Without one, messages are from code that's shared by all instances.
+struct ScopedLogInstance {
+    explicit ScopedLogInstance(u16 instance_index);
+    ~ScopedLogInstance();
+    NON_COPYABLE_AND_MOVEABLE(ScopedLogInstance);
+
+    Optional<u16> const previous;
+};
 
 void InitLogger(LogConfig);
 void ShutdownLogger();

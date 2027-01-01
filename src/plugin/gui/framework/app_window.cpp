@@ -950,6 +950,7 @@ static windowing::Status EventHandler(windowing::View& view, windowing::Event co
 
     try {
         auto& window = *(AppWindow*)windowing::GetHandle(view);
+        ScopedLogInstance const log_instance {window.instance_index};
 
         bool post_redisplay = false;
 

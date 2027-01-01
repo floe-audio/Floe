@@ -835,7 +835,7 @@ static void OnPresetFileLoaded(Engine& engine,
                       .preset_path = path,
                   });
         engine.error_notifications.RemoveError(error_id);
-        LogInfo(ModuleName::Main, "preset file read #{}", engine.instance_index);
+        LogInfo(ModuleName::Main, "preset file read");
         RecordUndoableStep(engine, path::FilenameWithoutExtension(path), true);
         if (request.is_default_preset) engine.loading_default_preset = engine.pending_state_change.HasValue();
     } else if (auto err = engine.error_notifications.BeginWriteError(error_id)) {
@@ -853,7 +853,7 @@ OnPresetFileSaved(Engine& engine, Engine::PresetFileSave& request, ErrorCodeOr<v
 
     if (outcome.Succeeded()) {
         engine.error_notifications.RemoveError(error_id);
-        LogInfo(ModuleName::Main, "preset file saved #{}", engine.instance_index);
+        LogInfo(ModuleName::Main, "preset file saved");
         if (request.state_generation != engine.state_generation) return;
 
         // The file we just wrote is now this snapshot's origin: clear the modified flag so the GUI no longer

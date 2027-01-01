@@ -120,6 +120,12 @@ void LogRingBuffer::Reset() {
     read = 0;
 }
 
+static thread_local Optional<u16> g_log_instance_index {};
+
+ScopedLogInstance::ScopedLogInstance(u16 instance_index)
+    : previous(Exchange(g_log_instance_index, instance_index)) {}
+ScopedLogInstance::~ScopedLogInstance() { g_log_instance_index = previous; }
+
 ErrorCodeOr<void> WriteLogLine(Writer& writer,
                                ModuleName module_name,
                                LogLevel level,
@@ -171,6 +177,11 @@ ErrorCodeOr<void> WriteLogLine(Writer& writer,
             TRY(writer.WriteChars(*thread_name));
         else
             TRY(FormatToWriter(writer, "{x}", CurrentThreadId()));
+    }
+
+    if (options.instance && g_log_instance_index) {
+        TRY(begin_prefix_item());
+        TRY(FormatToWriter(writer, "#{}", *g_log_instance_index));
     }
 
     auto const prefix_was_written = !needs_open_bracket;
@@ -293,6 +304,7 @@ LogToStderr(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void
         .no_info_prefix = false,
         .timestamp = true,
         .thread = true,
+        .instance = true,
     };
     auto& mutex = StdStreamMutex(StdStream::Err);
     mutex.Lock();
@@ -405,6 +417,7 @@ LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(
                               .no_info_prefix = false,
                               .timestamp = true,
                               .thread = true,
+                              .instance = true,
                           });
     if (o.HasError()) {
         LogToStderr(ModuleName::Global, LogLevel::Error, [o](Writer& writer) {
@@ -434,6 +447,7 @@ void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(W
                                   .no_info_prefix = true,
                                   .timestamp = false,
                                   .thread = true,
+                                  .instance = true,
                                   .newline = false,
                               });
         g_message_ring_buffer.Write(message.WrittenString());
@@ -451,6 +465,32 @@ void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(W
         LogToStderr(module_name, level, write_message);
         LogToFile(module_name, level, write_message);
     }
+}
+
+TEST_CASE(TestLogLine) {
+    auto const log_line = [&]() -> String {
+        AllocatingWriter writer {tester.scratch_arena};
+        MUST(WriteLogLine(writer.writer,
+                          ModuleName::Gui,
+                          LogLevel::Info,
+                          [](Writer& message_writer) { return message_writer.WriteChars("message"); },
+                          {.instance = true, .newline = false}));
+        return tester.scratch_arena.Clone(writer.WrittenString());
+    };
+
+    CHECK_EQ(log_line(), "[gui info] message"_s);
+    {
+        ScopedLogInstance const outer {3};
+        CHECK_EQ(log_line(), "[gui info #3] message"_s);
+        {
+            // A host can call into one instance from inside a call to another.
+            ScopedLogInstance const inner {12};
+            CHECK_EQ(log_line(), "[gui info #12] message"_s);
+        }
+        CHECK_EQ(log_line(), "[gui info #3] message"_s);
+    }
+    CHECK_EQ(log_line(), "[gui info] message"_s);
+    return k_success;
 }
 
 TEST_CASE(TestLogRingBuffer) {
@@ -581,4 +621,7 @@ TEST_CASE(TestLogRingBuffer) {
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterLogRingBufferTests) { REGISTER_TEST(TestLogRingBuffer); }
+TEST_REGISTRATION(RegisterLoggerTests) {
+    REGISTER_TEST(TestLogLine);
+    REGISTER_TEST(TestLogRingBuffer);
+}

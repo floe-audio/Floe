@@ -146,15 +146,14 @@ bool ConsumeGuiUpdateRequest(FloeInstanceIndex index) {
 // it in sync from the main thread via the preference-changed handler.
 static Atomic<bool> g_show_cutoff_in_semitones {false};
 
-inline void LogClapFunction(FloePluginInstance& floe, ClapFunctionType level, String name) {
-    if (k_clap_logging_level >= level) LogInfo(ModuleName::Clap, "{} #{}", name, floe.index);
+inline void LogClapFunction(ClapFunctionType level, String name) {
+    if (k_clap_logging_level >= level) LogInfo(ModuleName::Clap, name);
 }
 
-inline void
-LogClapFunction(FloePluginInstance& floe, ClapFunctionType level, String name, String format, auto... args) {
+inline void LogClapFunction(ClapFunctionType level, String name, String format, auto... args) {
     if (k_clap_logging_level >= level) {
         ArenaStartingFixed<400> arena {PageAllocator::Instance()};
-        LogInfo(ModuleName::Clap, "{} #{}: {}", name, floe.index, Format(arena, format, args...));
+        LogInfo(ModuleName::Clap, "{}: {}", name, Format(arena, format, args...));
     }
 }
 
@@ -202,6 +201,7 @@ bool ClapStateSave(clap_plugin const* plugin, clap_ostream const* stream) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, stream, k_func, "stream is null")) return false;
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread"))
@@ -210,7 +210,7 @@ bool ClapStateSave(clap_plugin const* plugin, clap_ostream const* stream) {
         DEFER { LeaveLogicalMainThread(); };
         if (!Check(floe, floe.initialised, k_func, "not initialised")) return false;
 
-        LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func);
+        LogClapFunction(ClapFunctionType::NonRecurring, k_func);
 
         return SaveHostState(*floe.engine, *stream);
     } catch (PanicException) {
@@ -230,6 +230,7 @@ static bool ClapStateLoad(clap_plugin const* plugin, clap_istream const* stream)
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, stream, k_func, "stream is null")) return false;
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread"))
@@ -239,7 +240,7 @@ static bool ClapStateLoad(clap_plugin const* plugin, clap_istream const* stream)
         if (!Check(floe, EnterLogicalMainThread(), k_func, "multiple main threads")) return false;
         DEFER { LeaveLogicalMainThread(); };
 
-        LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func);
+        LogClapFunction(ClapFunctionType::NonRecurring, k_func);
 
         return LoadHostState(*floe.engine, *stream);
     } catch (PanicException) {
@@ -302,9 +303,10 @@ static bool ClapGuiIsApiSupported(clap_plugin_t const* plugin, char const* api, 
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(api, k_func, "api is null")) return false;
-        LogClapFunction(floe, ClapFunctionType::Any, k_func, "api: {}, is_floating: {}", api, is_floating);
+        LogClapFunction(ClapFunctionType::Any, k_func, "api: {}, is_floating: {}", api, is_floating);
 
         if (is_floating) return false;
         if (NullTermStringsEqual(k_floe_offscreen_gui_api, api)) return OffscreenSupported();
@@ -326,7 +328,8 @@ static bool ClapGuiGetPrefferedApi(clap_plugin_t const* plugin, char const** api
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
-        LogClapFunction(floe, ClapFunctionType::Any, k_func);
+        ScopedLogInstance const log_instance {floe.index};
+        LogClapFunction(ClapFunctionType::Any, k_func);
 
         if (is_floating) *is_floating = false;
         if (api) *api = k_supported_gui_api;
@@ -349,6 +352,7 @@ static bool ClapGuiCreate(clap_plugin_t const* plugin, char const* api, bool is_
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         bool const offscreen = NullTermStringsEqual(k_floe_offscreen_gui_api, api) && OffscreenSupported();
         if (!Check(floe,
@@ -362,16 +366,11 @@ static bool ClapGuiCreate(clap_plugin_t const* plugin, char const* api, bool is_
         DEFER { LeaveLogicalMainThread(); };
         if (!Check(floe, floe.initialised, k_func, "not initialised")) return false;
 
-        LogClapFunction(floe,
-                        ClapFunctionType::NonRecurring,
-                        k_func,
-                        "api: {}, is_floating: {}",
-                        api,
-                        is_floating);
+        LogClapFunction(ClapFunctionType::NonRecurring, k_func, "api: {}, is_floating: {}", api, is_floating);
 
         if (floe.app_window) return true;
 
-        floe.app_window.Emplace(floe.host, g_shared_engine_systems->prefs);
+        floe.app_window.Emplace(floe.host, floe.index, g_shared_engine_systems->prefs);
         floe.gui_opened = true;
         return ReportIfError(offscreen ? InitOffscreen(*floe.app_window) : Init(*floe.app_window),
                              "CreateView");
@@ -392,10 +391,11 @@ static void ClapGuiDestroy(clap_plugin const* plugin) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread")) return;
 
-        LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func);
+        LogClapFunction(ClapFunctionType::NonRecurring, k_func);
 
         if (!Check(floe, EnterLogicalMainThread(), k_func, "multiple main threads")) return;
         DEFER { LeaveLogicalMainThread(); };
@@ -420,7 +420,8 @@ static bool ClapGuiSetScale(clap_plugin_t const* plugin, f64 scale) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
-        LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func, "scale: {}", scale);
+        ScopedLogInstance const log_instance {floe.index};
+        LogClapFunction(ClapFunctionType::NonRecurring, k_func, "scale: {}", scale);
 
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread"))
             return false;
@@ -450,6 +451,7 @@ static bool ClapGuiGetSize(clap_plugin_t const* plugin, u32* width, u32* height)
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, width || height, k_func, "width and height both null")) return false;
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread"))
@@ -458,7 +460,7 @@ static bool ClapGuiGetSize(clap_plugin_t const* plugin, u32* width, u32* height)
         DEFER { LeaveLogicalMainThread(); };
         if (!Check(floe, floe.app_window.HasValue(), k_func, "no gui created")) return false;
 
-        LogClapFunction(floe, ClapFunctionType::Any, k_func);
+        LogClapFunction(ClapFunctionType::Any, k_func);
 
         auto const clap_size = GetClapSize(*floe.app_window);
 
@@ -481,7 +483,8 @@ static bool ClapGuiCanResize(clap_plugin_t const* plugin) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
-        LogClapFunction(floe, ClapFunctionType::Any, k_func);
+        ScopedLogInstance const log_instance {floe.index};
+        LogClapFunction(ClapFunctionType::Any, k_func);
 
         // Should be main-thread but we don't care if it's not.
 
@@ -504,6 +507,7 @@ static bool ClapGuiGetResizeHints(clap_plugin_t const* plugin, clap_gui_resize_h
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, hints, k_func, "hints is null")) return false;
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread"))
@@ -512,7 +516,7 @@ static bool ClapGuiGetResizeHints(clap_plugin_t const* plugin, clap_gui_resize_h
         if (!Check(floe, EnterLogicalMainThread(), k_func, "multiple main threads")) return false;
         DEFER { LeaveLogicalMainThread(); };
 
-        LogClapFunction(floe, ClapFunctionType::Any, k_func);
+        LogClapFunction(ClapFunctionType::Any, k_func);
 
         hints->can_resize_vertically = true;
         hints->can_resize_horizontally = true;
@@ -555,6 +559,7 @@ static bool ClapGuiAdjustSize(clap_plugin_t const* plugin, u32* clap_width, u32*
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread"))
             return false;
@@ -562,7 +567,7 @@ static bool ClapGuiAdjustSize(clap_plugin_t const* plugin, u32* clap_width, u32*
         if (!Check(floe, EnterLogicalMainThread(), k_func, "multiple main threads")) return false;
         DEFER { LeaveLogicalMainThread(); };
 
-        LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func, "{} x {}", *clap_width, *clap_height);
+        LogClapFunction(ClapFunctionType::NonRecurring, k_func, "{} x {}", *clap_width, *clap_height);
 
         if (!floe.app_window || !floe.app_window->view) {
             // We've been called before we have the ability to check our scaling factor, we can still give a
@@ -600,6 +605,7 @@ static bool ClapGuiSetSize(clap_plugin_t const* plugin, u32 clap_width, u32 clap
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread"))
             return false;
@@ -608,7 +614,7 @@ static bool ClapGuiSetSize(clap_plugin_t const* plugin, u32 clap_width, u32 clap
 
         if (!Check(floe, floe.app_window.HasValue(), k_func, "no gui created")) return false;
 
-        LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func, "{} x {}", clap_width, clap_height);
+        LogClapFunction(ClapFunctionType::NonRecurring, k_func, "{} x {}", clap_width, clap_height);
 
         // We try to handle some non-CLAP-compliant hosts here that give us sizes that are not in our aspect
         // ratio.
@@ -641,6 +647,7 @@ static bool ClapGuiShow(clap_plugin_t const* plugin) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread"))
             return false;
@@ -650,7 +657,7 @@ static bool ClapGuiShow(clap_plugin_t const* plugin) {
 
         if (!Check(floe, floe.app_window.HasValue(), k_func, "no gui created")) return false;
 
-        LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func);
+        LogClapFunction(ClapFunctionType::NonRecurring, k_func);
 
         // It may be possible that the size is invalid, we check that here to be sure.
         if (floe.app_window->offscreen || HostFixedWindowSize(floe)) {
@@ -697,6 +704,7 @@ static bool ClapGuiSetParent(clap_plugin_t const* plugin, clap_window_t const* w
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, window, k_func, "window is null")) return false;
         if (!Check(floe, window->ptr, k_func, "window ptr is null")) return false;
@@ -707,7 +715,7 @@ static bool ClapGuiSetParent(clap_plugin_t const* plugin, clap_window_t const* w
         if (!Check(floe, floe.app_window.HasValue(), k_func, "no gui created")) return false;
         if (!Check(floe, !floe.app_window->offscreen, k_func, "offscreen gui has no parent")) return false;
 
-        LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func);
+        LogClapFunction(ClapFunctionType::NonRecurring, k_func);
 
         auto const result = ReportIfError(SetParent(*floe.app_window, *window), "SetParent");
 
@@ -731,7 +739,8 @@ static bool ClapGuiSetTransient(clap_plugin_t const* plugin, clap_window_t const
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
-        LogClapFunction(floe, ClapFunctionType::Any, k_func);
+        ScopedLogInstance const log_instance {floe.index};
+        LogClapFunction(ClapFunctionType::Any, k_func);
 
         return false; // we don't support floating windows
     } catch (PanicException) {
@@ -752,7 +761,8 @@ static void ClapGuiSuggestTitle(clap_plugin_t const* plugin, char const*) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return;
             f;
         });
-        LogClapFunction(floe, ClapFunctionType::Any, k_func);
+        ScopedLogInstance const log_instance {floe.index};
+        LogClapFunction(ClapFunctionType::Any, k_func);
 
         // we don't support floating windows
 
@@ -772,6 +782,7 @@ static bool ClapGuiHide(clap_plugin_t const* plugin) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread"))
             return false;
@@ -779,7 +790,7 @@ static bool ClapGuiHide(clap_plugin_t const* plugin) {
         DEFER { LeaveLogicalMainThread(); };
         if (!Check(floe, floe.app_window.HasValue(), k_func, "no gui created")) return false;
 
-        LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func);
+        LogClapFunction(ClapFunctionType::NonRecurring, k_func);
 
         return ReportIfError(SetVisible(*floe.app_window, false, *floe.engine), "SetVisible");
     } catch (PanicException) {
@@ -844,11 +855,12 @@ static bool ClapParamsGetInfo(clap_plugin_t const* plugin, u32 param_index, clap
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, param_info, k_func, "param_info is null")) return false;
         if (!Check(floe, param_index < k_num_parameters, k_func, "param_index out of range")) return false;
 
-        LogClapFunction(floe, ClapFunctionType::Any, k_func, "index: {}", param_index);
+        LogClapFunction(ClapFunctionType::Any, k_func, "index: {}", param_index);
 
         // This callback should be main-thread only, but we don't care since we don't use any shared state.
 
@@ -920,6 +932,7 @@ static bool ClapParamsGetValue(clap_plugin_t const* plugin, clap_id param_id, f6
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         auto const opt_index = ParamIdToIndex(param_id);
         if (!opt_index) return false;
@@ -932,7 +945,7 @@ static bool ClapParamsGetValue(clap_plugin_t const* plugin, clap_id param_id, f6
 
         if (!Check(floe, floe.initialised, k_func, "not initialised")) return false;
 
-        LogClapFunction(floe, ClapFunctionType::Any, k_func, "id: {}", param_id);
+        LogClapFunction(ClapFunctionType::Any, k_func, "id: {}", param_id);
 
         auto const index = (usize)*opt_index;
 
@@ -966,7 +979,8 @@ static bool ClapParamsValueToText(clap_plugin_t const* plugin,
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
-        LogClapFunction(floe, ClapFunctionType::Any, k_func, "id: {}, value: {}", param_id, value);
+        ScopedLogInstance const log_instance {floe.index};
+        LogClapFunction(ClapFunctionType::Any, k_func, "id: {}, value: {}", param_id, value);
 
         if (out_buffer_capacity == 0) return false;
         auto const opt_index = ParamIdToIndex(param_id);
@@ -1007,7 +1021,8 @@ static bool ClapParamsTextToValue(clap_plugin_t const* plugin,
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
-        LogClapFunction(floe, ClapFunctionType::Any, k_func, "id: {}", param_id);
+        ScopedLogInstance const log_instance {floe.index};
+        LogClapFunction(ClapFunctionType::Any, k_func, "id: {}", param_id);
 
         auto const opt_index = ParamIdToIndex(param_id);
         if (!opt_index) return false;
@@ -1044,6 +1059,7 @@ ClapParamsFlush(clap_plugin_t const* plugin, clap_input_events_t const* in, clap
             if (!Check(f, k_func, "plugin ptr is invalid")) return;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!in) return;
         if (!out) return;
@@ -1060,7 +1076,7 @@ ClapParamsFlush(clap_plugin_t const* plugin, clap_input_events_t const* in, clap
             if (!floe.active) LeaveLogicalMainThread();
         };
 
-        if (!floe.active) LogClapFunction(floe, ClapFunctionType::Any, k_func, "num in: {}", in->size(in));
+        if (!floe.active) LogClapFunction(ClapFunctionType::Any, k_func, "num in: {}", in->size(in));
 
         if (!CheckInputEvents(in)) return;
 
@@ -1110,7 +1126,8 @@ static u32 ClapAudioPortsCount(clap_plugin_t const* plugin, [[maybe_unused]] boo
             if (!Check(f, k_func, "plugin ptr is invalid")) return 0;
             f;
         });
-        LogClapFunction(floe, ClapFunctionType::Any, k_func, "is_input: {}", is_input);
+        ScopedLogInstance const log_instance {floe.index};
+        LogClapFunction(ClapFunctionType::Any, k_func, "is_input: {}", is_input);
 
         return 1;
     } catch (PanicException) {
@@ -1132,15 +1149,11 @@ ClapAudioPortsGet(clap_plugin_t const* plugin, u32 index, bool is_input, clap_au
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
         if (!Check(floe, index == 0, k_func, "index out of range")) return false;
         if (!Check(floe, info, k_func, "info is null")) return false;
 
-        LogClapFunction(floe,
-                        ClapFunctionType::Any,
-                        "audio_ports.get",
-                        "index: {}, is_input: {}",
-                        index,
-                        is_input);
+        LogClapFunction(ClapFunctionType::Any, "audio_ports.get", "index: {}, is_input: {}", index, is_input);
 
         if (is_input) {
             info->id = k_input_port_id;
@@ -1181,7 +1194,8 @@ static u32 ClapNotePortsCount(clap_plugin_t const* plugin, bool is_input) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
-        LogClapFunction(floe, ClapFunctionType::Any, k_func, "is_input: {}", is_input);
+        ScopedLogInstance const log_instance {floe.index};
+        LogClapFunction(ClapFunctionType::Any, k_func, "is_input: {}", is_input);
 
         return is_input ? 1 : 0;
     } catch (PanicException) {
@@ -1203,12 +1217,13 @@ ClapNotePortsGet(clap_plugin_t const* plugin, u32 index, bool is_input, clap_not
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, index == 0, k_func, "index out of range")) return false;
         if (!Check(floe, info, k_func, "info is null")) return false;
         if (!Check(floe, is_input, k_func, "output ports not supported")) return false;
 
-        LogClapFunction(floe, ClapFunctionType::Any, k_func);
+        LogClapFunction(ClapFunctionType::Any, k_func);
 
         info->id = k_main_note_port_id;
         info->supported_dialects =
@@ -1237,6 +1252,7 @@ static void ClapThreadPoolExec(clap_plugin_t const* plugin, u32 task_index) {
             if (!Check(f, "thread_pool.exec", "plugin ptr is invalid")) return;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         OnThreadPoolExec(floe.engine->processor, task_index);
     } catch (PanicException) {
@@ -1259,6 +1275,7 @@ static void ClapTimerSupportOnTimer(clap_plugin_t const* plugin, clap_id timer_i
             if (!Check(f, k_func, "plugin ptr is invalid")) return;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread")) return;
         if (!Check(floe, EnterLogicalMainThread(), k_func, "multiple main threads")) return;
@@ -1266,7 +1283,7 @@ static void ClapTimerSupportOnTimer(clap_plugin_t const* plugin, clap_id timer_i
 
         if (!Check(floe, floe.initialised, k_func, "not initialised")) return;
 
-        LogClapFunction(floe, ClapFunctionType::Any, k_func);
+        LogClapFunction(ClapFunctionType::Any, k_func);
 
         // We don't care about the timer_id, we just want to poll.
         prefs::PollForExternalChanges(g_shared_engine_systems->prefs);
@@ -1293,13 +1310,14 @@ static void ClapFdSupportOnFd(clap_plugin_t const* plugin, int fd, clap_posix_fd
             if (!Check(f, k_func, "plugin ptr is invalid")) return;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread")) return;
         if (!Check(floe, EnterLogicalMainThread(), k_func, "multiple main threads")) return;
         DEFER { LeaveLogicalMainThread(); };
         if (!Check(floe, floe.initialised, k_func, "not initialised")) return;
 
-        LogClapFunction(floe, ClapFunctionType::Any, k_func);
+        LogClapFunction(ClapFunctionType::Any, k_func);
 
         if (floe.app_window) OnPosixFd(*floe.app_window, fd);
     } catch (PanicException) {
@@ -1321,6 +1339,7 @@ static FloeClapExtension const floe_custom_ext {
                 if (!Check(f, "state_change_is_pending", "plugin ptr is invalid")) return false;
                 f;
             });
+            ScopedLogInstance const log_instance {floe.index};
             if (!Check(floe,
                        IsMainThread(floe.host) != IsThreadResult::No,
                        "state_change_is_pending",
@@ -1345,6 +1364,7 @@ static FloeClapExtension const floe_custom_ext {
                 if (!Check(f, "save_gui_state", "plugin ptr is invalid")) return false;
                 f;
             });
+            ScopedLogInstance const log_instance {floe.index};
             if (!Check(floe,
                        IsMainThread(floe.host) != IsThreadResult::No,
                        "save_gui_state",
@@ -1369,6 +1389,7 @@ static FloeClapExtension const floe_custom_ext {
                 if (!Check(f, "load_gui_state", "plugin ptr is invalid")) return false;
                 f;
             });
+            ScopedLogInstance const log_instance {floe.index};
             if (!Check(floe,
                        IsMainThread(floe.host) != IsThreadResult::No,
                        "load_gui_state",
@@ -1394,6 +1415,7 @@ static FloeClapExtension const floe_custom_ext {
                 if (!Check(f, "request_screenshot_region", "plugin ptr is invalid")) return false;
                 f;
             });
+            ScopedLogInstance const log_instance {floe.index};
             if (!Check(floe,
                        IsMainThread(floe.host) != IsThreadResult::No,
                        "request_screenshot_region",
@@ -1430,6 +1452,7 @@ static FloeClapExtension const floe_custom_ext {
                 if (!Check(f, "screenshot_request_pending", "plugin ptr is invalid")) return false;
                 f;
             });
+            ScopedLogInstance const log_instance {floe.index};
             if (!Check(floe,
                        IsMainThread(floe.host) != IsThreadResult::No,
                        "screenshot_request_pending",
@@ -1454,6 +1477,7 @@ static FloeClapExtension const floe_custom_ext {
                 if (!Check(f, "screenshot_request_failed", "plugin ptr is invalid")) return false;
                 f;
             });
+            ScopedLogInstance const log_instance {floe.index};
             if (!Check(floe,
                        IsMainThread(floe.host) != IsThreadResult::No,
                        "screenshot_request_failed",
@@ -1478,6 +1502,7 @@ static FloeClapExtension const floe_custom_ext {
                 if (!Check(f, "load_preset_file", "plugin ptr is invalid")) return false;
                 f;
             });
+            ScopedLogInstance const log_instance {floe.index};
             if (!Check(floe,
                        IsMainThread(floe.host) != IsThreadResult::No,
                        "load_preset_file",
@@ -1509,6 +1534,7 @@ static FloeClapExtension const floe_custom_ext {
                 if (!Check(f, "set_ui_dump_path", "plugin ptr is invalid")) return false;
                 f;
             });
+            ScopedLogInstance const log_instance {floe.index};
             if (!Check(floe,
                        IsMainThread(floe.host) != IsThreadResult::No,
                        "set_ui_dump_path",
@@ -1537,6 +1563,7 @@ static bool ClapInit(const struct clap_plugin* plugin) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
         if (!Check(floe, floe.host.name && floe.host.name[0], k_func, "host name is null")) return false;
         if (!Check(floe, floe.host.version && floe.host.version[0], k_func, "host version is null"))
             return false;
@@ -1547,8 +1574,7 @@ static bool ClapInit(const struct clap_plugin* plugin) {
         if (!Check(floe, EnterLogicalMainThread(), k_func, "multiple main threads")) return false;
         DEFER { LeaveLogicalMainThread(); };
 
-        LogClapFunction(floe,
-                        ClapFunctionType::NonRecurring,
+        LogClapFunction(ClapFunctionType::NonRecurring,
                         k_func,
                         "{} {}, thread ID: {}",
                         floe.host.name,
@@ -1615,6 +1641,7 @@ static bool ClapActivate(const struct clap_plugin* plugin,
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread"))
             return false;
@@ -1628,8 +1655,7 @@ static bool ClapActivate(const struct clap_plugin* plugin,
         DEFER { LeaveLogicalMainThread(); };
         if (!Check(floe, floe.initialised, k_func, "not initialised")) return false;
 
-        LogClapFunction(floe,
-                        ClapFunctionType::NonRecurring,
+        LogClapFunction(ClapFunctionType::NonRecurring,
                         k_func,
                         "sample rate: {.0}, block size: {} to {}",
                         sample_rate,
@@ -1672,6 +1698,7 @@ static void ClapDeactivate(const struct clap_plugin* plugin) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread")) return;
         if (!Check(floe, EnterLogicalMainThread(), k_func, "multiple main threads")) return;
@@ -1680,7 +1707,7 @@ static void ClapDeactivate(const struct clap_plugin* plugin) {
 
         if (!floe.active) return;
 
-        LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func);
+        LogClapFunction(ClapFunctionType::NonRecurring, k_func);
 
         Deactivate(floe.engine->processor);
         floe.active = false;
@@ -1699,12 +1726,13 @@ static void ClapDestroy(const struct clap_plugin* plugin) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread")) return;
         if (!Check(floe, EnterLogicalMainThread(), k_func, "multiple main threads")) return;
         DEFER { LeaveLogicalMainThread(); };
 
-        LogClapFunction(floe, ClapFunctionType::NonRecurring, k_func);
+        LogClapFunction(ClapFunctionType::NonRecurring, k_func);
 
         if (floe.initialised) {
 
@@ -1740,6 +1768,7 @@ static bool ClapStartProcessing(const struct clap_plugin* plugin) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return false;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         // We support this call from the main thread too. Some hosts (July 2025) - Studio One and Reaper - may
         // call this from the main thread. This is not strictly correct according to the CLAP spec. In the
@@ -1775,6 +1804,7 @@ static void ClapStopProcessing(const struct clap_plugin* plugin) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         // See the comment in ClapStartProcessing().
         auto const not_audio_thread = IsAudioThread(floe.host) == IsThreadResult::No;
@@ -1803,6 +1833,7 @@ static void ClapReset(const struct clap_plugin* plugin) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, IsAudioThread(floe.host) != IsThreadResult::No, k_func, "not audio thread")) return;
         if (!floe.active) return;
@@ -1823,6 +1854,7 @@ static clap_process_status ClapProcess(const struct clap_plugin* plugin, clap_pr
             if (!Check(f, k_func, "plugin ptr is invalid")) return CLAP_PROCESS_ERROR;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         ZoneKeyNum("instance", floe.index);
         ZoneKeyNum("events", process->in_events->size(process->in_events));
@@ -1863,8 +1895,9 @@ static void const* ClapGetExtension(const struct clap_plugin* plugin, char const
             if (!Check(f, k_func, "plugin ptr is invalid")) return nullptr;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
         if (!Check(id, k_func, "id is null")) return nullptr;
-        LogClapFunction(floe, ClapFunctionType::Any, k_func, "id: {}", id);
+        LogClapFunction(ClapFunctionType::Any, k_func, "id: {}", id);
 
         if (NullTermStringsEqual(id, CLAP_EXT_STATE)) return &floe_plugin_state;
         if (NullTermStringsEqual(id, CLAP_EXT_GUI)) return &floe_gui;
@@ -1902,12 +1935,13 @@ static void ClapOnMainThread(const struct clap_plugin* plugin) {
             if (!Check(f, k_func, "plugin ptr is invalid")) return;
             f;
         });
+        ScopedLogInstance const log_instance {floe.index};
 
         if (!Check(floe, IsMainThread(floe.host) != IsThreadResult::No, k_func, "not main thread")) return;
         if (!Check(floe, EnterLogicalMainThread(), k_func, "multiple main threads")) return;
         DEFER { LeaveLogicalMainThread(); };
 
-        LogClapFunction(floe, ClapFunctionType::Any, k_func);
+        LogClapFunction(ClapFunctionType::Any, k_func);
         OnMainThread(floe);
     } catch (PanicException) {
     }
@@ -1951,6 +1985,7 @@ void OnPollThread(FloeInstanceIndex index) {
     // We're on the polling thread, but we can be sure that the engine is active because our
     // Register/Unregister calls are correctly before/after.
     auto& floe = *g_floe_instances[index];
+    ScopedLogInstance const log_instance {index};
     ASSERT(floe.engine);
     OnPollThread(*floe.engine);
 
@@ -2014,6 +2049,7 @@ void OnPreferenceChanged(FloeInstanceIndex index, prefs::Key const& key, prefs::
     ZoneScoped;
     if (PanicOccurred()) return;
     auto& floe = *g_floe_instances[index];
+    ScopedLogInstance const log_instance {index};
     ASSERT(g_is_logical_main_thread);
     ASSERT(floe.engine);
 
