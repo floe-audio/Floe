@@ -1384,13 +1384,9 @@ ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine) {
         } else if (!windowing::GetNativeView(*window.view)) {
             // Realise if not already done.
             TRY(Required(windowing::Realize(*window.view)));
-            if constexpr (IS_MACOS) {
-                // The windowing layer's macOS child views only dispatch Configure once the draw view is
-                // reshaped. NSOpenGLView reshapes on init, but the stub view (used by the native renderer)
-                // doesn't, so the first drawRect would dispatch Expose before any configure and trip the
-                // view-stage assertion. Setting the current size dispatches the configure. It also sizes the
-                // view for the display it's actually on: it is realised using the scale factor of whichever
-                // screen has keyboard focus.
+            if constexpr (k_clap_pixels_are_logical) {
+                // The view was created at the right size for our best guess at the display. Now we can find
+                // out which one it's on.
                 if (!ApplyClapSizeToView(window, GetClapSize(window)))
                     return ErrorCode {AppWindowErrorCode::UnknownError};
             }

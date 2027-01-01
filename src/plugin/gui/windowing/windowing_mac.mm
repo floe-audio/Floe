@@ -1237,6 +1237,10 @@ Status windowing::Realize(View& view) {
 
     [impl.wrapper_view updateTrackingAreas];
 
+    // So that there's always a Configure event before the first Expose, whether or not the draw view was
+    // reshaped by being created.
+    [impl.wrapper_view setReshaped];
+
     return DispatchSimpleEvent(view, EventType::Realize);
 }
 

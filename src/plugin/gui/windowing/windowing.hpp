@@ -548,6 +548,7 @@ NativeView GetParent(View const& view);
 
 // Creates the corresponding (initially invisible) system view or window, after which GetNativeView() can be
 // used. The view should be fully configured before this is called.
+// There's always a Configure event before the first Expose event.
 Status Realize(View& view);
 
 // The inverse of Realize(). The view can be realized again later.
