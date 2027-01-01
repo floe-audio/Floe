@@ -127,7 +127,7 @@ SharedEngineSystems::SharedEngineSystems()
     thread_pool.Init("global", {});
 
     if (auto const path_used = prefs::Init(prefs, paths.possible_preferences_paths);
-        !path_used || *path_used != 0) {
+        !prefs.read_error && (!path_used || *path_used != 0)) {
         // If we reach here then we can assume this is the first time Floe is run.
 
         if (path_used) {
@@ -176,7 +176,7 @@ void WriteFilesInBackgroundIfNeeded(SharedEngineSystems& systems) {
 
     if (auto const done = TryCollect(systems.prefs_file_write, thread_pool); done && done->result.HasError())
         prefs::ReportFileWriteError(done->result.Error());
-    if (!PendingRequest(systems.prefs_file_write) && systems.prefs.write_to_file_needed) {
+    if (!PendingRequest(systems.prefs_file_write) && prefs::FileWriteNeeded(systems.prefs)) {
         auto& pending = NewRequest(systems.prefs_file_write);
         pending.request = *prefs::TakeFileWriteIfNeeded(systems.prefs, pending.arena);
         Submit(systems.prefs_file_write, thread_pool, pending);

@@ -269,6 +269,10 @@ struct Preferences : PreferencesTable {
     s128 last_known_file_modified_time {};
     bool write_to_file_needed {};
 
+    // Set while the file exists but can't be read. We don't write in this state because we'd be replacing the
+    // user's preferences with defaults. PollForExternalChanges retries the read.
+    Optional<ErrorCode> read_error {};
+
     // If value is null it means the key was removed. Also remember Value is a linked list if you are
     // expecting multiple values.
     TrivialFixedSizeFunction<8, void(Key const& key, Value const* value_list)> on_change {};
@@ -347,6 +351,7 @@ void ReplacePreferences(Preferences& preferences,
 
 // Inits the object. Reads and parses the file. possible_paths should be sorted in order of preference. The
 // first is the most preferred. Returns the index of the path that was used, or nullopt if no path was used.
+// If the first path exists but can't be read then no path is used, and read_error is set.
 Optional<usize> Init(Preferences& preferences, Span<String const> possible_paths);
 void Deinit(Preferences& preferences);
 
@@ -356,7 +361,9 @@ struct FileWrite {
     s128 last_modified_ns {};
 };
 
-// Serialises the preferences if they've changed, so the file can be written on another thread. The result
+bool FileWriteNeeded(Preferences const& preferences);
+
+// Serialises the preferences if FileWriteNeeded, so the file can be written on another thread. The result
 // points into the allocator's memory.
 Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& preferences, Allocator& allocator);
 

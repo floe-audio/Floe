@@ -885,6 +885,11 @@ Optional<usize> Init(Preferences& prefs, Span<String const> possible_paths) {
     Optional<usize> path_index_loaded {};
     for (auto const [index, path] : Enumerate(possible_paths)) {
         auto const read_result = TRY_OR(ReadEntirePreferencesFile(path, prefs.arena), {
+            if (index == 0 && error != FilesystemError::PathDoesNotExist) {
+                LogWarning(ModuleName::Preferences, "failed to read existing preferences file: {}", error);
+                prefs.read_error = error;
+                break;
+            }
             if (error == FilesystemError::PathDoesNotExist || error == FilesystemError::AccessDenied ||
                 error == FilesystemError::NotPermittedBySystem ||
                 error == FilesystemError::UsedByAnotherProcess)
@@ -919,8 +924,10 @@ void Deinit(Preferences& prefs) {
     if (prefs.watcher.HasValue()) DestoryDirectoryWatcher(prefs.watcher.Value());
 }
 
+bool FileWriteNeeded(Preferences const& prefs) { return prefs.write_to_file_needed && !prefs.read_error; }
+
 Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Allocator& allocator) {
-    if (!prefs.write_to_file_needed) return k_nullopt;
+    if (!FileWriteNeeded(prefs)) return k_nullopt;
     prefs.write_to_file_needed = false;
 
     prefs.last_known_file_modified_time = NanosecondsSinceEpoch();
@@ -1000,7 +1007,38 @@ void ReplacePreferences(Preferences& prefs, PreferencesTable const& new_table, R
     }
 }
 
+// We need to apply the new prefs to our existing prefs. If we have a key that doesn't exist in the new table,
+// we keep our existing key-value, but for all keys that exist in the new table, we update our values to
+// exactly match the new table.
+static void ReloadFromFile(Preferences& prefs, String path) {
+    auto const read_result = TRY_OR(ReadEntirePreferencesFile(path, prefs.watcher_scratch), {
+        if (error == FilesystemError::PathDoesNotExist)
+            prefs.read_error = k_nullopt; // There's nothing to lose by writing.
+        else
+            prefs.read_error = error;
+        return;
+    });
+    auto const new_table = ParsePreferencesFile(read_result.file_data, prefs.watcher_scratch);
+
+    ReplacePreferences(prefs, new_table, {.remove_keys_not_in_new_table = true});
+
+    // We just loaded fresh data from the file, so we can mark that we don't need to write to the file.
+    prefs.last_known_file_modified_time = read_result.file_last_modified;
+    prefs.write_to_file_needed = false;
+    prefs.read_error = k_nullopt;
+}
+
 void PollForExternalChanges(Preferences& prefs, PollForExternalChangesOptions options) {
+    if (prefs.read_error) {
+        if (!options.ignore_rate_limiting &&
+            (prefs.last_watcher_poll_time + k_file_watcher_poll_interval_seconds) > TimePoint::Now())
+            return;
+        DEFER { prefs.last_watcher_poll_time = TimePoint::Now(); };
+        DEFER { prefs.watcher_scratch.Reset(); };
+        ReloadFromFile(prefs, options.override_write_path.ValueOr(PreferencesFilepath()));
+        return;
+    }
+
     if (!prefs.watcher) return;
 
     if (prefs.write_to_file_needed) {
@@ -1042,18 +1080,7 @@ void PollForExternalChanges(Preferences& prefs, PollForExternalChangesOptions op
             auto const file_last_modified = TRY_OR(LastModifiedTimeNsSinceEpoch(path), return);
             if (file_last_modified <= prefs.last_known_file_modified_time) continue;
 
-            // We need to apply the new prefs to our existing prefs. If we have a key that doesn't exist
-            // in the new table, we keep our existing key-value, but for all keys that exist in the new table,
-            // we update our values to exactly match the new table.
-            auto const read_result = TRY_OR(ReadEntirePreferencesFile(path, prefs.watcher_scratch), return);
-            auto const new_table = ParsePreferencesFile(read_result.file_data, prefs.watcher_scratch);
-
-            ReplacePreferences(prefs, new_table, {.remove_keys_not_in_new_table = true});
-
-            // We just loaded fresh data from the file, so we can mark that we don't need to write to the
-            // file.
-            prefs.last_known_file_modified_time = read_result.file_last_modified;
-            prefs.write_to_file_needed = false;
+            ReloadFromFile(prefs, path);
             return;
         }
     }
@@ -1510,6 +1537,45 @@ TEST_CASE(TestPreferences) {
             // The existing key should be removed, and the new key should be present.
             CHECK_EQ(prefs1.size, 1u);
             CHECK_EQ(*LookupString(prefs1, "other_key"_s), k_beta);
+        }
+    }
+
+    SUBCASE("an unreadable file isn't overwritten, and is loaded once it's readable") {
+        auto const filepath = tests::TempFilename(tester);
+        auto const legacy_filepath = tests::TempFilename(tester);
+        TRY(WriteFile(legacy_filepath, "key1 = legacy\n"_s));
+
+        // A folder can't be read as a file.
+        TRY(CreateDirectory(filepath, {}));
+
+        Preferences prefs;
+        CHECK(!Init(prefs, Array {(String)filepath, legacy_filepath}));
+        DEFER { Deinit(prefs); };
+        CHECK(prefs.read_error);
+        CHECK_EQ(prefs.size, 0u);
+
+        SetValue(prefs, "key1"_s, "unsaved"_s, {.clone_key_string = true});
+        CHECK(!TakeFileWriteIfNeeded(prefs, tester.scratch_arena));
+
+        PollForExternalChanges(prefs, {.ignore_rate_limiting = true, .override_write_path = filepath});
+        CHECK(prefs.read_error);
+        CHECK_EQ(*LookupString(prefs, "key1"_s), "unsaved"_s);
+
+        TRY(Delete(filepath, {.type = DeleteOptions::Type::DirectoryOnlyIfEmpty}));
+
+        SUBCASE("file restored") {
+            TRY(WriteFile(filepath, "key1 = value1\n"_s));
+            PollForExternalChanges(prefs, {.ignore_rate_limiting = true, .override_write_path = filepath});
+            CHECK(!prefs.read_error);
+            CHECK_EQ(*LookupString(prefs, "key1"_s), "value1"_s);
+            CHECK(!FileWriteNeeded(prefs));
+        }
+
+        SUBCASE("file removed") {
+            PollForExternalChanges(prefs, {.ignore_rate_limiting = true, .override_write_path = filepath});
+            CHECK(!prefs.read_error);
+            CHECK_EQ(*LookupString(prefs, "key1"_s), "unsaved"_s);
+            CHECK(FileWriteNeeded(prefs));
         }
     }
 
