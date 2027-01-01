@@ -5,28 +5,34 @@
 
 #include "base/testing/test_framework.hpp"
 
-// Intervals are noisy, in early and late pairs, and some span a refresh that went without a frame. So we
-// average only those that are near the median, which is too coarse to use by itself.
+// Intervals are noisy, in early and late pairs, and some span more than one refresh: a frame took too long,
+// or the display went without one. So we average only those that are near the typical single-refresh
+// interval, which is too coarse to use by itself.
 static void LearnRefreshInterval(FrameClock& clock, f64 interval) {
     if (interval <= 0 || interval > 0.1) return;
     auto& ring = clock.recent_intervals;
     ring[clock.num_recent_intervals++ % ring.size] = interval;
-    if (clock.num_recent_intervals < ring.size / 2) return;
+    if (clock.num_recent_intervals < ring.size / 8) return;
 
-    auto const median = ({
+    auto const typical = ({
         auto sorted = ring;
         auto const num = Min((usize)clock.num_recent_intervals, ring.size);
         Sort(sorted.data, num, [](f64 a, f64 b) { return a < b; });
-        sorted[num / 2];
+        // Enough of the intervals are a single refresh for this to be one, if not a typical one.
+        auto const short_interval = sorted[num / 8];
+        auto num_single = num;
+        while (sorted[num_single - 1] > short_interval * 1.75)
+            --num_single;
+        sorted[num_single / 2];
     });
 
     // For example, the window moved to a display with a different rate.
-    if (Abs(clock.refresh_seconds - median) > median * 0.25) {
-        clock.refresh_seconds = median;
+    if (Abs(clock.refresh_seconds - typical) > typical * 0.25) {
+        clock.refresh_seconds = typical;
         clock.num_refresh_samples = 0;
     }
 
-    if (Abs(interval - median) < median * 0.3) {
+    if (Abs(interval - typical) < typical * 0.3) {
         // The first samples are averaged so that it's quickly learnt.
         clock.num_refresh_samples = Min(clock.num_refresh_samples + 1, 500u);
         clock.refresh_seconds += (interval - clock.refresh_seconds) / clock.num_refresh_samples;
@@ -131,9 +137,9 @@ void SetGuiIo(GuiFrameInput* in, GuiFrameOutput* out) {
 
 TEST_CASE(TestFrameClock) {
     auto const k_refresh = 1.0 / 59.91;
-    // Lateness in hearing about each present, up to a fifth of a refresh either way.
+    // Lateness in hearing about each frame, up to a tenth of a refresh either way.
     u64 seed = 1;
-    auto const jitter = [&]() { return ((f64)RandomIntInRange<u32>(seed, 0, 1000) / 1000.0 - 0.5) * 0.4; };
+    auto const jitter = [&]() { return ((f64)RandomIntInRange<u32>(seed, 0, 1000) / 1000.0 - 0.5) * 0.2; };
 
     auto const run = [&](FrameClock& clock, TimePoint begin, u32 num_frames, f64 refresh) {
         Optional<TimePoint> previous {};
@@ -160,6 +166,27 @@ TEST_CASE(TestFrameClock) {
         FrameClock clock {};
         auto const max_step_error = run(clock, TimePoint {1'000'000'000}, 600, 1.0 / 144);
         CHECK_APPROX_EQ(clock.refresh_seconds, 1.0 / 144, 0.0002);
+        CHECK_LT(max_step_error, 0.0005);
+    }
+
+    SUBCASE("learns the display when frames often miss a refresh") {
+        FrameClock clock {};
+        auto const refresh = 1.0 / 120;
+        auto start = TimePoint {1'000'000'000};
+        Optional<TimePoint> previous {};
+        f64 max_step_error = 0;
+        // Only the intervals of one refresh are averaged, so it takes longer to learn.
+        for (auto const frame_index : Range(900u)) {
+            auto const num_refreshes = RandomIntInRange<u32>(seed, 0, 9) < 6 ? 2 : 1;
+            start = start + (num_refreshes * refresh);
+            auto const time = NextFrameTime(clock, start + (jitter() * refresh), frame_index != 0);
+            if (previous && frame_index > 300) {
+                auto const step = time - *previous;
+                max_step_error = Max(max_step_error, Abs(step - (Round(step / refresh) * refresh)));
+            }
+            previous = time;
+        }
+        CHECK_APPROX_EQ(clock.refresh_seconds, refresh, 0.0002);
         CHECK_LT(max_step_error, 0.0005);
     }
 

@@ -14,16 +14,16 @@
 
 static constexpr u8 k_gui_refresh_rate_hz = 60;
 
-// The time to animate with, for an unbroken run of frames that the renderer starts in time with the display.
-// Each frame starts when the window hears that the previous one was shown, which can be a few milliseconds
-// early or late. Animating by that would move things unevenly, so this steps by whole display refreshes,
-// pulled gently towards the real time so that it doesn't drift. It's never earlier than the start time.
+// The time to animate with, for an unbroken run of frames that start in time with the display. Each frame
+// starts when the window hears from the display, which can be a few milliseconds early or late. Animating by
+// that would move things unevenly, so this steps by whole display refreshes, pulled gently towards the real
+// time so that it doesn't drift. It's never earlier than the start time.
 struct FrameClock {
     TimePoint previous_start {};
     TimePoint previous_result {};
     f64 refresh_seconds = 1.0 / k_gui_refresh_rate_hz; // Learnt from the intervals between frames.
     u32 num_refresh_samples {};
-    Array<f64, 16> recent_intervals {}; // A ring, for finding the typical one.
+    Array<f64, 64> recent_intervals {}; // A ring.
     u32 num_recent_intervals {};
 };
 
