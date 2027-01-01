@@ -135,4 +135,7 @@ ScissorRect ScissorForClipRect(f32x4 clip_rect, UiSize framebuffer_size);
 Renderer* CreateNewRendererOpenGl();
 Renderer* CreateNewRendererDirect3D9();
 enum class RendererBackend : u8 { OpenGl, Direct3D9, Native, Count };
+
+// The best backend that this build and this machine support.
+RendererBackend ChooseRendererBackend(bool offscreen);
 Renderer* CreateNewRenderer(RendererBackend backend);

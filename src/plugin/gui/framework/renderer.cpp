@@ -9,6 +9,7 @@
 
 #include "base/foundation/foundation.hpp"
 
+#include "config.h"
 #include "renderer_native.hpp"
 
 Optional<Renderer::ScreenshotPixels> Renderer::Screenshot(Span<DrawList*> draw_lists,
@@ -54,6 +55,15 @@ ScissorRect ScissorForClipRect(f32x4 clip_rect, UiSize framebuffer_size) {
     auto const right = Max(left, to_pixel(clip_rect.z, framebuffer_size.width));
     auto const bottom = Max(top, to_pixel(clip_rect.w, framebuffer_size.height));
     return {.x = left, .y = top, .w = (u16)(right - left), .h = (u16)(bottom - top)};
+}
+
+RendererBackend ChooseRendererBackend(bool offscreen) {
+    constexpr auto k_legacy_backend = IS_WINDOWS ? RendererBackend::Direct3D9 : RendererBackend::OpenGl;
+
+    if constexpr (FLOE_RENDERER_NATIVE)
+        return NativeRendererSupported(offscreen) ? RendererBackend::Native : k_legacy_backend;
+
+    return k_legacy_backend;
 }
 
 Renderer* CreateNewRenderer(RendererBackend backend) {

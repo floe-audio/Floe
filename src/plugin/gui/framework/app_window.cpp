@@ -21,7 +21,7 @@
 #include "gui/core/gui_state.hpp"
 #include "gui/windowing/windowing.hpp"
 #include "gui_frame.hpp"
-#include "renderer_native.hpp"
+#include "renderer.hpp"
 
 ErrorCodeCategory const app_window_error_code {
     .category_id = "APPW",
@@ -1250,15 +1250,6 @@ bool SyncSizeWithScaleFactor(AppWindow& window) {
     }
 
     return true;
-}
-
-constexpr auto k_legacy_renderer_backend = IS_WINDOWS ? RendererBackend::Direct3D9 : RendererBackend::OpenGl;
-
-static RendererBackend ChooseRendererBackend(bool offscreen) {
-    if constexpr (FLOE_RENDERER_NATIVE)
-        return NativeRendererSupported(offscreen) ? RendererBackend::Native : k_legacy_renderer_backend;
-
-    return k_legacy_renderer_backend;
 }
 
 ErrorCodeOr<void> Init(AppWindow& window) {
