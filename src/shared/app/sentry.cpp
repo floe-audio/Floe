@@ -482,10 +482,17 @@ EnvelopeAddEvent(Sentry& sentry, EnvelopeWriter& writer, ErrorEvent event, AddEv
     }
 
     // breadcrumbs
-    if (!options.signal_safe && options.diagnostics) {
+    LogRingBuffer::Snapshot log_messages;
+    if (options.diagnostics && ({
+            bool has_messages = true;
+            if (options.signal_safe)
+                has_messages = TryGetLatestLogMessages(log_messages);
+            else
+                log_messages = GetLatestLogMessages();
+            has_messages;
+        })) {
         TRY(json::WriteKeyArrayBegin(json_writer, "breadcrumbs"));
 
-        auto const log_messages = GetLatestLogMessages();
         usize pos = 0;
         while (true) {
             auto const message = log_messages.Next(pos);
@@ -502,7 +509,9 @@ EnvelopeAddEvent(Sentry& sentry, EnvelopeWriter& writer, ErrorEvent event, AddEv
                 else if constexpr (IS_LINUX)
                     path_start = "/home/";
                 if (ContainsSpan(message->message, path_start)) {
-                    if constexpr (!PRODUCTION_BUILD) Panic("log message contains a path");
+                    // Panicking in a signal handler would lose the crash report.
+                    if constexpr (!PRODUCTION_BUILD)
+                        if (!options.signal_safe) Panic("log message contains a path");
                     continue;
                 }
             }
@@ -1130,6 +1139,21 @@ TEST_CASE(TestSentry) {
         MUST(EnvelopeAddSessionUpdate(sentry, writer, SessionStatus::EndedNormally));
 
         CHECK(envelope.Written().size > 0);
+    }
+
+    SUBCASE("Log messages are included in signal-safe events") {
+        auto& sentry = *PLACEMENT_NEW(tester.scratch_arena.NewUninitialised<Sentry>()) Sentry {};
+        InitBarebonesSentry(sentry);
+
+        LogInfo(ModuleName::ErrorReporting, "message before the crash");
+
+        AllocatingWriter envelope {tester.scratch_arena};
+        EnvelopeWriter writer = {.writer = &envelope.writer};
+        MUST(EnvelopeAddEvent(sentry,
+                              writer,
+                              {.level = ErrorEvent::Level::Fatal, .message = "crash"_s},
+                              {.signal_safe = true, .diagnostics = true}));
+        CHECK(ContainsSpan(envelope.WrittenString(), "message before the crash"_s));
     }
 
     SUBCASE("Background thread stays off the network if it's ended straight away") {

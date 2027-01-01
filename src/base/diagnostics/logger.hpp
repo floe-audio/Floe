@@ -40,6 +40,10 @@ struct LogRingBuffer {
     void Reset();
     [[nodiscard]] Snapshot TakeSnapshot();
 
+    // Signal-safe. Gives up if the buffer stays locked, since it could be our own thread that was interrupted
+    // while holding the lock.
+    [[nodiscard]] bool TryTakeSnapshot(Snapshot& out);
+
     Array<u8, k_buffer_size> buffer;
     MutexThin mutex {};
     u16 write {};
@@ -109,6 +113,9 @@ void Log(ModuleName module_name, LogLevel level, String format, Args const&... a
 // thread-safe, not signal-safe
 // Returns log message strings in the order they were written.
 LogRingBuffer::Snapshot GetLatestLogMessages();
+
+// thread-safe, signal-safe
+[[nodiscard]] bool TryGetLatestLogMessages(LogRingBuffer::Snapshot& out);
 
 void InitLogger(LogConfig);
 void ShutdownLogger();

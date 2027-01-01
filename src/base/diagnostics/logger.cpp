@@ -58,30 +58,45 @@ void LogRingBuffer::Write(String message) {
         buffer[Mask(write++)] = (u8)c;
 }
 
+static void CopyRingBuffer(LogRingBuffer const& ring, LogRingBuffer::Snapshot& out) {
+    out.buffer.size = 0;
+
+    // The cast is needed because u16 subtraction is done as int, which goes negative once 'write' has
+    // wrapped.
+    auto const size = (decltype(ring.write))(ring.write - ring.read);
+
+    // We might be handling a crash that was caused by corrupted memory, so we don't assert.
+    if (size > ring.buffer.size) return;
+
+    // We copy it so that there is no ring-buffer wrap-around issues.
+    for (auto const index : Range<u32>(size))
+        out.buffer.data[index] = ring.buffer[Mask((u32)ring.read + index)];
+    out.buffer.size = size;
+}
+
 LogRingBuffer::Snapshot LogRingBuffer::TakeSnapshot() {
     mutex.Lock();
     DEFER { mutex.Unlock(); };
 
-    // The cast is needed because u16 subtraction is done as int, which goes negative once 'write' has
-    // wrapped.
-    auto const size = (decltype(write))(write - read);
-    if (size == 0) return {};
-
     Snapshot snapshot {};
-
-    Resize(snapshot.buffer, CheckedCast<usize>(size));
-
-    // We copy it so that there is no ring-buffer wrap-around issues.
-    u32 out_index = 0;
-    auto pos = read;
-    while (pos != write)
-        snapshot.buffer[out_index++] = buffer[Mask(pos++)];
-
+    CopyRingBuffer(*this, snapshot);
     return snapshot;
 }
 
+bool LogRingBuffer::TryTakeSnapshot(Snapshot& out) {
+    constexpr u32 k_max_attempts = 1000;
+    for (auto _ : Range(k_max_attempts)) {
+        if (!mutex.TryLock()) continue;
+        DEFER { mutex.Unlock(); };
+        CopyRingBuffer(*this, out);
+        return true;
+    }
+    return false;
+}
+
 Optional<LogRingBuffer::Message> LogRingBuffer::Snapshot::Next(usize& pos) const {
-    if (pos >= buffer.size) return k_nullopt;
+    constexpr usize k_prefix_bytes = 1 + sizeof(u64);
+    if (pos + k_prefix_bytes > buffer.size) return k_nullopt;
 
     auto const message_size = (u8)buffer[pos++];
     u64 seconds_since_epoch = 0;
@@ -89,6 +104,7 @@ Optional<LogRingBuffer::Message> LogRingBuffer::Snapshot::Next(usize& pos) const
         seconds_since_epoch |= ((u64)buffer[pos++]) << (i * 8);
 
     auto const message_start = pos;
+    if (message_start + message_size > buffer.size) return k_nullopt;
     pos += message_size;
 
     return LogRingBuffer::Message {
@@ -265,6 +281,10 @@ void ShutdownLogger() {
 }
 
 LogRingBuffer::Snapshot GetLatestLogMessages() { return g_message_ring_buffer.TakeSnapshot(); }
+
+bool TryGetLatestLogMessages(LogRingBuffer::Snapshot& out) {
+    return g_message_ring_buffer.TryTakeSnapshot(out);
+}
 
 static void
 LogToStderr(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer&)> write_message) {
@@ -511,6 +531,27 @@ TEST_CASE(TestLogRingBuffer) {
             ++count;
         }
         CHECK_EQ(count, LogRingBuffer::k_buffer_size / (k_message.size + 1 + sizeof(u64)));
+    }
+
+    SUBCASE("try take snapshot") {
+        ring.Write("hello");
+
+        ring.mutex.Lock();
+        CHECK(!ring.TryTakeSnapshot(snapshot));
+        ring.mutex.Unlock();
+
+        REQUIRE(ring.TryTakeSnapshot(snapshot));
+        auto const message = snapshot.Next(pos);
+        REQUIRE(message.HasValue());
+        CHECK_EQ(message->message, "hello"_s);
+        CHECK(!snapshot.Next(pos));
+    }
+
+    SUBCASE("corrupted indexes give an empty snapshot") {
+        ring.Write("hello");
+        ring.write = LogRingBuffer::k_buffer_size * 2;
+        REQUIRE(ring.TryTakeSnapshot(snapshot));
+        CHECK_EQ(snapshot.buffer.size, 0u);
     }
 
     SUBCASE("randomly add strings") {
