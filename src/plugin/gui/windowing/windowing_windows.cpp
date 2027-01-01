@@ -62,18 +62,8 @@ static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPAR
 
 static void RemoveKeyboardHook(View& view);
 
-static wchar_t* NewArgString(char const* utf8) {
-    auto const len = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, nullptr, 0);
-    if (len > 0) {
-        auto const result = (wchar_t*)calloc((usize)len, sizeof(wchar_t));
-        MultiByteToWideChar(CP_UTF8, 0, utf8, -1, result, len);
-        return result;
-    }
-
-    return nullptr;
-}
-
-static void FreeArgString(wchar_t* arg_string) { free(arg_string); }
+// For class names and window titles.
+using ScratchArena = ArenaStartingFixed<Kb(1)>;
 
 // The result is allocated with malloc. It's null-terminated, but the size doesn't include the terminator.
 static MutableString WideCharToUtf8(wchar_t const* wide_string) {
@@ -102,16 +92,17 @@ static HMODULE ModuleContainingThisCode() {
     return module;
 }
 
-static bool RegisterWindowClass(char const* name) {
-    auto const name_arg = NewArgString(name);
+static wchar_t const* WideViewString(View const& view, StringHint key, Arena& arena) {
+    return WidenAllocNullTerm(arena, view.strings[ToInt(key)]).Value().data;
+}
 
+static bool RegisterWindowClass(View const& view) {
+    ScratchArena scratch_arena {Malloc::Instance()};
+    auto const name = WideViewString(view, StringHint::ClassName, scratch_arena);
     auto const module = ModuleContainingThisCode();
 
     WNDCLASSEX window_class {};
-    if (GetClassInfoEx(module, name_arg, &window_class)) {
-        FreeArgString(name_arg);
-        return true; // Already registered.
-    }
+    if (GetClassInfoEx(module, name, &window_class)) return true; // Already registered.
 
     window_class.cbSize = sizeof(window_class);
     window_class.style = CS_OWNDC;
@@ -121,11 +112,9 @@ static bool RegisterWindowClass(char const* name) {
     window_class.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
     window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
     window_class.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
-    window_class.lpszClassName = name_arg;
+    window_class.lpszClassName = name;
 
-    auto const success = !!RegisterClassEx(&window_class);
-    FreeArgString(name_arg);
-    return success;
+    return !!RegisterClassEx(&window_class);
 }
 
 static u32 WindowFlags(View const& view) {
@@ -190,7 +179,7 @@ void windowing::InitApplication() {
 
 void* windowing::GetNativeDisplay(View const&) { return nullptr; }
 
-ViewInternals* windowing::InitViewInternals() { return (ViewInternals*)calloc(1, sizeof(ViewInternals)); }
+ViewInternals* windowing::InitViewInternals() { return Malloc::Instance().New<ViewInternals>(); }
 
 Status windowing::Realize(View& view) {
     auto& impl = *view.impl;
@@ -199,13 +188,13 @@ Status windowing::Realize(View& view) {
 
     if (auto const status = PreRealize(view); status != Status::Success) return status;
 
-    if (!RegisterWindowClass(view.strings[ToInt(StringHint::ClassName)])) return Status::RegistrationFailed;
+    if (!RegisterWindowClass(view)) return Status::RegistrationFailed;
 
     // Configure and create the window.
     if (auto const status = view.backend->configure(view); status != Status::Success) return status;
     if (auto const status = view.backend->create(view); status != Status::Success) return status;
 
-    SetViewString(view, StringHint::WindowTitle, view.strings[ToInt(StringHint::WindowTitle)]);
+    UpdateWindowTitle(view);
 
     impl.scale_factor = ViewScaleFactor(view);
     impl.cursor = LoadCursor(nullptr, IDC_ARROW);
@@ -267,12 +256,11 @@ void windowing::FreeViewInternals(View& view) {
         DestroyWindow(view.impl->hwnd);
     }
     free(view.impl->clipboard.data);
-    free(view.impl);
+    Malloc::Instance().Delete(view.impl);
 
     // This fails harmlessly if other views are still using the class.
-    auto const class_name_arg = NewArgString(view.strings[ToInt(StringHint::ClassName)]);
-    UnregisterClass(class_name_arg, ModuleContainingThisCode());
-    FreeArgString(class_name_arg);
+    ScratchArena scratch_arena {Malloc::Instance()};
+    UnregisterClass(WideViewString(view, StringHint::ClassName, scratch_arena), ModuleContainingThisCode());
 }
 
 // =========================================================================================================
@@ -844,21 +832,12 @@ Status windowing::ObscureView(View& view) {
 
 NativeView windowing::GetNativeView(View const& view) { return (NativeView)view.impl->hwnd; }
 
-Status windowing::ViewStringChanged(View& view, StringHint key, char const* value) {
+Status windowing::UpdateWindowTitle(View& view) {
     if (!view.impl->hwnd) return Status::Success;
 
-    switch (key) {
-        case StringHint::WindowTitle: {
-            auto const title_arg = NewArgString(value);
-            auto const status = StatusFromBool(SetWindowText(view.impl->hwnd, title_arg));
-            FreeArgString(title_arg);
-            return status;
-        }
-        case StringHint::ClassName:
-        case StringHint::Count: break;
-    }
-
-    return Status::Success;
+    ScratchArena scratch_arena {Malloc::Instance()};
+    return StatusFromBool(
+        SetWindowText(view.impl->hwnd, WideViewString(view, StringHint::WindowTitle, scratch_arena)));
 }
 
 static RECT AdjustedWindowRect(View const& view, long x, long y, long width, long height) {
@@ -1113,9 +1092,7 @@ Point windowing::GetAncestorCenter(View const&) {
     };
 }
 
-[[nodiscard]] static Status CreateViewWindow(View& view, char const* title, HWND& hwnd, HDC& hdc) {
-    auto const class_name = view.strings[ToInt(StringHint::ClassName)];
-
+[[nodiscard]] static Status CreateViewWindow(View& view, HWND& hwnd, HDC& hdc) {
     // The meaning of "parent" depends on the window type (WS_CHILD).
     auto const parent = view.parent;
 
@@ -1132,13 +1109,12 @@ Point windowing::GetAncestorCenter(View const&) {
     };
     AdjustWindowRectEx(&window_rect, window_flags, FALSE, window_ex_flags);
 
-    auto const class_name_arg = NewArgString(class_name);
-    auto const title_arg = NewArgString(title);
+    ScratchArena scratch_arena {Malloc::Instance()};
 
     // Create the window and get the drawing context.
     hwnd = CreateWindowEx(window_ex_flags,
-                          class_name_arg,
-                          title_arg,
+                          WideViewString(view, StringHint::ClassName, scratch_arena),
+                          TEXT("Floe"),
                           window_flags,
                           window_rect.left,
                           window_rect.top,
@@ -1148,8 +1124,6 @@ Point windowing::GetAncestorCenter(View const&) {
                           nullptr,
                           ModuleContainingThisCode(),
                           nullptr);
-    FreeArgString(title_arg);
-    FreeArgString(class_name_arg);
     if (!hwnd) return Status::RealizeFailed;
 
     SetWindowPos(view.impl->hwnd,
@@ -1171,7 +1145,7 @@ Point windowing::GetAncestorCenter(View const&) {
 
 [[nodiscard]] static Status ConfigureViewWindow(View& view) {
     auto& impl = *view.impl;
-    if (auto const status = CreateViewWindow(view, "Floe", impl.hwnd, impl.hdc); status != Status::Success)
+    if (auto const status = CreateViewWindow(view, impl.hwnd, impl.hdc); status != Status::Success)
         return status;
 
     impl.pixel_format_descriptor = PixelFormatDescriptor(view.hints);
@@ -1294,18 +1268,8 @@ static void RemoveKeyboardHook(View& view) {
 static Status InstallKeyboardHook(View& view) {
     if (view.impl->keyboard_hook) return Status::Success;
 
-    HMODULE module = nullptr;
-    if (!GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           (LPCTSTR)(void*)KeyboardHookProc,
-                           &module)) {
-        module = GetModuleHandle(nullptr);
-    }
-
-    if (!module) return Status::Failure;
-
     view.impl->keyboard_hook =
-        SetWindowsHookEx(WH_GETMESSAGE, KeyboardHookProc, module, GetCurrentThreadId());
+        SetWindowsHookEx(WH_GETMESSAGE, KeyboardHookProc, ModuleContainingThisCode(), GetCurrentThreadId());
 
     return view.impl->keyboard_hook ? Status::Success : Status::Failure;
 }

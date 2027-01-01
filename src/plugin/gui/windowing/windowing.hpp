@@ -520,8 +520,8 @@ enum class SizeHint : u8 {
 using EventFunc = Status (*)(View& view, Event const& event);
 
 // A new view doesn't correspond to a real system view or window. It must first be configured, then the system
-// view can be created with Realize(). Returns null on failure: on X11 this includes failing to connect to the
-// display. Free with FreeView().
+// view can be created with Realize(). Returns null on failure, which only happens on X11: when there's no
+// display to connect to. Free with FreeView().
 View* NewView();
 void FreeView(View& view);
 
@@ -551,8 +551,10 @@ Status SetEventFunc(View& view, EventFunc event_func);
 // Only has an effect when called before Realize().
 Status SetViewHint(View& view, ViewHint hint, int value);
 
-// The value is copied.
-Status SetViewString(View& view, StringHint key, char const* value);
+// The class name only has an effect when called before Realize(). The value is copied. Returns BadParameter
+// if it's longer than k_max_view_string_size or isn't valid UTF-8.
+constexpr usize k_max_view_string_size = 128;
+Status SetViewString(View& view, StringHint key, String value);
 
 // How large UI elements (especially text) should be compared to "normal": 2.0 means the UI should be drawn
 // twice as large. "Normal" is loosely a good size on a display of around 96 DPI.

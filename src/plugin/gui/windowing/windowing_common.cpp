@@ -43,25 +43,20 @@ static void SetDefaultHints(View& view) {
 }
 
 View* NewView() {
-    auto view = (View*)calloc(1, sizeof(View));
-    if (!view || !(view->impl = InitViewInternals())) {
-        free(view);
-        return nullptr;
-    }
+    auto const impl = InitViewInternals();
+    if (!impl) return nullptr;
 
+    auto const view = Malloc::Instance().New<View>();
+    view->impl = impl;
     SetDefaultHints(*view);
-    SetString(view->strings[ToInt(StringHint::ClassName)], "Floe");
+    Assign(view->strings[ToInt(StringHint::ClassName)], "Floe"_s);
 
     return view;
 }
 
 void FreeView(View& view) {
     FreeViewInternals(view);
-
-    for (auto const string : view.strings)
-        free(string);
-
-    free(&view);
+    Malloc::Instance().Delete(&view);
 }
 
 void SetHandle(View& view, void* handle) { view.handle = handle; }
@@ -107,11 +102,11 @@ Status SetViewHint(View& view, ViewHint hint, int value) {
     return Status::Success;
 }
 
-Status SetViewString(View& view, StringHint key, char const* value) {
-    if (ToInt(key) >= ToInt(StringHint::Count)) return Status::BadParameter;
+Status SetViewString(View& view, StringHint key, String value) {
+    if (ToInt(key) >= ToInt(StringHint::Count) || !IsValidUtf8(value)) return Status::BadParameter;
+    if (!TryAssign(view.strings[ToInt(key)], value)) return Status::BadParameter;
 
-    SetString(view.strings[ToInt(key)], value);
-    return ViewStringChanged(view, key, view.strings[ToInt(key)]);
+    return key == StringHint::WindowTitle ? UpdateWindowTitle(view) : Status::Success;
 }
 
 Status SetParent(View& view, NativeView parent) {
@@ -180,23 +175,6 @@ Status SetBlob(Span<u8>& dest, Span<u8 const> data) {
 
     dest = {new_data, data.size};
     return Status::Success;
-}
-
-void SetString(char*& dest, char const* string) {
-    if (dest == string) return;
-
-    auto const len = string ? NullTerminatedSize(string) : 0;
-    if (!len) {
-        free(dest);
-        dest = nullptr;
-        return;
-    }
-
-    auto const new_string = (char*)realloc(dest, len + 1);
-    if (!new_string) return;
-
-    dest = new_string;
-    CopyMemory(dest, string, len + 1);
 }
 
 Status StoreSizeHint(View& view, SizeHint hint, u32 width, u32 height) {

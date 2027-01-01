@@ -31,7 +31,7 @@ struct DeferredMouseEvent {
 
 struct AppWindow {
     static constexpr uintptr k_update_timer_id = 200;
-    static constexpr char const* k_window_class_name = "FloeSampler";
+    static constexpr String k_window_class_name = "FloeSampler"_s;
 
     clap_host const& host;
     prefs::Preferences& prefs;

@@ -27,18 +27,18 @@ enum class ViewStage : u8 {
 };
 
 struct View {
-    Backend const* backend;
-    ViewInternals* impl;
-    void* handle;
-    EventFunc event_func;
-    NativeView parent;
-    ConfigureEvent last_configure;
-    Hints hints;
-    Array<Point, ToInt(PositionHint::Count)> position_hints;
-    Array<Area, ToInt(SizeHint::Count)> size_hints;
-    Array<char*, ToInt(StringHint::Count)> strings; // allocated with malloc
-    ViewStage stage;
-    bool resizing;
+    Backend const* backend {};
+    ViewInternals* impl {};
+    void* handle {};
+    EventFunc event_func {};
+    NativeView parent {};
+    ConfigureEvent last_configure {};
+    Hints hints {};
+    Array<Point, ToInt(PositionHint::Count)> position_hints {};
+    Array<Area, ToInt(SizeHint::Count)> size_hints {};
+    Array<BoundedString<k_max_view_string_size>, ToInt(StringHint::Count)> strings {};
+    ViewStage stage {};
+    bool resizing {};
 };
 
 struct Backend {
@@ -75,9 +75,6 @@ Point GetInitialPosition(View const& view, Area size);
 // Sets dest to a copy of data, reallocating if necessary. dest is allocated with malloc.
 Status SetBlob(Span<u8>& dest, Span<u8 const> data);
 
-// Reallocates and sets dest to a copy of string.
-void SetString(char*& dest, char const* string);
-
 // Stores width and height as the current value of a size hint.
 Status StoreSizeHint(View& view, SizeHint hint, u32 width, u32 height);
 
@@ -103,7 +100,7 @@ Status DispatchEvent(View& view, Event const& event);
 // What each platform implementation must define, along with most of windowing.hpp
 // =========================================================================================================
 
-// Returns null on failure.
+// Allocated with Malloc. Returns null on failure.
 ViewInternals* InitViewInternals();
 void FreeViewInternals(View& view);
 
@@ -113,8 +110,8 @@ f64 GetTime();
 // Returns the center point of some "soft" ancestor (parent window or screen).
 Point GetAncestorCenter(View const& view);
 
-// Handles a changed string property.
-Status ViewStringChanged(View& view, StringHint key, char const* value);
+// Applies StringHint::WindowTitle to the window, if there is one.
+Status UpdateWindowTitle(View& view);
 
 // =========================================================================================================
 // Default implementations for a Backend

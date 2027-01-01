@@ -418,7 +418,7 @@ TEST_CASE(TestNativeRendererWindows) {
         window.view = windowing::NewView();
         REQUIRE(window.view);
         window.size = k_test_window_size;
-        windowing::SetViewString(*window.view, windowing::StringHint::ClassName, "FloeRendererTest");
+        windowing::SetViewString(*window.view, windowing::StringHint::ClassName, "FloeRendererTest"_s);
         windowing::SetHandle(*window.view, &window);
         windowing::SetBackend(*window.view, windowing::StubBackend());
         windowing::SetEventFunc(*window.view, [](windowing::View& view, windowing::Event const& event) {

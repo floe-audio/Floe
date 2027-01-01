@@ -244,7 +244,7 @@ struct Standalone {
     // Created on first need: the offscreen GUI doesn't use it.
     windowing::View* gui_view {};
     bool view_realized {};
-    char const* app_id {};
+    String app_id {};
 
     Optional<UiSize> fixed_window_size {};
     bool warned_fixed_window_size_mismatch {};
@@ -593,7 +593,7 @@ static ErrorCodeOr<void> CreateGuiView(Standalone& standalone) {
     TRY_WINDOWING(windowing::SetBackend(*standalone.gui_view, windowing::StubBackend()));
     windowing::SetHandle(*standalone.gui_view, &standalone);
     TRY_WINDOWING(windowing::SetEventFunc(*standalone.gui_view, OnEvent));
-    TRY_WINDOWING(windowing::SetViewString(*standalone.gui_view, windowing::StringHint::WindowTitle, "Floe"));
+    TRY_WINDOWING(windowing::SetViewString(*standalone.gui_view, windowing::StringHint::WindowTitle, "Floe"_s));
     return k_success;
 }
 
@@ -1326,8 +1326,7 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
     InitDevices(standalone.devices, arena);
     DEFER { DeinitDevices(standalone.devices); };
 
-    standalone.app_id =
-        options.app_id ? NullTerminated(*options.app_id, arena) : k_floe_standalone_default_app_id;
+    standalone.app_id = options.app_id.ValueOr(FromNullTerminated(k_floe_standalone_default_app_id));
     DEFER {
         if (standalone.gui_view && standalone.view_realized) windowing::Unrealize(*standalone.gui_view);
         if (standalone.gui_view) windowing::FreeView(*standalone.gui_view);

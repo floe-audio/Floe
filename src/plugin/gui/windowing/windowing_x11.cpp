@@ -112,7 +112,7 @@ struct windowing::ViewInternals {
     X11Atoms atoms;
     XIM xim;
     f64 scale_factor;
-    Span<X11Timer> timers; // allocated with malloc
+    BoundedArray<X11Timer, 16> timers;
     XID server_time_counter;
     int sync_event_base;
     bool sync_supported;
@@ -121,7 +121,7 @@ struct windowing::ViewInternals {
     Window window;
     Colormap colormap;
     XIC xic;
-    GlxSurface* surface;
+    GlxSurface surface; // only set if it's the backend
     Event pending_configure;
     Event pending_expose;
     X11Clipboard clipboard;
@@ -211,12 +211,7 @@ ViewInternals* windowing::InitViewInternals() {
     auto const display = XOpenDisplay(nullptr);
     if (!display) return nullptr;
 
-    auto const impl = (ViewInternals*)calloc(1, sizeof(ViewInternals));
-    if (!impl) {
-        XCloseDisplay(display);
-        return nullptr;
-    }
-
+    auto const impl = Malloc::Instance().New<ViewInternals>();
     impl->display = display;
     impl->scale_factor = DisplayScaleFactor(display);
 
@@ -484,10 +479,11 @@ Status windowing::Realize(View& view) {
                     (u8 const*)&window_type,
                     1);
 
-    auto const class_name = view.strings[ToInt(StringHint::ClassName)];
+    ArenaStartingFixed<k_max_view_string_size * 2> scratch_arena {Malloc::Instance()};
+    auto const class_name = NullTerminated(view.strings[ToInt(StringHint::ClassName)], scratch_arena);
     XClassHint class_hint {.res_name = class_name, .res_class = class_name};
     XSetClassHint(display, impl.window, &class_hint);
-    SetViewString(view, StringHint::WindowTitle, view.strings[ToInt(StringHint::WindowTitle)]);
+    UpdateWindowTitle(view);
     UpdateSizeHints(view);
 
     // Set PID and hostname so the window manager can access our process.
@@ -617,13 +613,12 @@ void windowing::FreeViewInternals(View& view) {
     Unrealize(view);
     if (view.impl->xim) XCloseIM(view.impl->xim);
     XCloseDisplay(view.impl->display);
-    free(view.impl->timers.data);
     for (auto const board : Array {&view.impl->clipboard, &view.impl->drag}) {
         free(board->data.data);
         free(board->formats);
         free(board->format_strings);
     }
-    free(view.impl);
+    Malloc::Instance().Delete(view.impl);
 }
 
 static Key KeyInRange(KeySym x_sym, KeySym x_min, KeySym x_max, Key key_min) {
@@ -1128,49 +1123,31 @@ Status windowing::SetWantsAllKeyboardEvents(View& view, bool wants_events, Keybo
 }
 
 Status windowing::StartTimer(View& view, uintptr id, f64 timeout) {
-    if (view.impl->sync_supported) {
-        XSyncValue value;
-        XSyncIntToValue(&value, (int)Floor(timeout * 1000.0));
+    auto& impl = *view.impl;
+    if (!impl.sync_supported) return Status::Failure;
 
-        auto& impl = *view.impl;
-        auto const display = impl.display;
-        XSyncTrigger const trigger {
-            .counter = impl.server_time_counter,
-            .value_type = XSyncRelative,
-            .wait_value = value,
-            .test_type = XSyncPositiveTransition,
-        };
-        XSyncAlarmAttributes attributes {
-            .trigger = trigger,
-            .delta = value,
-            .events = True,
-            .state = XSyncAlarmActive,
-        };
-        auto const alarm = XSyncCreateAlarm(display, 0x17, &attributes);
-        X11Timer const timer {.alarm = alarm, .id = id};
+    StopTimer(view, id);
+    if (impl.timers.size == impl.timers.Capacity()) return Status::Failure;
 
-        if (alarm != k_x11_none) {
-            for (auto& existing_timer : impl.timers) {
-                if (existing_timer.id == id) {
-                    XSyncDestroyAlarm(impl.display, existing_timer.alarm);
-                    existing_timer = timer;
-                    return Status::Success;
-                }
-            }
+    XSyncValue value;
+    XSyncIntToValue(&value, (int)Floor(timeout * 1000.0));
+    XSyncTrigger const trigger {
+        .counter = impl.server_time_counter,
+        .value_type = XSyncRelative,
+        .wait_value = value,
+        .test_type = XSyncPositiveTransition,
+    };
+    XSyncAlarmAttributes attributes {
+        .trigger = trigger,
+        .delta = value,
+        .events = True,
+        .state = XSyncAlarmActive,
+    };
+    auto const alarm = XSyncCreateAlarm(impl.display, 0x17, &attributes);
+    if (alarm == k_x11_none) return Status::Failure;
 
-            auto const num_timers = impl.timers.size + 1;
-            auto const new_timers = (X11Timer*)realloc(impl.timers.data, num_timers * sizeof(timer));
-            if (new_timers) {
-                impl.timers = {new_timers, num_timers};
-                impl.timers[num_timers - 1] = timer;
-                return Status::Success;
-            }
-
-            XSyncDestroyAlarm(display, alarm);
-        }
-    }
-
-    return Status::Failure;
+    Append(impl.timers, {.alarm = alarm, .id = id});
+    return Status::Success;
 }
 
 Status windowing::StopTimer(View& view, uintptr id) {
@@ -1180,15 +1157,7 @@ Status windowing::StopTimer(View& view, uintptr id) {
         if (impl.timers[timer_index].id == id) {
             XSyncDestroyAlarm(impl.display, impl.timers[timer_index].alarm);
 
-            if (timer_index != impl.timers.size - 1) {
-                MoveMemory(impl.timers.data + timer_index,
-                           impl.timers.data + timer_index + 1,
-                           sizeof(X11Timer) * (impl.timers.size - timer_index - 1));
-            }
-
-            impl.timers[impl.timers.size - 1] = {};
-
-            --impl.timers.size;
+            RemoveSwapLast(impl.timers, timer_index);
             return Status::Success;
         }
     }
@@ -1686,12 +1655,11 @@ static bool HandleTimerEvent(View& view, XEvent xevent) {
 
     auto const& notify = *(XSyncAlarmNotifyEvent const*)&xevent;
 
-    // Handlers can start and stop timers, so the count is read on every iteration.
-    for (usize timer_index = 0; timer_index < impl.timers.size; ++timer_index) {
-        if (impl.timers[timer_index].alarm == notify.alarm) {
-            Event event {.any = {.type = EventType::Timer, .flags = 0}};
-            event.timer.id = impl.timers[timer_index].id;
+    for (auto const& timer : impl.timers) {
+        if (timer.alarm == notify.alarm) {
+            Event const event {.timer = {.type = EventType::Timer, .flags = 0, .id = timer.id}};
             DispatchEvent(view, event);
+            break; // the handler can have changed the timers
         }
     }
 
@@ -1861,30 +1829,21 @@ Status windowing::ObscureView(View& view) {
 
 NativeView windowing::GetNativeView(View const& view) { return (NativeView)view.impl->window; }
 
-Status windowing::ViewStringChanged(View& view, StringHint key, char const* value) {
-    auto const display = view.impl->display;
-    auto const& atoms = view.impl->atoms;
+Status windowing::UpdateWindowTitle(View& view) {
+    auto const& impl = *view.impl;
+    if (!impl.window) return Status::Success;
 
-    if (!view.impl->window) return Status::Success;
-
-    switch (key) {
-        case StringHint::Count:
-        case StringHint::ClassName: break;
-
-        case StringHint::WindowTitle:
-            if (value) {
-                XStoreName(display, view.impl->window, value);
-                XChangeProperty(display,
-                                view.impl->window,
-                                atoms.net_wm_name,
-                                atoms.utf8_string,
-                                8,
-                                PropModeReplace,
-                                (u8 const*)value,
-                                (int)NullTerminatedSize(value));
-            }
-            break;
-    }
+    ArenaStartingFixed<k_max_view_string_size * 2> scratch_arena {Malloc::Instance()};
+    auto const title = view.strings[ToInt(StringHint::WindowTitle)].Items();
+    XStoreName(impl.display, impl.window, NullTerminated(title, scratch_arena));
+    XChangeProperty(impl.display,
+                    impl.window,
+                    impl.atoms.net_wm_name,
+                    impl.atoms.utf8_string,
+                    8,
+                    PropModeReplace,
+                    (u8 const*)title.data,
+                    (int)title.size);
 
     return Status::Success;
 }
@@ -2078,10 +2037,6 @@ static Status GlxConfigure(View& view) {
     auto const screen = impl.screen;
     auto const display = view.impl->display;
 
-    auto const surface = (GlxSurface*)calloc(1, sizeof(GlxSurface));
-    if (!surface) return Status::NoMemory;
-    impl.surface = surface;
-
     int const attributes[] = {
         GLX_X_RENDERABLE,   True,
         GLX_X_VISUAL_TYPE,  GLX_TRUE_COLOR,
@@ -2101,9 +2056,10 @@ static Status GlxConfigure(View& view) {
 
     auto num_fb_configs = 0;
     auto const fb_configs = glXChooseFBConfig(display, screen, attributes, &num_fb_configs);
+    DEFER { XFree(fb_configs); };
     if (num_fb_configs <= 0) return Status::SetFormatFailed;
 
-    surface->fb_config = fb_configs[0];
+    impl.surface.fb_config = fb_configs[0];
     impl.visual_info = glXGetVisualFromFBConfig(display, fb_configs[0]);
 
     view.hints[ToInt(ViewHint::RedBits)] = GlxFbConfigAttribute(display, fb_configs[0], GLX_RED_SIZE);
@@ -2118,17 +2074,15 @@ static Status GlxConfigure(View& view) {
     view.hints[ToInt(ViewHint::DoubleBuffer)] =
         GlxFbConfigAttribute(display, fb_configs[0], GLX_DOUBLEBUFFER);
 
-    XFree(fb_configs);
-
     return Status::Success;
 }
 
 [[nodiscard]] static Status GlxEnter(View& view, ExposeEvent const*) {
-    auto const surface = view.impl->surface;
+    auto const& surface = view.impl->surface;
     auto const display = view.impl->display;
-    if (!surface || !surface->context || !view.impl->window) return Status::Failure;
+    if (!surface.context || !view.impl->window) return Status::Failure;
 
-    return glXMakeCurrent(display, view.impl->window, surface->context) ? Status::Success : Status::Failure;
+    return glXMakeCurrent(display, view.impl->window, surface.context) ? Status::Success : Status::Failure;
 }
 
 [[nodiscard]] static Status GlxLeave(View& view, ExposeEvent const* expose) {
@@ -2141,9 +2095,9 @@ static Status GlxConfigure(View& view) {
 
 static Status GlxCreate(View& view) {
     auto& impl = *view.impl;
-    auto const surface = impl.surface;
+    auto& surface = impl.surface;
     auto const display = view.impl->display;
-    auto const fb_config = surface->fb_config;
+    auto const fb_config = surface.fb_config;
 
     int const context_attributes[] = {
         GLX_CONTEXT_MAJOR_VERSION_ARB,
@@ -2171,14 +2125,14 @@ static Status GlxCreate(View& view) {
         auto const create_context_attribs =
             (PFNGLXCREATECONTEXTATTRIBSARBPROC)glXGetProcAddress((u8 const*)"glXCreateContextAttribsARB");
 
-        surface->context = create_context_attribs(display, fb_config, nullptr, True, context_attributes);
+        surface.context = create_context_attribs(display, fb_config, nullptr, True, context_attributes);
     }
 
     // If that failed, fall back to the legacy API.
-    if (!surface->context)
-        surface->context = glXCreateNewContext(display, fb_config, GLX_RGBA_TYPE, nullptr, True);
+    if (!surface.context)
+        surface.context = glXCreateNewContext(display, fb_config, GLX_RGBA_TYPE, nullptr, True);
 
-    if (!surface->context) return Status::CreateContextFailed;
+    if (!surface.context) return Status::CreateContextFailed;
 
     if (ContainsSpan(extensions, "GLX_EXT_swap_control"_s)) {
         auto const swap_interval_ext =
@@ -2209,12 +2163,9 @@ static Status GlxCreate(View& view) {
 }
 
 static void GlxDestroy(View& view) {
-    auto const surface = view.impl->surface;
-    if (surface) {
-        if (surface->context) glXDestroyContext(view.impl->display, surface->context);
-        free(surface);
-        view.impl->surface = nullptr;
-    }
+    auto& surface = view.impl->surface;
+    if (surface.context) glXDestroyContext(view.impl->display, surface.context);
+    surface = {};
 }
 
 Backend const& windowing::GlBackend() {
@@ -2327,7 +2278,7 @@ TEST_CASE(TestX11Windowing) {
     SetHandle(view, &target);
     SetBackend(view, StubBackend());
     SetEventFunc(view, TestDropTargetEventHandler);
-    SetViewString(view, StringHint::ClassName, "FloeWindowingTest");
+    SetViewString(view, StringHint::ClassName, "FloeWindowingTest"_s);
     SetSizeHint(view, SizeHint::Default, 200, 200);
     SetPositionHint(view, PositionHint::Default, 0, 0);
     REQUIRE(SetParent(view, (NativeView)host_window) == Status::Success);
@@ -2440,6 +2391,28 @@ TEST_CASE(TestX11Windowing) {
             CHECK_EQ(GetNumClipboardTypes(view, Clipboard::Drag), 0u);
             CHECK_EQ(target.num_data, 0u);
         }
+    }
+
+    SUBCASE("realizing again") {
+        for (auto _ : Range(3)) {
+            CHECK(Realize(view) == Status::Failure);
+            CHECK(Unrealize(view) == Status::Success);
+            REQUIRE(Realize(view) == Status::Success);
+        }
+    }
+
+    SUBCASE("strings") {
+        Array<char, k_max_view_string_size + 1> too_long;
+        FillMemory(too_long.data, 'a', too_long.size);
+        CHECK(SetViewString(view, StringHint::WindowTitle, too_long) == Status::BadParameter);
+        CHECK(SetViewString(view, StringHint::WindowTitle, "\xFF"_s) == Status::BadParameter);
+        CHECK(SetViewString(view, StringHint::WindowTitle, "caf\xC3\xA9"_s) == Status::Success);
+        XSync(view.impl->display, False);
+
+        char* title = nullptr;
+        REQUIRE(XFetchName(source.display, source.target, &title));
+        DEFER { XFree(title); };
+        CHECK_EQ(FromNullTerminated(title), "caf\xC3\xA9"_s);
     }
 
     SUBCASE("the host destroys its window first") {
@@ -2648,7 +2621,77 @@ TEST_CASE(TestX11Clipboard) {
     return k_success;
 }
 
+struct TestTimerCounts {
+    Array<u32, 3> num_ticks;
+    bool stop_in_handler;
+};
+
+TEST_CASE(TestX11Timers) {
+    // Keeps the X server from resetting, and tells us if there is one.
+    auto const display = OpenTestDisplay(tester);
+    if (!display) return k_success;
+    DEFER { XCloseDisplay(display); };
+
+    auto const view_ptr = NewView();
+    REQUIRE(view_ptr);
+    auto& view = *view_ptr;
+    DEFER { FreeView(view); };
+    if (!view.impl->sync_supported) {
+        tester.log.Info("Skipping: the X server has no timers");
+        return k_success;
+    }
+
+    TestTimerCounts counts {};
+    SetHandle(view, &counts);
+    SetBackend(view, StubBackend());
+    SetEventFunc(view, [](View& event_view, Event const& event) {
+        auto& event_counts = *(TestTimerCounts*)GetHandle(event_view);
+        if (event.type == EventType::Timer) {
+            ++event_counts.num_ticks[event.timer.id];
+            if (event_counts.stop_in_handler) StopTimer(event_view, event.timer.id);
+        }
+        return Status::Success;
+    });
+
+    auto const wait_for_ticks = [&](u32 id, u32 num_ticks) {
+        for (auto _ : Range(400)) {
+            Update(view, 0.0);
+            if (counts.num_ticks[id] >= num_ticks) return true;
+            SleepThisThread(5);
+        }
+        return false;
+    };
+
+    SUBCASE("starting an existing timer replaces it") {
+        CHECK(StartTimer(view, 1, 1000) == Status::Success);
+        CHECK(StartTimer(view, 1, 0.01) == Status::Success);
+        CHECK_EQ(view.impl->timers.size, 1u);
+        CHECK(wait_for_ticks(1, 2));
+        CHECK(StopTimer(view, 1) == Status::Success);
+        CHECK(StopTimer(view, 1) == Status::Failure);
+    }
+
+    SUBCASE("a handler can stop its timer") {
+        counts.stop_in_handler = true;
+        for (auto const id : Range<uintptr>(3))
+            REQUIRE(StartTimer(view, id, 0.01) == Status::Success);
+        for (auto const id : Range(3u))
+            CHECK(wait_for_ticks(id, 1));
+        CHECK_EQ(view.impl->timers.size, 0u);
+    }
+
+    SUBCASE("there is a limit") {
+        for (auto const id : Range<uintptr>(view.impl->timers.Capacity()))
+            REQUIRE(StartTimer(view, id, 1000) == Status::Success);
+        CHECK(StartTimer(view, view.impl->timers.Capacity(), 1000) == Status::Failure);
+        CHECK(StartTimer(view, 0, 1000) == Status::Success);
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterX11WindowingTests) {
+    REGISTER_TEST(TestX11Timers);
     REGISTER_TEST(TestX11Windowing);
     REGISTER_TEST(TestX11Clipboard);
 }
