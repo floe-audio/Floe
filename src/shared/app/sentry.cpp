@@ -581,6 +581,92 @@ ErrorCodeOr<void> EnvelopeAddFeedback(Sentry& sentry, EnvelopeWriter& writer, Fe
     return k_success;
 }
 
+// Debug messages are only meant for the machine they're made on: they can contain anything.
+static ErrorCodeOr<void> WriteShareableLog(Writer& writer, String log) {
+    constexpr String k_debug_level = " debug ";
+    bool in_shareable_message = false;
+    usize cursor = 0;
+    while (auto const line = SplitWithIterator(log, cursor, '\n')) {
+        // Messages can have multiple lines. The first starts with a prefix: [<date> <time> <module> <level>
+        // ...]. We skip everything before the first prefix since it's the end of a message of unknown level.
+        if (line->size > 6 && (*line)[0] == '[' && IsDigit((*line)[1]) && (*line)[5] == '-') {
+            auto const prefix = line->SubSpan(0, Find(*line, ']').ValueOr(line->size));
+            in_shareable_message = !ContainsSpan(prefix, k_debug_level);
+        }
+        if (!in_shareable_message) continue;
+        TRY(writer.WriteChars(*line));
+        TRY(writer.WriteChar('\n'));
+    }
+    return k_success;
+}
+
+ErrorCodeOr<void> EnvelopeAddRecentLogs(EnvelopeWriter& writer, String folder, Arena& scratch_arena) {
+    // Hosts can run each plugin in its own process, and the problem might have been in an earlier session, so
+    // the log we need isn't necessarily our own. The sizes are kept small enough to upload on a slow
+    // connection.
+    constexpr usize k_max_files = 5;
+    constexpr usize k_max_bytes_per_file = Kb(24);
+
+    auto const entries = TRY(FindEntriesInFolder(scratch_arena,
+                                                 folder,
+                                                 {
+                                                     .options {.wildcard = "*.log"},
+                                                     .recursive = false,
+                                                     .only_file_type = FileType::File,
+                                                 }));
+
+    struct LogFile {
+        String name;
+        String path;
+        s128 last_modified;
+    };
+    auto log_files = scratch_arena.Alloc<LogFile>(entries.size);
+    usize num_log_files = 0;
+    for (auto const& entry : entries) {
+        auto const path = path::Join(scratch_arena, Array {folder, (String)entry.subpath});
+        // Other processes can rename or delete files at any time.
+        auto const last_modified = TRY_OR(LastModifiedTimeNsSinceEpoch(path), continue);
+        log_files[num_log_files++] = {.name = entry.subpath, .path = path, .last_modified = last_modified};
+    }
+    log_files.size = num_log_files;
+    Sort(log_files, [](LogFile const& a, LogFile const& b) { return a.last_modified > b.last_modified; });
+
+    for (auto const& log_file : log_files.SubSpan(0, Min(log_files.size, k_max_files))) {
+        auto file =
+            TRY_OR(OpenFile(log_file.path,
+                            {
+                                .capability = FileMode::Capability::Read,
+                                .win32_share = FileMode::Share::ReadWrite | FileMode::Share::DeleteRename,
+                                .creation = FileMode::Creation::OpenExisting,
+                            }),
+                   continue);
+        auto const file_size = TRY_OR(file.FileSize(), continue);
+        auto const read_size = Min<u64>(file_size, k_max_bytes_per_file);
+        auto const log =
+            TRY_OR(file.ReadSectionOfFile(file_size - read_size, read_size, scratch_arena), continue);
+
+        AllocatingWriter shareable {scratch_arena};
+        TRY(WriteShareableLog(shareable.writer, log));
+        if (!shareable.Written().size) continue;
+
+        json::WriteContext json_writer {
+            .out = *writer.writer,
+            .add_whitespace = false,
+        };
+        TRY(json::WriteObjectBegin(json_writer));
+        TRY(json::WriteKeyValue(json_writer, "type", "attachment"));
+        TRY(json::WriteKeyValue(json_writer, "length", shareable.Written().size));
+        TRY(json::WriteKeyValue(json_writer, "filename", log_file.name));
+        TRY(json::WriteKeyValue(json_writer, "content_type", "text/plain"));
+        TRY(json::WriteObjectEnd(json_writer));
+        TRY(writer.writer->WriteChar('\n'));
+        TRY(writer.writer->WriteBytes(shareable.Written()));
+        TRY(writer.writer->WriteChar('\n'));
+    }
+
+    return k_success;
+}
+
 ErrorCodeOr<UuidArray> SubmitEnvelope(Sentry& sentry,
                                       String envelope_without_header,
                                       EnvelopeWriter const* existing_writer,
@@ -1154,6 +1240,51 @@ TEST_CASE(TestSentry) {
                               {.level = ErrorEvent::Level::Fatal, .message = "crash"_s},
                               {.signal_safe = true, .diagnostics = true}));
         CHECK(ContainsSpan(envelope.WrittenString(), "message before the crash"_s));
+    }
+
+    SUBCASE("Recent logs are attached") {
+        auto const folder = tests::TempFolderUnique(tester);
+        auto const write_log = [&](String name, String contents, s128 last_modified) -> ErrorCodeOr<void> {
+            auto const path = path::Join(tester.scratch_arena, Array {folder, name});
+            TRY(WriteFile(path, contents));
+            return SetLastModifiedTimeNsSinceEpoch(path, last_modified);
+        };
+        constexpr s128 k_second = 1'000'000'000;
+
+        TRY(write_log("2027-01-01_10-00-00_a.log",
+                      "end of an unknown message\n"
+                      "[2027-01-01 10:00:00.000 gui info main #1] first\n"
+                      "[2027-01-01 10:00:01.000 gui debug main #1] hidden\n"
+                      "hidden too\n"
+                      "[2027-01-01 10:00:02.000 gui warning main #1] second\n"
+                      "more of second\n",
+                      10 * k_second));
+        TRY(write_log("only_debug.log", "[2027-01-01 10:00:01.000 gui debug main] hidden\n", 9 * k_second));
+        TRY(write_log("notes.txt", "[2027-01-01 10:00:01.000 gui info main] hidden\n", 9 * k_second));
+        for (auto const index : Range(5))
+            TRY(write_log(FormatInline<32>("old{}.log", index),
+                          "[2027-01-01 10:00:01.000 gui info main] old\n",
+                          (8 - index) * k_second));
+
+        AllocatingWriter envelope {tester.scratch_arena};
+        EnvelopeWriter writer = {.writer = &envelope.writer};
+        TRY(EnvelopeAddRecentLogs(writer, folder, tester.scratch_arena));
+        auto const written = envelope.WrittenString();
+
+        constexpr String k_expected_log = "[2027-01-01 10:00:00.000 gui info main #1] first\n"
+                                          "[2027-01-01 10:00:02.000 gui warning main #1] second\n"
+                                          "more of second\n";
+        CHECK(StartsWithSpan(
+            written,
+            Format(
+                tester.scratch_arena,
+                "{{\"type\":\"attachment\",\"length\":{},\"filename\":\"2027-01-01_10-00-00_a.log\",\"content_type\":\"text/plain\"}}\n{}\n",
+                k_expected_log.size,
+                k_expected_log)));
+        CHECK(!ContainsSpan(written, "hidden"_s));
+        CHECK(ContainsSpan(written, "old0.log"_s));
+        CHECK(ContainsSpan(written, "old2.log"_s));
+        CHECK(!ContainsSpan(written, "old3.log"_s));
     }
 
     SUBCASE("Background thread stays off the network if it's ended straight away") {

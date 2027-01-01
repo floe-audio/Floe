@@ -138,6 +138,9 @@ static void BackgroundThread(BackgroundQueue& queue) {
                                           .signal_safe = false,
                                           .diagnostics = feedback->include_diagnostics,
                                       }));
+                WriteQueuedLogMessages();
+                if (auto const o = EnvelopeAddRecentLogs(writer, *LogFolder(), scratch_arena); o.HasError())
+                    LogError(ModuleName::ErrorReporting, "Failed to attach logs: {}", o.Error());
                 event_id = Submit(scratch_arena, sentry, envelope.WrittenString(), writer);
             }
             AllocatingWriter envelope {scratch_arena};

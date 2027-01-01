@@ -241,6 +241,11 @@ EnvelopeAddEvent(Sentry& sentry, EnvelopeWriter& writer, ErrorEvent event, AddEv
 // thread-safe, not signal-safe
 ErrorCodeOr<void> EnvelopeAddFeedback(Sentry& sentry, EnvelopeWriter& writer, FeedbackEvent feedback);
 
+// thread-safe, not signal-safe
+// Attaches the end of the most recent log files in the folder, from this process and any others, to the event
+// in the envelope. Debug messages are left out.
+ErrorCodeOr<void> EnvelopeAddRecentLogs(EnvelopeWriter& writer, String folder, Arena& scratch_arena);
+
 struct SubmissionOptions {
     bool write_to_file_if_needed = true;
     Writer* response = nullptr;

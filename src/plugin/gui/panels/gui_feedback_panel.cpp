@@ -73,7 +73,10 @@ static void FeedbackPanel(GuiBuilder& builder, FeedbackPanelContext& context, Fe
     if (email_field.result && email_field.result->buffer_changed)
         AssignTruncating(state.email, email_field.result->text);
 
-    if (CheckboxButton(builder, panel, "Include anonymous diagnostic data"_s, state.send_diagnostic_data))
+    if (CheckboxButton(builder,
+                       panel,
+                       "Include anonymous diagnostic data and logs"_s,
+                       state.send_diagnostic_data))
         state.send_diagnostic_data = !state.send_diagnostic_data;
 
     if (TextButton(builder,
