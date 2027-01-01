@@ -90,7 +90,7 @@ You rarely need to know where Floe keeps its files, but it's handy when you're b
 
 - **Persistent store** — a small file for things Floe remembers between sessions.
 - **Device ID** — a random ID used only when error reporting is on, so that we can measure how often each release crashes. See [Error Reporting](../support/error-reporting).
-- **Logs** — error reports that haven't been sent yet, for example because you were offline. See [Error Reporting](../support/error-reporting).
+- **Logs** — a record of what Floe has been doing, which helps us track down problems. Each file is named after the time it was started, and Floe deletes old ones itself. Error reports that haven't been sent yet are kept here too, for example because you were offline. See [Error Reporting](../support/error-reporting).
 
 These are safe to delete at any time. Floe recreates them the next time it starts, though you may need to set a few things again.
 

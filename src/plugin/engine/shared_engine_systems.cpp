@@ -23,6 +23,11 @@ void SharedEngineSystems::StartPollingThreadIfNeeded() {
                     LogError(ModuleName::Global, "Failed to cleanup old log files: {}", o.Error());
             }
 
+            // Hosts that scan or validate plugins create and destroy us within moments. They'd fill the Logs
+            // folder with files that are no use to anyone, so we don't write any until we've run for a
+            // second.
+            bool write_log_file = false;
+
             while (polling_running.Load(LoadMemoryOrder::Relaxed)) {
                 WaitIfValueIsExpected(polling_running, 1, 1000u);
                 {
@@ -33,7 +38,14 @@ void SharedEngineSystems::StartPollingThreadIfNeeded() {
                 }
                 check_for_update::CheckForUpdateIfNeeded(check_for_update_state);
                 persistent_store::StoreActualFileModifiedTime(persistent_store);
+
+                if (polling_running.Load(LoadMemoryOrder::Relaxed)) {
+                    WriteQueuedLogMessages();
+                    write_log_file = true;
+                }
             }
+
+            if (write_log_file) WriteQueuedLogMessages({.close_file = true});
         },
         "polling");
 }

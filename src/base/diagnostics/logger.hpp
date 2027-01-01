@@ -6,8 +6,8 @@
 #include "base/os/threading.hpp"
 
 // About logging:
-// - Debug logs are for debugging on a developer's machine. Use them however you want. They are disabled in
-//   production build
+// - Debug logs are for debugging on a developer's machine. Use them however you want. They are off by default
+//   in production builds.
 // - All other log types are for production use. We have a strict policy: log about the state of the program,
 //   and only ever non-personal external state. For example, never log a filepath. It could contain a
 //   username. On the other hand, information about the CPU is fine because it's not personal.
@@ -96,12 +96,21 @@ ErrorCodeOr<void> WriteLogLine(Writer& writer,
 
 struct LogConfig {
     LogLevel min_level_allowed = PRODUCTION_BUILD ? LogLevel::Info : LogLevel::Debug;
+
+    // Logging only adds to a buffer in memory, and WriteQueuedLogMessages() does the file writing. When
+    // developing, we write each message straight away so that nothing is missing after a crash.
+    bool queue_file_messages = PRODUCTION_BUILD;
 };
 
 ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(Arena& scratch_arena);
 
-// IMPORTANT: never log file paths or anything that could be deemed personal information. Logs may be used in
-// Sentry reports.
+// Messages go to a file in LogFolder(), and to stderr too unless it's a production build. Info and above also
+// go to a small in-memory buffer that's included in Sentry reports.
+//
+// IMPORTANT: never log file paths or anything that could be deemed personal information at info or above.
+// Recent log files are also sent along with user feedback, without their debug messages.
+//
+// IMPORTANT: never log regularly from the audio thread: this locks, and writes to a file when developing.
 
 void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer&)> write_message);
 
@@ -133,6 +142,14 @@ struct ScopedLogInstance {
 // and is the only way to set the level when Floe is a plugin.
 void InitLogger(LogConfig);
 void ShutdownLogger();
+
+struct WriteQueuedLogMessagesOptions {
+    bool close_file = false; // Messages after this go to a new file.
+};
+
+// Call regularly from a background thread. Doesn't touch the filesystem if nothing has been logged. Does
+// nothing if LogConfig::queue_file_messages is false.
+void WriteQueuedLogMessages(WriteQueuedLogMessagesOptions options = {});
 
 // Set once at startup before spawning threads.
 void SetLogLevel(LogLevel level);

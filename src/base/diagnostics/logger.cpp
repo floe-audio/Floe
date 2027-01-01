@@ -205,12 +205,31 @@ void Trace(ModuleName module_name, String message, SourceLocation loc) {
 }
 
 constexpr auto k_log_extension = ".log"_ca;
-constexpr auto k_latest_log_filename = ConcatArrays("latest"_ca, k_log_extension);
+
+// Starts with the time so that files are in order when sorted by name. Other processes can be making log
+// files at the same time, so the time isn't enough to be unique.
+static BoundedString<48> LogFilename(DateAndTime const& time, u32 unique_number) {
+    BoundedString<48> name;
+    FormatAdvance(name,
+                  "{}-{02}-{02}_{02}-{02}-{02}_",
+                  time.year,
+                  time.months_since_jan + 1,
+                  time.day_of_month,
+                  time.hour,
+                  time.minute,
+                  time.second);
+    Array<char, 16> number_buffer;
+    auto const number_size =
+        IntToString(unique_number, number_buffer.data, {.base = IntToStringOptions::Base::Base32});
+    WriteAdvance(name, String {number_buffer.data, number_size});
+    WriteAdvance(name, k_log_extension);
+    return name;
+}
 
 ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(Arena& scratch_arena) {
     InitLogFolderIfNeeded();
 
-    constexpr usize k_max_log_files = 10;
+    constexpr usize k_max_log_files = 30;
 
     auto const entries =
         TRY(FindEntriesInFolder(scratch_arena,
@@ -233,14 +252,12 @@ ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(Arena& scratch_arena) {
     usize num_entries_with_last_modified = 0;
 
     for (auto const& entry : entries) {
-        if (entry.subpath == k_latest_log_filename) continue;
-
         auto const full_path = path::Join(scratch_arena, Array {*LogFolder(), entry.subpath});
         DEFER { scratch_arena.Free(full_path.ToByteSpan()); };
 
-        // NOTE: the last modified time won't actually refer to the time that the file was written to, but
-        // when it was renamed. But that's still a good enough approximation.
-        auto const last_modified = TRY(LastModifiedTimeNsSinceEpoch(full_path));
+        // We don't use the time in the filename because a file from a long-running process might still be in
+        // use. Another process might have just deleted this file.
+        auto const last_modified = TRY_OR(LastModifiedTimeNsSinceEpoch(full_path), continue);
 
         entries_with_last_modified[num_entries_with_last_modified++] = Entry {&entry, last_modified};
     }
@@ -269,6 +286,48 @@ static CountedInitFlag g_counted_init_flag {};
 static MutexThinRecursive g_file_mutex {};
 static bool g_file_open_attempted = false;
 [[clang::no_destroy]] static Optional<File> g_file {};
+static usize g_queued_bytes_in_file = 0;
+
+// Messages wait here for a background thread to write them. There's 2 buffers so that threads can carry on
+// logging while the other buffer is being written to the file.
+struct LogFileQueue {
+    struct Taken {
+        String messages;
+        u32 num_dropped;
+    };
+
+    void Push(String message) {
+        mutex.Lock();
+        DEFER { mutex.Unlock(); };
+        auto& buffer = buffers[active_buffer];
+        if (message.size > buffer.size - size) {
+            ++num_dropped;
+            return;
+        }
+        CopyMemory(buffer.data + size, message.data, message.size);
+        size += message.size;
+    }
+
+    // The result is valid until the next call. Only one thread can be using this at a time.
+    Taken Take() {
+        mutex.Lock();
+        DEFER { mutex.Unlock(); };
+        auto const& buffer = buffers[active_buffer];
+        active_buffer ^= 1;
+        return {
+            .messages = {buffer.data, Exchange(size, 0uz)},
+            .num_dropped = Exchange(num_dropped, 0u),
+        };
+    }
+
+    MutexThin mutex {};
+    u8 active_buffer = 0;
+    usize size = 0;
+    u32 num_dropped = 0;
+    Array<Array<char, Kb(32)>, 2> buffers;
+};
+
+static LogFileQueue g_file_queue {};
 
 static LogConfig g_config {};
 static LogRingBuffer g_message_ring_buffer {};
@@ -300,6 +359,7 @@ void ShutdownLogger() {
         DEFER { g_file_mutex.Unlock(); };
         g_file.Clear();
         g_file_open_attempted = false;
+        g_queued_bytes_in_file = 0;
     });
 }
 
@@ -329,7 +389,7 @@ LogToStderr(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void
     auto _ = WriteLogLine(writer, module_name, level, write_message, k_config);
 }
 
-[[maybe_unused]] static Optional<File> OpenLogFile() {
+static Optional<File> OpenLogFile() {
     InitLogFolderIfNeeded();
 
     auto seed = RandomSeed();
@@ -338,68 +398,31 @@ LogToStderr(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void
     auto const log_folder = *LogFolder();
     if constexpr (!IS_LINUX) ASSERT(IsValidUtf8(log_folder));
 
-    auto const standard_path = path::Join(arena, Array {log_folder, k_latest_log_filename});
-    if constexpr (!IS_LINUX) ASSERT(IsValidUtf8(standard_path));
-
-    // We have a few requirements here:
-    // - If possible, we want a log file with a fixed name so that it's easier to find and
-    //   use for debugging.
-    // - We don't want to overwrite any log files.
-    // - We need to correctly handle the case where other processes are running this same
-    //   code at the same time; this can happen when the host loads plugins in different
-    //   processes.
-    for (auto _ : Range(50)) {
-        // Try opening the file with exclusive access.
+    for (auto _ : Range(10)) {
+        auto const path =
+            path::Join(arena, Array {log_folder, (String)LogFilename(LocalTimeNow(), (u32)RandomU64(seed))});
         auto file_outcome =
-            OpenFile(standard_path,
+            OpenFile(path,
                      {
                          .capability = FileMode::Capability::Append,
                          .win32_share = FileMode::Share::DeleteRename | FileMode::Share::ReadWrite,
-                         .creation = FileMode::Creation::CreateNew, // Exclusive access
+                         .creation = FileMode::Creation::CreateNew,
                      });
-        if (file_outcome.HasError()) {
-            if (file_outcome.Error() == FilesystemError::PathAlreadyExists) {
-                // We try to oust the standard log file by renaming it to a unique name.
-                // Rename is atomic. If another process is already using the log file, they
-                // will continue to do so safely, but it will be under the new name.
-                auto const unique_path =
-                    path::Join(arena, Array {log_folder, UniqueFilename("", k_log_extension, seed)});
-                ASSERT(IsValidUtf8(unique_path));
-                auto const rename_o = Rename(standard_path, unique_path);
-                if (rename_o.Succeeded()) {
-                    // We successfully renamed the file. Now let's try opening it again.
-                    continue;
-                } else {
-                    if (rename_o.Error() == FilesystemError::PathDoesNotExist) {
-                        // The file was deleted between our OpenFile and Rename calls. Let's
-                        // try again.
-                        continue;
-                    }
+        if (file_outcome.HasValue()) return file_outcome.ReleaseValue();
+        if (file_outcome.Error() == FilesystemError::PathAlreadyExists) continue;
 
-                    StdPrintFLocked(StdStream::Err,
-                                    "{} failed to rename log file: {}\n",
-                                    CurrentThreadId(),
-                                    rename_o.Error());
-                    return k_nullopt;
-                }
-            }
-
-            // Some other error occurred, not much we can do.
-            StdPrintFLocked(StdStream::Err,
-                            "{} failed to open log file: {}\n",
-                            CurrentThreadId(),
-                            file_outcome.Error());
-            return k_nullopt;
-        }
-
-        return file_outcome.ReleaseValue();
+        StdPrintFLocked(StdStream::Err,
+                        "{} failed to open log file: {}\n",
+                        CurrentThreadId(),
+                        file_outcome.Error());
+        return k_nullopt;
     }
 
     StdPrintFLocked(StdStream::Err, "{} failed to open log file: too many attempts\n", CurrentThreadId());
     return k_nullopt;
 }
 
-[[maybe_unused]] static void
+static void
 LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer&)> write_message) {
     g_file_mutex.Lock();
     DEFER { g_file_mutex.Unlock(); };
@@ -438,6 +461,60 @@ LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(
     }
 }
 
+static void
+QueueForFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer&)> write_message) {
+    Array<char, Kb(4)> buffer;
+    FixedWriter message {Span<char> {buffer}.SubSpan(0, buffer.size - 1)};
+    auto _ = WriteLogLine(message.writer,
+                          module_name,
+                          level,
+                          write_message,
+                          {
+                              .timestamp = true,
+                              .thread = true,
+                              .instance = true,
+                              .newline = false,
+                          });
+    auto const size = message.WrittenString().size;
+    buffer[size] = '\n';
+    g_file_queue.Push({buffer.data, size + 1});
+}
+
+void WriteQueuedLogMessages(WriteQueuedLogMessagesOptions options) {
+    if (!g_config.queue_file_messages) return;
+
+    g_file_mutex.Lock();
+    DEFER { g_file_mutex.Unlock(); };
+
+    if (auto const taken = g_file_queue.Take(); taken.messages.size) {
+        // We move on to a new file when it gets big, so that old files can be cleaned up even if something
+        // logs endlessly.
+        constexpr usize k_max_bytes_per_file = Kb(256);
+        if (g_queued_bytes_in_file >= k_max_bytes_per_file) {
+            g_file = OpenLogFile();
+            g_queued_bytes_in_file = 0;
+            ArenaStartingFixed<2000> scratch_arena {PageAllocator::Instance()};
+            auto _ = CleanupOldLogFilesIfNeeded(scratch_arena);
+        } else if (!Exchange(g_file_open_attempted, true)) {
+            g_file = OpenLogFile();
+        }
+
+        if (g_file) {
+            auto _ = g_file->Write(taken.messages.ToByteSpan());
+            if (taken.num_dropped)
+                auto _ = g_file->Write(
+                    FormatInline<64>("({} messages dropped)\n", taken.num_dropped).Items().ToByteSpan());
+            g_queued_bytes_in_file += taken.messages.size;
+        }
+    }
+
+    if (options.close_file) {
+        g_file.Clear();
+        g_file_open_attempted = false;
+        g_queued_bytes_in_file = 0;
+    }
+}
+
 void LogErased(ModuleName module_name, LogLevel level, String format, Span<FormatArg const> args) {
     Log(module_name, level, [&](Writer& writer) { return FormatArgsToWriter(writer, format, args); });
 }
@@ -472,11 +549,56 @@ void Log(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(W
         if (o.Succeeded()) TracyMessage(message.WrittenString().data, message.WrittenString().size);
     }
 
-    // For debugging purposes, we also log to a file and stderr.
-    if constexpr (!PRODUCTION_BUILD) {
-        LogToStderr(module_name, level, write_message);
+    // In production, stderr belongs to the host.
+    if constexpr (!PRODUCTION_BUILD) LogToStderr(module_name, level, write_message);
+    if (g_config.queue_file_messages)
+        QueueForFile(module_name, level, write_message);
+    else
         LogToFile(module_name, level, write_message);
-    }
+}
+
+TEST_CASE(TestLogFileQueue) {
+    auto& queue = *tester.scratch_arena.New<LogFileQueue>();
+
+    CHECK_EQ(queue.Take().messages.size, 0u);
+
+    queue.Push("a\n");
+    queue.Push("b\n");
+    auto const first = queue.Take();
+    queue.Push("c\n");
+    CHECK_EQ(first.messages, "a\nb\n"_s);
+    CHECK_EQ(queue.Take().messages, "c\n"_s);
+    CHECK_EQ(queue.Take().messages.size, 0u);
+
+    // When it's full, what's already there is kept.
+    auto const big = tester.scratch_arena.Alloc<char>(Kb(20));
+    FillMemory(big.data, 'x', big.size);
+    queue.Push("start\n");
+    for (auto _ : Range(3))
+        queue.Push(big);
+    auto const full = queue.Take();
+    CHECK_EQ(full.messages.size, big.size + 6);
+    CHECK(StartsWithSpan(full.messages, "start\n"_s));
+    CHECK_EQ(full.num_dropped, 2u);
+    CHECK_EQ(queue.Take().num_dropped, 0u);
+
+    return k_success;
+}
+
+TEST_CASE(TestLogFilename) {
+    DateAndTime const time {
+        .year = 2027,
+        .months_since_jan = 0,
+        .day_of_month = 2,
+        .hour = 3,
+        .minute = 4,
+        .second = 5,
+    };
+    CHECK_EQ(LogFilename(time, 7), "2027-01-02_03-04-05_7.log"_s);
+    auto const longest = LogFilename(time, LargestRepresentableValue<u32>());
+    CHECK(StartsWithSpan(longest.Items(), "2027-01-02_03-04-05_"_s));
+    CHECK(EndsWithSpan(longest.Items(), ".log"_s));
+    return k_success;
 }
 
 TEST_CASE(TestLogLine) {
@@ -634,6 +756,8 @@ TEST_CASE(TestLogRingBuffer) {
 }
 
 TEST_REGISTRATION(RegisterLoggerTests) {
+    REGISTER_TEST(TestLogFileQueue);
+    REGISTER_TEST(TestLogFilename);
     REGISTER_TEST(TestLogLine);
     REGISTER_TEST(TestLogRingBuffer);
 }
