@@ -4,8 +4,9 @@
 // The Windows part of our own GPU renderer, see renderer_native.hpp.
 //
 // The window's swap chain queues at most one frame, and has an object that's signalled when there's room for
-// another. We only draw once it's signalled, so Present() has nothing to wait for and there's no need for a
-// thread.
+// another, which is when the display has taken the previous one. We only draw once it's signalled, so
+// Present() has nothing to wait for and there's no need for a thread. It's also when we ask the window for
+// the next frame of an animation.
 
 #include <windows.h> // Must be first
 //
@@ -379,6 +380,8 @@ struct D3d11Renderer : public NativeRenderer {
     }
     u32 MaxTextureSize() const override { return D3D10_REQ_TEXTURE2D_U_OR_V_DIMENSION; }
 
+    bool PacesFrames() override { return window && frame_latency_wait; }
+
     // Failures are reported by Present(), so there's nothing to find out afterwards.
     bool CollectPreviousFrame() override { return true; }
 
@@ -393,7 +396,8 @@ struct D3d11Renderer : public NativeRenderer {
         return true;
     }
 
-    ErrorCodeOr<void> RenderFrame(Span<DrawList*> draw_lists, UiSize new_window_size, bool) override {
+    ErrorCodeOr<void>
+    RenderFrame(Span<DrawList*> draw_lists, UiSize new_window_size, bool wants_next_frame) override {
         if (window_size != new_window_size) {
             window_size = new_window_size;
             ReleaseRenderTarget(target);
@@ -423,10 +427,12 @@ struct D3d11Renderer : public NativeRenderer {
             return k_success;
         }
         auto const outcome = Check(*device, result, "present");
-        if (outcome.HasError() || !frame_latency_wait)
+        if (outcome.HasError() || !frame_latency_wait) {
             can_start_frame.Store(1, StoreMemoryOrder::Relaxed);
-        else
+        } else {
+            next_frame_wanted.Store(wants_next_frame, StoreMemoryOrder::Release);
             StartFrameLatencyWait();
+        }
         if (result == DXGI_STATUS_OCCLUDED) {
             // It wasn't shown, for instance because the computer is locked.
             frame_lost = true;
@@ -590,7 +596,8 @@ struct D3d11Renderer : public NativeRenderer {
         renderer.can_start_frame.Store(1, StoreMemoryOrder::SequentiallyConsistent);
         WakeWaitingThreads(renderer.can_start_frame, NumWaitingThreads::All);
         // The windowing layer draws when Windows asks it to paint.
-        if (renderer.redraw_wanted.Exchange(0, RmwMemoryOrder::SequentiallyConsistent))
+        auto const next_frame_wanted = renderer.next_frame_wanted.Exchange(0, RmwMemoryOrder::Acquire);
+        if (renderer.redraw_wanted.Exchange(0, RmwMemoryOrder::SequentiallyConsistent) || next_frame_wanted)
             InvalidateRect(renderer.window, nullptr, FALSE);
     }
 
@@ -755,6 +762,7 @@ struct D3d11Renderer : public NativeRenderer {
     PTP_WAIT frame_latency_wait {};
     Atomic<u32> can_start_frame {}; // Set by the frame latency wait.
     Atomic<u32> redraw_wanted {}; // The window skipped a frame because it couldn't start.
+    Atomic<u32> next_frame_wanted {}; // The window is animating.
 
     D3d11RenderTarget target {}; // The swap chain's buffer, or our own texture when offscreen.
     D3d11Buffer vertices {};
