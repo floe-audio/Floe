@@ -38,7 +38,8 @@ bool NativeRenderer::FrameWasLost() {
     return frame_lost;
 }
 
-ErrorCodeOr<void> NativeRenderer::Render(Span<DrawList*> draw_lists, UiSize window_size, void*) {
+ErrorCodeOr<void>
+NativeRenderer::Render(Span<DrawList*> draw_lists, UiSize window_size, void*, bool wants_next_frame) {
     ZoneScoped;
     if (draw_lists.size == 0) return k_success;
 
@@ -48,7 +49,8 @@ ErrorCodeOr<void> NativeRenderer::Render(Span<DrawList*> draw_lists, UiSize wind
 
     auto const recovering = DeviceIsLost();
     if (recovering) LogWarning(ModuleName::Gui, "The graphics device was lost, creating a new one");
-    auto const outcome = recovering ? RecoverDevice() : RenderFrame(draw_lists, window_size);
+    auto const outcome =
+        recovering ? RecoverDevice() : RenderFrame(draw_lists, window_size, wants_next_frame);
 
     // The draw lists refer to textures that went with the old device. The next frame recreates them.
     if (recovering) frame_lost = true;
@@ -270,7 +272,7 @@ static ErrorCodeOr<Renderer::ScreenshotPixels> RenderTestScene(Renderer& rendere
     for (auto const _ : Range(2)) {
         TRY(DrawTestScene(scene, renderer, arena));
         DrawList* draw_lists[] = {&scene.draw_list};
-        TRY(renderer.Render(draw_lists, k_test_window_size, nullptr));
+        TRY(renderer.Render(draw_lists, k_test_window_size, nullptr, false));
     }
     DrawList* draw_lists[] = {&scene.draw_list};
     auto const pixels = renderer.Screenshot(draw_lists, k_nullopt, k_test_window_size, arena);
@@ -322,7 +324,7 @@ TEST_CASE(TestNativeRenderer) {
         TestScene scene {*renderer, arena};
         TRY(DrawTestScene(scene, *renderer, arena));
         DrawList* draw_lists[] = {&scene.draw_list};
-        TRY(renderer->Render(draw_lists, k_test_window_size, nullptr));
+        TRY(renderer->Render(draw_lists, k_test_window_size, nullptr, false));
         auto const full = renderer->Screenshot(draw_lists, k_nullopt, k_test_window_size, arena);
         // Partly outside the window.
         auto const region = renderer->Screenshot(draw_lists,
@@ -342,7 +344,7 @@ TEST_CASE(TestNativeRenderer) {
             TestScene scene {*renderer, arena};
             TRY(DrawTestScene(scene, *renderer, arena));
             DrawList* draw_lists[] = {&scene.draw_list};
-            TRY(renderer->Render(draw_lists, size, nullptr));
+            TRY(renderer->Render(draw_lists, size, nullptr, false));
             auto const pixels = renderer->Screenshot(draw_lists, k_nullopt, size, arena);
             REQUIRE(pixels);
             CHECK(pixels->size == size);
@@ -364,7 +366,7 @@ TEST_CASE(TestNativeRenderer) {
             TestScene scene {*window, arena};
             TRY(DrawTestScene(scene, *window, arena));
             DrawList* draw_lists[] = {&scene.draw_list};
-            TRY(window->Render(draw_lists, k_test_window_size, nullptr));
+            TRY(window->Render(draw_lists, k_test_window_size, nullptr, false));
             CHECK(window->FrameWasLost());
             CHECK(!window->DeviceIsLost());
             CHECK(window->font_texture == window->invalid_texture);
@@ -493,7 +495,7 @@ TEST_CASE(TestNativeRendererWindows) {
                     TRY(DrawTestScene(*window.scene, *window.renderer, arena));
                 DrawList* draw_lists[] = {&window.scene->draw_list};
                 Stopwatch const render_stopwatch {};
-                if (auto const outcome = window.renderer->Render(draw_lists, size, nullptr);
+                if (auto const outcome = window.renderer->Render(draw_lists, size, nullptr, false);
                     outcome.HasError()) {
                     ++window.num_failed;
                     tester.log.Info("Render failed: {}", outcome.Error());

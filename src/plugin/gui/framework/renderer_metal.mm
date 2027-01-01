@@ -344,7 +344,7 @@ struct MetalRenderer : public NativeRenderer {
 
     bool CanStartFrame() override { return true; }
 
-    ErrorCodeOr<void> RenderFrame(Span<DrawList*> draw_lists, UiSize new_window_size) override {
+    ErrorCodeOr<void> RenderFrame(Span<DrawList*> draw_lists, UiSize new_window_size, bool) override {
         @autoreleasepool {
             WaitForPreviousFrame(); // Normally ReadyForFrame() has already made sure that it's finished.
             DeleteUnusedTextures();

@@ -306,7 +306,7 @@ struct Direct3D9Renderer : public Renderer {
         }
     }
 
-    ErrorCodeOr<void> Render(Span<DrawList*> draw_lists, UiSize window_size, void*) override {
+    ErrorCodeOr<void> Render(Span<DrawList*> draw_lists, UiSize window_size, void*, bool) override {
         ZoneScoped;
         auto constexpr k_fvf = D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1;
 

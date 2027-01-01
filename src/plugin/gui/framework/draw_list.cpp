@@ -1776,7 +1776,7 @@ struct NullRenderer : public Renderer {
         return invalid_texture;
     }
     void DestroyTexture(TextureHandle&) override {}
-    ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*) override { return k_success; }
+    ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*, bool) override { return k_success; }
 };
 
 struct DrawnGeometry {

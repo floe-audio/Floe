@@ -3,6 +3,59 @@
 
 #include "gui_frame.hpp"
 
+#include "base/testing/test_framework.hpp"
+
+// Intervals are noisy, in early and late pairs, and some span a refresh that went without a frame. So we
+// average only those that are near the median, which is too coarse to use by itself.
+static void LearnRefreshInterval(FrameClock& clock, f64 interval) {
+    if (interval <= 0 || interval > 0.1) return;
+    auto& ring = clock.recent_intervals;
+    ring[clock.num_recent_intervals++ % ring.size] = interval;
+    if (clock.num_recent_intervals < ring.size / 2) return;
+
+    auto const median = ({
+        auto sorted = ring;
+        auto const num = Min((usize)clock.num_recent_intervals, ring.size);
+        Sort(sorted.data, num, [](f64 a, f64 b) { return a < b; });
+        sorted[num / 2];
+    });
+
+    // For example, the window moved to a display with a different rate.
+    if (Abs(clock.refresh_seconds - median) > median * 0.25) {
+        clock.refresh_seconds = median;
+        clock.num_refresh_samples = 0;
+    }
+
+    if (Abs(interval - median) < median * 0.3) {
+        // The first samples are averaged so that it's quickly learnt.
+        clock.num_refresh_samples = Min(clock.num_refresh_samples + 1, 500u);
+        clock.refresh_seconds += (interval - clock.refresh_seconds) / clock.num_refresh_samples;
+    }
+}
+
+TimePoint NextFrameTime(FrameClock& clock, TimePoint start, bool continues_run) {
+    auto const previous_start = clock.previous_start;
+    clock.previous_start = start;
+
+    auto result = start + clock.refresh_seconds;
+    if (continues_run && previous_start) {
+        auto const interval = start - previous_start;
+        LearnRefreshInterval(clock, interval);
+
+        // Counted from the previous result rather than the previous start, which had its own jitter.
+        auto const num_refreshes = Max(1.0, Round((result - clock.previous_result) / clock.refresh_seconds));
+        auto const predicted = clock.previous_result + (num_refreshes * clock.refresh_seconds);
+        auto const error = result - predicted;
+        if (Abs(error) <= clock.refresh_seconds) result = predicted + (error * 0.02);
+
+        // Resyncing after the clock ran ahead, such as when the display became faster.
+        result = Max(result, clock.previous_result);
+    }
+
+    clock.previous_result = result;
+    return result;
+}
+
 void GuiFrameInput::Reset() {
     cursor_pos = {-1, -1};
     cursor_pos_prev = {};
@@ -75,3 +128,75 @@ void SetGuiIo(GuiFrameInput* in, GuiFrameOutput* out) {
     g_frame_input = in;
     g_frame_output = out;
 }
+
+TEST_CASE(TestFrameClock) {
+    auto const k_refresh = 1.0 / 59.91;
+    // Lateness in hearing about each present, up to a fifth of a refresh either way.
+    u64 seed = 1;
+    auto const jitter = [&]() { return ((f64)RandomIntInRange<u32>(seed, 0, 1000) / 1000.0 - 0.5) * 0.4; };
+
+    auto const run = [&](FrameClock& clock, TimePoint begin, u32 num_frames, f64 refresh) {
+        Optional<TimePoint> previous {};
+        f64 max_step_error = 0;
+        for (auto const frame_index : Range(num_frames)) {
+            auto const start = begin + ((frame_index + 0.25 + jitter()) * refresh);
+            auto const time = NextFrameTime(clock, start, frame_index != 0);
+            CHECK(time > start);
+            if (previous && frame_index > 120)
+                max_step_error = Max(max_step_error, Abs((time - *previous) - refresh));
+            previous = time;
+        }
+        return max_step_error;
+    };
+
+    SUBCASE("steps evenly despite jitter") {
+        FrameClock clock {};
+        auto const max_step_error = run(clock, TimePoint {1'000'000'000}, 600, k_refresh);
+        CHECK_APPROX_EQ(clock.refresh_seconds, k_refresh, 0.0002);
+        CHECK_LT(max_step_error, 0.0005);
+    }
+
+    SUBCASE("learns a faster display") {
+        FrameClock clock {};
+        auto const max_step_error = run(clock, TimePoint {1'000'000'000}, 600, 1.0 / 144);
+        CHECK_APPROX_EQ(clock.refresh_seconds, 1.0 / 144, 0.0002);
+        CHECK_LT(max_step_error, 0.0005);
+    }
+
+    SUBCASE("a missed refresh is a whole step") {
+        FrameClock clock {.refresh_seconds = k_refresh, .num_refresh_samples = 100};
+        auto const begin = TimePoint {1'000'000'000};
+        auto const first = NextFrameTime(clock, begin, false);
+        auto const second = NextFrameTime(clock, begin + k_refresh, true);
+        auto const after_gap = NextFrameTime(clock, begin + (3 * k_refresh), true);
+        CHECK_APPROX_EQ(second - first, k_refresh, 0.0001);
+        CHECK_APPROX_EQ(after_gap - second, 2 * k_refresh, 0.0001);
+    }
+
+    SUBCASE("never goes backwards when the display becomes faster") {
+        FrameClock clock {};
+        auto begin = TimePoint {1'000'000'000};
+        run(clock, begin, 300, 1.0 / 60);
+        begin = begin + (300.0 / 60);
+        Optional<TimePoint> previous {};
+        for (auto const frame_index : Range(300u)) {
+            auto const time =
+                NextFrameTime(clock, begin + ((frame_index + 0.25 + jitter()) * (1.0 / 120)), true);
+            if (previous) CHECK(time >= *previous);
+            previous = time;
+        }
+        CHECK_APPROX_EQ(clock.refresh_seconds, 1.0 / 120, 0.0002);
+    }
+
+    SUBCASE("a new run starts from the real time") {
+        FrameClock clock {.refresh_seconds = k_refresh, .num_refresh_samples = 100};
+        auto const begin = TimePoint {1'000'000'000};
+        NextFrameTime(clock, begin, false);
+        auto const later = begin + 5.0;
+        CHECK_APPROX_EQ(NextFrameTime(clock, later, false) - later, k_refresh, 0.000001);
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterGuiFrameTests) { REGISTER_TEST(TestFrameClock); }

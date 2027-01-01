@@ -127,11 +127,15 @@ constexpr u64 k_max_wait_ns = (u64)k_max_renderer_wait_ms * 1'000'000;
     X(AcquireNextImageKHR)                                                                                   \
     X(QueuePresentKHR)
 
+// Optional. Without them we can't tell when a frame reaches the screen, so the window's timer paces frames.
+#define VULKAN_PRESENT_WAIT_FUNCTIONS(X) X(WaitForPresentKHR)
+
 // NOLINTBEGIN(readability-identifier-naming): members have the names that Vulkan gives them.
 struct VulkanFunctions {
 #define X(name) PFN_vk##name name;
     VULKAN_INSTANCE_FUNCTIONS(X)
     VULKAN_WINDOW_FUNCTIONS(X)
+    VULKAN_PRESENT_WAIT_FUNCTIONS(X)
 #undef X
 };
 // NOLINTEND(readability-identifier-naming)
@@ -169,6 +173,7 @@ struct VulkanDevice {
     u32 num_users;
     bool lost; // Users should release this and acquire a new device.
     bool can_present;
+    bool can_wait_for_present;
     LibraryHandle library;
     VulkanFunctions vk;
     Optional<LibraryHandle> xcb_library;
@@ -231,6 +236,8 @@ struct FrameJob {
     VkSemaphore image_acquired;
     VkSemaphore rendered;
     VkSemaphore next_image_acquired; // For getting the next frame's image.
+    u64 present_id; // 0 if we can't wait for it to be shown.
+    bool wants_next_frame; // Ask the window to draw again once this frame is shown.
 
     VkResult submit_result;
     VkResult present_result;
@@ -280,8 +287,14 @@ static void RunWindowThread(WindowThread& thread) {
             job.submit_result = vk.QueueSubmit(device.queue, 1, &submit_info, job.done);
             job.present_result = VK_SUCCESS;
             if (job.swapchain && job.submit_result == VK_SUCCESS) {
+                VkPresentIdKHR const present_id {
+                    .sType = VK_STRUCTURE_TYPE_PRESENT_ID_KHR,
+                    .swapchainCount = 1,
+                    .pPresentIds = &job.present_id,
+                };
                 VkPresentInfoKHR const present_info {
                     .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+                    .pNext = job.present_id ? &present_id : nullptr,
                     .waitSemaphoreCount = 1,
                     .pWaitSemaphores = &job.rendered,
                     .swapchainCount = 1,
@@ -298,8 +311,23 @@ static void RunWindowThread(WindowThread& thread) {
             vk.WaitForFences(device.device, 1, &job.done, VK_TRUE, k_max_image_wait_ns * k_max_image_waits);
         }
 
+        auto const presented =
+            job.swapchain && (job.present_result == VK_SUCCESS || job.present_result == VK_SUBOPTIMAL_KHR);
+
+        // The window's next frame starts once this one is on the screen, so it's based on the latest input
+        // and frames are shown at the display's rate.
+        if (presented && job.present_id) {
+            ZoneScopedN("Wait for present");
+            for (auto const _ : Range(k_max_image_waits)) {
+                if (thread.hurry.Load(LoadMemoryOrder::Relaxed)) break;
+                auto const result =
+                    vk.WaitForPresentKHR(device.device, job.swapchain, job.present_id, k_max_image_wait_ns);
+                if (result != VK_TIMEOUT) break;
+            }
+        }
+
         job.next_image_result = VK_NOT_READY;
-        if (job.swapchain && (job.present_result == VK_SUCCESS || job.present_result == VK_SUBOPTIMAL_KHR)) {
+        if (presented) {
             ZoneScopedN("Wait for next image");
             for (auto const _ : Range(k_max_image_waits)) {
                 if (thread.hurry.Load(LoadMemoryOrder::Relaxed)) break;
@@ -315,10 +343,11 @@ static void RunWindowThread(WindowThread& thread) {
 
         // Sequentially consistent, paired with the window's check: either it sees that the job is finished,
         // or we see that it wants a redraw.
+        auto const next_frame_wanted = presented && job.present_id && job.wants_next_frame;
         thread.job_pending.Store(0, StoreMemoryOrder::SequentiallyConsistent);
         WakeWaitingThreads(thread.job_pending, NumWaitingThreads::All);
-        if (thread.redraw_wanted.Exchange(0, RmwMemoryOrder::SequentiallyConsistent) && thread.window)
-            RequestWindowRedraw(device, thread.window);
+        auto const redraw_wanted = thread.redraw_wanted.Exchange(0, RmwMemoryOrder::SequentiallyConsistent);
+        if ((redraw_wanted || next_frame_wanted) && thread.window) RequestWindowRedraw(device, thread.window);
     }
 }
 
@@ -428,6 +457,28 @@ static ErrorCodeOr<void> PickPhysicalDevice(VulkanDevice& device) {
     return GraphicsError("no usable Vulkan driver was found (with no GPU, Mesa's lavapipe is one)");
 }
 
+static bool
+SupportsPresentWait(VulkanDevice const& device, u32 instance_version, PFN_vkGetInstanceProcAddr get_proc) {
+    if (instance_version < VK_API_VERSION_1_1 || device.properties.apiVersion < VK_API_VERSION_1_1)
+        return false;
+    auto const get_features =
+        (PFN_vkGetPhysicalDeviceFeatures2)get_proc(device.instance, "vkGetPhysicalDeviceFeatures2");
+    if (!get_features) return false;
+    VkPhysicalDevicePresentWaitFeaturesKHR present_wait {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR,
+    };
+    VkPhysicalDevicePresentIdFeaturesKHR present_id {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR,
+        .pNext = &present_wait,
+    };
+    VkPhysicalDeviceFeatures2 features {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+        .pNext = &present_id,
+    };
+    get_features(device.physical_device, &features);
+    return present_id.presentId && present_wait.presentWait;
+}
+
 static ErrorCodeOr<VulkanDevice*> CreateVulkanDevice() {
     ZoneScoped;
     // Loaded at runtime so that Floe still opens on systems without Vulkan.
@@ -460,10 +511,18 @@ static ErrorCodeOr<VulkanDevice*> CreateVulkanDevice() {
                              ConnectToDisplay(device);
     }
 
+    // 1.1 for querying optional device features. A 1.0 loader doesn't have this function.
+    auto const instance_version = ({
+        u32 version = VK_API_VERSION_1_0;
+        if (auto const enumerate_instance_version =
+                (PFN_vkEnumerateInstanceVersion)get_proc(nullptr, "vkEnumerateInstanceVersion"))
+            enumerate_instance_version(&version);
+        Min(version, (u32)VK_API_VERSION_1_1);
+    });
     VkApplicationInfo const app_info {
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
         .pApplicationName = "Floe",
-        .apiVersion = VK_API_VERSION_1_0,
+        .apiVersion = instance_version,
     };
     constexpr char const* k_surface_extensions[] = {
         VK_KHR_SURFACE_EXTENSION_NAME,
@@ -502,6 +561,10 @@ static ErrorCodeOr<VulkanDevice*> CreateVulkanDevice() {
                                               &num_extensions,
                                               extensions.data);
         if (!HasExtension(extensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) device.can_present = false;
+        device.can_wait_for_present = device.can_present &&
+                                      HasExtension(extensions, VK_KHR_PRESENT_ID_EXTENSION_NAME) &&
+                                      HasExtension(extensions, VK_KHR_PRESENT_WAIT_EXTENSION_NAME) &&
+                                      SupportsPresentWait(device, instance_version, get_proc);
     }
 
     constexpr f32 k_queue_priority = 1;
@@ -511,17 +574,41 @@ static ErrorCodeOr<VulkanDevice*> CreateVulkanDevice() {
         .queueCount = 1,
         .pQueuePriorities = &k_queue_priority,
     };
-    constexpr char const* k_device_extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    constexpr char const* k_device_extensions[] = {
+        VK_KHR_SWAPCHAIN_EXTENSION_NAME,
+        VK_KHR_PRESENT_ID_EXTENSION_NAME,
+        VK_KHR_PRESENT_WAIT_EXTENSION_NAME,
+    };
+    VkPhysicalDevicePresentWaitFeaturesKHR present_wait_features {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR,
+        .presentWait = VK_TRUE,
+    };
+    VkPhysicalDevicePresentIdFeaturesKHR present_id_features {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR,
+        .pNext = &present_wait_features,
+        .presentId = VK_TRUE,
+    };
     VkDeviceCreateInfo const device_info {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+        .pNext = device.can_wait_for_present ? &present_id_features : nullptr,
         .queueCreateInfoCount = 1,
         .pQueueCreateInfos = &queue_info,
-        .enabledExtensionCount = device.can_present ? (u32)ArraySize(k_device_extensions) : 0,
+        .enabledExtensionCount = device.can_wait_for_present ? (u32)ArraySize(k_device_extensions)
+                                 : device.can_present        ? 1u
+                                                             : 0u,
         .ppEnabledExtensionNames = k_device_extensions,
     };
     TRY(Check(device,
               vk.CreateDevice(device.physical_device, &device_info, nullptr, &device.device),
               "create device"));
+
+    if (device.can_wait_for_present) {
+#define X(name)                                                                                              \
+    vk.name = (PFN_vk##name)get_proc(device.instance, "vk" #name);                                           \
+    if (!vk.name) device.can_wait_for_present = false;
+        VULKAN_PRESENT_WAIT_FUNCTIONS(X)
+#undef X
+    }
     vk.GetDeviceQueue(device.device, device.queue_family, 0, &device.queue);
 
     VkSamplerCreateInfo const sampler_info {
@@ -1099,13 +1186,16 @@ struct VulkanRenderer : public NativeRenderer {
         return true;
     }
 
+    bool PacesFrames() override { return !IsOffscreen() && device && device->can_wait_for_present; }
+
     bool CanStartFrame() override {
         if (!swapchain || swapchain_outdated || acquired_image) return true;
         // RenderFrame() recreates an outdated swapchain.
         return TryAcquireImage(0) || swapchain_outdated;
     }
 
-    ErrorCodeOr<void> RenderFrame(Span<DrawList*> draw_lists, UiSize new_window_size) override {
+    ErrorCodeOr<void>
+    RenderFrame(Span<DrawList*> draw_lists, UiSize new_window_size, bool wants_next_frame) override {
         // Normally ReadyForFrame() has already made sure that none of this needs to wait.
         if (!WaitForPreviousFrame())
             return GraphicsError("timed out waiting for the previous frame", VK_TIMEOUT);
@@ -1139,7 +1229,7 @@ struct VulkanRenderer : public NativeRenderer {
             IsOffscreen() ? offscreen_target.framebuffer : swapchain_images[*acquired_image].framebuffer,
             IsOffscreen() ? window_size : UiSize {(u16)swapchain_extent.width, (u16)swapchain_extent.height},
             draw_lists));
-        return Submit(commands, !IsOffscreen());
+        return Submit(commands, !IsOffscreen(), wants_next_frame);
     }
 
     bool IsOffscreen() const { return native_window == nullptr; }
@@ -1309,7 +1399,7 @@ struct VulkanRenderer : public NativeRenderer {
         return command_buffer;
     }
 
-    ErrorCodeOr<void> Submit(VkCommandBuffer commands, bool presents) {
+    ErrorCodeOr<void> Submit(VkCommandBuffer commands, bool presents, bool wants_next_frame) {
         ZoneScoped;
         auto const& vk = device->vk;
         TRY(Check(*device, vk.EndCommandBuffer(commands), "end command buffer"));
@@ -1317,7 +1407,10 @@ struct VulkanRenderer : public NativeRenderer {
         job.commands = commands;
         job.done = frame_done;
         job.swapchain = nullptr;
+        job.present_id = 0;
+        job.wants_next_frame = wants_next_frame;
         if (presents) {
+            if (device->can_wait_for_present) job.present_id = ++last_present_id;
             job.swapchain = swapchain;
             job.image_index = *acquired_image;
             job.image_acquired = acquire_semaphores[acquired_image_semaphore];
@@ -1637,8 +1730,9 @@ struct VulkanRenderer : public NativeRenderer {
         });
         target_format = TRY(FindOrCreateTargetFormat(*device, format.format));
 
-        // Mailbox replaces a waiting frame rather than queueing behind it, so what's shown is always the
-        // latest input. It doesn't tear. FIFO is the only mode that always exists.
+        // When we can wait for each frame to be shown before starting the next, FIFO never has a frame
+        // waiting. Otherwise mailbox replaces a waiting frame rather than queueing behind it, so what's shown
+        // is always the latest input. Neither tears. FIFO is the only mode that always exists.
         auto const present_mode = ({
             Array<VkPresentModeKHR, 16> modes;
             auto num_modes = (u32)modes.size;
@@ -1648,9 +1742,10 @@ struct VulkanRenderer : public NativeRenderer {
                                                                  &num_modes,
                                                                  modes.data),
                       "get present modes"));
-            Contains(modes.Items().SubSpan(0, num_modes), VK_PRESENT_MODE_MAILBOX_KHR)
-                ? VK_PRESENT_MODE_MAILBOX_KHR
-                : VK_PRESENT_MODE_FIFO_KHR;
+            auto const has_mailbox =
+                Contains(modes.Items().SubSpan(0, num_modes), VK_PRESENT_MODE_MAILBOX_KHR);
+            (has_mailbox && !device->can_wait_for_present) ? VK_PRESENT_MODE_MAILBOX_KHR
+                                                           : VK_PRESENT_MODE_FIFO_KHR;
         });
 
         VkSwapchainCreateInfoKHR const info {
@@ -1702,11 +1797,12 @@ struct VulkanRenderer : public NativeRenderer {
                       "create semaphore"));
         }
         LogDebug(ModuleName::Gui,
-                 "Vulkan swapchain: {}x{}, {} images, present mode {}",
+                 "Vulkan swapchain: {}x{}, {} images, present mode {}, waits for presents: {}",
                  swapchain_extent.width,
                  swapchain_extent.height,
                  num_images,
-                 (int)present_mode);
+                 (int)present_mode,
+                 device->can_wait_for_present);
         swapchain_outdated = false;
         return k_success;
     }
@@ -1775,7 +1871,7 @@ struct VulkanRenderer : public NativeRenderer {
                               nullptr,
                               0,
                               nullptr);
-        TRY(Submit(commands, false));
+        TRY(Submit(commands, false, false));
         if (!WaitForPreviousFrame()) return GraphicsError("timed out", VK_TIMEOUT);
 
         auto const rgba = arena.Clone(Span<u8 const> {buffer.mapped, num_pixels * 4});
@@ -1809,6 +1905,7 @@ struct VulkanRenderer : public NativeRenderer {
     u8 acquired_image_semaphore {}; // Index into acquire_semaphores, signalled once acquired_image is ready.
     MallocArrayList<SwapchainImage> swapchain_images {};
     Optional<u32> acquired_image {};
+    u64 last_present_id {}; // Only ever increases, even across swapchains.
 
     GpuResource offscreen_target {};
 };

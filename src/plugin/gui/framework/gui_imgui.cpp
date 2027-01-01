@@ -2691,7 +2691,7 @@ struct TexteditTestRenderer : Renderer {
     void DestroyFontTexture() override {}
     ErrorCodeOr<TextureHandle> CreateTexture(TexturePixels) override { return TextureHandle {}; }
     void DestroyTexture(TextureHandle&) override {}
-    ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*) override { return k_success; }
+    ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*, bool) override { return k_success; }
 };
 
 TEST_CASE(TestTextedit) {

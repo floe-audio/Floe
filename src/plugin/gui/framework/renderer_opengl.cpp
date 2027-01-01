@@ -165,7 +165,7 @@ struct OpenGLRenderer : public Renderer {
         }
     }
 
-    ErrorCodeOr<void> Render(Span<DrawList*> draw_lists, UiSize window_size, void*) override {
+    ErrorCodeOr<void> Render(Span<DrawList*> draw_lists, UiSize window_size, void*, bool) override {
         ZoneScoped;
         TracyGpuZone("Render");
         if (draw_lists.size == 0) return k_success;

@@ -219,8 +219,13 @@ static bool IsUpdateNeeded(AppWindow& window) {
 
     if (window.frame_skipped || (window.renderer && window.renderer->FrameWasLost())) update_needed = true;
 
-    if (window.last_result.wants.update_interval > GuiFrameOutput::UpdateInterval::Sleep)
-        update_needed = true;
+    if (window.last_result.wants.update_interval > GuiFrameOutput::UpdateInterval::Sleep) {
+        // A renderer that paces frames asks for the next one itself. The timer takes over if that stalls.
+        constexpr f64 k_paced_frame_stall_seconds = 0.1;
+        if (!window.renderer || !window.renderer->PacesFrames() ||
+            TimePoint::Now() - window.last_render_time > k_paced_frame_stall_seconds)
+            update_needed = true;
+    }
 
     window.last_result.timed_wakeups.RemoveIf([&](u64 const&, TimePoint const& t) {
         if (TimePoint::Now() >= t) {
@@ -549,7 +554,7 @@ static bool EventData(AppWindow& window, windowing::DataEvent const& data_event)
     return false;
 }
 
-static void BeginFrame(GuiFrameInput& frame_state) {
+static void BeginFrame(GuiFrameInput& frame_state, TimePoint time) {
     if (All(frame_state.cursor_pos < f32x2 {0, 0} || frame_state.cursor_pos_prev < f32x2 {0, 0})) {
         // if mouse just appeared or disappeared (negative coordinate) we cancel out movement by setting
         // to zero
@@ -558,7 +563,7 @@ static void BeginFrame(GuiFrameInput& frame_state) {
         frame_state.cursor_delta = frame_state.cursor_pos - frame_state.cursor_pos_prev;
     }
 
-    frame_state.current_time = TimePoint::Now();
+    frame_state.current_time = time;
 
     if (frame_state.time_prev)
         frame_state.delta_time = (f32)(frame_state.current_time - frame_state.time_prev);
@@ -738,6 +743,18 @@ static void UpdateAndRender(AppWindow& window) {
     constexpr auto k_points_in_width = 1000.0f; // 1000 just because it's easy to work with
     window.frame_state.pixels_per_ww = (f32)window.frame_state.window_size.width / k_points_in_width;
 
+    // Only for frames that the renderer starts in time with the display.
+    auto const paced_frame_time = ({
+        Optional<TimePoint> t {};
+        if (window.renderer->PacesFrames()) {
+            auto const now = TimePoint::Now();
+            auto const continues_run = window.last_frame_wanted_next &&
+                                       now - window.last_render_time < window.frame_clock.refresh_seconds * 3;
+            t = NextFrameTime(window.frame_clock, now, continues_run);
+        }
+        t;
+    });
+
     u32 num_repeats = 0;
     bool immediate_update_requested = false;
     do {
@@ -754,7 +771,7 @@ static void UpdateAndRender(AppWindow& window) {
 
         ZoneNamedN(repeat, "Update", true);
 
-        BeginFrame(window.frame_state);
+        BeginFrame(window.frame_state, paced_frame_time ? *paced_frame_time : TimePoint::Now());
 
         {
             ClearImpermanentState(window.last_result);
@@ -780,9 +797,14 @@ static void UpdateAndRender(AppWindow& window) {
 
     if (window.last_result.draw_lists.size) {
         ZoneNamedN(render, "render", true);
+        auto const wants_next_frame =
+            window.last_result.wants.update_interval >= GuiFrameOutput::UpdateInterval::Animate;
         auto o = window.renderer->Render(window.last_result.draw_lists,
                                          window_size,
-                                         window.frame_state.native_window);
+                                         window.frame_state.native_window,
+                                         wants_next_frame);
+        window.last_render_time = TimePoint::Now();
+        window.last_frame_wanted_next = wants_next_frame;
         if (o.HasError()) LogError(ModuleName::Gui, "GUI render failed: {}", o.Error());
 
         if (window.last_result.request_screenshot) {

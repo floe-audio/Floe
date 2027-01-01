@@ -37,7 +37,8 @@ struct NativeRenderer : public Renderer {
 
     bool ReadyForFrame() final;
     bool FrameWasLost() final;
-    ErrorCodeOr<void> Render(Span<DrawList*> draw_lists, UiSize window_size, void* native_window) final;
+    ErrorCodeOr<void>
+    Render(Span<DrawList*> draw_lists, UiSize window_size, void* native_window, bool wants_next_frame) final;
     Optional<ScreenshotPixels>
     Screenshot(Span<DrawList*> draw_lists, Optional<Rect> region, UiSize window_size, Allocator& arena) final;
 
@@ -57,7 +58,8 @@ struct NativeRenderer : public Renderer {
     virtual bool CollectPreviousFrame() = 0;
     // Whether RenderFrame() could start without waiting. The previous frame has been collected.
     virtual bool CanStartFrame() = 0;
-    virtual ErrorCodeOr<void> RenderFrame(Span<DrawList*> draw_lists, UiSize window_size) = 0;
+    virtual ErrorCodeOr<void>
+    RenderFrame(Span<DrawList*> draw_lists, UiSize window_size, bool wants_next_frame) = 0;
 
     // Tightly packed RGBA8. draw_lists are what the last RenderFrame() drew.
     virtual ErrorCodeOr<Span<u8 const>>

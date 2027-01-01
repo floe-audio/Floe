@@ -61,7 +61,14 @@ struct Renderer {
     virtual ErrorCodeOr<TextureHandle> CreateTexture(TexturePixels pixels) = 0;
     virtual void DestroyTexture(TextureHandle& id) = 0;
 
-    virtual ErrorCodeOr<void> Render(Span<DrawList*> draw_lists, UiSize window_size, void* native_window) = 0;
+    // wants_next_frame: if PacesFrames(), the renderer asks the window to draw again as soon as the display
+    // is ready for another frame.
+    virtual ErrorCodeOr<void>
+    Render(Span<DrawList*> draw_lists, UiSize window_size, void* native_window, bool wants_next_frame) = 0;
+
+    // Whether Render() can ask for the next frame in time with the display, in which case the application
+    // shouldn't use its own timer to animate.
+    virtual bool PacesFrames() { return false; }
 
     struct ScreenshotPixels {
         Span<u8 const> rgb; // tightly packed RGB8, top-left origin

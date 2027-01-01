@@ -393,7 +393,7 @@ struct D3d11Renderer : public NativeRenderer {
         return true;
     }
 
-    ErrorCodeOr<void> RenderFrame(Span<DrawList*> draw_lists, UiSize new_window_size) override {
+    ErrorCodeOr<void> RenderFrame(Span<DrawList*> draw_lists, UiSize new_window_size, bool) override {
         if (window_size != new_window_size) {
             window_size = new_window_size;
             ReleaseRenderTarget(target);

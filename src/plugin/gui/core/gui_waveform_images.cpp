@@ -241,7 +241,7 @@ struct WaveformTestRenderer : Renderer {
         return (TextureHandle)1;
     }
     void DestroyTexture(TextureHandle&) override {}
-    ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*) override { return k_success; }
+    ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*, bool) override { return k_success; }
 };
 
 TEST_CASE(TestWaveformImages) {

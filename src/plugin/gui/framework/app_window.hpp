@@ -53,6 +53,9 @@ struct AppWindow {
     UiSize offscreen_size {};
     bool inside_update {};
     bool frame_skipped {}; // An update was due but the renderer was still busy with the previous frame.
+    TimePoint last_render_time {};
+    bool last_frame_wanted_next {};
+    FrameClock frame_clock {};
     bool first_update_made {};
     bool wanted_focus_last_update {};
     WindowSizeState size_state {};
