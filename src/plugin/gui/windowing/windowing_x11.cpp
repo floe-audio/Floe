@@ -89,13 +89,25 @@ struct X11Timer {
     uintptr id;
 };
 
+enum class DragFilesState : u8 {
+    NotRequested,
+    Requested,
+    Failed,
+    Known,
+};
+
 struct X11Drag {
     Window source;
     bool has_files;
+    bool offered; // the handler has been sent an offer, so it needs a DragEnd
     bool accepted;
+    bool dropped; // and we're waiting for the files
     f64 x; // view-relative
     f64 y;
-    String uri_list; // only set while handling a drop
+    DragFilesState files_state;
+    bool files_requested_after_drop;
+    Time files_request_time;
+    Span<u8> uri_list; // from Xlib
 };
 
 struct GlxSurface {
@@ -373,10 +385,27 @@ static Status DefineCursor(View const& view, CursorType cursor_type) {
     return Status::Success;
 }
 
-static void ClearClipboardAndDrag(ViewInternals& impl) {
-    impl.clipboard_text.Free();
-    impl.paste_format = k_x11_none;
+static void ResetDrag(ViewInternals& impl) {
+    if (impl.drag.uri_list.size) XFree(impl.drag.uri_list.data);
     impl.drag = {};
+}
+
+static void DispatchDragEndIfNeeded(View& view) {
+    auto& drag = view.impl->drag;
+    if (!drag.offered) return;
+    drag.offered = false;
+    DispatchSimpleEvent(view, EventType::DragEnd);
+}
+
+static void EndDrag(View& view) {
+    DispatchDragEndIfNeeded(view);
+    ResetDrag(*view.impl);
+}
+
+static void ClearClipboardAndDrag(View& view) {
+    view.impl->clipboard_text.Free();
+    view.impl->paste_format = k_x11_none;
+    EndDrag(view);
 }
 
 Point windowing::GetAncestorCenter(View const& view) {
@@ -560,8 +589,8 @@ Status windowing::Unrealize(View& view) {
     // The window might have already been destroyed by someone else.
     if (!impl.window && view.stage == ViewStage::Allocated) return Status::Failure;
 
+    ClearClipboardAndDrag(view);
     if (view.stage >= ViewStage::Realized) DispatchSimpleEvent(view, EventType::Unrealize);
-    ClearClipboardAndDrag(impl);
 
     if (impl.xic) {
         XDestroyIC(impl.xic);
@@ -1142,7 +1171,8 @@ static XEvent EventToXEvent(View const& view, Event const& event) {
         case EventType::LoopEnter:
         case EventType::LoopLeave:
         case EventType::DataOffer:
-        case EventType::Data: break;
+        case EventType::Data:
+        case EventType::DragEnd: break;
     }
 
     return xevent;
@@ -1271,7 +1301,9 @@ static XEvent MakeClientMessage(View const& view, Window window, Atom message_ty
 // Drag and drop, using the XDND protocol: https://www.freedesktop.org/wiki/Specifications/XDND
 //
 // The source sends us Enter, then Position as the drag moves, each of which we answer with Status. It ends
-// with either Leave or Drop. After Drop we retrieve the data like it's a clipboard, then send Finished.
+// with either Leave or Drop, and we answer Drop with Finished. We retrieve the files like they're a
+// clipboard. That's requested at the first Position so that the handler can base its decision on them, and
+// again after Drop if the source wouldn't give them to us before then.
 // =========================================================================================================
 
 constexpr long k_xdnd_version = 5;
@@ -1289,9 +1321,29 @@ static void SendXdndFinished(View& view, bool accepted) {
     XSendEvent(view.impl->display, view.impl->drag.source, False, NoEventMask, &xevent);
 }
 
+static void RequestDragFiles(View& view, Time time) {
+    auto& impl = *view.impl;
+    impl.drag.files_state = DragFilesState::Requested;
+    impl.drag.files_requested_after_drop = impl.drag.dropped;
+    impl.drag.files_request_time = time;
+
+    // This is answered with a SelectionNotify.
+    XConvertSelection(impl.display,
+                      impl.atoms.xdnd_selection,
+                      impl.atoms.text_uri_list,
+                      impl.atoms.xdnd_selection,
+                      impl.window,
+                      time);
+}
+
 static void HandleXdndEnter(View& view, XClientMessageEvent const& message) {
+    EndDrag(view);
     auto& drag = view.impl->drag;
     drag = {.source = (Window)message.data.l[0]};
+
+    // So that we find out if the source exits without telling us that the drag has ended. We never undo this:
+    // it would be an X11 error if the source has gone, which by default exits the process.
+    XSelectInput(view.impl->display, drag.source, StructureNotifyMask);
 
     auto const uri_list = view.impl->atoms.text_uri_list;
     bool const has_more_than_3_formats = message.data.l[1] & 1;
@@ -1303,6 +1355,25 @@ static void HandleXdndEnter(View& view, XClientMessageEvent const& message) {
     } else {
         drag.has_files = Contains(Span {message.data.l}.SubSpan(2, 3), (long)uri_list);
     }
+}
+
+// The handler accepts it with AcceptOffer().
+static Status DispatchDragOffer(View& view, Time time) {
+    auto& drag = view.impl->drag;
+    drag.accepted = false;
+    drag.offered = true;
+    Event const event {
+        .offer =
+            {
+                .type = EventType::DataOffer,
+                .flags = 0,
+                .time = (f64)time / 1e3,
+                .x = drag.x,
+                .y = drag.y,
+                .clipboard = Clipboard::Drag,
+            },
+    };
+    return DispatchEvent(view, event);
 }
 
 static Status HandleXdndPosition(View& view, XClientMessageEvent const& message) {
@@ -1324,20 +1395,11 @@ static Status HandleXdndPosition(View& view, XClientMessageEvent const& message)
     impl.drag.x = x;
     impl.drag.y = y;
 
-    // The handler accepts it with AcceptOffer().
-    impl.drag.accepted = false;
-    Event const event {
-        .offer =
-            {
-                .type = EventType::DataOffer,
-                .flags = 0,
-                .time = (f64)message.data.l[3] / 1e3,
-                .x = impl.drag.x,
-                .y = impl.drag.y,
-                .clipboard = Clipboard::Drag,
-            },
-    };
-    auto const status = impl.drag.has_files ? DispatchEvent(view, event) : Status::Success;
+    auto const time = (Time)message.data.l[3];
+    if (impl.drag.has_files && impl.drag.files_state == DragFilesState::NotRequested)
+        RequestDragFiles(view, time);
+
+    auto const status = impl.drag.has_files ? DispatchDragOffer(view, time) : Status::Success;
 
     // We leave the rectangle that this answer is valid for empty, so that we're sent every movement.
     auto const accepted = impl.drag.accepted;
@@ -1354,51 +1416,76 @@ static Status HandleXdndPosition(View& view, XClientMessageEvent const& message)
     return status;
 }
 
-static void HandleXdndDrop(View& view, XClientMessageEvent const& message) {
-    auto& impl = *view.impl;
+static Status FinishDrop(View& view, Time time) {
+    auto& drag = view.impl->drag;
+    DEFER { ResetDrag(*view.impl); };
 
-    if (!impl.drag.accepted) {
-        SendXdndFinished(view, false);
-        impl.drag = {};
-        return;
-    }
-
-    // This is answered with a SelectionNotify.
-    XConvertSelection(impl.display,
-                      impl.atoms.xdnd_selection,
-                      impl.atoms.text_uri_list,
-                      impl.atoms.xdnd_selection,
-                      impl.window,
-                      (Time)message.data.l[2]);
-}
-
-static Status HandleXdndSelectionNotify(View& view, XSelectionEvent const& selection_event) {
-    auto& impl = *view.impl;
-    auto& drag = impl.drag;
-    if (drag.source == k_x11_none || !drag.accepted) return Status::Success;
-    DEFER { drag = {}; };
-
-    Span<u8> uri_list {};
-    if (selection_event.property != k_x11_none)
-        uri_list =
-            GetWindowProperty(view, impl.window, selection_event.property, impl.atoms.text_uri_list, 8, true);
-    SendXdndFinished(view, uri_list.size != 0);
-    if (!uri_list.size) return Status::Success;
-    DEFER { XFree(uri_list.data); };
-    drag.uri_list = {(char const*)uri_list.data, uri_list.size};
+    auto const has_files = drag.files_state == DragFilesState::Known;
+    SendXdndFinished(view, has_files);
+    if (!has_files) return Status::Success;
 
     Event const event {
         .data =
             {
                 .type = EventType::Data,
                 .flags = 0,
-                .time = (f64)selection_event.time / 1e3,
+                .time = (f64)time / 1e3,
                 .x = drag.x,
                 .y = drag.y,
                 .clipboard = Clipboard::Drag,
             },
     };
     return DispatchEvent(view, event);
+}
+
+static Status HandleXdndDrop(View& view, XClientMessageEvent const& message) {
+    auto& drag = view.impl->drag;
+    if (drag.dropped) return Status::Success;
+
+    DispatchDragEndIfNeeded(view);
+
+    if (!drag.accepted) {
+        SendXdndFinished(view, false);
+        ResetDrag(*view.impl);
+        return Status::Success;
+    }
+
+    drag.dropped = true;
+    auto const time = (Time)message.data.l[2];
+    switch (drag.files_state) {
+        case DragFilesState::Known: return FinishDrop(view, time);
+        case DragFilesState::Requested: break;
+        case DragFilesState::NotRequested:
+        case DragFilesState::Failed: RequestDragFiles(view, time); break;
+    }
+    return Status::Success;
+}
+
+static Status HandleXdndSelectionNotify(View& view, XSelectionEvent const& selection_event) {
+    auto& impl = *view.impl;
+    auto& drag = impl.drag;
+
+    // The time tells us if this is the answer to a request from an earlier drag.
+    if (drag.source == k_x11_none || drag.files_state != DragFilesState::Requested ||
+        selection_event.time != drag.files_request_time)
+        return Status::Success;
+
+    if (selection_event.property != k_x11_none)
+        drag.uri_list =
+            GetWindowProperty(view, impl.window, selection_event.property, impl.atoms.text_uri_list, 8, true);
+    drag.files_state = drag.uri_list.size ? DragFilesState::Known : DragFilesState::Failed;
+
+    if (drag.dropped) {
+        if (drag.files_state == DragFilesState::Failed && !drag.files_requested_after_drop) {
+            RequestDragFiles(view, CurrentTime);
+            return Status::Success;
+        }
+        return FinishDrop(view, selection_event.time);
+    }
+
+    // The source is told if this changes the decision when it next sends a Position.
+    return drag.files_state == DragFilesState::Known ? DispatchDragOffer(view, selection_event.time)
+                                                     : Status::Success;
 }
 
 // Returns null if the message isn't about drag and drop.
@@ -1417,12 +1504,12 @@ static Optional<Status> HandleXdndMessage(View& view, XClientMessageEvent const&
     auto& drag = view.impl->drag;
     if (drag.source == k_x11_none || drag.source != (Window)message.data.l[0]) return Status::Success;
 
-    if (message.message_type == atoms.xdnd_position) return HandleXdndPosition(view, message);
+    if (message.message_type == atoms.xdnd_position)
+        return drag.dropped ? Status::Success : HandleXdndPosition(view, message);
 
-    if (message.message_type == atoms.xdnd_drop)
-        HandleXdndDrop(view, message);
-    else
-        drag = {};
+    if (message.message_type == atoms.xdnd_drop) return HandleXdndDrop(view, message);
+
+    EndDrag(view);
     return Status::Success;
 }
 
@@ -1530,7 +1617,7 @@ static void HandleWindowDestroyed(View& view) {
     impl.pending_configure.type = EventType::Nothing;
     impl.pending_expose.type = EventType::Nothing;
     view.last_configure.style &= ~k_view_style_mapped;
-    ClearClipboardAndDrag(impl);
+    ClearClipboardAndDrag(view);
 }
 
 static bool HandleTimerEvent(View& view, XEvent xevent) {
@@ -1563,6 +1650,12 @@ static Status DispatchX11Events(View& view) {
         XNextEvent(display, &xevent);
 
         if (HandleTimerEvent(view, xevent)) continue;
+
+        if (xevent.type == DestroyNotify && view.impl->drag.source != k_x11_none &&
+            xevent.xdestroywindow.window == view.impl->drag.source) {
+            EndDrag(view);
+            continue;
+        }
 
         if (view.impl->window == k_x11_none || xevent.xany.window != view.impl->window) continue;
 
@@ -1630,6 +1723,7 @@ static Status DispatchX11Events(View& view) {
             case EventType::LoopLeave:
             case EventType::DataOffer:
             case EventType::Data:
+            case EventType::DragEnd:
                 // Dispatch the event to the application immediately.
                 status = DispatchEvent(view, event);
                 break;
@@ -1781,7 +1875,6 @@ Status windowing::AcceptOffer(View& view, DataOfferEvent const& offer) {
                               CurrentTime);
             return Status::Success;
 
-        // The data is requested when it's dropped.
         case Clipboard::Drag: impl.drag.accepted = true; return Status::Success;
     }
 
@@ -1846,8 +1939,10 @@ static Span<String> FilePathsFromUriList(String uri_list, Arena& arena) {
     return ToOwnedSpan(paths, arena);
 }
 
-Span<String> windowing::GetDroppedFiles(View& view, Arena& arena) {
-    return FilePathsFromUriList(view.impl->drag.uri_list, arena);
+Optional<Span<String>> windowing::GetDraggedFiles(View& view, Arena& arena) {
+    auto const& drag = view.impl->drag;
+    if (drag.files_state != DragFilesState::Known) return k_nullopt;
+    return FilePathsFromUriList({(char const*)drag.uri_list.data, drag.uri_list.size}, arena);
 }
 
 Status windowing::SetClipboardText(View& view, String text) {
@@ -2016,6 +2111,8 @@ struct TestDropTarget {
     bool accepts;
     u32 num_offers;
     u32 num_data;
+    u32 num_drag_ends;
+    bool files_known_for_offer;
     f64 x;
     f64 y;
     BoundedString<128> path;
@@ -2029,14 +2126,21 @@ static Status TestDropTargetEventHandler(View& view, Event const& event) {
         ++target.num_offers;
         target.x = event.offer.x;
         target.y = event.offer.y;
+        ArenaStartingFixed<1000> arena {Malloc::Instance()};
+        auto const paths = GetDraggedFiles(view, arena);
+        target.files_known_for_offer = paths.HasValue();
+        if (paths)
+            for (auto const path : *paths)
+                AssignTruncating(target.path, path);
         if (target.accepts) return AcceptOffer(view, event.offer);
     }
     if (event.type == EventType::Data && event.data.clipboard == Clipboard::Drag) {
         ++target.num_data;
         ArenaStartingFixed<1000> arena {Malloc::Instance()};
-        for (auto const path : GetDroppedFiles(view, arena))
+        for (auto const path : GetDraggedFiles(view, arena).Value())
             AssignTruncating(target.path, path);
     }
+    if (event.type == EventType::DragEnd) ++target.num_drag_ends;
     return Status::Success;
 }
 
@@ -2129,7 +2233,60 @@ TEST_CASE(TestX11Windowing) {
             SendFromTestSource(source, "XdndDrop", {(long)source.window, 0l, (long)CurrentTime, 0l, 0l});
         };
 
+        auto const own_selection = [&]() {
+            XSetSelectionOwner(source.display,
+                               XInternAtom(source.display, "XdndSelection", False),
+                               source.window,
+                               CurrentTime);
+            XSync(source.display, False);
+        };
+        auto const wait_for_request = [&]() -> Optional<XSelectionRequestEvent> {
+            auto const event = WaitForTestSourceEvent(source, view, SelectionRequest);
+            if (!event) return k_nullopt;
+            return event->xselectionrequest;
+        };
+        auto const reply_to_request = [&](XSelectionRequestEvent const& request, String uris) {
+            if (uris.size)
+                XChangeProperty(source.display,
+                                request.requestor,
+                                request.property,
+                                request.target,
+                                8,
+                                PropModeReplace,
+                                (u8 const*)uris.data,
+                                (int)uris.size);
+            XEvent reply {.type = SelectionNotify};
+            reply.xselection.requestor = request.requestor;
+            reply.xselection.selection = request.selection;
+            reply.xselection.target = request.target;
+            reply.xselection.property = uris.size ? request.property : k_x11_none;
+            reply.xselection.time = request.time;
+            XSendEvent(source.display, request.requestor, False, NoEventMask, &reply);
+            XSync(source.display, False);
+        };
+        auto const update_until = [&](auto condition) {
+            for (auto _ : Range(200)) {
+                Update(view, 0.0);
+                if (condition()) return true;
+                SleepThisThread(5);
+            }
+            return false;
+        };
+        auto const check_finished = [&](bool success) {
+            auto const finished_event = WaitForTestSourceEvent(source, view, ClientMessage);
+            REQUIRE(finished_event);
+            auto const& finished = *finished_event;
+            CHECK_EQ((long)finished.xclient.message_type, atom("XdndFinished"));
+            CHECK_EQ(finished.xclient.data.l[1] & 1, success ? 1l : 0l);
+            CHECK_EQ(finished.xclient.data.l[2], success ? atom("XdndActionCopy") : 0l);
+            CHECK_EQ(target.num_data, success ? 1u : 0u);
+            CHECK_EQ(target.num_drag_ends, 1u);
+            CHECK(view.impl->drag.source == k_x11_none);
+        };
+        constexpr auto k_uris = "file:///a%20b\r\n"_s;
+
         SUBCASE("accepted") {
+            own_selection();
             enter();
             auto const status_event = move_and_get_status(35, 47);
             REQUIRE(status_event);
@@ -2140,52 +2297,88 @@ TEST_CASE(TestX11Windowing) {
             CHECK_EQ(status.xclient.data.l[4], atom("XdndActionCopy"));
             CHECK_EQ(target.x, 5.0);
             CHECK_EQ(target.y, 7.0);
-
-            // Nothing is sent until it's dropped.
             CHECK_EQ(target.num_offers, 1u);
-            CHECK_EQ(target.num_data, 0u);
+            CHECK(!target.files_known_for_offer);
 
-            constexpr auto k_uris = "file:///a%20b\r\n"_s;
-            XSetSelectionOwner(source.display,
-                               XInternAtom(source.display, "XdndSelection", False),
-                               source.window,
-                               CurrentTime);
-            drop();
-            auto const request_event = WaitForTestSourceEvent(source, view, SelectionRequest);
-            REQUIRE(request_event);
-            auto const& request = *request_event;
-            CHECK_EQ((long)request.xselectionrequest.target, atom("text/uri-list"));
+            auto const request = wait_for_request();
+            REQUIRE(request);
+            CHECK_EQ((long)request->target, atom("text/uri-list"));
 
-            bool has_data = true;
-            SUBCASE("with data") {}
-            SUBCASE("source can't convert") { has_data = false; }
+            SUBCASE("files arrive during the drag") {
+                // There's a new offer without the drag moving.
+                reply_to_request(*request, k_uris);
+                CHECK(update_until([&]() { return target.num_offers == 2; }));
+                CHECK(target.files_known_for_offer);
+                CHECK_EQ(String {target.path}, "/a b"_s);
+                CHECK_EQ(target.x, 5.0);
 
-            auto const& r = request.xselectionrequest;
-            if (has_data)
-                XChangeProperty(source.display,
-                                r.requestor,
-                                r.property,
-                                r.target,
-                                8,
-                                PropModeReplace,
-                                (u8 const*)k_uris.data,
-                                (int)k_uris.size);
-            XEvent reply {.type = SelectionNotify};
-            reply.xselection.requestor = r.requestor;
-            reply.xselection.selection = r.selection;
-            reply.xselection.target = r.target;
-            reply.xselection.property = has_data ? r.property : k_x11_none;
-            reply.xselection.time = r.time;
-            XSendEvent(source.display, r.requestor, False, NoEventMask, &reply);
+                REQUIRE(move_and_get_status(36, 47).HasValue());
+                CHECK_EQ(target.num_offers, 3u);
+                CHECK(target.files_known_for_offer);
+                CHECK_EQ(target.num_data, 0u);
+                CHECK_EQ(target.num_drag_ends, 0u);
 
-            auto const finished_event = WaitForTestSourceEvent(source, view, ClientMessage);
-            REQUIRE(finished_event);
-            auto const& finished = *finished_event;
-            CHECK_EQ((long)finished.xclient.message_type, atom("XdndFinished"));
-            CHECK_EQ(finished.xclient.data.l[1] & 1, has_data ? 1l : 0l);
-            CHECK_EQ(finished.xclient.data.l[2], has_data ? atom("XdndActionCopy") : 0l);
-            CHECK_EQ(target.num_data, has_data ? 1u : 0u);
-            if (has_data) CHECK_EQ(String {target.path}, "/a b"_s);
+                target.path = {};
+                drop();
+                check_finished(true);
+                CHECK_EQ(String {target.path}, "/a b"_s);
+            }
+
+            SUBCASE("files arrive after the drop") {
+                drop();
+                CHECK(update_until([&]() { return target.num_drag_ends == 1; }));
+                CHECK_EQ(target.num_data, 0u);
+                reply_to_request(*request, k_uris);
+                check_finished(true);
+                CHECK_EQ(String {target.path}, "/a b"_s);
+            }
+
+            SUBCASE("source only gives the files after the drop") {
+                bool has_data = true;
+                SUBCASE("with data") {}
+                SUBCASE("source can't convert") { has_data = false; }
+
+                reply_to_request(*request, {});
+                CHECK(update_until([&]() { return view.impl->drag.files_state == DragFilesState::Failed; }));
+                drop();
+                auto const second_request = wait_for_request();
+                REQUIRE(second_request);
+                reply_to_request(*second_request, has_data ? k_uris : ""_s);
+                check_finished(has_data);
+            }
+
+            SUBCASE("files arrive after the drag has left") {
+                SendFromTestSource(source, "XdndLeave", {(long)source.window, 0l, 0l, 0l, 0l});
+                CHECK(update_until([&]() { return target.num_drag_ends == 1; }));
+                reply_to_request(*request, k_uris);
+                Update(view, 0.0);
+                CHECK_EQ(target.num_offers, 1u);
+                CHECK_EQ(target.num_data, 0u);
+            }
+        }
+
+        SUBCASE("the source exits during a drag") {
+            auto const drag_window = XCreateSimpleWindow(source.display, root, 0, 0, 10, 10, 0, 0, 0);
+            TestDragSource exiting_source = source;
+            exiting_source.window = drag_window;
+            SendFromTestSource(exiting_source,
+                               "XdndEnter",
+                               {(long)drag_window, 5l << 24, atom("text/uri-list"), 0l, 0l});
+            SendFromTestSource(exiting_source,
+                               "XdndPosition",
+                               {(long)drag_window, 0l, (35l << 16) | 47l, 1000l, atom("XdndActionCopy")});
+            REQUIRE(WaitForTestSourceEvent(exiting_source, view, ClientMessage).HasValue());
+            XDestroyWindow(source.display, drag_window);
+            XSync(source.display, False);
+            CHECK(update_until([&]() { return target.num_drag_ends == 1; }));
+            CHECK(view.impl->drag.source == k_x11_none);
+        }
+
+        SUBCASE("unrealizing during a drag") {
+            enter();
+            REQUIRE(move_and_get_status(35, 47).HasValue());
+            CHECK(Unrealize(view) == Status::Success);
+            CHECK_EQ(target.num_drag_ends, 1u);
         }
 
         SUBCASE("each position is a new decision, and a refused drop is answered") {
@@ -2215,6 +2408,9 @@ TEST_CASE(TestX11Windowing) {
             auto const& status = *status_event;
             CHECK_EQ(status.xclient.data.l[1] & 1, 0l);
             CHECK_EQ(target.num_offers, 0u);
+            SendFromTestSource(source, "XdndLeave", {(long)source.window, 0l, 0l, 0l, 0l});
+            Update(view, 0.0);
+            CHECK_EQ(target.num_drag_ends, 0u);
         }
 
         SUBCASE("more than 3 formats") {
@@ -2243,6 +2439,7 @@ TEST_CASE(TestX11Windowing) {
             SendFromTestSource(source, "XdndLeave", {(long)source.window, 0l, 0l, 0l, 0l});
             Update(view, 0.0);
             CHECK(view.impl->drag.source == k_x11_none);
+            CHECK_EQ(target.num_drag_ends, 1u);
             CHECK_EQ(target.num_data, 0u);
         }
     }

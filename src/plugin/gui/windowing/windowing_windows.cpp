@@ -10,6 +10,7 @@
 
 #include <windows.h>
 //
+#include <ole2.h>
 #include <shellapi.h>
 #include <windowsx.h>
 
@@ -20,12 +21,17 @@
 
 using namespace windowing;
 
+class DropTarget;
+
 struct windowing::ViewInternals {
     HWND hwnd;
     HCURSOR cursor;
     PAINTSTRUCT paint;
-    HDROP dropped_files; // only set while handling a drop
-    bool drop_accepted;
+    DropTarget* drop_target; // null if we're not accepting drops, or if OLE is unavailable
+    DWORD drop_target_thread_id;
+    HDROP dragged_files; // null if there's no drag, or we couldn't get them
+    bool drag_offered; // the handler has been sent an offer, so it needs a DragEnd
+    bool drag_accepted;
     bool mapped;
     bool mouse_tracked;
     bool minimized;
@@ -53,6 +59,8 @@ using SetProcessDpiAwareFunction = BOOL(WINAPI*)();
 static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param);
 
 static void RemoveKeyboardHook(View& view);
+
+static void RevokeDropTarget(View& view);
 
 // For class names and window titles.
 using ScratchArena = ArenaStartingFixed<Kb(1)>;
@@ -150,6 +158,7 @@ Status windowing::Unrealize(View& view) {
     auto& impl = *view.impl;
     if (!impl.hwnd) return Status::Failure;
 
+    RevokeDropTarget(view);
     if (view.stage >= ViewStage::Realized) DispatchSimpleEvent(view, EventType::Unrealize);
 
     view.graphics->destroy(view);
@@ -191,6 +200,7 @@ void windowing::FreeViewInternals(View& view) {
     view.graphics->destroy(view);
 
     RemoveKeyboardHook(view);
+    RevokeDropTarget(view);
     if (view.impl->hwnd) DestroyWindow(view.impl->hwnd);
     Malloc::Instance().Delete(view.impl);
 
@@ -432,40 +442,231 @@ static void HandleCrossing(View& view, EventType type, POINT position) {
     DispatchEvent(view, crossing_event);
 }
 
-static void HandleDroppedFiles(View& view, HDROP drop) {
+static void DispatchDragOffer(View& view, POINT position) {
     auto& impl = *view.impl;
+    impl.drag_accepted = false;
+    impl.drag_offered = true;
+    Event const event {
+        .offer =
+            {
+                .type = EventType::DataOffer,
+                .flags = 0,
+                .time = MessageTimeSeconds(),
+                .x = (f64)position.x,
+                .y = (f64)position.y,
+                .clipboard = Clipboard::Drag,
+            },
+    };
+    DispatchEvent(view, event);
+}
 
-    impl.dropped_files = drop;
-    impl.drop_accepted = false;
+static void DispatchDragEndIfNeeded(View& view) {
+    if (!view.impl->drag_offered) return;
+    view.impl->drag_offered = false;
+    DispatchSimpleEvent(view, EventType::DragEnd);
+}
+
+static void DispatchDroppedFiles(View& view, POINT position) {
+    Event const event {
+        .data =
+            {
+                .type = EventType::Data,
+                .flags = 0,
+                .time = MessageTimeSeconds(),
+                .x = (f64)position.x,
+                .y = (f64)position.y,
+                .clipboard = Clipboard::Drag,
+            },
+    };
+    DispatchEvent(view, event);
+}
+
+// The fallback for when we can't register a DropTarget. It only tells us about the drop.
+static void HandleDropFilesMessage(View& view, HDROP drop) {
+    view.impl->dragged_files = drop;
     DEFER {
-        impl.dropped_files = nullptr;
+        view.impl->dragged_files = nullptr;
         DragFinish(drop);
     };
 
     POINT position = {0, 0};
     DragQueryPoint(drop, &position);
+    DispatchDroppedFiles(view, position);
+}
 
-    Event event {};
-    event.offer = {
-        .type = EventType::DataOffer,
-        .flags = 0,
-        .time = MessageTimeSeconds(),
-        .x = (f64)position.x,
-        .y = (f64)position.y,
-        .clipboard = Clipboard::Drag,
-    };
-    DispatchEvent(view, event);
-    if (!impl.drop_accepted) return;
+// OLE calls these on the thread that registered it, while that thread is processing messages. Getting data
+// from the source processes messages too, so the view can be unrealized during that: then m_view is null.
+class DropTarget final : public IDropTarget {
+  public:
+    explicit DropTarget(View& view) : m_view(&view) {}
 
-    event.data = {
-        .type = EventType::Data,
-        .flags = 0,
-        .time = MessageTimeSeconds(),
-        .x = (f64)position.x,
-        .y = (f64)position.y,
-        .clipboard = Clipboard::Drag,
+    void Detach() {
+        if (m_view) ReleaseFiles();
+        m_view = nullptr;
+    }
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** object) override {
+        if (!object) return E_POINTER;
+        if (iid == __uuidof(IUnknown) || iid == __uuidof(IDropTarget)) {
+            *object = (IDropTarget*)this;
+            AddRef();
+            return S_OK;
+        }
+        *object = nullptr;
+        return E_NOINTERFACE;
+    }
+
+    ULONG STDMETHODCALLTYPE AddRef() override { return (ULONG)InterlockedIncrement(&m_num_references); }
+
+    ULONG STDMETHODCALLTYPE Release() override {
+        auto const num_references = InterlockedDecrement(&m_num_references);
+        if (!num_references) Malloc::Instance().Delete(this);
+        return (ULONG)num_references;
+    }
+
+    HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data_object,
+                                        DWORD,
+                                        POINTL screen_position,
+                                        DWORD* effect) override {
+        AddRef();
+        DEFER { Release(); };
+
+        if (m_view) ReleaseFiles();
+        auto format = k_format;
+        m_has_files = data_object && data_object->QueryGetData(&format) == S_OK;
+        if (m_has_files) GetFiles(*data_object);
+        *effect = Offer(screen_position, *effect);
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE DragOver(DWORD, POINTL screen_position, DWORD* effect) override {
+        AddRef();
+        DEFER { Release(); };
+
+        *effect = Offer(screen_position, *effect);
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE DragLeave() override {
+        AddRef();
+        DEFER { Release(); };
+
+        if (!m_view) return S_OK;
+        DispatchDragEndIfNeeded(*m_view);
+        if (m_view) ReleaseFiles();
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE Drop(IDataObject* data_object,
+                                   DWORD,
+                                   POINTL screen_position,
+                                   DWORD* effect) override {
+        AddRef();
+        DEFER { Release(); };
+
+        auto const can_copy = (*effect & DROPEFFECT_COPY) != 0;
+        *effect = DROPEFFECT_NONE;
+        if (!m_view) return S_OK;
+
+        DispatchDragEndIfNeeded(*m_view);
+
+        // Some sources, such as archive programs, only create the files when they're asked for them after the
+        // drop.
+        if (m_view && m_has_files && data_object && can_copy && m_view->impl->drag_accepted)
+            GetFiles(*data_object);
+
+        if (!m_view) return S_OK;
+        if (can_copy && m_view->impl->drag_accepted && m_view->impl->dragged_files) {
+            DispatchDroppedFiles(*m_view, ClientPosition(screen_position));
+            *effect = DROPEFFECT_COPY;
+        }
+        if (m_view) ReleaseFiles();
+        return S_OK;
+    }
+
+  private:
+    static constexpr FORMATETC k_format {
+        .cfFormat = CF_HDROP,
+        .ptd = nullptr,
+        .dwAspect = DVASPECT_CONTENT,
+        .lindex = -1,
+        .tymed = TYMED_HGLOBAL,
     };
-    DispatchEvent(view, event);
+
+    POINT ClientPosition(POINTL screen_position) const {
+        POINT position {screen_position.x, screen_position.y};
+        ScreenToClient(m_view->impl->hwnd, &position);
+        return position;
+    }
+
+    DWORD Offer(POINTL screen_position, DWORD allowed_effects) {
+        if (!m_view || !m_has_files) return DROPEFFECT_NONE;
+        if (!(allowed_effects & DROPEFFECT_COPY)) {
+            m_view->impl->drag_accepted = false;
+            DispatchDragEndIfNeeded(*m_view);
+            return DROPEFFECT_NONE;
+        }
+        DispatchDragOffer(*m_view, ClientPosition(screen_position));
+        return (m_view && m_view->impl->drag_accepted) ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+    }
+
+    void GetFiles(IDataObject& data_object) {
+        auto format = k_format;
+        STGMEDIUM medium {};
+        if (FAILED(data_object.GetData(&format, &medium))) return;
+        if (!m_view || medium.tymed != TYMED_HGLOBAL) {
+            ReleaseStgMedium(&medium);
+            return;
+        }
+        ReleaseFiles();
+        m_medium = medium;
+        m_view->impl->dragged_files = (HDROP)medium.hGlobal;
+    }
+
+    void ReleaseFiles() {
+        m_view->impl->dragged_files = nullptr;
+        if (m_medium.tymed != TYMED_NULL) ReleaseStgMedium(&m_medium);
+        m_medium = {};
+    }
+
+    LONG m_num_references = 1;
+    View* m_view;
+    bool m_has_files {};
+    STGMEDIUM m_medium {};
+};
+
+static bool RegisterDropTarget(View& view) {
+    auto& impl = *view.impl;
+    ASSERT(!impl.drop_target);
+
+    // This fails if the host has set up this thread to be in COM's multithreaded apartment.
+    if (FAILED(OleInitialize(nullptr))) return false;
+
+    auto const target = Malloc::Instance().New<DropTarget>(view);
+    if (FAILED(RegisterDragDrop(impl.hwnd, target))) {
+        target->Detach();
+        target->Release();
+        OleUninitialize();
+        return false;
+    }
+
+    impl.drop_target = target;
+    impl.drop_target_thread_id = GetCurrentThreadId();
+    return true;
+}
+
+static void RevokeDropTarget(View& view) {
+    auto& impl = *view.impl;
+    if (!impl.drop_target) return;
+
+    DispatchDragEndIfNeeded(view);
+    RevokeDragDrop(impl.hwnd);
+    impl.drop_target->Detach();
+    impl.drop_target->Release();
+    impl.drop_target = nullptr;
+
+    // It's per-thread, so if a host closes us on a different thread there's nothing that we can balance.
+    if (GetCurrentThreadId() == impl.drop_target_thread_id) OleUninitialize();
 }
 
 static LRESULT HandleMessage(View& view, UINT message, WPARAM w_param, LPARAM l_param) {
@@ -547,7 +748,7 @@ static LRESULT HandleMessage(View& view, UINT message, WPARAM w_param, LPARAM l_
             break;
         }
         case WM_ERASEBKGND: return TRUE;
-        case WM_DROPFILES: HandleDroppedFiles(view, (HDROP)w_param); return 0;
+        case WM_DROPFILES: HandleDropFilesMessage(view, (HDROP)w_param); return 0;
         case WM_MOUSEMOVE: {
             POINT position = {GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param)};
 
@@ -860,7 +1061,9 @@ Status windowing::SetSizeHint(View& view, SizeHint hint, u32 width, u32 height) 
 Status windowing::SetAcceptsFileDrops(View& view, bool accepts_file_drops) {
     if (!view.impl->hwnd) return Status::Failure;
 
-    DragAcceptFiles(view.impl->hwnd, accepts_file_drops);
+    RevokeDropTarget(view);
+    auto const use_drop_files_message = accepts_file_drops && !RegisterDropTarget(view);
+    DragAcceptFiles(view.impl->hwnd, use_drop_files_message);
     return Status::Success;
 }
 
@@ -881,16 +1084,15 @@ Status windowing::AcceptOffer(View& view, DataOfferEvent const& offer) {
             return DispatchEvent(view, data_event);
         }
 
-        // The data is sent when the offer has been handled.
-        case Clipboard::Drag: view.impl->drop_accepted = true; return Status::Success;
+        case Clipboard::Drag: view.impl->drag_accepted = true; return Status::Success;
     }
 
     return Status::BadParameter;
 }
 
-Span<String> windowing::GetDroppedFiles(View& view, Arena& arena) {
-    auto const drop = view.impl->dropped_files;
-    if (!drop) return {};
+Optional<Span<String>> windowing::GetDraggedFiles(View& view, Arena& arena) {
+    auto const drop = view.impl->dragged_files;
+    if (!drop) return k_nullopt;
 
     auto const paths = arena.Alloc<String>(DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0));
     usize num_paths = 0;

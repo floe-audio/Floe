@@ -64,8 +64,9 @@ struct windowing::ViewInternals {
     bool mouse_tracked;
     id key_event_monitor;
     KeyboardEventFilter keyboard_event_filter;
+    bool drag_offered; // the handler has been sent an offer, so it needs a DragEnd
     bool drag_accepted;
-    NSArray* dropped_urls; // only set while handling a drop
+    NSPasteboard* drag_pasteboard; // only set while handling a drag event
 };
 
 // Casting a float that's out of the integer's range, or NaN, is undefined behaviour.
@@ -315,6 +316,12 @@ static bool FlagDiffers(Mods lhs, Mods rhs, Mods mask) { return (lhs & mask) != 
 // =========================================================================================================
 // Wrapper view
 // =========================================================================================================
+
+static void DispatchDragEndIfNeeded(View& view) {
+    if (!view.impl->drag_offered) return;
+    view.impl->drag_offered = false;
+    DispatchSimpleEvent(view, EventType::DragEnd);
+}
 
 @implementation WRAPPER_VIEW_CLASS {
   @public
@@ -838,8 +845,16 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
 
 - (NSDragOperation)offerDrag:(id<NSDraggingInfo>)sender {
     // We're only a destination after SetAcceptsFileDrops(), and only for files.
-    windowing_view->impl->drag_accepted = false;
-    if (!([sender draggingSourceOperationMask] & NSDragOperationCopy)) return NSDragOperationNone;
+    auto& impl = *windowing_view->impl;
+    impl.drag_accepted = false;
+    if (!([sender draggingSourceOperationMask] & NSDragOperationCopy)) {
+        DispatchDragEndIfNeeded(*windowing_view);
+        return NSDragOperationNone;
+    }
+
+    impl.drag_offered = true;
+    impl.drag_pasteboard = [sender draggingPasteboard];
+    DEFER { impl.drag_pasteboard = nil; };
 
     auto const position =
         NsPointFromPoints(*windowing_view, [self convertPoint:[sender draggingLocation] fromView:nil]);
@@ -856,7 +871,7 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
     };
     DispatchEvent(*windowing_view, offer_event);
 
-    return windowing_view->impl->drag_accepted ? NSDragOperationCopy : NSDragOperationNone;
+    return impl.drag_accepted ? NSDragOperationCopy : NSDragOperationNone;
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
@@ -867,19 +882,25 @@ static void DispatchTextEvents(WRAPPER_VIEW_CLASS* wrapper_view, NSEvent* event,
     return [self offerDrag:sender];
 }
 
+- (void)draggingExited:(id<NSDraggingInfo>)sender {
+    windowing_view->impl->drag_accepted = false;
+    DispatchDragEndIfNeeded(*windowing_view);
+}
+
+// Covers a drag that ends over us without being dropped, such as by pressing escape.
+- (void)draggingEnded:(id<NSDraggingInfo>)sender {
+    windowing_view->impl->drag_accepted = false;
+    DispatchDragEndIfNeeded(*windowing_view);
+}
+
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
     auto& impl = *windowing_view->impl;
+    DispatchDragEndIfNeeded(*windowing_view);
     if (!impl.drag_accepted) return NO;
     impl.drag_accepted = false;
 
-    // There's an item on the pasteboard for each file.
-    NSArray* const urls =
-        [[sender draggingPasteboard] readObjectsForClasses:@[ [NSURL class] ]
-                                                   options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
-    if (![urls count]) return NO;
-
-    impl.dropped_urls = urls;
-    DEFER { impl.dropped_urls = nil; };
+    impl.drag_pasteboard = [sender draggingPasteboard];
+    DEFER { impl.drag_pasteboard = nil; };
 
     auto const position =
         NsPointFromPoints(*windowing_view, [self convertPoint:[sender draggingLocation] fromView:nil]);
@@ -1268,6 +1289,7 @@ Status windowing::Unrealize(View& view) {
     // We can have native views without being realized: if Realize() failed part-way, or if AppKit threw an
     // exception during a previous Unrealize(), as it does when a host closes us off the main thread
     // (FLOE-F4).
+    DispatchDragEndIfNeeded(view);
     if (view.stage >= ViewStage::Realized) DispatchSimpleEvent(view, EventType::Unrealize);
 
     view.graphics->destroy(view);
@@ -1560,6 +1582,7 @@ Status windowing::SendEvent(View& view, Event const& event) {
         case EventType::LoopEnter:
         case EventType::LoopLeave:
         case EventType::DataOffer:
+        case EventType::DragEnd:
         case EventType::Data: break;
     }
 
@@ -1793,8 +1816,15 @@ MutableString windowing::GetPastedText(View&, Allocator& allocator) {
     return text ? allocator.Clone(FromNullTerminated(text)) : MutableString {};
 }
 
-Span<String> windowing::GetDroppedFiles(View& view, Arena& arena) {
-    auto const urls = view.impl->dropped_urls;
+Optional<Span<String>> windowing::GetDraggedFiles(View& view, Arena& arena) {
+    if (!view.impl->drag_pasteboard) return k_nullopt;
+
+    // There's an item on the pasteboard for each file.
+    NSArray* const urls =
+        [view.impl->drag_pasteboard readObjectsForClasses:@[ [NSURL class] ]
+                                                  options:@{
+                                                      NSPasteboardURLReadingFileURLsOnlyKey : @YES
+                                                  }];
     auto const paths = arena.Alloc<String>([urls count]);
     usize num_paths = 0;
 

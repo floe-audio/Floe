@@ -29,6 +29,7 @@ enum class ViewportLayer : u8 {
     Errors,
     Notifications,
     PackageInstallDialogs,
+    FileDrag,
     DeveloperPanel,
 };
 

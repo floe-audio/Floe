@@ -38,6 +38,7 @@ char const* EventTypeName(EventType type) {
         case EventType::LoopLeave: return "LoopLeave";
         case EventType::DataOffer: return "DataOffer";
         case EventType::Data: return "Data";
+        case EventType::DragEnd: return "DragEnd";
     }
     return "";
 }
@@ -212,7 +213,8 @@ Status PreRealize(View const& view) {
 
 Status DispatchSimpleEvent(View& view, EventType type) {
     ASSERT(type == EventType::Realize || type == EventType::Unrealize || type == EventType::Update ||
-           type == EventType::Close || type == EventType::LoopEnter || type == EventType::LoopLeave);
+           type == EventType::Close || type == EventType::LoopEnter || type == EventType::LoopLeave ||
+           type == EventType::DragEnd);
 
     Event const event {.any = {.type = type, .flags = 0}};
     return DispatchEvent(view, event);
@@ -282,7 +284,8 @@ Status DispatchEvent(View& view, Event const& event) {
         case EventType::LoopEnter:
         case EventType::LoopLeave:
         case EventType::DataOffer:
-        case EventType::Data: event_status = view.event_func(view, event); break;
+        case EventType::Data:
+        case EventType::DragEnd: event_status = view.event_func(view, event); break;
     }
 
     return event_status != Status::Success ? event_status : leave_status;

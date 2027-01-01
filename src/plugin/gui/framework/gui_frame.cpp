@@ -72,7 +72,8 @@ void GuiFrameInput::Reset() {
     keys = {};
     clipboard_text = {};
     Clear(input_utf32_chars);
-    dropped_files.Clear();
+    dropped_files = {};
+    file_drag = k_nullopt;
     file_picker_results = {};
 }
 

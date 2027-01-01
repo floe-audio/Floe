@@ -725,6 +725,8 @@ void GuiUpdate(GuiState& g) {
                                   g.prefs,
                                   g.file_trasher);
 
+    if (frame_input.file_drag) DoFileDragOverlay(g.builder, g.engine, *frame_input.file_drag);
+
     DoDeveloperPanel(g.dev_gui);
 
     MaybeFireScreenshot(g);

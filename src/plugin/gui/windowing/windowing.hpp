@@ -93,6 +93,10 @@ enum class EventType : u8 {
     LoopLeave, // AnyEvent.
     DataOffer, // DataOfferEvent.
     Data, // DataEvent.
+
+    // AnyEvent. Counterpart to the DataOffer events of a drag: it's no longer over the view because it left,
+    // was cancelled or was dropped. An accepted drop is followed by a Data event.
+    DragEnd,
 };
 
 char const* EventTypeName(EventType type);
@@ -371,7 +375,8 @@ enum class Clipboard : u8 {
 // A clipboard has data of its kind present. While handling this event, it can be accepted with AcceptOffer().
 //
 // For a drag, this is sent repeatedly as it moves over the view, and each offer is a new decision: it's
-// refused unless it's accepted. On Windows it's only sent once, when the files are dropped.
+// refused unless it's accepted. GetDraggedFiles() says which files they are. A DragEnd event follows the last
+// one.
 struct DataOfferEvent {
     EventType type;
     EventFlags flags;
@@ -382,7 +387,7 @@ struct DataOfferEvent {
 };
 
 // Sent after accepting a data offer, when the data is ready. It only lasts as long as this event is being
-// handled: get it with GetPastedText() or GetDroppedFiles().
+// handled: get it with GetPastedText() or GetDraggedFiles().
 struct DataEvent {
     EventType type;
     EventFlags flags;
@@ -612,6 +617,9 @@ Status Paste(View& view);
 //
 // X11: a drag goes to the outermost window that supports drag and drop, so an embedded view gets nothing if
 // the host's own window supports it.
+//
+// Windows: if the thread can't use OLE because of how the host set it up, there are no DataOffer events for
+// drags, and a Data event is sent for every drop.
 Status SetAcceptsFileDrops(View& view, bool accepts_file_drops);
 
 // Must be called while handling a DataOffer event. When the data is available, a Data event is sent: for a
@@ -625,8 +633,10 @@ Status SetClipboardText(View& view, String text);
 // Must be called while handling a Data event for Clipboard::General. Returns an empty string if it fails.
 MutableString GetPastedText(View& view, Allocator& allocator);
 
-// Must be called while handling a Data event for Clipboard::Drag. Returns the paths of the files and folders.
-Span<String> GetDroppedFiles(View& view, Arena& arena);
+// Must be called while handling a DataOffer or Data event for Clipboard::Drag. Returns the paths of the files
+// and folders. It's null if they aren't known yet, which is only possible for a DataOffer: on X11 there's
+// another offer when they arrive.
+Optional<Span<String>> GetDraggedFiles(View& view, Arena& arena);
 
 // Changes the system cursor that is displayed when the pointer is inside the view. Returns BadParameter if
 // the cursor is invalid, Unsupported if setting the cursor is not supported on this system, or another error

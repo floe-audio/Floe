@@ -167,7 +167,14 @@ struct GuiFrameInput {
 
     // Paths of the files and folders that were dropped on the window from another program. Cleared every
     // frame.
-    ArenaAppendList<String> dropped_files {};
+    Span<String const> dropped_files {};
+
+    // Files and folders that are being dragged over the window from another program. Null if there's no drag.
+    struct FileDrag {
+        f32x2 pos;
+        Optional<Span<String const>> paths; // Null if we don't know them yet.
+    };
+    Optional<FileDrag> file_drag {};
 
     BoundedString<64> requested_screenshot_id_name {};
     BoundedString<256> requested_screenshot_output_path {};
@@ -191,6 +198,7 @@ struct GuiFrameInput {
 
     // internal
     Arena event_arena {Malloc::Instance(), 256};
+    Arena file_drag_arena {Malloc::Instance()};
 };
 
 struct MouseTrackedRect {

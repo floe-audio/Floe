@@ -14,6 +14,7 @@
 
 #include "clap_interface/plugin.hpp"
 #include "engine/engine.hpp"
+#include "gui/core/gui_dropped_files.hpp"
 #include "gui/core/gui_prefs.hpp"
 #include "gui/core/gui_screenshot.hpp"
 #include "gui/core/gui_state.hpp"
@@ -562,16 +563,43 @@ static void DestroyRenderer(AppWindow& window) {
     }
 }
 
+// This is called for every movement of the drag. Nothing we draw depends on the position, so it only needs a
+// new frame when the drag begins and when we find out which files they are.
+static bool EventFileDragOffer(AppWindow& window, windowing::DataOfferEvent const& data_offer) {
+    if (!window.gui) return false;
+    auto& frame_state = window.frame_state;
+    bool needs_frame = false;
+
+    if (!frame_state.file_drag) {
+        frame_state.file_drag_arena.Reset();
+        frame_state.file_drag.Emplace();
+        needs_frame = true;
+    }
+    auto& file_drag = *frame_state.file_drag;
+    file_drag.pos = {(f32)data_offer.x, (f32)data_offer.y};
+
+    if (!file_drag.paths) {
+        if (auto const paths = windowing::GetDraggedFiles(*window.view, frame_state.file_drag_arena)) {
+            file_drag.paths = *paths;
+            needs_frame = true;
+        }
+    }
+
+    if (CanDropFiles(window.gui->engine, file_drag.paths)) windowing::AcceptOffer(*window.view, data_offer);
+    return needs_frame;
+}
+
+static bool EventDragEnd(AppWindow& window) {
+    if (!window.frame_state.file_drag) return false;
+    window.frame_state.file_drag = k_nullopt;
+    return true;
+}
+
 // Data offer is where we decide if we want to accept data from the OS.
 static bool EventDataOffer(AppWindow& window, windowing::DataOfferEvent const& data_offer) {
-    windowing::AcceptOffer(*window.view, data_offer);
-
     switch (data_offer.clipboard) {
-        case windowing::Clipboard::General: return true;
-
-        // We don't find out which files they are until they're dropped, so we accept any. This is called for
-        // every movement of the drag, and nothing we draw depends on it, so there's no need for a new frame.
-        case windowing::Clipboard::Drag: return false;
+        case windowing::Clipboard::General: windowing::AcceptOffer(*window.view, data_offer); return true;
+        case windowing::Clipboard::Drag: return EventFileDragOffer(window, data_offer);
     }
     return false;
 }
@@ -585,8 +613,8 @@ static bool EventData(AppWindow& window, windowing::DataEvent const& data_event)
             frame_state.clipboard_text = windowing::GetPastedText(*window.view, arena);
             return frame_state.clipboard_text.size != 0;
         case windowing::Clipboard::Drag:
-            for (auto const path : windowing::GetDroppedFiles(*window.view, arena))
-                frame_state.dropped_files.Append(arena, path);
+            if (auto const paths = windowing::GetDraggedFiles(*window.view, arena))
+                frame_state.dropped_files = *paths;
             return frame_state.dropped_files.size != 0;
     }
     return false;
@@ -629,7 +657,7 @@ static void ClearImpermanentState(GuiFrameInput& frame_state) {
     }
 
     frame_state.file_picker_results = {};
-    frame_state.dropped_files.Clear();
+    frame_state.dropped_files = {};
     frame_state.input_utf32_chars = {};
     frame_state.mouse_scroll_delta_in_lines = 0;
     frame_state.clipboard_text = {};
@@ -993,6 +1021,11 @@ static windowing::Status EventHandler(windowing::View& view, windowing::Event co
 
             case windowing::EventType::Data: {
                 post_redisplay = EventData(window, event.data);
+                break;
+            }
+
+            case windowing::EventType::DragEnd: {
+                post_redisplay = EventDragEnd(window);
                 break;
             }
 

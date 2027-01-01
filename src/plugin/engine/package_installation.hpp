@@ -191,7 +191,8 @@ struct ManagedInstallJob {
 // the main thread or a worker thread. We use a data structure that does not reallocate memory, so that we can
 // safely push more jobs onto the list from the main thread, and give the worker thread a reference to the
 // job.
-using InstallJobs = BoundedList<ManagedInstallJob, 16>;
+constexpr usize k_max_install_jobs = 16;
+using InstallJobs = BoundedList<ManagedInstallJob, k_max_install_jobs>;
 
 // [main thread]
 void AddJob(InstallJobs& jobs, CreateJobOptions const& options);

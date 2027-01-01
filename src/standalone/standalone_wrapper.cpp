@@ -477,7 +477,8 @@ static windowing::Status OnEvent(windowing::View& view, windowing::Event const& 
         case windowing::EventType::LoopEnter:
         case windowing::EventType::LoopLeave:
         case windowing::EventType::DataOffer:
-        case windowing::EventType::Data: break;
+        case windowing::EventType::Data:
+        case windowing::EventType::DragEnd: break;
     }
     return windowing::Status::Success;
 }
