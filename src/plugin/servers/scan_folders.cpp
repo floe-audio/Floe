@@ -37,9 +37,9 @@ DoLibraryReading(String path, Arena& lib_arena, ScanFolders::ShouldReadLibrary c
         // It will be more efficient to just load the whole Lua into memory.
         auto const data = TRY_H(ReadEntireFile(path, scratch_arena)).ToConstByteSpan();
         path_or_memory = data;
-        LogInfo(ModuleName::SampleLibraryServer, "reading Lua library ({} Kb)", data.size / 1024);
+        LogDebug(ModuleName::SampleLibraryServer, "reading Lua library ({} Kb)", data.size / 1024);
     } else {
-        LogInfo(ModuleName::SampleLibraryServer, "reading MDATA library");
+        LogDebug(ModuleName::SampleLibraryServer, "reading MDATA library");
     }
 
     auto reader = TRY_H(Reader::FromPathOrMemory(path_or_memory));

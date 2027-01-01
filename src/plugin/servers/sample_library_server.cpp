@@ -50,7 +50,10 @@ static bool UpdateLibraryJobs(Server& server, Arena& scratch_arena, Optional<Dir
     [[maybe_unused]] u64 libraries_hash_before {};
     if constexpr (!PRODUCTION_BUILD) libraries_hash_before = libraries_hash();
 
+    usize num_results_handled = 0;
+
     while (auto const r = PopCompletedScanFolderResult(server.scan_folders)) {
+        ++num_results_handled;
         auto const error_id = HashMultiple(Array {"sls-scan-folder"_s, r->path});
 
         if (!r->outcome.HasError()) {
@@ -69,6 +72,7 @@ static bool UpdateLibraryJobs(Server& server, Arena& scratch_arena, Optional<Dir
     }
 
     while (auto r = PopCompletedLibraryReadResult(server.scan_folders)) {
+        ++num_results_handled;
         if (!r->library) continue; // The library was a duplicate.
 
         auto const& outcome = *r->library;
@@ -341,7 +345,14 @@ static bool UpdateLibraryJobs(Server& server, Arena& scratch_arena, Optional<Dir
         }
     }
 
-    return !TryMarkScanningComplete(server.scan_folders);
+    auto const scanning_complete = TryMarkScanningComplete(server.scan_folders);
+    if (scanning_complete && num_results_handled) {
+        usize num_libraries = 0;
+        for (auto const& _ : server.libraries)
+            ++num_libraries;
+        LogInfo(ModuleName::SampleLibraryServer, "library scan complete: {} libraries", num_libraries);
+    }
+    return !scanning_complete;
 }
 
 static Optional<DirectoryWatcher> CreateDirectoryWatcher(ThreadsafeErrorNotifications& error_notifications) {
