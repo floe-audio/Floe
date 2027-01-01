@@ -876,7 +876,8 @@ static void UpdateAndRender(AppWindow& window) {
                                     3,
                                     shot->rgb.data,
                                     shot->size.width * 3)) {
-                    LogError(ModuleName::Gui, "Failed to write the screenshot to {}", path);
+                    LogError(ModuleName::Gui, "Failed to write the screenshot");
+                    LogDebug(ModuleName::Gui, "Screenshot path: {}", path);
                     failed = true;
                 } else {
                     LogInfo(ModuleName::Gui, "Saved screenshot");

@@ -892,10 +892,8 @@ void MaybeFireScreenshot(GuiState& g) {
     for (auto* notifications :
          Array {&g.engine.error_notifications, &g.shared_engine_systems.error_notifications})
         notifications->ForEach([](ThreadsafeErrorNotifications::Item const& error) {
-            LogWarning(ModuleName::Gui,
-                       "The screenshot has an error showing over the GUI: {}. {}",
-                       error.title,
-                       error.message);
+            LogWarning(ModuleName::Gui, "The screenshot has an error showing over the GUI: {}", error.title);
+            LogDebug(ModuleName::Gui, "{}", error.message);
             return ThreadsafeErrorNotifications::ItemIterationResult::Continue;
         });
 
