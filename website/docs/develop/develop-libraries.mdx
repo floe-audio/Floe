@@ -211,9 +211,14 @@ Here are some guidelines for levels:
 - Impulse responses should be normalised by their energy (power) levels: `signet my-impulses norm -100 --mode energy --independently && signet my-impulses norm 0`. Or if not using Signet, then adjust their levels so that they feel similar to the volume levels of Floe's built-in IRs.
 
 ### Sample rate, bit depth, and file format
-Floe only supports FLAC and WAV files. We recommend using FLAC for your samples. It's lossless and can reduce the file size by 50% to 70% compared to WAV. Floe loads FLAC files very quickly.
+Floe supports FLAC, WAV, AIFF, MP3 and OGG files. We recommend using FLAC for your samples. It's lossless and can reduce the file size by 50% to 70% compared to WAV. Floe loads FLAC files very quickly.
 
 We find 44.1 kHz and 16-bit is often a perfectly reasonable choice. 48 kHz and 24-bit might also be appropriate in certain cases. FLAC also supports bit-depths between 16 and 24 bits (such as 20-bit). Floe supports these too.
+
+MP3 and OGG files are smaller to download, but lower quality. They don't use less memory, because Floe decodes every sample when it loads. If you use them, keep these points in mind:
+- OGG files must contain Vorbis audio. Opus isn't supported.
+- For MP3, use an encoder that writes a LAME tag, as LAME and FFmpeg do by default. The tag says how much silence the encoder added. Without it, Floe can't remove the silence, so the sample starts late and its loop points are wrong.
+- Compression slightly changes the waveform around loop points. Listen for clicks, and add a short loop crossfade if you hear any.
 
 ### Volume envelopes of samples
 Floe blurs the line between a sampler and a sample-based synthesizer. It has lots of parameters for manipulating the sound in real-time.
