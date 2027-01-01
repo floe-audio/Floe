@@ -62,7 +62,9 @@ LogRingBuffer::Snapshot LogRingBuffer::TakeSnapshot() {
     mutex.Lock();
     DEFER { mutex.Unlock(); };
 
-    auto const size = write - read;
+    // The cast is needed because u16 subtraction is done as int, which goes negative once 'write' has
+    // wrapped.
+    auto const size = (decltype(write))(write - read);
     if (size == 0) return {};
 
     Snapshot snapshot {};
@@ -492,6 +494,20 @@ TEST_CASE(TestLogRingBuffer) {
             if (!message) break;
             CHECK_EQ(message->message, "abcdefghijklmnopqrstuvwxyz"_s);
         }
+    }
+
+    SUBCASE("snapshot when the indexes have wrapped") {
+        // Enough to take the u16 write index just past its limit while the read index is still below it.
+        constexpr String k_message = "abcdefghijklmnopqrstuvwxyz";
+        for (auto _ : Range(2000))
+            ring.Write(k_message);
+        REQUIRE(ring.write < ring.read);
+        snapshot = ring.TakeSnapshot();
+        while (auto const message = snapshot.Next(pos)) {
+            CHECK_EQ(message->message, k_message);
+            ++count;
+        }
+        CHECK_EQ(count, LogRingBuffer::k_buffer_size / (k_message.size + 1 + sizeof(u64)));
     }
 
     SUBCASE("randomly add strings") {
