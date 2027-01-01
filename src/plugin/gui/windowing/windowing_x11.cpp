@@ -520,6 +520,10 @@ Status windowing::Realize(View& view) {
                              (XIM) nullptr);
     }
 
+    // The Realize handler can use the window from another connection, as the Vulkan renderer does, so the X
+    // server must already know about it.
+    XSync(display, False);
+
     auto const status = DispatchSimpleEvent(view, EventType::Realize);
 
     // Arrow is the recorded cursor from creation, but it has to be applied to the new window.

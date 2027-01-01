@@ -543,10 +543,9 @@ static void CreateRenderer(AppWindow& window) {
     ZoneScoped;
     auto renderer = CreateNewRenderer(window.renderer_backend);
 
-    auto const outcome = window.offscreen ? renderer->Init(GetSize(window), nullptr, nullptr)
-                                          : renderer->Init(GetSize(window),
-                                                           (void*)windowing::GetNativeView(*window.view),
-                                                           windowing::GetNativeDisplay(*window.view));
+    auto const outcome = window.offscreen
+                             ? renderer->Init(GetSize(window), nullptr)
+                             : renderer->Init(GetSize(window), (void*)windowing::GetNativeView(*window.view));
     if (outcome.HasError()) {
         LogError(ModuleName::Gui, "Failed to init renderer: {}", outcome.Error());
         delete renderer;
@@ -755,8 +754,6 @@ static void UpdateAndRender(AppWindow& window) {
     }
     window.frame_skipped = false;
 
-    auto const native_window = window.offscreen ? nullptr : (void*)windowing::GetNativeView(*window.view);
-
     if (window.frame_state.window_size != window_size) {
         // When Floe resizes, all graphics scale up. Resizing is really 'rescaling'. Therefore, we delete our
         // textures if the window size changes so fonts/images are more appropriate for the new window size.
@@ -766,13 +763,11 @@ static void UpdateAndRender(AppWindow& window) {
 
         // We notify the renderer of the resize here because it gives the renderer freer scope in this
         // Expose event rather than in a Configure event (where some graphics usage might be invalid).
-        window.renderer->OnResize(window_size, native_window);
+        window.renderer->OnResize(window_size);
     }
 
     window.frame_state.renderer = window.renderer;
-    window.frame_state.native_window = native_window;
     window.frame_state.window_size = window_size;
-    window.frame_state.windowing_view = window.view;
     window.frame_state.window_scale = {
         .scale_factor = window.size_state.configured_physical_size ? window.size_state.configured_scale_factor
                                                                    : ScaleFactor(window),
@@ -837,10 +832,7 @@ static void UpdateAndRender(AppWindow& window) {
         ZoneNamedN(render, "render", true);
         auto const wants_next_frame =
             window.last_result.wants.update_interval >= GuiFrameOutput::UpdateInterval::Animate;
-        auto o = window.renderer->Render(window.last_result.draw_lists,
-                                         window_size,
-                                         window.frame_state.native_window,
-                                         wants_next_frame);
+        auto o = window.renderer->Render(window.last_result.draw_lists, window_size, wants_next_frame);
         window.last_render_time = TimePoint::Now();
         window.last_frame_wanted_next = wants_next_frame;
         SyncDisplayTimer(window, wants_next_frame);

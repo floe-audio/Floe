@@ -71,10 +71,9 @@ ErrorCodeOr<void> CheckGLError(String function) {
 struct OpenGLRenderer : public Renderer {
     OpenGLRenderer() : Renderer((TextureHandle)0) {}
 
-    ErrorCodeOr<void> Init(UiSize, void* native_window, void* native_display) override {
+    ErrorCodeOr<void> Init(UiSize, void* native_window) override {
         Trace(ModuleName::Gui);
         ASSERT(native_window != nullptr);
-        (void)native_display;
 
         glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_size);
         if (CheckGLError("get max texture size").HasError()) max_texture_size = 99999;
@@ -101,7 +100,7 @@ struct OpenGLRenderer : public Renderer {
         DestroyFontTexture();
     }
 
-    void OnResize(UiSize, void*) override {}
+    void OnResize(UiSize) override {}
 
     ErrorCodeOr<void> CreateFontTexture(FontAtlas& atlas) override {
         ZoneScoped;
@@ -165,7 +164,7 @@ struct OpenGLRenderer : public Renderer {
         }
     }
 
-    ErrorCodeOr<void> Render(Span<DrawList*> draw_lists, UiSize window_size, void*, bool) override {
+    ErrorCodeOr<void> Render(Span<DrawList*> draw_lists, UiSize window_size, bool) override {
         ZoneScoped;
         TracyGpuZone("Render");
         if (draw_lists.size == 0) return k_success;

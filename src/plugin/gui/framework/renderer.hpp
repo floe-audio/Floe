@@ -41,7 +41,8 @@ struct Renderer {
     Renderer(TextureHandle invalid_texture) : invalid_texture(invalid_texture) {}
     virtual ~Renderer() {}
 
-    virtual ErrorCodeOr<void> Init(UiSize size, void* native_window, void* native_display) = 0;
+    // native_window is a windowing::NativeView, or null to draw offscreen.
+    virtual ErrorCodeOr<void> Init(UiSize size, void* native_window) = 0;
     virtual void Deinit() = 0;
 
     // False while the window's previous frame is unfinished, when Render would have to wait for it. Check
@@ -51,7 +52,7 @@ struct Renderer {
     // True if the last frame never reached the window, in which case it needs drawing again.
     virtual bool FrameWasLost() { return false; }
 
-    virtual void OnResize(UiSize size, void* native_display) = 0;
+    virtual void OnResize(UiSize size) = 0;
 
     // The application must build the font atlas first, and then call this.
     virtual ErrorCodeOr<void> CreateFontTexture(FontAtlas& atlas) = 0;
@@ -64,7 +65,7 @@ struct Renderer {
     // wants_next_frame: if PacesFrames(), the renderer asks the window to draw again as soon as the display
     // is ready for another frame.
     virtual ErrorCodeOr<void>
-    Render(Span<DrawList*> draw_lists, UiSize window_size, void* native_window, bool wants_next_frame) = 0;
+    Render(Span<DrawList*> draw_lists, UiSize window_size, bool wants_next_frame) = 0;
 
     // Whether Render() can ask for the next frame in time with the display, in which case the application
     // shouldn't use its own timer to animate.

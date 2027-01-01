@@ -298,7 +298,7 @@ struct D3d11Buffer {
 struct D3d11Renderer : public NativeRenderer {
     ~D3d11Renderer() override { Deinit(); }
 
-    ErrorCodeOr<void> Init(UiSize size, void* native_window, void*) override {
+    ErrorCodeOr<void> Init(UiSize size, void* native_window) override {
         ZoneScoped;
         Trace(ModuleName::Gui);
         ASSERT(!device);

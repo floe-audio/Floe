@@ -78,10 +78,9 @@ static constexpr ErrorCodeCategory k_d3d_error_category = {
 struct Direct3D9Renderer : public Renderer {
     Direct3D9Renderer() : Renderer((TextureHandle)(uintptr) nullptr) {}
 
-    ErrorCodeOr<void> Init(UiSize, void* hwnd, void* hmodule) override {
+    ErrorCodeOr<void> Init(UiSize, void* hwnd) override {
         Trace(ModuleName::Gui);
         ASSERT(hwnd);
-        (void)hmodule;
 
         render_count = 0;
         d3d = Direct3DCreate9(D3D_SDK_VERSION);
@@ -154,7 +153,7 @@ struct Direct3D9Renderer : public Renderer {
         d3d = nullptr;
     }
 
-    void OnResize(UiSize size, void*) override {
+    void OnResize(UiSize size) override {
         ASSERT(device);
 
         present_params.BackBufferWidth = size.width;
@@ -306,7 +305,7 @@ struct Direct3D9Renderer : public Renderer {
         }
     }
 
-    ErrorCodeOr<void> Render(Span<DrawList*> draw_lists, UiSize window_size, void*, bool) override {
+    ErrorCodeOr<void> Render(Span<DrawList*> draw_lists, UiSize window_size, bool) override {
         ZoneScoped;
         auto constexpr k_fvf = D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1;
 

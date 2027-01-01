@@ -265,7 +265,7 @@ static void DrawAndPresent(void* context) {
 struct MetalRenderer : public NativeRenderer {
     ~MetalRenderer() override { Deinit(); }
 
-    ErrorCodeOr<void> Init(UiSize size, void* native_window, void*) override {
+    ErrorCodeOr<void> Init(UiSize size, void* native_window) override {
         ZoneScoped;
         Trace(ModuleName::Gui);
         ASSERT(!device);

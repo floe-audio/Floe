@@ -25,10 +25,6 @@
 //
 #include <vulkan/vulkan_xcb.h>
 
-// The windowing layer's connection, which created the window. X11's headers define lots of common names.
-using Display = struct _XDisplay; // NOLINT(bugprone-reserved-identifier)
-extern "C" int XSync(Display*, int discard);
-
 alignas(u32) static constexpr u8 k_vertex_spirv[] = {
 #embed "../shaders/generated/VertexMain.spv"
 };
@@ -1049,14 +1045,13 @@ struct SwapchainImage {
 struct VulkanRenderer : public NativeRenderer {
     ~VulkanRenderer() override { Deinit(); }
 
-    ErrorCodeOr<void> Init(UiSize size, void* native_window_arg, void* native_display_arg) override {
+    ErrorCodeOr<void> Init(UiSize size, void* native_window_arg) override {
         ZoneScoped;
         Trace(ModuleName::Gui);
         ASSERT(!device);
         ASSERT(size.width && size.height);
 
         native_window = native_window_arg;
-        native_display = native_display_arg;
         window_size = size;
         TRY(RecoverDevice());
 
@@ -1269,8 +1264,6 @@ struct VulkanRenderer : public NativeRenderer {
         }
 
         if (!device->can_present) return GraphicsError("Vulkan can't draw to windows here");
-        // Make sure that the X server knows about the window, which was created on another connection.
-        XSync((Display*)native_display, 0);
         window_thread->window = (xcb_window_t)(uintptr)native_window;
         VkXcbSurfaceCreateInfoKHR const surface_info {
             .sType = VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR,
@@ -1881,7 +1874,6 @@ struct VulkanRenderer : public NativeRenderer {
 
     VulkanDevice* device {};
     void* native_window {}; // Null when offscreen.
-    void* native_display {};
     UiSize window_size {};
     TargetFormat const* target_format {};
 

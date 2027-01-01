@@ -37,8 +37,7 @@ struct NativeRenderer : public Renderer {
 
     bool ReadyForFrame() final;
     bool FrameWasLost() final;
-    ErrorCodeOr<void>
-    Render(Span<DrawList*> draw_lists, UiSize window_size, void* native_window, bool wants_next_frame) final;
+    ErrorCodeOr<void> Render(Span<DrawList*> draw_lists, UiSize window_size, bool wants_next_frame) final;
     Optional<ScreenshotPixels>
     Screenshot(Span<DrawList*> draw_lists, Optional<Rect> region, UiSize window_size, Allocator& arena) final;
 
@@ -47,7 +46,7 @@ struct NativeRenderer : public Renderer {
     ErrorCodeOr<TextureHandle> CreateTexture(TexturePixels pixels) final;
 
     // RenderFrame() notices the new size.
-    void OnResize(UiSize, void*) final {}
+    void OnResize(UiSize) final {}
 
     // Lets go of the device if it's lost, and gets another.
     virtual ErrorCodeOr<void> RecoverDevice() = 0;

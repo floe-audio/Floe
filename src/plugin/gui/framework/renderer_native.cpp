@@ -39,7 +39,7 @@ bool NativeRenderer::FrameWasLost() {
 }
 
 ErrorCodeOr<void>
-NativeRenderer::Render(Span<DrawList*> draw_lists, UiSize window_size, void*, bool wants_next_frame) {
+NativeRenderer::Render(Span<DrawList*> draw_lists, UiSize window_size, bool wants_next_frame) {
     ZoneScoped;
     if (draw_lists.size == 0) return k_success;
 
@@ -272,7 +272,7 @@ static ErrorCodeOr<Renderer::ScreenshotPixels> RenderTestScene(Renderer& rendere
     for (auto const _ : Range(2)) {
         TRY(DrawTestScene(scene, renderer, arena));
         DrawList* draw_lists[] = {&scene.draw_list};
-        TRY(renderer.Render(draw_lists, k_test_window_size, nullptr, false));
+        TRY(renderer.Render(draw_lists, k_test_window_size, false));
     }
     DrawList* draw_lists[] = {&scene.draw_list};
     auto const pixels = renderer.Screenshot(draw_lists, k_nullopt, k_test_window_size, arena);
@@ -297,7 +297,7 @@ TEST_CASE(TestNativeRenderer) {
     DEFER { delete renderer; };
     {
         Stopwatch const stopwatch {};
-        auto const outcome = renderer->Init(k_test_window_size, nullptr, nullptr);
+        auto const outcome = renderer->Init(k_test_window_size, nullptr);
         if (outcome.HasError()) {
             // The other platforms always have a driver.
             if constexpr (!IS_LINUX) return outcome.Error();
@@ -324,7 +324,7 @@ TEST_CASE(TestNativeRenderer) {
         TestScene scene {*renderer, arena};
         TRY(DrawTestScene(scene, *renderer, arena));
         DrawList* draw_lists[] = {&scene.draw_list};
-        TRY(renderer->Render(draw_lists, k_test_window_size, nullptr, false));
+        TRY(renderer->Render(draw_lists, k_test_window_size, false));
         auto const full = renderer->Screenshot(draw_lists, k_nullopt, k_test_window_size, arena);
         // Partly outside the window.
         auto const region = renderer->Screenshot(draw_lists,
@@ -344,7 +344,7 @@ TEST_CASE(TestNativeRenderer) {
             TestScene scene {*renderer, arena};
             TRY(DrawTestScene(scene, *renderer, arena));
             DrawList* draw_lists[] = {&scene.draw_list};
-            TRY(renderer->Render(draw_lists, size, nullptr, false));
+            TRY(renderer->Render(draw_lists, size, false));
             auto const pixels = renderer->Screenshot(draw_lists, k_nullopt, size, arena);
             REQUIRE(pixels);
             CHECK(pixels->size == size);
@@ -356,7 +356,7 @@ TEST_CASE(TestNativeRenderer) {
 
         auto* other_window = CreateNativeRenderer();
         DEFER { delete other_window; };
-        TRY(other_window->Init(k_test_window_size, nullptr, nullptr));
+        TRY(other_window->Init(k_test_window_size, nullptr));
         TRY(RenderTestScene(*other_window, arena));
 
         renderer->MarkDeviceLost();
@@ -366,7 +366,7 @@ TEST_CASE(TestNativeRenderer) {
             TestScene scene {*window, arena};
             TRY(DrawTestScene(scene, *window, arena));
             DrawList* draw_lists[] = {&scene.draw_list};
-            TRY(window->Render(draw_lists, k_test_window_size, nullptr, false));
+            TRY(window->Render(draw_lists, k_test_window_size, false));
             CHECK(window->FrameWasLost());
             CHECK(!window->DeviceIsLost());
             CHECK(window->font_texture == window->invalid_texture);
@@ -438,9 +438,7 @@ TEST_CASE(TestNativeRendererWindows) {
         REQUIRE(windowing::Realize(*window.view) == windowing::Status::Success);
         REQUIRE(windowing::Show(*window.view, windowing::ShowCommand::Raise) == windowing::Status::Success);
         window.renderer = CreateNativeRenderer();
-        TRY(window.renderer->Init(k_test_window_size,
-                                  (void*)windowing::GetNativeView(*window.view),
-                                  windowing::GetNativeDisplay(*window.view)));
+        TRY(window.renderer->Init(k_test_window_size, (void*)windowing::GetNativeView(*window.view)));
         window.scene = new TestScene {*window.renderer, arena};
     }
     DEFER {
@@ -495,7 +493,7 @@ TEST_CASE(TestNativeRendererWindows) {
                     TRY(DrawTestScene(*window.scene, *window.renderer, arena));
                 DrawList* draw_lists[] = {&window.scene->draw_list};
                 Stopwatch const render_stopwatch {};
-                if (auto const outcome = window.renderer->Render(draw_lists, size, nullptr, false);
+                if (auto const outcome = window.renderer->Render(draw_lists, size, false);
                     outcome.HasError()) {
                     ++window.num_failed;
                     tester.log.Info("Render failed: {}", outcome.Error());

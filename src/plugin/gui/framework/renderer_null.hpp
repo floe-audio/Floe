@@ -7,9 +7,9 @@
 // Draws nothing, for tests and benchmarks.
 struct NullRenderer : public Renderer {
     NullRenderer() : Renderer((TextureHandle)0) {}
-    ErrorCodeOr<void> Init(UiSize, void*, void*) override { return k_success; }
+    ErrorCodeOr<void> Init(UiSize, void*) override { return k_success; }
     void Deinit() override {}
-    void OnResize(UiSize, void*) override {}
+    void OnResize(UiSize) override {}
     ErrorCodeOr<void> CreateFontTexture(FontAtlas&) override { return k_success; }
     void DestroyFontTexture() override {}
     ErrorCodeOr<TextureHandle> CreateTexture(TexturePixels pixels) override {
@@ -17,5 +17,5 @@ struct NullRenderer : public Renderer {
         return (TextureHandle)1;
     }
     void DestroyTexture(TextureHandle&) override {}
-    ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, void*, bool) override { return k_success; }
+    ErrorCodeOr<void> Render(Span<DrawList*>, UiSize, bool) override { return k_success; }
 };
