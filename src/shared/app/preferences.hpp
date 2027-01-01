@@ -43,7 +43,7 @@
 
 namespace prefs {
 
-constexpr usize k_max_file_size = Kb(32);
+constexpr usize k_max_file_size = Mb(1); // We neither read nor write anything this big.
 constexpr usize k_max_key_size = 50; // also for sections
 constexpr f64 k_file_watcher_poll_interval_seconds = 1;
 constexpr f64 k_file_write_retry_interval_seconds = 10;

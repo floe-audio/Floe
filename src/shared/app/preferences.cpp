@@ -464,6 +464,9 @@ WritePreferencesFile(PreferencesTable const& table, String path, Optional<s128> 
 ErrorCodeOr<void> WritePreferencesFileData(String data, String path, Optional<s128> set_last_modified) {
     LogDebug(ModuleName::Preferences, "Writing preferences file: {}", path);
 
+    // We wouldn't be able to read it back.
+    if (data.size >= k_max_file_size) return ErrorCode {CommonError::InvalidFileFormat};
+
     // The watcher keeps ignoring our self-writes because the final file has exactly this modified time.
     return WriteFileAtomically(path,
                                data,
@@ -1375,6 +1378,32 @@ TEST_CASE(TestPreferences) {
             s128 const mtime = 1234567890000000000;
             TRY(WritePreferencesFile(table, filename, mtime));
             CHECK_EQ(TRY(LastModifiedTimeNsSinceEpoch(filename)), mtime);
+        }
+
+        // Lots of favourites can be read back.
+        {
+            constexpr s64 k_num_values = 2000;
+            Preferences prefs;
+            for (auto const value : Range(k_num_values))
+                AddValue(prefs, "favourite-item"_s, LargestRepresentableValue<s64>() - value);
+            TRY(WritePreferencesFile(prefs, filename));
+
+            auto const file_data = TRY(ReadEntirePreferencesFile(filename, tester.scratch_arena));
+            auto const table = ParsePreferencesFile(file_data.file_data, tester.scratch_arena);
+            s64 num_values = 0;
+            for (auto value = LookupValues(table, "favourite-item"_s); value; value = value->next)
+                ++num_values;
+            CHECK_EQ(num_values, k_num_values);
+        }
+
+        // A file that's too big to read back isn't written.
+        {
+            auto const before = TRY(ReadEntireFile(filename, tester.scratch_arena));
+            auto const too_big = tester.scratch_arena.Alloc<char>(k_max_file_size);
+            for (auto& c : too_big)
+                c = 'a';
+            CHECK(WritePreferencesFileData(too_big, filename, k_nullopt).HasError());
+            CHECK_EQ(TRY(ReadEntireFile(filename, tester.scratch_arena)), before);
         }
 
         // No temp file is left behind.
