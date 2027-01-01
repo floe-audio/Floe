@@ -88,18 +88,30 @@ void ReportError(sentry::Error&& error, Optional<u64> error_id) {
     if (error_id)
         if (!SetErrorSent(*error_id)) return;
 
-    // For debug purposes, log the error.
-    Log(ModuleName::ErrorReporting, LogLevel::Debug, [&error](Writer& writer) -> ErrorCodeOr<void> {
-        TRY(FormatToWriter(writer, "Error reported: {}\n", error.message));
-        if (error.stacktrace)
-            TRY(WriteStacktrace(*error.stacktrace,
-                                writer,
-                                {
-                                    .ansi_colours = false,
-                                    .demangle = true,
-                                }));
-        return k_success;
+    auto const log_level = ({
+        LogLevel l;
+        switch (error.level) {
+            case sentry::ErrorEvent::Level::Fatal:
+            case sentry::ErrorEvent::Level::Error: l = LogLevel::Error; break;
+            case sentry::ErrorEvent::Level::Warning: l = LogLevel::Warning; break;
+            case sentry::ErrorEvent::Level::Info: l = LogLevel::Info; break;
+            case sentry::ErrorEvent::Level::Debug: l = LogLevel::Debug; break;
+        }
+        l;
     });
+    Log(ModuleName::ErrorReporting, log_level, "Error reported: {}", error.message);
+
+    // The report has the stacktrace, it's only worth logging for local debugging.
+    if (error.stacktrace)
+        Log(ModuleName::ErrorReporting, LogLevel::Debug, [&error](Writer& writer) -> ErrorCodeOr<void> {
+            TRY(writer.WriteChars("Stacktrace:\n"));
+            return WriteStacktrace(*error.stacktrace,
+                                   writer,
+                                   {
+                                       .ansi_colours = false,
+                                       .demangle = true,
+                                   });
+        });
 
     // Best option: enqueue the error for the background thread
     if (auto q = g_queue.Load(LoadMemoryOrder::Acquire); q && !PanicOccurred()) {
