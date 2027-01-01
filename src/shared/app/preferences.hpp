@@ -46,6 +46,7 @@ namespace prefs {
 constexpr usize k_max_file_size = Kb(32);
 constexpr usize k_max_key_size = 50; // also for sections
 constexpr f64 k_file_watcher_poll_interval_seconds = 1;
+constexpr f64 k_file_write_retry_interval_seconds = 10;
 
 enum class ValueType : u8 {
     String,
@@ -273,6 +274,10 @@ struct Preferences : PreferencesTable {
     // user's preferences with defaults. PollForExternalChanges retries the read.
     Optional<ErrorCode> read_error {};
 
+    // Set while there are changes that we failed to write. The write is retried.
+    Optional<ErrorCode> write_error {};
+    TimePoint last_write_error_time {};
+
     // If value is null it means the key was removed. Also remember Value is a linked list if you are
     // expecting multiple values.
     TrivialFixedSizeFunction<8, void(Key const& key, Value const* value_list)> on_change {};
@@ -359,9 +364,11 @@ struct FileWrite {
     String data {};
     String path {};
     s128 last_modified_ns {};
+    s128 previous_last_modified_ns {};
 };
 
 bool FileWriteNeeded(Preferences const& preferences);
+bool FileWriteDue(Preferences const& preferences); // FileWriteNeeded, but waits between retries.
 
 // Serialises the preferences if FileWriteNeeded, so the file can be written on another thread. The result
 // points into the allocator's memory.
@@ -370,7 +377,8 @@ Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& preferences, Allocator& a
 // Any thread.
 ErrorCodeOr<void> PerformFileWrite(FileWrite const& write);
 
-void ReportFileWriteError(ErrorCode error);
+// Call with the result of every PerformFileWrite, on the thread that owns the preferences.
+void OnFileWriteFinished(Preferences& preferences, FileWrite const& write, ErrorCodeOr<void> const& outcome);
 
 void WriteIfNeeded(Preferences& preferences);
 

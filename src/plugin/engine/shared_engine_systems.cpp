@@ -174,9 +174,9 @@ void WriteFilesInBackgroundIfNeeded(SharedEngineSystems& systems) {
     ASSERT(g_is_logical_main_thread);
     auto& thread_pool = systems.thread_pool;
 
-    if (auto const done = TryCollect(systems.prefs_file_write, thread_pool); done && done->result.HasError())
-        prefs::ReportFileWriteError(done->result.Error());
-    if (!PendingRequest(systems.prefs_file_write) && prefs::FileWriteNeeded(systems.prefs)) {
+    if (auto const done = TryCollect(systems.prefs_file_write, thread_pool))
+        prefs::OnFileWriteFinished(systems.prefs, done->request, done->result);
+    if (!PendingRequest(systems.prefs_file_write) && prefs::FileWriteDue(systems.prefs)) {
         auto& pending = NewRequest(systems.prefs_file_write);
         pending.request = *prefs::TakeFileWriteIfNeeded(systems.prefs, pending.arena);
         Submit(systems.prefs_file_write, thread_pool, pending);

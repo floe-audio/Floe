@@ -926,12 +926,21 @@ void Deinit(Preferences& prefs) {
 
 bool FileWriteNeeded(Preferences const& prefs) { return prefs.write_to_file_needed && !prefs.read_error; }
 
+bool FileWriteDue(Preferences const& prefs) {
+    if (!FileWriteNeeded(prefs)) return false;
+    return !prefs.write_error ||
+           prefs.last_write_error_time + k_file_write_retry_interval_seconds <= TimePoint::Now();
+}
+
 Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Allocator& allocator) {
     if (!FileWriteNeeded(prefs)) return k_nullopt;
     prefs.write_to_file_needed = false;
 
-    prefs.last_known_file_modified_time = NanosecondsSinceEpoch();
-    FileWrite result {.last_modified_ns = prefs.last_known_file_modified_time};
+    FileWrite result {
+        .last_modified_ns = NanosecondsSinceEpoch(),
+        .previous_last_modified_ns = prefs.last_known_file_modified_time,
+    };
+    prefs.last_known_file_modified_time = result.last_modified_ns;
 
     AllocatingWriter writer {allocator};
     MUST(WritePreferencesTable(prefs, writer.writer));
@@ -944,18 +953,37 @@ ErrorCodeOr<void> PerformFileWrite(FileWrite const& write) {
     return WritePreferencesFileData(write.data, write.path, write.last_modified_ns);
 }
 
-void ReportFileWriteError(ErrorCode error) {
-    // TODO: show disk-full to the user instead.
-    if (error != FilesystemError::DiskFull)
+static bool IsCausedByUsersSystem(ErrorCode error) {
+    return error == FilesystemError::DiskFull || error == FilesystemError::AccessDenied ||
+           error == FilesystemError::NotPermittedBySystem;
+}
+
+void OnFileWriteFinished(Preferences& prefs, FileWrite const& write, ErrorCodeOr<void> const& outcome) {
+    if (outcome.Succeeded()) {
+        prefs.write_error = k_nullopt;
+        return;
+    }
+
+    auto const error = outcome.Error();
+    if (!IsCausedByUsersSystem(error))
         ReportError(ErrorLevel::Error, SourceLocationHash(), "failed to write preferences file: {}", error);
+    else if (!prefs.write_error)
+        LogWarning(ModuleName::Preferences, "failed to write preferences file: {}", error);
+
+    // If an external change was loaded while we were writing, it has replaced what we failed to write.
+    if (prefs.last_known_file_modified_time != write.last_modified_ns) return;
+
+    prefs.last_known_file_modified_time = write.previous_last_modified_ns;
+    prefs.write_to_file_needed = true;
+    prefs.write_error = error;
+    prefs.last_write_error_time = TimePoint::Now();
 }
 
 void WriteIfNeeded(Preferences& prefs) {
     Arena arena {Malloc::Instance()};
     auto const write = TakeFileWriteIfNeeded(prefs, arena);
     if (!write) return;
-    if (auto const outcome = PerformFileWrite(*write); outcome.HasError())
-        ReportFileWriteError(outcome.Error());
+    OnFileWriteFinished(prefs, *write, PerformFileWrite(*write));
 }
 
 void ReplacePreferences(Preferences& prefs, PreferencesTable const& new_table, ReplaceOptions options) {
@@ -1026,6 +1054,7 @@ static void ReloadFromFile(Preferences& prefs, String path) {
     prefs.last_known_file_modified_time = read_result.file_last_modified;
     prefs.write_to_file_needed = false;
     prefs.read_error = k_nullopt;
+    prefs.write_error = k_nullopt;
 }
 
 void PollForExternalChanges(Preferences& prefs, PollForExternalChangesOptions options) {
@@ -1041,9 +1070,9 @@ void PollForExternalChanges(Preferences& prefs, PollForExternalChangesOptions op
 
     if (!prefs.watcher) return;
 
-    if (prefs.write_to_file_needed) {
+    if (prefs.write_to_file_needed && !prefs.write_error) {
         // We ignore external changes if we have unsaved changes ourselves - our changes are probably more
-        // recent.
+        // recent. Unless we can't save them: then someone else's saved changes are better than ours.
         return;
     }
 
@@ -1576,6 +1605,49 @@ TEST_CASE(TestPreferences) {
             CHECK(!prefs.read_error);
             CHECK_EQ(*LookupString(prefs, "key1"_s), "unsaved"_s);
             CHECK(FileWriteNeeded(prefs));
+        }
+    }
+
+    SUBCASE("a failed write is retried") {
+        Preferences prefs;
+        prefs.last_known_file_modified_time = 1;
+        SetValue(prefs, "key1"_s, "value1"_s, {.clone_key_string = true});
+
+        auto const folder = tests::TempFilename(tester);
+        auto const filepath = path::Join(tester.scratch_arena, Array {folder, "prefs.ini"_s});
+
+        auto write = TakeFileWriteIfNeeded(prefs, tester.scratch_arena);
+        REQUIRE(write);
+        write->path = filepath;
+        CHECK(!FileWriteNeeded(prefs));
+
+        SUBCASE("unsaved changes are kept") {
+            auto const outcome = PerformFileWrite(*write);
+            REQUIRE(outcome.HasError());
+            OnFileWriteFinished(prefs, *write, outcome);
+            CHECK(prefs.write_error);
+            CHECK(prefs.last_known_file_modified_time == 1);
+            CHECK(FileWriteNeeded(prefs));
+            CHECK(!FileWriteDue(prefs));
+
+            prefs.last_write_error_time = TimePoint::Now() + -(k_file_write_retry_interval_seconds + 1);
+            CHECK(FileWriteDue(prefs));
+
+            TRY(CreateDirectory(folder));
+            write = TakeFileWriteIfNeeded(prefs, tester.scratch_arena);
+            REQUIRE(write);
+            write->path = filepath;
+            OnFileWriteFinished(prefs, *write, PerformFileWrite(*write));
+            CHECK(!prefs.write_error);
+            CHECK(!FileWriteNeeded(prefs));
+            CHECK_EQ(TRY(ReadEntireFile(filepath, tester.scratch_arena)), "key1 = value1\n"_s);
+        }
+
+        SUBCASE("an external change loaded during the write wins") {
+            prefs.last_known_file_modified_time = write->last_modified_ns + 1;
+            OnFileWriteFinished(prefs, *write, ErrorCode {FilesystemError::AccessDenied});
+            CHECK(!prefs.write_error);
+            CHECK(!FileWriteNeeded(prefs));
         }
     }
 
