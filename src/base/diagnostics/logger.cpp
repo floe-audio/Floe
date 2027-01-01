@@ -236,9 +236,13 @@ ErrorCodeOr<void> CleanupOldLogFilesIfNeeded(Arena& scratch_arena) {
 }
 
 static CountedInitFlag g_counted_init_flag {};
-static CallOnceFlag g_call_once_flag {};
-alignas(File) static u8 g_file_storage[sizeof(File)];
-static File* g_file = nullptr;
+
+// Guards the log file: opening, writing and closing. Recursive because a message can log or panic while it's
+// being written.
+static MutexThinRecursive g_file_mutex {};
+static bool g_file_open_attempted = false;
+[[clang::no_destroy]] static Optional<File> g_file {};
+
 static LogConfig g_config {};
 static LogRingBuffer g_message_ring_buffer {};
 
@@ -253,8 +257,10 @@ LogLevel GetLogLevel() { return g_config.min_level_allowed; }
 void ShutdownLogger() {
     ZoneScoped;
     CountedDeinit(g_counted_init_flag, []() {
-        if (auto file = Exchange(g_file, nullptr)) file->~File();
-        g_call_once_flag.Reset();
+        g_file_mutex.Lock();
+        DEFER { g_file_mutex.Unlock(); };
+        g_file.Clear();
+        g_file_open_attempted = false;
     });
 }
 
@@ -279,87 +285,86 @@ LogToStderr(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void
     auto _ = WriteLogLine(writer, module_name, level, write_message, k_config);
 }
 
-[[maybe_unused]] static bool
-LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer&)> write_message) {
-    CallOnce(g_call_once_flag, []() {
-        ASSERT(g_file == nullptr);
-        InitLogFolderIfNeeded();
+[[maybe_unused]] static Optional<File> OpenLogFile() {
+    InitLogFolderIfNeeded();
 
-        auto seed = RandomSeed();
-        ArenaStartingFixed<500> arena {PageAllocator::Instance()};
+    auto seed = RandomSeed();
+    ArenaStartingFixed<500> arena {PageAllocator::Instance()};
 
-        auto const log_folder = *LogFolder();
-        if constexpr (!IS_LINUX) ASSERT(IsValidUtf8(log_folder));
+    auto const log_folder = *LogFolder();
+    if constexpr (!IS_LINUX) ASSERT(IsValidUtf8(log_folder));
 
-        auto const standard_path = path::Join(arena, Array {log_folder, k_latest_log_filename});
-        if constexpr (!IS_LINUX) ASSERT(IsValidUtf8(standard_path));
+    auto const standard_path = path::Join(arena, Array {log_folder, k_latest_log_filename});
+    if constexpr (!IS_LINUX) ASSERT(IsValidUtf8(standard_path));
 
-        // We have a few requirements here:
-        // - If possible, we want a log file with a fixed name so that it's easier to find and
-        //   use for debugging.
-        // - We don't want to overwrite any log files.
-        // - We need to correctly handle the case where other processes are running this same
-        //   code at the same time; this can happen when the host loads plugins in different
-        //   processes.
-        for (auto _ : Range(50)) {
-            // Try opening the file with exclusive access.
-            auto file_outcome =
-                OpenFile(standard_path,
-                         {
-                             .capability = FileMode::Capability::Append,
-                             .win32_share = FileMode::Share::DeleteRename | FileMode::Share::ReadWrite,
-                             .creation = FileMode::Creation::CreateNew, // Exclusive access
-                         });
-            if (file_outcome.HasError()) {
-                if (file_outcome.Error() == FilesystemError::PathAlreadyExists) {
-                    // We try to oust the standard log file by renaming it to a unique name.
-                    // Rename is atomic. If another process is already using the log file, they
-                    // will continue to do so safely, but it will be under the new name.
-                    auto const unique_path =
-                        path::Join(arena, Array {log_folder, UniqueFilename("", k_log_extension, seed)});
-                    ASSERT(IsValidUtf8(unique_path));
-                    auto const rename_o = Rename(standard_path, unique_path);
-                    if (rename_o.Succeeded()) {
-                        // We successfully renamed the file. Now let's try opening it again.
+    // We have a few requirements here:
+    // - If possible, we want a log file with a fixed name so that it's easier to find and
+    //   use for debugging.
+    // - We don't want to overwrite any log files.
+    // - We need to correctly handle the case where other processes are running this same
+    //   code at the same time; this can happen when the host loads plugins in different
+    //   processes.
+    for (auto _ : Range(50)) {
+        // Try opening the file with exclusive access.
+        auto file_outcome =
+            OpenFile(standard_path,
+                     {
+                         .capability = FileMode::Capability::Append,
+                         .win32_share = FileMode::Share::DeleteRename | FileMode::Share::ReadWrite,
+                         .creation = FileMode::Creation::CreateNew, // Exclusive access
+                     });
+        if (file_outcome.HasError()) {
+            if (file_outcome.Error() == FilesystemError::PathAlreadyExists) {
+                // We try to oust the standard log file by renaming it to a unique name.
+                // Rename is atomic. If another process is already using the log file, they
+                // will continue to do so safely, but it will be under the new name.
+                auto const unique_path =
+                    path::Join(arena, Array {log_folder, UniqueFilename("", k_log_extension, seed)});
+                ASSERT(IsValidUtf8(unique_path));
+                auto const rename_o = Rename(standard_path, unique_path);
+                if (rename_o.Succeeded()) {
+                    // We successfully renamed the file. Now let's try opening it again.
+                    continue;
+                } else {
+                    if (rename_o.Error() == FilesystemError::PathDoesNotExist) {
+                        // The file was deleted between our OpenFile and Rename calls. Let's
+                        // try again.
                         continue;
-                    } else {
-                        if (rename_o.Error() == FilesystemError::PathDoesNotExist) {
-                            // The file was deleted between our OpenFile and Rename calls. Let's
-                            // try again.
-                            continue;
-                        }
-
-                        StdPrintFLocked(StdStream::Err,
-                                        "{} failed to rename log file: {}\n",
-                                        CurrentThreadId(),
-                                        rename_o.Error());
-                        return;
                     }
-                }
 
-                // Some other error occurred, not much we can do.
-                StdPrintFLocked(StdStream::Err,
-                                "{} failed to open log file: {}\n",
-                                CurrentThreadId(),
-                                file_outcome.Error());
-                return;
+                    StdPrintFLocked(StdStream::Err,
+                                    "{} failed to rename log file: {}\n",
+                                    CurrentThreadId(),
+                                    rename_o.Error());
+                    return k_nullopt;
+                }
             }
 
-            auto file = PLACEMENT_NEW(g_file_storage) File {file_outcome.ReleaseValue()};
-            g_file = file;
-            return;
+            // Some other error occurred, not much we can do.
+            StdPrintFLocked(StdStream::Err,
+                            "{} failed to open log file: {}\n",
+                            CurrentThreadId(),
+                            file_outcome.Error());
+            return k_nullopt;
         }
 
-        StdPrintFLocked(StdStream::Err, "{} failed to open log file: too many attempts\n", CurrentThreadId());
-        return;
-    });
+        return file_outcome.ReleaseValue();
+    }
 
-    auto file = g_file;
+    StdPrintFLocked(StdStream::Err, "{} failed to open log file: too many attempts\n", CurrentThreadId());
+    return k_nullopt;
+}
 
-    if (!file) return false;
+[[maybe_unused]] static void
+LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(Writer&)> write_message) {
+    g_file_mutex.Lock();
+    DEFER { g_file_mutex.Unlock(); };
+
+    if (!Exchange(g_file_open_attempted, true)) g_file = OpenLogFile();
+    if (!g_file) return;
 
     Array<u8, Kb(4)> buffer;
-    auto writer = file->Writer(buffer);
+    auto writer = g_file->Writer(buffer);
     DEFER {
         auto outcome = writer.Flush();
         if (outcome.HasError()) {
@@ -386,8 +391,6 @@ LogToFile(ModuleName module_name, LogLevel level, FunctionRef<ErrorCodeOr<void>(
             return FormatToWriter(writer, "failed to write log file: {}"_s, o.Error());
         });
     }
-
-    return true;
 }
 
 void LogErased(ModuleName module_name, LogLevel level, String format, Span<FormatArg const> args) {
