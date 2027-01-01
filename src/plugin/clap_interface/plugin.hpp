@@ -21,36 +21,6 @@ constexpr char const* k_supported_gui_api =
 // parent; the host drives updates via timer-support.
 constexpr char const* k_floe_offscreen_gui_api = "floe-offscreen";
 
-// CLAP uses logical pixels on macOS or physical pixel on Windows/Linux. The windowing layer always uses
-// physical pixels, so a host that sizes one of its views (our standalone) needs to convert. The plugin itself
-// uses the functions in app_window_sizes.hpp. See gui.h definitions of CLAP_WINDOW_API_WIN32,
-// CLAP_WINDOW_API_COCOA, CLAP_WINDOW_API_X11.
-PUBLIC UiSize PhysicalPixelsToClapPixels(windowing::View const& view, UiSize size) {
-    ASSERT(g_is_logical_main_thread);
-    if constexpr (IS_MACOS) {
-        auto scale_factor = windowing::GetScaleFactor(view);
-        if (scale_factor > 0) {
-            size.width = CheckedCast<u16>(Round(size.width / scale_factor));
-            size.height = CheckedCast<u16>(Round(size.height / scale_factor));
-        }
-    }
-    return size;
-}
-
-PUBLIC Optional<UiSize> ClapPixelsToPhysicalPixels(windowing::View const& view, u32 width, u32 height) {
-    ASSERT(g_is_logical_main_thread);
-    if constexpr (IS_MACOS) {
-        auto scale_factor = windowing::GetScaleFactor(view);
-        if (scale_factor > 0) {
-            width = u32(Round(width * scale_factor));
-            height = u32(Round(height * scale_factor));
-        }
-    }
-    if (width > LargestRepresentableValue<u16>() || height > LargestRepresentableValue<u16>())
-        return k_nullopt;
-    return UiSize {(u16)width, (u16)height};
-}
-
 // We use the clap extension interface for our plugin and "host" (wrapper) to communicate to each other.
 static constexpr char k_floe_clap_extension_id[] = "floe.floe";
 static constexpr char k_floe_standalone_host_name[] = "Floe Standalone";

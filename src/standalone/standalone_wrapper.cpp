@@ -399,6 +399,11 @@ static void ActivateAfterDeviceSwap(void* ctx, f64 sample_rate, u32 period_frame
     standalone.plugin_instance_state.Store(PluginInstanceState::Active, StoreMemoryOrder::Release);
 }
 
+static WindowScale ScaleOfView(windowing::View const& view) {
+    auto const scale_factor = windowing::GetScaleFactor(view);
+    return {.scale_factor = IsUsableScaleFactor(scale_factor) ? scale_factor : 1.0};
+}
+
 static windowing::Status OnEvent(windowing::View& view, windowing::Event const& event) {
     ZoneScoped;
     ZoneNameF("Standalone: %s", WindowEventString(event.type));
@@ -432,7 +437,7 @@ static windowing::Status OnEvent(windowing::View& view, windowing::Event const& 
                     auto const fixed = *standalone.fixed_window_size;
                     inst->gui->set_size(inst->plugin, fixed.width, fixed.height);
 
-                    auto const expected = *ClapPixelsToPhysicalPixels(view, fixed.width, fixed.height);
+                    auto const expected = PhysicalSizeFromClapSize(fixed, ScaleOfView(view));
                     if ((event.configure.width != expected.width ||
                          event.configure.height != expected.height) &&
                         !Exchange(standalone.warned_fixed_window_size_mismatch, true)) {
@@ -445,10 +450,11 @@ static windowing::Status OnEvent(windowing::View& view, windowing::Event const& 
                                   event.configure.height);
                     }
                 } else if (inst->gui->can_resize(inst->plugin)) {
-                    // CLAP always wants window sizes in the OS's pixel units.
-                    auto const scale_factor = windowing::GetScaleFactor(view);
-                    auto width = (u32)(event.configure.width / scale_factor);
-                    auto height = (u32)(event.configure.height / scale_factor);
+                    auto const clap_size =
+                        ClapSizeFromPhysicalSize({event.configure.width, event.configure.height},
+                                                 ScaleOfView(view));
+                    u32 width = clap_size.width;
+                    u32 height = clap_size.height;
                     if (inst->gui->adjust_size(inst->plugin, &width, &height))
                         inst->gui->set_size(inst->plugin, width, height);
                 }
@@ -737,7 +743,9 @@ static ErrorCodeOr<void> LoadPluginInstance(Standalone& standalone, Optional<Str
     }
 
     if (!standalone.view_realized) {
-        auto const size = *ClapPixelsToPhysicalPixels(*standalone.gui_view, clap_width, clap_height);
+        auto const size =
+            PhysicalSizeFromClapSize({CheckedCast<u16>(clap_width), CheckedCast<u16>(clap_height)},
+                                     ScaleOfView(*standalone.gui_view));
         TRY_WINDOWING(windowing::SetSizeHint(*standalone.gui_view,
                                              windowing::SizeHint::Default,
                                              (u16)size.width,
@@ -1456,9 +1464,10 @@ static ErrorCodeOr<void> Run(RunOptions options, Arena& arena) {
                     inst->requested_resize.Exchange(k_invalid_ui_size, RmwMemoryOrder::AcquireRelease);
                 requested_clap_size != k_invalid_ui_size && standalone.gui_view &&
                 !standalone.fixed_window_size) {
-                auto const physical_pixels = *ClapPixelsToPhysicalPixels(*standalone.gui_view,
-                                                                         requested_clap_size.width,
-                                                                         requested_clap_size.height);
+                auto const physical_pixels =
+                    PhysicalSizeFromClapSize({CheckedCast<u16>(requested_clap_size.width),
+                                              CheckedCast<u16>(requested_clap_size.height)},
+                                             ScaleOfView(*standalone.gui_view));
                 LogDebug(ModuleName::Standalone,
                          "Handling resize request, setting parent window to: {} x {}",
                          physical_pixels.width,
