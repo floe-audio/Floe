@@ -22,6 +22,14 @@ struct FloePaths {
 
 FloePaths CreateFloePaths(Arena& arena, bool create_folders);
 
+struct FolderProblem {
+    String folder; // one of the FloePaths
+    ErrorCode error;
+};
+
+// Creates any of our folders that don't exist, and checks that we can write to the ones we save to ourselves.
+Optional<FolderProblem> FindFolderProblem(FloePaths const& paths);
+
 // String. Use this with prefs::GetString and prefs::SetValue
 prefs::Descriptor
 InstallLocationDescriptor(FloePaths const& paths, prefs::PreferencesTable const& prefs, ScanFolderType type);

@@ -55,6 +55,7 @@ For instance: 0.0.1. Don't change the headings.
 ### Fixes
 - Fix your preferences being replaced with the defaults if Floe couldn't read the file when it started, such as on a network drive. Floe now tells you when it can't read or save your preferences, and keeps trying
 - Fix your preferences failing to load once you have hundreds of favourites
+- Show an error when Floe can't create or save to its folders. See [how to fix it](installation/file-locations#if-floe-cant-use-its-folders)
 - Fix Instruments and IRs staying silent after you install the library they were missing. They now load as soon as the library is installed
 - Fix Floe removing comments and reordering lines in a preferences file you've edited by hand, and undoing changes made to the file at the same time by another copy of Floe. Floe now only changes the lines it needs to
 - Fix a preset author or performance profile named like a number or `true`, such as `123`, being forgotten the next time you open Floe

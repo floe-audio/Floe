@@ -13,6 +13,29 @@
 #include "clap_interface/plugin.hpp"
 #include "remembered_state.hpp"
 
+// Polling thread. Returns true if there's a problem.
+static bool UpdateFolderProblemNotification(SharedEngineSystems& systems, bool had_problem) {
+    constexpr auto k_error_id = HashFnv1a("folder-problem");
+    auto const problem = FindFolderProblem(systems.paths);
+
+    // Only act on changes so that the notification doesn't come straight back after the user dismisses it.
+    if (problem.HasValue() == had_problem) return had_problem;
+
+    if (!problem) {
+        systems.error_notifications.RemoveError(k_error_id);
+    } else if (auto err = systems.error_notifications.BeginWriteError(k_error_id)) {
+        DEFER { ThreadsafeErrorNotifications::EndWriteError(*err); };
+        WriteAdvanceTruncating(err->title, "Floe can't use one of its folders"_s);
+        FormatAdvanceTruncating(
+            err->message,
+            "Your preferences, autosaves, or newly installed libraries and presets might not be saved. Check that you have permission to write to this folder and the folders it's in: {}\nFor help, see File Locations in the documentation on floe.audio.",
+            problem->folder);
+        err->error_code = problem->error;
+    }
+    systems.RequestGuiUpdateForAllInstances();
+    return problem.HasValue();
+}
+
 void SharedEngineSystems::StartPollingThreadIfNeeded() {
     if (polling_running.Load(LoadMemoryOrder::Acquire)) return;
     polling_running.Store(1, StoreMemoryOrder::Release);
@@ -30,6 +53,12 @@ void SharedEngineSystems::StartPollingThreadIfNeeded() {
             // second.
             bool write_log_file = false;
 
+            // While there's a problem we check regularly, so that we recover without a restart.
+            constexpr f64 k_folder_check_interval_seconds = 10;
+            bool checked_folders = false;
+            bool has_folder_problem = false;
+            TimePoint last_folder_check {};
+
             while (polling_running.Load(LoadMemoryOrder::Relaxed)) {
                 WaitIfValueIsExpected(polling_running, 1, 1000u);
                 {
@@ -42,6 +71,12 @@ void SharedEngineSystems::StartPollingThreadIfNeeded() {
                 persistent_store::StoreActualFileModifiedTime(persistent_store);
 
                 if (polling_running.Load(LoadMemoryOrder::Relaxed)) {
+                    if (!checked_folders || (has_folder_problem && last_folder_check.SecondsFromNow() >
+                                                                       k_folder_check_interval_seconds)) {
+                        has_folder_problem = UpdateFolderProblemNotification(*this, has_folder_problem);
+                        last_folder_check = TimePoint::Now();
+                        checked_folders = true;
+                    }
                     WriteQueuedLogMessages();
                     write_log_file = true;
                 }

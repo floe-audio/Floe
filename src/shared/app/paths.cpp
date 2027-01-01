@@ -137,6 +137,44 @@ FloePaths CreateFloePaths(Arena& arena, bool create_folders) {
     return result;
 }
 
+static ErrorCodeOr<void> CheckFolderIsWritable(String folder) {
+    ArenaStartingFixed<1000> scratch {PageAllocator::Instance()};
+    auto seed = RandomSeed();
+    auto const path =
+        path::Join(scratch, Array {folder, UniqueFilename(k_temporary_directory_prefix, "", seed)});
+    // The file is closed before it's deleted.
+    TRY(OpenFile(path,
+                 {
+                     .capability = FileMode::Capability::Write,
+                     .creation = FileMode::Creation::CreateNew,
+                 }));
+    return Delete(path, {.type = DeleteOptions::Type::File});
+}
+
+Optional<FolderProblem> FindFolderProblem(FloePaths const& paths) {
+    struct Folder {
+        String path;
+        bool must_be_writable;
+    };
+    // Having libraries and presets in a read-only place is a valid setup.
+    for (auto const& folder : Array {
+             Folder {*path::Directory(paths.preferences_path), true},
+             Folder {paths.autosave_path, true},
+             Folder {paths.always_scanned_folder[ToInt(ScanFolderType::Libraries)], false},
+             Folder {paths.always_scanned_folder[ToInt(ScanFolderType::Presets)], false},
+         }) {
+        if (auto const o =
+                CreateDirectory(folder.path,
+                                {.create_intermediate_directories = true, .fail_if_exists = false});
+            o.HasError())
+            return FolderProblem {folder.path, o.Error()};
+        if (folder.must_be_writable)
+            if (auto const o = CheckFolderIsWritable(folder.path); o.HasError())
+                return FolderProblem {folder.path, o.Error()};
+    }
+    return k_nullopt;
+}
+
 prefs::Descriptor ExtraScanFolderDescriptor(FloePaths const& paths, ScanFolderType type) {
     auto result = ({
         Preference p {};
@@ -252,4 +290,41 @@ TEST_CASE(TestExtraScanFolders) {
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterPathsTests) { REGISTER_TEST(TestExtraScanFolders); }
+TEST_CASE(TestFindFolderProblem) {
+    auto& arena = tester.scratch_arena;
+    auto const root = path::Join(arena, Array {tests::TempFolderUnique(tester), "Floe"_s});
+
+    FloePaths paths {
+        .preferences_path = path::Join(arena, Array {(String)root, "Preferences"_s, "floe.ini"_s}),
+        .autosave_path = path::Join(arena, Array {(String)root, "Autosaves"_s}),
+    };
+    paths.always_scanned_folder[ToInt(ScanFolderType::Libraries)] =
+        path::Join(arena, Array {(String)root, "Libraries"_s});
+    paths.always_scanned_folder[ToInt(ScanFolderType::Presets)] =
+        path::Join(arena, Array {(String)root, "Presets"_s});
+
+    // A file where our folder should be stops us creating anything, whichever user runs the tests.
+    TRY(WriteFile(root, "not a folder"_s));
+    auto const problem = FindFolderProblem(paths);
+    REQUIRE(problem);
+    CHECK_EQ(problem->folder, *path::Directory(paths.preferences_path));
+
+    // Once it's been fixed, the folders are created.
+    TRY(Delete(root, {.type = DeleteOptions::Type::File}));
+    CHECK(!FindFolderProblem(paths));
+    CHECK(!FindFolderProblem(paths));
+    for (auto const& folder : Array {paths.autosave_path,
+                                     paths.always_scanned_folder[ToInt(ScanFolderType::Libraries)],
+                                     paths.always_scanned_folder[ToInt(ScanFolderType::Presets)]})
+        CHECK_EQ(TRY(GetFileType(folder)), FileType::Directory);
+
+    // Nothing is left behind.
+    CHECK_EQ(TRY(FindEntriesInFolder(arena, paths.autosave_path, {})).size, 0u);
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterPathsTests) {
+    REGISTER_TEST(TestExtraScanFolders);
+    REGISTER_TEST(TestFindFolderProblem);
+}

@@ -44,6 +44,26 @@ You rarely need to know where Floe keeps its files, but it's handy when you're b
 - **Preferences** — `floe.ini` holds the settings from Floe's Preferences panel, along with your favourites and [Performance Controls](../usage/performance-controls) profiles. It's a text file you can edit by hand: see [Preferences File](../reference/preferences-file).
 - **Autosaves** — recent snapshots of each Floe instance's state, for recovering a lost sound. See [Autosave](../support/autosave).
 
+### If Floe can't use its folders
+
+On Windows and macOS, Floe keeps these files in a folder shared by everyone who uses the computer. Normally all users can write to it, but sometimes its permissions are more restricted. Floe shows an error if it can't create its folders, or can't save your preferences and autosaves in them.
+
+<OSTabs>
+  <OSPanel os="windows">
+    In File Explorer, right-click `C:\Users\Public\Floe` (or `C:\Users\Public` if there's no Floe folder), open _Properties_, then _Security_, and give your user _Modify_ permission. You may need an administrator to do this.
+  </OSPanel>
+
+  <OSPanel os="macos">
+    Open Terminal and run `sudo chmod 1777 /Users/Shared`, which restores the folder's normal permissions. If there's already a `/Users/Shared/Floe` folder that you can't write to, also run `sudo chmod -R a+rwX /Users/Shared/Floe`. Both need an administrator's password.
+  </OSPanel>
+
+  <OSPanel os="linux">
+    Floe uses your home folder, so check that you own `~/Floe` and can write to it.
+  </OSPanel>
+</OSTabs>
+
+Floe checks again every few seconds, so the error goes away by itself once the folder is fixed. To keep libraries and presets somewhere else entirely, see [Folders](./folders).
+
 ## Plugins
 
 <OSTabs>
