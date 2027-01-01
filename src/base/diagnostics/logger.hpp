@@ -129,6 +129,8 @@ struct ScopedLogInstance {
     Optional<u16> const previous;
 };
 
+// The FLOE_LOG_LEVEL environment variable overrides the config's level. It works in production builds too,
+// and is the only way to set the level when Floe is a plugin.
 void InitLogger(LogConfig);
 void ShutdownLogger();
 

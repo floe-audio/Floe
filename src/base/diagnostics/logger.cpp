@@ -275,7 +275,19 @@ static LogRingBuffer g_message_ring_buffer {};
 
 void InitLogger(LogConfig config) {
     ZoneScoped;
-    CountedInit(g_counted_init_flag, [&]() { g_config = config; });
+    CountedInit(g_counted_init_flag, [&]() {
+        g_config = config;
+
+        ArenaStartingFixed<64> arena {PageAllocator::Instance()};
+        if (auto const level_name = GetEnvironmentVariable("FLOE_LOG_LEVEL", arena);
+            level_name && level_name->size) {
+            if (auto const level = ParseLogLevelName(*level_name))
+                g_config.min_level_allowed = *level;
+            else
+                LogWarning(ModuleName::Global,
+                           "FLOE_LOG_LEVEL is invalid, it should be debug, info, warning or error");
+        }
+    });
 }
 
 void SetLogLevel(LogLevel level) { g_config.min_level_allowed = level; }
