@@ -1737,7 +1737,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "gui/panels/gui_save_preset_panel.cpp",
             "gui/panels/gui_section_menu.cpp",
             "gui/panels/gui_top_panel.cpp",
-            "gui/framework/app_window.cpp",
+            "gui/app_window/app_window.cpp",
             "gui/framework/app_window_sizes.cpp",
             "gui/framework/draw_list.cpp",
             "gui/framework/fonts.cpp",
@@ -1812,7 +1812,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             lib.root_module.addCSourceFiles(.{
                 .root = src_root,
                 .files = &[_][]const u8{
-                    "gui/framework/app_window_windows.cpp",
+                    "gui/app_window/app_window_windows.cpp",
                     "gui/framework/renderer_direct3d9.cpp",
                     "gui/framework/renderer_direct3d11.cpp",
                 },
@@ -1831,7 +1831,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             lib.root_module.addCSourceFiles(.{
                 .root = src_root,
                 .files = &[_][]const u8{
-                    "gui/framework/app_window_linux.cpp",
+                    "gui/app_window/app_window_linux.cpp",
                     "gui/framework/renderer_opengl.cpp",
                     "gui/framework/renderer_vulkan.cpp",
                 },
@@ -1854,7 +1854,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             lib.root_module.addCSourceFiles(.{
                 .root = src_root,
                 .files = &[_][]const u8{
-                    "gui/framework/app_window_mac.mm",
+                    "gui/app_window/app_window_mac.mm",
                     "gui/framework/renderer_opengl.cpp",
                     "gui/framework/renderer_metal.mm",
                 },

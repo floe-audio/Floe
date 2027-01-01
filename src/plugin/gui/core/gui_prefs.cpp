@@ -7,7 +7,7 @@
 
 #include "shared/app/engine_prefs.hpp"
 
-#include "gui/framework/app_window.hpp"
+#include "gui/framework/app_window_sizes.hpp"
 
 prefs::Descriptor SettingDescriptor(GuiPreference setting) {
     ASSERT(g_is_logical_main_thread);

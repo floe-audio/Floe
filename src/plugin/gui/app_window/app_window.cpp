@@ -12,15 +12,15 @@
 
 #include "shared/app/error_reporting.hpp"
 
-#include "aspect_ratio.hpp"
 #include "clap_interface/plugin.hpp"
 #include "engine/engine.hpp"
 #include "gui/core/gui_prefs.hpp"
 #include "gui/core/gui_screenshot.hpp"
 #include "gui/core/gui_state.hpp"
+#include "gui/framework/aspect_ratio.hpp"
+#include "gui/framework/gui_frame.hpp"
+#include "gui/framework/renderer.hpp"
 #include "gui/windowing/windowing.hpp"
-#include "gui_frame.hpp"
-#include "renderer.hpp"
 
 ErrorCodeCategory const app_window_error_code {
     .category_id = "APPW",

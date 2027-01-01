@@ -32,8 +32,8 @@
 #include "dsp/scoped_fp_environment.hpp"
 #include "engine/engine.hpp"
 #include "engine/shared_engine_systems.hpp"
+#include "gui/app_window/app_window.hpp"
 #include "gui/core/gui_prefs.hpp"
-#include "gui/framework/app_window.hpp"
 #include "processor/processor.hpp"
 
 //

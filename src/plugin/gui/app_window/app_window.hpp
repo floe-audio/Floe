@@ -9,12 +9,12 @@
 
 #include "base/foundation/foundation.hpp"
 
-#include "app_window_sizes.hpp"
-#include "aspect_ratio.hpp"
 #include "engine/engine.hpp"
 #include "gui/core/gui_state.hpp"
+#include "gui/framework/app_window_sizes.hpp"
+#include "gui/framework/aspect_ratio.hpp"
+#include "gui/framework/gui_frame.hpp"
 #include "gui/windowing/windowing.hpp"
-#include "gui_frame.hpp"
 
 constexpr bool k_debug_app_window = false;
 
