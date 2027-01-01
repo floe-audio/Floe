@@ -9,50 +9,57 @@
 //
 
 #include "base/foundation/foundation.hpp"
+#include "base/os/misc.hpp"
 #include "base/os/misc_windows.hpp"
+#include "base/os/threading.hpp"
 
 #include "shared/app/error_reporting.hpp"
 
-#include "app_window.hpp"
-#include "gui/windowing/windowing.hpp"
+#include "native_file_picker.hpp"
 
 struct NativeFilePicker {
-    bool running {};
-    HANDLE thread {};
-    FilePickerDialogOptions args {};
+    HANDLE thread {}; // Set from when the picker is opened until its results are taken or it's closed.
+
+    // Used by the thread while it's running.
+    FilePickerDialogOptions options {};
     HWND parent {};
-    Arena thread_arena {Malloc::Instance(), 256};
-    Span<MutableString> result {};
+    Arena arena {Malloc::Instance(), 256};
+    Span<String const> results {};
 };
-
-struct NativeAppWindowState {
-    Optional<NativeFilePicker> picker {};
-};
-
-namespace native {
-
-constexpr uintptr k_file_picker_message_data = 0xD1A106;
 
 #define HRESULT_TRY(windows_call)                                                                            \
     if (auto hr = windows_call; !SUCCEEDED(hr)) {                                                            \
         return Win32ErrorCode(HresultToWin32(hr), #windows_call);                                            \
     }
 
-void CloseNativeFilePicker(AppWindow& window) {
-    auto& native = *window.native_state;
-
-    if (!native.picker) return;
-    if (native.picker->thread) {
-        PostThreadMessageW(GetThreadId(native.picker->thread), WM_CLOSE, 0, 0);
-        // Blocking wait for the thread to finish.
-        auto const wait_result = WaitForSingleObject(native.picker->thread, INFINITE);
-        ASSERT_NEQ(wait_result, WAIT_FAILED);
-        CloseHandle(native.picker->thread);
-    }
-    native.picker.Clear();
+static void JoinThread(NativeFilePicker& picker) {
+    auto const wait_result = WaitForSingleObject(picker.thread, INFINITE);
+    ASSERT_NEQ(wait_result, WAIT_FAILED);
+    CloseHandle(picker.thread);
+    picker.thread = nullptr;
 }
 
-ErrorCodeOr<Span<MutableString>>
+NativeFilePicker* NewNativeFilePicker() { return new NativeFilePicker {}; }
+
+void FreeNativeFilePicker(NativeFilePicker& picker) {
+    CloseNativeFilePicker(picker);
+    delete &picker;
+}
+
+void CloseNativeFilePicker(NativeFilePicker& picker) {
+    if (!picker.thread) return;
+    PostThreadMessageW(GetThreadId(picker.thread), WM_CLOSE, 0, 0);
+    JoinThread(picker);
+}
+
+Span<String const> TakeNativeFilePickerResults(NativeFilePicker& picker) {
+    ASSERT(g_is_logical_main_thread);
+    if (!picker.thread || WaitForSingleObject(picker.thread, 0) != WAIT_OBJECT_0) return {};
+    JoinThread(picker);
+    return Exchange(picker.results, {});
+}
+
+static ErrorCodeOr<Span<String const>>
 RunFilePicker(FilePickerDialogOptions const& args, Arena& arena, HWND parent) {
     auto const ids = ({
         struct Ids {
@@ -156,7 +163,7 @@ RunFilePicker(FilePickerDialogOptions const& args, Arena& arena, HWND parent) {
     if (parent) ASSERT(IsWindow(parent));
 
     if (auto hr = f->Show(parent); hr != S_OK) {
-        if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) return Span<MutableString> {};
+        if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) return Span<String const> {};
         return Win32ErrorCode(HresultToWin32(hr), "Show()");
     }
 
@@ -176,7 +183,7 @@ RunFilePicker(FilePickerDialogOptions const& args, Arena& arena, HWND parent) {
         HRESULT_TRY(f->GetResult(&p_item));
         DEFER { p_item->Release(); };
 
-        auto span = arena.Alloc<MutableString>(1);
+        auto span = arena.Alloc<String>(1);
         span[0] = arena.Clone(TRY(utf8_path_from_shell_item(p_item)));
         return span;
     } else {
@@ -186,7 +193,7 @@ RunFilePicker(FilePickerDialogOptions const& args, Arena& arena, HWND parent) {
 
         DWORD count;
         HRESULT_TRY(p_items->GetCount(&count));
-        auto result = arena.Alloc<MutableString>(CheckedCast<usize>(count));
+        auto result = arena.Alloc<String>(CheckedCast<usize>(count));
         for (auto const item_index : Range(count)) {
             IShellItem* p_item = nullptr;
             HRESULT_TRY(p_items->GetItemAt(item_index, &p_item));
@@ -197,32 +204,6 @@ RunFilePicker(FilePickerDialogOptions const& args, Arena& arena, HWND parent) {
         return result;
     }
 }
-
-bool NativeFilePickerOnClientMessage(AppWindow& window, uintptr data1, uintptr data2) {
-    ASSERT(g_is_logical_main_thread);
-    auto& native = *window.native_state;
-
-    if (data1 != k_file_picker_message_data) return false;
-    if (data2 != k_file_picker_message_data) return false;
-    if (!native.picker) return false;
-
-    // The thread should have exited by now so this should be immediate.
-    auto const wait_result = WaitForSingleObject(native.picker->thread, INFINITE);
-    ASSERT_NEQ(wait_result, WAIT_FAILED);
-    CloseHandle(native.picker->thread);
-    native.picker->thread = nullptr;
-
-    window.frame_state.file_picker_results.Clear();
-    window.file_picker_result_arena.Reset();
-    for (auto const path : native.picker->result)
-        window.frame_state.file_picker_results.Append(window.file_picker_result_arena,
-                                                      path.Clone(window.file_picker_result_arena));
-    native.picker->running = false;
-
-    return false;
-}
-
-bool PollNativeFilePicker(AppWindow&) { return false; }
 
 // COM initialisation is confusing. To help clear things up:
 // - "Apartment" is a term used in COM to describe a threading isolation model.
@@ -255,82 +236,39 @@ bool PollNativeFilePicker(AppWindow&) { return false; }
 //   parent HWND that you pass in. You will be sent WM_SHOWWINDOW for example. You must consume this event
 //   otherwise IFileDialog::Show() will block forever, and never show its own dialog.
 
-ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOptions const& args) {
+ErrorCodeOr<void>
+OpenNativeFilePicker(NativeFilePicker& picker, FilePickerDialogOptions const& options, void* parent_view) {
     ASSERT(g_is_logical_main_thread);
 
-    auto& native = *window.native_state;
+    if (picker.thread) return k_success;
 
-    if (!native.picker) native.picker.Emplace();
-
-    NativeFilePicker& native_file_picker = *native.picker;
-
-    if (native_file_picker.running) {
-        // Already open. We only allow one at a time.
-        return k_success;
-    }
-
-    ASSERT(!native_file_picker.thread);
-    native_file_picker.running = true;
-    native_file_picker.thread_arena.Reset();
-    native_file_picker.args = args.Clone(native_file_picker.thread_arena);
-    native_file_picker.parent = (HWND)windowing::GetNativeView(*window.view);
-    native_file_picker.thread = CreateThread(
+    picker.arena.Reset();
+    picker.options = options.Clone(picker.arena);
+    picker.parent = (HWND)parent_view;
+    picker.results = {};
+    picker.thread = CreateThread(
         nullptr,
         0,
         [](void* p) -> DWORD {
             try {
-                auto& window = *(AppWindow*)p;
-                auto& native = *window.native_state;
-                NativeFilePicker& native_file_picker = *native.picker;
+                auto& picker = *(NativeFilePicker*)p;
 
                 auto const hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
                 ASSERT(SUCCEEDED(hr), "new thread couldn't initialise COM");
                 DEFER { CoUninitialize(); };
 
-                native_file_picker.result = TRY_OR(
-                    RunFilePicker(native_file_picker.args,
-                                  native_file_picker.thread_arena,
-                                  native_file_picker.parent),
-                    {
-                        ReportError(ErrorLevel::Error, SourceLocationHash(), "file picker failed: {}", error);
-                        return 0;
-                    });
-
-                // We have results, now we need to send them back to the main thread.
-                windowing::Event const event {
-                    .client =
-                        {
-                            .type = windowing::EventType::Client,
-                            .flags = windowing::k_event_flag_is_send_event,
-                            .data1 = k_file_picker_message_data,
-                            .data2 = k_file_picker_message_data,
-                        },
-                };
-                // This can fail in very rare cases. I don't know the exact reason, but I don't think it is a
-                // problem. It just means the file picker result won't be processed. I think this occurs when
-                // the GUI is being destroyed - a case where we don't care about the file picker result
-                // anyways.
-                windowing::SendEvent(*window.view, event);
-
-                return 0;
+                picker.results = TRY_OR(RunFilePicker(picker.options, picker.arena, picker.parent), {
+                    ReportError(ErrorLevel::Error, SourceLocationHash(), "file picker failed: {}", error);
+                    return 0;
+                });
             } catch (PanicException) {
             }
             return 0;
         },
-        &window,
+        &picker,
         0,
         nullptr);
-    ASSERT(native_file_picker.thread);
+    ASSERT(picker.thread);
 
     return k_success;
 }
-
-void InitNativeState(AppWindow& window) { window.native_state = new NativeAppWindowState {}; }
-
-void DeinitNativeState(AppWindow& window) {
-    CloseNativeFilePicker(window);
-
-    delete window.native_state;
-}
-
-} // namespace native

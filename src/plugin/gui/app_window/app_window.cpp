@@ -628,7 +628,7 @@ static void ClearImpermanentState(GuiFrameInput& frame_state) {
         key.presses_or_repeats.Clear();
     }
 
-    frame_state.file_picker_results.Clear();
+    frame_state.file_picker_results = {};
     frame_state.dropped_files.Clear();
     frame_state.input_utf32_chars = {};
     frame_state.mouse_scroll_delta_in_lines = 0;
@@ -710,7 +710,9 @@ static void HandlePostUpdateRequests(AppWindow& window) {
     }
 
     if (window.last_result.file_picker_dialog)
-        if (auto const o = native::OpenNativeFilePicker(window, *window.last_result.file_picker_dialog);
+        if (auto const o = OpenNativeFilePicker(*window.file_picker,
+                                                *window.last_result.file_picker_dialog,
+                                                (void*)windowing::GetNativeView(*window.view));
             o.HasError()) {
             ReportError(ErrorLevel::Error,
                         SourceLocationHash(),
@@ -974,7 +976,13 @@ static windowing::Status EventHandler(windowing::View& view, windowing::Event co
                     // to another display, or first appearing on one) across all platforms and hosts, and
                     // checking is cheap.
                     if (SyncSizeWithScaleFactor(window)) post_redisplay = true;
-                    if (native::PollNativeFilePicker(window)) post_redisplay = true;
+                    if (window.file_picker) {
+                        auto const paths = TakeNativeFilePickerResults(*window.file_picker);
+                        if (paths.size) {
+                            window.frame_state.file_picker_results = paths;
+                            post_redisplay = true;
+                        }
+                    }
                 }
                 break;
             }
@@ -989,12 +997,7 @@ static windowing::Status EventHandler(windowing::View& view, windowing::Event co
                 break;
             }
 
-            case windowing::EventType::Client: {
-                post_redisplay =
-                    native::NativeFilePickerOnClientMessage(window, event.client.data1, event.client.data2);
-                break;
-            }
-
+            case windowing::EventType::Client: break;
             case windowing::EventType::LoopEnter: {
                 break;
             }
@@ -1237,7 +1240,7 @@ ErrorCodeOr<void> Init(AppWindow& window) {
         case RendererBackend::Count: PanicIfReached();
     }
 
-    native::InitNativeState(window);
+    window.file_picker = NewNativeFilePicker();
 
     return k_success;
 }
@@ -1246,9 +1249,10 @@ void Deinit(AppWindow& window) {
     Trace(ModuleName::Gui);
 
     // Deinit can seemingly run twice: FLOE-F4.
-    if (window.native_state) {
-        native::DeinitNativeState(window);
-        window.native_state = nullptr;
+    if (window.file_picker) {
+        window.frame_state.file_picker_results = {};
+        FreeNativeFilePicker(*window.file_picker);
+        window.file_picker = nullptr;
     }
 
     // Unrealize can synchronously dispatch events, so it must happen before clearing GUI state.
@@ -1307,7 +1311,7 @@ ErrorCodeOr<void> InitOffscreen(AppWindow& window) {
     window.renderer_backend = ChooseRendererBackend(true);
     window.offscreen = true;
     window.offscreen_size = PreferredClapSize(window);
-    native::InitNativeState(window);
+    window.file_picker = NewNativeFilePicker();
     return k_success;
 }
 
@@ -1407,7 +1411,7 @@ ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine) {
     } else {
         window.frame_state.Reset();
         Clear(window.deferred_mouse_events);
-        native::CloseNativeFilePicker(window);
+        CloseNativeFilePicker(*window.file_picker);
         SetTimers(window, SetTimerType::Stop);
     }
 

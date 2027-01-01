@@ -11,15 +11,18 @@
 #undef Rect
 #undef Delay
 
+#include "base/diagnostics/logger.hpp"
+#include "base/os/misc.hpp"
 #include "base/os/misc_mac.hpp"
+#include "base/os/threading.hpp"
 
-#include "app_window.hpp"
+#include "native_file_picker.hpp"
 
 #define DIALOG_DELEGATE_CLASS MAKE_UNIQUE_OBJC_NAME(DialogDelegate)
 
 // Owns everything shared with AppKit because AppKit can call into it from another thread, and can keep it
-// alive after we've closed the picker. Nothing AppKit calls touches the AppWindow; the window polls for the
-// response.
+// alive after we've closed the picker. Nothing AppKit calls touches the NativeFilePicker, which polls for
+// the response.
 @interface DIALOG_DELEGATE_CLASS : NSObject <NSOpenSavePanelDelegate>
 @property(copy) NSArray<NSString*>* wildcard_filters; // NOLINT. nil if there are no filters.
 @property(atomic, strong) NSNumber* response; // NOLINT. NSModalResponse, nil until the picker completes.
@@ -58,37 +61,30 @@
 struct NativeFilePicker {
     NSSavePanel* panel = nullptr;
     DIALOG_DELEGATE_CLASS* delegate = nullptr; // Also used by the completion handler for any picker type.
+    Arena results_arena {Malloc::Instance()};
 };
 
-struct NativeAppWindowState {
-    Optional<NativeFilePicker> picker {};
-};
+NativeFilePicker* NewNativeFilePicker() { return new NativeFilePicker {}; }
 
-namespace native {
-
-bool NativeFilePickerOnClientMessage(AppWindow&, uintptr, uintptr) { return false; }
+void FreeNativeFilePicker(NativeFilePicker& picker) {
+    CloseNativeFilePicker(picker);
+    delete &picker;
+}
 
 // [main-thread]
-bool PollNativeFilePicker(AppWindow& window) {
+Span<String const> TakeNativeFilePickerResults(NativeFilePicker& picker) {
     ASSERT(g_is_logical_main_thread);
 
-    auto& native = *window.native_state;
+    if (!picker.panel) return {};
 
-    if (!native.picker) return false;
-
-    auto& native_file_picker = *native.picker;
-    if (!native_file_picker.panel) return false;
-
-    NSNumber* ns_response = native_file_picker.delegate.response;
-    if (!ns_response) return false;
+    NSNumber* ns_response = picker.delegate.response;
+    if (!ns_response) return {};
 
     ASSERT([NSThread isMainThread]);
     // When presented as a sheet, the panel may still be on-screen when the completion handler runs.
-    [native_file_picker.panel orderOut:nil];
-    window.frame_state.file_picker_results = {};
-    window.file_picker_result_arena.Reset();
+    [picker.panel orderOut:nil];
 
-    bool update_gui = false;
+    ArrayList<String> paths {};
 
     if ((NSModalResponse)ns_response.integerValue == NSModalResponseOK) {
         auto const append_result = [&](NSURL* url) {
@@ -97,59 +93,55 @@ bool PollNativeFilePicker(AppWindow& window) {
             ASSERT(path::IsAbsolute(utf8));
             ASSERT(IsValidUtf8(utf8));
 
-            window.frame_state.file_picker_results.Append(window.file_picker_result_arena,
-                                                          utf8.Clone(window.file_picker_result_arena));
+            Append(paths, picker.results_arena, utf8.Clone(picker.results_arena));
         };
 
-        if ([native_file_picker.panel isKindOfClass:[NSOpenPanel class]]) {
-            auto open_panel = (NSOpenPanel*)native_file_picker.panel;
+        if ([picker.panel isKindOfClass:[NSOpenPanel class]]) {
+            auto open_panel = (NSOpenPanel*)picker.panel;
 
             for (auto const i : Range<NSUInteger>(open_panel.URLs.count))
                 append_result(open_panel.URLs[i]);
         } else {
-            auto save_panel = native_file_picker.panel;
+            auto save_panel = picker.panel;
             append_result(save_panel.URL);
         }
-        update_gui = true;
     }
 
-    native_file_picker.panel = nullptr; // release
-    native_file_picker.delegate = nullptr; // release
-    native.picker.Clear();
+    picker.panel = nullptr; // release
+    picker.delegate = nullptr; // release
 
-    return update_gui;
+    return ToOwnedSpan(paths, picker.results_arena);
 }
 
 // [main-thread]
-ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOptions const& options) {
-    ASSERT(window.view);
+ErrorCodeOr<void>
+OpenNativeFilePicker(NativeFilePicker& picker, FilePickerDialogOptions const& options, void* parent_view) {
+    ASSERT(parent_view);
     ASSERT(g_is_logical_main_thread);
-    auto& native = *window.native_state;
 
-    if (native.picker) return k_success;
-    native.picker.Emplace();
-    auto& native_file_picker = *native.picker;
+    if (picker.panel) return k_success;
+    picker.results_arena.Reset();
 
     @try {
         ASSERT([NSThread isMainThread]);
 
-        native_file_picker.delegate = [[DIALOG_DELEGATE_CLASS alloc] init];
+        picker.delegate = [[DIALOG_DELEGATE_CLASS alloc] init];
 
         switch (options.type) {
             case FilePickerDialogOptions::Type::OpenFile:
             case FilePickerDialogOptions::Type::SelectFolder: {
                 NSOpenPanel* open_panel = [NSOpenPanel openPanel];
-                ASSERT(!native_file_picker.panel);
-                native_file_picker.panel = (NSSavePanel*)open_panel; // retain
+                ASSERT(!picker.panel);
+                picker.panel = (NSSavePanel*)open_panel; // retain
 
                 if (options.filters.size) {
                     NSMutableArray<NSString*>* wildcard_filters = [NSMutableArray array];
                     for (auto const& filter : options.filters)
                         for (auto const& w : filter.wildcard_filters)
                             [wildcard_filters addObject:StringToNSString(w)];
-                    native_file_picker.delegate.wildcard_filters = wildcard_filters;
+                    picker.delegate.wildcard_filters = wildcard_filters;
                 }
-                open_panel.delegate = native_file_picker.delegate;
+                open_panel.delegate = picker.delegate;
 
                 open_panel.canChooseDirectories = options.type == FilePickerDialogOptions::Type::SelectFolder;
                 open_panel.canChooseFiles = options.type == FilePickerDialogOptions::Type::OpenFile;
@@ -159,8 +151,8 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
             }
             case FilePickerDialogOptions::Type::SaveFile: {
                 NSSavePanel* save_panel = [NSSavePanel savePanel];
-                ASSERT(!native_file_picker.panel);
-                native_file_picker.panel = (NSSavePanel*)save_panel; // retain
+                ASSERT(!picker.panel);
+                picker.panel = (NSSavePanel*)save_panel; // retain
 
                 if (options.default_filename)
                     save_panel.nameFieldStringValue = StringToNSString(*options.default_filename);
@@ -168,7 +160,7 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
             }
         }
 
-        auto panel = native_file_picker.panel;
+        auto panel = picker.panel;
 
         panel.title = StringToNSString(options.title);
         panel.showsResizeIndicator = YES;
@@ -179,14 +171,13 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
 
         // The block retains the delegate, so writing to it is safe even if the picker has been closed and the
         // window destroyed since.
-        DIALOG_DELEGATE_CLASS* delegate = native_file_picker.delegate;
+        DIALOG_DELEGATE_CLASS* delegate = picker.delegate;
         // [thread-safe]
         auto const completion_handler = ^(NSModalResponse response) {
           delegate.response = @(response); // NOLINT(readability-redundant-parentheses): boxed expression
         };
 
-        if (NSWindow* parent_window =
-                ((__bridge NSView*)(void*)windowing::GetNativeView(*window.view)).window) {
+        if (NSWindow* parent_window = ((__bridge NSView*)parent_view).window) {
             [panel beginSheetModalForWindow:parent_window completionHandler:completion_handler];
         } else {
             [panel setLevel:NSModalPanelWindowLevel];
@@ -195,42 +186,31 @@ ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOption
 
     } @catch (NSException* e) {
         LogError(ModuleName::Gui, "error opening native file picker: {}", e.description.UTF8String);
+        picker.panel = nullptr; // release
+        picker.delegate = nullptr; // release
         return ErrorFromNSError([NSError errorWithDomain:@"" code:0 userInfo:nil]);
     }
     return k_success;
 }
 
 // [main-thread]
-void CloseNativeFilePicker(AppWindow& window) {
+void CloseNativeFilePicker(NativeFilePicker& picker) {
     // On rare ocassions in Logic Pro 11.0.1 (CLAP-as-AUv2), we've actually found it's possible that [NSThread
     // isMainThread] is false here. However, this is still workable so long as it's at least the logical main
     // thread.
     ASSERT(g_is_logical_main_thread);
 
-    auto& native = *window.native_state;
-
-    if (!native.picker) return;
-    auto& native_file_picker = *native.picker;
-    if (!native_file_picker.panel) return;
+    if (!picker.panel) return;
     {
         // cancel: rather than close: it ends the sheet session on the parent window.
         if ([NSThread isMainThread]) {
-            [native_file_picker.panel cancel:nil];
+            [picker.panel cancel:nil];
         } else {
             LogInfo(ModuleName::Gui, "Closing native file picker from non-main thread");
             // We assume here that there's a main thread regularly pumping the run loop.
-            [native_file_picker.panel performSelectorOnMainThread:@selector(cancel:)
-                                                       withObject:nil
-                                                    waitUntilDone:YES];
+            [picker.panel performSelectorOnMainThread:@selector(cancel:) withObject:nil waitUntilDone:YES];
         }
-        native_file_picker.panel = nullptr; // release
-        native_file_picker.delegate = nullptr; // release
+        picker.panel = nullptr; // release
+        picker.delegate = nullptr; // release
     }
-    native.picker.Clear();
 }
-
-void InitNativeState(AppWindow& window) { window.native_state = new NativeAppWindowState {}; }
-
-void DeinitNativeState(AppWindow& window) { delete window.native_state; }
-
-} // namespace native

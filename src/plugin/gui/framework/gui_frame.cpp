@@ -73,25 +73,7 @@ void GuiFrameInput::Reset() {
     clipboard_text = {};
     Clear(input_utf32_chars);
     dropped_files.Clear();
-}
-
-FilePickerDialogOptions::FileFilter FilePickerDialogOptions::FileFilter::Clone(Allocator& a) const {
-    return {
-        .description = description.Clone(a),
-        .wildcard_filters = a.CloneEach(wildcard_filters),
-    };
-}
-
-FilePickerDialogOptions FilePickerDialogOptions::Clone(Allocator& a) const {
-    return {
-        .type = type,
-        .title = title.Clone(a),
-        .default_folder = default_folder.Clone(a),
-        .default_filename = default_filename.Clone(a),
-        .filters = a.CloneEach(filters),
-        .allow_multiple_selection = allow_multiple_selection,
-        .force_default_folder = force_default_folder,
-    };
+    file_picker_results = {};
 }
 
 void GuiFrameOutput::IncreaseUpdateInterval(UpdateInterval r, SourceLocation loc) {

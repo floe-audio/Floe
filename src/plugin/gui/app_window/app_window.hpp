@@ -14,14 +14,13 @@
 #include "gui/framework/app_window_sizes.hpp"
 #include "gui/framework/aspect_ratio.hpp"
 #include "gui/framework/gui_frame.hpp"
+#include "gui/native_file_picker/native_file_picker.hpp"
 #include "gui/windowing/windowing.hpp"
 
 constexpr bool k_debug_app_window = false;
 
 constexpr f32 k_default_gui_width_inches = 10.0f;
 constexpr f32 k_max_gui_size_screen_fraction = 0.6f;
-
-struct NativeAppWindowState;
 
 struct DeferredMouseEvent {
     windowing::Event event;
@@ -62,8 +61,7 @@ struct AppWindow {
     bool first_update_made {};
     bool wanted_focus_last_update {};
     WindowSizeState size_state {};
-    Arena file_picker_result_arena {Malloc::Instance()};
-    NativeAppWindowState* native_state;
+    NativeFilePicker* file_picker {};
 };
 
 enum class AppWindowErrorCode : u8 {
@@ -129,24 +127,3 @@ bool SyncSizeWithScaleFactor(AppWindow& window);
 UiSize GetSize(AppWindow& window);
 
 ErrorCodeOr<void> SetVisible(AppWindow& window, bool visible, Engine& engine);
-
-// We mostly use the windowing layer to abstract away the OS, however we sometimes still need some
-// particulars. Internal only.
-namespace native {
-
-void InitNativeState(AppWindow&);
-void DeinitNativeState(AppWindow&);
-
-// Due to the way Windows, Linux and macOS handle file browsers, we have this design:
-// - This function may or may not block, depending on the platform.
-// - Either way, it will at some point fill GuiFrameInput::file_picker_results with the selected file paths
-//   for the application to consume on its next frame.
-ErrorCodeOr<void> OpenNativeFilePicker(AppWindow& window, FilePickerDialogOptions const& options);
-void CloseNativeFilePicker(AppWindow& window);
-
-// Returns true to request the platform to update the GUI.
-bool NativeFilePickerOnClientMessage(AppWindow& window, uintptr data1, uintptr data2);
-// Called regularly from the GUI timer. Returns true to request the platform to update the GUI.
-bool PollNativeFilePicker(AppWindow& window);
-
-} // namespace native

@@ -10,6 +10,7 @@
 
 #include "app_window_sizes.hpp"
 #include "draw_list.hpp"
+#include "gui/native_file_picker/native_file_picker.hpp"
 #include "renderer.hpp"
 
 static constexpr u8 k_gui_refresh_rate_hz = 60;
@@ -162,7 +163,7 @@ struct GuiFrameInput {
     // A list of filepaths that the user selected in the (now closed) file picker dialog. Cleared every frame.
     // If needed, you will need to have stored what these relate to - what GuiFrameResult::file_picker_dialog
     // was set to.
-    ArenaAppendList<String> file_picker_results {};
+    Span<String const> file_picker_results {};
 
     // Paths of the files and folders that were dropped on the window from another program. Cleared every
     // frame.
@@ -206,28 +207,6 @@ enum class CursorType : u8 {
     VerticalArrows,
     UpLeftDownRight,
     Count,
-};
-
-struct FilePickerDialogOptions {
-    enum class Type : u8 { SaveFile, OpenFile, SelectFolder };
-
-    struct FileFilter {
-        FileFilter Clone(Allocator& a) const;
-        String description;
-        Span<String const> wildcard_filters;
-    };
-
-    FilePickerDialogOptions Clone(Allocator& a) const;
-
-    Type type {Type::OpenFile};
-    String title {"Select File"};
-    Optional<String> default_folder {};
-    Optional<String> default_filename {};
-    Span<FileFilter const> filters {};
-    bool allow_multiple_selection {};
-    // Windows only. If true, default_folder overrides Windows' per-app MRU; otherwise it's only a hint
-    // used when no MRU exists for the dialog.
-    bool force_default_folder {};
 };
 
 // Fill this struct every frame to instruct the framework about the application's needs.
