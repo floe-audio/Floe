@@ -163,6 +163,7 @@ SharedEngineSystems::~SharedEngineSystems() {
 
     Shutdown(prefs_file_write, thread_pool);
     Shutdown(persistent_store_file_write, thread_pool);
+    prefs.on_change = {}; // Saving can load changes made by other processes.
     prefs::WriteIfNeeded(prefs);
     persistent_store::WriteIfNeeded(persistent_store);
     prefs::Deinit(prefs);

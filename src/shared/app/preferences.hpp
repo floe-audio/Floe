@@ -287,6 +287,13 @@ struct Preferences : PreferencesTable {
     s128 last_known_file_modified_time {};
     bool write_to_file_needed {};
 
+    // What's changed since the last write. We save these rather than the whole table so that we don't undo
+    // changes made to the file by other processes or by hand. The strings are in the path_pool.
+    ArrayList<FileEdit> unsaved_edits {};
+
+    // Between TakeFileWriteIfNeeded and OnFileWriteFinished.
+    bool write_in_progress {};
+
     // Set while the file exists but can't be read. We don't write in this state because we'd be replacing the
     // user's preferences with defaults. PollForExternalChanges retries the read.
     Optional<ErrorCode> read_error {};
@@ -365,8 +372,8 @@ struct ReplaceOptions {
     bool remove_keys_not_in_new_table {};
 };
 
-// Entirely replaces the preferences table with a new one. Emits minimal on_change notifications for all
-// keys/value that have changed.
+// Entirely replaces the preferences table with a new one. Doesn't mark anything as needing saving. Emits
+// minimal on_change notifications for all keys/value that have changed.
 void ReplacePreferences(Preferences& preferences,
                         PreferencesTable const& new_table,
                         ReplaceOptions options = {});
@@ -378,24 +385,34 @@ Optional<usize> Init(Preferences& preferences, Span<String const> possible_paths
 void Deinit(Preferences& preferences);
 
 struct FileWrite {
-    String data {};
+    Span<FileEdit const> edits {};
+    String data_for_new_file {}; // All preferences, used if the file doesn't exist.
     String path {};
+    Arena* arena {};
     s128 last_modified_ns {};
     s128 previous_last_modified_ns {};
+};
+
+struct FileWriteResult {
+    // The file's new contents, if it had been changed by something else since we last read it.
+    Optional<String> merged_data {};
 };
 
 bool FileWriteNeeded(Preferences const& preferences);
 bool FileWriteDue(Preferences const& preferences); // FileWriteNeeded, but waits between retries.
 
-// Serialises the preferences if FileWriteNeeded, so the file can be written on another thread. The result
-// points into the allocator's memory.
-Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& preferences, Allocator& allocator);
+// Takes the unsaved changes if FileWriteNeeded, so the file can be written on another thread. The arena holds
+// the request and the result. It must not be used by anything else during PerformFileWrite.
+Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& preferences, Arena& arena);
 
-// Any thread.
-ErrorCodeOr<void> PerformFileWrite(FileWrite const& write);
+// Any thread. Reads the file, applies our changes to it, and replaces it. There's no lock between processes:
+// if another one replaces the file in the moment between our read and our write, its change is lost.
+ErrorCodeOr<FileWriteResult> PerformFileWrite(FileWrite const& write);
 
 // Call with the result of every PerformFileWrite, on the thread that owns the preferences.
-void OnFileWriteFinished(Preferences& preferences, FileWrite const& write, ErrorCodeOr<void> const& outcome);
+void OnFileWriteFinished(Preferences& preferences,
+                         FileWrite const& write,
+                         ErrorCodeOr<FileWriteResult> const& outcome);
 
 void WriteIfNeeded(Preferences& preferences);
 

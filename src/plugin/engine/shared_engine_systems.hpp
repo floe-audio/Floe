@@ -50,7 +50,7 @@ struct SharedEngineSystems {
     Atomic<u32> polling_running = 0;
 
     // At most one write of each file is in flight; changes made meanwhile are written once it finishes.
-    AsyncOperation<prefs::FileWrite, ErrorCodeOr<void>> prefs_file_write {
+    AsyncOperation<prefs::FileWrite, ErrorCodeOr<prefs::FileWriteResult>> prefs_file_write {
         .policy = AsyncOperationPolicy::InOrder,
         .work = prefs::PerformFileWrite,
         .wake = [this]() { this->RequestGuiUpdateForAllInstances(); },

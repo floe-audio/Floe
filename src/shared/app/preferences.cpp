@@ -857,7 +857,6 @@ MatchValues(Key const& key, Value const* value_list, Descriptor const& descripto
 }
 
 static void MarkChanged(Preferences& prefs, Key const& key, Value const* value, auto const& options) {
-    if (!options.dont_mark_as_changed) prefs.write_to_file_needed = true;
     if (!options.dont_send_on_change_event)
         if (prefs.on_change) prefs.on_change(key, value);
 }
@@ -872,15 +871,15 @@ static void FreeValueUnion(ValueUnion const& v, PathPool& pool) {
     if (v.tag == ValueType::String) pool.Free(v.Get<String>());
 }
 
-static Key CloneKey(Key const& k, PathPool& pool, Arena& arena) {
+static Key CloneKey(Key const& k, auto&& clone_string) {
     switch (k.tag) {
-        case KeyType::GlobalString: return pool.Clone(k.Get<String>(), arena);
+        case KeyType::GlobalString: return clone_string(k.Get<String>());
         case KeyType::GlobalInt: return k.Get<s64>();
         case KeyType::Sectioned: {
             SectionedKey result = k.Get<SectionedKey>();
-            result.section = pool.Clone(result.section, arena);
+            result.section = clone_string(result.section);
             switch (result.key.tag) {
-                case KeyValueType::String: result.key = pool.Clone(result.key.Get<String>(), arena); break;
+                case KeyValueType::String: result.key = clone_string(result.key.Get<String>()); break;
                 case KeyValueType::Int: break;
             }
             return result;
@@ -888,6 +887,10 @@ static Key CloneKey(Key const& k, PathPool& pool, Arena& arena) {
     }
     PanicIfReached();
     return ""_s;
+}
+
+static Key CloneKey(Key const& k, PathPool& pool, Arena& arena) {
+    return CloneKey(k, [&](String s) { return pool.Clone(s, arena); });
 }
 
 static void FreeKey(Key const& k, PathPool& pool) {
@@ -904,6 +907,49 @@ static void FreeKey(Key const& k, PathPool& pool) {
             break;
         }
     }
+}
+
+static bool Supersedes(FileEdit const& newer, FileEdit const& older) {
+    if (newer.key != older.key) return false;
+    switch (newer.type) {
+        case FileEditType::SetKey:
+        case FileEditType::RemoveKey: return true;
+        case FileEditType::AddValue:
+        case FileEditType::RemoveValue: break;
+    }
+    switch (older.type) {
+        case FileEditType::SetKey:
+        case FileEditType::RemoveKey: return false;
+        case FileEditType::AddValue:
+        case FileEditType::RemoveValue: break;
+    }
+    return newer.value == older.value;
+}
+
+static FileEdit CloneEdit(Preferences& prefs, FileEdit const& edit) {
+    return {
+        .type = edit.type,
+        .key = CloneKey(edit.key, prefs.path_pool, prefs.arena),
+        .value = CloneValueUnion(edit.value, prefs.path_pool, prefs.arena),
+    };
+}
+
+static void FreeEdit(Preferences& prefs, FileEdit const& edit) {
+    FreeKey(edit.key, prefs.path_pool);
+    FreeValueUnion(edit.value, prefs.path_pool);
+}
+
+static void RecordEdit(Preferences& prefs, FileEdit const& edit, auto const& options) {
+    if (options.dont_mark_as_changed) return;
+    prefs.write_to_file_needed = true;
+
+    auto const cloned = CloneEdit(prefs, edit);
+    RemoveValueIf(prefs.unsaved_edits, [&](FileEdit const& existing) {
+        if (!Supersedes(cloned, existing)) return false;
+        FreeEdit(prefs, existing);
+        return true;
+    });
+    Append(prefs.unsaved_edits, prefs.arena, cloned);
 }
 
 static Value* AllocateValue(Preferences& prefs, ValueUnion const& value) {
@@ -966,6 +1012,7 @@ void SetValue(Preferences& prefs, Key const& key, ValueUnion const& value, SetVa
         ASSERT(inserted);
     }
 
+    RecordEdit(prefs, {.type = FileEditType::SetKey, .key = key, .value = *new_value}, options);
     MarkChanged(prefs, key, new_value, options);
 }
 
@@ -985,6 +1032,7 @@ void SetValue(Preferences& prefs,
 bool AddValue(Preferences& prefs, Key const& key, ValueUnion const& value, SetValueOptions options) {
     ASSERT(IsKeyValid(key));
     Value* first_node {};
+    Value* new_node {};
 
     auto existing_values_ptr = prefs.Find(key);
     if (existing_values_ptr) {
@@ -1000,12 +1048,14 @@ bool AddValue(Preferences& prefs, Key const& key, ValueUnion const& value, SetVa
             if (*last == value) return false;
         ASSERT(last->next == nullptr);
 
-        last->next = AllocateValue(prefs, CloneValueUnion(value, prefs.path_pool, prefs.arena));
+        new_node = AllocateValue(prefs, CloneValueUnion(value, prefs.path_pool, prefs.arena));
+        last->next = new_node;
         first_node = existing_values;
     } else {
         if (options.overwrite_only) return false;
 
-        first_node = AllocateValue(prefs, CloneValueUnion(value, prefs.path_pool, prefs.arena));
+        new_node = AllocateValue(prefs, CloneValueUnion(value, prefs.path_pool, prefs.arena));
+        first_node = new_node;
         auto const inserted = prefs.InsertGrowIfNeeded(
             prefs.arena,
             options.clone_key_string ? CloneKey(key, prefs.path_pool, prefs.arena) : key,
@@ -1013,6 +1063,7 @@ bool AddValue(Preferences& prefs, Key const& key, ValueUnion const& value, SetVa
         ASSERT(inserted);
     }
 
+    RecordEdit(prefs, {.type = FileEditType::AddValue, .key = key, .value = *new_node}, options);
     MarkChanged(prefs, key, first_node, options);
     return true;
 }
@@ -1042,6 +1093,7 @@ RemoveValuesIf(Preferences& prefs, Key const& key, RemoveValueOptions options, a
         existing_values,
         [&](ValueUnion const& node) { return should_remove_value(node); },
         [&](Value* node) {
+            RecordEdit(prefs, {.type = FileEditType::RemoveValue, .key = key, .value = *node}, options);
             FreeValueUnion(*node, prefs.path_pool);
             AddValueNodeToFreeList(prefs, node);
             removed = true;
@@ -1080,6 +1132,8 @@ void Remove(Preferences& prefs, Key const& key, RemoveValueOptions options) {
     ASSERT(IsKeyValid(key));
     auto const existing_element = prefs.FindElement(key);
     if (!existing_element) return;
+
+    RecordEdit(prefs, {.type = FileEditType::RemoveKey, .key = key}, options);
 
     for (auto node = existing_element->data; node;) {
         FreeValueUnion(*node, prefs.path_pool);
@@ -1149,25 +1203,69 @@ bool FileWriteDue(Preferences const& prefs) {
            prefs.last_write_error_time + k_file_write_retry_interval_seconds <= TimePoint::Now();
 }
 
-Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Allocator& allocator) {
+Optional<FileWrite> TakeFileWriteIfNeeded(Preferences& prefs, Arena& arena) {
     if (!FileWriteNeeded(prefs)) return k_nullopt;
     prefs.write_to_file_needed = false;
+    prefs.write_in_progress = true;
 
     FileWrite result {
+        .path = arena.Clone(PreferencesFilepath()),
+        .arena = &arena,
         .last_modified_ns = NanosecondsSinceEpoch(),
         .previous_last_modified_ns = prefs.last_known_file_modified_time,
     };
     prefs.last_known_file_modified_time = result.last_modified_ns;
 
-    AllocatingWriter writer {allocator};
+    auto edits = arena.Clone(prefs.unsaved_edits.Items());
+    for (auto& edit : edits) {
+        auto const pooled = edit;
+        edit.key = CloneKey(pooled.key, [&](String s) -> String { return arena.Clone(s); });
+        if (auto const s = pooled.value.TryGet<String>()) edit.value = (String)arena.Clone(*s);
+        FreeEdit(prefs, pooled);
+    }
+    Clear(prefs.unsaved_edits);
+    result.edits = edits;
+
+    AllocatingWriter writer {arena};
     MUST(WritePreferencesTable(prefs, writer.writer));
-    result.data = writer.ToOwnedString();
-    result.path = allocator.Clone(PreferencesFilepath());
+    result.data_for_new_file = writer.ToOwnedString();
     return result;
 }
 
-ErrorCodeOr<void> PerformFileWrite(FileWrite const& write) {
-    return WritePreferencesFileData(write.data, write.path, write.last_modified_ns);
+static ErrorCodeOr<ReadResult> ReadFileForEditing(String path, Arena& arena) {
+    // On Windows, another program such as a text editor can briefly have the file to itself.
+    constexpr u8 k_attempts = IS_WINDOWS ? 5 : 1;
+    for (auto const attempt_index : Range(k_attempts)) {
+        auto const outcome = ReadEntirePreferencesFile(path, arena);
+        if (outcome.HasValue() || outcome.Error() != FilesystemError::UsedByAnotherProcess ||
+            attempt_index == k_attempts - 1)
+            return outcome;
+        SleepThisThread(20);
+    }
+    PanicIfReached();
+    return ErrorCode {FilesystemError::UsedByAnotherProcess};
+}
+
+ErrorCodeOr<FileWriteResult> PerformFileWrite(FileWrite const& write) {
+    auto const existing = TRY_OR(ReadFileForEditing(write.path, *write.arena), {
+        if (error != FilesystemError::PathDoesNotExist) return error;
+        TRY(WritePreferencesFileData(write.data_for_new_file, write.path, write.last_modified_ns));
+        return FileWriteResult {};
+    });
+
+    auto const new_data = ApplyEditsToFileData(existing.file_data, write.edits, *write.arena);
+    TRY(WritePreferencesFileData(new_data, write.path, write.last_modified_ns));
+
+    FileWriteResult result {};
+    if (existing.file_last_modified != write.previous_last_modified_ns) result.merged_data = new_data;
+    return result;
+}
+
+// Our unsaved changes are kept: they're applied on top.
+static void LoadFileData(Preferences& prefs, String file_data, Arena& scratch_arena) {
+    auto const data = ApplyEditsToFileData(file_data, prefs.unsaved_edits, scratch_arena);
+    auto const new_table = ParsePreferencesFile(data, scratch_arena);
+    ReplacePreferences(prefs, new_table, {.remove_keys_not_in_new_table = true});
 }
 
 static bool IsCausedByUsersSystem(ErrorCode error) {
@@ -1175,9 +1273,17 @@ static bool IsCausedByUsersSystem(ErrorCode error) {
            error == FilesystemError::NotPermittedBySystem;
 }
 
-void OnFileWriteFinished(Preferences& prefs, FileWrite const& write, ErrorCodeOr<void> const& outcome) {
-    if (outcome.Succeeded()) {
+void OnFileWriteFinished(Preferences& prefs,
+                         FileWrite const& write,
+                         ErrorCodeOr<FileWriteResult> const& outcome) {
+    prefs.write_in_progress = false;
+
+    if (outcome.HasValue()) {
         prefs.write_error = k_nullopt;
+        if (auto const& merged_data = outcome.Value().merged_data) {
+            Arena scratch_arena {Malloc::Instance()};
+            LoadFileData(prefs, *merged_data, scratch_arena);
+        }
         return;
     }
 
@@ -1187,8 +1293,14 @@ void OnFileWriteFinished(Preferences& prefs, FileWrite const& write, ErrorCodeOr
     else if (!prefs.write_error)
         LogWarning(ModuleName::Preferences, "failed to write preferences file: {}", error);
 
-    // If an external change was loaded while we were writing, it has replaced what we failed to write.
-    if (prefs.last_known_file_modified_time != write.last_modified_ns) return;
+    // Put the edits back, before any that were made during the write.
+    for (auto index = write.edits.size; index-- != 0;) {
+        auto const& edit = write.edits[index];
+        bool superseded = false;
+        for (auto const& newer : prefs.unsaved_edits)
+            if (Supersedes(newer, edit)) superseded = true;
+        if (!superseded) Prepend(prefs.unsaved_edits, prefs.arena, CloneEdit(prefs, edit));
+    }
 
     prefs.last_known_file_modified_time = write.previous_last_modified_ns;
     prefs.write_to_file_needed = true;
@@ -1206,7 +1318,7 @@ void WriteIfNeeded(Preferences& prefs) {
 void ReplacePreferences(Preferences& prefs, PreferencesTable const& new_table, ReplaceOptions options) {
     if (options.remove_keys_not_in_new_table) {
         for (auto const [key, value, _] : prefs)
-            if (!new_table.Find(key)) Remove(prefs, key);
+            if (!new_table.Find(key)) Remove(prefs, key, {.dont_mark_as_changed = true});
     }
 
     for (auto const [key, new_value_list, _] : new_table) {
@@ -1221,7 +1333,9 @@ void ReplacePreferences(Preferences& prefs, PreferencesTable const& new_table, R
                 if (AddValue(prefs,
                              key,
                              *new_v,
-                             {.clone_key_string = true, .dont_send_on_change_event = true}))
+                             {.clone_key_string = true,
+                              .dont_send_on_change_event = true,
+                              .dont_mark_as_changed = true}))
                     changed = true;
 
             // Remove all old values that no longer exist.
@@ -1237,13 +1351,21 @@ void ReplacePreferences(Preferences& prefs, PreferencesTable const& new_table, R
                     }
                 }
                 if (!exists_in_new_values) {
-                    RemoveValue(prefs, key, *old_v, {.dont_send_on_change_event = true});
+                    RemoveValue(prefs,
+                                key,
+                                *old_v,
+                                {.dont_send_on_change_event = true, .dont_mark_as_changed = true});
                     changed = true;
                 }
             }
         } else {
             for (auto v = new_value_list; v; v = v->next)
-                AddValue(prefs, key, *v, {.clone_key_string = true, .dont_send_on_change_event = true});
+                AddValue(prefs,
+                         key,
+                         *v,
+                         {.clone_key_string = true,
+                          .dont_send_on_change_event = true,
+                          .dont_mark_as_changed = true});
             changed = true;
         }
 
@@ -1252,9 +1374,6 @@ void ReplacePreferences(Preferences& prefs, PreferencesTable const& new_table, R
     }
 }
 
-// We need to apply the new prefs to our existing prefs. If we have a key that doesn't exist in the new table,
-// we keep our existing key-value, but for all keys that exist in the new table, we update our values to
-// exactly match the new table.
 static void ReloadFromFile(Preferences& prefs, String path) {
     auto const read_result = TRY_OR(ReadEntirePreferencesFile(path, prefs.watcher_scratch), {
         if (error == FilesystemError::PathDoesNotExist)
@@ -1263,18 +1382,18 @@ static void ReloadFromFile(Preferences& prefs, String path) {
             prefs.read_error = error;
         return;
     });
-    auto const new_table = ParsePreferencesFile(read_result.file_data, prefs.watcher_scratch);
+    LoadFileData(prefs, read_result.file_data, prefs.watcher_scratch);
 
-    ReplacePreferences(prefs, new_table, {.remove_keys_not_in_new_table = true});
-
-    // We just loaded fresh data from the file, so we can mark that we don't need to write to the file.
     prefs.last_known_file_modified_time = read_result.file_last_modified;
-    prefs.write_to_file_needed = false;
+    prefs.write_to_file_needed = prefs.unsaved_edits.size != 0;
     prefs.read_error = k_nullopt;
-    prefs.write_error = k_nullopt;
+    if (!prefs.write_to_file_needed) prefs.write_error = k_nullopt;
 }
 
 void PollForExternalChanges(Preferences& prefs, PollForExternalChangesOptions options) {
+    // The file might not have our changes yet. The watcher holds on to events until we next poll.
+    if (prefs.write_in_progress) return;
+
     if (prefs.read_error) {
         if (!options.ignore_rate_limiting &&
             (prefs.last_watcher_poll_time + k_file_watcher_poll_interval_seconds) > TimePoint::Now())
@@ -1286,12 +1405,6 @@ void PollForExternalChanges(Preferences& prefs, PollForExternalChangesOptions op
     }
 
     if (!prefs.watcher) return;
-
-    if (prefs.write_to_file_needed && !prefs.write_error) {
-        // We ignore external changes if we have unsaved changes ourselves - our changes are probably more
-        // recent. Unless we can't save them: then someone else's saved changes are better than ours.
-        return;
-    }
 
     if (!options.ignore_rate_limiting)
         if ((prefs.last_watcher_poll_time + k_file_watcher_poll_interval_seconds) > TimePoint::Now()) return;
@@ -1963,11 +2076,12 @@ TEST_CASE(TestPreferences) {
         TRY(Delete(filepath, {.type = DeleteOptions::Type::DirectoryOnlyIfEmpty}));
 
         SUBCASE("file restored") {
-            TRY(WriteFile(filepath, "key1 = value1\n"_s));
+            TRY(WriteFile(filepath, "key1 = value1\nkey2 = value2\n"_s));
             PollForExternalChanges(prefs, {.ignore_rate_limiting = true, .override_write_path = filepath});
             CHECK(!prefs.read_error);
-            CHECK_EQ(*LookupString(prefs, "key1"_s), "value1"_s);
-            CHECK(!FileWriteNeeded(prefs));
+            CHECK_EQ(*LookupString(prefs, "key1"_s), "unsaved"_s);
+            CHECK_EQ(*LookupString(prefs, "key2"_s), "value2"_s);
+            CHECK(FileWriteNeeded(prefs));
         }
 
         SUBCASE("file removed") {
@@ -2013,11 +2127,120 @@ TEST_CASE(TestPreferences) {
             CHECK_EQ(TRY(ReadEntireFile(filepath, tester.scratch_arena)), "key1 = value1\n"_s);
         }
 
-        SUBCASE("an external change loaded during the write wins") {
-            prefs.last_known_file_modified_time = write->last_modified_ns + 1;
+        SUBCASE("changes made during the write are kept on top") {
+            TRY(CreateDirectory(folder));
+            TRY(WriteFile(filepath, "key1 = old\nkey2 = old\nlist = a\n"_s));
+
+            SetValue(prefs, "key2"_s, "value2"_s, {.clone_key_string = true});
+            AddValue(prefs, "list"_s, "b"_s, {.clone_key_string = true});
             OnFileWriteFinished(prefs, *write, ErrorCode {FilesystemError::AccessDenied});
-            CHECK(!prefs.write_error);
-            CHECK(!FileWriteNeeded(prefs));
+            SetValue(prefs, "key2"_s, "value3"_s, {.clone_key_string = true});
+            CHECK_EQ(prefs.unsaved_edits.size, 3u);
+
+            write = TakeFileWriteIfNeeded(prefs, tester.scratch_arena);
+            REQUIRE(write);
+            write->path = filepath;
+            OnFileWriteFinished(prefs, *write, PerformFileWrite(*write));
+            CHECK_EQ(TRY(ReadEntireFile(filepath, tester.scratch_arena)),
+                     "key1 = value1\nkey2 = value3\nlist = a\nlist = b\n"_s);
+        }
+
+        SUBCASE("a newer change to the same key replaces the failed one") {
+            SetValue(prefs, "key1"_s, "value2"_s, {.clone_key_string = true});
+            OnFileWriteFinished(prefs, *write, ErrorCode {FilesystemError::AccessDenied});
+            REQUIRE_EQ(prefs.unsaved_edits.size, 1u);
+            CHECK(prefs.unsaved_edits[0].value == ValueUnion {"value2"_s});
+        }
+    }
+
+    SUBCASE("saving only changes what we changed") {
+        auto const filepath = tests::TempFilename(tester);
+        TRY(WriteFile(filepath, "; comment\nshared = 1\n\nfavourite = 1\nfavourite = 2\n"_s));
+
+        Preferences prefs1;
+        Preferences prefs2;
+        REQUIRE(Init(prefs1, Array {filepath}) == 0u);
+        DEFER { Deinit(prefs1); };
+        REQUIRE(Init(prefs2, Array {filepath}) == 0u);
+        DEFER { Deinit(prefs2); };
+
+        auto const save = [&](Preferences& prefs) {
+            auto write = TakeFileWriteIfNeeded(prefs, tester.scratch_arena);
+            REQUIRE(write);
+            write->path = filepath;
+            auto const outcome = PerformFileWrite(*write);
+            REQUIRE(outcome.HasValue());
+            OnFileWriteFinished(prefs, *write, outcome);
+        };
+
+        SUBCASE("two writers that haven't seen each other's changes") {
+            SetValue(prefs1, "shared"_s, (s64)5);
+            AddValue(prefs1, "favourite"_s, (s64)3);
+            RemoveValue(prefs2, "favourite"_s, (s64)1);
+            AddValue(prefs2, "favourite"_s, (s64)4);
+
+            save(prefs1);
+            save(prefs2);
+            CHECK_EQ(TRY(ReadEntireFile(filepath, tester.scratch_arena)),
+                     "; comment\nshared = 5\n\nfavourite = 2\nfavourite = 3\nfavourite = 4\n"_s);
+
+            // The second writer has picked up the first's changes, without needing to save again.
+            CHECK_EQ(*LookupInt(prefs2, "shared"_s), 5);
+            CHECK_EQ((LookupValues<s64, 5>(prefs2, "favourite"_s).size), 3u);
+            CHECK(!FileWriteNeeded(prefs2));
+        }
+
+        SUBCASE("only external changes are reported when merging") {
+            static u32 num_changes;
+            num_changes = 0;
+            SetValue(prefs1, "shared"_s, (s64)5);
+            save(prefs1);
+            SetValue(prefs2, "mine"_s, true);
+            prefs2.on_change = [](Key const& key, Value const*) {
+                if (key == "shared"_s)
+                    ++num_changes;
+                else
+                    num_changes += 100;
+            };
+            save(prefs2);
+            CHECK_EQ(num_changes, 1u);
+        }
+
+        SUBCASE("an external change is loaded while we have unsaved changes") {
+            // The first poll starts the watcher.
+            PollForExternalChanges(prefs2, {.ignore_rate_limiting = true, .override_write_path = filepath});
+
+            SetValue(prefs1, "shared"_s, (s64)5);
+            save(prefs1);
+            AddValue(prefs2, "favourite"_s, (s64)3);
+
+            for (auto _ : Range(25)) {
+                PollForExternalChanges(prefs2,
+                                       {.ignore_rate_limiting = true, .override_write_path = filepath});
+                if (LookupInt(prefs2, "shared"_s) == 5) break;
+                SleepThisThread(1);
+            }
+            CHECK_EQ(*LookupInt(prefs2, "shared"_s), 5);
+            CHECK_EQ((LookupValues<s64, 5>(prefs2, "favourite"_s).size), 3u);
+            CHECK(FileWriteNeeded(prefs2));
+        }
+
+        SUBCASE("changes that aren't marked as changed aren't saved") {
+            SetValue(prefs1, "shared"_s, (s64)5, {.dont_mark_as_changed = true});
+            SetValue(prefs1, "mine"_s, true);
+            save(prefs1);
+            CHECK_EQ(TRY(ReadEntireFile(filepath, tester.scratch_arena)),
+                     "; comment\nshared = 1\n\nfavourite = 1\nfavourite = 2\nmine = true\n"_s);
+        }
+
+        SUBCASE("everything is written if the file is gone") {
+            TRY(Delete(filepath, {.type = DeleteOptions::Type::File}));
+            RemoveValue(prefs1, "favourite"_s, (s64)1);
+            save(prefs1);
+            auto const data = TRY(ReadEntireFile(filepath, tester.scratch_arena));
+            CHECK(ContainsSpan(data, "shared = 1\n"_s));
+            CHECK(ContainsSpan(data, "favourite = 2\n"_s));
+            CHECK(!ContainsSpan(data, "favourite = 1\n"_s));
         }
     }
 
