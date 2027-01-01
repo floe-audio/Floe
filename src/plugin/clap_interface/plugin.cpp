@@ -261,36 +261,6 @@ static bool ReportIfError(ErrorCodeOr<void> const& ec, String name) {
     return true;
 }
 
-char const* WindowEventString(windowing::EventType type) {
-    switch (type) {
-        case windowing::EventType::Close: return "Close";
-        case windowing::EventType::Configure: return "Configure";
-        case windowing::EventType::FocusIn: return "FocusIn";
-        case windowing::EventType::FocusOut: return "FocusOut";
-        case windowing::EventType::Nothing: return "Nothing";
-        case windowing::EventType::Realize: return "Realize";
-        case windowing::EventType::Unrealize: return "Unrealize";
-        case windowing::EventType::Update: return "Update";
-        case windowing::EventType::Expose: return "Expose";
-        case windowing::EventType::KeyPress: return "KeyPress";
-        case windowing::EventType::KeyRelease: return "KeyRelease";
-        case windowing::EventType::Text: return "Text";
-        case windowing::EventType::PointerIn: return "PointerIn";
-        case windowing::EventType::PointerOut: return "PointerOut";
-        case windowing::EventType::ButtonPress: return "ButtonPress";
-        case windowing::EventType::ButtonRelease: return "ButtonRelease";
-        case windowing::EventType::Motion: return "Motion";
-        case windowing::EventType::Scroll: return "Scroll";
-        case windowing::EventType::Client: return "Client";
-        case windowing::EventType::Timer: return "Timer";
-        case windowing::EventType::LoopEnter: return "LoopEnter";
-        case windowing::EventType::LoopLeave: return "LoopLeave";
-        case windowing::EventType::DataOffer: return "DataOffer";
-        case windowing::EventType::Data: return "Data";
-    }
-    return "";
-}
-
 static bool ClapGuiIsApiSupported(clap_plugin_t const* plugin, char const* api, bool is_floating) {
     ZoneScoped;
     if (PanicOccurred()) return false;

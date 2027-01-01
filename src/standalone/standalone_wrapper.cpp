@@ -406,7 +406,7 @@ static WindowScale ScaleOfView(windowing::View const& view) {
 
 static windowing::Status OnEvent(windowing::View& view, windowing::Event const& event) {
     ZoneScoped;
-    ZoneNameF("Standalone: %s", WindowEventString(event.type));
+    ZoneNameF("Standalone: %s", windowing::EventTypeName(event.type));
 
     auto& standalone = *(Standalone*)windowing::GetHandle(view);
     if (PanicOccurred()) return windowing::Status::UnknownError;

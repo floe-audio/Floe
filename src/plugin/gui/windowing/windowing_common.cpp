@@ -12,6 +12,36 @@ namespace windowing {
 constexpr s16 k_s16_min = SmallestRepresentableValue<s16>();
 constexpr s16 k_s16_max = LargestRepresentableValue<s16>();
 
+char const* EventTypeName(EventType type) {
+    switch (type) {
+        case EventType::Nothing: return "Nothing";
+        case EventType::Realize: return "Realize";
+        case EventType::Unrealize: return "Unrealize";
+        case EventType::Configure: return "Configure";
+        case EventType::Update: return "Update";
+        case EventType::Expose: return "Expose";
+        case EventType::Close: return "Close";
+        case EventType::FocusIn: return "FocusIn";
+        case EventType::FocusOut: return "FocusOut";
+        case EventType::KeyPress: return "KeyPress";
+        case EventType::KeyRelease: return "KeyRelease";
+        case EventType::Text: return "Text";
+        case EventType::PointerIn: return "PointerIn";
+        case EventType::PointerOut: return "PointerOut";
+        case EventType::ButtonPress: return "ButtonPress";
+        case EventType::ButtonRelease: return "ButtonRelease";
+        case EventType::Motion: return "Motion";
+        case EventType::Scroll: return "Scroll";
+        case EventType::Client: return "Client";
+        case EventType::Timer: return "Timer";
+        case EventType::LoopEnter: return "LoopEnter";
+        case EventType::LoopLeave: return "LoopLeave";
+        case EventType::DataOffer: return "DataOffer";
+        case EventType::Data: return "Data";
+    }
+    return "";
+}
+
 static void SetDefaultHints(View& view) {
     view.hints[ToInt(ViewHint::ContextApi)] = k_hint_opengl_api;
     view.hints[ToInt(ViewHint::ContextVersionMajor)] = 2;

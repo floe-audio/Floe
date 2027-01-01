@@ -935,7 +935,7 @@ static void SaveWindowWidthPreference(AppWindow& window);
 
 static windowing::Status EventHandler(windowing::View& view, windowing::Event const& event) {
     ZoneScoped;
-    ZoneNameF("%s", WindowEventString(event.type));
+    ZoneNameF("%s", windowing::EventTypeName(event.type));
     if (PanicOccurred()) return windowing::Status::Failure;
 
     if (!EnterLogicalMainThread()) return windowing::Status::Failure;

@@ -95,6 +95,8 @@ enum class EventType : u8 {
     Data, // DataEvent.
 };
 
+char const* EventTypeName(EventType type);
+
 using EventFlags = u32;
 constexpr EventFlags k_event_flag_is_send_event = 1u << 0; // event is synthetic
 constexpr EventFlags k_event_flag_is_hint = 1u << 1; // event is a hint (not direct user input)
