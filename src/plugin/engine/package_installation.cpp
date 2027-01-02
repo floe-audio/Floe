@@ -309,6 +309,22 @@ static ErrorCodeOr<void> ExtractFolder(PackageReader& package,
     return k_success;
 }
 
+// Windows refuses to move a folder while anything inside it is open, whatever sharing was allowed. The holder
+// is typically one of our own folder scans, another instance of Floe, or a virus scanner: they let go soon.
+static auto RetryWhileHeldOpen(auto&& operation) {
+    constexpr u32 k_attempts = IS_WINDOWS ? 30 : 1;
+    constexpr int k_retry_delay_ms = 50;
+    for (auto const _ : Range(k_attempts - 1)) {
+        auto outcome = operation();
+        if (!outcome.HasError()) return outcome;
+        if (outcome.Error() != FilesystemError::AccessDenied &&
+            outcome.Error() != FilesystemError::UsedByAnotherProcess)
+            return outcome;
+        SleepThisThread(k_retry_delay_ms);
+    }
+    return operation();
+}
+
 // Returns the absolute path of the installed file or folder, allocated in scratch_arena.
 static ErrorCodeOr<String> ReaderInstallComponent(PackageReader& package,
                                                   package::Component const& component,
@@ -373,7 +389,8 @@ static ErrorCodeOr<String> ReaderInstallComponent(PackageReader& package,
     for (auto const _ : Range(50)) {
         Resize(full_dest, scratch_arena, config.folder.size);
         path::JoinAppend(full_dest, scratch_arena, installed_name);
-        if (auto const rename_o = Rename(temp_path, full_dest); rename_o.Succeeded()) {
+        if (auto const rename_o = RetryWhileHeldOpen([&]() { return Rename(temp_path, full_dest); });
+            rename_o.Succeeded()) {
             break;
         } else if (rename_o.Error() == FilesystemError::NotEmpty) {
             // The destination is a non-empty folder.
@@ -402,18 +419,22 @@ static ErrorCodeOr<String> ReaderInstallComponent(PackageReader& package,
                 });
 
                 // Move the existing folder out of the way.
-                TRY(Rename(full_dest, existing_folder_path));
+                TRY(RetryWhileHeldOpen([&]() { return Rename(full_dest, existing_folder_path); }));
 
                 // The old folder is out of the way so we can now install the new component.
-                if (auto const rename2_o = Rename(temp_path, full_dest); rename2_o.HasError()) {
+                if (auto const rename2_o = RetryWhileHeldOpen([&]() { return Rename(temp_path, full_dest); });
+                    rename2_o.HasError()) {
                     // We failed to install the new files, try to restore the old files.
-                    auto const _ = Rename(existing_folder_path, full_dest);
+                    auto const _ =
+                        RetryWhileHeldOpen([&]() { return Rename(existing_folder_path, full_dest); });
 
                     return rename2_o.Error();
                 }
 
                 // The new component is installed, let's try to trash the existing folder.
-                if (auto const o = TrashFileOrDirectory(existing_folder_path, scratch_arena); o.HasError()) {
+                if (auto const o = RetryWhileHeldOpen(
+                        [&]() { return TrashFileOrDirectory(existing_folder_path, scratch_arena); });
+                    o.HasError()) {
                     ErrorCodeOr<void> error = o.Error();
 
                     if (o.Error() == FilesystemError::NotSupported) {
@@ -432,7 +453,8 @@ static ErrorCodeOr<String> ReaderInstallComponent(PackageReader& package,
 
                     if (error.HasError()) {
                         // Try to restore the existing folder.
-                        auto const _ = Rename(existing_folder_path, full_dest);
+                        auto const _ =
+                            RetryWhileHeldOpen([&]() { return Rename(existing_folder_path, full_dest); });
 
                         return error.Error();
                     }
@@ -2629,7 +2651,19 @@ TEST_CASE(TestPackageInstallationJobThread) {
             if (UserInputIsRequired(component.existing_installation_status))
                 component.user_decision = InstallJob::UserDecision::Overwrite;
 
+        Optional<File> open_library_file {};
+        SUBCASE("with nothing else using the library") {}
+        SUBCASE("while a file in the library is briefly open") {
+            open_library_file = TRY(OpenFile(
+                path::Join(tester.scratch_arena, Array {destination_folder, "Tester - Test Lua", "floe.lua"}),
+                FileMode::Read()));
+        }
+
         OnAllUserInputReceived(job);
+        if (open_library_file) {
+            SleepThisThread(200);
+            open_library_file = k_nullopt;
+        }
         CHECK_EQ(state_once_not_installing(job), InstallJob::State::DoneSuccess);
         if (job.error_buffer.size) tester.log.Error("Unexpected errors: {}", job.error_buffer);
     }
