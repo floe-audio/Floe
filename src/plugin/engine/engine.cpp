@@ -1098,6 +1098,7 @@ Engine::~Engine() {
              shared_engine_systems.thread_pool); // Finishes every save: they're the user's work.
     DeinitAttributionRequirements(attribution_requirements, scratch_arena);
     package::ShutdownJobs(package_install_jobs);
+    drops::Deinit(*this);
 
     loaded_ir.Release();
     sample_lib_server::CloseAsyncCommsChannel(shared_engine_systems.sample_library_server,
@@ -1147,6 +1148,8 @@ void OnPollThread(Engine& engine) {
     }
 
     AutosaveToFileIfNeeded(engine.autosave_state, engine.shared_engine_systems.paths);
+
+    drops::OnPollThread(engine);
 }
 
 void OnPreferenceChanged(Engine& engine, prefs::Key const& key, prefs::Value const* value) {

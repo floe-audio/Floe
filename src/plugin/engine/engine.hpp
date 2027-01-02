@@ -18,6 +18,7 @@
 #include "shared/state/preset_description.hpp"
 #include "shared/state/state_snapshot.hpp"
 
+#include "engine/drop_handlers.hpp"
 #include "engine/package_installation.hpp"
 #include "engine/undo.hpp"
 #include "processor/processor.hpp"
@@ -93,6 +94,8 @@ struct Engine : ProcessorListener {
     AutosaveState autosave_state {};
 
     package::InstallJobs package_install_jobs {};
+
+    drops::State drops {};
 
     AttributionRequirementsState attribution_requirements {
         .shared_attributions_store = shared_engine_systems.shared_attributions_store,

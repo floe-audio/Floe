@@ -60,7 +60,10 @@ void SharedEngineSystems::StartPollingThreadIfNeeded() {
             TimePoint last_folder_check {};
 
             while (polling_running.Load(LoadMemoryOrder::Relaxed)) {
-                WaitIfValueIsExpected(polling_running, 1, 1000u);
+                WaitIfValueIsExpected(polling_running,
+                                      1,
+                                      poll_quickly.Exchange(false, RmwMemoryOrder::AcquireRelease) ? 100u
+                                                                                                   : 1000u);
                 {
                     registered_floe_instances_mutex.Lock();
                     DEFER { registered_floe_instances_mutex.Unlock(); };

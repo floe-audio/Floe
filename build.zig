@@ -1670,6 +1670,7 @@ fn buildPluginLib(ctx: *const BuildContext, cfg: *const TargetConfig, deps: stru
             "engine/check_for_update.cpp",
             "engine/engine.cpp",
             "engine/default_preset.cpp",
+            "engine/drop_handlers.cpp",
             "engine/favourite_items.cpp",
             "engine/remembered_state.cpp",
             "engine/loop_modes.cpp",

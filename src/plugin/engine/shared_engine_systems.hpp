@@ -51,6 +51,10 @@ struct SharedEngineSystems {
     Mutex polling_mutex {};
     Atomic<u32> polling_running = 0;
 
+    // Set by anything that needs the polling thread to come round again soon rather than after its usual
+    // wait. It has to be set again on every poll for as long as that is wanted.
+    Atomic<bool> poll_quickly = false;
+
     // At most one write of each file is in flight; changes made meanwhile are written once it finishes.
     AsyncOperation<prefs::FileWrite, ErrorCodeOr<prefs::FileWriteResult>> prefs_file_write {
         .policy = AsyncOperationPolicy::InOrder,

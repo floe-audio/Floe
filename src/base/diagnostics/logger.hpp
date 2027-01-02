@@ -65,6 +65,7 @@ enum class ModuleName : u8 {
     Standalone,
     PresetServer,
     PersistentStore,
+    DropHandlers,
 };
 
 // Plain text so that logs are easy to search.
@@ -83,6 +84,7 @@ constexpr String ModuleNameString(ModuleName module_name) {
         case ModuleName::Standalone: return "standalone"_s;
         case ModuleName::PresetServer: return "preset-server"_s;
         case ModuleName::PersistentStore: return "persistent-store"_s;
+        case ModuleName::DropHandlers: return "drop-handlers"_s;
     }
 }
 
