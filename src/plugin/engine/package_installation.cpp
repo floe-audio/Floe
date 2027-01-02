@@ -63,8 +63,8 @@ LibraryCheckExistingInstallation(Component const& component,
     if (!existing_matching_library) return ExistingInstalledComponent {.installed = false};
 
     if (existing_matching_library->file_format_specifics.tag == sample_lib::FileFormat::Mdata) {
-        if (component.library->file_format_specifics.tag == sample_lib::FileFormat::Lua) {
-            // MDATAs are a legacy format so a Lua library with the same ID must be newer.
+        if (component.library->file_format_specifics.tag != sample_lib::FileFormat::Mdata) {
+            // MDATAs are a legacy format so a library of another format with the same ID must be newer.
             return ExistingInstalledComponent {
                 .installed = true,
                 .version_difference = VersionDifference::InstalledIsOlder,
@@ -668,9 +668,7 @@ static InstallJob::State DoJobPhase1Impl(InstallJob& job) {
                          existing_check.modified_since_installed);
 
                 if (existing_lib) {
-                    auto const path = existing_lib->file_format_specifics.tag == sample_lib::FileFormat::Mdata
-                                          ? existing_lib->path
-                                          : *path::Directory(existing_lib->path);
+                    auto const path = sample_lib::LibraryFolder(*existing_lib).ValueOr(existing_lib->path);
                     install_config = {
                         .filename = job.arena.Clone(path::Filename(path)),
                         .folder = job.arena.Clone(*path::Directory(path)),
@@ -678,9 +676,9 @@ static InstallJob::State DoJobPhase1Impl(InstallJob& job) {
                             bool allow = true; // Should we need to update, we allow overwriting.
 
                             if (existing_lib->file_format_specifics.tag == sample_lib::FileFormat::Mdata &&
-                                component->library->file_format_specifics.tag ==
-                                    sample_lib::FileFormat::Lua) {
-                                // When upgrading from a Mirage library to a Lua library, we don't want to
+                                component->library->file_format_specifics.tag !=
+                                    sample_lib::FileFormat::Mdata) {
+                                // When upgrading from a Mirage library to a newer format, we don't want to
                                 // overwrite it if Mirage is still installed because it would break Mirage's
                                 // usage of the library.
                                 if (MirageIsInstalled()) allow = false;

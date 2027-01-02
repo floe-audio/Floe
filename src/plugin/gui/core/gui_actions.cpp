@@ -84,8 +84,8 @@ void UninstallSampleLibrary(imgui::Context& imgui,
                             sample_lib::Library const& lib,
                             ConfirmationDialogState& confirmation_dialog_state,
                             FileTrasher& file_trasher) {
-    auto const library_path =
-        lib.file_format_specifics.tag == sample_lib::FileFormat::Lua ? path::Directory(lib.path) : lib.path;
+    auto const is_folder = sample_lib::IsFolderFormat(lib.file_format_specifics.tag);
+    auto const library_path = is_folder ? sample_lib::LibraryFolder(lib) : lib.path;
     if (library_path) {
         auto& arena = BeginConfirmationDialog(confirmation_dialog_state);
         auto cloned_path = arena.Clone(*library_path);
@@ -95,8 +95,7 @@ void UninstallSampleLibrary(imgui::Context& imgui,
             arena,
             "Are you sure you want to delete the library '{}'?\n\nThis will send the library {} to the {}. You can restore it from there if needed.",
             lib.name,
-            lib.file_format_specifics.tag == sample_lib::FileFormat::Lua ? "folder and all its contents"
-                                                                         : "file",
+            is_folder ? "folder and all its contents" : "file",
             TRASH_NAME);
 
         confirmation_dialog_state.callback = [&file_trasher, cloned_path](ConfirmationDialogResult result) {

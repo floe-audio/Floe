@@ -33,13 +33,13 @@ DoLibraryReading(String path, Arena& lib_arena, ScanFolders::ShouldReadLibrary c
     auto const format = TRY_OPT_OR(sample_lib::DetermineFileFormat(path), return k_nullopt);
 
     PathOrMemory path_or_memory = path;
-    if (format == sample_lib::FileFormat::Lua) {
-        // It will be more efficient to just load the whole Lua into memory.
+    if (sample_lib::IsFolderFormat(format)) {
+        // The samples are in other files, so it's more efficient to load the whole of this one into memory.
         auto const data = TRY_H(ReadEntireFile(path, scratch_arena)).ToConstByteSpan();
         path_or_memory = data;
-        LogDebug(ModuleName::SampleLibraryServer, "reading Lua library ({} Kb)", data.size / 1024);
+        LogDebug(ModuleName::SampleLibraryServer, "reading folder library ({} Kb)", data.size / 1024);
     } else {
-        LogDebug(ModuleName::SampleLibraryServer, "reading MDATA library");
+        LogDebug(ModuleName::SampleLibraryServer, "reading single-file library");
     }
 
     auto reader = TRY_H(Reader::FromPathOrMemory(path_or_memory));
@@ -49,9 +49,8 @@ DoLibraryReading(String path, Arena& lib_arena, ScanFolders::ShouldReadLibrary c
 
     auto lib = TRY(sample_lib::Read(reader, format, path, lib_arena, scratch_arena));
     lib->file_hash = file_hash;
-    if (format == sample_lib::FileFormat::Lua)
-        if (auto const folder = path::Directory(path))
-            lib->license_path = FindLibraryLicenseFile(*folder, lib_arena, scratch_arena);
+    if (auto const folder = sample_lib::LibraryFolder(*lib))
+        lib->license_path = FindLibraryLicenseFile(*folder, lib_arena, scratch_arena);
     return lib;
 }
 

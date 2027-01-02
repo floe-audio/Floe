@@ -389,8 +389,8 @@ struct Library {
     HashTable<LibraryPath, FileAttribution, sample_lib::Hash> files_requiring_attribution {};
     u32 num_instrument_samples {};
     u32 num_regions {};
-    String path {}; // real filesystem path to mdata or lua file
-    Optional<String> license_path {}; // real filesystem path, Lua libraries only
+    String path {}; // real filesystem path to mdata or lua file, see also LibraryFolder()
+    Optional<String> license_path {}; // real filesystem path, folder libraries only
     u64 file_hash {};
     ErrorCodeOr<Reader> (*create_file_reader)(Library const&, LibraryPath path) {};
     FileFormatSpecifics file_format_specifics;
@@ -484,7 +484,13 @@ bool FilenameIsMdataFile(String filename);
 bool FilenameIsLibraryLicenseFile(String filename);
 Optional<FileFormat> DetermineFileFormat(String path);
 
-// Real filesystem path to the library's manual, Lua libraries only.
+// Whether libraries of this format are a folder of files, rather than one file that contains everything.
+bool IsFolderFormat(FileFormat format);
+
+// Real filesystem path to the folder that is the library, or nullopt if the library is a single file.
+Optional<String> LibraryFolder(Library const& lib);
+
+// Real filesystem path to the library's manual, folder libraries only.
 Optional<String> ManualFilesystemPath(Library const& lib, Allocator& allocator);
 
 // only honoured by the lua system

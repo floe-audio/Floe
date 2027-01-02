@@ -239,8 +239,7 @@ static bool UpdateLibraryJobs(Server& server, Arena& scratch_arena, Optional<Dir
                     } else {
                         for (auto& node : server.libraries) {
                             auto const& lib = *node.value.lib;
-                            if (lib.file_format_specifics.tag != sample_lib::FileFormat::Lua) continue;
-                            auto const lib_dir = TRY_OPT_OR(path::Directory(lib.path), continue);
+                            auto const lib_dir = TRY_OPT_OR(sample_lib::LibraryFolder(lib), continue);
 
                             if (path::Equal(full_path, lib_dir)) {
                                 // The library folder itself has changed. We queue-up a scan of the library.

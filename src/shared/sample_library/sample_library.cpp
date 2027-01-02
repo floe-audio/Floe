@@ -172,13 +172,22 @@ bool FilenameIsLibraryLicenseFile(String filename) {
     return IsEqualToCaseInsensitiveAscii(stem, "licence") || IsEqualToCaseInsensitiveAscii(stem, "license");
 }
 
+bool IsFolderFormat(FileFormat format) {
+    switch (format) {
+        case FileFormat::Mdata: return false;
+        case FileFormat::Lua: return true;
+    }
+    PanicIfReached();
+}
+
+Optional<String> LibraryFolder(Library const& lib) {
+    if (!IsFolderFormat(lib.file_format_specifics.tag)) return k_nullopt;
+    return path::Directory(lib.path);
+}
+
 Optional<String> ManualFilesystemPath(Library const& lib, Allocator& allocator) {
     if (!lib.manual_path) return k_nullopt;
-    switch (lib.file_format_specifics.tag) {
-        case FileFormat::Mdata: return k_nullopt;
-        case FileFormat::Lua: break;
-    }
-    auto const dir = path::Directory(lib.path);
+    auto const dir = LibraryFolder(lib);
     if (!dir) return k_nullopt;
     auto result = path::Join(allocator, Array {*dir, lib.manual_path->str});
     if constexpr (IS_WINDOWS) Replace(result, '/', '\\');
@@ -1117,6 +1126,30 @@ TEST_CASE(TestConvertVelocityRange) {
     return k_success;
 }
 
+TEST_CASE(TestLibraryFolder) {
+    auto const root = IS_WINDOWS ? "C:\\Libraries"_s : "/Libraries"_s;
+    auto& arena = tester.scratch_arena;
+
+    Library const folder_library {
+        .manual_path = LibraryPath {"Docs/manual.pdf"_s},
+        .path = path::Join(arena, Array {root, "Piano"_s, "floe.lua"_s}),
+        .file_format_specifics = LuaSpecifics {},
+    };
+    REQUIRE(LibraryFolder(folder_library));
+    CHECK_EQ(*LibraryFolder(folder_library), (String)path::Join(arena, Array {root, "Piano"_s}));
+    CHECK(ManualFilesystemPath(folder_library, arena));
+
+    Library const single_file_library {
+        .manual_path = LibraryPath {"Docs/manual.pdf"_s},
+        .path = path::Join(arena, Array {root, "piano.mdata"_s}),
+        .file_format_specifics = MdataSpecifics {},
+    };
+    CHECK(!LibraryFolder(single_file_library));
+    CHECK(!ManualFilesystemPath(single_file_library, arena));
+
+    return k_success;
+}
+
 TEST_CASE(TestLibraryLicenseFilename) {
     CHECK(FilenameIsLibraryLicenseFile("licence"));
     CHECK(FilenameIsLibraryLicenseFile("License.txt"));
@@ -1137,4 +1170,5 @@ TEST_REGISTRATION(RegisterLibraryTests) {
     REGISTER_TEST(sample_lib::detail::TestPerAxisFeatheringError);
     REGISTER_TEST(sample_lib::detail::TestConvertVelocityRange);
     REGISTER_TEST(sample_lib::detail::TestLibraryLicenseFilename);
+    REGISTER_TEST(sample_lib::detail::TestLibraryFolder);
 }
