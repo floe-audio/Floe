@@ -236,8 +236,10 @@ ErrorCodeOr<File> OpenFile(String filename, FileMode mode) {
             a = GENERIC_READ;
 
         if (cap & ToInt(FileMode::Capability::Append)) {
-            a |= FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES;
-            a &= ~(DWORD)FILE_WRITE_DATA; // FILE_WRITE_DATA overwrides our desired append behaviour
+            // Writes only go to the end of the file if we don't have FILE_WRITE_DATA. GENERIC_WRITE includes
+            // it, so we have to request the specific rights instead.
+            a &= ~(DWORD)GENERIC_WRITE;
+            a |= (DWORD)FILE_GENERIC_WRITE & ~(DWORD)FILE_WRITE_DATA;
         }
         a;
     });

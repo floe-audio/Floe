@@ -1176,6 +1176,13 @@ TEST_CASE(TestFileApi) {
         }
     }
 
+    SUBCASE("Append") {
+        TRY(AppendFile(filename1, "one"_s));
+        CHECK_EQ(TRY(ReadEntireFile(filename1, scratch_arena)), "one"_s);
+        TRY(AppendFile(filename1, "two"_s));
+        CHECK_EQ(TRY(ReadEntireFile(filename1, scratch_arena)), "onetwo"_s);
+    }
+
     SUBCASE("Seek") {
         TRY(WriteFile(filename1, k_data.ToByteSpan()));
         auto f = TRY(OpenFile(filename1, FileMode::Read()));
