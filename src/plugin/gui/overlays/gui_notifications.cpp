@@ -30,14 +30,14 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
                             });
 
     for (auto it = notifications.begin(); it != notifications.end();) {
-        auto const& n = *it;
+        auto& n = *it;
         auto next = it;
         ++next;
         DEFER { it = next; };
 
         auto const seconds_since_added = GuiIo().in.current_time - n.time_added;
 
-        if (n.dismissable && seconds_since_added > k_dismiss_seconds) {
+        if (n.dismissable && !n.button_text.size && seconds_since_added > k_dismiss_seconds) {
             next = notifications.Remove(it);
             continue;
         }
@@ -150,6 +150,11 @@ void NotificationsPanel(GuiBuilder& builder, Notifications& notifications) {
                       .text_overflow = TextOverflow::Wrap,
                       .size = {k_fill, k_hug},
                   });
+        }
+
+        if (n.button_text.size) {
+            if (TextButton(builder, notification, {.text = n.button_text, .is_default = true}))
+                n.button_clicked = true;
         }
 
         // The boxes reference the notification's text, so remove only after we're done with it.

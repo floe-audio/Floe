@@ -17,6 +17,11 @@ struct Notification {
     bool dismissable = true;
     IconType icon = IconType::None;
 
+    // Optional. A notification with a button stays until it is dismissed, rather than fading after a while.
+    // The panel sets button_clicked; whoever added the notification acts on it and removes it.
+    BoundedString<80> button_text {};
+    bool button_clicked {};
+
     // These are set automatically when a notification is added.
     u64 id;
     TimePoint time_added;
