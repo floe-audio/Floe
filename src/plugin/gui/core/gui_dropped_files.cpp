@@ -36,9 +36,19 @@ static bool AnyPackageAwaitingLicense(package::InstallJobs& jobs) {
     return false;
 }
 
+// Files that we can read inside libraries, but can't do anything with by themselves.
+static bool IsAudioFile(String path) {
+    constexpr auto k_audio_extensions = Array {"wav"_s, "flac", "aif", "aiff", "aifc", "mp3", "ogg"};
+    auto const extension = drops::DroppedFileExtension(path);
+    for (auto const audio_extension : k_audio_extensions)
+        if (IsEqualToCaseInsensitiveAscii(extension, audio_extension)) return true;
+    return false;
+}
+
 struct FileDropConditions {
     bool package_awaiting_license;
     usize num_free_install_jobs;
+    drops::HandlerList handlers;
 };
 
 static FileDropConditions CurrentFileDropConditions(Engine& engine) {
@@ -48,6 +58,7 @@ static FileDropConditions CurrentFileDropConditions(Engine& engine) {
     return {
         .package_awaiting_license = AnyPackageAwaitingLicense(engine.package_install_jobs),
         .num_free_install_jobs = package::k_max_install_jobs - num_jobs,
+        .handlers = drops::Handlers(engine.drops),
     };
 }
 
@@ -58,6 +69,8 @@ enum class FileDropProblem : u8 {
     LicenseNotNeeded,
     SeveralPresets,
     UnsupportedType,
+    TooManyFilesForHandler,
+    AudioWithoutHandler,
 };
 
 struct FileDropText {
@@ -65,8 +78,20 @@ struct FileDropText {
     String message;
 };
 
-static FileDropText TextForProblem(FileDropProblem problem) {
-    switch (problem) {
+struct FileDropPlan {
+    bool DoesAnything() const { return packages.size || license || preset || handler_takes_files; }
+
+    Span<String const> packages;
+    Optional<String> license;
+    Optional<String> preset;
+    drops::Handler const* handler; // The drop handler for the files, if they're all for one.
+    bool handler_takes_files; // False if there are more than it takes at once.
+    usize num_ignored;
+    FileDropProblem problem; // Can be None even if some are ignored.
+};
+
+static FileDropText TextForProblem(FileDropPlan const& plan, Arena& arena) {
+    switch (plan.problem) {
         case FileDropProblem::None: break;
         case FileDropProblem::TooManyPackages:
             return {"Too many packages at once"_s, "Try again once the others have finished."_s};
@@ -77,19 +102,21 @@ static FileDropText TextForProblem(FileDropProblem problem) {
         case FileDropProblem::UnsupportedType:
             return {"Floe can't open that"_s,
                     "You can drop Floe packages, license files and presets here."_s};
+        case FileDropProblem::TooManyFilesForHandler:
+            if (plan.handler->max_files == 1)
+                return {"Drop one file at a time"_s,
+                        Format(arena, "{} takes one file at a time.", plan.handler->name)};
+            return {"Too many files at once"_s,
+                    Format(arena,
+                           "{} takes up to {} files at a time.",
+                           plan.handler->name,
+                           plan.handler->max_files)};
+        case FileDropProblem::AudioWithoutHandler:
+            return {"Floe can't open audio files by itself"_s,
+                    "A separate drop-handler app is needed to add them."_s};
     }
     return {};
 }
-
-struct FileDropPlan {
-    bool DoesAnything() const { return packages.size || license || preset; }
-
-    Span<String const> packages;
-    Optional<String> license;
-    Optional<String> preset;
-    usize num_ignored;
-    FileDropProblem problem; // Can be None even if some are ignored.
-};
 
 // The rules for both what we say during a drag, and what we do after the drop.
 static FileDropPlan
@@ -97,15 +124,18 @@ PlanFileDrop(Span<String const> paths, FileDropConditions const& conditions, Are
     Array<u32, ToInt(DroppedFileType::Count)> num_of_type {};
     Array<String, ToInt(DroppedFileType::Count)> first_of_type {};
     ArenaAppendList<String> packages {};
+    bool any_audio = false;
     for (auto const path : paths) {
         auto const type = TypeOfDroppedFile(path);
         if (!num_of_type[ToInt(type)]++) first_of_type[ToInt(type)] = path;
         if (type == DroppedFileType::Package && packages.size < conditions.num_free_install_jobs)
             packages.Append(arena, path);
+        if (type == DroppedFileType::Unsupported && IsAudioFile(path)) any_audio = true;
     }
     auto const num_packages = num_of_type[ToInt(DroppedFileType::Package)];
     auto const num_licenses = num_of_type[ToInt(DroppedFileType::License)];
     auto const num_presets = num_of_type[ToInt(DroppedFileType::Preset)];
+    auto const num_unsupported = num_of_type[ToInt(DroppedFileType::Unsupported)];
 
     FileDropPlan plan {};
 
@@ -119,7 +149,17 @@ PlanFileDrop(Span<String const> paths, FileDropConditions const& conditions, Are
         plan.license = first_of_type[ToInt(DroppedFileType::License)];
     if (num_presets == 1) plan.preset = first_of_type[ToInt(DroppedFileType::Preset)];
 
-    plan.num_ignored = paths.size - plan.packages.size - (plan.license ? 1 : 0) - (plan.preset ? 1 : 0);
+    // Files go to a drop handler only when nothing among them is ours to open.
+    if (num_unsupported && num_unsupported == paths.size) {
+        if (auto const handler = drops::HandlerForFiles(conditions.handlers, paths)) {
+            plan.handler = arena.New<drops::Handler>(*handler);
+            plan.handler_takes_files = paths.size <= handler->max_files;
+        }
+    }
+
+    plan.num_ignored = plan.handler_takes_files
+                           ? 0
+                           : paths.size - plan.packages.size - (plan.license ? 1 : 0) - (plan.preset ? 1 : 0);
 
     plan.problem = ({
         auto problem = FileDropProblem::None;
@@ -129,7 +169,12 @@ PlanFileDrop(Span<String const> paths, FileDropConditions const& conditions, Are
             problem = FileDropProblem::LicenseNotNeeded;
         else if (num_presets > 1)
             problem = FileDropProblem::SeveralPresets;
-        else if (num_of_type[ToInt(DroppedFileType::Unsupported)] || !paths.size)
+        else if (plan.handler)
+            problem =
+                plan.handler_takes_files ? FileDropProblem::None : FileDropProblem::TooManyFilesForHandler;
+        else if (any_audio && num_unsupported == paths.size)
+            problem = FileDropProblem::AudioWithoutHandler;
+        else if (num_unsupported || !paths.size)
             problem = FileDropProblem::UnsupportedType;
         problem;
     });
@@ -148,7 +193,11 @@ static String DisplayName(String path, Arena& arena) {
 }
 
 static FileDropText DescribeFileDrop(FileDropPlan const& plan, Arena& arena) {
-    if (!plan.DoesAnything()) return TextForProblem(plan.problem);
+    if (!plan.DoesAnything()) return TextForProblem(plan, arena);
+
+    if (plan.handler_takes_files)
+        return {"Drop on a layer"_s,
+                Format(arena, "{} will add this to the layer you drop it on.", plan.handler->name)};
 
     FileDropText result {.message = "Drop to open these files."_s};
 
@@ -184,6 +233,12 @@ static FileDropText DescribeFileDrop(FileDropPlan const& plan, Arena& arena) {
     return result;
 }
 
+static u8 LayerAtPosition(LayerDropRects const& layer_rects, f32x2 pos) {
+    for (auto const layer_index : Range<u8>(k_num_layers))
+        if (layer_rects[layer_index] && layer_rects[layer_index]->Contains(pos)) return layer_index;
+    return 0; // The layers aren't showing, or the drop missed them all.
+}
+
 void HandleDroppedFiles(Span<String const> paths, DroppedFilesContext const& context) {
     ASSERT(g_is_logical_main_thread);
     if (!paths.size) return;
@@ -201,12 +256,48 @@ void HandleDroppedFiles(Span<String const> paths, DroppedFilesContext const& con
 
     if (plan.preset) LoadPresetFromFile(context.engine, *plan.preset);
 
+    if (plan.handler_takes_files)
+        drops::StartDrop(context.engine,
+                         *plan.handler,
+                         paths,
+                         LayerAtPosition(context.layer_rects, context.drop_pos));
+
     if (plan.problem != FileDropProblem::None) {
-        auto const text = TextForProblem(plan.problem);
+        auto const text = TextForProblem(plan, scratch_arena);
         auto& notification = context.notifications.AddOrUpdate(HashFnv1a("dropped files problem"));
         notification.icon = Notification::IconType::Info;
         AssignTruncating(notification.title, text.title);
         AssignTruncating(notification.message, text.message);
+    }
+}
+
+Optional<String> LayerPendingDropText(Engine& engine, u8 layer_index, Arena& arena) {
+    auto const& pending = engine.drops.pending_drops[layer_index];
+    if (!pending) return k_nullopt;
+    return (String)Format(arena, "Adding {}…", pending->display_name);
+}
+
+void DoDropHandlerNotifications(Engine& engine, Notifications& notifications) {
+    constexpr u64 k_notification_id = HashFnv1a("drop handler message");
+    auto& state = engine.drops;
+
+    if (state.message_for_gui) {
+        // A new message starts afresh rather than inheriting the age of the one it replaces.
+        if (notifications.Find(k_notification_id)) notifications.Remove(k_notification_id);
+        auto& notification = notifications.AddOrUpdate(k_notification_id);
+        notification.icon = Notification::IconType::Info;
+        AssignTruncating(notification.title, state.message_for_gui->title);
+        AssignTruncating(notification.message, state.message_for_gui->text);
+        state.handler_for_open_button = state.message_for_gui->handler_to_open;
+        if (state.handler_for_open_button)
+            FormatAdvanceTruncating(notification.button_text, "Open {}", state.handler_for_open_button->name);
+        state.message_for_gui = k_nullopt;
+    }
+
+    if (auto const notification = notifications.Find(k_notification_id);
+        notification && notification->button_clicked) {
+        if (state.handler_for_open_button) drops::OpenHandler(*state.handler_for_open_button);
+        notifications.Remove(k_notification_id);
     }
 }
 
@@ -261,12 +352,11 @@ static void DrawFileDragBackground(imgui::Context const& imgui) {
     DrawModalViewportBackgroundWithFullscreenDim(imgui);
 }
 
-static void DrawFileDragBackgroundWithWindowHighlight(imgui::Context const& imgui) {
+static void DrawFileDragBackgroundWithHighlight(imgui::Context const& imgui, Rect highlight_rect) {
     DrawFullscreenDim(imgui);
     auto const thickness = WwToPixels(2.0f);
-    Rect const window_rect {.pos = 0, .size = GuiIo().in.window_size.ToFloat2()};
     imgui.draw_list->PushClipRectFullScreen();
-    imgui.draw_list->AddRect(window_rect.Reduced(thickness / 2),
+    imgui.draw_list->AddRect(highlight_rect.Reduced(thickness / 2),
                              ToU32(Col {.c = Col::Green}),
                              0,
                              0b1111,
@@ -275,18 +365,32 @@ static void DrawFileDragBackgroundWithWindowHighlight(imgui::Context const& imgu
     DrawOverlayViewportBackground(imgui);
 }
 
-void DoFileDragOverlay(GuiBuilder& builder, Engine& engine, GuiFrameInput::FileDrag const& file_drag) {
+void DoFileDragOverlay(GuiBuilder& builder,
+                       Engine& engine,
+                       GuiFrameInput::FileDrag const& file_drag,
+                       LayerDropRects const& layer_rects) {
     bool can_drop = true;
     FileDropText text {.title = "Drop to open in Floe"_s};
+    // What the files would be dropped on: the whole window, or a layer if they're for a drop handler.
+    Rect drop_target {.pos = 0, .size = GuiIo().in.window_size.ToFloat2()};
     if (file_drag.paths) {
         auto const plan = PlanFileDrop(*file_drag.paths, CurrentFileDropConditions(engine), builder.arena);
         can_drop = plan.DoesAnything();
         text = DescribeFileDrop(plan, builder.arena);
+        if (plan.handler_takes_files)
+            if (auto const layer_rect = layer_rects[LayerAtPosition(layer_rects, file_drag.pos)])
+                drop_target = *layer_rect;
     }
 
+    auto const draw_highlighted_background = [drop_target](imgui::Context const& imgui) {
+        DrawFileDragBackgroundWithHighlight(imgui, drop_target);
+    };
+
     auto viewport_config = k_default_modal_viewport;
-    viewport_config.draw_background =
-        can_drop ? DrawFileDragBackgroundWithWindowHighlight : DrawFileDragBackground;
+    if (can_drop)
+        viewport_config.draw_background = draw_highlighted_background;
+    else
+        viewport_config.draw_background = DrawFileDragBackground;
     viewport_config.mode = imgui::ViewportMode::Floating;
     viewport_config.positioning = imgui::ViewportPositioning::WindowCentred;
     viewport_config.close_on_click_outside = false;
@@ -393,7 +497,7 @@ TEST_CASE(TestPlanFileDrop) {
             "Floe can't open that"_s,
             "You can drop Floe packages, license files and presets here."_s,
         };
-        check(Array {k_audio}, k_idle, unsupported);
+        check(Array {"/a/notes.txt"_s}, k_idle, unsupported);
         check({}, k_idle, unsupported);
         check(Array {k_package},
               {.package_awaiting_license = false, .num_free_install_jobs = 0},
@@ -428,6 +532,71 @@ TEST_CASE(TestPlanFileDrop) {
             {.package_awaiting_license = false, .num_free_install_jobs = 1},
             {true, FileDropProblem::TooManyPackages, "Install \"Lib\""_s, "1 other file will be ignored."_s});
         CHECK_EQ(partial.packages.size, 1u);
+    }
+
+    SUBCASE("drop handlers") {
+        auto with_handler = k_idle;
+        {
+            drops::Handler handler {};
+            handler.id = "com.example.handler";
+            handler.name = "Example";
+            Append(handler.extensions, "wav");
+            Append(handler.extensions, "flac");
+            handler.max_files = 2;
+            Append(with_handler.handlers, handler);
+        }
+        constexpr auto k_audio_2 = "/a/Snare.FLAC"_s;
+
+        auto const taken = check(Array {k_audio},
+                                 with_handler,
+                                 {true,
+                                  FileDropProblem::None,
+                                  "Drop on a layer"_s,
+                                  "Example will add this to the layer you drop it on."_s});
+        REQUIRE(taken.handler);
+        CHECK(taken.handler_takes_files);
+        CHECK_EQ(taken.handler->id, "com.example.handler"_s);
+        CHECK_EQ(taken.num_ignored, 0u);
+
+        CHECK(check(Array {k_audio, k_audio_2},
+                    with_handler,
+                    {true,
+                     FileDropProblem::None,
+                     "Drop on a layer"_s,
+                     "Example will add this to the layer you drop it on."_s})
+                  .handler_takes_files);
+
+        check(Array {k_audio, k_audio_2, k_audio},
+              with_handler,
+              {false,
+               FileDropProblem::TooManyFilesForHandler,
+               "Too many files at once"_s,
+               "Example takes up to 2 files at a time."_s});
+
+        // Nothing is passed on when some of the files are ours to open.
+        auto const mixed = check(
+            Array {k_audio, k_package},
+            with_handler,
+            {true, FileDropProblem::UnsupportedType, "Install \"Lib\""_s, "1 other file will be ignored."_s});
+        CHECK(!mixed.handler);
+
+        // Audio that no handler takes.
+        Expected const audio_without_handler {
+            false,
+            FileDropProblem::AudioWithoutHandler,
+            "Floe can't open audio files by itself"_s,
+            "A separate drop-handler app is needed to add them."_s,
+        };
+        check(Array {"/a/Kick.mp3"_s}, with_handler, audio_without_handler);
+        check(Array {k_audio, "/a/Kick.mp3"_s}, with_handler, audio_without_handler);
+        check(Array {k_audio}, k_idle, audio_without_handler);
+
+        check(Array {"/a/notes.txt"_s},
+              with_handler,
+              {false,
+               FileDropProblem::UnsupportedType,
+               "Floe can't open that"_s,
+               "You can drop Floe packages, license files and presets here."_s});
     }
 
     SUBCASE("names") {

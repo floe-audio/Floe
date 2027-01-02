@@ -45,6 +45,7 @@ DoLayersContainer(GuiBuilder& builder, GuiState& g, GuiFrameContext const& frame
 
         if (auto const r = BoxRect(builder, layer_box)) {
             auto const window_r = builder.imgui.ViewportRectToWindowRect(*r);
+            g.layer_drop_rects[layer_index] = window_r;
             auto const layer_lib = g.engine.Layer(layer_index).LibId();
             DrawMidBlurredPanelSurface(g,
                                        frame_context,

@@ -20,6 +20,7 @@
 #include "gui/controls/gui_stereo_widen_display.hpp"
 #include "gui/controls/gui_waveform.hpp"
 #include "gui/core/gui_actions.hpp"
+#include "gui/core/gui_dropped_files.hpp"
 #include "gui/core/gui_file_picker.hpp"
 #include "gui/core/gui_item_previews.hpp"
 #include "gui/core/gui_library_images.hpp"
@@ -150,6 +151,8 @@ struct GuiState : EngineListener {
     AsyncOperation<LogoImageDecode, OwnedImageBytes> floe_logo_decode;
 
     LibraryImagesTable library_images;
+
+    LayerDropRects layer_drop_rects {};
 
     Optional<DraggingFX> dragging_fx_unit {};
     Optional<DraggingFX> dragging_fx_switch {};

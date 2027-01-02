@@ -563,8 +563,8 @@ static void DestroyRenderer(AppWindow& window) {
     }
 }
 
-// This is called for every movement of the drag. Nothing we draw depends on the position, so it only needs a
-// new frame when the drag begins and when we find out which files they are.
+// This is called for every movement of the drag. The layer under the drag can be highlighted, so a movement
+// needs a new frame.
 static bool EventFileDragOffer(AppWindow& window, windowing::DataOfferEvent const& data_offer) {
     if (!window.gui) return false;
     auto& frame_state = window.frame_state;
@@ -576,7 +576,9 @@ static bool EventFileDragOffer(AppWindow& window, windowing::DataOfferEvent cons
         needs_frame = true;
     }
     auto& file_drag = *frame_state.file_drag;
-    file_drag.pos = {(f32)data_offer.x, (f32)data_offer.y};
+    auto const new_pos = f32x2 {(f32)data_offer.x, (f32)data_offer.y};
+    if (!All(new_pos == file_drag.pos)) needs_frame = true;
+    file_drag.pos = new_pos;
 
     if (!file_drag.paths) {
         if (auto const paths = windowing::GetDraggedFiles(*window.view, frame_state.file_drag_arena)) {
@@ -613,8 +615,10 @@ static bool EventData(AppWindow& window, windowing::DataEvent const& data_event)
             frame_state.clipboard_text = windowing::GetPastedText(*window.view, arena);
             return frame_state.clipboard_text.size != 0;
         case windowing::Clipboard::Drag:
-            if (auto const paths = windowing::GetDraggedFiles(*window.view, arena))
+            if (auto const paths = windowing::GetDraggedFiles(*window.view, arena)) {
                 frame_state.dropped_files = *paths;
+                frame_state.dropped_files_pos = {(f32)data_event.x, (f32)data_event.y};
+            }
             return frame_state.dropped_files.size != 0;
     }
     return false;

@@ -308,7 +308,9 @@ static void DoLoopModeSelector(GuiState& g, Box parent, LayerProcessor& layer) {
 // the modal's dim and stays interactable, with the browser flush against it so the two read as one element.
 static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_context, u8 layer_index) {
     auto& layer_obj = g.engine.Layer(layer_index);
-    auto const inst_name = layer_obj.InstName();
+    // Files that were dropped on the layer are with a drop handler, which will tell us what to load.
+    auto const pending_drop = LayerPendingDropText(g.engine, layer_index, g.builder.arena);
+    auto const inst_name = pending_drop ? *pending_drop : layer_obj.InstName();
     auto const browser_id = g.inst_browser_state[layer_index].id;
 
     // Selector row container
@@ -340,6 +342,13 @@ static void DoInstSelectorContents(GuiState& g, GuiFrameContext const& frame_con
               CcControllerMovedParamRecently(g.engine.processor, ParamIndex::MasterTimbre2)))) {
             g.imgui.draw_list->AddRectFilled(window_r,
                                              ToU32({.c = Col::White, .alpha = 41}),
+                                             rounding,
+                                             corners);
+        }
+
+        if (pending_drop) {
+            g.imgui.draw_list->AddRectFilled(window_r,
+                                             ToU32({.c = Col::White, .alpha = 36}),
                                              rounding,
                                              corners);
         }

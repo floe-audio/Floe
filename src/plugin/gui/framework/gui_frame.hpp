@@ -168,6 +168,7 @@ struct GuiFrameInput {
     // Paths of the files and folders that were dropped on the window from another program. Cleared every
     // frame.
     Span<String const> dropped_files {};
+    f32x2 dropped_files_pos {}; // Where in the window they were dropped.
 
     // Files and folders that are being dragged over the window from another program. Null if there's no drag.
     struct FileDrag {

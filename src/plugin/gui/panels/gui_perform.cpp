@@ -233,8 +233,9 @@ static void DoInstButtonContents(GuiState& g, GuiBuilder& builder, u8 layer_inde
 
     if (inst_btn.button_fired) g.imgui.ToggleModalViewport(browser_id);
 
+    auto const pending_drop = LayerPendingDropText(g.engine, layer_index, builder.arena);
     if (active) {
-        auto const inst_name = layer.InstName();
+        auto const inst_name = pending_drop ? *pending_drop : layer.InstName();
 
         if (inst_name.size) {
             DoBox(builder,
@@ -276,7 +277,7 @@ static void DoInstButtonContents(GuiState& g, GuiBuilder& builder, u8 layer_inde
         DoBox(builder,
               inst_btn,
               {
-                  .text = "None"_s,
+                  .text = pending_drop ? *pending_drop : "None"_s,
                   .font = FontType::Body,
                   .text_colour =
                       ColSet {
@@ -331,6 +332,8 @@ static void DoLayersColumn(GuiBuilder& builder, GuiState& g, Box parent) {
                       .border = Col {.c = Col::White, .alpha = 14},
                       .border_edges = (Edges)((layer_index < k_num_layers - 1) ? 0b0100 : 0b0000),
                   });
+        if (auto const r = BoxRect(builder, cell))
+            g.layer_drop_rects[layer_index] = g.imgui.ViewportRectToWindowRect(*r);
 
         {
             auto const heading_row = DoBox(builder,

@@ -489,7 +489,11 @@ void GuiUpdate(GuiState& g) {
                            .prefs = g.prefs,
                            .license_file_read = g.license_file_read,
                            .notifications = g.notifications,
+                           .layer_rects = g.layer_drop_rects,
+                           .drop_pos = frame_input.dropped_files_pos,
                        });
+    g.layer_drop_rects = {};
+    DoDropHandlerNotifications(g.engine, g.notifications);
 
     CreateFontsIfNeeded(g.fonts.atlas, g.shared_engine_systems.thread_pool);
 
@@ -725,7 +729,8 @@ void GuiUpdate(GuiState& g) {
                                   g.prefs,
                                   g.file_trasher);
 
-    if (frame_input.file_drag) DoFileDragOverlay(g.builder, g.engine, *frame_input.file_drag);
+    if (frame_input.file_drag)
+        DoFileDragOverlay(g.builder, g.engine, *frame_input.file_drag, g.layer_drop_rects);
 
     DoDeveloperPanel(g.dev_gui);
 
