@@ -64,8 +64,14 @@ bool IsAlwaysScannedFolder(ScanFolders const& sf, String path);
 Optional<ScanFolders::ScanFolderResult> PopCompletedScanFolderResult(ScanFolders& sf);
 Optional<ScanFolders::LibraryReadResult> PopCompletedLibraryReadResult(ScanFolders& sf);
 
+// Always is for when something that should_read_library doesn't know about has changed.
+enum class LibraryReadCondition : u8 { ShouldReadLibrary, Always };
+
 // Issue scans of specific folders.
-void AsyncReadLibrary(ScanFolders& sf, String path, bool lock);
+void AsyncReadLibrary(ScanFolders& sf,
+                      String path,
+                      bool lock,
+                      LibraryReadCondition condition = LibraryReadCondition::ShouldReadLibrary);
 void AsyncScanFolder(ScanFolders& sf, String path, bool lock);
 
 // Once all results have been popped, call this to attempt to fire the scanning-complete signal.

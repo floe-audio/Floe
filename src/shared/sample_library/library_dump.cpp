@@ -291,6 +291,7 @@ static ErrorCodeOr<void> WriteRegion(Context& ctx, sample_lib::Region const& reg
 
     TRY(WriteKeyObjectBegin(ctx, "loop"));
     TRY(WriteKeyValue(ctx, "requirement", LoopRequirementString(region.loop.loop_requirement)));
+    if (region.loop.builtin_loop_from_file) TRY(WriteKeyValue(ctx, "builtin_loop_from_file", true));
     if (region.loop.builtin_loop) {
         auto const& bl = *region.loop.builtin_loop;
         TRY(WriteKeyObjectBegin(ctx, "builtin"));

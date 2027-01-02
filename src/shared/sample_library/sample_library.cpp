@@ -268,6 +268,20 @@ bool IsEquivalent(LoadedIr const& loaded_a, LoadedIr const& loaded_b) {
            IsEquivalent(*loaded_a.audio_data, *loaded_b.audio_data);
 }
 
+bool LibraryDependsOnAudioFile(Library const& library, String full_audio_path, Arena& scratch_arena) {
+    auto const folder = TRY_OPT_OR(LibraryFolder(library), return false);
+    for (auto const [_, inst, _] : library.insts_by_id) {
+        for (auto const& region : inst->regions) {
+            if (!region.loop.builtin_loop_from_file) continue;
+            auto const arena_pos = scratch_arena.TotalUsed();
+            DEFER { scratch_arena.RewindTo(arena_pos); };
+            if (path::Equal(path::Join(scratch_arena, Array {folder, region.path.str}), full_audio_path))
+                return true;
+        }
+    }
+    return false;
+}
+
 AudioData TrimmedAudioData(AudioData const& whole, Region::Trim trim) {
     ASSERT(whole.num_frames);
     auto const start_frame = Min(trim.start_frame, whole.num_frames - 1);

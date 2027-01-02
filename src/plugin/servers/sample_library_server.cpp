@@ -188,6 +188,7 @@ static bool UpdateLibraryJobs(Server& server, Arena& scratch_arena, Optional<Dir
         } else if (!server.disable_file_watching.Load(LoadMemoryOrder::Relaxed)) {
             // Buffer up the rescans to avoid wasted scans.
             ArrayList<String> libraries_to_read {};
+            ArrayList<String> libraries_to_always_read {};
             ArrayList<String> folders_to_scan {};
 
             for (auto const& dir_changes : outcome.Value()) {
@@ -250,6 +251,12 @@ static bool UpdateLibraryJobs(Server& server, Arena& scratch_arena, Optional<Dir
                                     // If the file is a Lua file, it's probably a file used by the main Lua
                                     // file. We need to rescan the library.
                                     AppendIfNotAlreadyThere(libraries_to_read, scratch_arena, lib.path);
+                                } else if (sample_lib::LibraryDependsOnAudioFile(lib,
+                                                                                 full_path,
+                                                                                 scratch_arena)) {
+                                    AppendIfNotAlreadyThere(libraries_to_always_read,
+                                                            scratch_arena,
+                                                            lib.path);
                                 } else {
                                     // Something within the library folder has changed such as an audio file.
                                     AppendIfNotAlreadyThere(libraries_that_changed, scratch_arena, &node);
@@ -266,12 +273,13 @@ static bool UpdateLibraryJobs(Server& server, Arena& scratch_arena, Optional<Dir
                 }
             }
 
-            if (libraries_to_read.size || folders_to_scan.size) {
-                for (auto const path : libraries_to_read)
+            for (auto const path : libraries_to_always_read)
+                AsyncReadLibrary(server.scan_folders, path, true, LibraryReadCondition::Always);
+            for (auto const path : libraries_to_read)
+                if (!Contains(libraries_to_always_read, path))
                     AsyncReadLibrary(server.scan_folders, path, true);
-                for (auto const path : folders_to_scan)
-                    AsyncScanFolder(server.scan_folders, path, true);
-            }
+            for (auto const path : folders_to_scan)
+                AsyncScanFolder(server.scan_folders, path, true);
         }
 
         for (auto& l : libraries_that_changed)
@@ -2024,6 +2032,48 @@ return library
                 ExtractSuccess<ResourcePointer<sample_lib::LoadedInstrument>>(tester, *result, request);
             CHECK_EQ(inst->instrument.name, instrument_name);
         }
+    }
+
+    SUBCASE("changing the loop in a WAV reloads the library that reads it") {
+        using WavLoop = tests::WavLoopChunkEntry;
+        auto const folder = tests::TempFolderUnique(tester);
+        auto const library_folder = path::Join(scratch_arena, Array {folder, "Loop Library"_s});
+        TRY(CreateDirectory(library_folder, {.create_intermediate_directories = true}));
+        auto const write_wav = [&](u32 last_frame) {
+            return WriteFile(path::Join(scratch_arena, Array {(String)library_folder, "loop.wav"_s}),
+                             tests::MakeWav(1000, Array {WavLoop {0, 100, last_frame}}, scratch_arena));
+        };
+        TRY(write_wav(499));
+        TRY(WriteFile(path::Join(scratch_arena, Array {(String)library_folder, "floe.lua"_s}), R"aaa(
+local library = floe.new_library({ name = "Loops", tagline = "Tagline", author = "Tester" })
+local instrument = floe.new_instrument(library, { name = "Inst" })
+floe.add_region(instrument, { path = "loop.wav", root_key = 60, loop = { builtin_loop_from_file = true } })
+return library
+)aaa"_s));
+        SetExtraScanFolders(server, Array {folder});
+        RequestScanningOfUnscannedFolders(server);
+
+        auto const wait_for_loop_end = [&](s64 end_frame) {
+            auto const start = TimePoint::Now();
+            while (start.SecondsFromNow() < 10) {
+                {
+                    auto lib =
+                        FindLibraryRetained(server, sample_lib::IdFromAuthorAndName("Tester", "Loops"));
+                    DEFER { lib.Release(); };
+                    if (lib) {
+                        auto const inst = lib->insts_by_id.Find("Inst");
+                        if (inst && (*inst)->regions[0].loop.builtin_loop &&
+                            (*inst)->regions[0].loop.builtin_loop->end_frame == end_frame)
+                            return true;
+                    }
+                }
+                SleepThisThread(5);
+            }
+            return false;
+        };
+        REQUIRE(wait_for_loop_end(500));
+        TRY(write_wav(799));
+        CHECK(wait_for_loop_end(800));
     }
 
     SUBCASE("randomly send lots of requests") {

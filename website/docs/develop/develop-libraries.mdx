@@ -43,7 +43,7 @@ In terms of features, the basics are covered, but there are plenty of features t
 - Random sample selection, with a chosen probability for each sample
 - Crossfade layers
 - A second, independent dimension of crossfade layers
-- Loop points with crossfade
+- Loop points with crossfade, typed in or read from WAV files
 - Convolution reverb IRs
 - Velocity layer feathering
 - Key range feathering
@@ -220,6 +220,19 @@ MP3 and OGG files are smaller to download, but lower quality. They don't use les
 - OGG files must contain Vorbis audio. Opus isn't supported.
 - For MP3, use an encoder that writes a LAME tag, as LAME and FFmpeg do by default. The tag says how much silence the encoder added. Without it, Floe can't remove the silence, so the sample starts late and its loop points are wrong.
 - Compression slightly changes the waveform around loop points. Listen for clicks, and add a short loop crossfade if you hear any.
+
+### Loop points
+Set a region's loop points with `builtin_loop`, or set `builtin_loop_from_file = true` in its `loop` table to use the loop that your audio editor saved in the file:
+
+```lua
+floe.add_region(instrument, {
+    path = "Samples/strings-c3.wav",
+    root_key = 60,
+    loop = { builtin_loop_from_file = true },
+})
+```
+
+This only works with WAV files, so remember that converting a sample to FLAC means typing its loop points instead. If the file has several loops, Floe uses the first. If you'd like a crossfade, use `builtin_loop`.
 
 ### Volume envelopes of samples
 Floe blurs the line between a sampler and a sample-based synthesizer. It has lots of parameters for manipulating the sound in real-time.

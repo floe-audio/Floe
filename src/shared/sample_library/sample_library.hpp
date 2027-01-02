@@ -96,6 +96,7 @@ struct Region {
         bool operator==(Loop const&) const = default;
 
         Optional<BuiltinLoop> builtin_loop {};
+        bool builtin_loop_from_file {}; // builtin_loop was filled in from the audio file, if it had a loop.
         LoopRequirement loop_requirement {LoopRequirement::Default};
     } loop;
 
@@ -399,6 +400,10 @@ struct Library {
     ErrorCodeOr<Reader> (*create_file_reader)(Library const&, LibraryPath path) {};
     FileFormatSpecifics file_format_specifics;
 };
+
+// Whether the library was read using something from inside the audio file, rather than just its path, so it
+// needs to be read again if the file changes.
+bool LibraryDependsOnAudioFile(Library const& library, String full_audio_path, Arena& scratch_arena);
 
 // Whether it makes no difference which of the two is used, such as when a library has been read again after
 // changing something unrelated. They can be from different reads of the same library.

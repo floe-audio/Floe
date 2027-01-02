@@ -24,7 +24,10 @@ FindLibraryLicenseFile(String library_folder, Arena& lib_arena, Arena& scratch_a
 }
 
 static Optional<sample_lib::LibraryPtrOrError>
-DoLibraryReading(String path, Arena& lib_arena, ScanFolders::ShouldReadLibrary const& should_read_library) {
+DoLibraryReading(String path,
+                 Arena& lib_arena,
+                 ScanFolders::ShouldReadLibrary const& should_read_library,
+                 LibraryReadCondition condition) {
     ArenaStartingFixed<4000> scratch_arena {PageAllocator::Instance()};
     using H = sample_lib::TryHelpersOutcomeToError;
 
@@ -45,7 +48,12 @@ DoLibraryReading(String path, Arena& lib_arena, ScanFolders::ShouldReadLibrary c
     auto reader = TRY_H(Reader::FromPathOrMemory(path_or_memory));
     auto const file_hash = TRY_H(sample_lib::Hash(path, reader, format));
 
-    if (!should_read_library(file_hash, path)) return k_nullopt;
+    switch (condition) {
+        case LibraryReadCondition::ShouldReadLibrary:
+            if (!should_read_library(file_hash, path)) return k_nullopt;
+            break;
+        case LibraryReadCondition::Always: break;
+    }
 
     auto lib = TRY(sample_lib::Read(reader, format, path, lib_arena, scratch_arena));
     lib->file_hash = file_hash;
@@ -183,7 +191,7 @@ void ScanUnscannedFolders(ScanFolders& sf) {
         }
 }
 
-void AsyncReadLibrary(ScanFolders& sf, String path, bool lock) {
+void AsyncReadLibrary(ScanFolders& sf, String path, bool lock, LibraryReadCondition condition) {
     String cloned_path {};
     Future<ScanFolders::LibraryReadResult>* future {};
     {
@@ -197,24 +205,24 @@ void AsyncReadLibrary(ScanFolders& sf, String path, bool lock) {
         sf.is_scanning.Store(true, StoreMemoryOrder::Release);
     }
 
-    sf.thread_pool.Async(*future,
-                         ThreadPool::AsyncJob {
-                             .work =
-                                 [path = cloned_path, &sf]() {
-                                     ScanFolders::LibraryReadResult result {};
-                                     result.path = result.arena.Clone(path);
-                                     result.library =
-                                         DoLibraryReading(path, result.arena, sf.should_read_library);
-                                     return Move(result);
-                                 },
-                             .cleanup =
-                                 [path = cloned_path, &sf]() {
-                                     sf.mutex.Lock();
-                                     sf.path_pool.Free(path);
-                                     sf.mutex.Unlock();
-                                 },
-                             .on_result_set = [&sf]() { sf.work_signaller.Signal(); },
-                         });
+    sf.thread_pool.Async(
+        *future,
+        ThreadPool::AsyncJob {
+            .work =
+                [path = cloned_path, &sf, condition]() {
+                    ScanFolders::LibraryReadResult result {};
+                    result.path = result.arena.Clone(path);
+                    result.library = DoLibraryReading(path, result.arena, sf.should_read_library, condition);
+                    return Move(result);
+                },
+            .cleanup =
+                [path = cloned_path, &sf]() {
+                    sf.mutex.Lock();
+                    sf.path_pool.Free(path);
+                    sf.mutex.Unlock();
+                },
+            .on_result_set = [&sf]() { sf.work_signaller.Signal(); },
+        });
 }
 
 void AsyncScanFolder(ScanFolders& sf, String path, bool lock) {

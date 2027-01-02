@@ -373,39 +373,80 @@ static bool SeekForDecoder(DecoderReader& context, s64 new_pos) {
     return true;
 }
 
+enum class WavMetadata : u8 { Skip, Read };
+
+// Call drwav_uninit if this succeeds.
+static ErrorCodeOr<void> InitWavOrAiff(drwav& wav, DecoderReader& context, WavMetadata metadata) {
+    auto const on_read = [](void* user_data, void* buffer_out, size_t bytes_to_read) -> size_t {
+        return ReadForDecoder(*(DecoderReader*)user_data, buffer_out, bytes_to_read);
+    };
+    auto const on_seek = [](void* user_data, int offset, drwav_seek_origin origin) -> drwav_bool32 {
+        auto& context = *(DecoderReader*)user_data;
+        auto const new_pos = ({
+            s64 pos {};
+            switch (origin) {
+                case DRWAV_SEEK_SET: pos = offset; break;
+                case DRWAV_SEEK_CUR: pos = (s64)context.reader.pos + offset; break;
+                case DRWAV_SEEK_END: pos = (s64)context.reader.size + offset; break;
+            }
+            pos;
+        });
+        return SeekForDecoder(context, new_pos);
+    };
+    auto const on_tell = [](void* user_data, drwav_int64* cursor) -> drwav_bool32 {
+        auto& context = *(DecoderReader*)user_data;
+        *cursor = (drwav_int64)context.reader.pos;
+        return DRWAV_TRUE;
+    };
+
+    auto const success = ({
+        drwav_bool32 s {};
+        switch (metadata) {
+            case WavMetadata::Skip: s = drwav_init(&wav, on_read, on_seek, on_tell, &context, nullptr); break;
+            case WavMetadata::Read:
+                s = drwav_init_with_metadata(&wav, on_read, on_seek, on_tell, &context, 0, nullptr);
+                break;
+        }
+        s;
+    });
+    if (!success) {
+        if (context.error_code) return *context.error_code;
+        return ErrorCode {AudioFileError::FileHasInvalidData};
+    }
+    return k_success;
+}
+
+ErrorCodeOr<WavFileLoopInfo> ReadWavFileLoopInfo(Reader& reader) {
+    DecoderReader context {.reader = reader};
+    drwav wav;
+    TRY(InitWavOrAiff(wav, context, WavMetadata::Read));
+    DEFER { drwav_uninit(&wav); };
+    if (context.error_code) return *context.error_code;
+
+    WavFileLoopInfo result {.num_frames = wav.totalPCMFrameCount};
+    for (auto const& metadata : Span {wav.pMetadata, wav.metadataCount}) {
+        if (metadata.type != drwav_metadata_type_smpl || !metadata.data.smpl.sampleLoopCount) continue;
+        auto const& loop = metadata.data.smpl.pLoops[0];
+        result.first_loop = WavFileLoop {
+            .start_frame = loop.firstSampleOffset,
+            .end_frame = (u64)loop.lastSampleOffset + 1,
+            .type = ({
+                auto t = WavFileLoop::Type::Forward; // Manufacturers can define their own types.
+                if (loop.type == drwav_smpl_loop_type_pingpong) t = WavFileLoop::Type::PingPong;
+                if (loop.type == drwav_smpl_loop_type_backward) t = WavFileLoop::Type::Backward;
+                t;
+            }),
+        };
+        break;
+    }
+    return result;
+}
+
 static ErrorCodeOr<AudioData> DecodeWavOrAiff(Reader& reader, Allocator& allocator) {
     DecoderReader context {.reader = reader};
 
     drwav wav;
-    auto const init_success = drwav_init(
-        &wav,
-        [](void* user_data, void* buffer_out, size_t bytes_to_read) -> size_t {
-            return ReadForDecoder(*(DecoderReader*)user_data, buffer_out, bytes_to_read);
-        },
-        [](void* user_data, int offset, drwav_seek_origin origin) -> drwav_bool32 {
-            auto& context = *(DecoderReader*)user_data;
-            auto const new_pos = ({
-                s64 pos {};
-                switch (origin) {
-                    case DRWAV_SEEK_SET: pos = offset; break;
-                    case DRWAV_SEEK_CUR: pos = (s64)context.reader.pos + offset; break;
-                    case DRWAV_SEEK_END: pos = (s64)context.reader.size + offset; break;
-                }
-                pos;
-            });
-            return SeekForDecoder(context, new_pos);
-        },
-        [](void* user_data, drwav_int64* cursor) -> drwav_bool32 {
-            auto& context = *(DecoderReader*)user_data;
-            *cursor = (drwav_int64)context.reader.pos;
-            return DRWAV_TRUE;
-        },
-        &context,
-        nullptr);
-    if (!init_success) {
-        if (context.error_code) return *context.error_code;
-        return ErrorCode {AudioFileError::FileHasInvalidData};
-    }
+    TRY(InitWavOrAiff(wav, context, WavMetadata::Skip));
     DEFER { drwav_uninit(&wav); };
 
     if (wav.channels == 0 || wav.channels > 2) return ErrorCode {AudioFileError::NotMonoOrStereo};
@@ -920,7 +961,130 @@ TEST_CASE(TestAudioFormats) {
     return k_success;
 }
 
-TEST_REGISTRATION(RegisterAudioFileTests) { REGISTER_TEST(TestAudioFormats); }
+Span<u8 const> tests::MakeWav(u32 num_frames, Span<WavLoopChunkEntry const> loops, Arena& arena) {
+    ArrayList<u8> wav {};
+    auto const add_text = [&](String text) { AppendSpan(wav, arena, text.ToConstByteSpan()); };
+    auto const add_u32 = [&](u32 value) { AppendSpan(wav, arena, AsBytes(value)); };
+    auto const add_u16 = [&](u16 value) { AppendSpan(wav, arena, AsBytes(value)); };
+
+    constexpr u32 k_sample_rate = 44100;
+    auto const data_size = num_frames * (u32)sizeof(s16);
+    auto const smpl_size = 36 + ((u32)loops.size * 24);
+
+    add_text("RIFF");
+    add_u32(4 + (8 + 16) + (8 + data_size) + (loops.size ? 8 + smpl_size : 0));
+    add_text("WAVE");
+
+    add_text("fmt ");
+    add_u32(16);
+    add_u16(1); // PCM
+    add_u16(1); // Channels
+    add_u32(k_sample_rate);
+    add_u32(k_sample_rate * sizeof(s16));
+    add_u16(sizeof(s16));
+    add_u16(16);
+
+    add_text("data");
+    add_u32(data_size);
+    for (auto _ : Range(data_size))
+        Append(wav, arena, (u8)0);
+
+    if (loops.size) {
+        add_text("smpl");
+        add_u32(smpl_size);
+        for (auto const header_field_index : Range(9))
+            add_u32(header_field_index == 7 ? (u32)loops.size : 0);
+        for (auto const& loop : loops) {
+            add_u32(0); // Cue point
+            add_u32(loop.type);
+            add_u32(loop.first_frame);
+            add_u32(loop.last_frame);
+            add_u32(0); // Fraction
+            add_u32(0); // Play count
+        }
+    }
+    return wav.Items();
+}
+
+TEST_CASE(TestReadWavFileLoopInfo) {
+    auto& a = tester.scratch_arena;
+    auto const read = [&](Span<u8 const> wav) {
+        auto reader = Reader::FromMemory(wav);
+        return ReadWavFileLoopInfo(reader);
+    };
+
+    SUBCASE("no loops") {
+        auto const info = TRY(read(tests::MakeWav(1000, {}, a)));
+        CHECK_EQ(info.num_frames, 1000u);
+        CHECK(!info.first_loop);
+    }
+
+    SUBCASE("the end is converted from inclusive to exclusive") {
+        auto const info = TRY(read(tests::MakeWav(1000, Array {tests::WavLoopChunkEntry {0, 100, 999}}, a)));
+        CHECK_EQ(info.num_frames, 1000u);
+        REQUIRE(info.first_loop);
+        CHECK_EQ(info.first_loop->start_frame, 100u);
+        CHECK_EQ(info.first_loop->end_frame, 1000u);
+    }
+
+    SUBCASE("types") {
+        using Type = WavFileLoop::Type;
+        for (auto const [value, expected] : ArrayT<Pair<u32, Type>>({
+                 {0, Type::Forward},
+                 {1, Type::PingPong},
+                 {2, Type::Backward},
+                 {1234, Type::Forward},
+             })) {
+            CAPTURE(value);
+            auto const info =
+                TRY(read(tests::MakeWav(1000, Array {tests::WavLoopChunkEntry {value, 1, 2}}, a)));
+            REQUIRE(info.first_loop);
+            CHECK(info.first_loop->type == expected);
+        }
+    }
+
+    SUBCASE("the first of several loops") {
+        auto const info = TRY(read(
+            tests::MakeWav(1000,
+                           Array {tests::WavLoopChunkEntry {1, 10, 19}, tests::WavLoopChunkEntry {0, 30, 39}},
+                           a)));
+        REQUIRE(info.first_loop);
+        CHECK_EQ(info.first_loop->start_frame, 10u);
+        CHECK_EQ(info.first_loop->end_frame, 20u);
+    }
+
+    SUBCASE("values are given as they are, without overflowing") {
+        auto const info =
+            TRY(read(tests::MakeWav(1000, Array {tests::WavLoopChunkEntry {0, 5000, 0xffffffff}}, a)));
+        REQUIRE(info.first_loop);
+        CHECK_EQ(info.first_loop->start_frame, 5000u);
+        CHECK_EQ(info.first_loop->end_frame, 0x100000000ull);
+    }
+
+    SUBCASE("every truncation is handled") {
+        auto const wav = tests::MakeWav(50, Array {tests::WavLoopChunkEntry {0, 10, 19}}, a);
+        for (auto const size : Range(wav.size))
+            auto _ = read(wav.SubSpan(0, size));
+    }
+
+    SUBCASE("not a WAV") { CHECK(read("this isn't a WAV file"_s.ToConstByteSpan()).HasError()); }
+
+    SUBCASE("a real file without loops") {
+        auto const path = path::Join(a, Array {TestFilesFolder(tester), "audio"_s, "24bit-stereo.wav"_s});
+        auto reader = TRY(Reader::FromFile(path));
+        auto const info = TRY(ReadWavFileLoopInfo(reader));
+        CHECK(!info.first_loop);
+        auto audio_reader = TRY(Reader::FromFile(path));
+        CHECK_EQ(info.num_frames, TRY(DecodeAudioFile(audio_reader, path, a)).num_frames);
+    }
+
+    return k_success;
+}
+
+TEST_REGISTRATION(RegisterAudioFileTests) {
+    REGISTER_TEST(TestAudioFormats);
+    REGISTER_TEST(TestReadWavFileLoopInfo);
+}
 
 // Args are paths of audio files, each is decoded once in the way that the sample library server does.
 BENCHMARK_FN void BenchmarkDecodeAudioFiles(benchmarks::BenchmarkContext const& context) {

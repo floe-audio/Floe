@@ -16,6 +16,7 @@
 #include "base/os/misc.hpp"
 #include "base/testing/test_framework.hpp"
 
+#include "audio_file.hpp"
 #include "sample_library.hpp"
 
 namespace sample_lib {
@@ -1332,6 +1333,7 @@ struct TableFields<Region::Loop> {
 
     enum class Field : u8 {
         BuiltinLoop,
+        BuiltinLoopFromFile,
         LoopRequirement,
         Count,
     };
@@ -1364,6 +1366,20 @@ struct TableFields<Region::Loop> {
                             BuiltinLoop loop;
                             InterpretTable(ctx, -1, loop);
                             FIELD_OBJ.builtin_loop = loop;
+                        },
+                };
+            case Field::BuiltinLoopFromFile:
+                return {
+                    .name = "builtin_loop_from_file",
+                    .description_sentence =
+                        "If true, the built-in loop is read from the audio file, so you don't need to type the frame numbers. The file must be a WAV. The loop is the first one in its sampler (smpl) chunk, which is where many audio editors save loop points. It has no crossfade, and ping-pong loops stay ping-pong; backward loops are played as standard loops. The loop points and mode can be overridden from Floe's GUI. If the file has no loop, the region has no built-in loop. If the region has a trim, the loop must be inside it. Can't be used with builtin_loop.",
+                    .example = "false",
+                    .default_value = "false",
+                    .lua_type = LUA_TBOOLEAN,
+                    .required = false,
+                    .set =
+                        [](SET_FIELD_VALUE_ARGS) {
+                            FIELD_OBJ.builtin_loop_from_file = lua_toboolean(ctx.lua, -1) != 0;
                         },
                 };
             case Field::LoopRequirement:
@@ -1458,7 +1474,13 @@ struct TableFields<Region> {
                     .lua_type = LUA_TTABLE,
                     .subtype = InterpretedTypes::RegionLoop,
                     .required = false,
-                    .set = [](SET_FIELD_VALUE_ARGS) { InterpretTable(ctx, -1, FIELD_OBJ.loop); },
+                    .set =
+                        [](SET_FIELD_VALUE_ARGS) {
+                            InterpretTable(ctx, -1, FIELD_OBJ.loop);
+                            if (FIELD_OBJ.loop.builtin_loop && FIELD_OBJ.loop.builtin_loop_from_file)
+                                luaL_error(ctx.lua,
+                                           "use either 'builtin_loop' or 'builtin_loop_from_file', not both");
+                        },
                 };
             case Field::TimbreLayering:
                 return {
@@ -2644,6 +2666,79 @@ ErrorCodeOr<u64> LuaHash(String floe_lua_path, Reader& reader) {
     return XXH64_digest(hash_state);
 }
 
+static LoopMode LoopModeForWavLoop(WavFileLoop::Type type) {
+    switch (type) {
+        case WavFileLoop::Type::Forward: return LoopMode::Standard;
+        case WavFileLoop::Type::PingPong: return LoopMode::PingPong;
+        case WavFileLoop::Type::Backward: return LoopMode::Standard; // We have no backward-only mode.
+    }
+    PanicIfReached();
+}
+
+static ValueOrError<BuiltinLoop, String>
+BuiltinLoopFromWavLoop(WavFileLoop const& loop, u64 num_file_frames, Optional<Region::Trim> trim) {
+    // A loop of a single frame isn't a sound, it's most likely an editor's way of saying there's no loop.
+    if (loop.end_frame <= loop.start_frame + 1)
+        return "the loop in the file is empty or ends before it starts"_s;
+    if (loop.end_frame > num_file_frames) return "the loop in the file goes past the end of the audio"_s;
+
+    u64 first_used_frame = 0;
+    if (trim) {
+        first_used_frame = trim->start_frame;
+        if (loop.start_frame < first_used_frame ||
+            loop.end_frame > (trim->end_frame ? (u64)*trim->end_frame : num_file_frames))
+            return "the loop in the file isn't inside the region's trim"_s;
+    }
+    return BuiltinLoop {
+        .start_frame = (s64)(loop.start_frame - first_used_frame),
+        .end_frame = (s64)(loop.end_frame - first_used_frame),
+        .mode = LoopModeForWavLoop(loop.type),
+    };
+}
+
+static VoidOrError<String>
+ReadBuiltinLoopsFromFiles(Library const& library, Arena& result_arena, Arena& scratch_arena) {
+    HashTable<String, WavFileLoopInfo> info_by_path {}; // Regions often share a file.
+
+    for (auto const [_, inst, _] : library.insts_by_id) {
+        for (auto& region : inst->regions) {
+            if (!region.loop.builtin_loop_from_file) continue;
+
+            auto const error_message = [&](String message) -> String {
+                return Format(result_arena,
+                              "Instrument '{}': {} has builtin_loop_from_file, but {}",
+                              inst->name,
+                              path::Filename(region.path.str),
+                              message);
+            };
+
+            if (AudioFileFormatFromPath(region.path.str) != AudioFileFormat::Wav)
+                return error_message("only WAV files are supported");
+
+            auto info = info_by_path.Find(region.path.str);
+            if (!info) {
+                // A missing or unreadable file only matters to the instruments that use it. They report it
+                // when they're loaded.
+                auto reader = TRY_OR(library.create_file_reader(library, region.path), continue);
+                auto const read_info = ReadWavFileLoopInfo(reader);
+                if (read_info.HasError()) {
+                    if (read_info.Error().category != &audio_file_error_category) continue;
+                    return error_message(Format(scratch_arena, "{}", read_info.Error()));
+                }
+                info =
+                    &info_by_path.FindOrInsertGrowIfNeeded(scratch_arena, region.path.str, read_info.Value())
+                         .element.data;
+            }
+
+            if (!info->first_loop) continue;
+            auto const loop = BuiltinLoopFromWavLoop(*info->first_loop, info->num_frames, region.trim);
+            if (auto const e = loop.TryGet<String>()) return error_message(*e);
+            region.loop.builtin_loop = loop.Get<BuiltinLoop>();
+        }
+    }
+    return k_success;
+}
+
 LibraryPtrOrError
 ReadLua(Reader& reader, String lua_filepath, Arena& result_arena, Arena& scratch_arena, Options options) {
     auto const lua_source_code = ({
@@ -2827,6 +2922,9 @@ ReadLua(Reader& reader, String lua_filepath, Arena& result_arena, Arena& scratch
         }
 
         library->files_requiring_attribution = ctx.files_requiring_attribution.ToOwnedTable();
+
+        if (auto const o = ReadBuiltinLoopsFromFiles(*library, ctx.result_arena, scratch_arena); o.HasError())
+            return ErrorAndNotify(ctx, LuaErrorCode::Runtime, "{}", o.Error());
 
         if (auto const o = detail::PostReadBookkeeping(*library, ctx.result_arena, scratch_arena);
             o.HasError()) {
@@ -4894,6 +4992,143 @@ TEST_CASE(TestRandomRange) {
     return k_success;
 }
 
+TEST_CASE(TestBuiltinLoopFromFile) {
+    auto& arena = tester.scratch_arena;
+    Arena result_arena {PageAllocator::Instance()};
+    using WavLoop = tests::WavLoopChunkEntry;
+
+    auto const folder = tests::TempFolderUnique(tester);
+    auto const write_wav = [&](String filename, Span<WavLoop const> loops) {
+        return WriteFile(path::Join(arena, Array {folder, filename}), tests::MakeWav(1000, loops, arena));
+    };
+    TRY(write_wav("no-loop.wav", {}));
+    TRY(write_wav("forward.wav", Array {WavLoop {0, 200, 599}}));
+    TRY(write_wav("ping-pong.wav", Array {WavLoop {1, 200, 599}, WavLoop {0, 0, 999}}));
+    TRY(write_wav("backward.wav", Array {WavLoop {2, 200, 599}}));
+    TRY(write_wav("whole-file.wav", Array {WavLoop {0, 0, 999}}));
+    TRY(write_wav("past-end.wav", Array {WavLoop {0, 0, 1000}}));
+    TRY(write_wav("reversed.wav", Array {WavLoop {0, 600, 200}}));
+    TRY(write_wav("empty.wav", Array {WavLoop {0, 0, 0}}));
+    TRY(WriteFile(path::Join(arena, Array {folder, "corrupt.wav"_s}), "not audio"_s));
+    TRY(WriteFile(path::Join(arena, Array {folder, "audio.flac"_s}), "not checked"_s));
+
+    auto const read = [&](String regions) {
+        return ReadLua(FormatJoin(arena,
+                                  Array {
+                                      R"aaa(
+        local library = floe.new_library({ name = "Lib", tagline = "tagline", author = "Sam" })
+        local instrument = floe.new_instrument(library, { name = "Inst1" })
+        local add = function(path, loop, trim)
+            floe.add_region(instrument, { path = path, root_key = 60, loop = loop, trim = trim })
+        end
+        local from_file = { builtin_loop_from_file = true }
+        )aaa"_s,
+                                      regions,
+                                      "\nreturn library"_s,
+                                  }),
+                       path::Join(arena, Array {folder, "floe.lua"_s}),
+                       result_arena,
+                       arena);
+    };
+    auto const instrument = [&](LibraryPtrOrError const& r) -> Instrument const& {
+        if (auto err = r.TryGet<Error>()) tester.log.Error("Error: {}, {}", err->code, err->message);
+        REQUIRE(!r.Is<Error>());
+        auto inst_ptr = r.Get<Library*>()->insts_by_id.Find("Inst1");
+        REQUIRE(inst_ptr);
+        return **inst_ptr;
+    };
+    auto const check_loop = [&](Region const& region, s64 start_frame, s64 end_frame, LoopMode mode) {
+        REQUIRE(region.loop.builtin_loop);
+        CHECK(*region.loop.builtin_loop ==
+              (BuiltinLoop {.start_frame = start_frame, .end_frame = end_frame, .mode = mode}));
+    };
+
+    SUBCASE("loops in files are ignored by default") {
+        auto const& inst = instrument(read("add('forward.wav')"));
+        CHECK(!inst.regions[0].loop.builtin_loop);
+        CHECK(!inst.loop_overview.has_loops);
+    }
+
+    SUBCASE("loops become builtin loops") {
+        auto const& inst = instrument(read(R"aaa(
+        add("forward.wav", from_file)
+        add("ping-pong.wav", from_file)
+        add("backward.wav", from_file)
+        add("whole-file.wav", from_file)
+        add("forward.wav", from_file)
+        )aaa"));
+        REQUIRE_EQ(inst.regions.size, 5u);
+        check_loop(inst.regions[0], 200, 600, LoopMode::Standard);
+        check_loop(inst.regions[1], 200, 600, LoopMode::PingPong);
+        check_loop(inst.regions[2], 200, 600, LoopMode::Standard);
+        check_loop(inst.regions[3], 0, 1000, LoopMode::Standard);
+        check_loop(inst.regions[4], 200, 600, LoopMode::Standard);
+        CHECK(inst.loop_overview.has_loops);
+        CHECK(!inst.loop_overview.has_non_loops);
+        CHECK(inst.loop_overview.user_defined_loops_allowed);
+    }
+
+    SUBCASE("a file without a loop gives no builtin loop") {
+        auto const& inst = instrument(read("add('no-loop.wav', from_file)"));
+        CHECK(!inst.regions[0].loop.builtin_loop);
+        CHECK(!inst.loop_overview.has_loops);
+    }
+
+    SUBCASE("a missing file is left for when the instrument is loaded") {
+        CHECK(!instrument(read("add('missing.wav', from_file)")).regions[0].loop.builtin_loop);
+    }
+
+    SUBCASE("the loop is relative to the trimmed audio") {
+        auto const& inst = instrument(read(R"aaa(
+        add("forward.wav", from_file, { start_frame = 150 })
+        add("forward.wav", from_file, { start_frame = 200, end_frame = 600 })
+        add("no-loop.wav", from_file, { start_frame = 200, end_frame = 600 })
+        )aaa"));
+        check_loop(inst.regions[0], 50, 450, LoopMode::Standard);
+        check_loop(inst.regions[1], 0, 400, LoopMode::Standard);
+        CHECK(!inst.regions[2].loop.builtin_loop);
+    }
+
+    SUBCASE("errors") {
+        struct ErrorCase {
+            String region;
+            String message;
+        };
+        for (
+            auto const& c : ArrayT<ErrorCase>({
+                {"add('forward.wav', from_file, { start_frame = 201 })", "trim"},
+                {"add('forward.wav', from_file, { end_frame = 599 })", "trim"},
+                {"add('past-end.wav', from_file)", "past the end"},
+                {"add('reversed.wav', from_file)", "ends before it starts"},
+                {"add('empty.wav', from_file)", "ends before it starts"},
+                {"add('corrupt.wav', from_file)", "valid data"},
+                {"add('audio.flac', from_file)", "only WAV"},
+                {"add('forward.wav', { builtin_loop_from_file = true, builtin_loop = { start_frame = 1, end_frame = 9, crossfade = 0 } })",
+                 "not both"},
+                {"add('forward.wav', { builtin_loop_from_file = 1 })", "boolean expected"},
+            })) {
+            CAPTURE(c.region);
+            auto const r = read(c.region);
+            REQUIRE(r.Is<Error>());
+            CHECK(ContainsSpan(r.Get<Error>().message, c.message));
+        }
+    }
+
+    SUBCASE("the library depends on the files whose loops it reads") {
+        auto const r = read("add('forward.wav', from_file) add('no-loop.wav')");
+        REQUIRE(!r.Is<Error>());
+        auto const depends_on = [&](String filename) {
+            return LibraryDependsOnAudioFile(*r.Get<Library*>(),
+                                             path::Join(arena, Array {folder, filename}),
+                                             arena);
+        };
+        CHECK(depends_on("forward.wav"));
+        CHECK(!depends_on("no-loop.wav"));
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestRegionTrim) {
     auto& arena = tester.scratch_arena;
     Arena result_arena {PageAllocator::Instance()};
@@ -5123,6 +5358,7 @@ TEST_REGISTRATION(RegisterLibraryLuaTests) {
     REGISTER_TEST(sample_lib::TestLegatoTriggers);
     REGISTER_TEST(sample_lib::TestTimbreLayering);
     REGISTER_TEST(sample_lib::TestRandomRange);
+    REGISTER_TEST(sample_lib::TestBuiltinLoopFromFile);
     REGISTER_TEST(sample_lib::TestRegionTrim);
     REGISTER_TEST(sample_lib::TestRegionEndFrame);
 }
