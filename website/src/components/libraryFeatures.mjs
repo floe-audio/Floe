@@ -11,6 +11,8 @@ export const k_library_features = [
     // Instruments whose velocity chooses between different samples
     'velocity-layers',
     'round-robins',
+    // Instruments that pick one of several samples at random for each note
+    'random-samples',
     'release-samples',
     // Samples marked as always or never keytracked
     'keytrack-marked-samples',

@@ -708,6 +708,7 @@ static void ResetRandomState(AudioProcessor& processor, u8 seed_0_99) {
     u64 rr_seed = processor.master_random_seed;
     for (auto& layer : processor.layer_processors) {
         layer.rr_pos = {};
+        layer.random_region_seed = HashFnv1a(Array {processor.master_random_seed, (u64)layer.index});
         if (auto inst_ptr = layer.audio_thread_inst.TryGet<sample_lib::LoadedInstrument const*>()) {
             auto const& inst = **inst_ptr;
             for (auto const trigger_event : Range(ToInt(sample_lib::TriggerEvent::Count))) {

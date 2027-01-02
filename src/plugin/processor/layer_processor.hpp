@@ -219,6 +219,7 @@ struct LayerProcessor {
 
     Array<Array<u8, sample_lib::k_max_round_robin_sequence_groups>, ToInt(sample_lib::TriggerEvent::Count)>
         rr_pos = {};
+    u64 random_region_seed {}; // Separate from the master seed, which mustn't have extra draws.
 
     Instrument instrument {InstrumentType::None};
     InstrumentId instrument_id {InstrumentType::None};

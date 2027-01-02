@@ -38,7 +38,7 @@ struct LibraryPath {
 
 u64 Hash(LibraryPath const& path);
 
-template <Integral T>
+template <Arithmetic T>
 struct Range {
     constexpr bool operator==(Range const& other) const = default;
     constexpr T Size() const {
@@ -108,6 +108,10 @@ struct Region {
 
         Optional<u8> round_robin_index {};
         u8 round_robin_sequencing_group {}; // Index into Instrument::round_robin_sequence_groups.
+
+        // Every note picks one number in [0, 1) for the whole instrument. The region only plays if its range
+        // contains it.
+        Range<f32> random_range {0, 1};
 
         bool feather_overlapping_velocity_layers {};
         // IMPROVE: add feather_overlapping_velocity_layers_curve: enum: equal-power, quarter-sine, linear

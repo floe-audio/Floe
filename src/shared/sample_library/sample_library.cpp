@@ -358,6 +358,7 @@ static bool CanTriggerTogether(Region const& a, Region const& b) {
         a.trigger.round_robin_sequencing_group == b.trigger.round_robin_sequencing_group &&
         *a.trigger.round_robin_index != *b.trigger.round_robin_index)
         return false;
+    if (!a.trigger.random_range.Overlaps(b.trigger.random_range)) return false;
     return true;
 }
 
@@ -821,6 +822,7 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& s
                         other_region.trigger.round_robin_sequencing_group &&
                     region.trigger.key_range.Overlaps(other_region.trigger.key_range) &&
                     region.trigger.velocity_range.Overlaps(other_region.trigger.velocity_range) &&
+                    region.trigger.random_range.Overlaps(other_region.trigger.random_range) &&
                     LegatoTriggersCanCoincide(region, other_region)) {
                     if (num_overlaps == 0)
                         first_overlap = &other_region;
@@ -886,6 +888,7 @@ VoidOrError<String> PostReadBookkeeping(Library& lib, Allocator& arena, Arena& s
                         other_region.trigger.round_robin_sequencing_group &&
                     region.trigger.key_range.Overlaps(other_region.trigger.key_range) &&
                     region.trigger.velocity_range.Overlaps(other_region.trigger.velocity_range) &&
+                    region.trigger.random_range.Overlaps(other_region.trigger.random_range) &&
                     region.timbre_layering.layer_range->Overlaps(*other_region.timbre_layering.layer_range)) {
                     if (num_overlaps == 0)
                         first_overlap = &other_region;

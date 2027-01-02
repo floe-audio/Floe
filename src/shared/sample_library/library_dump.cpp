@@ -266,6 +266,10 @@ static ErrorCodeOr<void> WriteRegion(Context& ctx, sample_lib::Region const& reg
     if (region.trigger.round_robin_index)
         TRY(WriteKeyValue(ctx, "round_robin_index", (s64)*region.trigger.round_robin_index));
     TRY(WriteKeyValue(ctx, "round_robin_sequencing_group", (s64)region.trigger.round_robin_sequencing_group));
+    if (region.trigger.random_range != sample_lib::Range<f32> {0, 1}) {
+        TRY(WriteKeyValue(ctx, "random_low", region.trigger.random_range.start));
+        TRY(WriteKeyValue(ctx, "random_high", region.trigger.random_range.end));
+    }
     TRY(WriteKeyValue(ctx,
                       "feather_overlapping_velocity_layers",
                       region.trigger.feather_overlapping_velocity_layers));

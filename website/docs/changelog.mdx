@@ -89,6 +89,7 @@ For instance: 0.0.1. Don't change the headings.
 - Add `feather_group` to a region's `trigger_criteria`, so separate sets of regions each crossfade among themselves - e.g. microphone positions
 - Add `choke_group` and `choked_by` to a region's `trigger_criteria`, so one sound can cut another off - e.g. a closed hi-hat silencing an open one
 - Add `legato_trigger`, `legato_interval_range` and `legato_crossfade_ms` to a region's `trigger_criteria`, for samples that only play at the start of a phrase or as the transition between two joined notes. They're used when the layer's Monophonic setting is Legato
+- Add `random_range` to a region's `trigger_criteria`, for picking a sample at random as an alternative to round-robin. Each sample can have a different chance of playing
 - Add `layer_range_2` to a region's `timbre_layering`, for a second set of crossfade layers that the Timbre 2 knob sweeps through
 - Load the audio from WAV files that are cut short, where before the file was rejected
 

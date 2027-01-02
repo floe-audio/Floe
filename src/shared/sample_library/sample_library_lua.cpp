@@ -396,6 +396,20 @@ static BoundedArray<long long, 4> ListOfInts(LuaState& ctx, usize num_expected, 
     return result;
 }
 
+static Array<f64, 2> PairOfNumbers(LuaState& ctx, FieldInfo field_info) {
+    Array<f64, 2> result {};
+    for (auto const index : ::Range(result.size)) {
+        auto const is_number = lua_geti(ctx.lua, -1, (int)index + 1) == LUA_TNUMBER;
+        if (is_number) result[index] = lua_tonumber(ctx.lua, -1);
+        lua_pop(ctx.lua, 1);
+        if (!is_number)
+            luaL_error(ctx.lua,
+                       "wrong values for '%s' (expecting an array of 2 numbers)",
+                       field_info.name.data);
+    }
+    return result;
+}
+
 static Span<String> SetArrayOfStrings(LuaState& ctx, FieldInfo field_info, bool case_insentive) {
     ArrayList<String> list {};
     {
@@ -904,6 +918,7 @@ struct TableFields<Region::TriggerCriteria> {
         VelocityRangeHighResolution,
         RoundRobinIndex,
         RoundRobinGroup,
+        RandomRange,
         FeatherOverlappingVelocityLayers,
         FeatherOverlappingKeyRanges,
         FeatherGroup,
@@ -1049,6 +1064,31 @@ struct TableFields<Region::TriggerCriteria> {
                     .set =
                         [](SET_FIELD_VALUE_ARGS) {
                             FIELD_OBJ.round_robin_sequencing_group_name = StringFromTop(ctx);
+                        },
+                };
+            case Field::RandomRange:
+                return {
+                    .name = "random_range",
+                    .description_sentence =
+                        "Play this region on a random selection of notes, as an alternative to round-robin. Every note picks one random number from 0 up to (but not including) 1, shared by all the regions in the instrument. This region only plays if the number is in this range. The start number is inclusive, the end is exclusive. The size of the range is therefore the chance of playing: for 2 equally likely samples use { 0, 0.5 } and { 0.5, 1 }, or for one that plays a quarter of the time use { 0, 0.25 } and { 0.25, 1 }. If a number isn't in the range of any region, the note is silent. The same region can play several times in a row. If round_robin_index is also set, both must match.",
+                    .example = "{ 0, 0.5 }",
+                    .default_value = "{ 0, 1 }",
+                    .lua_type = LUA_TTABLE,
+                    .required = false,
+                    .is_array = LUA_TNUMBER,
+                    .set =
+                        [](SET_FIELD_VALUE_ARGS) {
+                            auto const vals = PairOfNumbers(ctx, info);
+                            // Written so that NaN is an error too.
+                            if (!(vals[0] >= 0 && vals[0] < vals[1] && vals[1] <= 1))
+                                luaL_error(
+                                    ctx.lua,
+                                    "'%s' should be 2 numbers from 0 to 1, with the first less than the second",
+                                    info.name.data);
+                            FIELD_OBJ.random_range = {
+                                .start = (f32)vals[0],
+                                .end = (f32)vals[1],
+                            };
                         },
                 };
             case Field::FeatherOverlappingVelocityLayers:
@@ -4741,6 +4781,119 @@ TEST_CASE(TestLegatoTriggers) {
     return k_success;
 }
 
+TEST_CASE(TestRandomRange) {
+    auto& arena = tester.scratch_arena;
+    Arena result_arena {PageAllocator::Instance()};
+
+    auto const read = [&](String region_defs) {
+        return ReadLua(FormatJoin(arena,
+                                  Array {
+                                      R"aaa(
+        local library = floe.new_library({
+            name = "Lib",
+            tagline = "tagline",
+            author = "Sam",
+            background_image_path = "",
+            icon_image_path = "",
+        })
+        local instrument = floe.new_instrument(library, {
+            name = "Inst1",
+        })
+        local add = function(trigger_criteria, timbre_layering)
+            floe.add_region(instrument, {
+                path = "f",
+                root_key = 60,
+                trigger_criteria = trigger_criteria,
+                timbre_layering = timbre_layering,
+            })
+        end
+        )aaa"_s,
+                                      region_defs,
+                                      "\nreturn library"_s,
+                                  }),
+                       FAKE_ABSOLUTE_PATH_PREFIX "test.lua",
+                       result_arena,
+                       arena);
+    };
+
+    SUBCASE("valid ranges") {
+        auto const r = read(R"aaa(
+        add({})
+        add({ random_range = { 0, 0.25 } })
+        add({ random_range = { 0.25, 1 } })
+        )aaa");
+        if (auto err = r.TryGet<Error>()) tester.log.Error("Error: {}, {}", err->code, err->message);
+        REQUIRE(!r.Is<Error>());
+        auto const inst_ptr = r.Get<Library*>()->insts_by_id.Find("Inst1");
+        REQUIRE(inst_ptr);
+        auto const& regions = (*inst_ptr)->regions;
+        REQUIRE_EQ(regions.size, 3u);
+        CHECK(regions[0].trigger.random_range == Range<f32> {0, 1});
+        CHECK(regions[1].trigger.random_range == Range<f32> {0, 0.25f});
+        CHECK(regions[2].trigger.random_range == Range<f32> {0.25f, 1});
+    }
+
+    SUBCASE("invalid ranges") {
+        for (auto const value : Array {
+                 "{ -0.1, 0.5 }"_s,
+                 "{ 0.5, 1.1 }",
+                 "{ 0.5, 0.5 }",
+                 "{ 0.7, 0.2 }",
+                 "{ 0.5 }",
+                 "{}",
+                 "{ \"0\", \"1\" }",
+                 "{ 0/0, 1 }",
+                 "{ 0, 0/0 }",
+                 "0.5",
+             }) {
+            CAPTURE(value);
+            CHECK(read(Format(arena, "add({{ random_range = {} }})", value)).Is<Error>());
+        }
+    }
+
+    // Regions whose ranges don't overlap never play on the same note, so they aren't counted as overlapping
+    // each other.
+    SUBCASE("crossfading regions can be repeated for each random choice") {
+        for (auto const regions : Array {
+                 R"aaa(
+            add({ random_range = range, velocity_range = { 0, 60 }, feather_overlapping_velocity_layers = true })
+            add({ random_range = range, velocity_range = { 40, 100 }, feather_overlapping_velocity_layers = true })
+            )aaa"_s,
+                 R"aaa(
+            add({ random_range = range, key_range = { 0, 62 }, feather_overlapping_key_ranges = true })
+            add({ random_range = range, key_range = { 58, 128 }, feather_overlapping_key_ranges = true })
+            )aaa",
+                 R"aaa(
+            add({ random_range = range }, { layer_range = { 0, 60 } })
+            add({ random_range = range }, { layer_range = { 40, 100 } })
+            )aaa",
+                 R"aaa(
+            add({ random_range = range }, { layer_range = { 0, 60 }, layer_range_2 = { 0, 100 } })
+            add({ random_range = range }, { layer_range = { 40, 100 }, layer_range_2 = { 0, 100 } })
+            )aaa",
+             }) {
+            CAPTURE(regions);
+            auto const r = read(
+                FormatJoin(arena,
+                           Array {"for _, range in ipairs({ { 0, 0.2 }, { 0.2, 0.7 }, { 0.7, 1 } }) do"_s,
+                                  regions,
+                                  "end"}));
+            if (auto err = r.TryGet<Error>()) tester.log.Error("Error: {}, {}", err->code, err->message);
+            CHECK(!r.Is<Error>());
+        }
+
+        CHECK(read(R"aaa(
+        for _, range in ipairs({ { 0, 0.6 }, { 0.4, 1 } }) do
+            add({ random_range = range, velocity_range = { 0, 60 }, feather_overlapping_velocity_layers = true })
+            add({ random_range = range, velocity_range = { 40, 100 }, feather_overlapping_velocity_layers = true })
+        end
+        )aaa")
+                  .Is<Error>());
+    }
+
+    return k_success;
+}
+
 TEST_CASE(TestRegionTrim) {
     auto& arena = tester.scratch_arena;
     Arena result_arena {PageAllocator::Instance()};
@@ -4969,6 +5122,7 @@ TEST_REGISTRATION(RegisterLibraryLuaTests) {
     REGISTER_TEST(sample_lib::TestChokeGroups);
     REGISTER_TEST(sample_lib::TestLegatoTriggers);
     REGISTER_TEST(sample_lib::TestTimbreLayering);
+    REGISTER_TEST(sample_lib::TestRandomRange);
     REGISTER_TEST(sample_lib::TestRegionTrim);
     REGISTER_TEST(sample_lib::TestRegionEndFrame);
 }

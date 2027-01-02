@@ -230,6 +230,7 @@ struct RegionTrigger {
     u7 note;
     u16 velocity_999;
     f32 amp;
+    f32 random_01; // Less than 1.
     Optional<s16> legato_interval {}; // Set for a legato note: semitones from the previous note to it.
 };
 
@@ -247,6 +248,9 @@ static bool LegatoTriggerMatches(sample_lib::Region::TriggerCriteria const& crit
     PanicIfReached();
 }
 
+// In [0, 1): 24 bits is all that an f32 can hold without rounding up to 1.
+static f32 NextRandomRegionChoice(u64& seed) { return (f32)(RandomU64(seed) >> 40) * 0x1p-24f; }
+
 static SamplerRegions TriggeredRegions(sample_lib::LoadedInstrument const& inst,
                                        Span<u8 const> round_robin_positions,
                                        RegionTrigger const& trigger) {
@@ -259,6 +263,7 @@ static SamplerRegions TriggeredRegions(sample_lib::LoadedInstrument const& inst,
             (!region_trigger.round_robin_index ||
              *region_trigger.round_robin_index ==
                  round_robin_positions[region_trigger.round_robin_sequencing_group]) &&
+            region_trigger.random_range.Contains(trigger.random_01) &&
             region_trigger.trigger_event == trigger.event &&
             LegatoTriggerMatches(region_trigger, trigger.legato_interval)) {
             AppendOrDrop(result,
@@ -509,6 +514,7 @@ static void TriggerVoicesIfNeeded(LayerProcessor& layer,
                     .note = note_for_samples,
                     .velocity_999 = velocity_999,
                     .amp = amp,
+                    .random_01 = NextRandomRegionChoice(layer.random_region_seed),
                     .legato_interval = legato_interval,
                 };
                 auto regions = TriggeredRegions(inst, rr_pos, region_trigger);
@@ -1671,7 +1677,78 @@ TEST_CASE(TestLegatoRegionSelection) {
     return k_success;
 }
 
+TEST_CASE(TestRandomRegionSelection) {
+    SUBCASE("numbers are in [0, 1) and evenly spread") {
+        constexpr usize k_num_draws = 100000;
+        u64 seed = 1234;
+        Array<usize, 4> counts {};
+        for (auto _ : Range(k_num_draws)) {
+            auto const random_01 = NextRandomRegionChoice(seed);
+            REQUIRE(random_01 >= 0 && random_01 < 1);
+            ++counts[(usize)(random_01 * 4)];
+        }
+        for (auto const count : counts)
+            CHECK_APPROX_EQ((f32)count / k_num_draws, 0.25f, 0.01f);
+    }
+
+    auto regions = Array {
+        sample_lib::Region {.trigger = {.random_range = {0, 0.25f}}},
+        sample_lib::Region {.trigger = {.random_range = {0.25f, 0.75f}}},
+        sample_lib::Region {},
+    };
+    sample_lib::Library const library {
+        .create_file_reader = [](sample_lib::Library const&, sample_lib::LibraryPath) -> ErrorCodeOr<Reader> {
+            PanicIfReached();
+        },
+        .file_format_specifics = sample_lib::LuaSpecifics {},
+    };
+    sample_lib::Instrument const instrument {.library = library, .regions = regions};
+    Array<AudioData const*, regions.size> audio_datas {};
+    sample_lib::LoadedInstrument const loaded {.instrument = instrument, .audio_datas = audio_datas};
+    Array<u8, sample_lib::k_max_round_robin_sequence_groups> rr_pos {};
+
+    auto const plays = [&](f32 random_01, usize region_index) {
+        auto const triggered = TriggeredRegions(loaded,
+                                                rr_pos,
+                                                {
+                                                    .event = sample_lib::TriggerEvent::NoteOn,
+                                                    .note = 60,
+                                                    .velocity_999 = 500,
+                                                    .amp = 1,
+                                                    .random_01 = random_01,
+                                                });
+        return FindIf(triggered, [&](SamplerRegion const& r) { return r.region == &regions[region_index]; })
+            .HasValue();
+    };
+
+    SUBCASE("the start is inclusive and the end exclusive") {
+        CHECK(plays(0, 0));
+        CHECK(!plays(0, 1));
+        CHECK(plays(0.2499f, 0));
+        CHECK(!plays(0.25f, 0));
+        CHECK(plays(0.25f, 1));
+        CHECK(!plays(0.75f, 0));
+        CHECK(!plays(0.75f, 1));
+    }
+
+    SUBCASE("a region without a range always plays") {
+        CHECK(plays(0, 2));
+        CHECK(plays(0.9999f, 2));
+    }
+
+    SUBCASE("round robin must match too") {
+        regions[0].trigger.round_robin_index = (u8)1;
+        CHECK(!plays(0, 0));
+        rr_pos[0] = 1;
+        CHECK(plays(0, 0));
+        CHECK(!plays(0.25f, 0));
+    }
+
+    return k_success;
+}
+
 TEST_REGISTRATION(RegisterLayerProcessorTests) {
+    REGISTER_TEST(TestRandomRegionSelection);
     REGISTER_TEST(TestKeyRangeFade);
     REGISTER_TEST(TestFeathering);
     REGISTER_TEST(TestOtherLayerKeyIsHeld);
