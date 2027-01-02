@@ -122,7 +122,7 @@ TEST_CASE(TestFrameClock) {
     auto const k_refresh = 1.0 / 59.91;
     // Lateness in hearing about each frame, up to a tenth of a refresh either way.
     u64 seed = 1;
-    auto const jitter = [&]() { return ((f64)RandomIntInRange<u32>(seed, 0, 1000) / 1000.0 - 0.5) * 0.2; };
+    auto const jitter = [&]() { return (((f64)RandomIntInRange<u32>(seed, 0, 1000) / 1000.0) - 0.5) * 0.2; };
 
     auto const run = [&](FrameClock& clock, TimePoint begin, u32 num_frames, f64 refresh) {
         Optional<TimePoint> previous {};
