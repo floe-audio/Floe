@@ -53,6 +53,11 @@ void OpenFolderInFileBrowser(String path);
 void OpenFileInDefaultApp(String path);
 void OpenUrlInBrowser(String url);
 
+// Starts a program that carries on by itself: we don't wait for it, it isn't left as our child, and it gets
+// none of our open files. Returns once it's started, without knowing whether the program then ran properly.
+// Linux only: macOS and Windows return an error.
+ErrorCodeOr<void> StartDetachedProcess(String executable_path, Span<String const> arguments);
+
 u64 RandomSeed();
 
 void* AllocatePages(usize bytes);

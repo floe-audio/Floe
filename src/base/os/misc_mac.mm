@@ -15,6 +15,7 @@
 
 #include "base/diagnostics/debug.hpp"
 #include "base/foundation/foundation.hpp"
+#include "base/os/filesystem.hpp"
 #include "base/os/misc.hpp"
 #include "base/os/threading.hpp"
 #include "base/testing/test_framework.hpp"
@@ -139,6 +140,10 @@ void OpenFileInDefaultApp(String path) {
 
 void OpenUrlInBrowser(String url) {
     [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:StringToNSString(url)]];
+}
+
+ErrorCodeOr<void> StartDetachedProcess(String, Span<String const>) {
+    return ErrorCode {FilesystemError::NotSupported};
 }
 
 u64 RandomSeed() {

@@ -385,6 +385,17 @@ struct FileIdentity {
 // Follows symlinks.
 ErrorCodeOr<FileIdentity> GetFileIdentity(String path);
 
+// Whether the path itself, rather than anything it links to, is a file or folder that belongs to the account
+// we're running as. Windows: not implemented, always true.
+ErrorCodeOr<bool> IsOwnedByCurrentUserAndNotLink(String path);
+
+// Lets only the account we're running as read or change the file or folder. Windows: not implemented, does
+// nothing.
+ErrorCodeOr<void> MakePrivateToCurrentUser(String path);
+
+// Works for folders too, unlike SetLastModifiedTimeNsSinceEpoch. Windows: not implemented, returns an error.
+ErrorCodeOr<void> SetModifiedTimeToNow(String path);
+
 // Turns a relative path into an absolute path.
 // Unix:
 // - Replaces tilde ~ with the user's home directory.

@@ -653,6 +653,10 @@ void OpenFolderInFileBrowser(String path) { WindowsShellExecute(path); }
 void OpenFileInDefaultApp(String path) { WindowsShellExecute(path); }
 void OpenUrlInBrowser(String url) { WindowsShellExecute(url); }
 
+ErrorCodeOr<void> StartDetachedProcess(String, Span<String const>) {
+    return ErrorCode {FilesystemError::NotSupported};
+}
+
 bool IsRunningUnderDebugger() { return IsDebuggerPresent(); }
 
 static constexpr ErrorCodeCategory k_error_category {

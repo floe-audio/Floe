@@ -1,12 +1,16 @@
 // Copyright 2018-2025 Sam Windell
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
 #include <sys/file.h>
 #include <sys/random.h>
+#include <sys/syscall.h>
 #include <sys/utsname.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "base/foundation/foundation.hpp"
@@ -184,6 +188,64 @@ static bool FireAndForgetCommand(char const* const command, String argument) {
     }
 
     return pid > 0;
+}
+
+ErrorCodeOr<void> StartDetachedProcess(String executable_path, Span<String const> arguments) {
+    constexpr usize k_max_arguments = 8;
+    if (!path::IsAbsolute(executable_path) || arguments.size > k_max_arguments) return ErrnoErrorCode(EINVAL);
+
+    // Everything the new process needs is made before forking: only async-signal-safe functions may be used
+    // after it, because other threads could be holding locks.
+    Array<char, Kb(8)> string_storage;
+    usize storage_used = 0;
+    Array<char const*, k_max_arguments + 2> argv {};
+    usize argc = 0;
+    auto const add_string = [&](String string) -> bool {
+        if (Contains(string, '\0') || storage_used + string.size + 1 > string_storage.size) return false;
+        argv[argc++] = string_storage.data + storage_used;
+        CopyMemory(string_storage.data + storage_used, string.data, string.size);
+        storage_used += string.size;
+        string_storage[storage_used++] = '\0';
+        return true;
+    };
+    if (!add_string(executable_path)) return ErrnoErrorCode(EINVAL);
+    for (auto const argument : arguments)
+        if (!add_string(argument)) return ErrnoErrorCode(EINVAL);
+
+    if (access(argv[0], X_OK) != 0) return ErrnoErrorCode(errno, "access");
+
+    // Forking twice makes the program a child of init rather than of us, so it never becomes a zombie waiting
+    // for us to collect it.
+    auto const intermediate_pid = fork();
+    if (intermediate_pid < 0) return ErrnoErrorCode(errno, "fork");
+
+    if (intermediate_pid == 0) {
+        setsid();
+        auto const program_pid = fork();
+        if (program_pid != 0) _exit(program_pid > 0 ? 0 : 1);
+
+        sigset_t no_signals;
+        sigemptyset(&no_signals);
+        sigprocmask(SIG_SETMASK, &no_signals, nullptr);
+
+        auto const null_fd = open("/dev/null", O_RDWR);
+        if (null_fd >= 0) {
+            dup2(null_fd, STDIN_FILENO);
+            dup2(null_fd, STDOUT_FILENO);
+            dup2(null_fd, STDERR_FILENO);
+        }
+        if (syscall(SYS_close_range, 3u, ~0u, 0u) != 0)
+            for (int fd = 3; fd < 1024; ++fd)
+                close(fd);
+
+        execv(argv[0], (char* const*)argv.data);
+        _exit(127);
+    }
+
+    int status = 0;
+    while (waitpid(intermediate_pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    return k_success;
 }
 
 void OpenFolderInFileBrowser(String path) { FireAndForgetCommand("xdg-open", path); }

@@ -331,6 +331,11 @@ ErrorCodeOr<File> OpenFile(String filename, FileMode mode) {
 
 EXTERN_C IMAGE_DOS_HEADER __ImageBase; // NOLINT(readability-identifier-naming, bugprone-reserved-identifier)
 
+// Not implemented on Windows.
+ErrorCodeOr<bool> IsOwnedByCurrentUserAndNotLink(String) { return true; }
+ErrorCodeOr<void> MakePrivateToCurrentUser(String) { return k_success; }
+ErrorCodeOr<void> SetModifiedTimeToNow(String) { return ErrorCode {FilesystemError::NotSupported}; }
+
 ErrorCodeOr<void> WindowsSetFileAttributes(String path, Optional<WindowsFileAttributes> attributes) {
     ASSERT(path::IsAbsolute(path));
 

@@ -4,6 +4,7 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <sys/file.h>
@@ -60,6 +61,32 @@ ErrorCodeOr<FileIdentity> GetFileIdentity(String path) {
     auto r = ::stat(TRY(NullTerminatedPath(path, path_buffer)), &info);
     if (r != 0) return FilesystemErrnoErrorCode(errno, "stat");
     return FileIdentity {.device = (u64)info.st_dev, .file_id = {(u64)info.st_ino, 0}};
+}
+
+ErrorCodeOr<bool> IsOwnedByCurrentUserAndNotLink(String path) {
+    NullTerminatedPathBuffer path_buffer;
+    struct ::stat info;
+    if (::lstat(TRY(NullTerminatedPath(path, path_buffer)), &info) != 0)
+        return FilesystemErrnoErrorCode(errno, "lstat");
+    auto const type = info.st_mode & S_IFMT;
+    return info.st_uid == geteuid() && (type == S_IFREG || type == S_IFDIR);
+}
+
+ErrorCodeOr<void> MakePrivateToCurrentUser(String path) {
+    NullTerminatedPathBuffer path_buffer;
+    auto const path_nt = TRY(NullTerminatedPath(path, path_buffer));
+    struct ::stat info;
+    if (::lstat(path_nt, &info) != 0) return FilesystemErrnoErrorCode(errno, "lstat");
+    auto const is_folder = (info.st_mode & S_IFMT) == S_IFDIR;
+    if (::chmod(path_nt, is_folder ? 0700 : 0600) != 0) return FilesystemErrnoErrorCode(errno, "chmod");
+    return k_success;
+}
+
+ErrorCodeOr<void> SetModifiedTimeToNow(String path) {
+    NullTerminatedPathBuffer path_buffer;
+    if (::utimensat(AT_FDCWD, TRY(NullTerminatedPath(path, path_buffer)), nullptr, 0) != 0)
+        return FilesystemErrnoErrorCode(errno, "utimensat");
+    return k_success;
 }
 
 namespace dir_iterator {
